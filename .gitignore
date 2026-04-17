@@ -1,0 +1,44 @@
+# .NET build outputs
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# IDEs
+.vscode/
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+
+# Node
+node_modules/
+dist/
+.nuxt/
+.output/
+.turbo/
+
+# Test results
+TestResults/
+*.coverage
+*.coveragexml
+coverage/
+
+# Publish / packaging
+publish/
+*.nupkg
+*.snupkg
+artifacts/
+
+# Environment
+.env
+.env.local
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

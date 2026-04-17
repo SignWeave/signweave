@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- netstandard2.0 so any .NET Framework / .NET Core / .NET backend can reference -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PackageId>SignWeave.Attributes</PackageId>
+    <Description>Marker attributes (ClientInclude, ClientExclude, ClientRename, HubReceiver, HubSendEvent) for opting types and members in/out of SignWeave code generation.</Description>
+    <PackageTags>signalr;aspnetcore;codegen;roslyn;signweave</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+</Project>

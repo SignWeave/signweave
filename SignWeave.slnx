@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SignWeave.Attributes/SignWeave.Attributes.csproj" />
+    <Project Path="src/SignWeave.Core/SignWeave.Core.csproj" />
+  </Folder>
+</Solution>

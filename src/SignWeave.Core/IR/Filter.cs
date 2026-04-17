@@ -1,0 +1,32 @@
+namespace SignWeave.Core.IR;
+
+/// <summary>
+/// Per-target include/exclude decisions for a single IR node.
+/// Populated by the filter resolver during IR construction.
+/// </summary>
+public sealed record FilterMetadata
+{
+    public required IReadOnlyDictionary<string, FilterDecision> PerTarget { get; init; }
+
+    public static FilterMetadata Empty { get; } = new()
+    {
+        PerTarget = new Dictionary<string, FilterDecision>(),
+    };
+}
+
+/// <summary>
+/// The decision for one target on one IR node, with a human-readable reason
+/// so <c>signweave inspect --explain</c> can show why something is in or out.
+/// </summary>
+public sealed record FilterDecision
+{
+    public required bool IsIncluded { get; init; }
+
+    /// <summary>
+    /// Why this decision was made.
+    /// Examples: <c>"Attribute:ClientExclude"</c>, <c>"Config:NamespaceExclude"</c>, <c>"Default"</c>.
+    /// </summary>
+    public required string Reason { get; init; }
+
+    public IReadOnlyList<string> Tags { get; init; } = [];
+}

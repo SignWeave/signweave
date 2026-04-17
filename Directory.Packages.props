@@ -1,0 +1,10 @@
+<Project>
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup Label="No external package versions pinned yet — add here as needed.">
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <PackageId>SignWeave.Core</PackageId>
+    <Description>Intermediate representation (IR), visitor patterns, and filter infrastructure for SignWeave. Consumed by input extractors and output generators.</Description>
+    <PackageTags>signalr;aspnetcore;codegen;ir;signweave</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+</Project>

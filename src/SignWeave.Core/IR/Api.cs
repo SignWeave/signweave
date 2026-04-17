@@ -1,0 +1,140 @@
+namespace SignWeave.Core.IR;
+
+// ── REST ──
+
+/// <summary>A REST controller as an addressable resource group.</summary>
+public sealed record RestResource
+{
+    public required string Name { get; init; }
+
+    /// <summary>Prefix from <c>[Route("...")]</c> at the controller level.</summary>
+    public required string RoutePrefix { get; init; }
+
+    public required IReadOnlyList<RestOperation> Operations { get; init; }
+
+    public required FilterMetadata Filter { get; init; }
+}
+
+public sealed record RestOperation
+{
+    public required string Name { get; init; }
+
+    public required RestMethod Method { get; init; }
+
+    /// <summary>Relative path after the resource prefix, e.g. <c>"history/{roomId}"</c>.</summary>
+    public required string Path { get; init; }
+
+    public required IReadOnlyList<RestParameter> Parameters { get; init; }
+
+    public RestBody? Body { get; init; }
+
+    public required IReadOnlyList<RestResponse> Responses { get; init; }
+
+    public string? XmlDoc { get; init; }
+
+    public required FilterMetadata Filter { get; init; }
+}
+
+public enum RestMethod
+{
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+    Head,
+    Options,
+}
+
+public sealed record RestParameter
+{
+    public required string Name { get; init; }
+
+    public required TypeRef Type { get; init; }
+
+    public required RestParameterLocation Location { get; init; }
+
+    public bool IsRequired { get; init; }
+
+    /// <summary>
+    /// Orthogonal to <see cref="IsRequired"/> — same two-axes rationale as
+    /// <see cref="FieldShape.IsNullable"/>.
+    /// </summary>
+    public bool IsNullable { get; init; }
+
+    public object? DefaultValue { get; init; }
+}
+
+public enum RestParameterLocation
+{
+    Path,
+    Query,
+    Header,
+    Cookie,
+}
+
+public sealed record RestBody
+{
+    public required TypeRef Type { get; init; }
+
+    public required string ContentType { get; init; }
+}
+
+public sealed record RestResponse
+{
+    public required int StatusCode { get; init; }
+
+    public TypeRef? Type { get; init; }
+
+    public string? ContentType { get; init; }
+}
+
+// ── SignalR ──
+
+/// <summary>A SignalR hub with its mapped route and method sets.</summary>
+public sealed record HubContract
+{
+    public required string Name { get; init; }
+
+    /// <summary>Path from <c>MapHub&lt;T&gt;("path")</c>.</summary>
+    public required string RoutePath { get; init; }
+
+    /// <summary>Methods callable from client to server (<c>invoke</c>).</summary>
+    public required IReadOnlyList<HubMethod> ServerMethods { get; init; }
+
+    /// <summary>Methods the server pushes to clients (<c>on</c>-subscriptions).</summary>
+    public required IReadOnlyList<HubMethod> ReceiverMethods { get; init; }
+
+    /// <summary>Receiver interface type (the <c>T</c> in <c>Hub&lt;T&gt;</c>), if any.</summary>
+    public TypeRef? ReceiverInterface { get; init; }
+
+    public required FilterMetadata Filter { get; init; }
+}
+
+public sealed record HubMethod
+{
+    public required string Name { get; init; }
+
+    public required IReadOnlyList<HubParameter> Parameters { get; init; }
+
+    /// <summary>Null for fire-and-forget methods (no await-able return).</summary>
+    public TypeRef? ReturnType { get; init; }
+
+    /// <summary>Reserved for v2 — SignalR streaming.</summary>
+    public bool IsStreaming { get; init; }
+
+    public string? XmlDoc { get; init; }
+
+    public required FilterMetadata Filter { get; init; }
+}
+
+public sealed record HubParameter
+{
+    public required string Name { get; init; }
+
+    public required TypeRef Type { get; init; }
+
+    public bool IsNullable { get; init; }
+
+    public bool IsRequired { get; init; } = true;
+}
