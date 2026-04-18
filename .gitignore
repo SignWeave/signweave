@@ -46,8 +46,10 @@ Thumbs.db
 # Local Claude Code worktrees
 .worktrees/
 
-# ASP.NET launch profiles (user-local)
+# ASP.NET launch profiles (user-local) — except for sample projects, which
+# pin reproducible ports for the documented frontend examples.
 launchSettings.json
+!samples/**/launchSettings.json
 
 # Throwaway generator output
 tmp-output/
