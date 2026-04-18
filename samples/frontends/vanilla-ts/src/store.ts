@@ -14,7 +14,7 @@ export interface AppState {
     /** Address of the last-viewed restaurant, prefill checkout. */
     lastRestaurantAddress: {
         line1: string;
-        line2?: string;
+        line2: string | null;
         city: string;
         postalCode: string;
         country: string;

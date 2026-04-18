@@ -194,7 +194,7 @@ function startHub(orderId: string, content: HTMLElement): void {
         const el = content.querySelector<HTMLElement>("#driver-location");
         if (el) {
             const ts = new Date().toLocaleTimeString();
-            el.textContent = `Driver is at ${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}, updated ${ts}`;
+            el.textContent = `Driver is at ${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}, updated ${ts}`;
         }
     });
 

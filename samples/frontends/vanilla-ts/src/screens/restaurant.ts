@@ -118,7 +118,7 @@ export function render(el: HTMLElement, params: RouteParams): void {
     });
 }
 
-function formatAddress(a: { line1: string; line2?: string; city: string; postalCode: string; country: string }): string {
+function formatAddress(a: { line1: string; line2: string | null; city: string; postalCode: string; country: string }): string {
     const parts = [a.line1];
     if (a.line2) parts.push(a.line2);
     parts.push(`${a.postalCode} ${a.city}`);
