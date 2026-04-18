@@ -1,0 +1,194 @@
+using SignWeave.Core.IR;
+using SignWeave.Roslyn.Extraction;
+using SignWeave.Roslyn.Tests.Fixtures;
+
+namespace SignWeave.Roslyn.Tests.Extraction;
+
+public sealed class RestExtractorTests
+{
+    [Fact]
+    public void Extracts_Resource_Name_And_Route_Prefix()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            [Route("widgets")]
+            public sealed class WidgetsController : ControllerBase
+            {
+                [HttpGet] public ActionResult<int> List() => 0;
+            }
+            """);
+
+        Assert.Equal("Widgets", resource.Name);
+        Assert.Equal("widgets", resource.RoutePrefix);
+    }
+
+    [Fact]
+    public void Extracts_Get_Operation_With_Path_Parameter_From_Route_Template()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            using System.Threading;
+            using System.Threading.Tasks;
+            namespace Test;
+            [ApiController]
+            [Route("widgets")]
+            public sealed class WidgetsController : ControllerBase
+            {
+                [HttpGet("{id:guid}")]
+                public Task<ActionResult<string>> Get(System.Guid id, CancellationToken ct) => Task.FromResult<ActionResult<string>>("");
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        Assert.Equal("Get", op.Name);
+        Assert.Equal(RestMethod.Get, op.Method);
+        Assert.Equal("{id:guid}", op.Path);
+        var p = Assert.Single(op.Parameters);  // CancellationToken stripped
+        Assert.Equal("id", p.Name);
+        Assert.Equal(RestParameterLocation.Path, p.Location);
+    }
+
+    [Fact]
+    public void Extracts_Post_Operation_With_Body_From_Complex_Parameter_Without_FromBody()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            using System.Threading.Tasks;
+            namespace Test;
+            public sealed record CreateRequest(string Name);
+            public sealed record CreatedResponse(System.Guid Id);
+            [ApiController]
+            [Route("widgets")]
+            public sealed class WidgetsController : ControllerBase
+            {
+                [HttpPost]
+                public Task<ActionResult<CreatedResponse>> Create(CreateRequest request) => Task.FromResult<ActionResult<CreatedResponse>>(default!);
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        Assert.Equal(RestMethod.Post, op.Method);
+        Assert.NotNull(op.Body);
+        Assert.Empty(op.Parameters);
+    }
+
+    [Fact]
+    public void Extracts_FromBody_Explicit_Annotation()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            public sealed record Update(string Value);
+            [ApiController]
+            [Route("widgets")]
+            public sealed class WidgetsController : ControllerBase
+            {
+                [HttpPut("{id:guid}")]
+                public ActionResult Put(System.Guid id, [FromBody] Update update) => Ok();
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        Assert.NotNull(op.Body);
+        Assert.Single(op.Parameters);   // id only — update went to body
+    }
+
+    [Fact]
+    public void Extracts_FromQuery_For_Primitive_Get_Parameters_Without_Annotation()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            [Route("widgets")]
+            public sealed class WidgetsController : ControllerBase
+            {
+                [HttpGet]
+                public ActionResult<int> List(int pageSize = 20, string? cursor = null) => 0;
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        Assert.Equal(2, op.Parameters.Count);
+        Assert.All(op.Parameters, p => Assert.Equal(RestParameterLocation.Query, p.Location));
+        Assert.False(op.Parameters[0].IsRequired);  // has default
+        Assert.False(op.Parameters[1].IsRequired);
+        Assert.True(op.Parameters[1].IsNullable);
+    }
+
+    [Fact]
+    public void Skips_Methods_Without_Http_Attribute()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            public sealed class WidgetsController : ControllerBase
+            {
+                public string Helper() => "x";
+                [HttpGet] public ActionResult<int> List() => 0;
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        Assert.Equal("List", op.Name);
+    }
+
+    [Fact]
+    public void Untyped_IActionResult_Returns_200_With_Null_Type()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            public sealed class WidgetsController : ControllerBase
+            {
+                [HttpGet] public IActionResult Get() => Ok();
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        var resp = Assert.Single(op.Responses);
+        Assert.Equal(200, resp.StatusCode);
+        Assert.Null(resp.Type);
+    }
+
+    [Fact]
+    public void Void_Returning_Endpoint_Returns_204()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            using System.Threading.Tasks;
+            namespace Test;
+            [ApiController]
+            public sealed class WidgetsController : ControllerBase
+            {
+                [HttpDelete] public Task Delete() => Task.CompletedTask;
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        var resp = Assert.Single(op.Responses);
+        Assert.Equal(204, resp.StatusCode);
+        Assert.Null(resp.Type);
+    }
+
+    // ── helpers ──
+
+    private static RestResource ExtractFirst(string source)
+    {
+        var compilation = CompilationFixture.Build(source);
+        var diagnostics = compilation.GetDiagnostics()
+            .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(diagnostics.Count == 0,
+            "Compilation errors:\n" + string.Join("\n", diagnostics.Select(d => d.ToString())));
+
+        var discovery = Discovery.Run(compilation);
+        var controller = Assert.Single(discovery.Controllers);
+
+        return RestExtractor.Extract(controller, new TypeRegistry());
+    }
+}

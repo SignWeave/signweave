@@ -1,0 +1,192 @@
+using Microsoft.CodeAnalysis;
+using SignWeave.Core.IR;
+using SignWeave.Roslyn.Extraction;
+using SignWeave.Roslyn.Tests.Fixtures;
+
+namespace SignWeave.Roslyn.Tests.Extraction;
+
+public sealed class TypeGraphWalkerTests
+{
+    [Fact]
+    public void Builds_Record_With_Fields_And_Nullability_Flags()
+    {
+        var (registry, types) = WalkSource("""
+            namespace Test;
+            public sealed record Foo(string Name, string? Description, int Quantity);
+            """);
+
+        var foo = Assert.Single(types.OfType<RecordType>(), r => r.Name == "Foo");
+        Assert.Equal(3, foo.Fields.Count);
+        Assert.False(foo.Fields[0].IsNullable);
+        Assert.True(foo.Fields[0].IsRequired);
+        Assert.True(foo.Fields[1].IsNullable);
+        Assert.True(foo.Fields[1].IsRequired);   // positional record param
+        Assert.False(foo.Fields[2].IsNullable);
+        Assert.True(foo.Fields[2].IsRequired);
+    }
+
+    [Fact]
+    public void Recurses_Into_Property_Types()
+    {
+        var (registry, types) = WalkSource("""
+            namespace Test;
+            public sealed record Inner(int X);
+            public sealed record Outer(Inner Child);
+            """);
+
+        Assert.Contains(types, t => t.Name == "Outer");
+        Assert.Contains(types, t => t.Name == "Inner");
+    }
+
+    [Fact]
+    public void Builds_Enum_With_Members_And_Wire_Names()
+    {
+        var (registry, types) = WalkSource("""
+            namespace Test;
+            public enum Status { Placed, Accepted, OutForDelivery }
+            public sealed record Order(Status Status);
+            """,
+            enumNaming: NamingConvention.CamelCase);
+
+        var status = Assert.Single(types.OfType<EnumType>());
+        Assert.Equal(3, status.Members.Count);
+        Assert.Equal("placed", status.Members[0].WireName);
+        Assert.Equal("accepted", status.Members[1].WireName);
+        Assert.Equal("outForDelivery", status.Members[2].WireName);
+        Assert.IsType<StringEnumWireFormat>(status.WireFormat);
+    }
+
+    [Fact]
+    public void Polymorphic_Record_Emits_Both_RecordType_And_UnionType()
+    {
+        var (registry, types) = WalkSource("""
+            using System.Text.Json.Serialization;
+            namespace Test;
+
+            [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+            [JsonDerivedType(typeof(A), "a")]
+            [JsonDerivedType(typeof(B), "b")]
+            public abstract record Payment;
+
+            public sealed record A(int X) : Payment;
+            public sealed record B(int Y) : Payment;
+
+            public sealed record Holder(Payment P);
+            """);
+
+        Assert.Contains(types, t => t is RecordType && t.Name == "Payment");
+        Assert.Contains(types, t => t is UnionType && t.Name == "Payment");
+        Assert.Contains(types, t => t is RecordType && t.Name == "A");
+        Assert.Contains(types, t => t is RecordType && t.Name == "B");
+
+        var union = Assert.Single(types.OfType<UnionType>());
+        Assert.Equal("type", union.Discriminator.PropertyName);
+        Assert.Equal(2, union.Variants.Count);
+    }
+
+    [Fact]
+    public void Generic_Record_Emits_TypeParameters()
+    {
+        var (registry, types) = WalkSource("""
+            using System.Collections.Generic;
+            namespace Test;
+
+            public sealed record Page<T>(IReadOnlyList<T> Items, string? NextCursor);
+            public sealed record Holder(Page<int> P);
+            """);
+
+        var page = Assert.Single(types.OfType<RecordType>(), r => r.Name == "Page");
+        Assert.Single(page.TypeParameters);
+        Assert.Equal("T", page.TypeParameters[0].Name);
+    }
+
+    [Fact]
+    public void Skips_External_Assembly_Types()
+    {
+        var (registry, types) = WalkSource("""
+            namespace Test;
+            public sealed record Foo(System.Guid Id, System.DateTime When);
+            """);
+
+        // Foo is from the source compilation; Guid and DateTime are external (System.Private.CoreLib).
+        Assert.Single(types);
+        Assert.Equal("Foo", types[0].Name);
+    }
+
+    [Fact]
+    public void Skips_JsonIgnore_Properties()
+    {
+        var (registry, types) = WalkSource("""
+            using System.Text.Json.Serialization;
+            namespace Test;
+            public sealed class Foo
+            {
+                public string Public { get; set; } = "";
+                [JsonIgnore]
+                public string Hidden { get; set; } = "";
+            }
+            """);
+
+        var foo = Assert.Single(types.OfType<RecordType>());
+        var fieldName = Assert.Single(foo.Fields).Name;
+        Assert.Equal("Public", fieldName);
+    }
+
+    [Fact]
+    public void Handles_Base_Record_Reference()
+    {
+        var (registry, types) = WalkSource("""
+            namespace Test;
+            public abstract record Animal(string Name);
+            public sealed record Dog(string Name, string Breed) : Animal(Name);
+            public sealed record Holder(Animal A);
+            """);
+
+        var dog = Assert.Single(types.OfType<RecordType>(), r => r.Name == "Dog");
+        Assert.NotNull(dog.BaseType);
+        Assert.Contains(types, t => t.Name == "Animal");
+    }
+
+    // ── helpers ──
+
+    private static (TypeRegistry Registry, IReadOnlyList<TypeDefinition> Types) WalkSource(
+        string source,
+        NamingConvention enumNaming = NamingConvention.AsWritten,
+        NamingConvention propertyNaming = NamingConvention.AsWritten)
+    {
+        var compilation = CompilationFixture.Build(source);
+        var registry = new TypeRegistry();
+
+        // Collect all source-defined named types as the seed (for testing — in production
+        // the seed comes from controllers/hubs).
+        var seed = compilation.Assembly.GlobalNamespace
+            .GetMembers().OfType<INamespaceSymbol>()
+            .SelectMany(EnumerateNamespace)
+            .Concat(compilation.Assembly.GlobalNamespace.GetMembers().OfType<INamedTypeSymbol>())
+            .Where(t => SymbolEqualityComparer.Default.Equals(t.ContainingAssembly, compilation.Assembly))
+            .Where(t => t.TypeKind is TypeKind.Class or TypeKind.Struct or TypeKind.Enum)
+            .Where(t => !t.IsAbstract || t.IsRecord);  // include abstract records (polymorphic bases)
+
+        var serialization = new SerializationContext
+        {
+            Rest = new JsonContext { PropertyNaming = propertyNaming, DefaultEnumNaming = enumNaming },
+            SignalR = new JsonContext { PropertyNaming = propertyNaming, DefaultEnumNaming = enumNaming },
+        };
+
+        TypeGraphWalker.Walk(seed, registry, serialization, compilation);
+
+        return (registry, registry.SnapshotOrdered());
+    }
+
+    private static IEnumerable<INamedTypeSymbol> EnumerateNamespace(INamespaceSymbol ns)
+    {
+        foreach (var member in ns.GetMembers())
+        {
+            if (member is INamespaceSymbol child)
+                foreach (var t in EnumerateNamespace(child))
+                    yield return t;
+            else if (member is INamedTypeSymbol type)
+                yield return type;
+        }
+    }
+}
