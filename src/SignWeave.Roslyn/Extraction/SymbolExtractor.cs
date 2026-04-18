@@ -1,0 +1,177 @@
+using Microsoft.Build.Locator;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.MSBuild;
+using SignWeave.Core.IR;
+
+namespace SignWeave.Roslyn.Extraction;
+
+/// <summary>
+/// Public entry point for SignWeave.Roslyn. Two modes:
+/// <list type="bullet">
+///   <item><c>ExtractFromCompilation</c> — for tests and embedding scenarios that already have a Compilation in hand.</item>
+///   <item><c>ExtractFromProjectAsync</c> — for the CLI; loads the csproj via MSBuildWorkspace.</item>
+/// </list>
+/// </summary>
+public static class SymbolExtractor
+{
+    private static int _msbuildLocatorRegistered;
+
+    public static ExtractionResult ExtractFromCompilation(Compilation compilation, ExtractionOptions options)
+    {
+        var (serialization, warnings) = Analysis.JsonOptionsDetector.Detect(compilation);
+        var discovery = Discovery.Run(compilation);
+
+        var registry = new TypeRegistry();
+
+        var seedTypes = CollectSeedTypes(discovery);
+        TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation);
+
+        // Extracting REST/Hub also registers their parameter/return types via TypeRefBuilder,
+        // but TypeGraphWalker has already visited them. Run extraction last to keep the
+        // registry stable.
+        var rest = discovery.Controllers
+            .Select(c => RestExtractor.Extract(c, registry))
+            .OrderBy(r => r.Name, StringComparer.Ordinal)
+            .ToList();
+
+        var hubs = discovery.Hubs
+            .Select(h => HubExtractor.Extract(h, registry))
+            .OrderBy(h => h.Name, StringComparer.Ordinal)
+            .ToList();
+
+        var model = new Model
+        {
+            Header = new ModelHeader
+            {
+                IrVersion = options.IrVersion,
+                GeneratorVersion = options.GeneratorVersion,
+                SourceProjectName = options.SourceProjectName,
+                ExtractedAt = DateTimeOffset.UtcNow,
+                SourceCommitSha = null,
+            },
+            Types = registry.SnapshotOrdered(),
+            Hubs = hubs,
+            Rest = rest,
+            Serialization = serialization,
+        };
+
+        return new ExtractionResult(model, warnings);
+    }
+
+    public static async Task<ExtractionResult> ExtractFromProjectAsync(
+        string projectPath,
+        ExtractionOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureMSBuildLocatorRegistered();
+
+        using var workspace = MSBuildWorkspace.Create();
+        var project = await workspace.OpenProjectAsync(projectPath, cancellationToken: cancellationToken);
+
+        var compilation = await project.GetCompilationAsync(cancellationToken)
+            ?? throw new ExtractionException(
+                $"Project '{projectPath}' did not produce a Compilation. "
+                + "This usually means the project failed to load — check workspace.Diagnostics for details.");
+
+        return ExtractFromCompilation(compilation, options);
+    }
+
+    private static IEnumerable<INamedTypeSymbol> CollectSeedTypes(DiscoveryResult discovery)
+    {
+        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+
+        foreach (var controller in discovery.Controllers)
+        {
+            foreach (var method in controller.GetMembers().OfType<IMethodSymbol>())
+            {
+                if (method.MethodKind != MethodKind.Ordinary)
+                    continue;
+
+                foreach (var param in method.Parameters)
+                    foreach (var n in CollectNamedTypes(param.Type))
+                        if (seen.Add(n))
+                            yield return n;
+
+                foreach (var n in CollectNamedTypes(method.ReturnType))
+                    if (seen.Add(n))
+                        yield return n;
+            }
+        }
+
+        foreach (var hub in discovery.Hubs)
+        {
+            foreach (var method in hub.HubClass.GetMembers().OfType<IMethodSymbol>())
+            {
+                if (method.MethodKind != MethodKind.Ordinary)
+                    continue;
+                if (!SymbolEqualityComparer.Default.Equals(method.ContainingType, hub.HubClass))
+                    continue;
+
+                foreach (var param in method.Parameters)
+                    foreach (var n in CollectNamedTypes(param.Type))
+                        if (seen.Add(n))
+                            yield return n;
+
+                foreach (var n in CollectNamedTypes(method.ReturnType))
+                    if (seen.Add(n))
+                        yield return n;
+            }
+
+            if (hub.ReceiverInterface is not null)
+            {
+                foreach (var n in CollectNamedTypes(hub.ReceiverInterface))
+                    if (seen.Add(n))
+                        yield return n;
+
+                foreach (var method in hub.ReceiverInterface.GetMembers().OfType<IMethodSymbol>())
+                {
+                    if (method.MethodKind != MethodKind.Ordinary)
+                        continue;
+
+                    foreach (var param in method.Parameters)
+                        foreach (var n in CollectNamedTypes(param.Type))
+                            if (seen.Add(n))
+                                yield return n;
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<INamedTypeSymbol> CollectNamedTypes(ITypeSymbol type)
+    {
+        switch (type)
+        {
+            case INamedTypeSymbol named:
+                if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+                    && named.TypeArguments.Length == 1)
+                {
+                    foreach (var inner in CollectNamedTypes(named.TypeArguments[0]))
+                        yield return inner;
+                    yield break;
+                }
+
+                yield return named;
+
+                foreach (var arg in named.TypeArguments)
+                    foreach (var inner in CollectNamedTypes(arg))
+                        yield return inner;
+                break;
+
+            case IArrayTypeSymbol array:
+                foreach (var inner in CollectNamedTypes(array.ElementType))
+                    yield return inner;
+                break;
+        }
+    }
+
+    private static void EnsureMSBuildLocatorRegistered()
+    {
+        if (Interlocked.CompareExchange(ref _msbuildLocatorRegistered, 1, 0) == 0)
+        {
+            if (!MSBuildLocator.IsRegistered)
+                MSBuildLocator.RegisterDefaults();
+        }
+    }
+}
+
+public sealed record ExtractionResult(Model Model, IReadOnlyList<string> Warnings);
