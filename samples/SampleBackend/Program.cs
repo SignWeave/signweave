@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using SampleBackend.Orders;
 using SampleBackend.Restaurants;
 using SampleBackend.Seeding;
+using SampleBackend.Tracking;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,6 +22,7 @@ builder.Services.AddSingleton<IOrderStore, InMemoryOrderStore>();
 var app = builder.Build();
 
 app.MapControllers();
+app.MapHub<OrderTrackingHub>("/hubs/order-tracking");
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 
 app.Run();
