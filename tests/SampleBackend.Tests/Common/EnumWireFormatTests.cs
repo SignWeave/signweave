@@ -11,7 +11,10 @@ public sealed class EnumWireFormatTests
 
     [Theory]
     [InlineData(OrderStatus.Placed, "placed")]
+    [InlineData(OrderStatus.Accepted, "accepted")]
+    [InlineData(OrderStatus.Preparing, "preparing")]
     [InlineData(OrderStatus.OutForDelivery, "outForDelivery")]
+    [InlineData(OrderStatus.Delivered, "delivered")]
     [InlineData(OrderStatus.Cancelled, "cancelled")]
     public void OrderStatus_Serialises_As_CamelCase(OrderStatus value, string expected)
     {
