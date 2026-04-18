@@ -11,11 +11,18 @@ namespace SignWeave.Roslyn.Extraction;
 /// </summary>
 internal static class HubExtractor
 {
-    public static HubContract Extract(HubDiscovery discovery, TypeRegistry registry)
+    public static HubContract? Extract(HubDiscovery discovery, TypeRegistry registry, FilterContext filter)
     {
-        var name = discovery.HubClass.Name.EndsWith("Hub", StringComparison.Ordinal)
-            ? discovery.HubClass.Name[..^"Hub".Length]
-            : discovery.HubClass.Name;
+        // Apply filter: skip excluded hubs entirely.
+        var decision = filter.Resolve(discovery.HubClass);
+        if (!decision.IsIncluded)
+            return null;
+
+        // If [ClientRename] is set, use it verbatim; otherwise strip "Hub" suffix.
+        var name = decision.RenamedTo
+            ?? (discovery.HubClass.Name.EndsWith("Hub", StringComparison.Ordinal)
+                ? discovery.HubClass.Name[..^"Hub".Length]
+                : discovery.HubClass.Name);
 
         var serverMethods = ExtractServerMethods(discovery.HubClass, registry);
         var receiverMethods = discovery.ReceiverInterface is null
@@ -33,7 +40,7 @@ internal static class HubExtractor
             ServerMethods = serverMethods,
             ReceiverMethods = receiverMethods,
             ReceiverInterface = receiverInterfaceRef,
-            Filter = FilterMetadata.Empty,
+            Filter = filter.ToMetadata(decision),
         };
     }
 

@@ -1,0 +1,168 @@
+using SignWeave.Config;
+using SignWeave.Core.IR;
+using SignWeave.Roslyn.Extraction;
+using SignWeave.Roslyn.Tests.Fixtures;
+
+namespace SignWeave.Roslyn.Tests.Extraction;
+
+public sealed class ExtractionWithConfigTests
+{
+    private static ExtractionOptions Options(SignWeaveConfig? config = null, string target = "typescript") => new()
+    {
+        IrVersion = "0.1.0",
+        GeneratorVersion = "0.1.0-test",
+        SourceProjectName = "Test",
+        Target = target,
+        Config = config,
+    };
+
+    [Fact]
+    public void ClientExclude_On_A_Record_Omits_It_From_Extracted_Types()
+    {
+        var compilation = CompilationFixture.Build("""
+            using SignWeave;
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace Test;
+
+            [ClientExclude]
+            public sealed record HiddenDto(int X);
+
+            public sealed record VisibleDto(int Y);
+
+            [ApiController]
+            public sealed class WidgetsController : ControllerBase
+            {
+                [HttpGet] public ActionResult<VisibleDto> GetVisible() => default!;
+                [HttpGet("hidden")] public ActionResult<HiddenDto> GetHidden() => default!;
+            }
+            """);
+
+        var model = SymbolExtractor.ExtractFromCompilation(compilation, Options()).Model;
+
+        Assert.DoesNotContain(model.Types, t => t.Name == "HiddenDto");
+        Assert.Contains(model.Types, t => t.Name == "VisibleDto");
+    }
+
+    [Fact]
+    public void Config_Exclude_Removes_Types_Matching_Glob()
+    {
+        // Multiple namespaces require separate source files or block-scoped namespaces.
+        var compilation = CompilationFixture.Build(
+        [
+            """
+            namespace Test.Contracts
+            {
+                public sealed record PublicDto(int X);
+            }
+            """,
+            """
+            namespace Test.Internal
+            {
+                public sealed record InternalDto(int Y);
+            }
+            """,
+            """
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test
+            {
+                [ApiController]
+                public sealed class Api : ControllerBase
+                {
+                    [HttpGet] public ActionResult<Test.Contracts.PublicDto> A() => default!;
+                    [HttpGet("internal")] public ActionResult<Test.Internal.InternalDto> B() => default!;
+                }
+            }
+            """,
+        ]);
+
+        var config = new SignWeaveConfig
+        {
+            Targets = new List<TargetConfig>
+            {
+                new TargetConfig { Name = "typescript", Exclude = new List<string> { "Test.Internal.**" } },
+            },
+        };
+
+        var model = SymbolExtractor.ExtractFromCompilation(compilation, Options(config)).Model;
+
+        Assert.Contains(model.Types, t => t.Name == "PublicDto");
+        Assert.DoesNotContain(model.Types, t => t.Name == "InternalDto");
+    }
+
+    [Fact]
+    public void ClientRename_Changes_Emitted_Name()
+    {
+        var compilation = CompilationFixture.Build("""
+            using SignWeave;
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace Test;
+
+            [ClientRename("PlayerProfile")]
+            public sealed record Profile(string Name);
+
+            [ApiController]
+            public sealed class PlayersController : ControllerBase
+            {
+                [HttpGet] public ActionResult<Profile> Get() => default!;
+            }
+            """);
+
+        var model = SymbolExtractor.ExtractFromCompilation(compilation, Options()).Model;
+
+        Assert.Contains(model.Types, t => t.Name == "PlayerProfile");
+        Assert.DoesNotContain(model.Types, t => t.Name == "Profile");
+    }
+
+    [Fact]
+    public void No_Config_And_No_Attributes_Leaves_All_Types_Intact()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace Test;
+
+            public sealed record A(int X);
+            public sealed record B(int Y);
+
+            [ApiController]
+            public sealed class C : ControllerBase
+            {
+                [HttpGet] public ActionResult<A> GetA() => default!;
+                [HttpGet("b")] public ActionResult<B> GetB() => default!;
+            }
+            """);
+
+        var model = SymbolExtractor.ExtractFromCompilation(compilation, Options()).Model;
+
+        Assert.Contains(model.Types, t => t.Name == "A");
+        Assert.Contains(model.Types, t => t.Name == "B");
+    }
+
+    [Fact]
+    public void FilterMetadata_Is_Populated_For_The_Active_Target()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace Test;
+
+            public sealed record Foo(int X);
+
+            [ApiController]
+            public sealed class FooController : ControllerBase
+            {
+                [HttpGet] public ActionResult<Foo> Get() => default!;
+            }
+            """);
+
+        var model = SymbolExtractor.ExtractFromCompilation(compilation, Options(target: "dotnet")).Model;
+
+        var foo = model.Types.OfType<RecordType>().First(t => t.Name == "Foo");
+        Assert.True(foo.Filter.PerTarget.ContainsKey("dotnet"));
+        var decision = foo.Filter.PerTarget["dotnet"];
+        Assert.True(decision.IsIncluded);
+        Assert.Equal("Default", decision.Reason);
+    }
+}

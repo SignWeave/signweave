@@ -31,11 +31,18 @@ internal static class RestExtractor
         ["Microsoft.AspNetCore.Mvc.HttpOptionsAttribute"] = RestMethod.Options,
     };
 
-    public static RestResource Extract(INamedTypeSymbol controller, TypeRegistry registry)
+    public static RestResource? Extract(INamedTypeSymbol controller, TypeRegistry registry, FilterContext filter)
     {
-        var name = controller.Name.EndsWith("Controller", StringComparison.Ordinal)
-            ? controller.Name[..^"Controller".Length]
-            : controller.Name;
+        // Apply filter: skip excluded controllers entirely.
+        var decision = filter.Resolve(controller);
+        if (!decision.IsIncluded)
+            return null;
+
+        // If [ClientRename] is set, use it verbatim; otherwise strip "Controller" suffix.
+        var name = decision.RenamedTo
+            ?? (controller.Name.EndsWith("Controller", StringComparison.Ordinal)
+                ? controller.Name[..^"Controller".Length]
+                : controller.Name);
 
         var routePrefix = ReadStringAttribute(controller, RouteAttributeFullName) ?? string.Empty;
 
@@ -61,7 +68,7 @@ internal static class RestExtractor
             Name = name,
             RoutePrefix = routePrefix,
             Operations = operations,
-            Filter = FilterMetadata.Empty,
+            Filter = filter.ToMetadata(decision),
         };
     }
 
