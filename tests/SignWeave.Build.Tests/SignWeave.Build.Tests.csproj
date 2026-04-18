@@ -10,6 +10,7 @@
     <PackageReference Include="Microsoft.Build.Framework" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.Build.Utilities.Core" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Scriban" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -19,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SignWeave.Build\SignWeave.Build.csproj" />
+    <ProjectReference Include="..\..\src\SignWeave.Core\SignWeave.Core.csproj" />
     <ProjectReference Include="..\..\samples\SampleBackend\SampleBackend.csproj" />
   </ItemGroup>
 
