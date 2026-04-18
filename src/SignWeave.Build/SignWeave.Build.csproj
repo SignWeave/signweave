@@ -32,10 +32,25 @@
     <None Include="build\SignWeave.Build.targets" Pack="true" PackagePath="build\" />
   </ItemGroup>
 
-  <Target Name="PackTaskBinaries" BeforeTargets="GenerateNuspec" DependsOnTargets="Build">
+  <!-- Publish to a side-folder so all transitive runtime DLLs (Roslyn, etc.) are gathered. -->
+  <PropertyGroup>
+    <_SignWeavePublishDir>$(BaseIntermediateOutputPath)task-publish\</_SignWeavePublishDir>
+  </PropertyGroup>
+
+  <Target Name="PackTaskBinaries" BeforeTargets="_GetPackageFiles">
+    <MSBuild Projects="$(MSBuildProjectFullPath)"
+             Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$(_SignWeavePublishDir);SelfContained=false;PublishSingleFile=false" />
     <ItemGroup>
-      <_SignWeaveTaskBinary Include="$(OutputPath)*.dll" />
+      <!-- Exclude only the MSBuild host-provided DLLs (always present in the MSBuild process).
+           Everything else — including Roslyn, MEF composition, and all transitive deps — must
+           travel with the package so the task can load them at runtime. -->
+      <_SignWeaveTaskBinary Include="$(_SignWeavePublishDir)*.dll"
+                            Exclude="$(_SignWeavePublishDir)Microsoft.Build.Framework.dll;$(_SignWeavePublishDir)Microsoft.Build.Utilities.Core.dll" />
       <None Include="@(_SignWeaveTaskBinary)" Pack="true" PackagePath="tasks\net8.0\" />
+      <!-- Roslyn MSBuildWorkspace uses an out-of-process BuildHost; bundle the entire folder. -->
+      <_SignWeaveBuildHostFile Include="$(_SignWeavePublishDir)BuildHost-netcore\**\*" />
+      <None Include="@(_SignWeaveBuildHostFile)" Pack="true" PackagePath="tasks\net8.0\BuildHost-netcore\%(RecursiveDir)" />
     </ItemGroup>
   </Target>
 

@@ -7,7 +7,7 @@
           Condition="'@(SignWeaveBackend)' != ''">
     <GenerateClientTask
         BackendProject="%(SignWeaveBackend.Identity)"
-        Target="%(SignWeaveBackend.Target)"
+        Target="%(SignWeaveBackend.GeneratorTarget)"
         OutputDir="%(SignWeaveBackend.OutputDir)"
         Config="%(SignWeaveBackend.Config)"
         RootNamespace="%(SignWeaveBackend.RootNamespace)" />

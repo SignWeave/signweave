@@ -1,7 +1,7 @@
 <Project>
   <ItemDefinitionGroup>
     <SignWeaveBackend>
-      <Target>typescript</Target>
+      <GeneratorTarget>typescript</GeneratorTarget>
       <OutputDir>$(MSBuildProjectDirectory)\generated</OutputDir>
       <Config></Config>
       <RootNamespace></RootNamespace>
