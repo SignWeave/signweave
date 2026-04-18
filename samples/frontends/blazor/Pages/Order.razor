@@ -1,0 +1,308 @@
+@page "/orders/{Id:guid}"
+@implements IAsyncDisposable
+@inject IOrdersClient OrdersClient
+@inject AppState AppState
+@inject Func<IOrderTrackingHubClient> HubFactory
+
+<PageTitle>Order @(ShortId(_orderId)) — SignWeave Delivery</PageTitle>
+
+<a href="/orders" class="back-link">← My Orders</a>
+
+@if (_loading)
+{
+    <p class="loading">Loading order…</p>
+}
+else if (_order is null)
+{
+    <p class="empty">Order not found.</p>
+}
+else
+{
+    <div style="display:flex;align-items:center;gap:16px;margin-bottom:8px">
+        <h1 style="margin:0">Order #@ShortId(_order.Id)</h1>
+        <span class="badge badge-@_order.Status.ToString()" data-testid="status-badge">
+            @FormatStatus(_order.Status)
+        </span>
+    </div>
+    <p class="text-muted">Placed @_order.PlacedAt.ToLocalTime().ToString("g")</p>
+    <p><strong>Total: @FormatPrice(_order.TotalCents)</strong></p>
+
+    <!-- Status timeline -->
+    @if (_order.Status != SampleBackend.Client.Contracts.OrderStatus.Cancelled)
+    {
+        <div class="timeline" role="list">
+            @foreach (var step in _timelineSteps)
+            {
+                var stepClass = GetStepClass(step, _order.Status);
+                <div class="timeline-step @stepClass" role="listitem">
+                    <div class="timeline-dot"></div>
+                    <span class="timeline-label">@FormatStatus(step)</span>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <div style="margin:24px 0;padding:16px;background:var(--surface);border-radius:8px">
+            <span class="badge badge-Cancelled">Cancelled</span>
+            @if (!string.IsNullOrEmpty(_cancellationReason))
+            {
+                <p style="margin-top:8px">Reason: @_cancellationReason</p>
+            }
+        </div>
+    }
+
+    <!-- Driver location (only while OutForDelivery) -->
+    @if (_order.Status == SampleBackend.Client.Contracts.OrderStatus.OutForDelivery
+         && _driverLocation is not null)
+    {
+        <div style="margin:16px 0;padding:16px;background:var(--surface);border-radius:8px">
+            <strong>Driver location</strong>
+            <p class="text-muted" style="margin-top:4px">
+                Driver is at @_driverLocation.Lat.ToString("F4"), @_driverLocation.Lng.ToString("F4"),
+                updated @TimeSince(_driverLocation.RecordedAt)
+            </p>
+        </div>
+    }
+
+    <!-- Order items -->
+    <div class="section-heading">Items</div>
+    @foreach (var item in _order.Items)
+    {
+        <div class="menu-item-row">
+            <div class="menu-item-info">
+                <span class="menu-item-name">@item.NameSnapshot</span>
+            </div>
+            <span>×@item.Quantity</span>
+            <span class="menu-item-price">@FormatPrice(item.Quantity * item.UnitPriceCents)</span>
+        </div>
+    }
+
+    <!-- Cancel button (only pre-delivery) -->
+    @if (_canCancel)
+    {
+        <div style="margin-top:24px">
+            @if (!_showCancelForm)
+            {
+                <button class="btn btn-danger" @onclick="() => _showCancelForm = true">
+                    Cancel Order
+                </button>
+            }
+            else
+            {
+                <div class="form-group">
+                    <label for="cancel-reason">Reason for cancellation</label>
+                    <input id="cancel-reason" class="form-control" @bind="_cancelReason"
+                           placeholder="e.g. Changed my mind" />
+                </div>
+                <div style="display:flex;gap:8px">
+                    <button class="btn btn-danger"
+                            disabled="@(string.IsNullOrWhiteSpace(_cancelReason) || _cancelling)"
+                            @onclick="CancelOrderAsync">
+                        @(_cancelling ? "Cancelling…" : "Confirm Cancel")
+                    </button>
+                    <button class="btn btn-outline" @onclick="() => _showCancelForm = false">
+                        Back
+                    </button>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private static readonly SampleBackend.Client.Contracts.OrderStatus[] _timelineSteps =
+    [
+        SampleBackend.Client.Contracts.OrderStatus.Placed,
+        SampleBackend.Client.Contracts.OrderStatus.Accepted,
+        SampleBackend.Client.Contracts.OrderStatus.Preparing,
+        SampleBackend.Client.Contracts.OrderStatus.OutForDelivery,
+        SampleBackend.Client.Contracts.OrderStatus.Delivered,
+    ];
+
+    private Guid _orderId;
+    private bool _loading = true;
+    private SampleBackend.Client.Contracts.Order? _order;
+    private SampleBackend.Client.Contracts.DriverLocation? _driverLocation;
+    private string? _cancellationReason;
+
+    private bool _showCancelForm;
+    private string _cancelReason = "";
+    private bool _cancelling;
+
+    private IOrderTrackingHubClient? _hub;
+    private IDisposable? _subStatus;
+    private IDisposable? _subDriver;
+    private IDisposable? _subCancelled;
+    private Microsoft.AspNetCore.SignalR.Client.HubConnection? _connection;
+
+    private bool _canCancel => _order?.Status is
+        SampleBackend.Client.Contracts.OrderStatus.Placed or
+        SampleBackend.Client.Contracts.OrderStatus.Accepted or
+        SampleBackend.Client.Contracts.OrderStatus.Preparing;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _orderId = Id;
+
+        try
+        {
+            _order = await OrdersClient.GetAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            AppState.ShowError($"Failed to load order: {ex.Message}");
+        }
+        finally
+        {
+            _loading = false;
+        }
+
+        // Connect to hub
+        try
+        {
+            _hub = HubFactory();
+            // Cast to get the underlying HubConnection for state tracking
+            if (_hub is SampleBackend.Client.Hubs.OrderTrackingHubClient concrete)
+            {
+                var field = typeof(SampleBackend.Client.Hubs.OrderTrackingHubClient)
+                    .GetField("_connection",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                _connection = field?.GetValue(concrete) as Microsoft.AspNetCore.SignalR.Client.HubConnection;
+
+                if (_connection is not null)
+                {
+                    _connection.Reconnecting += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Reconnecting; return Task.CompletedTask; };
+                    _connection.Reconnected += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected; return Task.CompletedTask; };
+                    _connection.Closed += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected; return Task.CompletedTask; };
+
+                    await _connection.StartAsync();
+                    AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected;
+                }
+            }
+
+            _subStatus = _hub.OnOrderStatusChanged((orderId, status, _) =>
+            {
+                if (orderId == Id.ToString())
+                {
+                    _order = _order is null ? null : _order with { Status = status };
+                    InvokeAsync(StateHasChanged);
+                }
+            });
+
+            _subDriver = _hub.OnDriverLocationUpdated((orderId, location) =>
+            {
+                if (orderId == Id.ToString())
+                {
+                    _driverLocation = location;
+                    InvokeAsync(StateHasChanged);
+                }
+            });
+
+            _subCancelled = _hub.OnOrderCancelled((orderId, reason, _) =>
+            {
+                if (orderId == Id.ToString())
+                {
+                    _cancellationReason = reason;
+                    if (_order is not null)
+                    {
+                        _order = _order with { Status = SampleBackend.Client.Contracts.OrderStatus.Cancelled };
+                    }
+                    InvokeAsync(StateHasChanged);
+                }
+            });
+
+            await _hub.SubscribeToOrderAsync(Id.ToString());
+        }
+        catch (Exception ex)
+        {
+            AppState.ShowError($"Hub connection failed: {ex.Message}");
+        }
+    }
+
+    private async Task CancelOrderAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_cancelReason) || _cancelling)
+        {
+            return;
+        }
+
+        _cancelling = true;
+        try
+        {
+            _order = await OrdersClient.CancelAsync(Id, new SampleBackend.Client.Contracts.CancelOrderRequest(_cancelReason));
+            _showCancelForm = false;
+        }
+        catch (Exception ex)
+        {
+            AppState.ShowError($"Failed to cancel order: {ex.Message}");
+        }
+        finally
+        {
+            _cancelling = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _subStatus?.Dispose();
+        _subDriver?.Dispose();
+        _subCancelled?.Dispose();
+
+        if (_hub is not null)
+        {
+            try
+            {
+                await _hub.UnsubscribeFromOrderAsync(Id.ToString());
+            }
+            catch { /* best effort */ }
+        }
+
+        if (_connection is not null)
+        {
+            AppState.ConnectionState = null;
+            await _connection.DisposeAsync();
+        }
+    }
+
+    private static string ShortId(Guid id) => id.ToString()[..8];
+
+    private static string FormatStatus(SampleBackend.Client.Contracts.OrderStatus status) => status switch
+    {
+        SampleBackend.Client.Contracts.OrderStatus.Placed => "Placed",
+        SampleBackend.Client.Contracts.OrderStatus.Accepted => "Accepted",
+        SampleBackend.Client.Contracts.OrderStatus.Preparing => "Preparing",
+        SampleBackend.Client.Contracts.OrderStatus.OutForDelivery => "Out for delivery",
+        SampleBackend.Client.Contracts.OrderStatus.Delivered => "Delivered",
+        SampleBackend.Client.Contracts.OrderStatus.Cancelled => "Cancelled",
+        _ => status.ToString()
+    };
+
+    private static string GetStepClass(
+        SampleBackend.Client.Contracts.OrderStatus step,
+        SampleBackend.Client.Contracts.OrderStatus current)
+    {
+        var order = Array.IndexOf(_timelineSteps, step);
+        var currentOrder = Array.IndexOf(_timelineSteps, current);
+        if (order < currentOrder) return "completed";
+        if (order == currentOrder) return "active";
+        return "";
+    }
+
+    private static string FormatPrice(int cents)
+    {
+        var euros = cents / 100;
+        var centsPart = (cents % 100).ToString().PadLeft(2, '0');
+        return $"€{euros}.{centsPart}";
+    }
+
+    private static string TimeSince(DateTimeOffset recorded)
+    {
+        var elapsed = DateTimeOffset.UtcNow - recorded;
+        if (elapsed.TotalSeconds < 60) return $"{(int)elapsed.TotalSeconds} seconds ago";
+        if (elapsed.TotalMinutes < 60) return $"{(int)elapsed.TotalMinutes} minutes ago";
+        return $"{(int)elapsed.TotalHours} hours ago";
+    }
+}

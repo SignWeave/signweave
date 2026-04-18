@@ -1,0 +1,104 @@
+@page "/restaurants/{Id:guid}"
+@inject IRestaurantsClient RestaurantsClient
+@inject AppState AppState
+
+<PageTitle>@(_restaurant?.Name ?? "Loading…") — SignWeave Delivery</PageTitle>
+
+<a href="/" class="back-link">← Restaurants</a>
+
+@if (_loading)
+{
+    <p class="loading">Loading…</p>
+}
+else if (_restaurant is null)
+{
+    <p class="empty">Restaurant not found.</p>
+}
+else
+{
+    <h1>@_restaurant.Name</h1>
+    <p>📍 @FormatAddress(_restaurant.Address)</p>
+
+    <div class="section-heading">Menu</div>
+
+    @foreach (var item in _restaurant.MenuItems)
+    {
+        <div class="menu-item-row">
+            <div class="menu-item-info">
+                <div class="menu-item-name @(item.IsAvailable ? "" : "text-muted")">@item.Name</div>
+                @if (!string.IsNullOrEmpty(item.Description))
+                {
+                    <div class="menu-item-desc">@item.Description</div>
+                }
+            </div>
+            <span class="menu-item-price">@FormatPrice(item.PriceCents)</span>
+            @if (item.IsAvailable)
+            {
+                var qty = CartQuantity(item.Id);
+                <button class="btn btn-primary btn-sm"
+                        @onclick="() => AppState.AddToCart(item.Id, item.Name, item.PriceCents, _restaurant!.Id)">
+                    Add@(qty > 0 ? $" ({qty})" : "")
+                </button>
+            }
+            else
+            {
+                <span class="text-muted">Sold out</span>
+            }
+        </div>
+    }
+}
+
+@if (AppState.CartCount > 0)
+{
+    <div class="cart-widget" data-testid="cart-widget">
+        <span data-testid="cart-count">@AppState.CartCount item@(AppState.CartCount != 1 ? "s" : "")</span>
+        <span>@FormatPrice(AppState.CartTotalCents)</span>
+        <a href="/checkout">Checkout</a>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private bool _loading = true;
+    private SampleBackend.Client.Contracts.RestaurantDetails? _restaurant;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _restaurant = await RestaurantsClient.GetAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            AppState.ShowError($"Failed to load restaurant: {ex.Message}");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        AppState.OnChange += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        AppState.OnChange -= StateHasChanged;
+    }
+
+    private int CartQuantity(Guid menuItemId)
+        => AppState.CartItems.FirstOrDefault(i => i.MenuItemId == menuItemId)?.Quantity ?? 0;
+
+    private static string FormatAddress(SampleBackend.Client.Contracts.Address a)
+        => $"{a.Line1}{(a.Line2 is not null ? ", " + a.Line2 : "")}, {a.PostalCode} {a.City}, {a.Country}";
+
+    private static string FormatPrice(int cents)
+    {
+        var euros = cents / 100;
+        var centsPart = (cents % 100).ToString().PadLeft(2, '0');
+        return $"€{euros}.{centsPart}";
+    }
+}

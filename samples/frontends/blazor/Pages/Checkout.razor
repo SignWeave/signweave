@@ -1,0 +1,216 @@
+@page "/checkout"
+@inject IRestaurantsClient RestaurantsClient
+@inject IOrdersClient OrdersClient
+@inject AppState AppState
+@inject NavigationManager Nav
+
+<PageTitle>Checkout — SignWeave Delivery</PageTitle>
+
+<h1>Checkout</h1>
+
+@if (AppState.CartItems.Count == 0)
+{
+    <p class="empty">Your cart is empty. <a href="/">Browse restaurants</a>.</p>
+}
+else
+{
+    <!-- Cart review -->
+    <div class="section-heading">Your order</div>
+    <div>
+        @foreach (var item in AppState.CartItems)
+        {
+            <div class="menu-item-row">
+                <div class="menu-item-info">
+                    <span class="menu-item-name">@item.Name</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <button class="btn btn-outline btn-sm"
+                            @onclick="() => AppState.DecrementCartItem(item.MenuItemId)">−</button>
+                    <span>@item.Quantity</span>
+                    <button class="btn btn-outline btn-sm"
+                            @onclick="() => AppState.IncrementCartItem(item.MenuItemId)">+</button>
+                    <button class="btn btn-danger btn-sm"
+                            @onclick="() => AppState.RemoveCartItem(item.MenuItemId)">✕</button>
+                </div>
+                <span class="menu-item-price">@FormatPrice(item.Quantity * item.UnitPriceCents)</span>
+            </div>
+        }
+        <div style="text-align:right;font-weight:700;margin-top:8px">
+            Total: @FormatPrice(AppState.CartTotalCents)
+        </div>
+    </div>
+
+    <!-- Delivery address -->
+    <div class="section-heading">Delivery address</div>
+    <div class="form-group">
+        <label for="line1">Line 1</label>
+        <input id="line1" class="form-control" @bind="_line1" placeholder="Street address" />
+    </div>
+    <div class="form-group">
+        <label for="line2">Line 2 (optional)</label>
+        <input id="line2" class="form-control" @bind="_line2" placeholder="Apartment, suite, etc." />
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div class="form-group">
+            <label for="city">City</label>
+            <input id="city" class="form-control" @bind="_city" />
+        </div>
+        <div class="form-group">
+            <label for="postal">Postal Code</label>
+            <input id="postal" class="form-control" @bind="_postalCode" />
+        </div>
+    </div>
+    <div class="form-group">
+        <label>Country</label>
+        <input class="form-control" value="DE" disabled />
+    </div>
+
+    <!-- Payment method -->
+    <div class="section-heading">Payment</div>
+    <div class="segmented-control" style="margin-bottom:16px">
+        <input type="radio" id="pm-card" name="payment" value="card"
+               checked="@(_paymentMethod == "card")"
+               @onchange='() => _paymentMethod = "card"' />
+        <label for="pm-card">Card</label>
+        <input type="radio" id="pm-cash" name="payment" value="cash"
+               checked="@(_paymentMethod == "cash")"
+               @onchange='() => _paymentMethod = "cash"' />
+        <label for="pm-cash">Cash</label>
+        <input type="radio" id="pm-wallet" name="payment" value="wallet"
+               checked="@(_paymentMethod == "wallet")"
+               @onchange='() => _paymentMethod = "wallet"' />
+        <label for="pm-wallet">Wallet</label>
+    </div>
+
+    @if (_paymentMethod == "card")
+    {
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+            <div class="form-group">
+                <label for="brand">Brand</label>
+                <select id="brand" class="form-control" @bind="_cardBrand">
+                    <option value="">Select…</option>
+                    <option value="Visa">Visa</option>
+                    <option value="Mastercard">Mastercard</option>
+                    <option value="Amex">Amex</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="last4">Last 4 digits</label>
+                <input id="last4" class="form-control" @bind="_cardLast4"
+                       maxlength="4" placeholder="1234" inputmode="numeric" />
+            </div>
+        </div>
+    }
+    else if (_paymentMethod == "cash")
+    {
+        <p class="text-muted">Pay the driver when they arrive.</p>
+    }
+    else if (_paymentMethod == "wallet")
+    {
+        <div class="form-group">
+            <label for="provider">Provider</label>
+            <select id="provider" class="form-control" @bind="_walletProvider">
+                <option value="">Select…</option>
+                <option value="PayPal">PayPal</option>
+                <option value="Apple Pay">Apple Pay</option>
+                <option value="Google Pay">Google Pay</option>
+            </select>
+        </div>
+    }
+
+    <button class="btn btn-primary" style="margin-top:16px"
+            disabled="@(!CanPlaceOrder || _placing)"
+            @onclick="PlaceOrderAsync">
+        @(_placing ? "Placing…" : "Place Order")
+    </button>
+}
+
+@code {
+    // Address fields
+    private string _line1 = "";
+    private string? _line2;
+    private string _city = "";
+    private string _postalCode = "";
+
+    // Payment
+    private string _paymentMethod = "card";
+    private string _cardBrand = "";
+    private string _cardLast4 = "";
+    private string _walletProvider = "";
+
+    private bool _placing;
+
+    private bool CanPlaceOrder =>
+        AppState.CartItems.Count > 0
+        && !string.IsNullOrWhiteSpace(_line1)
+        && !string.IsNullOrWhiteSpace(_city)
+        && !string.IsNullOrWhiteSpace(_postalCode)
+        && _paymentMethod switch
+        {
+            "card" => !string.IsNullOrWhiteSpace(_cardBrand) && _cardLast4.Length == 4,
+            "cash" => true,
+            "wallet" => !string.IsNullOrWhiteSpace(_walletProvider),
+            _ => false
+        };
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Pre-fill address from the first restaurant if cart is non-empty
+        // (best-effort convenience; no restaurant context is kept on the cart).
+        await Task.CompletedTask;
+    }
+
+    private async Task PlaceOrderAsync()
+    {
+        if (!CanPlaceOrder || _placing)
+        {
+            return;
+        }
+
+        _placing = true;
+        try
+        {
+            SampleBackend.Client.Contracts.PaymentMethod payment = _paymentMethod switch
+            {
+                "card" => new SampleBackend.Client.Contracts.CardPayment(_cardBrand, _cardLast4),
+                "cash" => new SampleBackend.Client.Contracts.CashPayment(),
+                "wallet" => new SampleBackend.Client.Contracts.WalletPayment(_walletProvider),
+                _ => throw new InvalidOperationException("Unknown payment method.")
+            };
+
+            var address = new SampleBackend.Client.Contracts.Address(
+                Line1: _line1,
+                Line2: string.IsNullOrWhiteSpace(_line2) ? null : _line2,
+                City: _city,
+                PostalCode: _postalCode,
+                Country: "DE");
+
+            // Derive RestaurantId from the first cart item (all items share one restaurant).
+            // In this sample we embed RestaurantId in AppState via a dedicated property.
+            var request = new SampleBackend.Client.Contracts.PlaceOrderRequest(
+                RestaurantId: AppState.CurrentRestaurantId ?? Guid.Empty,
+                Items: AppState.ToOrderItemDrafts(),
+                DeliveryAddress: address,
+                Payment: payment);
+
+            var order = await OrdersClient.PlaceAsync(request);
+            AppState.ClearCart();
+            Nav.NavigateTo($"/orders/{order.Id}");
+        }
+        catch (Exception ex)
+        {
+            AppState.ShowError($"Failed to place order: {ex.Message}");
+        }
+        finally
+        {
+            _placing = false;
+        }
+    }
+
+    private static string FormatPrice(int cents)
+    {
+        var euros = cents / 100;
+        var centsPart = (cents % 100).ToString().PadLeft(2, '0');
+        return $"€{euros}.{centsPart}";
+    }
+}
