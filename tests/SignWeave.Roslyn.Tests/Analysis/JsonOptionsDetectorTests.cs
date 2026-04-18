@@ -1,0 +1,144 @@
+using SignWeave.Core.IR;
+using SignWeave.Roslyn.Analysis;
+using SignWeave.Roslyn.Tests.Fixtures;
+
+namespace SignWeave.Roslyn.Tests.Analysis;
+
+public sealed class JsonOptionsDetectorTests
+{
+    [Fact]
+    public void Detects_CamelCase_Property_Naming_For_Rest_From_Standard_AddJsonOptions_Pattern()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o =>
+                o.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
+            """);
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.PropertyNaming);
+    }
+
+    [Fact]
+    public void Detects_StringEnumConverter_Naming_For_Rest()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o =>
+                o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
+            """);
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.DefaultEnumNaming);
+    }
+
+    [Fact]
+    public void Detects_Both_Naming_And_Enum_Converter_For_Rest_From_Multiline_Lambda()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o =>
+            {
+                o.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+                o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+            });
+            """);
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.PropertyNaming);
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.DefaultEnumNaming);
+    }
+
+    [Fact]
+    public void Detects_SignalR_Configuration_Independently_Of_Rest()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddSignalR().AddJsonProtocol(o =>
+            {
+                o.PayloadSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+                o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+            });
+            """);
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.CamelCase, context.SignalR.PropertyNaming);
+        Assert.Equal(NamingConvention.CamelCase, context.SignalR.DefaultEnumNaming);
+        Assert.Equal(NamingConvention.AsWritten, context.Rest.PropertyNaming);
+    }
+
+    [Fact]
+    public void Detects_Both_Surfaces_When_Configured()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            var builder = WebApplication.CreateBuilder(args);
+
+            builder.Services.AddControllers().AddJsonOptions(o =>
+            {
+                o.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+                o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+            });
+
+            builder.Services.AddSignalR().AddJsonProtocol(o =>
+            {
+                o.PayloadSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+                o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.KebabCaseLower));
+            });
+            """);
+
+        var (context, warnings) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.PropertyNaming);
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.DefaultEnumNaming);
+        Assert.Equal(NamingConvention.SnakeCase, context.SignalR.PropertyNaming);
+        Assert.Equal(NamingConvention.KebabCase, context.SignalR.DefaultEnumNaming);
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public void Falls_Back_To_AsWritten_With_Warning_When_No_Configuration_Detected()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+
+            var builder = WebApplication.CreateBuilder(args);
+            // Note: no AddControllers() / AddSignalR() / AddJsonOptions() / AddJsonProtocol() at all.
+            """);
+
+        var (context, warnings) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.AsWritten, context.Rest.PropertyNaming);
+        Assert.Equal(NamingConvention.AsWritten, context.Rest.DefaultEnumNaming);
+        Assert.Equal(NamingConvention.AsWritten, context.SignalR.PropertyNaming);
+        Assert.Equal(NamingConvention.AsWritten, context.SignalR.DefaultEnumNaming);
+        Assert.Equal(2, warnings.Count);   // One per surface.
+    }
+}
