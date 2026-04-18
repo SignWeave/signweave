@@ -29,4 +29,10 @@ public sealed record FilterDecision
     public required string Reason { get; init; }
 
     public IReadOnlyList<string> Tags { get; init; } = [];
+
+    /// <summary>
+    /// Target-language identifier override from <c>[ClientRename]</c> (or config-level
+    /// rename in a future extension). Null when the symbol keeps its source name.
+    /// </summary>
+    public string? RenamedTo { get; init; }
 }

@@ -19,6 +19,10 @@
     <PackageVersion Include="Scriban" Version="7.1.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Config / YAML">
+    <PackageVersion Include="YamlDotNet" Version="13.7.1" />
+  </ItemGroup>
+
   <ItemGroup Label="Test infrastructure">
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.0" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="8.10.0" />

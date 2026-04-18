@@ -173,7 +173,7 @@ public sealed class TypeGraphWalkerTests
             SignalR = new JsonContext { PropertyNaming = propertyNaming, DefaultEnumNaming = enumNaming },
         };
 
-        TypeGraphWalker.Walk(seed, registry, serialization, compilation);
+        TypeGraphWalker.Walk(seed, registry, serialization, compilation, new FilterContext("typescript", null));
 
         return (registry, registry.SnapshotOrdered());
     }

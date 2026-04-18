@@ -25,6 +25,7 @@ internal static class CliParser
         string? project = null;
         var target = "typescript";
         var output = "./generated";
+        string? config = null;
 
         for (var i = 1; i < args.Length; i++)
         {
@@ -57,6 +58,15 @@ internal static class CliParser
 
                     output = args[++i];
                     break;
+                case "--config":
+                    if (i + 1 >= args.Length)
+                    {
+                        errors.Add("--config requires a value.");
+                        break;
+                    }
+
+                    config = args[++i];
+                    break;
                 default:
                     errors.Add($"unknown argument: '{args[i]}'.");
                     break;
@@ -67,7 +77,7 @@ internal static class CliParser
             errors.Add("--project is required.");
 
         return new ParsedCli(
-            new CliOptions { Project = project, Target = target, Out = output },
+            new CliOptions { Project = project, Target = target, Out = output, Config = config },
             errors);
     }
 }

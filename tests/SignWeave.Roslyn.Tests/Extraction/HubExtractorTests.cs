@@ -136,6 +136,6 @@ public sealed class HubExtractorTests
         var discovery = Discovery.Run(compilation);
         var hub = Assert.Single(discovery.Hubs);
 
-        return HubExtractor.Extract(hub, new TypeRegistry());
+        return HubExtractor.Extract(hub, new TypeRegistry(), new FilterContext("typescript", null))!;
     }
 }

@@ -22,20 +22,25 @@ public static class SymbolExtractor
         var discovery = Discovery.Run(compilation);
 
         var registry = new TypeRegistry();
+        var filter = new FilterContext(options.Target, options.Config);
 
         var seedTypes = CollectSeedTypes(discovery);
-        TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation);
+        TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation, filter);
 
         // Extracting REST/Hub also registers their parameter/return types via TypeRefBuilder,
         // but TypeGraphWalker has already visited them. Run extraction last to keep the
         // registry stable.
         var rest = discovery.Controllers
-            .Select(c => RestExtractor.Extract(c, registry))
+            .Select(c => RestExtractor.Extract(c, registry, filter))
+            .Where(r => r is not null)
+            .Select(r => r!)
             .OrderBy(r => r.Name, StringComparer.Ordinal)
             .ToList();
 
         var hubs = discovery.Hubs
-            .Select(h => HubExtractor.Extract(h, registry))
+            .Select(h => HubExtractor.Extract(h, registry, filter))
+            .Where(h => h is not null)
+            .Select(h => h!)
             .OrderBy(h => h.Name, StringComparer.Ordinal)
             .ToList();
 

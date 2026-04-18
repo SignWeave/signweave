@@ -1,0 +1,69 @@
+using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.NamingConventions;
+
+namespace SignWeave.Config;
+
+public static class ConfigLoader
+{
+    private static readonly IDeserializer Deserializer = new DeserializerBuilder()
+        .WithNamingConvention(CamelCaseNamingConvention.Instance)
+        .IgnoreUnmatchedProperties()
+        .Build();
+
+    public static SignWeaveConfig Load(string filePath)
+    {
+        if (!File.Exists(filePath))
+            throw new ConfigException($"signweave.yaml not found at '{filePath}'.");
+
+        try
+        {
+            var yaml = File.ReadAllText(filePath);
+            return Parse(yaml);
+        }
+        catch (ConfigException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new ConfigException($"Failed to load config from '{filePath}': {ex.Message}", ex);
+        }
+    }
+
+    public static SignWeaveConfig Parse(string yaml)
+    {
+        if (string.IsNullOrWhiteSpace(yaml))
+            return new SignWeaveConfig();
+
+        try
+        {
+            var config = Deserializer.Deserialize<SignWeaveConfig>(yaml)
+                ?? new SignWeaveConfig();
+
+            ValidateTargets(config);
+
+            return config;
+        }
+        catch (ConfigException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new ConfigException($"Failed to parse signweave.yaml: {ex.Message}", ex);
+        }
+    }
+
+    private static void ValidateTargets(SignWeaveConfig config)
+    {
+        var seenNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var target in config.Targets)
+        {
+            if (string.IsNullOrWhiteSpace(target.Name))
+                throw new ConfigException("Every target must declare a non-empty 'name'.");
+
+            if (!seenNames.Add(target.Name))
+                throw new ConfigException($"Duplicate target name '{target.Name}' in signweave.yaml.");
+        }
+    }
+}

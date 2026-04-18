@@ -189,6 +189,6 @@ public sealed class RestExtractorTests
         var discovery = Discovery.Run(compilation);
         var controller = Assert.Single(discovery.Controllers);
 
-        return RestExtractor.Extract(controller, new TypeRegistry());
+        return RestExtractor.Extract(controller, new TypeRegistry(), new FilterContext("typescript", null))!;
     }
 }

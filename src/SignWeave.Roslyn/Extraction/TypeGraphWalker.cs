@@ -14,7 +14,8 @@ internal static class TypeGraphWalker
         IEnumerable<INamedTypeSymbol> seedTypes,
         TypeRegistry registry,
         SerializationContext serialization,
-        Compilation compilation)
+        Compilation compilation,
+        FilterContext filter)
     {
         var queue = new Queue<INamedTypeSymbol>();
         var seenSymbols = new HashSet<string>(StringComparer.Ordinal);
@@ -34,12 +35,13 @@ internal static class TypeGraphWalker
             switch (current.TypeKind)
             {
                 case TypeKind.Enum:
-                    var enumDef = BuildEnum(current, id, serialization);
-                    registry.Register(enumDef);
+                    var enumDef = BuildEnum(current, id, serialization, filter);
+                    if (enumDef is not null)
+                        registry.Register(enumDef);
                     break;
 
                 case TypeKind.Class or TypeKind.Struct when current.IsRecord || current.TypeKind is TypeKind.Class or TypeKind.Struct:
-                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation);
+                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter);
                     break;
             }
         }
@@ -51,8 +53,14 @@ internal static class TypeGraphWalker
         TypeRegistry registry,
         Queue<INamedTypeSymbol> queue,
         HashSet<string> seenSymbols,
-        Compilation compilation)
+        Compilation compilation,
+        FilterContext filter)
     {
+        // Apply filter: skip excluded types entirely.
+        var decision = filter.Resolve(type);
+        if (!decision.IsIncluded)
+            return;
+
         var fields = new List<FieldShape>();
         foreach (var member in type.GetMembers().OfType<IPropertySymbol>())
         {
@@ -85,16 +93,19 @@ internal static class TypeGraphWalker
             .Select(tp => new TypeParameter(tp.Name))
             .ToList();
 
+        // Use [ClientRename] if set; else use the source type name.
+        var emittedName = decision.RenamedTo ?? type.Name;
+
         var recordDef = new RecordType
         {
             Id = id,
-            Name = type.Name,
+            Name = emittedName,
             Namespace = type.ContainingNamespace?.IsGlobalNamespace == false
                 ? type.ContainingNamespace.ToDisplayString()
                 : null,
             XmlDoc = XmlDocReader.GetSummary(type),
             Source = null,
-            Filter = FilterMetadata.Empty,
+            Filter = filter.ToMetadata(decision),
             Fields = fields,
             TypeParameters = typeParameters,
             BaseType = baseId,
@@ -123,11 +134,11 @@ internal static class TypeGraphWalker
             var unionDef = new UnionType
             {
                 Id = new TypeId(id.Value + ":union"),
-                Name = type.Name,
+                Name = emittedName,
                 Namespace = recordDef.Namespace,
                 XmlDoc = recordDef.XmlDoc,
                 Source = null,
-                Filter = FilterMetadata.Empty,
+                Filter = filter.ToMetadata(decision),
                 Discriminator = new DiscriminatorStrategy
                 {
                     PropertyName = unionInfo.DiscriminatorPropertyName,
@@ -178,8 +189,13 @@ internal static class TypeGraphWalker
         };
     }
 
-    private static EnumType BuildEnum(INamedTypeSymbol enumSymbol, TypeId id, SerializationContext serialization)
+    private static EnumType? BuildEnum(INamedTypeSymbol enumSymbol, TypeId id, SerializationContext serialization, FilterContext filter)
     {
+        // Apply filter: skip excluded enums entirely.
+        var decision = filter.Resolve(enumSymbol);
+        if (!decision.IsIncluded)
+            return null;
+
         // Default to string-enum with the REST surface's default-enum naming.
         // (For SampleBackend both REST and SignalR use the same naming, so this is fine for v1.)
         EnumWireFormat wireFormat = new StringEnumWireFormat(serialization.Rest.DefaultEnumNaming);
@@ -203,16 +219,18 @@ internal static class TypeGraphWalker
             });
         }
 
+        var emittedName = decision.RenamedTo ?? enumSymbol.Name;
+
         return new EnumType
         {
             Id = id,
-            Name = enumSymbol.Name,
+            Name = emittedName,
             Namespace = enumSymbol.ContainingNamespace?.IsGlobalNamespace == false
                 ? enumSymbol.ContainingNamespace.ToDisplayString()
                 : null,
             XmlDoc = XmlDocReader.GetSummary(enumSymbol),
             Source = null,
-            Filter = FilterMetadata.Empty,
+            Filter = filter.ToMetadata(decision),
             WireFormat = wireFormat,
             Members = members,
         };
