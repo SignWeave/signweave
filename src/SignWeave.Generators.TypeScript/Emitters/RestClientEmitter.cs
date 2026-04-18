@@ -1,0 +1,222 @@
+using System.Text;
+using Scriban;
+using Scriban.Runtime;
+using SignWeave.Core.IR;
+
+namespace SignWeave.Generators.TypeScript.Emitters;
+
+internal static class RestClientEmitter
+{
+    public static IReadOnlyList<EmittedFile> Emit(Model model, GeneratorOptions options)
+    {
+        return new[]
+        {
+            EmitMainClient(model, options),
+            EmitRuntimeAdapter(options),
+        };
+    }
+
+    private static EmittedFile EmitMainClient(Model model, GeneratorOptions options)
+    {
+        var body = BuildBody(model);
+        var template = TemplateLoader.Load("rest_client");
+
+        var ctx = new TemplateContext();
+        var so = new ScriptObject();
+        so["banner"] = options.EmitBanner;
+        so["generator_version"] = options.GeneratorVersion;
+        so["ir_version"] = options.IrVersion;
+        so["body"] = body;
+        ctx.PushGlobal(so);
+
+        return new EmittedFile("rest-client.ts", template.Render(ctx));
+    }
+
+    private static EmittedFile EmitRuntimeAdapter(GeneratorOptions options)
+    {
+        var template = TemplateLoader.Load("runtime_http_adapter");
+
+        var ctx = new TemplateContext();
+        var so = new ScriptObject();
+        so["banner"] = options.EmitBanner;
+        so["generator_version"] = options.GeneratorVersion;
+        so["ir_version"] = options.IrVersion;
+        ctx.PushGlobal(so);
+
+        return new EmittedFile("runtime/http-adapter.ts", template.Render(ctx));
+    }
+
+    private static string BuildBody(Model model)
+    {
+        var sb = new StringBuilder();
+
+        foreach (var resource in model.Rest)
+        {
+            AppendInterface(sb, resource);
+            AppendFactory(sb, resource);
+        }
+
+        return sb.ToString();
+    }
+
+    private static void AppendInterface(StringBuilder sb, RestResource resource)
+    {
+        sb.Append("export interface ").Append(resource.Name).AppendLine("Client {");
+        foreach (var op in resource.Operations)
+        {
+            AppendDocComment(sb, op.XmlDoc, indent: "    ");
+            sb.Append("    ").Append(LowerFirst(op.Name)).Append('(');
+            sb.Append(BuildParameterList(op));
+            sb.Append("): Promise<");
+            sb.Append(BuildReturnType(op));
+            sb.AppendLine(">;");
+        }
+        sb.AppendLine("}").AppendLine();
+    }
+
+    private static void AppendFactory(StringBuilder sb, RestResource resource)
+    {
+        sb.Append("export function create").Append(resource.Name)
+          .Append("Client(adapter: HttpAdapter): ").Append(resource.Name).AppendLine("Client {")
+          .AppendLine("    return {");
+
+        foreach (var op in resource.Operations)
+        {
+            sb.Append("        async ").Append(LowerFirst(op.Name)).Append('(');
+            sb.Append(BuildParameterList(op));
+            sb.Append("): Promise<").Append(BuildReturnType(op)).AppendLine("> {");
+            AppendOperationBody(sb, resource, op);
+            sb.AppendLine("        },");
+        }
+
+        sb.AppendLine("    };").AppendLine("}").AppendLine();
+    }
+
+    private static void AppendOperationBody(StringBuilder sb, RestResource resource, RestOperation op)
+    {
+        var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
+        var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
+
+        // Build path with substitution.
+        var fullPath = "/" + Combine(resource.RoutePrefix, op.Path);
+        var pathExpr = "`" + ReplacePathParams(fullPath, pathParams) + "`";
+
+        sb.Append("            const response = await adapter.request({");
+        sb.AppendLine();
+        sb.Append("                method: \"").Append(op.Method.ToString().ToUpperInvariant()).AppendLine("\",");
+        sb.Append("                path: ").Append(pathExpr).AppendLine(",");
+
+        if (queryParams.Count > 0)
+        {
+            sb.AppendLine("                query: {");
+            foreach (var q in queryParams)
+            {
+                sb.Append("                    ").Append(q.Name).Append(": ");
+                sb.Append(QueryValueExpression(q));
+                sb.AppendLine(",");
+            }
+            sb.AppendLine("                },");
+        }
+
+        if (op.Body is not null)
+        {
+            sb.AppendLine("                headers: { \"Content-Type\": \"" + op.Body.ContentType + "\" },");
+            sb.AppendLine("                body: JSON.stringify(body),");
+        }
+
+        sb.AppendLine("            });");
+
+        var ret = BuildReturnType(op);
+        if (ret == "void")
+        {
+            sb.AppendLine("            void response;");
+            sb.AppendLine("            return;");
+        }
+        else
+        {
+            sb.Append("            return JSON.parse(response.body) as ").Append(ret).AppendLine(";");
+        }
+    }
+
+    private static string QueryValueExpression(RestParameter p)
+    {
+        // For non-string types, we still String() them; null/undefined handling happens at the adapter level.
+        var rendered = TypeRenderer.Render(p.Type);
+        if (rendered == "string")
+            return p.Name + (p.IsNullable ? " ?? undefined" : "");
+        return p.IsNullable
+            ? $"{p.Name} == null ? undefined : String({p.Name})"
+            : $"String({p.Name})";
+    }
+
+    private static string ReplacePathParams(string path, IReadOnlyList<RestParameter> pathParams)
+    {
+        // Replace `{name}` (with optional `:constraint`) in the path with `${name}`.
+        var result = path;
+        foreach (var p in pathParams)
+        {
+            // Naive: find `{name` followed by either `}` or `:...}`.
+            result = System.Text.RegularExpressions.Regex.Replace(
+                result,
+                @"\{" + System.Text.RegularExpressions.Regex.Escape(p.Name) + @"(:[^}]+)?\}",
+                "${" + p.Name + "}");
+        }
+        return result;
+    }
+
+    private static string Combine(string prefix, string path)
+    {
+        var p = prefix.Trim('/');
+        var s = path.Trim('/');
+        if (string.IsNullOrEmpty(p))
+            return s;
+        if (string.IsNullOrEmpty(s))
+            return p;
+        return p + "/" + s;
+    }
+
+    private static string BuildParameterList(RestOperation op)
+    {
+        var parts = new List<string>();
+
+        // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path))
+            parts.Add(BuildParameterDecl(p));
+
+        // Query params (preserve declaration order).
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query))
+            parts.Add(BuildParameterDecl(p));
+
+        // Body, if any.
+        if (op.Body is not null)
+            parts.Add("body: " + TypeRenderer.Render(op.Body.Type));
+
+        return string.Join(", ", parts);
+    }
+
+    private static string BuildParameterDecl(RestParameter p)
+    {
+        var typeExpr = TypeRenderer.Render(p.Type);
+        var nullSuffix = p.IsNullable ? " | null" : "";
+        var optional = p.IsRequired ? "" : "?";
+        return $"{p.Name}{optional}: {typeExpr}{nullSuffix}";
+    }
+
+    private static string BuildReturnType(RestOperation op)
+    {
+        var primary = op.Responses.FirstOrDefault();
+        if (primary?.Type is null)
+            return "void";
+        return TypeRenderer.Render(primary.Type);
+    }
+
+    private static string LowerFirst(string s)
+        => string.IsNullOrEmpty(s) ? s : char.ToLowerInvariant(s[0]) + s[1..];
+
+    private static void AppendDocComment(StringBuilder sb, string? doc, string indent)
+    {
+        if (string.IsNullOrWhiteSpace(doc))
+            return;
+        sb.Append(indent).Append("/** ").Append(doc.Replace("\n", " ")).AppendLine(" */");
+    }
+}

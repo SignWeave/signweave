@@ -1,0 +1,215 @@
+using SignWeave.Core.IR;
+using SignWeave.Generators.TypeScript.Emitters;
+
+namespace SignWeave.Generators.TypeScript.Tests.Emitters;
+
+public sealed class SchemaEmitterTests
+{
+    private static GeneratorOptions DefaultOptions => new()
+    {
+        IrVersion = "0.1.0",
+        GeneratorVersion = "0.1.0-test",
+        EmitBanner = false,
+    };
+
+    private static Model BuildModel(params TypeDefinition[] types)
+        => new()
+        {
+            Header = new ModelHeader
+            {
+                IrVersion = "0.1.0",
+                GeneratorVersion = "0.1.0-test",
+                SourceProjectName = "Test",
+            },
+            Types = types,
+            Hubs = [],
+            Rest = [],
+            Serialization = new SerializationContext
+            {
+                Rest = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.CamelCase },
+                SignalR = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.CamelCase },
+            },
+        };
+
+    [Fact]
+    public void Emits_Interface_For_Record_With_Required_Field()
+    {
+        var record = new RecordType
+        {
+            Id = new TypeId("Test.Foo"),
+            Name = "Foo",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields =
+            [
+                new FieldShape
+                {
+                    Name = "Name",
+                    Type = new PrimitiveRef(PrimitiveKind.String),
+                    IsRequired = true,
+                    IsNullable = false,
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(record), DefaultOptions);
+
+        Assert.Equal("schema.ts", file.RelativePath);
+        Assert.Contains("export interface Foo {", file.Contents);
+        Assert.Contains("Name: string;", file.Contents);
+    }
+
+    [Theory]
+    [InlineData(true, false, "Name: string;")]
+    [InlineData(true, true, "Name: string | null;")]
+    [InlineData(false, false, "Name?: string;")]
+    [InlineData(false, true, "Name?: string | null;")]
+    public void Emits_All_Four_Nullable_Optional_Combinations(bool isRequired, bool isNullable, string expectedDecl)
+    {
+        var record = new RecordType
+        {
+            Id = new TypeId("Test.Foo"),
+            Name = "Foo",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields =
+            [
+                new FieldShape
+                {
+                    Name = "Name",
+                    Type = new PrimitiveRef(PrimitiveKind.String),
+                    IsRequired = isRequired,
+                    IsNullable = isNullable,
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(record), DefaultOptions);
+        Assert.Contains(expectedDecl, file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Generic_Interface_With_Type_Parameters()
+    {
+        var record = new RecordType
+        {
+            Id = new TypeId("Test.Page<T>"),
+            Name = "Page",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            TypeParameters = [new TypeParameter("T")],
+            Fields =
+            [
+                new FieldShape { Name = "Items", Type = new ListTypeRef { Element = new TypeParameterRef("T"), Shape = CollectionShape.ReadOnlyList }, IsRequired = true, Filter = FilterMetadata.Empty },
+                new FieldShape { Name = "NextCursor", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = false, IsNullable = true, Filter = FilterMetadata.Empty },
+            ],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(record), DefaultOptions);
+
+        Assert.Contains("export interface Page<T> {", file.Contents);
+        Assert.Contains("Items: T[];", file.Contents);
+        Assert.Contains("NextCursor?: string | null;", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_String_Enum_As_Union_Of_Literals()
+    {
+        var enumType = new EnumType
+        {
+            Id = new TypeId("Test.Status"),
+            Name = "Status",
+            Filter = FilterMetadata.Empty,
+            WireFormat = new StringEnumWireFormat(NamingConvention.CamelCase),
+            Members =
+            [
+                new EnumMember { Name = "Placed", IntegerValue = 0, WireName = "placed" },
+                new EnumMember { Name = "OutForDelivery", IntegerValue = 3, WireName = "outForDelivery" },
+                new EnumMember { Name = "Delivered", IntegerValue = 4, WireName = "delivered" },
+            ],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(enumType), DefaultOptions);
+
+        Assert.Contains("export type Status = \"placed\" | \"outForDelivery\" | \"delivered\";", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Integer_Enum_As_Const_Enum()
+    {
+        var enumType = new EnumType
+        {
+            Id = new TypeId("Test.Status"),
+            Name = "Status",
+            Filter = FilterMetadata.Empty,
+            WireFormat = new IntegerEnumWireFormat(),
+            Members =
+            [
+                new EnumMember { Name = "Off", IntegerValue = 0, WireName = "Off" },
+                new EnumMember { Name = "On", IntegerValue = 1, WireName = "On" },
+            ],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(enumType), DefaultOptions);
+
+        Assert.Contains("export const enum Status {", file.Contents);
+        Assert.Contains("Off = 0,", file.Contents);
+        Assert.Contains("On = 1,", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Polymorphic_Union_With_Discriminator_Intersection()
+    {
+        var union = new UnionType
+        {
+            Id = new TypeId("Test.PaymentMethod:union"),
+            Name = "PaymentMethod",
+            Filter = FilterMetadata.Empty,
+            Discriminator = new DiscriminatorStrategy
+            {
+                PropertyName = "type",
+                Mapping = new Dictionary<string, TypeId>(StringComparer.Ordinal)
+                {
+                    ["card"] = new TypeId("Test.CardPayment"),
+                    ["cash"] = new TypeId("Test.CashPayment"),
+                },
+            },
+            Variants =
+            [
+                new UnionVariant { Discriminator = "card", Target = new TypeId("Test.CardPayment") },
+                new UnionVariant { Discriminator = "cash", Target = new TypeId("Test.CashPayment") },
+            ],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(union), DefaultOptions);
+
+        Assert.Contains("export type PaymentMethod =", file.Contents);
+        Assert.Contains("({ type: \"card\" } & CardPayment)", file.Contents);
+        Assert.Contains("({ type: \"cash\" } & CashPayment)", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Banner_When_Option_Is_Enabled()
+    {
+        var file = SchemaEmitter.Emit(
+            BuildModel(),
+            new GeneratorOptions
+            {
+                IrVersion = "1.2.3",
+                GeneratorVersion = "9.9.9",
+                EmitBanner = true,
+            });
+
+        Assert.Contains("Generated by SignWeave 9.9.9", file.Contents);
+        Assert.Contains("IR 1.2.3", file.Contents);
+    }
+
+    [Fact]
+    public void Skips_Banner_When_Option_Is_Disabled()
+    {
+        var file = SchemaEmitter.Emit(BuildModel(), DefaultOptions);
+        Assert.DoesNotContain("Generated by SignWeave", file.Contents);
+    }
+}

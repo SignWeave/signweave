@@ -1,0 +1,131 @@
+using System.Text;
+using Scriban;
+using Scriban.Runtime;
+using SignWeave.Core.IR;
+
+namespace SignWeave.Generators.TypeScript.Emitters;
+
+internal static class HubClientEmitter
+{
+    public static EmittedFile Emit(Model model, GeneratorOptions options)
+    {
+        var body = BuildBody(model);
+        var template = TemplateLoader.Load("hub_client");
+
+        var ctx = new TemplateContext();
+        var so = new ScriptObject();
+        so["banner"] = options.EmitBanner;
+        so["generator_version"] = options.GeneratorVersion;
+        so["ir_version"] = options.IrVersion;
+        so["body"] = body;
+        ctx.PushGlobal(so);
+
+        return new EmittedFile("hub-client.ts", template.Render(ctx));
+    }
+
+    private static string BuildBody(Model model)
+    {
+        var sb = new StringBuilder();
+        foreach (var hub in model.Hubs)
+        {
+            AppendInterface(sb, hub);
+            AppendFactory(sb, hub);
+        }
+        return sb.ToString();
+    }
+
+    private static void AppendInterface(StringBuilder sb, HubContract hub)
+    {
+        sb.Append("export interface ").Append(hub.Name).AppendLine("HubClient {");
+
+        // Server-invokable methods (client → server).
+        foreach (var method in hub.ServerMethods)
+        {
+            AppendDocComment(sb, method.XmlDoc, indent: "    ");
+            sb.Append("    ").Append(LowerFirst(method.Name)).Append('(');
+            sb.Append(BuildParameterList(method));
+            sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : TypeRenderer.Render(method.ReturnType)).AppendLine(">;");
+        }
+
+        if (hub.ServerMethods.Count > 0 && hub.ReceiverMethods.Count > 0)
+            sb.AppendLine();
+
+        // Receiver subscriptions (server → client).
+        foreach (var method in hub.ReceiverMethods)
+        {
+            AppendDocComment(sb, method.XmlDoc, indent: "    ");
+            sb.Append("    on").Append(method.Name).Append("(handler: (");
+            sb.Append(BuildParameterList(method));
+            sb.Append(") => void): Unsubscribe;");
+            sb.AppendLine();
+        }
+
+        sb.AppendLine("}").AppendLine();
+    }
+
+    private static void AppendFactory(StringBuilder sb, HubContract hub)
+    {
+        sb.Append("export function create").Append(hub.Name).AppendLine("HubClient(connection: HubConnection): " + hub.Name + "HubClient {")
+          .AppendLine("    return {");
+
+        // Server methods.
+        foreach (var method in hub.ServerMethods)
+        {
+            sb.Append("        ").Append(LowerFirst(method.Name)).Append('(');
+            sb.Append(BuildParameterList(method));
+            sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : TypeRenderer.Render(method.ReturnType)).Append("> {");
+            sb.AppendLine();
+            var args = method.Parameters.Count == 0 ? "" : ", " + string.Join(", ", method.Parameters.Select(p => p.Name));
+            if (method.ReturnType is null)
+                sb.Append("            return connection.invoke(\"").Append(method.Name).Append("\"").Append(args).AppendLine(");");
+            else
+                sb.Append("            return connection.invoke<").Append(TypeRenderer.Render(method.ReturnType)).Append(">(\"").Append(method.Name).Append("\"").Append(args).AppendLine(");");
+            sb.AppendLine("        },");
+        }
+
+        // Receiver methods.
+        foreach (var method in hub.ReceiverMethods)
+        {
+            sb.Append("        on").Append(method.Name).Append("(handler: (");
+            sb.Append(BuildParameterList(method));
+            sb.AppendLine(") => void): Unsubscribe {");
+
+            // Build a wrapper that forwards positional args to the typed handler.
+            var handlerArgs = string.Join(", ", method.Parameters.Select(p => p.Name));
+            sb.Append("            const wrapped = (");
+            sb.Append(string.Join(", ", method.Parameters.Select(p =>
+            {
+                var typeExpr = TypeRenderer.Render(p.Type);
+                var nullSuffix = p.IsNullable ? " | null" : "";
+                return $"{p.Name}: {typeExpr}{nullSuffix}";
+            })));
+            sb.Append(") => handler(").Append(handlerArgs).AppendLine(");");
+            sb.Append("            connection.on(\"").Append(method.Name).AppendLine("\", wrapped);");
+            sb.Append("            return () => connection.off(\"").Append(method.Name).AppendLine("\", wrapped);");
+            sb.AppendLine("        },");
+        }
+
+        sb.AppendLine("    };").AppendLine("}").AppendLine();
+    }
+
+    private static string BuildParameterList(HubMethod method)
+    {
+        return string.Join(", ", method.Parameters.Select(p =>
+        {
+            var typeExpr = TypeRenderer.Render(p.Type);
+            var nullSuffix = p.IsNullable ? " | null" : "";
+            var optional = p.IsRequired ? "" : "?";
+            return $"{p.Name}{optional}: {typeExpr}{nullSuffix}";
+        }));
+    }
+
+    private static string LowerFirst(string s)
+        => string.IsNullOrEmpty(s) ? s : char.ToLowerInvariant(s[0]) + s[1..];
+
+    private static void AppendDocComment(StringBuilder sb, string? doc, string indent)
+    {
+        if (string.IsNullOrWhiteSpace(doc))
+            return;
+        sb.Append(indent).Append("/** ").Append(doc.Replace("\n", " ")).AppendLine(" */");
+    }
+}
