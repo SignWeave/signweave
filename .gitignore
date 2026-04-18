@@ -42,3 +42,6 @@ artifacts/
 # OS
 .DS_Store
 Thumbs.db
+
+# Local Claude Code worktrees
+.worktrees/
