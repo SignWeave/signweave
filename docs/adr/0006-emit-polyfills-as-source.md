@@ -1,0 +1,20 @@
+# ADR 0006: Polyfills are emitted as source code, not pulled in via NuGet
+
+Date: 2026-04-18
+Status: Accepted
+
+## Context
+
+When the generated .NET client targets `netstandard2.0`, several types and language features that exist on `net8.0` are missing — `DateOnly`, `TimeOnly`, `init`-only setters' `IsExternalInit`, the modern nullable attributes (`MemberNotNullWhen`, etc.), and `required` member support, among others.
+
+Two approaches are viable for filling those gaps: (a) reference an external runtime polyfill NuGet package (e.g., the community `Polyfill` package), (b) emit the necessary polyfills inline as source files inside the generated client.
+
+## Decision
+
+SignWeave emits the necessary polyfills as source code into the generated output, gated behind feature-detection. The generated client introduces no runtime polyfill dependency.
+
+## Consequences
+
+- Easier: the generated NuGet package has zero runtime dependencies beyond `Microsoft.AspNetCore.SignalR.Client`; consumers can audit exactly what polyfills are present in their build; no transitive package conflicts with consumer projects that also use a polyfill library.
+- Harder: each polyfill must be written and maintained inside SignWeave; adopting a new C# language feature in generated code requires the generator to know how to emit a polyfill rather than just bumping a package version.
+- Risky: polyfill code may collide with consumer-defined types of the same name, particularly for well-known public types like `DateOnly`. Mitigated by emitting polyfills under an internal namespace (e.g., `<RootNamespace>.Internal.Polyfills`), using `internal` visibility wherever the language permits, and `[CompilerGenerated]` attribution to make their origin obvious.

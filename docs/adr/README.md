@@ -35,4 +35,13 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 
 ## Index
 
-_(No ADRs yet. They land here with a one-line description as they're written.)_
+- [ADR 0001 — IR in C#, templates in Scriban](0001-ir-csharp-templates-scriban.md)
+- [ADR 0002 — Nullability and optionality are two orthogonal flags](0002-nullability-optionality-orthogonal.md)
+- [ADR 0003 — C# source is the only input format for v1](0003-csharp-source-only-input.md)
+- [ADR 0004 — Filter precedence: Attribute > Config > Default](0004-filter-precedence.md)
+- [ADR 0005 — The .NET adapter emits a single multi-target csproj](0005-dotnet-multitarget-csproj.md)
+- [ADR 0006 — Polyfills are emitted as source code, not pulled in via NuGet](0006-emit-polyfills-as-source.md)
+- [ADR 0007 — Frontend-framework adapters compose on top of the TypeScript adapter](0007-adapter-composition.md)
+- [ADR 0008 — SignalR hubs must use `Hub<TClient>` or be annotated with `[HubReceiver]`](0008-signalr-hub-tclient-required.md)
+- [ADR 0009 — Enum naming policy is detected by parsing `Program.cs`](0009-enum-naming-from-programcs.md)
+- [ADR 0010 — Polymorphic types with non-uniform discriminator property names are a validator error](0010-polymorphism-discriminator-uniformity.md)
