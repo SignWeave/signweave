@@ -7,8 +7,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- ExcludeAssets="runtime" prevents the net9.0-only lib DLLs from being
+         added to deps.json. MSBuildLocator.RegisterDefaults() (called from the
+         test constructor below) registers an AssemblyResolve hook that serves
+         the real DLLs from the installed SDK before any MSBuild type is first
+         accessed, avoiding the net9.0 → System.Runtime 9.0.0.0 incompatibility. -->
     <PackageReference Include="Microsoft.Build.Framework" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.Build.Utilities.Core" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Locator" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Scriban" />
     <PackageReference Include="xunit" />
@@ -20,6 +26,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SignWeave.Build\SignWeave.Build.csproj" />
+    <!-- SignWeave.Build's ProjectReferences are PrivateAssets=all (pack isolation),
+         so Roslyn + generator DLLs don't flow through automatically. Reference them
+         directly so the test host can resolve all assemblies at runtime. -->
+    <ProjectReference Include="..\..\src\SignWeave.Roslyn\SignWeave.Roslyn.csproj" />
+    <ProjectReference Include="..\..\src\SignWeave.Generators.TypeScript\SignWeave.Generators.TypeScript.csproj" />
+    <ProjectReference Include="..\..\src\SignWeave.Generators.DotNet\SignWeave.Generators.DotNet.csproj" />
+    <ProjectReference Include="..\..\src\SignWeave.Generators.Vue\SignWeave.Generators.Vue.csproj" />
+    <ProjectReference Include="..\..\src\SignWeave.Generators.React\SignWeave.Generators.React.csproj" />
     <ProjectReference Include="..\..\src\SignWeave.Core\SignWeave.Core.csproj" />
     <ProjectReference Include="..\..\samples\SampleBackend\SampleBackend.csproj" />
   </ItemGroup>
