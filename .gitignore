@@ -53,3 +53,14 @@ launchSettings.json
 
 # Throwaway generator output
 tmp-output/
+
+# Generated SignWeave client output in sample frontends
+samples/frontends/blazor/generated/
+samples/frontends/*/src/generated/
+
+# Node / Playwright artefacts in sample frontends
+samples/frontends/**/node_modules/
+samples/frontends/**/dist/
+samples/frontends/**/playwright-report/
+samples/frontends/**/test-results/
+samples/frontends/**/.vite/
