@@ -117,7 +117,7 @@ public sealed class GenerateAgainstSampleBackendTests : IDisposable
         var stderr = new StringWriter();
 
         var exitCode = await GenerateCommand.RunAsync(
-            new CliOptions { Project = sampleProject, Target = "vue", Out = _outputDir },
+            new CliOptions { Project = sampleProject, Target = "gibberish", Out = _outputDir },
             stdout, stderr);
 
         Assert.Equal(1, exitCode);

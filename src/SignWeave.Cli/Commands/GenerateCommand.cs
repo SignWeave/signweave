@@ -5,12 +5,16 @@ using TsGenerator = SignWeave.Generators.TypeScript.TypeScriptGenerator;
 using TsOptions = SignWeave.Generators.TypeScript.GeneratorOptions;
 using DotNetGenerator = SignWeave.Generators.DotNet.DotNetGenerator;
 using DotNetOptions = SignWeave.Generators.DotNet.GeneratorOptions;
+using VueGen = SignWeave.Generators.Vue.VueGenerator;
+using VueOptions = SignWeave.Generators.Vue.GeneratorOptions;
+using ReactGen = SignWeave.Generators.React.ReactGenerator;
+using ReactOptions = SignWeave.Generators.React.GeneratorOptions;
 
 namespace SignWeave.Cli.Commands;
 
 internal static class GenerateCommand
 {
-    private static readonly string[] SupportedTargets = ["typescript", "dotnet"];
+    private static readonly string[] SupportedTargets = ["typescript", "dotnet", "vue", "react"];
 
     public static async Task<int> RunAsync(CliOptions options, TextWriter stdout, TextWriter stderr)
     {
@@ -74,6 +78,18 @@ internal static class GenerateCommand
                     IrVersion = "0.1.0",
                     GeneratorVersion = version,
                     RootNamespace = $"{sourceName}.Client",
+                }).Select(f => (f.RelativePath, f.Contents)).ToList(),
+
+                "vue" => VueGen.Generate(extraction.Model, new VueOptions
+                {
+                    IrVersion = "0.1.0",
+                    GeneratorVersion = version,
+                }).Select(f => (f.RelativePath, f.Contents)).ToList(),
+
+                "react" => ReactGen.Generate(extraction.Model, new ReactOptions
+                {
+                    IrVersion = "0.1.0",
+                    GeneratorVersion = version,
                 }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
                 _ => throw new InvalidOperationException("unreachable — target already validated"),

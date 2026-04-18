@@ -1,0 +1,51 @@
+using Scriban;
+using Scriban.Runtime;
+using SignWeave.Core.IR;
+using TsFile = SignWeave.Generators.TypeScript.EmittedFile;
+
+namespace SignWeave.Generators.React.Emitters;
+
+internal static class HooksEmitter
+{
+    public static IReadOnlyList<TsFile> EmitAll(Model model, GeneratorOptions options)
+    {
+        var files = new List<TsFile>();
+
+        foreach (var resource in model.Rest)
+            files.Add(EmitRestHook(resource, options));
+
+        foreach (var hub in model.Hubs)
+            files.Add(EmitHubHook(hub, options));
+
+        return files;
+    }
+
+    private static TsFile EmitRestHook(RestResource resource, GeneratorOptions options)
+    {
+        var template = TemplateLoader.Load("hook_rest");
+        var (ctx, so) = BuildContext(options);
+        so["resource_name"] = resource.Name;
+        var rendered = template.Render(ctx);
+        return new TsFile($"hooks/use{resource.Name}Client.ts", rendered);
+    }
+
+    private static TsFile EmitHubHook(HubContract hub, GeneratorOptions options)
+    {
+        var template = TemplateLoader.Load("hook_hub");
+        var (ctx, so) = BuildContext(options);
+        so["hub_name"] = hub.Name;
+        var rendered = template.Render(ctx);
+        return new TsFile($"hooks/use{hub.Name}Hub.ts", rendered);
+    }
+
+    private static (TemplateContext Ctx, ScriptObject So) BuildContext(GeneratorOptions options)
+    {
+        var ctx = new TemplateContext();
+        var so = new ScriptObject();
+        so["banner"] = options.EmitBanner;
+        so["generator_version"] = options.GeneratorVersion;
+        so["ir_version"] = options.IrVersion;
+        ctx.PushGlobal(so);
+        return (ctx, so);
+    }
+}
