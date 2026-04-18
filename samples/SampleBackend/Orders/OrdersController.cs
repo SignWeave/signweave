@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using SampleBackend.Common;
 using SampleBackend.Tracking;
 
@@ -10,11 +11,19 @@ public sealed class OrdersController : ControllerBase
 {
     private readonly IOrderStore _store;
     private readonly IOrderLifecycleScheduler _scheduler;
+    private readonly IHubContext<OrderTrackingHub, IOrderTrackingClient> _hub;
+    private readonly TimeProvider _clock;
 
-    public OrdersController(IOrderStore store, IOrderLifecycleScheduler scheduler)
+    public OrdersController(
+        IOrderStore store,
+        IOrderLifecycleScheduler scheduler,
+        IHubContext<OrderTrackingHub, IOrderTrackingClient> hub,
+        TimeProvider clock)
     {
         _store = store;
         _scheduler = scheduler;
+        _hub = hub;
+        _clock = clock;
     }
 
     [HttpGet]
@@ -63,6 +72,13 @@ public sealed class OrdersController : ControllerBase
             return BadRequest($"Cannot cancel an order in status '{current.Status}'.");
 
         var updated = await _store.UpdateStatusAsync(id, OrderStatus.Cancelled, ct);
+        if (updated is null)
+            return NotFound();
+
+        await _hub.Clients
+            .Group(OrderTrackingHub.GroupName(id.ToString()))
+            .OrderCancelled(id.ToString(), request.Reason, _clock.GetUtcNow());
+
         return Ok(updated);
     }
 }

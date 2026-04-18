@@ -54,6 +54,46 @@ public sealed class OrderTrackingEndToEndTests : IClassFixture<LiveSimulatorApiF
         Assert.Equal(OrderStatus.Accepted, status);
     }
 
+    [Fact(Timeout = 30_000)]
+    public async Task Cancelling_An_Order_Pushes_OrderCancelled_To_Subscribers()
+    {
+        var server = _factory.Server;
+
+        await using var connection = new HubConnectionBuilder()
+            .WithUrl(
+                new Uri(server.BaseAddress, "hubs/order-tracking"),
+                o => o.HttpMessageHandlerFactory = _ => server.CreateHandler())
+            .AddJsonProtocol(o =>
+            {
+                o.PayloadSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+                o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+            })
+            .Build();
+
+        var received = new TaskCompletionSource<string>();
+        connection.On<string, string, DateTimeOffset>("OrderCancelled",
+            (_, reason, _) => received.TrySetResult(reason));
+
+        await connection.StartAsync();
+
+        using var client = _factory.CreateClient();
+        var placedResponse = await client.PostAsJsonAsync("/orders",
+            new PlaceOrderRequest(RestaurantId, [new OrderItemDraft(PizzaId, 1)], SomeAddress, new CashPayment()),
+            Json);
+        var placed = await placedResponse.Content.ReadFromJsonAsync<Order>(Json);
+
+        await connection.InvokeAsync("SubscribeToOrder", placed!.Id.ToString());
+
+        var cancelResponse = await client.PostAsJsonAsync(
+            $"/orders/{placed.Id}/cancel",
+            new CancelOrderRequest("changed mind"),
+            Json);
+        Assert.Equal(System.Net.HttpStatusCode.OK, cancelResponse.StatusCode);
+
+        var reason = await received.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal("changed mind", reason);
+    }
+
     private static JsonSerializerOptions CreateJson()
     {
         var o = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };

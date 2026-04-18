@@ -77,12 +77,14 @@ public sealed class InMemoryOrderStore : IOrderStore
 
     public Task<Order?> UpdateStatusAsync(Guid id, OrderStatus newStatus, CancellationToken ct)
     {
-        if (!_orders.TryGetValue(id, out var current))
-            return Task.FromResult<Order?>(null);
-
-        var deliveredAt = newStatus == OrderStatus.Delivered ? _clock.GetUtcNow() : current.DeliveredAt;
-        var updated = current with { Status = newStatus, DeliveredAt = deliveredAt };
-        _orders[id] = updated;
-        return Task.FromResult<Order?>(updated);
+        while (_orders.TryGetValue(id, out var current))
+        {
+            var deliveredAt = newStatus == OrderStatus.Delivered ? _clock.GetUtcNow() : current.DeliveredAt;
+            var updated = current with { Status = newStatus, DeliveredAt = deliveredAt };
+            if (_orders.TryUpdate(id, updated, current))
+                return Task.FromResult<Order?>(updated);
+            // lost the race — re-read and retry
+        }
+        return Task.FromResult<Order?>(null);
     }
 }
