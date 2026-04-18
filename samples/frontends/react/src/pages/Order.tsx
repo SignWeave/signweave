@@ -1,0 +1,178 @@
+import { useEffect, useRef, useState } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import { HubConnectionState } from "@microsoft/signalr";
+import { useOrderTrackingHub } from "../generated/hooks/useOrderTrackingHub";
+import { useOrdersClient } from "../generated/hooks/useOrdersClient";
+import { fetchAdapter } from "../runtime";
+import { useCart } from "../context/CartContext";
+import type { Order as OrderType, OrderStatus, DriverLocation } from "../generated/schema";
+
+const STATUSES: OrderStatus[] = [
+    "placed",
+    "accepted",
+    "preparing",
+    "outForDelivery",
+    "delivered",
+];
+
+const STATUS_LABEL: Record<OrderStatus, string> = {
+    placed: "Placed",
+    accepted: "Accepted",
+    preparing: "Preparing",
+    outForDelivery: "Out for delivery",
+    delivered: "Delivered",
+    cancelled: "Cancelled",
+};
+
+function statusClass(s: OrderStatus): string {
+    return `status-${s.toLowerCase().replace(/\s+/g, "")}`;
+}
+
+export default function Order() {
+    const { id } = useParams<{ id: string }>();
+    const ordersClient = useOrdersClient(fetchAdapter);
+    const { state, error, client } = useOrderTrackingHub({
+        url: "/hubs/order-tracking",
+        autoConnect: true,
+    });
+    const { setConnectionState, setLastError } = useCart();
+
+    const [order, setOrder] = useState<OrderType | null>(null);
+    const [driverLocation, setDriverLocation] = useState<DriverLocation | null>(null);
+    const [loading, setLoading] = useState(true);
+    const subscribedRef = useRef(false);
+    const navigate = useNavigate();
+
+    // Sync hub state into CartContext so header dot updates
+    useEffect(() => {
+        setConnectionState(state);
+    }, [state, setConnectionState]);
+
+    // Sync hub error into CartContext
+    useEffect(() => {
+        if (error) setLastError(error);
+    }, [error, setLastError]);
+
+    // Load order details
+    useEffect(() => {
+        if (!id) return;
+        ordersClient
+            .get(id)
+            .then(setOrder)
+            .finally(() => setLoading(false));
+    }, [ordersClient, id]);
+
+    // Subscribe to hub events when client is ready
+    useEffect(() => {
+        if (!client || !id || subscribedRef.current) return;
+        subscribedRef.current = true;
+
+        void client.subscribeToOrder(id);
+
+        const unsub1 = client.onOrderStatusChanged((_orderId, newStatus) => {
+            setOrder(prev => (prev ? { ...prev, status: newStatus } : prev));
+        });
+
+        const unsub2 = client.onDriverLocationUpdated((_orderId, location) => {
+            setDriverLocation(location);
+        });
+
+        const unsub3 = client.onOrderCancelled((_orderId, _reason) => {
+            setOrder(prev => (prev ? { ...prev, status: "cancelled" } : prev));
+        });
+
+        return () => {
+            unsub1();
+            unsub2();
+            unsub3();
+            subscribedRef.current = false;
+        };
+    }, [client, id]);
+
+    const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+    if (loading) {
+        return (
+            <main className="container">
+                <p className="muted">Loading order…</p>
+            </main>
+        );
+    }
+
+    if (!order) {
+        return (
+            <main className="container">
+                <p className="muted">Order not found.</p>
+            </main>
+        );
+    }
+
+    const isCancelled = order.status === "cancelled";
+    const currentIdx = STATUSES.indexOf(order.status as OrderStatus);
+
+    return (
+        <main className="container">
+            <a
+                href="#"
+                className="back-link"
+                onClick={e => { e.preventDefault(); navigate("/orders"); }}
+            >
+                &larr; Back to orders
+            </a>
+            <h1>Order #{order.id.slice(0, 8)}</h1>
+            <p className="mt-8">
+                <span
+                    className={`status-badge ${statusClass(order.status)}`}
+                    data-testid="order-status"
+                >
+                    {STATUS_LABEL[order.status] ?? order.status}
+                </span>
+            </p>
+
+            {!isCancelled && (
+                <div className="timeline mt-16">
+                    {STATUSES.map((s, i) => {
+                        const cls =
+                            i < currentIdx ? "done" : i === currentIdx ? "active" : "";
+                        return (
+                            <div key={s} className={`timeline-step ${cls}`}>
+                                {STATUS_LABEL[s]}
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+
+            {state === HubConnectionState.Connected && (
+                <p className="caption muted mt-8">
+                    Live updates active
+                    {driverLocation && (
+                        <> · Driver at {driverLocation.lat.toFixed(4)}, {driverLocation.lng.toFixed(4)}</>
+                    )}
+                </p>
+            )}
+
+            <h2 className="mt-24">Items</h2>
+            <div className="mt-8">
+                {order.items.map((item, idx) => (
+                    <div key={idx} className="cart-row">
+                        <span className="cart-item-name">{item.nameSnapshot}</span>
+                        <span className="muted">×{item.quantity}</span>
+                        <span>{fmt(item.unitPriceCents * item.quantity)}</span>
+                    </div>
+                ))}
+                <div className="cart-row" style={{ fontWeight: 600 }}>
+                    <span className="cart-item-name">Total</span>
+                    <span>{fmt(order.totalCents)}</span>
+                </div>
+            </div>
+
+            <h2 className="mt-24">Delivery address</h2>
+            <p className="mt-8">
+                {order.deliveryAddress.line1}
+                {order.deliveryAddress.line2 && <>, {order.deliveryAddress.line2}</>}
+                , {order.deliveryAddress.city} {order.deliveryAddress.postalCode}
+            </p>
+        </main>
+    );
+}
