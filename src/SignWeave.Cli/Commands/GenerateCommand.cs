@@ -1,11 +1,16 @@
 using SignWeave.Cli.Cli;
-using SignWeave.Generators.TypeScript;
 using SignWeave.Roslyn.Extraction;
+using TsGenerator = SignWeave.Generators.TypeScript.TypeScriptGenerator;
+using TsOptions = SignWeave.Generators.TypeScript.GeneratorOptions;
+using DotNetGenerator = SignWeave.Generators.DotNet.DotNetGenerator;
+using DotNetOptions = SignWeave.Generators.DotNet.GeneratorOptions;
 
 namespace SignWeave.Cli.Commands;
 
 internal static class GenerateCommand
 {
+    private static readonly string[] SupportedTargets = ["typescript", "dotnet"];
+
     public static async Task<int> RunAsync(CliOptions options, TextWriter stdout, TextWriter stderr)
     {
         if (string.IsNullOrEmpty(options.Project))
@@ -20,42 +25,56 @@ internal static class GenerateCommand
             return 1;
         }
 
-        if (!string.Equals(options.Target, "typescript", StringComparison.Ordinal))
+        if (!SupportedTargets.Contains(options.Target, StringComparer.Ordinal))
         {
-            stderr.WriteLine($"error: target '{options.Target}' is not supported. v1 only supports 'typescript'.");
+            stderr.WriteLine($"error: target '{options.Target}' is not supported. Supported targets: {string.Join(", ", SupportedTargets)}.");
             return 1;
         }
 
         try
         {
             var version = ToolVersion();
+            var sourceName = Path.GetFileNameWithoutExtension(options.Project);
+
             var extraction = await SymbolExtractor.ExtractFromProjectAsync(options.Project, new ExtractionOptions
             {
                 IrVersion = "0.1.0",
                 GeneratorVersion = version,
-                SourceProjectName = Path.GetFileNameWithoutExtension(options.Project),
+                SourceProjectName = sourceName,
                 Target = options.Target,
             });
 
             foreach (var warning in extraction.Warnings)
                 stderr.WriteLine("warning: " + warning);
 
-            var files = TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions
+            var files = options.Target switch
             {
-                IrVersion = "0.1.0",
-                GeneratorVersion = version,
-                Target = options.Target,
-            });
+                "typescript" => TsGenerator.Generate(extraction.Model, new TsOptions
+                {
+                    IrVersion = "0.1.0",
+                    GeneratorVersion = version,
+                    Target = options.Target,
+                }).Select(f => (f.RelativePath, f.Contents)).ToList(),
+
+                "dotnet" => DotNetGenerator.Generate(extraction.Model, new DotNetOptions
+                {
+                    IrVersion = "0.1.0",
+                    GeneratorVersion = version,
+                    RootNamespace = $"{sourceName}.Client",
+                }).Select(f => (f.RelativePath, f.Contents)).ToList(),
+
+                _ => throw new InvalidOperationException("unreachable — target already validated"),
+            };
 
             Directory.CreateDirectory(options.Out);
-            foreach (var file in files)
+            foreach (var (relativePath, contents) in files)
             {
-                var fullPath = Path.Combine(options.Out, file.RelativePath);
+                var fullPath = Path.Combine(options.Out, relativePath);
                 var dir = Path.GetDirectoryName(fullPath);
                 if (!string.IsNullOrEmpty(dir))
                     Directory.CreateDirectory(dir);
 
-                await File.WriteAllTextAsync(fullPath, file.Contents);
+                await File.WriteAllTextAsync(fullPath, contents);
                 stdout.WriteLine("wrote " + fullPath);
             }
 
