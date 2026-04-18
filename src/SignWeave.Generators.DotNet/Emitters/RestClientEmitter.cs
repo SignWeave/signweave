@@ -1,0 +1,313 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Scriban;
+using Scriban.Runtime;
+using SignWeave.Core.IR;
+
+namespace SignWeave.Generators.DotNet.Emitters;
+
+internal static class RestClientEmitter
+{
+    private static readonly Regex RouteParamRegex = new(@"\{([^:?\}]+)(?::[^}]+)?\}", RegexOptions.Compiled);
+
+    public static EmittedFile Emit(Model model, GeneratorOptions options)
+    {
+        var body = BuildBody(model);
+        var template = TemplateLoader.Load("rest_clients");
+
+        var ctx = new TemplateContext();
+        var so = new ScriptObject();
+        so["banner"] = options.EmitBanner;
+        so["generator_version"] = options.GeneratorVersion;
+        so["ir_version"] = options.IrVersion;
+        so["root_namespace"] = options.RootNamespace;
+        so["body"] = body;
+        ctx.PushGlobal(so);
+
+        return new EmittedFile("Rest/RestClients.cs", template.Render(ctx));
+    }
+
+    private static string BuildBody(Model model)
+    {
+        var sb = new StringBuilder();
+        foreach (var resource in model.Rest)
+        {
+            AppendInterface(sb, resource);
+            AppendClass(sb, resource);
+        }
+        return sb.ToString();
+    }
+
+    private static void AppendInterface(StringBuilder sb, RestResource resource)
+    {
+        sb.Append("public interface I").Append(resource.Name).AppendLine("Client");
+        sb.AppendLine("{");
+        foreach (var op in resource.Operations)
+        {
+            AppendDocComment(sb, op.XmlDoc, indent: "    ");
+            sb.Append("    ").Append(BuildReturnType(op)).Append(' ').Append(op.Name).Append("Async(");
+            sb.Append(BuildParameterList(op));
+            sb.AppendLine(");");
+        }
+        sb.AppendLine("}").AppendLine();
+    }
+
+    private static void AppendClass(StringBuilder sb, RestResource resource)
+    {
+        sb.Append("public sealed class ").Append(resource.Name).Append("Client : I").Append(resource.Name).AppendLine("Client");
+        sb.AppendLine("{");
+        sb.AppendLine("    private readonly global::System.Net.Http.HttpClient _http;");
+        sb.AppendLine("    private readonly global::System.Text.Json.JsonSerializerOptions _json;");
+        sb.AppendLine();
+        sb.Append("    public ").Append(resource.Name).AppendLine("Client(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions? json = null)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        _http = http;");
+        sb.AppendLine("        _json = json ?? new global::System.Text.Json.JsonSerializerOptions();");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+
+        foreach (var op in resource.Operations)
+        {
+            AppendMethodBody(sb, resource, op);
+        }
+
+        sb.AppendLine("}").AppendLine();
+    }
+
+    private static void AppendMethodBody(StringBuilder sb, RestResource resource, RestOperation op)
+    {
+        sb.Append("    public async ").Append(BuildReturnType(op)).Append(' ').Append(op.Name).Append("Async(");
+        sb.Append(BuildParameterList(op));
+        sb.AppendLine(")");
+        sb.AppendLine("    {");
+
+        var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
+        var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
+
+        var fullPath = Combine(resource.RoutePrefix, op.Path);
+
+        // Emit one local variable per path segment so that the global:: qualifier
+        // never lands inside a $"..." interpolation hole (which is invalid when
+        // targeting netstandard2.0, even with LangVersion=12).
+        var segVarNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var p in pathParams)
+        {
+            var segVarName = "__seg_" + p.Name;
+            segVarNames[p.Name] = segVarName;
+            var encodeExpr = BuildPathEncodeExpression(p);
+            sb.Append("        var ").Append(segVarName).Append(" = ").Append(encodeExpr).AppendLine(";");
+        }
+
+        var pathExpr = BuildPathExpression(fullPath, pathParams, segVarNames);
+        sb.Append("        var path = ").Append(pathExpr).AppendLine(";");
+
+        if (queryParams.Count > 0)
+        {
+            sb.AppendLine("        var query = new global::System.Collections.Generic.List<string>();");
+            foreach (var q in queryParams)
+            {
+                var encode = BuildQueryEncodeExpression(q);
+                if (q.IsNullable || !q.IsRequired)
+                {
+                    sb.Append("        if (").Append(q.Name).AppendLine(" is not null)");
+                    sb.Append("            query.Add(\"").Append(q.Name).Append("=\" + ").Append(encode).AppendLine(");");
+                }
+                else
+                {
+                    sb.Append("        query.Add(\"").Append(q.Name).Append("=\" + ").Append(encode).AppendLine(");");
+                }
+            }
+            sb.AppendLine("        var url = query.Count > 0 ? path + \"?\" + string.Join(\"&\", query) : path;");
+        }
+        else
+        {
+            sb.AppendLine("        var url = path;");
+        }
+
+        switch (op.Method)
+        {
+            case RestMethod.Get:
+                sb.AppendLine("        var response = await _http.GetAsync(url, ct).ConfigureAwait(false);");
+                break;
+            case RestMethod.Delete:
+                sb.AppendLine("        var response = await _http.DeleteAsync(url, ct).ConfigureAwait(false);");
+                break;
+            case RestMethod.Post:
+            case RestMethod.Put:
+            case RestMethod.Patch:
+                sb.Append("        var content = new global::System.Net.Http.ByteArrayContent(");
+                if (op.Body is not null)
+                    sb.Append("global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, _json)");
+                else
+                    sb.Append("global::System.Array.Empty<byte>()");
+                sb.AppendLine(");");
+                sb.AppendLine("        content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue(\"application/json\");");
+                sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.").Append(op.Method.ToString()).AppendLine(", url) { Content = content };");
+                sb.AppendLine("        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);");
+                break;
+            case RestMethod.Head:
+            case RestMethod.Options:
+                sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.").Append(op.Method.ToString()).AppendLine(", url);");
+                sb.AppendLine("        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);");
+                break;
+        }
+
+        sb.AppendLine("        response.EnsureSuccessStatusCode();");
+
+        var returnType = BuildReturnType(op);
+        if (returnType == "global::System.Threading.Tasks.Task")
+        {
+            // Void return — nothing more to do.
+        }
+        else
+        {
+            // Task<T> — unwrap T, deserialize.
+            var innerType = returnType["global::System.Threading.Tasks.Task<".Length..^1];
+            sb.AppendLine("        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);");
+            sb.Append("        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<").Append(innerType)
+              .AppendLine(">(stream, _json, ct).ConfigureAwait(false)");
+            sb.AppendLine("            ?? throw new global::System.InvalidOperationException(\"Server returned null body.\");");
+        }
+
+        sb.AppendLine("    }");
+        sb.AppendLine();
+    }
+
+    private static string BuildPathExpression(string fullPath, IReadOnlyList<RestParameter> pathParams, IReadOnlyDictionary<string, string>? segVarNames = null)
+    {
+        if (pathParams.Count == 0)
+            return "\"" + EscapeForStringLiteral(fullPath) + "\"";
+
+        // Build an interpolated string.  Use the pre-declared local variable names (segVarNames)
+        // so that global:: qualifiers do NOT appear inside $"..." holes — which is invalid
+        // when targeting netstandard2.0 even with LangVersion=12.
+        var sb = new StringBuilder();
+        sb.Append("$\"");
+        var remaining = fullPath;
+
+        foreach (Match match in RouteParamRegex.Matches(fullPath))
+        {
+            var before = remaining[..remaining.IndexOf(match.Value, StringComparison.Ordinal)];
+            sb.Append(EscapeForInterpolatedStringLiteral(before));
+
+            var paramName = match.Groups[1].Value;
+            // If the caller pre-declared a local for this segment, reference that local.
+            // Otherwise fall back to the raw encode expression (only in the no-segVarNames path used by tests).
+            string valueExpr;
+            if (segVarNames is not null && segVarNames.TryGetValue(paramName, out var segVar))
+            {
+                valueExpr = segVar;
+            }
+            else
+            {
+                var param = pathParams.FirstOrDefault(p => p.Name == paramName);
+                valueExpr = param is null ? paramName : BuildPathEncodeExpression(param);
+            }
+
+            sb.Append('{').Append(valueExpr).Append('}');
+
+            remaining = remaining[(remaining.IndexOf(match.Value, StringComparison.Ordinal) + match.Value.Length)..];
+        }
+
+        sb.Append(EscapeForInterpolatedStringLiteral(remaining));
+        sb.Append('"');
+        return sb.ToString();
+    }
+
+    private static string BuildPathEncodeExpression(RestParameter p)
+    {
+        // Path params are required; no nullability concern. Just escape.
+        // Note: Guid.ToString() is culture-invariant, so no CultureInfo needed.
+        return p.Type switch
+        {
+            PrimitiveRef prim when prim.Kind == PrimitiveKind.String
+                => $"global::System.Uri.EscapeDataString({p.Name})",
+            PrimitiveRef prim when prim.Kind == PrimitiveKind.Guid
+                => $"global::System.Uri.EscapeDataString({p.Name}.ToString())",
+            PrimitiveRef
+                => $"global::System.Uri.EscapeDataString({p.Name}.ToString(global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)",
+            _ => $"global::System.Uri.EscapeDataString({p.Name}?.ToString() ?? string.Empty)",
+        };
+    }
+
+    private static string BuildQueryEncodeExpression(RestParameter p)
+    {
+        // When the param is optional or explicitly nullable, the C# type is nullable (e.g. int?).
+        // After the outer `is not null` guard the value is still typed as int?, so we use .Value
+        // to call the IFormatProvider overload.
+        var isNullableInSignature = p.IsNullable || !p.IsRequired;
+        return p.Type switch
+        {
+            PrimitiveRef prim when prim.Kind == PrimitiveKind.String
+                => $"global::System.Uri.EscapeDataString({p.Name})",
+            PrimitiveRef when isNullableInSignature
+                => $"global::System.Uri.EscapeDataString({p.Name}.Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture))",
+            PrimitiveRef
+                => $"global::System.Uri.EscapeDataString({p.Name}.ToString(global::System.Globalization.CultureInfo.InvariantCulture))",
+            _ => $"global::System.Uri.EscapeDataString({p.Name}?.ToString() ?? string.Empty)",
+        };
+    }
+
+    private static string BuildReturnType(RestOperation op)
+    {
+        var primary = op.Responses.FirstOrDefault();
+        if (primary?.Type is null)
+            return "global::System.Threading.Tasks.Task";
+        return $"global::System.Threading.Tasks.Task<{CSharpTypeRenderer.Render(primary.Type)}>";
+    }
+
+    private static string BuildParameterList(RestOperation op)
+    {
+        var parts = new List<string>();
+
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path))
+            parts.Add(BuildParameterDecl(p));
+
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query))
+            parts.Add(BuildParameterDecl(p));
+
+        if (op.Body is not null)
+            parts.Add(CSharpTypeRenderer.Render(op.Body.Type) + " body");
+
+        parts.Add("global::System.Threading.CancellationToken ct = default");
+
+        return string.Join(", ", parts);
+    }
+
+    private static string BuildParameterDecl(RestParameter p)
+    {
+        var typeExpr = CSharpTypeRenderer.Render(p.Type);
+        // Mark nullable if explicitly nullable OR if optional — optional params default to null,
+        // so the type must carry ? for value types as well.
+        if (p.IsNullable || !p.IsRequired)
+            typeExpr += "?";
+
+        var decl = $"{typeExpr} {p.Name}";
+
+        if (!p.IsRequired)
+            decl += " = null";
+
+        return decl;
+    }
+
+    private static string Combine(string prefix, string path)
+    {
+        var p = prefix.Trim('/');
+        var s = path.Trim('/');
+        if (string.IsNullOrEmpty(p))
+            return s;
+        if (string.IsNullOrEmpty(s))
+            return p;
+        return p + "/" + s;
+    }
+
+    private static string EscapeForStringLiteral(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");
+    private static string EscapeForInterpolatedStringLiteral(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("{", "{{").Replace("}", "}}");
+
+    private static void AppendDocComment(StringBuilder sb, string? doc, string indent)
+    {
+        if (string.IsNullOrWhiteSpace(doc))
+            return;
+        sb.Append(indent).Append("/// <summary>").Append(doc.Replace("\n", " ")).AppendLine("</summary>");
+    }
+}

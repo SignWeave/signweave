@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <PackageId>SignWeave.Generators.DotNet</PackageId>
+    <Description>SignWeave output generator that emits a multi-target .NET client (records, REST, SignalR) from a SignWeave.Core IR.Model.</Description>
+    <PackageTags>dotnet;codegen;signweave;aspnetcore;signalr</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SignWeave.Core\SignWeave.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Scriban" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Templates\*.scriban" />
+  </ItemGroup>
+
+</Project>
