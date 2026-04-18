@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SampleBackend.Blazor</RootNamespace>
+    <!-- The .NET 11 preview Razor source generator emits enhanced #line directives
+         (startLine,startCol)-(endLine,endCol) format, which the C# 14 analyser then
+         treats as virtual compilation units. When those virtual units contain both
+         markup-derived and member-declaration content, CS9348 fires incorrectly.
+         Pinning RazorLangVersion=6.0 forces the generator to emit classic #line
+         directives, avoiding the false-positive. -->
+    <RazorLangVersion>6.0</RazorLangVersion>
+  </PropertyGroup>
+  <!-- Exclude all files under generated/ from direct compilation — they are compiled
+       as part of the generated SampleBackend.Client project, referenced below. -->
+  <ItemGroup>
+    <Compile Remove="generated\**" />
+    <Content Remove="generated\**" />
+    <EmbeddedResource Remove="generated\**" />
+    <None Remove="generated\**" />
+  </ItemGroup>
+
+  <!-- SignalR client is used directly in Program.cs (HubConnectionBuilder) and
+       AppState.cs (HubConnectionState). Microsoft.NET.Sdk.Web strips SignalR.Client
+       from the compile-reference list even with ExcludeAssets=none, because the SDK
+       merges all NuGet compile assets into ResolvedCompileFileDefinitions and then
+       FrameworkReference suppression removes anything that appears in the shared framework.
+       Work-around: keep the PackageReference for runtime/transitive resolution, but add
+       explicit <Reference> items that bypass the prune pipeline entirely. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.AspNetCore.SignalR.Client">
+      <HintPath>$(NuGetPackageRoot)microsoft.aspnetcore.signalr.client\8.0.26\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.AspNetCore.SignalR.Client.Core">
+      <HintPath>$(NuGetPackageRoot)microsoft.aspnetcore.signalr.client.core\8.0.26\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="Client.csproj" Private="false" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="generated\SampleBackend.Client.csproj" Condition="Exists('generated\SampleBackend.Client.csproj')" />
+  </ItemGroup>
+</Project>

@@ -39,6 +39,9 @@ artifacts/
 # Logs
 *.log
 
+# MSBuild binary logs
+*.binlog
+
 # OS
 .DS_Store
 Thumbs.db

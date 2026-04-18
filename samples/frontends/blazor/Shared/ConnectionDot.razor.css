@@ -1,0 +1,24 @@
+.connection-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.connection-dot--connected {
+    background: #10b981;
+}
+
+.connection-dot--reconnecting {
+    background: #f59e0b;
+}
+
+.connection-dot--disconnected {
+    background: #d62828;
+}
+
+.connection-dot--idle {
+    background: #6b7280;
+}
