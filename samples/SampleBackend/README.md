@@ -1,0 +1,67 @@
+# SampleBackend
+
+A minimal ASP.NET Core 8 host that demonstrates the kind of REST + SignalR
+backend SignWeave is designed to generate clients for. It models a customer-
+facing food-delivery flow: browse restaurants, place an order, then watch
+its lifecycle live.
+
+## Running
+
+```bash
+dotnet run --project samples/SampleBackend
+```
+
+The server listens on the default ASP.NET Core URL (e.g. `http://localhost:5099` —
+check the console output). Two restaurants are seeded with stable GUIDs at startup.
+
+## REST quickstart
+
+```bash
+# List restaurants
+curl http://localhost:5099/restaurants
+
+# Mama Lina's full menu
+curl http://localhost:5099/restaurants/11111111-1111-1111-1111-111111111111
+
+# Place an order (1× Pizza Margherita, paid in cash)
+curl -X POST http://localhost:5099/orders \
+  -H "Content-Type: application/json" \
+  -d '{
+    "restaurantId":"11111111-1111-1111-1111-111111111111",
+    "items":[{"menuItemId":"11111111-1111-1111-1111-000000000001","quantity":1}],
+    "deliveryAddress":{
+      "line1":"Karl-Marx-Str. 1","line2":null,
+      "city":"Berlin","postalCode":"12043","country":"DE"
+    },
+    "payment":{"type":"cash"}
+  }'
+```
+
+## SignalR live updates
+
+The hub is mapped at `/hubs/order-tracking`. Subscribe to an order to receive
+`OrderStatusChanged` events as the simulated lifecycle progresses
+(`Placed → Accepted → Preparing → OutForDelivery → Delivered`), plus
+`DriverLocationUpdated` pings while the driver is en route.
+
+```typescript
+import { HubConnectionBuilder } from "@microsoft/signalr";
+
+const connection = new HubConnectionBuilder()
+    .withUrl("http://localhost:5099/hubs/order-tracking")
+    .build();
+
+connection.on("OrderStatusChanged", (orderId, newStatus, at) => {
+    console.log(orderId, newStatus, at);
+});
+
+await connection.start();
+await connection.invoke("SubscribeToOrder", "<order-id-from-POST-/orders>");
+```
+
+## What this sample is for
+
+This is the reference input for `SignWeave.Roslyn` and the showroom against
+which the generated TypeScript client (and later Vue/React/.NET clients) is
+exercised. See `docs/superpowers/specs/2026-04-18-samplebackend-domain-design.md`
+for the design rationale.
