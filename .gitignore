@@ -45,3 +45,9 @@ Thumbs.db
 
 # Local Claude Code worktrees
 .worktrees/
+
+# ASP.NET launch profiles (user-local)
+launchSettings.json
+
+# Throwaway generator output
+tmp-output/
