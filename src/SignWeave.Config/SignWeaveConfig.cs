@@ -1,0 +1,13 @@
+namespace SignWeave.Config;
+
+/// <summary>
+/// Root schema of a <c>signweave.yaml</c> config file.
+/// </summary>
+public sealed record SignWeaveConfig
+{
+    public string? SourceProject { get; init; }
+
+    public SerializationOverride? Serialization { get; init; }
+
+    public List<TargetConfig> Targets { get; init; } = [];
+}
