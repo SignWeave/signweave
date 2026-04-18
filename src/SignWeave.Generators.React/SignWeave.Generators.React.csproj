@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <PackageId>SignWeave.Generators.React</PackageId>
+    <Description>SignWeave output generator emitting React 18+ hooks on top of the TypeScript adapter.</Description>
+    <PackageTags>react;typescript;codegen;signweave;aspnetcore;signalr</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SignWeave.Core\SignWeave.Core.csproj" />
+    <ProjectReference Include="..\SignWeave.Generators.TypeScript\SignWeave.Generators.TypeScript.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Scriban" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Templates\*.scriban" />
+  </ItemGroup>
+
+</Project>
