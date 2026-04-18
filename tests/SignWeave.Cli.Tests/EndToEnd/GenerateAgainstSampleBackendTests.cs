@@ -1,0 +1,140 @@
+using SignWeave.Cli.Cli;
+using SignWeave.Cli.Commands;
+using Xunit;
+
+namespace SignWeave.Cli.Tests.EndToEnd;
+
+/// <summary>
+/// Phase 1c milestone: invoke GenerateCommand against the real SampleBackend
+/// csproj via MSBuildWorkspace and assert the four expected files land on
+/// disk with the expected content shapes.
+/// </summary>
+public sealed class GenerateAgainstSampleBackendTests : IDisposable
+{
+    private readonly string _outputDir;
+
+    public GenerateAgainstSampleBackendTests()
+    {
+        _outputDir = Path.Combine(Path.GetTempPath(), "signweave-cli-test-" + Guid.NewGuid());
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_outputDir))
+        {
+            try
+            { Directory.Delete(_outputDir, recursive: true); }
+            catch { /* best effort */ }
+        }
+    }
+
+    [Fact]
+    public async Task Generate_Against_SampleBackend_Writes_Four_Files_With_Expected_Shapes()
+    {
+        var sampleProject = LocateSampleBackendCsproj();
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+
+        var options = new CliOptions
+        {
+            Project = sampleProject,
+            Target = "typescript",
+            Out = _outputDir,
+        };
+
+        var exitCode = await GenerateCommand.RunAsync(options, stdout, stderr);
+
+        // If MSBuildWorkspace fails to load the project on this environment, GenerateCommand
+        // returns 1 with a stderr message. Surface that as a clear failure rather than a
+        // silent swallow.
+        Assert.True(exitCode == 0,
+            $"GenerateCommand failed with exit code {exitCode}.\n"
+            + $"stdout:\n{stdout}\n"
+            + $"stderr:\n{stderr}");
+
+        // Four expected files.
+        Assert.True(File.Exists(Path.Combine(_outputDir, "schema.ts")), "schema.ts missing");
+        Assert.True(File.Exists(Path.Combine(_outputDir, "rest-client.ts")), "rest-client.ts missing");
+        Assert.True(File.Exists(Path.Combine(_outputDir, "hub-client.ts")), "hub-client.ts missing");
+        Assert.True(File.Exists(Path.Combine(_outputDir, "runtime", "http-adapter.ts")), "runtime/http-adapter.ts missing");
+
+        // Sanity-check the schema content.
+        var schema = await File.ReadAllTextAsync(Path.Combine(_outputDir, "schema.ts"));
+        Assert.Contains("export type PaymentMethod =", schema);
+        Assert.Contains("({ type: \"card\" } & CardPayment)", schema);
+        Assert.Contains("export type OrderStatus =", schema);
+        Assert.Contains("\"placed\"", schema);
+        Assert.Contains("\"outForDelivery\"", schema);
+
+        // REST: both controller interfaces and factory functions present.
+        var restClient = await File.ReadAllTextAsync(Path.Combine(_outputDir, "rest-client.ts"));
+        Assert.Contains("export interface RestaurantsClient", restClient);
+        Assert.Contains("export interface OrdersClient", restClient);
+        Assert.Contains("export function createRestaurantsClient(adapter: HttpAdapter)", restClient);
+        Assert.Contains("export function createOrdersClient(adapter: HttpAdapter)", restClient);
+
+        // Hub: server methods + receiver subscriptions present.
+        var hubClient = await File.ReadAllTextAsync(Path.Combine(_outputDir, "hub-client.ts"));
+        Assert.Contains("export interface OrderTrackingHubClient", hubClient);
+        Assert.Contains("subscribeToOrder(orderId: string): Promise<void>;", hubClient);
+        Assert.Contains("onOrderStatusChanged(handler:", hubClient);
+        Assert.Contains("onOrderCancelled(handler:", hubClient);
+    }
+
+    [Fact]
+    public async Task Generate_With_Missing_Project_Returns_Exit_Code_1()
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+
+        var exitCode = await GenerateCommand.RunAsync(
+            new CliOptions { Project = null, Out = _outputDir },
+            stdout, stderr);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("--project is required", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task Generate_With_Nonexistent_Project_Returns_Exit_Code_1()
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+
+        var exitCode = await GenerateCommand.RunAsync(
+            new CliOptions { Project = "Z:/nope/does-not-exist.csproj", Out = _outputDir },
+            stdout, stderr);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("project file not found", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task Generate_With_Unsupported_Target_Returns_Exit_Code_1()
+    {
+        var sampleProject = LocateSampleBackendCsproj();
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+
+        var exitCode = await GenerateCommand.RunAsync(
+            new CliOptions { Project = sampleProject, Target = "vue", Out = _outputDir },
+            stdout, stderr);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("not supported", stderr.ToString());
+    }
+
+    private static string LocateSampleBackendCsproj()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "samples", "SampleBackend", "SampleBackend.csproj");
+            if (File.Exists(candidate))
+                return candidate;
+            dir = dir.Parent;
+        }
+        throw new FileNotFoundException(
+            "Could not locate samples/SampleBackend/SampleBackend.csproj by walking up from " + AppContext.BaseDirectory);
+    }
+}
