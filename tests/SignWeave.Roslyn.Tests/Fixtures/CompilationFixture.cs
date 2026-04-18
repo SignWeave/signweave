@@ -82,6 +82,42 @@ internal static class CompilationFixture
             .ToList();
     }
 
+    public static CSharpCompilation BuildFromFolder(string folderPath, string assemblyName)
+    {
+        if (!Directory.Exists(folderPath))
+            throw new DirectoryNotFoundException($"Source folder not found: {folderPath}");
+
+        // Collect hand-written source files, skipping bin/ and obj/ build artifacts.
+        var sources = Directory.EnumerateFiles(folderPath, "*.cs", SearchOption.AllDirectories)
+            .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                     && !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Select(File.ReadAllText)
+            .ToList();
+
+        // SDK Web projects rely on auto-generated implicit global usings (e.g. System, System.Collections.Generic,
+        // Microsoft.AspNetCore.*). The generated file lives in obj/ which we normally skip, so we splice it back
+        // in when it exists — without it the compilation would fail on every BCL type.
+        var globalUsingsFile = Directory
+            .EnumerateFiles(folderPath, "*.GlobalUsings.g.cs", SearchOption.AllDirectories)
+            .FirstOrDefault();
+        if (globalUsingsFile is not null)
+            sources.Add(File.ReadAllText(globalUsingsFile));
+
+        var trees = sources.Select(s => CSharpSyntaxTree.ParseText(
+            s,
+            new CSharpParseOptions(LanguageVersion.CSharp12)));
+
+        // Use ConsoleApplication so top-level statement programs (Program.cs) compile cleanly.
+        // The extractor only reads type declarations and doesn't care about output kind.
+        return CSharpCompilation.Create(
+            assemblyName,
+            trees,
+            SharedReferences,
+            new CSharpCompilationOptions(
+                OutputKind.ConsoleApplication,
+                nullableContextOptions: NullableContextOptions.Enable));
+    }
+
     private static void AddAssemblyOf(List<MetadataReference> refs, Type type)
     {
         var location = type.Assembly.Location;

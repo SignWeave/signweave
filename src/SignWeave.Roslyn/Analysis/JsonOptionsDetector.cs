@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SignWeave.Core.IR;
 
@@ -20,6 +21,8 @@ internal static class JsonOptionsDetector
         foreach (var tree in compilation.SyntaxTrees)
         {
             var root = tree.GetRoot();
+            var semanticModel = compilation.GetSemanticModel(tree);
+
             foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 if (invocation.Expression is not MemberAccessExpressionSyntax member)
@@ -28,9 +31,9 @@ internal static class JsonOptionsDetector
                 var calleeName = member.Name.Identifier.ValueText;
 
                 if (calleeName == "AddJsonOptions")
-                    AbsorbLambda(invocation, rest);
+                    AbsorbLambda(invocation, rest, semanticModel);
                 else if (calleeName == "AddJsonProtocol")
-                    AbsorbLambda(invocation, signalR);
+                    AbsorbLambda(invocation, signalR, semanticModel);
             }
         }
 
@@ -43,10 +46,8 @@ internal static class JsonOptionsDetector
             warnings);
     }
 
-    private static void AbsorbLambda(InvocationExpressionSyntax invocation, SurfaceFindings findings)
+    private static void AbsorbLambda(InvocationExpressionSyntax invocation, SurfaceFindings findings, SemanticModel semanticModel)
     {
-        // Single argument expected: a lambda. We just walk the lambda body for both
-        // patterns (PropertyNamingPolicy assignment and StringEnumConverter add).
         if (invocation.ArgumentList.Arguments.Count != 1)
             return;
 
@@ -60,6 +61,37 @@ internal static class JsonOptionsDetector
         if (body is null)
             return;
 
+        // Pass 1: walk the lambda body itself for the two patterns we recognise.
+        AbsorbBody(body, findings);
+
+        // Pass 2: if the lambda body delegates to a local method (e.g. `o => ConfigureJson(o.X)`),
+        // resolve that method and walk its body too. One level deep.
+        foreach (var nestedInvocation in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+        {
+            var symbol = semanticModel.GetSymbolInfo(nestedInvocation).Symbol;
+            if (symbol is not IMethodSymbol method)
+                continue;
+            if (method.DeclaringSyntaxReferences.Length == 0)
+                continue;
+
+            foreach (var syntaxRef in method.DeclaringSyntaxReferences)
+            {
+                if (syntaxRef.GetSyntax() is MethodDeclarationSyntax decl
+                    && decl.Body is not null)
+                {
+                    AbsorbBody(decl.Body, findings);
+                }
+                else if (syntaxRef.GetSyntax() is LocalFunctionStatementSyntax localFunction
+                    && localFunction.Body is not null)
+                {
+                    AbsorbBody(localFunction.Body, findings);
+                }
+            }
+        }
+    }
+
+    private static void AbsorbBody(SyntaxNode body, SurfaceFindings findings)
+    {
         foreach (var assignment in body.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>())
         {
             if (assignment.Left is MemberAccessExpressionSyntax leftMember
@@ -76,14 +108,10 @@ internal static class JsonOptionsDetector
                 continue;
             if (addMember.Name.Identifier.ValueText != "Add")
                 continue;
-
-            // The receiver chain should end in `.Converters` somewhere.
             if (!IsConvertersAdd(addMember))
                 continue;
-
             if (add.ArgumentList.Arguments.Count != 1)
                 continue;
-
             if (add.ArgumentList.Arguments[0].Expression is not ObjectCreationExpressionSyntax creation)
                 continue;
 
@@ -97,7 +125,6 @@ internal static class JsonOptionsDetector
             if (typeName != "JsonStringEnumConverter")
                 continue;
 
-            // Constructor arg may be a JsonNamingPolicy.X reference.
             if (creation.ArgumentList?.Arguments.Count >= 1
                 && TryReadJsonNamingPolicy(creation.ArgumentList.Arguments[0].Expression, out var enumNaming))
             {
@@ -108,7 +135,6 @@ internal static class JsonOptionsDetector
 
     private static bool IsConvertersAdd(MemberAccessExpressionSyntax addMember)
     {
-        // The receiver of `.Add(...)` should be a member-access ending in `.Converters`.
         if (addMember.Expression is MemberAccessExpressionSyntax convertersMember
             && convertersMember.Name.Identifier.ValueText == "Converters")
         {
@@ -119,8 +145,6 @@ internal static class JsonOptionsDetector
 
     private static bool TryReadJsonNamingPolicy(ExpressionSyntax expr, out NamingConvention naming)
     {
-        // We look for `JsonNamingPolicy.X` (or `...JsonNamingPolicy.X`).
-        // Extract the rightmost member-access chain.
         if (expr is MemberAccessExpressionSyntax member)
         {
             var enumName = member.Expression switch
