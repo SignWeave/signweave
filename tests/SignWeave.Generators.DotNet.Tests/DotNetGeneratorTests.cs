@@ -6,7 +6,7 @@ namespace SignWeave.Generators.DotNet.Tests;
 public sealed class DotNetGeneratorTests
 {
     [Fact]
-    public void Generates_Seven_Files_From_Minimal_Model()
+    public void Generates_Eight_Files_From_Minimal_Model()
     {
         var model = new Model
         {
@@ -63,9 +63,10 @@ public sealed class DotNetGeneratorTests
             EmitBanner = false,
         });
 
-        Assert.Equal(7, files.Count);
+        Assert.Equal(8, files.Count);
         Assert.Contains(files, f => f.RelativePath == "Smoke.Client.csproj");
         Assert.Contains(files, f => f.RelativePath == "Directory.Build.props");
+        Assert.Contains(files, f => f.RelativePath == "Internal/GlobalUsings.cs");
         Assert.Contains(files, f => f.RelativePath == "Contracts.cs");
         Assert.Contains(files, f => f.RelativePath == "Rest/RestClients.cs");
         Assert.Contains(files, f => f.RelativePath == "Hubs/HubClients.cs");

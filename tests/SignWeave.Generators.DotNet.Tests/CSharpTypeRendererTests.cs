@@ -23,8 +23,12 @@ public sealed class CSharpTypeRendererTests
     [InlineData(PrimitiveKind.Uri, "global::System.Uri")]
     [InlineData(PrimitiveKind.DateTime, "global::System.DateTime")]
     [InlineData(PrimitiveKind.DateTimeOffset, "global::System.DateTimeOffset")]
-    [InlineData(PrimitiveKind.DateOnly, "global::System.DateOnly")]
-    [InlineData(PrimitiveKind.TimeOnly, "global::System.TimeOnly")]
+    // DateOnly / TimeOnly render unqualified — they resolve via the
+    // conditional global-using alias emitted by GlobalUsingsEmitter
+    // (DateTime / TimeSpan on netstandard2.0, real DateOnly / TimeOnly
+    // on net8.0+).
+    [InlineData(PrimitiveKind.DateOnly, "DateOnly")]
+    [InlineData(PrimitiveKind.TimeOnly, "TimeOnly")]
     [InlineData(PrimitiveKind.TimeSpan, "global::System.TimeSpan")]
     [InlineData(PrimitiveKind.Bytes, "byte[]")]
     [InlineData(PrimitiveKind.Object, "object")]

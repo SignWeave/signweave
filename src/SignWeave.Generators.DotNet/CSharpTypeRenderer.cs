@@ -39,8 +39,13 @@ internal static class CSharpTypeRenderer
         PrimitiveKind.Uri => "global::System.Uri",
         PrimitiveKind.DateTime => "global::System.DateTime",
         PrimitiveKind.DateTimeOffset => "global::System.DateTimeOffset",
-        PrimitiveKind.DateOnly => "global::System.DateOnly",
-        PrimitiveKind.TimeOnly => "global::System.TimeOnly",
+        // DateOnly/TimeOnly do not exist on netstandard2.0. The generator emits
+        // a conditional `global using` alias (see GlobalUsingsEmitter) so these
+        // identifiers resolve to DateTime/TimeSpan on netstandard2.0 and to the
+        // real types on net8.0+. Therefore render them unqualified — qualifying
+        // with `global::System.` would resolve to the missing real types on NS2.0.
+        PrimitiveKind.DateOnly => "DateOnly",
+        PrimitiveKind.TimeOnly => "TimeOnly",
         PrimitiveKind.TimeSpan => "global::System.TimeSpan",
         PrimitiveKind.Bytes => "byte[]",
         PrimitiveKind.Object => "object",

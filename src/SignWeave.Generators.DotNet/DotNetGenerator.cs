@@ -18,6 +18,7 @@ public static class DotNetGenerator
         {
             CsprojEmitter.Emit(model, options),
             DirectoryBuildPropsEmitter.Emit(model, options),
+            GlobalUsingsEmitter.Emit(model, options),
             ContractsEmitter.Emit(model, options),
             RestClientEmitter.Emit(model, options),
             HubClientEmitter.Emit(model, options),
