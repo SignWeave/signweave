@@ -58,6 +58,13 @@ public sealed class CsprojEmitterTests
     }
 
     [Fact]
+    public void Opts_Out_Of_Central_Package_Management_Inheritance()
+    {
+        var file = CsprojEmitter.Emit(EmptyModel(), DefaultOptions);
+        Assert.Contains("<ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>", file.Contents);
+    }
+
+    [Fact]
     public void Honors_RootNamespace_Option()
     {
         var file = CsprojEmitter.Emit(EmptyModel(), new GeneratorOptions
