@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>SignWeave.Build</RootNamespace>
+    <PackageId>SignWeave.Build</PackageId>
+    <Description>MSBuild task that generates SignWeave clients as part of the build.</Description>
+    <PackageTags>msbuild;signweave;codegen;aspnetcore;signalr</PackageTags>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5100</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Build.Framework" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SignWeave.Config\SignWeave.Config.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\SignWeave.Roslyn\SignWeave.Roslyn.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\SignWeave.Generators.TypeScript\SignWeave.Generators.TypeScript.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\SignWeave.Generators.DotNet\SignWeave.Generators.DotNet.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\SignWeave.Generators.Vue\SignWeave.Generators.Vue.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\SignWeave.Generators.React\SignWeave.Generators.React.csproj" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="build\SignWeave.Build.props" Pack="true" PackagePath="build\" />
+    <None Include="build\SignWeave.Build.targets" Pack="true" PackagePath="build\" />
+  </ItemGroup>
+
+  <Target Name="PackTaskBinaries" BeforeTargets="GenerateNuspec" DependsOnTargets="Build">
+    <ItemGroup>
+      <_SignWeaveTaskBinary Include="$(OutputPath)*.dll" />
+      <None Include="@(_SignWeaveTaskBinary)" Pack="true" PackagePath="tasks\net8.0\" />
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -15,6 +15,11 @@
     <PackageVersion Include="Microsoft.Build.Locator" Version="1.7.8" />
   </ItemGroup>
 
+  <ItemGroup Label="MSBuild integration">
+    <PackageVersion Include="Microsoft.Build.Framework" Version="17.12.50" />
+    <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="17.12.50" />
+  </ItemGroup>
+
   <ItemGroup Label="TypeScript generation">
     <PackageVersion Include="Scriban" Version="7.1.0" />
   </ItemGroup>
