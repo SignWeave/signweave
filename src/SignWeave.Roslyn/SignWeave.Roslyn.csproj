@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\SignWeave.Core\SignWeave.Core.csproj" />
     <ProjectReference Include="..\SignWeave.Attributes\SignWeave.Attributes.csproj" />
+    <ProjectReference Include="..\SignWeave.Config\SignWeave.Config.csproj" />
   </ItemGroup>
 
   <ItemGroup>
