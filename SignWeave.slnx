@@ -3,4 +3,7 @@
     <Project Path="src/SignWeave.Attributes/SignWeave.Attributes.csproj" />
     <Project Path="src/SignWeave.Core/SignWeave.Core.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/SampleBackend/SampleBackend.csproj" />
+  </Folder>
 </Solution>
