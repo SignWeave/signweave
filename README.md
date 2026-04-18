@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 -->
 
-> ⚠️ **Status: design phase, pre-alpha.** No packages are published yet. The code in this repo is being scaffolded. Watch the repo or check back later if you're here for a working release.
+> **Status: alpha-ready.** First alpha release is pending final validation via sample frontends. No packages on NuGet yet, but the code is working end-to-end against the SampleBackend and ready for early experimenters to clone and run locally.
 
 ---
 
@@ -52,7 +52,47 @@ SignWeave is an attempt to solve all of them in one coherent tool — by reading
 
 Single source of truth, one typed output per target, explicit opt-in and opt-out via `[ClientInclude]`/`[ClientExclude]` attributes or a `signweave.yaml` config file.
 
+## Installation
+
+SignWeave ships in two forms. Use whichever fits your workflow:
+
+### As a dotnet tool (CLI)
+
+```bash
+dotnet tool install -g SignWeave.Cli
+signweave generate --project path/to/Backend.csproj --target typescript --out ./src/generated
+```
+
+Supported targets: `typescript`, `vue`, `react`, `dotnet`.
+
+### As a build-integrated task (MSBuild)
+
+Create a tiny "client shim" csproj next to your backend:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SignWeave.Build" Version="1.0.0-alpha.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <SignWeaveBackend Include="..\Backend\Backend.csproj">
+      <GeneratorTarget>typescript</GeneratorTarget>
+      <OutputDir>$(MSBuildProjectDirectory)\generated</OutputDir>
+    </SignWeaveBackend>
+  </ItemGroup>
+</Project>
+```
+
+Then `dotnet build` (or your IDE) regenerates the client automatically whenever the backend changes. See [docs/quickstart.md](docs/quickstart.md) for a full walkthrough.
+
 ## Targets in v1
+
+All four targets below are implemented and tested end-to-end against the SampleBackend:
 
 - **TypeScript** base client (REST + SignalR, uses `@microsoft/signalr`)
 - **Vue 3 composables** that layer on the TS client
@@ -76,12 +116,6 @@ All targets draw from one IR, so changing a DTO on the server surfaces as a comp
 - Code that consumes non-ASP.NET backends (use something OpenAPI-based for that).
 - gRPC, GraphQL, or non-SignalR WebSockets.
 - Runtime auth, reconnect strategies, or other connection-management opinions — you bring your own.
-
-## Current state
-
-SignWeave is in the design phase. The architecture has been reviewed against a measured set of pitfalls in existing tools — see **[pitfall-reference.md](docs/pitfall-reference.md)** for the full audit.
-
-Phase 0 (scaffold + sample backend) and Phase 1 (Roslyn extractor + TypeScript adapter) are the active build surface. Follow the repo or watch releases to be notified when the first usable pre-release lands. Contributor-facing documentation (architecture overview, adapter-authoring guide) will land alongside the first alpha.
 
 ## A taste of the output
 
@@ -137,7 +171,7 @@ Right now, the most useful things to do:
 - Read the **[pitfall-reference.md](docs/pitfall-reference.md)** and tell us if your pain points aren't covered there.
 - Star the repo to follow release progress.
 
-Once Phase 0 lands (scaffold + sample backend), contributions of test cases, adapter improvements, or second-generation IR enhancements will be welcome. A proper `CONTRIBUTING.md` will land alongside the first alpha.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for dev-setup, commit conventions, and the ADR workflow.
 
 ## Prior art
 
