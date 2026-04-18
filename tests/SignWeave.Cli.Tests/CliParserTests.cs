@@ -114,4 +114,22 @@ public sealed class CliParserTests
 
         Assert.Contains(parsed.Errors, e => e.Contains("--config requires a value"));
     }
+
+    [Fact]
+    public void Generate_With_Target_Vue_Parses_Cleanly()
+    {
+        var parsed = CliParser.Parse(["generate", "--project", "Api.csproj", "--target", "vue"]);
+
+        Assert.Empty(parsed.Errors);
+        Assert.Equal("vue", parsed.Options.Target);
+    }
+
+    [Fact]
+    public void Generate_With_Target_React_Parses_Cleanly()
+    {
+        var parsed = CliParser.Parse(["generate", "--project", "Api.csproj", "--target", "react"]);
+
+        Assert.Empty(parsed.Errors);
+        Assert.Equal("react", parsed.Options.Target);
+    }
 }

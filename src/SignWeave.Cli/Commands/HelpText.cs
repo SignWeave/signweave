@@ -14,7 +14,7 @@ internal static class HelpText
         writer.WriteLine();
         writer.WriteLine("Options:");
         writer.WriteLine("    --project <csproj>    Path to the backend csproj (required).");
-        writer.WriteLine("    --target <name>       Output adapter to use (default: typescript).");
+        writer.WriteLine("    --target <name>       Output adapter (typescript|dotnet|vue|react; default: typescript).");
         writer.WriteLine("    --out <dir>           Output directory (default: ./generated).");
         writer.WriteLine("    --config <path>       Optional signweave.yaml config for filter/rename rules.");
         writer.WriteLine("    -h, --help            Show this help and exit.");
