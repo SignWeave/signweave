@@ -8,9 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Initial project scaffold (Directory.Build.props, Directory.Packages.props, solution).
-- `SignWeave.Attributes` skeleton with opt-in/opt-out attributes.
-- `SignWeave.Core` intermediate representation (IR) skeleton.
-- Pitfall reference documentation (`docs/pitfall-reference.md`).
+- `SignWeave.Attributes` — opt-in/opt-out attributes (`[ClientInclude]`, `[ClientExclude]`, `[ClientRename]`, `[HubReceiver]`, `[HubSendEvent]`).
+- `SignWeave.Core` — intermediate representation (IR) for REST + SignalR models with orthogonal nullability/optionality, first-class polymorphism (`UnionType` + `DiscriminatorStrategy`), and per-target filter metadata.
+- `SignWeave.Roslyn` — Roslyn-based extractor producing `Model` from an ASP.NET project, including `NullabilityAnalyzer`, `PolymorphismAnalyzer`, and `JsonOptionsDetector`.
+- `SignWeave.Config` — `signweave.yaml` loader + filter precedence (Attribute > Config > Default, per ADR 0004).
+- `SignWeave.Generators.TypeScript` — base TypeScript client: `schema.ts`, `rest-client.ts`, `hub-client.ts`, `runtime/http-adapter.ts`. Uses `@microsoft/signalr`.
+- `SignWeave.Generators.Vue` — Vue 3 composables layered on the TS client (`composables/use<Resource>Client.ts`, `composables/use<Hub>Hub.ts`).
+- `SignWeave.Generators.React` — React 18+ hooks layered on the TS client (`hooks/use<Resource>Client.ts`, `hooks/use<Hub>Hub.ts`).
+- `SignWeave.Generators.DotNet` — multi-targeted `netstandard2.0` + `net8.0` C# client with `DateOnly`/`TimeOnly` polyfills for NS2.0.
+- `SignWeave.Cli` — `dotnet tool install -g SignWeave.Cli` → `signweave generate` with `--target`, `--out`, `--config` flags.
+- `SignWeave.Build` — MSBuild task package. Consumer csproj declares `<SignWeaveBackend>` items with `GeneratorTarget` + `OutputDir` metadata; the task runs before `CoreCompile` and writes client files idempotently.
+- `samples/SampleBackend` — restaurant + order-tracking backend exercising polymorphism, camelCase enum naming, nullability edge cases, and SignalR server/receiver methods.
+- Documentation: README with installation + quickstart pointers, end-to-end `docs/quickstart.md`, expanded `CONTRIBUTING.md`, `docs/pitfall-reference.md`, ADRs 0001–0011.
+- Test suites across every library; end-to-end tests driving each adapter against `samples/SampleBackend`.
+- GitHub Actions CI building and testing on ubuntu-latest + windows-latest with .NET 9.0.x.
 - MIT license.
-- GitHub Actions CI for build + test.
