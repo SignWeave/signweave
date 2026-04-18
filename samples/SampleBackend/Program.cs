@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SampleBackend.Orders;
 using SampleBackend.Restaurants;
 using SampleBackend.Seeding;
 
@@ -13,7 +14,9 @@ builder.Services
     .AddSignalR()
     .AddJsonProtocol(o => ConfigureJson(o.PayloadSerializerOptions));
 
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IRestaurantStore>(_ => new InMemoryRestaurantStore(SeedData.Restaurants));
+builder.Services.AddSingleton<IOrderStore, InMemoryOrderStore>();
 
 var app = builder.Build();
 
