@@ -100,7 +100,10 @@ public sealed class RestClientEmitterTests
 
         var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
 
-        Assert.Contains("var path = $\"restaurants/{global::System.Uri.EscapeDataString(id.ToString(global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)}\";", file.Contents);
+        // Path segments are pre-declared as locals so that global:: qualifiers do not
+        // appear inside $"..." interpolation holes (invalid on netstandard2.0).
+        Assert.Contains("var __seg_id = global::System.Uri.EscapeDataString(id.ToString());", file.Contents);
+        Assert.Contains("var path = $\"restaurants/{__seg_id}\";", file.Contents);
     }
 
     [Fact]

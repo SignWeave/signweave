@@ -5,6 +5,7 @@
 {{ end -}}
 namespace {{ root_namespace }}.Hubs;
 
+using Microsoft.AspNetCore.SignalR.Client;
 using {{ root_namespace }}.Contracts;
 
 {{ body }}

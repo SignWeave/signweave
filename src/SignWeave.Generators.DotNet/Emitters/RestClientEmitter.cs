@@ -85,7 +85,20 @@ internal static class RestClientEmitter
         var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
 
         var fullPath = Combine(resource.RoutePrefix, op.Path);
-        var pathExpr = BuildPathExpression(fullPath, pathParams);
+
+        // Emit one local variable per path segment so that the global:: qualifier
+        // never lands inside a $"..." interpolation hole (which is invalid when
+        // targeting netstandard2.0, even with LangVersion=12).
+        var segVarNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var p in pathParams)
+        {
+            var segVarName = "__seg_" + p.Name;
+            segVarNames[p.Name] = segVarName;
+            var encodeExpr = BuildPathEncodeExpression(p);
+            sb.Append("        var ").Append(segVarName).Append(" = ").Append(encodeExpr).AppendLine(";");
+        }
+
+        var pathExpr = BuildPathExpression(fullPath, pathParams, segVarNames);
         sb.Append("        var path = ").Append(pathExpr).AppendLine(";");
 
         if (queryParams.Count > 0)
@@ -160,12 +173,14 @@ internal static class RestClientEmitter
         sb.AppendLine();
     }
 
-    private static string BuildPathExpression(string fullPath, IReadOnlyList<RestParameter> pathParams)
+    private static string BuildPathExpression(string fullPath, IReadOnlyList<RestParameter> pathParams, IReadOnlyDictionary<string, string>? segVarNames = null)
     {
         if (pathParams.Count == 0)
             return "\"" + EscapeForStringLiteral(fullPath) + "\"";
 
-        // Build an interpolated string with EscapeDataString(paramName) at each {name} position.
+        // Build an interpolated string.  Use the pre-declared local variable names (segVarNames)
+        // so that global:: qualifiers do NOT appear inside $"..." holes — which is invalid
+        // when targeting netstandard2.0 even with LangVersion=12.
         var sb = new StringBuilder();
         sb.Append("$\"");
         var remaining = fullPath;
@@ -176,10 +191,19 @@ internal static class RestClientEmitter
             sb.Append(EscapeForInterpolatedStringLiteral(before));
 
             var paramName = match.Groups[1].Value;
-            var param = pathParams.FirstOrDefault(p => p.Name == paramName);
-            var valueExpr = param is null
-                ? paramName                                   // fallback
-                : BuildPathEncodeExpression(param);
+            // If the caller pre-declared a local for this segment, reference that local.
+            // Otherwise fall back to the raw encode expression (only in the no-segVarNames path used by tests).
+            string valueExpr;
+            if (segVarNames is not null && segVarNames.TryGetValue(paramName, out var segVar))
+            {
+                valueExpr = segVar;
+            }
+            else
+            {
+                var param = pathParams.FirstOrDefault(p => p.Name == paramName);
+                valueExpr = param is null ? paramName : BuildPathEncodeExpression(param);
+            }
+
             sb.Append('{').Append(valueExpr).Append('}');
 
             remaining = remaining[(remaining.IndexOf(match.Value, StringComparison.Ordinal) + match.Value.Length)..];
@@ -193,10 +217,13 @@ internal static class RestClientEmitter
     private static string BuildPathEncodeExpression(RestParameter p)
     {
         // Path params are required; no nullability concern. Just escape.
+        // Note: Guid.ToString() is culture-invariant, so no CultureInfo needed.
         return p.Type switch
         {
             PrimitiveRef prim when prim.Kind == PrimitiveKind.String
                 => $"global::System.Uri.EscapeDataString({p.Name})",
+            PrimitiveRef prim when prim.Kind == PrimitiveKind.Guid
+                => $"global::System.Uri.EscapeDataString({p.Name}.ToString())",
             PrimitiveRef
                 => $"global::System.Uri.EscapeDataString({p.Name}.ToString(global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)",
             _ => $"global::System.Uri.EscapeDataString({p.Name}?.ToString() ?? string.Empty)",
