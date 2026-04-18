@@ -1,0 +1,185 @@
+using SignWeave.Core.IR;
+using SignWeave.Generators.DotNet.Emitters;
+using Xunit;
+
+namespace SignWeave.Generators.DotNet.Tests.Emitters;
+
+public sealed class ContractsEmitterTests
+{
+    private static readonly GeneratorOptions DefaultOptions = new()
+    {
+        IrVersion = "0.1.0",
+        GeneratorVersion = "0.1.0-test",
+        RootNamespace = "Test.Generated",
+        EmitBanner = false,
+    };
+
+    private static Model BuildModel(params TypeDefinition[] types) => new()
+    {
+        Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+        Types = types,
+        Hubs = [],
+        Rest = [],
+        Serialization = new SerializationContext
+        {
+            Rest = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.CamelCase },
+            SignalR = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.CamelCase },
+        },
+    };
+
+    [Fact]
+    public void Emits_File_At_Contracts_Cs_Path()
+    {
+        var file = ContractsEmitter.Emit(BuildModel(), DefaultOptions);
+        Assert.Equal("Contracts.cs", file.RelativePath);
+    }
+
+    [Fact]
+    public void Wraps_Output_In_Contracts_Subnamespace()
+    {
+        var file = ContractsEmitter.Emit(BuildModel(), DefaultOptions);
+        Assert.Contains("namespace Test.Generated.Contracts;", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Sealed_Record_With_Positional_Parameters()
+    {
+        var record = new RecordType
+        {
+            Id = new TypeId("Test.Foo"),
+            Name = "Foo",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields =
+            [
+                new FieldShape { Name = "Name", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = true, Filter = FilterMetadata.Empty },
+                new FieldShape { Name = "Quantity", Type = new PrimitiveRef(PrimitiveKind.Int32), IsRequired = false, IsNullable = true, Filter = FilterMetadata.Empty },
+            ],
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(record), DefaultOptions);
+
+        Assert.Contains("public sealed record Foo(string Name, int? Quantity);", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Generic_Record_With_Type_Parameters()
+    {
+        var record = new RecordType
+        {
+            Id = new TypeId("Test.Page<T>"),
+            Name = "Page",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            TypeParameters = [new TypeParameter("T")],
+            Fields =
+            [
+                new FieldShape
+                {
+                    Name = "Items",
+                    Type = new ListTypeRef { Element = new TypeParameterRef("T"), Shape = CollectionShape.ReadOnlyList },
+                    IsRequired = true,
+                    Filter = FilterMetadata.Empty,
+                },
+                new FieldShape
+                {
+                    Name = "NextCursor",
+                    Type = new PrimitiveRef(PrimitiveKind.String),
+                    IsRequired = false, IsNullable = true,
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(record), DefaultOptions);
+
+        Assert.Contains("public sealed record Page<T>(global::System.Collections.Generic.IReadOnlyList<T> Items, string? NextCursor);", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Enum_With_JsonStringEnumConverter_Attribute()
+    {
+        var enumType = new EnumType
+        {
+            Id = new TypeId("Test.Status"),
+            Name = "Status",
+            Filter = FilterMetadata.Empty,
+            WireFormat = new StringEnumWireFormat(NamingConvention.CamelCase),
+            Members =
+            [
+                new EnumMember { Name = "Placed", IntegerValue = 0, WireName = "placed" },
+                new EnumMember { Name = "Cancelled", IntegerValue = 1, WireName = "cancelled" },
+            ],
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(enumType), DefaultOptions);
+
+        Assert.Contains("[global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))]", file.Contents);
+        Assert.Contains("public enum Status", file.Contents);
+        Assert.Contains("Placed,", file.Contents);
+        Assert.Contains("Cancelled,", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Polymorphic_Base_With_JsonPolymorphic_And_JsonDerivedType_Attributes()
+    {
+        var baseRecord = new RecordType
+        {
+            Id = new TypeId("Test.Payment"),
+            Name = "Payment",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [],
+        };
+        var cardRecord = new RecordType
+        {
+            Id = new TypeId("Test.CardPayment"),
+            Name = "CardPayment",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [new FieldShape { Name = "Brand", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = true, Filter = FilterMetadata.Empty }],
+        };
+        var cashRecord = new RecordType
+        {
+            Id = new TypeId("Test.CashPayment"),
+            Name = "CashPayment",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [],
+        };
+        var union = new UnionType
+        {
+            Id = new TypeId("Test.Payment:union"),
+            Name = "Payment",
+            Filter = FilterMetadata.Empty,
+            Discriminator = new DiscriminatorStrategy
+            {
+                PropertyName = "type",
+                Mapping = new Dictionary<string, TypeId>(StringComparer.Ordinal)
+                {
+                    ["card"] = new TypeId("Test.CardPayment"),
+                    ["cash"] = new TypeId("Test.CashPayment"),
+                },
+            },
+            Variants =
+            [
+                new UnionVariant { Discriminator = "card", Target = new TypeId("Test.CardPayment") },
+                new UnionVariant { Discriminator = "cash", Target = new TypeId("Test.CashPayment") },
+            ],
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(baseRecord, cardRecord, cashRecord, union), DefaultOptions);
+
+        // Base record decorated with attributes:
+        Assert.Contains("[global::System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = \"type\")]", file.Contents);
+        Assert.Contains("[global::System.Text.Json.Serialization.JsonDerivedType(typeof(CardPayment), \"card\")]", file.Contents);
+        Assert.Contains("[global::System.Text.Json.Serialization.JsonDerivedType(typeof(CashPayment), \"cash\")]", file.Contents);
+
+        // Base is abstract:
+        Assert.Contains("public abstract record Payment", file.Contents);
+
+        // Variants inherit:
+        Assert.Contains("public sealed record CardPayment(string Brand) : Payment;", file.Contents);
+        Assert.Contains("public sealed record CashPayment : Payment;", file.Contents);
+    }
+}
