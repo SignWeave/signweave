@@ -14,6 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\SignWeave.Config\SignWeave.Config.csproj" />
     <ProjectReference Include="..\SignWeave.Roslyn\SignWeave.Roslyn.csproj" />
     <ProjectReference Include="..\SignWeave.Generators.DotNet\SignWeave.Generators.DotNet.csproj" />
     <ProjectReference Include="..\SignWeave.Generators.TypeScript\SignWeave.Generators.TypeScript.csproj" />

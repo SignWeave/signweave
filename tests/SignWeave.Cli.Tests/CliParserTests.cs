@@ -89,4 +89,29 @@ public sealed class CliParserTests
 
         Assert.Contains(parsed.Errors, e => e.Contains("--project requires a value"));
     }
+
+    [Fact]
+    public void Generate_With_Config_Flag_Parses_Cleanly()
+    {
+        var parsed = CliParser.Parse(["generate", "--project", "Api.csproj", "--config", "signweave.yaml"]);
+
+        Assert.Empty(parsed.Errors);
+        Assert.Equal("signweave.yaml", parsed.Options.Config);
+    }
+
+    [Fact]
+    public void Generate_Without_Config_Flag_Has_Null_Config()
+    {
+        var parsed = CliParser.Parse(["generate", "--project", "Api.csproj"]);
+
+        Assert.Null(parsed.Options.Config);
+    }
+
+    [Fact]
+    public void Config_Flag_Without_Value_Produces_Error()
+    {
+        var parsed = CliParser.Parse(["generate", "--project", "Api.csproj", "--config"]);
+
+        Assert.Contains(parsed.Errors, e => e.Contains("--config requires a value"));
+    }
 }

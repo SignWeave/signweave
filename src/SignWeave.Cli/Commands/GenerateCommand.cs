@@ -1,4 +1,5 @@
 using SignWeave.Cli.Cli;
+using SignWeave.Config;
 using SignWeave.Roslyn.Extraction;
 using TsGenerator = SignWeave.Generators.TypeScript.TypeScriptGenerator;
 using TsOptions = SignWeave.Generators.TypeScript.GeneratorOptions;
@@ -36,12 +37,24 @@ internal static class GenerateCommand
             var version = ToolVersion();
             var sourceName = Path.GetFileNameWithoutExtension(options.Project);
 
+            SignWeaveConfig? config = null;
+            if (!string.IsNullOrEmpty(options.Config))
+            {
+                if (!File.Exists(options.Config))
+                {
+                    stderr.WriteLine($"error: config file not found: {options.Config}");
+                    return 1;
+                }
+                config = ConfigLoader.Load(options.Config);
+            }
+
             var extraction = await SymbolExtractor.ExtractFromProjectAsync(options.Project, new ExtractionOptions
             {
                 IrVersion = "0.1.0",
                 GeneratorVersion = version,
                 SourceProjectName = sourceName,
                 Target = options.Target,
+                Config = config,
             });
 
             foreach (var warning in extraction.Warnings)
