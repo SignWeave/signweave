@@ -1,0 +1,141 @@
+using SignWeave.Core.IR;
+using SignWeave.Roslyn.Extraction;
+using SignWeave.Roslyn.Tests.Fixtures;
+
+namespace SignWeave.Roslyn.Tests.Extraction;
+
+public sealed class HubExtractorTests
+{
+    [Fact]
+    public void Extracts_Strongly_Typed_Hub_With_Server_And_Receiver_Methods()
+    {
+        var contract = ExtractFirst("""
+            using Microsoft.AspNetCore.SignalR;
+            using System.Threading;
+            using System.Threading.Tasks;
+            namespace Test;
+            public interface IClient
+            {
+                Task OrderStatusChanged(string orderId, string newStatus);
+                Task DriverPing(string orderId, double lat, double lng);
+            }
+            public sealed class OrderHub : Hub<IClient>
+            {
+                public Task SubscribeToOrder(string orderId) => Task.CompletedTask;
+                public Task UnsubscribeFromOrder(string orderId, CancellationToken ct) => Task.CompletedTask;
+            }
+            """);
+
+        Assert.Equal("Order", contract.Name);
+        Assert.Equal(2, contract.ServerMethods.Count);
+        Assert.Equal(2, contract.ReceiverMethods.Count);
+        Assert.NotNull(contract.ReceiverInterface);
+
+        // Server methods — alphabetical, CancellationToken stripped from Unsubscribe.
+        Assert.Equal("SubscribeToOrder", contract.ServerMethods[0].Name);
+        Assert.Single(contract.ServerMethods[0].Parameters);
+        Assert.Equal("UnsubscribeFromOrder", contract.ServerMethods[1].Name);
+        Assert.Single(contract.ServerMethods[1].Parameters);
+
+        // Receiver methods (ReturnType always null for receiver-side).
+        Assert.All(contract.ReceiverMethods, m => Assert.Null(m.ReturnType));
+        Assert.Equal("DriverPing", contract.ReceiverMethods[0].Name);
+        Assert.Equal(3, contract.ReceiverMethods[0].Parameters.Count);
+        Assert.Equal("OrderStatusChanged", contract.ReceiverMethods[1].Name);
+    }
+
+    [Fact]
+    public void Strips_Hub_Suffix_From_Name()
+    {
+        var contract = ExtractFirst("""
+            using Microsoft.AspNetCore.SignalR;
+            using System.Threading.Tasks;
+            namespace Test;
+            public interface IClient { Task X(); }
+            public sealed class ChatHub : Hub<IClient>
+            {
+                public Task Send() => Task.CompletedTask;
+            }
+            """);
+
+        Assert.Equal("Chat", contract.Name);
+    }
+
+    [Fact]
+    public void Excludes_Methods_Inherited_From_Hub_Base_Class()
+    {
+        // The hub itself only declares Send(); OnConnectedAsync/Dispose etc. on Hub<T> must be skipped.
+        var contract = ExtractFirst("""
+            using Microsoft.AspNetCore.SignalR;
+            using System.Threading.Tasks;
+            namespace Test;
+            public interface IClient { Task Notify(string m); }
+            public sealed class ChatHub : Hub<IClient>
+            {
+                public Task Send(string m) => Task.CompletedTask;
+            }
+            """);
+
+        var only = Assert.Single(contract.ServerMethods);
+        Assert.Equal("Send", only.Name);
+    }
+
+    [Fact]
+    public void Hub_Without_Receiver_Interface_Has_Empty_ReceiverMethods()
+    {
+        var contract = ExtractFirst("""
+            using Microsoft.AspNetCore.SignalR;
+            using System.Threading.Tasks;
+            namespace Test;
+            public sealed class BareHub : Hub
+            {
+                public Task DoIt() => Task.CompletedTask;
+            }
+            """);
+
+        Assert.Null(contract.ReceiverInterface);
+        Assert.Empty(contract.ReceiverMethods);
+        Assert.Single(contract.ServerMethods);
+    }
+
+    [Fact]
+    public void Server_Method_Returning_Task_Of_T_Carries_TypeRef_For_T()
+    {
+        var contract = ExtractFirst("""
+            using Microsoft.AspNetCore.SignalR;
+            using System.Threading.Tasks;
+            namespace Test;
+            public interface IClient { Task Tick(); }
+            public sealed class TickHub : Hub<IClient>
+            {
+                public Task<int> CurrentCount() => Task.FromResult(0);
+                public Task FireAndForget() => Task.CompletedTask;
+            }
+            """);
+
+        var current = contract.ServerMethods.First(m => m.Name == "CurrentCount");
+        Assert.NotNull(current.ReturnType);
+        Assert.IsType<PrimitiveRef>(current.ReturnType);
+        Assert.Equal(PrimitiveKind.Int32, ((PrimitiveRef)current.ReturnType).Kind);
+
+        var fireAndForget = contract.ServerMethods.First(m => m.Name == "FireAndForget");
+        Assert.Null(fireAndForget.ReturnType);
+    }
+
+    // ── helpers ──
+
+    private static HubContract ExtractFirst(string source)
+    {
+        var compilation = CompilationFixture.Build(source);
+        var diagnostics = compilation.GetDiagnostics()
+            .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(diagnostics.Count == 0,
+            "Compilation errors:\n" + string.Join("\n", diagnostics.Select(d => d.ToString())));
+
+        var discovery = Discovery.Run(compilation);
+        var hub = Assert.Single(discovery.Hubs);
+
+        return HubExtractor.Extract(hub, new TypeRegistry());
+    }
+}
