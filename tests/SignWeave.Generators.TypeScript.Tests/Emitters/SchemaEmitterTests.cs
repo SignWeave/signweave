@@ -191,6 +191,53 @@ public sealed class SchemaEmitterTests
     }
 
     [Fact]
+    public void Skips_Polymorphic_Base_Record_When_UnionType_Shadows_It()
+    {
+        // The IR emits both a RecordType and a UnionType for a polymorphic
+        // hierarchy. Emitting both in TypeScript yields TS2300 (duplicate
+        // identifier). The base record must be skipped.
+        var baseRecord = new RecordType
+        {
+            Id = new TypeId("Test.Payment"),
+            Name = "Payment",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [],
+        };
+        var cardRecord = new RecordType
+        {
+            Id = new TypeId("Test.CardPayment"),
+            Name = "CardPayment",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [new FieldShape { Name = "Brand", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = true, Filter = FilterMetadata.Empty }],
+        };
+        var union = new UnionType
+        {
+            Id = new TypeId("Test.Payment:union"),
+            Name = "Payment",
+            Filter = FilterMetadata.Empty,
+            Discriminator = new DiscriminatorStrategy
+            {
+                PropertyName = "type",
+                Mapping = new Dictionary<string, TypeId>(StringComparer.Ordinal) { ["card"] = new TypeId("Test.CardPayment") },
+            },
+            Variants = [new UnionVariant { Discriminator = "card", Target = new TypeId("Test.CardPayment") }],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(baseRecord, cardRecord, union), DefaultOptions);
+
+        // The union type is emitted.
+        Assert.Contains("export type Payment =", file.Contents);
+        // The empty base-record interface is NOT.
+        Assert.DoesNotContain("export interface Payment ", file.Contents);
+        Assert.DoesNotContain("export interface Payment\n", file.Contents);
+        Assert.DoesNotContain("export interface Payment{", file.Contents);
+        // Variants are still emitted as their own interfaces.
+        Assert.Contains("export interface CardPayment {", file.Contents);
+    }
+
+    [Fact]
     public void Emits_Banner_When_Option_Is_Enabled()
     {
         var file = SchemaEmitter.Emit(

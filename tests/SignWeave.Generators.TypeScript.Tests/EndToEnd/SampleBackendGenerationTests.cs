@@ -65,6 +65,19 @@ public sealed class SampleBackendGenerationTests
     }
 
     [Fact]
+    public void Schema_Does_Not_Emit_Empty_PaymentMethod_Interface_Alongside_Union()
+    {
+        // Regression: the polymorphic base record was being emitted as an
+        // empty `export interface PaymentMethod {}` alongside the
+        // `export type PaymentMethod = ...` union, producing TS2300.
+        var schema = ReadFile("schema.ts");
+
+        Assert.DoesNotContain("export interface PaymentMethod ", schema);
+        Assert.DoesNotContain("export interface PaymentMethod\n", schema);
+        Assert.DoesNotContain("export interface PaymentMethod{", schema);
+    }
+
+    [Fact]
     public void Schema_Contains_OrderStatus_CamelCase_Union()
     {
         var schema = ReadFile("schema.ts");

@@ -34,10 +34,27 @@ internal static class SchemaEmitter
         var sb = new StringBuilder();
         var propertyNaming = model.Serialization.Rest.PropertyNaming;
 
+        // A polymorphic hierarchy is represented in the IR as two sibling
+        // TypeDefinitions: a RecordType for the abstract base (id = "Foo") and
+        // a UnionType for the discriminated union (id = "Foo:union"). In
+        // TypeScript the UnionType takes the exported identifier; also
+        // emitting the base record as an interface would produce TS2300
+        // duplicate identifier. Collect those bases and skip them below.
+        var shadowedBases = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var union in model.Types.OfType<UnionType>())
+        {
+            var value = union.Id.Value;
+            if (value.EndsWith(":union", StringComparison.Ordinal))
+                shadowedBases.Add(value[..^":union".Length]);
+        }
+
         foreach (var type in model.Types)
         {
             switch (type)
             {
+                case RecordType record when shadowedBases.Contains(record.Id.Value):
+                    // Base of a polymorphic hierarchy — the UnionType carries the name.
+                    break;
                 case RecordType record:
                     AppendRecord(sb, record, propertyNaming);
                     break;
