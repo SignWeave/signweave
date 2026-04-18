@@ -1,0 +1,286 @@
+using Microsoft.CodeAnalysis;
+using SignWeave.Core.IR;
+using SignWeave.Roslyn.Analysis;
+
+namespace SignWeave.Roslyn.Extraction;
+
+/// <summary>
+/// Transitively walks named types reachable from a seed set, populating a
+/// <see cref="TypeRegistry"/> with <see cref="TypeDefinition"/>s.
+/// </summary>
+internal static class TypeGraphWalker
+{
+    public static void Walk(
+        IEnumerable<INamedTypeSymbol> seedTypes,
+        TypeRegistry registry,
+        SerializationContext serialization,
+        Compilation compilation)
+    {
+        var queue = new Queue<INamedTypeSymbol>();
+        var seenSymbols = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var seed in seedTypes)
+            Enqueue(seed, queue, seenSymbols, compilation);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+
+            // Skip if we've already produced a TypeDefinition for it.
+            var id = registry.GetOrCreateId(current);
+            if (registry.IsDefined(id))
+                continue;
+
+            switch (current.TypeKind)
+            {
+                case TypeKind.Enum:
+                    var enumDef = BuildEnum(current, id, serialization);
+                    registry.Register(enumDef);
+                    break;
+
+                case TypeKind.Class or TypeKind.Struct when current.IsRecord || current.TypeKind is TypeKind.Class or TypeKind.Struct:
+                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation);
+                    break;
+            }
+        }
+    }
+
+    private static void BuildRecordAndUnion(
+        INamedTypeSymbol type,
+        TypeId id,
+        TypeRegistry registry,
+        Queue<INamedTypeSymbol> queue,
+        HashSet<string> seenSymbols,
+        Compilation compilation)
+    {
+        var fields = new List<FieldShape>();
+        foreach (var member in type.GetMembers().OfType<IPropertySymbol>())
+        {
+            if (member.DeclaredAccessibility != Accessibility.Public)
+                continue;
+            if (member.IsStatic)
+                continue;
+            if (ServerOnlyFilter.IsServerOnly(member))
+                continue;
+
+            fields.Add(BuildFieldShape(member, type, registry, queue, seenSymbols, compilation));
+        }
+
+        // Base record reference.
+        TypeId? baseId = null;
+        if (type.BaseType is INamedTypeSymbol baseRecord
+            && IsInSourceCompilation(baseRecord, compilation)
+            && baseRecord.TypeKind == TypeKind.Class
+            && baseRecord.SpecialType != SpecialType.System_Object)
+        {
+            baseId = registry.GetOrCreateId(baseRecord);
+            Enqueue(baseRecord, queue, seenSymbols, compilation);
+        }
+
+        var recordSourceKind = type.IsRecord
+            ? RecordSourceKind.Record
+            : (type.TypeKind == TypeKind.Struct ? RecordSourceKind.Struct : RecordSourceKind.Class);
+
+        var typeParameters = type.TypeParameters
+            .Select(tp => new TypeParameter(tp.Name))
+            .ToList();
+
+        var recordDef = new RecordType
+        {
+            Id = id,
+            Name = type.Name,
+            Namespace = type.ContainingNamespace?.IsGlobalNamespace == false
+                ? type.ContainingNamespace.ToDisplayString()
+                : null,
+            XmlDoc = XmlDocReader.GetSummary(type),
+            Source = null,
+            Filter = FilterMetadata.Empty,
+            Fields = fields,
+            TypeParameters = typeParameters,
+            BaseType = baseId,
+            SourceKind = recordSourceKind,
+        };
+        registry.Register(recordDef);
+
+        // If polymorphic, also emit a UnionType (with a :union suffix on the id).
+        var unionInfo = PolymorphismAnalyzer.Analyze(type);
+        if (unionInfo is not null)
+        {
+            var variantMapping = new Dictionary<string, TypeId>(StringComparer.Ordinal);
+            var variants = new List<UnionVariant>();
+            foreach (var variant in unionInfo.Variants)
+            {
+                var variantId = registry.GetOrCreateId(variant.VariantType);
+                variantMapping[variant.Discriminator] = variantId;
+                variants.Add(new UnionVariant
+                {
+                    Target = variantId,
+                    Discriminator = variant.Discriminator,
+                });
+                Enqueue(variant.VariantType, queue, seenSymbols, compilation);
+            }
+
+            var unionDef = new UnionType
+            {
+                Id = new TypeId(id.Value + ":union"),
+                Name = type.Name,
+                Namespace = recordDef.Namespace,
+                XmlDoc = recordDef.XmlDoc,
+                Source = null,
+                Filter = FilterMetadata.Empty,
+                Discriminator = new DiscriminatorStrategy
+                {
+                    PropertyName = unionInfo.DiscriminatorPropertyName,
+                    Mapping = variantMapping,
+                },
+                Variants = variants,
+            };
+            registry.Register(unionDef);
+        }
+    }
+
+    private static FieldShape BuildFieldShape(
+        IPropertySymbol prop,
+        INamedTypeSymbol containingType,
+        TypeRegistry registry,
+        Queue<INamedTypeSymbol> queue,
+        HashSet<string> seenSymbols,
+        Compilation compilation)
+    {
+        var typeRef = TypeRefBuilder.Build(prop.Type, registry);
+
+        // Recurse into named types within the property's type.
+        EnqueueReachableNamedTypes(prop.Type, queue, seenSymbols, compilation);
+
+        // [JsonPropertyName("...")] override.
+        string? wireName = null;
+        foreach (var attr in prop.GetAttributes())
+        {
+            if (attr.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonPropertyNameAttribute"
+                && attr.ConstructorArguments.Length == 1
+                && attr.ConstructorArguments[0].Value is string overrideName)
+            {
+                wireName = overrideName;
+                break;
+            }
+        }
+
+        return new FieldShape
+        {
+            Name = prop.Name,
+            Type = typeRef,
+            IsNullable = NullabilityAnalyzer.IsNullable(prop),
+            IsRequired = NullabilityAnalyzer.IsRequired(prop, containingType),
+            DefaultValue = null,
+            XmlDoc = XmlDocReader.GetSummary(prop),
+            WireName = wireName,
+            Filter = FilterMetadata.Empty,
+        };
+    }
+
+    private static EnumType BuildEnum(INamedTypeSymbol enumSymbol, TypeId id, SerializationContext serialization)
+    {
+        // Default to string-enum with the REST surface's default-enum naming.
+        // (For SampleBackend both REST and SignalR use the same naming, so this is fine for v1.)
+        EnumWireFormat wireFormat = new StringEnumWireFormat(serialization.Rest.DefaultEnumNaming);
+
+        var members = new List<EnumMember>();
+        foreach (var member in enumSymbol.GetMembers().OfType<IFieldSymbol>())
+        {
+            if (member.IsImplicitlyDeclared)
+                continue;
+
+            var integerValue = member.ConstantValue is null ? 0L : Convert.ToInt64(member.ConstantValue);
+            var wireName = ApplyNamingConvention(member.Name,
+                wireFormat is StringEnumWireFormat str ? str.Naming : NamingConvention.AsWritten);
+
+            members.Add(new EnumMember
+            {
+                Name = member.Name,
+                IntegerValue = integerValue,
+                WireName = wireName,
+                XmlDoc = XmlDocReader.GetSummary(member),
+            });
+        }
+
+        return new EnumType
+        {
+            Id = id,
+            Name = enumSymbol.Name,
+            Namespace = enumSymbol.ContainingNamespace?.IsGlobalNamespace == false
+                ? enumSymbol.ContainingNamespace.ToDisplayString()
+                : null,
+            XmlDoc = XmlDocReader.GetSummary(enumSymbol),
+            Source = null,
+            Filter = FilterMetadata.Empty,
+            WireFormat = wireFormat,
+            Members = members,
+        };
+    }
+
+    private static string ApplyNamingConvention(string name, NamingConvention convention) => convention switch
+    {
+        NamingConvention.CamelCase => char.ToLowerInvariant(name[0]) + name[1..],
+        NamingConvention.PascalCase => char.ToUpperInvariant(name[0]) + name[1..],
+        NamingConvention.SnakeCase => string.Concat(name.Select((c, i) =>
+            i > 0 && char.IsUpper(c) ? "_" + char.ToLowerInvariant(c).ToString() : char.ToLowerInvariant(c).ToString())),
+        NamingConvention.KebabCase => string.Concat(name.Select((c, i) =>
+            i > 0 && char.IsUpper(c) ? "-" + char.ToLowerInvariant(c).ToString() : char.ToLowerInvariant(c).ToString())),
+        NamingConvention.ScreamingSnakeCase => string.Concat(name.Select((c, i) =>
+            i > 0 && char.IsUpper(c) ? "_" + char.ToUpperInvariant(c).ToString() : char.ToUpperInvariant(c).ToString())),
+        _ => name,
+    };
+
+    private static void Enqueue(
+        INamedTypeSymbol type,
+        Queue<INamedTypeSymbol> queue,
+        HashSet<string> seenSymbols,
+        Compilation compilation)
+    {
+        if (!IsInSourceCompilation(type, compilation))
+            return;
+
+        // Strip generic type arguments — we walk the open form.
+        var openType = type.OriginalDefinition;
+        var key = openType.ToDisplayString();
+        if (!seenSymbols.Add(key))
+            return;
+
+        queue.Enqueue(openType);
+    }
+
+    private static void EnqueueReachableNamedTypes(
+        ITypeSymbol type,
+        Queue<INamedTypeSymbol> queue,
+        HashSet<string> seenSymbols,
+        Compilation compilation)
+    {
+        switch (type)
+        {
+            case INamedTypeSymbol named:
+                // Strip Nullable<T> wrapping.
+                if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+                    && named.TypeArguments.Length == 1)
+                {
+                    EnqueueReachableNamedTypes(named.TypeArguments[0], queue, seenSymbols, compilation);
+                    return;
+                }
+
+                // Skip primitives / external types — TypeRefBuilder handles them via PrimitiveRef.
+                if (IsInSourceCompilation(named, compilation))
+                    Enqueue(named, queue, seenSymbols, compilation);
+
+                foreach (var arg in named.TypeArguments)
+                    EnqueueReachableNamedTypes(arg, queue, seenSymbols, compilation);
+
+                break;
+
+            case IArrayTypeSymbol array:
+                EnqueueReachableNamedTypes(array.ElementType, queue, seenSymbols, compilation);
+                break;
+        }
+    }
+
+    private static bool IsInSourceCompilation(ITypeSymbol type, Compilation compilation)
+        => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly);
+}

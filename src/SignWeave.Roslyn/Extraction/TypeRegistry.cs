@@ -4,19 +4,20 @@ using SignWeave.Core.IR;
 namespace SignWeave.Roslyn.Extraction;
 
 /// <summary>
-/// Mutable map of <see cref="INamedTypeSymbol"/> to a stable <see cref="TypeId"/>.
-/// In Task 3 only the id-issuance side is exposed; Task 8 will add registration
-/// and ordered snapshotting.
+/// Mutable map of <see cref="INamedTypeSymbol"/> to a stable <see cref="TypeId"/>,
+/// plus a registry of completed <see cref="TypeDefinition"/>s.
 /// </summary>
 internal sealed class TypeRegistry
 {
     private readonly Dictionary<string, TypeId> _idsByDisplayName = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TypeDefinition> _definitionsById = new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// Returns a deterministic <see cref="TypeId"/> for the open-generic form of
-    /// <paramref name="symbol"/>. Calling repeatedly with the same symbol (or any
-    /// constructed instance of it) returns the same id.
-    /// </summary>
+    private static readonly SymbolDisplayFormat FullyQualifiedFormat = new(
+        globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
+        genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+        miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes);
+
     public TypeId GetOrCreateId(INamedTypeSymbol symbol)
     {
         var openSymbol = symbol.OriginalDefinition;
@@ -30,9 +31,18 @@ internal sealed class TypeRegistry
         return id;
     }
 
-    private static readonly SymbolDisplayFormat FullyQualifiedFormat = new(
-        globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
-        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
-        genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
-        miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes);
+    public bool IsDefined(TypeId id) => _definitionsById.ContainsKey(id.Value);
+
+    public void Register(TypeDefinition definition)
+    {
+        _definitionsById[definition.Id.Value] = definition;
+    }
+
+    /// <summary>
+    /// Returns all registered definitions, sorted by id for deterministic output.
+    /// </summary>
+    public IReadOnlyList<TypeDefinition> SnapshotOrdered()
+        => _definitionsById.Values
+            .OrderBy(d => d.Id.Value, StringComparer.Ordinal)
+            .ToList();
 }
