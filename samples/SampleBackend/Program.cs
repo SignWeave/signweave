@@ -18,6 +18,9 @@ builder.Services
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IRestaurantStore>(_ => new InMemoryRestaurantStore(SeedData.Restaurants));
 builder.Services.AddSingleton<IOrderStore, InMemoryOrderStore>();
+builder.Services.AddSingleton<OrderLifecycleSimulator>();
+builder.Services.AddSingleton<IOrderLifecycleScheduler>(sp => sp.GetRequiredService<OrderLifecycleSimulator>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<OrderLifecycleSimulator>());
 
 var app = builder.Build();
 

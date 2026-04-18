@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using SampleBackend.Common;
+using SampleBackend.Tracking;
 
 namespace SampleBackend.Orders;
 
@@ -8,8 +9,13 @@ namespace SampleBackend.Orders;
 public sealed class OrdersController : ControllerBase
 {
     private readonly IOrderStore _store;
+    private readonly IOrderLifecycleScheduler _scheduler;
 
-    public OrdersController(IOrderStore store) => _store = store;
+    public OrdersController(IOrderStore store, IOrderLifecycleScheduler scheduler)
+    {
+        _store = store;
+        _scheduler = scheduler;
+    }
 
     [HttpGet]
     public async Task<ActionResult<Page<Order>>> List(
@@ -37,6 +43,7 @@ public sealed class OrdersController : ControllerBase
         try
         {
             var order = await _store.PlaceAsync(request, ct);
+            _scheduler.Track(order.Id);
             return Ok(order);
         }
         catch (OrderValidationException ex)
