@@ -1,2 +1,20 @@
-// Placeholder entry — real argument parsing comes in Task 3.
-return 0;
+using SignWeave.Cli.Cli;
+using SignWeave.Cli.Commands;
+
+var parsed = CliParser.Parse(args);
+
+if (parsed.Options.Help)
+{
+    HelpText.WriteTo(Console.Out);
+    return 0;
+}
+
+if (parsed.Errors.Count > 0)
+{
+    foreach (var err in parsed.Errors)
+        Console.Error.WriteLine("error: " + err);
+    HelpText.WriteTo(Console.Error);
+    return 2;
+}
+
+return await GenerateCommand.RunAsync(parsed.Options, Console.Out, Console.Error);
