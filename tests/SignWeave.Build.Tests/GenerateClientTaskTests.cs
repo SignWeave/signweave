@@ -1,0 +1,121 @@
+using Microsoft.Build.Locator;
+using SignWeave.Build.Tests.Fakes;
+using Xunit;
+
+namespace SignWeave.Build.Tests;
+
+public sealed class GenerateClientTaskTests : IDisposable
+{
+    private readonly string _outputDir;
+
+    public GenerateClientTaskTests()
+    {
+        // Register MSBuildLocator before any MSBuild type is JIT-compiled.
+        // This hooks AssemblyResolve so the runtime can load Microsoft.Build.*
+        // DLLs from the installed SDK rather than the net9.0 NuGet lib folder.
+        if (!MSBuildLocator.IsRegistered)
+            MSBuildLocator.RegisterDefaults();
+
+        _outputDir = Path.Combine(Path.GetTempPath(), "signweave-build-test-" + Guid.NewGuid());
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_outputDir))
+        {
+            try
+            {
+                Directory.Delete(_outputDir, recursive: true);
+            }
+            catch
+            {
+                // best effort
+            }
+        }
+    }
+
+    [Fact]
+    public void Execute_With_Nonexistent_BackendProject_Logs_Error_And_Returns_False()
+    {
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask
+        {
+            BuildEngine = engine,
+            BackendProject = "Z:/nope/does-not-exist.csproj",
+            Target = "typescript",
+            OutputDir = _outputDir,
+        };
+
+        var ok = task.Execute();
+
+        Assert.False(ok);
+        Assert.Contains(engine.Errors, e => e.Message!.Contains("does-not-exist"));
+    }
+
+    [Fact]
+    public void Execute_Against_SampleBackend_Writes_TypeScript_Files()
+    {
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask
+        {
+            BuildEngine = engine,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = "typescript",
+            OutputDir = _outputDir,
+        };
+
+        var ok = task.Execute();
+
+        Assert.True(ok, "Execute returned false. Errors:\n" + string.Join("\n", engine.Errors.Select(e => e.Message)));
+        Assert.True(File.Exists(Path.Combine(_outputDir, "schema.ts")));
+        Assert.True(File.Exists(Path.Combine(_outputDir, "rest-client.ts")));
+        Assert.True(File.Exists(Path.Combine(_outputDir, "hub-client.ts")));
+        Assert.True(File.Exists(Path.Combine(_outputDir, "runtime", "http-adapter.ts")));
+    }
+
+    [Fact]
+    public void Execute_Twice_With_Same_Input_Does_Not_Rewrite_Unchanged_Files()
+    {
+        var engine1 = new FakeBuildEngine();
+        var task1 = new GenerateClientTask
+        {
+            BuildEngine = engine1,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = "typescript",
+            OutputDir = _outputDir,
+        };
+        Assert.True(task1.Execute());
+
+        var schemaPath = Path.Combine(_outputDir, "schema.ts");
+        var firstWriteTime = File.GetLastWriteTimeUtc(schemaPath);
+
+        // Ensure the clock ticks so a rewrite would be detectable.
+        Thread.Sleep(50);
+
+        var engine2 = new FakeBuildEngine();
+        var task2 = new GenerateClientTask
+        {
+            BuildEngine = engine2,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = "typescript",
+            OutputDir = _outputDir,
+        };
+        Assert.True(task2.Execute());
+
+        var secondWriteTime = File.GetLastWriteTimeUtc(schemaPath);
+        Assert.Equal(firstWriteTime, secondWriteTime);
+    }
+
+    private static string LocateSampleBackendCsproj()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "samples", "SampleBackend", "SampleBackend.csproj");
+            if (File.Exists(candidate))
+                return candidate;
+            dir = dir.Parent;
+        }
+        throw new FileNotFoundException("Could not locate samples/SampleBackend/SampleBackend.csproj from " + AppContext.BaseDirectory);
+    }
+}

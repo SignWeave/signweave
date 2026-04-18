@@ -1,0 +1,130 @@
+# SignWeave Quickstart
+
+This guide walks you through generating a typed client against a real ASP.NET backend — first via the CLI, then via the build-integrated MSBuild task. It takes about five minutes end-to-end.
+
+## Prerequisites
+
+- **.NET 8 SDK** (the backend project targets `net8.0`).
+- **.NET 9 SDK** (only if you build the SignWeave repo itself — the solution uses `.slnx` which needs 9.0.x or later).
+- An ASP.NET project to generate against. The examples below use `samples/SampleBackend` from the SignWeave repo; any ASP.NET project with controllers and/or `Hub<TClient>` classes will work.
+
+## Option A — CLI (dotnet tool)
+
+Install the tool globally:
+
+```bash
+dotnet tool install -g SignWeave.Cli --version 1.0.0-alpha.1
+```
+
+Generate a TypeScript client:
+
+```bash
+signweave generate \
+  --project samples/SampleBackend/SampleBackend.csproj \
+  --target typescript \
+  --out ./generated-ts
+```
+
+You'll see four files written:
+
+```
+generated-ts/schema.ts
+generated-ts/rest-client.ts
+generated-ts/hub-client.ts
+generated-ts/runtime/http-adapter.ts
+```
+
+Swap `--target typescript` for `vue`, `react`, or `dotnet` to get the other adapters. The `vue` and `react` adapters additionally emit framework-specific wrappers under `composables/` or `hooks/`. The `dotnet` adapter emits a complete multi-targeted `*.Client.csproj`.
+
+## Option B — MSBuild (build-integrated)
+
+If you want the client to regenerate automatically whenever the backend is rebuilt, use `SignWeave.Build`.
+
+Create a new csproj next to your backend — call it whatever you like (e.g. `Backend.Client.Ts.csproj`):
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SignWeave.Build" Version="1.0.0-alpha.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <SignWeaveBackend Include="..\Backend\Backend.csproj">
+      <GeneratorTarget>typescript</GeneratorTarget>
+      <OutputDir>$(MSBuildProjectDirectory)\generated-ts</OutputDir>
+    </SignWeaveBackend>
+  </ItemGroup>
+</Project>
+```
+
+Then build normally:
+
+```bash
+dotnet build Backend.Client.Ts.csproj
+```
+
+The `SignWeaveGenerate` target fires before `CoreCompile`, walks the backend via Roslyn, and writes the output files under `generated-ts/`. Subsequent builds skip rewriting any file whose content didn't change, so downstream watchers (bundlers, TS compilers) don't re-trigger on no-ops.
+
+You can list multiple `<SignWeaveBackend>` items — one client csproj can emit clients for several backends, one per target, as long as `OutputDir` is distinct.
+
+### Available `SignWeaveBackend` metadata
+
+| Metadata | Default | Meaning |
+|---|---|---|
+| `Identity` (the `Include=` path) | — | Path to the backend csproj. Required. |
+| `GeneratorTarget` | `typescript` | One of `typescript`, `dotnet`, `vue`, `react`. |
+| `OutputDir` | `$(MSBuildProjectDirectory)\generated` | Absolute or relative output folder. Will be created. |
+| `Config` | (empty) | Optional path to a `signweave.yaml`. See below. |
+| `RootNamespace` | `<BackendName>.Client` | Only used by the `dotnet` target. |
+
+## Configuring filters and renames (`signweave.yaml`)
+
+Drop a `signweave.yaml` next to your backend (or anywhere you like — just point the CLI `--config` / MSBuild `Config` metadata at it):
+
+```yaml
+targets:
+  - name: typescript
+    exclude:
+      - "MyCompany.Internal.**"
+    rename:
+      "MyCompany.Contracts.OrderDto": "Order"
+```
+
+Rules follow the precedence defined in [ADR 0004](adr/0004-filter-precedence.md):
+
+1. `[ClientInclude]`/`[ClientExclude]`/`[ClientRename]` attributes on a type win.
+2. `signweave.yaml` applies to anything not touched by an attribute.
+3. Default behaviour (include public contracts) applies otherwise.
+
+## Targets at a glance
+
+| Target | Output | Runtime deps |
+|---|---|---|
+| `typescript` | `schema.ts`, `rest-client.ts`, `hub-client.ts`, `runtime/http-adapter.ts` | `@microsoft/signalr` |
+| `vue` | All of the above + `composables/use<Resource>Client.ts` / `composables/use<Hub>Hub.ts` | `@microsoft/signalr`, `vue@^3` |
+| `react` | All of the TS output + `hooks/use<Resource>Client.ts` / `hooks/use<Hub>Hub.ts` | `@microsoft/signalr`, `react@^18` |
+| `dotnet` | A complete `*.Client.csproj` targeting `netstandard2.0` + `net8.0` | `Microsoft.AspNetCore.SignalR.Client` (transitively) |
+
+## Troubleshooting
+
+**The MSBuild task reports "BackendProject not found" with a path that looks relative.**
+The `Include=` path is resolved relative to the consumer csproj. If your backend lives two directories up, use `..\..\Backend\Backend.csproj`. Check the absolute path in the error message.
+
+**The task logs a parser warning about `JsonStringEnumConverter`.**
+`JsonOptionsDetector` walks the `Program.cs` of your backend to detect naming policies. If it can't find the converter registration, it falls back to a sensible default and logs a warning. Most of the time this is harmless. See [ADR 0009](adr/0009-enum-naming-from-programcs.md).
+
+**`signweave.yaml` fails to parse.**
+YAML is strict about indentation (two spaces) and `:` spacing. Run `signweave generate` with the same `--config` path and read the stderr — parse errors point at the exact line.
+
+## Where next
+
+- **[pitfall-reference.md](pitfall-reference.md)** — the audit that motivates SignWeave's design. Read if you're wondering why we're not just emitting from OpenAPI.
+- **[adr/README.md](adr/README.md)** — architecture decisions, numbered and dated.
+- **[CONTRIBUTING.md](../CONTRIBUTING.md)** — dev setup, commits, ADRs.
+- **`samples/SampleBackend/`** — a working restaurant/order backend with REST + SignalR + polymorphic payments, used by every end-to-end test in this repo.

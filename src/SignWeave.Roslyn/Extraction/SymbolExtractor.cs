@@ -174,7 +174,18 @@ public static class SymbolExtractor
         if (Interlocked.CompareExchange(ref _msbuildLocatorRegistered, 1, 0) == 0)
         {
             if (!MSBuildLocator.IsRegistered)
-                MSBuildLocator.RegisterDefaults();
+            {
+                try
+                {
+                    MSBuildLocator.RegisterDefaults();
+                }
+                catch (InvalidOperationException)
+                {
+                    // MSBuild assemblies are already loaded (e.g. we are running inside an
+                    // MSBuild task). Registration is a no-op in this context; MSBuildWorkspace
+                    // will use the already-loaded assemblies.
+                }
+            }
         }
     }
 }

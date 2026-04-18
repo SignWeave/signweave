@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/SignWeave.Attributes/SignWeave.Attributes.csproj" />
+    <Project Path="src/SignWeave.Build/SignWeave.Build.csproj" />
     <Project Path="src/SignWeave.Cli/SignWeave.Cli.csproj" />
     <Project Path="src/SignWeave.Config/SignWeave.Config.csproj" />
     <Project Path="src/SignWeave.Core/SignWeave.Core.csproj" />
@@ -15,6 +16,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SampleBackend.Tests/SampleBackend.Tests.csproj" />
+    <Project Path="tests/SignWeave.Build.Tests/SignWeave.Build.Tests.csproj" />
     <Project Path="tests/SignWeave.Cli.Tests/SignWeave.Cli.Tests.csproj" />
     <Project Path="tests/SignWeave.Config.Tests/SignWeave.Config.Tests.csproj" />
     <Project Path="tests/SignWeave.Generators.DotNet.Tests/SignWeave.Generators.DotNet.Tests.csproj" />

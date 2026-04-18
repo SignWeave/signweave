@@ -1,0 +1,15 @@
+<Project>
+  <UsingTask TaskName="SignWeave.Build.GenerateClientTask"
+             AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net8.0\SignWeave.Build.dll" />
+
+  <Target Name="SignWeaveGenerate"
+          BeforeTargets="CoreCompile"
+          Condition="'@(SignWeaveBackend)' != ''">
+    <GenerateClientTask
+        BackendProject="%(SignWeaveBackend.Identity)"
+        Target="%(SignWeaveBackend.GeneratorTarget)"
+        OutputDir="%(SignWeaveBackend.OutputDir)"
+        Config="%(SignWeaveBackend.Config)"
+        RootNamespace="%(SignWeaveBackend.RootNamespace)" />
+  </Target>
+</Project>

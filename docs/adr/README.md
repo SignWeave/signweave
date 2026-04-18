@@ -45,3 +45,4 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0008 — SignalR hubs must use `Hub<TClient>` or be annotated with `[HubReceiver]`](0008-signalr-hub-tclient-required.md)
 - [ADR 0009 — Enum naming policy is detected by parsing `Program.cs`](0009-enum-naming-from-programcs.md)
 - [ADR 0010 — Polymorphic types with non-uniform discriminator property names are a validator error](0010-polymorphism-discriminator-uniformity.md)
+- [ADR 0011 — Build integration ships as a standalone MSBuild-Task DLL, not a tool-wrapper or source-generator](0011-msbuild-integration-model.md)
