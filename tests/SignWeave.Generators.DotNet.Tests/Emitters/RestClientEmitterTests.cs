@@ -1,0 +1,164 @@
+using SignWeave.Core.IR;
+using SignWeave.Generators.DotNet.Emitters;
+using Xunit;
+
+namespace SignWeave.Generators.DotNet.Tests.Emitters;
+
+public sealed class RestClientEmitterTests
+{
+    private static readonly GeneratorOptions DefaultOptions = new()
+    {
+        IrVersion = "0.1.0",
+        GeneratorVersion = "0.1.0-test",
+        RootNamespace = "Test.Generated",
+        EmitBanner = false,
+    };
+
+    private static Model BuildModel(params RestResource[] resources) => new()
+    {
+        Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+        Types = [],
+        Hubs = [],
+        Rest = resources,
+        Serialization = new SerializationContext
+        {
+            Rest = new JsonContext { PropertyNaming = NamingConvention.CamelCase, DefaultEnumNaming = NamingConvention.CamelCase },
+            SignalR = new JsonContext { PropertyNaming = NamingConvention.CamelCase, DefaultEnumNaming = NamingConvention.CamelCase },
+        },
+    };
+
+    [Fact]
+    public void Emits_File_At_Rest_Path()
+    {
+        var file = RestClientEmitter.Emit(BuildModel(), DefaultOptions);
+        Assert.Equal("Rest/RestClients.cs", file.RelativePath);
+    }
+
+    [Fact]
+    public void Wraps_Output_In_Rest_Subnamespace_With_Contracts_Using()
+    {
+        var file = RestClientEmitter.Emit(BuildModel(), DefaultOptions);
+        Assert.Contains("namespace Test.Generated.Rest;", file.Contents);
+        Assert.Contains("using Test.Generated.Contracts;", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Interface_And_Class_Per_Resource()
+    {
+        var resource = new RestResource
+        {
+            Name = "Restaurants",
+            RoutePrefix = "restaurants",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "List",
+                    Method = RestMethod.Get,
+                    Path = "",
+                    Parameters =
+                    [
+                        new RestParameter { Name = "pageSize", Type = new PrimitiveRef(PrimitiveKind.Int32), Location = RestParameterLocation.Query, IsRequired = false },
+                        new RestParameter { Name = "cursor", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Query, IsRequired = false, IsNullable = true },
+                    ],
+                    Responses = [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.Page<T>"), TypeArguments = [new NamedTypeRef { Target = new TypeId("Test.RestaurantSummary") }] } }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        Assert.Contains("public interface IRestaurantsClient", file.Contents);
+        Assert.Contains("public sealed class RestaurantsClient : IRestaurantsClient", file.Contents);
+        Assert.Contains("ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default)", file.Contents);
+        Assert.Contains("global::System.Threading.Tasks.Task<Page<RestaurantSummary>>", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Path_Parameter_With_Interpolation_And_Encoding()
+    {
+        var resource = new RestResource
+        {
+            Name = "Restaurants",
+            RoutePrefix = "restaurants",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "Get",
+                    Method = RestMethod.Get,
+                    Path = "{id:guid}",
+                    Parameters = [new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.Guid), Location = RestParameterLocation.Path, IsRequired = true }],
+                    Responses = [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.RestaurantDetails") } }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        Assert.Contains("var path = $\"restaurants/{global::System.Uri.EscapeDataString(id.ToString(global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)}\";", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Post_With_Body_Parameter_And_Json_Serialisation()
+    {
+        var resource = new RestResource
+        {
+            Name = "Orders",
+            RoutePrefix = "orders",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "Place",
+                    Method = RestMethod.Post,
+                    Path = "",
+                    Parameters = [],
+                    Body = new RestBody { Type = new NamedTypeRef { Target = new TypeId("Test.PlaceOrderRequest") }, ContentType = "application/json" },
+                    Responses = [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.Order") } }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        Assert.Contains("PlaceAsync(PlaceOrderRequest body, global::System.Threading.CancellationToken ct = default)", file.Contents);
+        Assert.Contains("global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, _json)", file.Contents);
+        Assert.Contains("global::System.Net.Http.HttpMethod.Post", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Delete_With_No_Return_As_Task()
+    {
+        var resource = new RestResource
+        {
+            Name = "Things",
+            RoutePrefix = "things",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "Delete",
+                    Method = RestMethod.Delete,
+                    Path = "{id:guid}",
+                    Parameters = [new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.Guid), Location = RestParameterLocation.Path, IsRequired = true }],
+                    Responses = [new RestResponse { StatusCode = 204, Type = null }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        Assert.Contains("global::System.Threading.Tasks.Task DeleteAsync(", file.Contents);
+        Assert.Contains("_http.DeleteAsync(url, ct)", file.Contents);
+        Assert.DoesNotContain("JsonSerializer.DeserializeAsync", file.Contents);
+    }
+}
