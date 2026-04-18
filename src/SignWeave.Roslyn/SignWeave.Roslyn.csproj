@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <PackageId>SignWeave.Roslyn</PackageId>
+    <Description>Roslyn-based extractor that walks ASP.NET source and produces a SignWeave.Core IR.Model.</Description>
+    <PackageTags>roslyn;aspnetcore;signalr;codegen;signweave</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SignWeave.Core\SignWeave.Core.csproj" />
+    <ProjectReference Include="..\SignWeave.Attributes\SignWeave.Attributes.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" />
+    <PackageReference Include="Microsoft.Build.Locator" />
+  </ItemGroup>
+
+</Project>

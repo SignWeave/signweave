@@ -2,11 +2,13 @@
   <Folder Name="/src/">
     <Project Path="src/SignWeave.Attributes/SignWeave.Attributes.csproj" />
     <Project Path="src/SignWeave.Core/SignWeave.Core.csproj" />
+    <Project Path="src/SignWeave.Roslyn/SignWeave.Roslyn.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/SampleBackend/SampleBackend.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SampleBackend.Tests/SampleBackend.Tests.csproj" />
+    <Project Path="tests/SignWeave.Roslyn.Tests/SignWeave.Roslyn.Tests.csproj" />
   </Folder>
 </Solution>
