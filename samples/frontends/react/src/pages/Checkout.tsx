@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
 import { fetchAdapter } from "../runtime";
+import { formatPrice } from "../utils/formatPrice";
 import { useCart } from "../context/CartContext";
 import type { Address, PaymentMethod } from "../generated/schema";
 
@@ -32,11 +33,6 @@ export default function Checkout() {
     const [walletProvider, setWalletProvider] = useState("PayPal");
     const [submitting, setSubmitting] = useState(false);
 
-    const fmt = (cents: number) => {
-        const euros = Math.floor(cents / 100);
-        const c = cents % 100;
-        return `€${euros}.${c.toString().padStart(2, "0")}`;
-    };
     const total = items.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
 
     function buildPayment(): PaymentMethod {
@@ -85,12 +81,12 @@ export default function Checkout() {
                     <div key={item.menuItemId} className="cart-row">
                         <span className="cart-item-name">{item.nameSnapshot}</span>
                         <span className="muted">×{item.quantity}</span>
-                        <span>{fmt(item.unitPriceCents * item.quantity)}</span>
+                        <span>{formatPrice(item.unitPriceCents * item.quantity)}</span>
                     </div>
                 ))}
                 <div className="cart-row" style={{ fontWeight: 600 }}>
                     <span className="cart-item-name">Total</span>
-                    <span>{fmt(total)}</span>
+                    <span>{formatPrice(total)}</span>
                 </div>
             </div>
 

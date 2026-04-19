@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useRestaurantsClient } from "../generated/hooks/useRestaurantsClient";
 import { fetchAdapter } from "../runtime";
+import { formatPrice } from "../utils/formatPrice";
 import { useCart } from "../context/CartContext";
 import type { RestaurantDetails, MenuItem } from "../generated/schema";
 
@@ -23,12 +24,6 @@ export default function Restaurant() {
             })
             .finally(() => setLoading(false));
     }, [client, id, setLastRestaurant]);
-
-    const fmt = (cents: number) => {
-        const euros = Math.floor(cents / 100);
-        const c = cents % 100;
-        return `€${euros}.${c.toString().padStart(2, "0")}`;
-    };
 
     function handleAdd(item: MenuItem) {
         addToCart({
@@ -79,7 +74,7 @@ export default function Restaurant() {
                             )}
                         </div>
                         <div className="menu-item-actions">
-                            <span className="menu-item-price">{fmt(item.priceCents)}</span>
+                            <span className="menu-item-price">{formatPrice(item.priceCents)}</span>
                             <button
                                 className="btn-primary"
                                 disabled={!item.isAvailable}

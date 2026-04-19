@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
 import { fetchAdapter } from "../runtime";
+import { formatPrice } from "../utils/formatPrice";
 import type { Order, OrderStatus } from "../generated/schema";
 
 const STATUS_LABEL: Record<OrderStatus, string> = {
     placed: "Placed",
     accepted: "Accepted",
     preparing: "Preparing",
-    outForDelivery: "Out for delivery",
+    outForDelivery: "Out for Delivery",
     delivered: "Delivered",
     cancelled: "Cancelled",
 };
@@ -30,12 +31,6 @@ export default function Orders() {
             .finally(() => setLoading(false));
     }, [client]);
 
-    const fmt = (cents: number) => {
-        const euros = Math.floor(cents / 100);
-        const c = cents % 100;
-        return `€${euros}.${c.toString().padStart(2, "0")}`;
-    };
-
     if (loading) {
         return (
             <main className="container">
@@ -46,7 +41,7 @@ export default function Orders() {
 
     return (
         <main className="container">
-            <h1>Order History</h1>
+            <h1>My Orders</h1>
             <div className="mt-16">
                 {orders.length === 0 && (
                     <p className="muted">No orders yet.</p>
@@ -69,7 +64,7 @@ export default function Orders() {
                         <p className="caption mt-8">
                             {new Date(order.placedAt).toLocaleDateString()} ·{" "}
                             {order.items.length} item{order.items.length !== 1 ? "s" : ""} ·{" "}
-                            {fmt(order.totalCents)}
+                            {formatPrice(order.totalCents)}
                         </p>
                     </article>
                 ))}
