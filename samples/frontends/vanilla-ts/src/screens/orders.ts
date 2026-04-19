@@ -1,17 +1,12 @@
 import { createOrdersClient } from "../generated/rest-client";
 import { createFetchAdapter } from "../runtime";
 import { setError } from "../store";
+import { formatPrice } from "../utils/formatPrice";
 import type { RouteParams } from "../router";
 import type { Order, OrderStatus } from "../generated/schema";
 
 const adapter = createFetchAdapter("/");
 const client = createOrdersClient(adapter);
-
-function formatCents(cents: number): string {
-    const euros = Math.floor(cents / 100);
-    const c = Math.abs(cents % 100);
-    return `€${euros}.${c.toString().padStart(2, "0")}`;
-}
 
 function statusLabel(s: OrderStatus): string {
     const map: Record<OrderStatus, string> = {
@@ -65,7 +60,7 @@ function renderRow(order: Order): HTMLElement {
     badge.textContent = statusLabel(order.status);
 
     const total = document.createElement("span");
-    total.textContent = formatCents(order.totalCents);
+    total.textContent = formatPrice(order.totalCents);
 
     const viewBtn = document.createElement("button");
     viewBtn.className = "btn-ghost";

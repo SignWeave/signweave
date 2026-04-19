@@ -3,27 +3,21 @@ import { createOrdersClient } from "../generated/rest-client";
 import { createOrderTrackingHubClient } from "../generated/hub-client";
 import { createFetchAdapter } from "../runtime";
 import { setConnectionState, setError } from "../store";
+import { formatPrice } from "../utils/formatPrice";
 import type { RouteParams } from "../router";
 import type { Order, OrderStatus } from "../generated/schema";
 
 const adapter = createFetchAdapter("/");
 const ordersClient = createOrdersClient(adapter);
 
-// Track active cleanup handles globally so navigation away tears down SignalR
+// Cleanup handles for the active hub subscription. The router calls
+// render() on every navigation, and render() calls cleanupAll() before
+// re-binding — so a single shared set is all the lifecycle we need.
 const cleanupHandles = new Set<() => void>();
 
 function cleanupAll(): void {
     for (const fn of cleanupHandles) fn();
     cleanupHandles.clear();
-}
-
-// Register a hashchange listener once; re-entrant navigation tears down old hub
-window.addEventListener("hashchange", cleanupAll, { once: false });
-
-function formatCents(cents: number): string {
-    const euros = Math.floor(cents / 100);
-    const c = Math.abs(cents % 100);
-    return `€${euros}.${c.toString().padStart(2, "0")}`;
 }
 
 function statusLabel(s: OrderStatus): string {
@@ -88,7 +82,7 @@ function renderOrder(content: HTMLElement, order: Order): void {
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
             <h1>Order #${shortId}</h1>
             <span class="status-badge ${statusClass(order.status)}" data-testid="status-badge">${statusLabel(order.status)}</span>
-            <span style="margin-left:auto;font-weight:600">${formatCents(order.totalCents)}</span>
+            <span style="margin-left:auto;font-weight:600">${formatPrice(order.totalCents)}</span>
         </div>
 
         <div class="timeline mt-24" id="status-timeline"></div>
@@ -104,7 +98,7 @@ function renderOrder(content: HTMLElement, order: Order): void {
             ${order.items.map((i) => `
                 <div class="menu-item-row">
                     <span>${i.nameSnapshot} × ${i.quantity}</span>
-                    <span>${formatCents(i.unitPriceCents * i.quantity)}</span>
+                    <span>${formatPrice(i.unitPriceCents * i.quantity)}</span>
                 </div>
             `).join("")}
         </div>

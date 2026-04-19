@@ -1,17 +1,12 @@
 import { createRestaurantsClient } from "../generated/rest-client";
 import { createFetchAdapter } from "../runtime";
 import { addToCart, getState, setError, setLastRestaurantAddress, setLastRestaurantId } from "../store";
+import { formatPrice } from "../utils/formatPrice";
 import type { RouteParams } from "../router";
 import type { MenuItem } from "../generated/schema";
 
 const adapter = createFetchAdapter("/");
 const client = createRestaurantsClient(adapter);
-
-function formatCents(cents: number): string {
-    const euros = Math.floor(cents / 100);
-    const c = Math.abs(cents % 100);
-    return `€${euros}.${c.toString().padStart(2, "0")}`;
-}
 
 function escHtml(s: string): string {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -75,7 +70,7 @@ export function render(el: HTMLElement, params: RouteParams): void {
 
             const price = document.createElement("span");
             price.className = "menu-item-price";
-            price.textContent = formatCents(item.priceCents);
+            price.textContent = formatPrice(item.priceCents);
 
             if (!item.isAvailable) {
                 const soldOut = document.createElement("span");
