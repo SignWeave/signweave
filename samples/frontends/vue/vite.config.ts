@@ -5,7 +5,7 @@ import vue from "@vitejs/plugin-vue";
 export default defineConfig({
     plugins: [vue()],
     server: {
-        port: 5173,
+        port: 5174,
         proxy: {
             "/restaurants": "http://localhost:5080",
             "/orders": "http://localhost:5080",

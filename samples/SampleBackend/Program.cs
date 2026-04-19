@@ -16,7 +16,10 @@ builder.Services
     .AddJsonProtocol(o => ConfigureJson(o.PayloadSerializerOptions));
 
 builder.Services.AddCors(o => o.AddPolicy("SamplesCors", p => p
-    .WithOrigins("http://localhost:5173", "http://localhost:3000", "http://localhost:4173")
+    .WithOrigins(
+        "http://localhost:5173", "http://localhost:5174", "http://localhost:5175",
+        "http://localhost:4173", "http://localhost:4174", "http://localhost:4175",
+        "http://localhost:3000")
     .AllowAnyHeader()
     .AllowAnyMethod()
     .AllowCredentials()));

@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { HubConnectionState } from "@microsoft/signalr";
-import type { OrderItemDraft } from "../generated/schema";
+import type { Address, OrderItemDraft } from "../generated/schema";
 
 export interface CartItem extends OrderItemDraft {
     nameSnapshot: string;
@@ -13,6 +13,9 @@ export interface CartContextValue {
     removeFromCart: (menuItemId: string) => void;
     clearCart: () => void;
     total: number;
+    lastRestaurantId: string | null;
+    lastRestaurantAddress: Address | null;
+    setLastRestaurant: (id: string, address: Address) => void;
     connectionState: HubConnectionState;
     setConnectionState: (state: HubConnectionState) => void;
     lastError: Error | null;
@@ -27,6 +30,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
         HubConnectionState.Disconnected
     );
     const [lastError, setLastError] = useState<Error | null>(null);
+    const [lastRestaurantId, setLastRestaurantId] = useState<string | null>(null);
+    const [lastRestaurantAddress, setLastRestaurantAddress] = useState<Address | null>(null);
+
+    function setLastRestaurant(id: string, address: Address) {
+        setLastRestaurantId(id);
+        setLastRestaurantAddress(address);
+    }
 
     function addToCart(item: CartItem) {
         setItems(prev => {
@@ -69,6 +79,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
                 removeFromCart,
                 clearCart,
                 total,
+                lastRestaurantId,
+                lastRestaurantAddress,
+                setLastRestaurant,
                 connectionState,
                 setConnectionState,
                 lastError,

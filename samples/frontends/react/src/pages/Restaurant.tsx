@@ -10,18 +10,25 @@ export default function Restaurant() {
     const client = useRestaurantsClient(fetchAdapter);
     const [restaurant, setRestaurant] = useState<RestaurantDetails | null>(null);
     const [loading, setLoading] = useState(true);
-    const { addToCart } = useCart();
+    const { addToCart, setLastRestaurant } = useCart();
     const navigate = useNavigate();
 
     useEffect(() => {
         if (!id) return;
         client
             .get(id)
-            .then(setRestaurant)
+            .then(r => {
+                setRestaurant(r);
+                setLastRestaurant(r.id, r.address);
+            })
             .finally(() => setLoading(false));
-    }, [client, id]);
+    }, [client, id, setLastRestaurant]);
 
-    const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+    const fmt = (cents: number) => {
+        const euros = Math.floor(cents / 100);
+        const c = cents % 100;
+        return `€${euros}.${c.toString().padStart(2, "0")}`;
+    };
 
     function handleAdd(item: MenuItem) {
         addToCart({
@@ -53,7 +60,7 @@ export default function Restaurant() {
             <a
                 href="#"
                 className="back-link"
-                onClick={e => { e.preventDefault(); navigate("/restaurants"); }}
+                onClick={e => { e.preventDefault(); navigate("/"); }}
             >
                 &larr; Back to restaurants
             </a>
@@ -76,7 +83,7 @@ export default function Restaurant() {
                             <button
                                 className="btn-primary"
                                 disabled={!item.isAvailable}
-                                data-testid="add-to-cart"
+                                data-testid="add-menu-item"
                                 onClick={() => handleAdd(item)}
                             >
                                 Add

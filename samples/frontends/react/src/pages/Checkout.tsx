@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
 import { fetchAdapter } from "../runtime";
@@ -9,7 +9,7 @@ type PaymentType = "card" | "cash" | "wallet";
 
 export default function Checkout() {
     const ordersClient = useOrdersClient(fetchAdapter);
-    const { items, clearCart, setLastError } = useCart();
+    const { items, clearCart, setLastError, lastRestaurantId, lastRestaurantAddress } = useCart();
     const navigate = useNavigate();
 
     const [address, setAddress] = useState<Address>({
@@ -17,15 +17,26 @@ export default function Checkout() {
         line2: null,
         city: "",
         postalCode: "",
-        country: "",
+        country: "DE",
     });
+
+    useEffect(() => {
+        if (lastRestaurantAddress) {
+            setAddress({ ...lastRestaurantAddress });
+        }
+    }, [lastRestaurantAddress]);
+
     const [paymentType, setPaymentType] = useState<PaymentType>("card");
     const [cardBrand, setCardBrand] = useState("Visa");
     const [cardLast4, setCardLast4] = useState("");
     const [walletProvider, setWalletProvider] = useState("PayPal");
     const [submitting, setSubmitting] = useState(false);
 
-    const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+    const fmt = (cents: number) => {
+        const euros = Math.floor(cents / 100);
+        const c = cents % 100;
+        return `€${euros}.${c.toString().padStart(2, "0")}`;
+    };
     const total = items.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
 
     function buildPayment(): PaymentMethod {
@@ -36,10 +47,14 @@ export default function Checkout() {
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
+        if (!lastRestaurantId) {
+            setLastError(new Error("No restaurant selected. Add an item from a restaurant first."));
+            return;
+        }
         setSubmitting(true);
         try {
             const order = await ordersClient.place({
-                restaurantId: items[0]?.menuItemId ?? "",
+                restaurantId: lastRestaurantId,
                 items: items.map(i => ({ menuItemId: i.menuItemId, quantity: i.quantity })),
                 deliveryAddress: address,
                 payment: buildPayment(),
@@ -82,11 +97,18 @@ export default function Checkout() {
             <form onSubmit={handleSubmit}>
                 <h2 className="mt-24 mb-16">Delivery address</h2>
                 <div className="form-group">
-                    <label>Street</label>
+                    <label>Line 1</label>
                     <input
                         required
                         value={address.line1}
                         onChange={e => setAddress({ ...address, line1: e.target.value })}
+                    />
+                </div>
+                <div className="form-group">
+                    <label>Line 2 (optional)</label>
+                    <input
+                        value={address.line2 ?? ""}
+                        onChange={e => setAddress({ ...address, line2: e.target.value || null })}
                     />
                 </div>
                 <div className="form-group">
@@ -107,11 +129,7 @@ export default function Checkout() {
                 </div>
                 <div className="form-group">
                     <label>Country</label>
-                    <input
-                        required
-                        value={address.country}
-                        onChange={e => setAddress({ ...address, country: e.target.value })}
-                    />
+                    <input value={address.country} disabled />
                 </div>
 
                 <h2 className="mt-24 mb-16">Payment</h2>
@@ -121,7 +139,8 @@ export default function Checkout() {
                             <input
                                 type="radio"
                                 id={`pay-${t}`}
-                                name="payment"
+                                name="paymentType"
+                                value={t}
                                 checked={paymentType === t}
                                 onChange={() => setPaymentType(t)}
                             />
@@ -133,12 +152,17 @@ export default function Checkout() {
                 {paymentType === "card" && (
                     <>
                         <div className="form-group">
-                            <label>Card brand</label>
-                            <input value={cardBrand} onChange={e => setCardBrand(e.target.value)} required />
+                            <label htmlFor="brand">Brand</label>
+                            <select id="brand" value={cardBrand} onChange={e => setCardBrand(e.target.value)}>
+                                <option value="Visa">Visa</option>
+                                <option value="Mastercard">Mastercard</option>
+                                <option value="Amex">Amex</option>
+                            </select>
                         </div>
                         <div className="form-group">
-                            <label>Last 4 digits</label>
+                            <label htmlFor="last4">Last 4 digits</label>
                             <input
+                                id="last4"
                                 value={cardLast4}
                                 onChange={e => setCardLast4(e.target.value)}
                                 maxLength={4}
@@ -149,10 +173,17 @@ export default function Checkout() {
                         </div>
                     </>
                 )}
+                {paymentType === "cash" && (
+                    <p className="muted">Pay the driver when they arrive.</p>
+                )}
                 {paymentType === "wallet" && (
                     <div className="form-group">
-                        <label>Wallet provider</label>
-                        <input value={walletProvider} onChange={e => setWalletProvider(e.target.value)} required />
+                        <label htmlFor="provider">Provider</label>
+                        <select id="provider" value={walletProvider} onChange={e => setWalletProvider(e.target.value)}>
+                            <option value="PayPal">PayPal</option>
+                            <option value="Apple Pay">Apple Pay</option>
+                            <option value="Google Pay">Google Pay</option>
+                        </select>
                     </div>
                 )}
 
@@ -162,7 +193,7 @@ export default function Checkout() {
                     disabled={submitting}
                     data-testid="place-order"
                 >
-                    {submitting ? "Placing order…" : "Place order"}
+                    {submitting ? "Placing order…" : "Place Order"}
                 </button>
             </form>
         </main>

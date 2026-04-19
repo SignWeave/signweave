@@ -30,7 +30,11 @@ export default function Orders() {
             .finally(() => setLoading(false));
     }, [client]);
 
-    const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+    const fmt = (cents: number) => {
+        const euros = Math.floor(cents / 100);
+        const c = cents % 100;
+        return `€${euros}.${c.toString().padStart(2, "0")}`;
+    };
 
     if (loading) {
         return (
