@@ -27,29 +27,61 @@
 
   <!-- SignalR.Client is used in Program.cs (HubConnectionBuilder) and
        AppState.cs (HubConnectionState). Microsoft.NET.Sdk.Web's prune
-       pipeline strips the compile-time references to SignalR.Client because
-       the server-side SignalR types live in Microsoft.AspNetCore.App and the
-       SDK assumes any SignalR namespace is server-side. We keep the
-       PackageReference for restore + runtime resolution and add explicit
-       <Reference> items that bypass the prune pipeline.
+       pipeline strips SignalR.Client AND its transitive deps from BOTH
+       compile-time references AND the runtime publish set, because it
+       assumes any SignalR namespace ⊂ Microsoft.AspNetCore.App. SignalR.Client
+       and its transitive deps are NOT in the shared framework — they ship as
+       standalone NuGet packages. We work around this by:
+         1. Pinning explicit PackageReferences for every package in the
+            transitive closure (top-level references survive the prune).
+         2. Adding explicit <Reference> items with a fallback HintPath
+            so the compile step finds the assemblies even if the SDK still
+            wants to drop them from the compile reference list.
+         3. Setting Private=true so the runtime DLLs are copied to bin/.
 
-       The HintPath uses a property that resolves from $(NuGetPackageRoot)
-       once Restore has populated it, falling back to $(UserProfile) so the
-       reference also resolves on no-restore builds and fresh clones. -->
+       The HintPath uses $(NuGetPackageRoot) when Restore has populated it,
+       falling back to $(UserProfile)\.nuget\packages\ for no-restore builds. -->
   <PropertyGroup>
     <_SignWeaveNuGetCache Condition="'$(NuGetPackageRoot)' != ''">$(NuGetPackageRoot)</_SignWeaveNuGetCache>
     <_SignWeaveNuGetCache Condition="'$(_SignWeaveNuGetCache)' == ''">$(UserProfile)\.nuget\packages\</_SignWeaveNuGetCache>
+    <_SignRPkgVersion>8.0.26</_SignRPkgVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client.Core" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Common" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.Json" />
+    <PackageReference Include="Microsoft.AspNetCore.Http.Connections.Client" />
+    <PackageReference Include="Microsoft.AspNetCore.Http.Connections.Common" />
+    <PackageReference Include="Microsoft.AspNetCore.Connections.Abstractions" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Microsoft.AspNetCore.SignalR.Client">
-      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.client\8.0.26\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.dll</HintPath>
+      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.client\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.dll</HintPath>
       <Private>true</Private>
     </Reference>
     <Reference Include="Microsoft.AspNetCore.SignalR.Client.Core">
-      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.client.core\8.0.26\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.Core.dll</HintPath>
+      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.client.core\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.Core.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.AspNetCore.SignalR.Common">
+      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.common\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.SignalR.Common.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.AspNetCore.SignalR.Protocols.Json">
+      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.protocols.json\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.SignalR.Protocols.Json.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.AspNetCore.Http.Connections.Client">
+      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.http.connections.client\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.Http.Connections.Client.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.AspNetCore.Http.Connections.Common">
+      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.http.connections.common\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.Http.Connections.Common.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.AspNetCore.Connections.Abstractions">
+      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.connections.abstractions\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.Connections.Abstractions.dll</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>
