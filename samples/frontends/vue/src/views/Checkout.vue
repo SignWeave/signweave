@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, inject, type Ref } from "vue";
+import { ref, computed, inject, watch, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { useOrdersClient } from "../generated/composables/useOrdersClient";
 import { fetchAdapter } from "../runtime";
+import { formatPrice } from "../utils/formatPrice";
 import type { PlaceOrderRequest } from "../generated/schema";
 import type { CartItem, RestaurantAddress } from "../state/cart";
 
@@ -19,20 +20,26 @@ const { client } = useOrdersClient({ adapter: fetchAdapter });
 const router = useRouter();
 
 const paymentType = ref<"card" | "cash" | "wallet">("card");
-const line1 = ref(lastRestaurantAddress.value?.line1 ?? "");
-const line2 = ref(lastRestaurantAddress.value?.line2 ?? "");
-const city = ref(lastRestaurantAddress.value?.city ?? "");
-const postalCode = ref(lastRestaurantAddress.value?.postalCode ?? "");
+const line1 = ref("");
+const line2 = ref<string | null>(null);
+const city = ref("");
+const postalCode = ref("");
 const brand = ref("Visa");
 const last4 = ref("");
 const provider = ref("PayPal");
 const placing = ref(false);
 
-function formatCents(cents: number): string {
-    const euros = Math.floor(cents / 100);
-    const c = Math.abs(cents % 100);
-    return `€${euros}.${c.toString().padStart(2, "0")}`;
-}
+// Reactive prefill: re-runs whenever lastRestaurantAddress changes.
+// `immediate: true` populates the form on first render even if the user
+// arrived directly at /checkout. Plain ref-init wouldn't update on later
+// restaurant switches.
+watch(lastRestaurantAddress, (addr) => {
+    if (!addr) return;
+    line1.value = addr.line1;
+    line2.value = addr.line2 ?? null;
+    city.value = addr.city;
+    postalCode.value = addr.postalCode;
+}, { immediate: true });
 
 const canPlace = computed(() => {
     if (cart.value.length === 0) return false;
@@ -90,7 +97,7 @@ async function placeOrder(): Promise<void> {
                 <button class="qty-btn" @click="updateCartQuantity(item.menuItemId, -1)">−</button>
                 <span>{{ item.quantity }}</span>
                 <button class="qty-btn" @click="updateCartQuantity(item.menuItemId, 1)">+</button>
-                <span>{{ formatCents(item.unitPriceCents * item.quantity) }}</span>
+                <span>{{ formatPrice(item.unitPriceCents * item.quantity) }}</span>
                 <button class="qty-btn btn-danger" @click="removeFromCartFn(item.menuItemId)">✕</button>
             </div>
         </div>
@@ -153,7 +160,7 @@ async function placeOrder(): Promise<void> {
             </div>
         </template>
 
-        <p class="mt-16" style="font-weight:600;font-size:16px;">Total: {{ formatCents(cartTotal) }}</p>
+        <p class="mt-16" style="font-weight:600;font-size:16px;">Total: {{ formatPrice(cartTotal) }}</p>
 
         <button class="btn-primary mt-16" :disabled="!canPlace || placing" @click="placeOrder">
             {{ placing ? "Placing…" : "Place Order" }}

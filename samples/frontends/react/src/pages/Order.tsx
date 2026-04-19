@@ -4,6 +4,7 @@ import { HubConnectionState } from "@microsoft/signalr";
 import { useOrderTrackingHub } from "../generated/hooks/useOrderTrackingHub";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
 import { fetchAdapter } from "../runtime";
+import { formatPrice } from "../utils/formatPrice";
 import { useCart } from "../context/CartContext";
 import type { Order as OrderType, OrderStatus, DriverLocation } from "../generated/schema";
 
@@ -19,7 +20,7 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
     placed: "Placed",
     accepted: "Accepted",
     preparing: "Preparing",
-    outForDelivery: "Out for delivery",
+    outForDelivery: "Out for Delivery",
     delivered: "Delivered",
     cancelled: "Cancelled",
 };
@@ -62,7 +63,10 @@ export default function Order() {
             .finally(() => setLoading(false));
     }, [ordersClient, id]);
 
-    // Subscribe to hub events when client is ready
+    // Subscribe to hub events when client is ready.
+    // The subscribedRef guard prevents StrictMode's double-mount from
+    // firing two subscribeToOrder + on*-handler registrations. The cleanup
+    // below resets it so a real client recreation (reconnect) re-subscribes.
     useEffect(() => {
         if (!client || !id || subscribedRef.current) return;
         subscribedRef.current = true;
@@ -89,11 +93,6 @@ export default function Order() {
         };
     }, [client, id]);
 
-    const fmt = (cents: number) => {
-        const euros = Math.floor(cents / 100);
-        const c = cents % 100;
-        return `€${euros}.${c.toString().padStart(2, "0")}`;
-    };
 
     if (loading) {
         return (
@@ -162,12 +161,12 @@ export default function Order() {
                     <div key={idx} className="cart-row">
                         <span className="cart-item-name">{item.nameSnapshot}</span>
                         <span className="muted">×{item.quantity}</span>
-                        <span>{fmt(item.unitPriceCents * item.quantity)}</span>
+                        <span>{formatPrice(item.unitPriceCents * item.quantity)}</span>
                     </div>
                 ))}
                 <div className="cart-row" style={{ fontWeight: 600 }}>
                     <span className="cart-item-name">Total</span>
-                    <span>{fmt(order.totalCents)}</span>
+                    <span>{formatPrice(order.totalCents)}</span>
                 </div>
             </div>
 

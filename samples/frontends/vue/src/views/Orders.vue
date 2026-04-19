@@ -3,6 +3,7 @@ import { ref, onMounted, inject, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { useOrdersClient } from "../generated/composables/useOrdersClient";
 import { fetchAdapter } from "../runtime";
+import { formatPrice } from "../utils/formatPrice";
 import type { Order, OrderStatus } from "../generated/schema";
 
 const lastError = inject<Ref<string | null>>("lastError")!;
@@ -11,12 +12,6 @@ const router = useRouter();
 
 const orders = ref<Order[]>([]);
 const loading = ref(true);
-
-function formatCents(cents: number): string {
-    const euros = Math.floor(cents / 100);
-    const c = Math.abs(cents % 100);
-    return `€${euros}.${c.toString().padStart(2, "0")}`;
-}
 
 function statusLabel(s: OrderStatus): string {
     const map: Record<OrderStatus, string> = {
@@ -79,7 +74,7 @@ onMounted(async () => {
                 <span class="status-badge" :class="statusClass(order.status)" data-testid="status-badge">
                     {{ statusLabel(order.status) }}
                 </span>
-                <span>{{ formatCents(order.totalCents) }}</span>
+                <span>{{ formatPrice(order.totalCents) }}</span>
                 <button class="btn-ghost" @click.stop="router.push(`/orders/${order.id}`)">View</button>
             </div>
         </div>

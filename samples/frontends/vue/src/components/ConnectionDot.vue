@@ -13,8 +13,12 @@ const dotColor = computed(() => {
         default: return "var(--dot-disconnected)";
     }
 });
+
+const dotTitle = computed(() =>
+    connectionActive.value ? String(connectionState.value) : "No hub active"
+);
 </script>
 
 <template>
-    <span class="connection-dot" :style="{ background: dotColor }" :title="connectionActive ? connectionState : 'No hub active'" />
+    <span class="connection-dot" :style="{ background: dotColor }" :title="dotTitle" />
 </template>

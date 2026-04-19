@@ -1,17 +1,12 @@
 import { createOrdersClient } from "../generated/rest-client";
 import { createFetchAdapter } from "../runtime";
 import { getState, updateCartQuantity, removeFromCart, clearCart, setError } from "../store";
+import { formatPrice } from "../utils/formatPrice";
 import type { RouteParams } from "../router";
 import type { PlaceOrderRequest } from "../generated/schema";
 
 const adapter = createFetchAdapter("/");
 const ordersClient = createOrdersClient(adapter);
-
-function formatCents(cents: number): string {
-    const euros = Math.floor(cents / 100);
-    const c = Math.abs(cents % 100);
-    return `€${euros}.${c.toString().padStart(2, "0")}`;
-}
 
 function escHtml(s: string): string {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -142,7 +137,7 @@ function renderCartReview(el: HTMLElement): void {
         });
 
         const lineTotal = document.createElement("span");
-        lineTotal.textContent = formatCents(item.unitPriceCents * item.quantity);
+        lineTotal.textContent = formatPrice(item.unitPriceCents * item.quantity);
 
         const trash = document.createElement("button");
         trash.className = "qty-btn btn-danger";
@@ -167,7 +162,7 @@ function updateTotalLine(el: HTMLElement): void {
     const { cart } = getState();
     const total = cart.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
     const totalEl = el.querySelector<HTMLElement>("#total-line");
-    if (totalEl) totalEl.textContent = `Total: ${formatCents(total)}`;
+    if (totalEl) totalEl.textContent = `Total: ${formatPrice(total)}`;
 }
 
 function renderPaymentFields(el: HTMLElement, payType: string): void {

@@ -14,10 +14,10 @@ export default function App() {
         <CartProvider>
             <header className="app-header">
                 <div className="app-header-inner">
-                    <NavLink to="/" className="app-name">SignWeave Demo</NavLink>
+                    <NavLink to="/" className="app-name">SignWeave Delivery</NavLink>
                     <nav>
                         <NavLink to="/restaurants">Restaurants</NavLink>
-                        <NavLink to="/orders">Orders</NavLink>
+                        <NavLink to="/orders">My Orders</NavLink>
                     </nav>
                     <ConnectionDot />
                 </div>

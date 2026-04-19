@@ -1,10 +1,5 @@
 import { subscribe, getState, type CartItem } from "../store";
-
-function formatCents(cents: number): string {
-    const euros = Math.floor(cents / 100);
-    const c = Math.abs(cents % 100);
-    return `€${euros}.${c.toString().padStart(2, "0")}`;
-}
+import { formatPrice } from "../utils/formatPrice";
 
 function totalCents(items: CartItem[]): number {
     return items.reduce((sum, i) => sum + i.unitPriceCents * i.quantity, 0);
@@ -13,6 +8,8 @@ function totalCents(items: CartItem[]): number {
 function totalItems(items: CartItem[]): number {
     return items.reduce((sum, i) => sum + i.quantity, 0);
 }
+
+let unsubscribeStore: (() => void) | null = null;
 
 export function mountCartWidget(): void {
     let widgetEl: HTMLElement | null = null;
@@ -33,7 +30,7 @@ export function mountCartWidget(): void {
         const summary = document.createElement("span");
         summary.className = "cart-summary";
         const count = totalItems(cart);
-        summary.innerHTML = `<span data-testid="cart-count">${count}</span> item${count !== 1 ? "s" : ""} &mdash; ${formatCents(totalCents(cart))}`;
+        summary.innerHTML = `<span data-testid="cart-count">${count}</span> item${count !== 1 ? "s" : ""} &mdash; ${formatPrice(totalCents(cart))}`;
 
         const btn = document.createElement("button");
         btn.textContent = "Checkout";
@@ -47,6 +44,13 @@ export function mountCartWidget(): void {
         widgetEl = el;
     }
 
-    subscribe(render);
+    // Replace any prior subscription before re-mounting (HMR / re-init safety).
+    unsubscribeStore?.();
+    unsubscribeStore = subscribe(render);
     render();
+}
+
+export function unmountCartWidget(): void {
+    unsubscribeStore?.();
+    unsubscribeStore = null;
 }

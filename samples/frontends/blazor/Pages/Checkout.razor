@@ -32,11 +32,11 @@ else
                     <button class="btn btn-danger btn-sm"
                             @onclick="() => AppState.RemoveCartItem(item.MenuItemId)">✕</button>
                 </div>
-                <span class="menu-item-price">@FormatPrice(item.Quantity * item.UnitPriceCents)</span>
+                <span class="menu-item-price">@PriceFormatter.Format(item.Quantity * item.UnitPriceCents)</span>
             </div>
         }
         <div style="text-align:right;font-weight:700;margin-top:8px">
-            Total: @FormatPrice(AppState.CartTotalCents)
+            Total: @PriceFormatter.Format(AppState.CartTotalCents)
         </div>
     </div>
 
@@ -68,15 +68,15 @@ else
     <!-- Payment method -->
     <div class="section-heading">Payment</div>
     <div class="segmented-control" style="margin-bottom:16px">
-        <input type="radio" id="pm-card" name="payment" value="card"
+        <input type="radio" id="pm-card" name="paymentType" value="card"
                checked="@(_paymentMethod == "card")"
                @onchange='() => _paymentMethod = "card"' />
         <label for="pm-card">Card</label>
-        <input type="radio" id="pm-cash" name="payment" value="cash"
+        <input type="radio" id="pm-cash" name="paymentType" value="cash"
                checked="@(_paymentMethod == "cash")"
                @onchange='() => _paymentMethod = "cash"' />
         <label for="pm-cash">Cash</label>
-        <input type="radio" id="pm-wallet" name="payment" value="wallet"
+        <input type="radio" id="pm-wallet" name="paymentType" value="wallet"
                checked="@(_paymentMethod == "wallet")"
                @onchange='() => _paymentMethod = "wallet"' />
         <label for="pm-wallet">Wallet</label>
@@ -97,6 +97,7 @@ else
             <div class="form-group">
                 <label for="last4">Last 4 digits</label>
                 <input id="last4" class="form-control" @bind="_cardLast4"
+                       data-testid="card-last4"
                        maxlength="4" placeholder="1234" inputmode="numeric" />
             </div>
         </div>
@@ -119,6 +120,7 @@ else
     }
 
     <button class="btn btn-primary" style="margin-top:16px"
+            data-testid="place-order"
             disabled="@(!CanPlaceOrder || _placing)"
             @onclick="PlaceOrderAsync">
         @(_placing ? "Placing…" : "Place Order")
@@ -207,10 +209,4 @@ else
         }
     }
 
-    private static string FormatPrice(int cents)
-    {
-        var euros = cents / 100;
-        var centsPart = (cents % 100).ToString().PadLeft(2, '0');
-        return $"€{euros}.{centsPart}";
-    }
 }

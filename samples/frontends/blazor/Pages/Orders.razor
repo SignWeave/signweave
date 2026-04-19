@@ -27,7 +27,7 @@ else
                     @FormatStatus(order.Status)
                 </span>
                 <span class="text-muted">@order.PlacedAt.ToLocalTime().ToString("g")</span>
-                <span style="margin-left:auto;font-weight:600">@FormatPrice(order.TotalCents)</span>
+                <span style="margin-left:auto;font-weight:600">@PriceFormatter.Format(order.TotalCents)</span>
             </div>
             <div style="margin-top:8px">
                 <a href="/orders/@order.Id" class="btn btn-outline btn-sm">View</a>
@@ -62,16 +62,9 @@ else
         SampleBackend.Client.Contracts.OrderStatus.Placed => "Placed",
         SampleBackend.Client.Contracts.OrderStatus.Accepted => "Accepted",
         SampleBackend.Client.Contracts.OrderStatus.Preparing => "Preparing",
-        SampleBackend.Client.Contracts.OrderStatus.OutForDelivery => "Out for delivery",
+        SampleBackend.Client.Contracts.OrderStatus.OutForDelivery => "Out for Delivery",
         SampleBackend.Client.Contracts.OrderStatus.Delivered => "Delivered",
         SampleBackend.Client.Contracts.OrderStatus.Cancelled => "Cancelled",
         _ => status.ToString()
     };
-
-    private static string FormatPrice(int cents)
-    {
-        var euros = cents / 100;
-        var centsPart = (cents % 100).ToString().PadLeft(2, '0');
-        return $"€{euros}.{centsPart}";
-    }
 }
