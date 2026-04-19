@@ -1,23 +1,14 @@
 <!-- InitialTargets fires before MSBuild evaluates ItemGroups, so the
      generated client csproj is on disk by the time the ProjectReference
-     below is resolved. Without this, a fresh clone fails with CS0234 because
-     the generated/ folder is empty when the Razor compiler runs. -->
-<Project Sdk="Microsoft.NET.Sdk.Web" InitialTargets="EnsureSignWeaveClientGenerated">
+     below is resolved. -->
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly" InitialTargets="EnsureSignWeaveClientGenerated">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SampleBackend.Blazor</RootNamespace>
-    <!-- The .NET 11 preview Razor source generator emits enhanced #line directives
-         (startLine,startCol)-(endLine,endCol) format, which the C# 14 analyser then
-         treats as virtual compilation units. When those virtual units contain both
-         markup-derived and member-declaration content, CS9348 fires incorrectly.
-         Pinning RazorLangVersion=6.0 forces the generator to emit classic #line
-         directives, avoiding the false-positive. -->
-    <RazorLangVersion>6.0</RazorLangVersion>
   </PropertyGroup>
-  <!-- Exclude all files under generated/ from direct compilation — they are compiled
-       as part of the generated SampleBackend.Client project, referenced below. -->
+
   <ItemGroup>
     <Compile Remove="generated\**" />
     <Content Remove="generated\**" />
@@ -25,65 +16,10 @@
     <None Remove="generated\**" />
   </ItemGroup>
 
-  <!-- SignalR.Client is used in Program.cs (HubConnectionBuilder) and
-       AppState.cs (HubConnectionState). Microsoft.NET.Sdk.Web's prune
-       pipeline strips SignalR.Client AND its transitive deps from BOTH
-       compile-time references AND the runtime publish set, because it
-       assumes any SignalR namespace ⊂ Microsoft.AspNetCore.App. SignalR.Client
-       and its transitive deps are NOT in the shared framework — they ship as
-       standalone NuGet packages. We work around this by:
-         1. Pinning explicit PackageReferences for every package in the
-            transitive closure (top-level references survive the prune).
-         2. Adding explicit <Reference> items with a fallback HintPath
-            so the compile step finds the assemblies even if the SDK still
-            wants to drop them from the compile reference list.
-         3. Setting Private=true so the runtime DLLs are copied to bin/.
-
-       The HintPath uses $(NuGetPackageRoot) when Restore has populated it,
-       falling back to $(UserProfile)\.nuget\packages\ for no-restore builds. -->
-  <PropertyGroup>
-    <_SignWeaveNuGetCache Condition="'$(NuGetPackageRoot)' != ''">$(NuGetPackageRoot)</_SignWeaveNuGetCache>
-    <_SignWeaveNuGetCache Condition="'$(_SignWeaveNuGetCache)' == ''">$(UserProfile)\.nuget\packages\</_SignWeaveNuGetCache>
-    <_SignRPkgVersion>8.0.26</_SignRPkgVersion>
-  </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" PrivateAssets="all" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client.Core" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Common" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.Json" />
-    <PackageReference Include="Microsoft.AspNetCore.Http.Connections.Client" />
-    <PackageReference Include="Microsoft.AspNetCore.Http.Connections.Common" />
-    <PackageReference Include="Microsoft.AspNetCore.Connections.Abstractions" />
-  </ItemGroup>
-  <ItemGroup>
-    <Reference Include="Microsoft.AspNetCore.SignalR.Client">
-      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.client\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="Microsoft.AspNetCore.SignalR.Client.Core">
-      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.client.core\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.Core.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="Microsoft.AspNetCore.SignalR.Common">
-      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.common\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.SignalR.Common.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="Microsoft.AspNetCore.SignalR.Protocols.Json">
-      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.protocols.json\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.SignalR.Protocols.Json.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="Microsoft.AspNetCore.Http.Connections.Client">
-      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.http.connections.client\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.Http.Connections.Client.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="Microsoft.AspNetCore.Http.Connections.Common">
-      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.http.connections.common\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.Http.Connections.Common.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="Microsoft.AspNetCore.Connections.Abstractions">
-      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.connections.abstractions\$(_SignRPkgVersion)\lib\net8.0\Microsoft.AspNetCore.Connections.Abstractions.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
   </ItemGroup>
 
   <ItemGroup>

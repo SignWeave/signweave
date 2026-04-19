@@ -17,8 +17,8 @@ builder.Services
 
 builder.Services.AddCors(o => o.AddPolicy("SamplesCors", p => p
     .WithOrigins(
-        "http://localhost:5173", "http://localhost:5174", "http://localhost:5175",
-        "http://localhost:4173", "http://localhost:4174", "http://localhost:4175",
+        "http://localhost:5173", "http://localhost:5174", "http://localhost:5175", "http://localhost:5176",
+        "http://localhost:4173", "http://localhost:4174", "http://localhost:4175", "http://localhost:4176",
         "http://localhost:3000")
     .AllowAnyHeader()
     .AllowAnyMethod()

@@ -27,8 +27,8 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          # 9.0.x minimum for .slnx support. Bump to 10.x when it goes GA.
-          dotnet-version: 9.0.x
+          # SDK version pinned via global.json (10.0.x stable).
+          global-json-file: global.json
 
       - name: Restore
         run: dotnet restore
