@@ -46,11 +46,11 @@
   <ItemGroup>
     <Reference Include="Microsoft.AspNetCore.SignalR.Client">
       <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.client\8.0.26\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.dll</HintPath>
-      <Private>false</Private>
+      <Private>true</Private>
     </Reference>
     <Reference Include="Microsoft.AspNetCore.SignalR.Client.Core">
       <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.client.core\8.0.26\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.Core.dll</HintPath>
-      <Private>false</Private>
+      <Private>true</Private>
     </Reference>
   </ItemGroup>
 
