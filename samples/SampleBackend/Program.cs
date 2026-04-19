@@ -15,6 +15,15 @@ builder.Services
     .AddSignalR()
     .AddJsonProtocol(o => ConfigureJson(o.PayloadSerializerOptions));
 
+builder.Services.AddCors(o => o.AddPolicy("SamplesCors", p => p
+    .WithOrigins(
+        "http://localhost:5173", "http://localhost:5174", "http://localhost:5175",
+        "http://localhost:4173", "http://localhost:4174", "http://localhost:4175",
+        "http://localhost:3000")
+    .AllowAnyHeader()
+    .AllowAnyMethod()
+    .AllowCredentials()));
+
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IRestaurantStore>(_ => new InMemoryRestaurantStore(SeedData.Restaurants));
 builder.Services.AddSingleton<IOrderStore, InMemoryOrderStore>();
@@ -23,6 +32,8 @@ builder.Services.AddSingleton<IOrderLifecycleScheduler>(sp => sp.GetRequiredServ
 builder.Services.AddHostedService(sp => sp.GetRequiredService<OrderLifecycleSimulator>());
 
 var app = builder.Build();
+
+app.UseCors("SamplesCors");
 
 app.MapControllers();
 app.MapHub<OrderTrackingHub>("/hubs/order-tracking");

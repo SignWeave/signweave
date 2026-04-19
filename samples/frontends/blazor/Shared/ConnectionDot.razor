@@ -1,0 +1,23 @@
+@using Microsoft.AspNetCore.SignalR.Client
+
+<span class="connection-dot connection-dot--@GetStateClass()" title="Hub: @GetStateLabel()"></span>
+
+@code {
+    [Parameter] public HubConnectionState? State { get; set; }
+
+    private string GetStateClass() => State switch
+    {
+        HubConnectionState.Connected => "connected",
+        HubConnectionState.Reconnecting => "reconnecting",
+        HubConnectionState.Disconnected => "disconnected",
+        _ => "idle"
+    };
+
+    private string GetStateLabel() => State switch
+    {
+        HubConnectionState.Connected => "Connected",
+        HubConnectionState.Reconnecting => "Reconnecting",
+        HubConnectionState.Disconnected => "Disconnected",
+        _ => "No hub active"
+    };
+}

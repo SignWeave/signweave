@@ -1,0 +1,67 @@
+@page "/"
+@inject IRestaurantsClient RestaurantsClient
+@inject AppState AppState
+@inject NavigationManager Nav
+
+<PageTitle>SignWeave Delivery</PageTitle>
+
+<h1>Restaurants</h1>
+
+@if (_loading)
+{
+    <p>Loading&hellip;</p>
+}
+else if (_restaurants.Count == 0)
+{
+    <p>No restaurants available right now.</p>
+}
+else
+{
+    <div class="restaurant-grid">
+        @foreach (var r in _restaurants)
+        {
+            var restaurantId = r.Id;
+            <div class="restaurant-card" @onclick='() => Nav.NavigateTo($"/restaurants/{restaurantId}")'>
+                <div class="restaurant-name">@r.Name</div>
+                <div class="restaurant-address">@r.Address.Line1, @r.Address.City</div>
+            </div>
+        }
+    </div>
+}
+
+@if (AppState.CartCount > 0)
+{
+    <div class="cart-bar">
+        <span>@AppState.CartCount item(s) &mdash; @FormatPrice(AppState.CartTotalCents)</span>
+        <button class="btn btn-primary" @onclick='() => Nav.NavigateTo("/checkout")'>Checkout</button>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private List<SampleBackend.Client.Contracts.RestaurantSummary> _restaurants = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var page = await RestaurantsClient.ListAsync();
+            _restaurants = page.Items.ToList();
+        }
+        catch (Exception ex)
+        {
+            AppState.ShowError($"Failed to load restaurants: {ex.Message}");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string FormatPrice(int cents)
+    {
+        var euros = cents / 100;
+        var centsPart = (cents % 100).ToString().PadLeft(2, '0');
+        return $"€{euros}.{centsPart}";
+    }
+}

@@ -1,0 +1,336 @@
+/* ============================================================
+   SignWeave Sample — Style tokens (verbatim from docs/samples-style-tokens.md)
+   ============================================================ */
+
+:root {
+    --bg: #ffffff;
+    --surface: #f5f5f5;
+    --primary: #1f6feb;
+    --danger: #d62828;
+    --text: #222222;
+    --muted: #6b7280;
+
+    /* Status badge colours */
+    --status-placed-bg: #6b7280;
+    --status-placed-fg: #ffffff;
+    --status-accepted-bg: #1f6feb;
+    --status-accepted-fg: #ffffff;
+    --status-preparing-bg: #f59e0b;
+    --status-preparing-fg: #222222;
+    --status-out-for-delivery-bg: #7c3aed;
+    --status-out-for-delivery-fg: #ffffff;
+    --status-delivered-bg: #10b981;
+    --status-delivered-fg: #ffffff;
+    --status-cancelled-bg: #d62828;
+    --status-cancelled-fg: #ffffff;
+
+    /* Connection dot */
+    --dot-connected: #10b981;
+    --dot-reconnecting: #f59e0b;
+    --dot-disconnected: #d62828;
+    --dot-inactive: #6b7280;
+}
+
+/* ---- Reset ---- */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* ---- Typography ---- */
+body {
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
+    color: var(--text);
+    background: var(--bg);
+}
+
+h1 { font-size: 24px; line-height: 32px; font-weight: 700; }
+h2 { font-size: 18px; line-height: 24px; font-weight: 600; }
+.caption { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--muted); }
+
+/* ---- Layout ---- */
+.container {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 16px;
+}
+
+/* ---- Header ---- */
+.app-header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: var(--bg);
+    border-bottom: 1px solid var(--surface);
+    padding: 0 16px;
+}
+
+.app-header-inner {
+    max-width: 720px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 16px;
+}
+
+.app-header .app-name {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--primary);
+    text-decoration: none;
+    flex-shrink: 0;
+}
+
+.app-header nav {
+    display: flex;
+    gap: 16px;
+    flex: 1;
+}
+
+.app-header nav a {
+    color: var(--text);
+    text-decoration: none;
+    font-size: 14px;
+}
+
+.app-header nav a:hover { color: var(--primary); }
+
+.connection-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--dot-inactive);
+    flex-shrink: 0;
+}
+
+/* ---- Cards ---- */
+.card {
+    background: var(--surface);
+    border-radius: 8px;
+    padding: 16px;
+    cursor: pointer;
+    transition: box-shadow 0.15s;
+}
+
+.card:hover { box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+
+.restaurant-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+    margin-top: 16px;
+}
+
+@media (min-width: 768px) {
+    .restaurant-grid { grid-template-columns: 1fr 1fr; }
+}
+
+/* ---- Buttons ---- */
+button {
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 16px;
+    font-weight: 500;
+    transition: opacity 0.15s;
+}
+
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:hover:not(:disabled) { opacity: 0.85; }
+.btn-danger  { background: var(--danger); color: #fff; }
+.btn-danger:hover:not(:disabled) { opacity: 0.85; }
+.btn-ghost   { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
+
+/* ---- Menu item rows ---- */
+.menu-item-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--surface);
+}
+
+.menu-item-info { flex: 1; }
+.menu-item-name { font-weight: 600; }
+.menu-item-desc { color: var(--muted); font-style: italic; margin-top: 2px; }
+.menu-item-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.menu-item-price { font-weight: 600; white-space: nowrap; }
+
+/* ---- Status badge ---- */
+.status-badge {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+}
+
+.status-placed         { background: var(--status-placed-bg);           color: var(--status-placed-fg); }
+.status-accepted       { background: var(--status-accepted-bg);         color: var(--status-accepted-fg); }
+.status-preparing      { background: var(--status-preparing-bg);        color: var(--status-preparing-fg); }
+.status-outfordelivery { background: var(--status-out-for-delivery-bg); color: var(--status-out-for-delivery-fg); }
+.status-delivered      { background: var(--status-delivered-bg);        color: var(--status-delivered-fg); }
+.status-cancelled      { background: var(--status-cancelled-bg);        color: var(--status-cancelled-fg); }
+
+/* ---- Order timeline ---- */
+.timeline {
+    display: flex;
+    gap: 0;
+    margin: 24px 0;
+    overflow-x: auto;
+}
+
+.timeline-step {
+    flex: 1;
+    text-align: center;
+    font-size: 12px;
+    padding: 8px 4px;
+    border-bottom: 3px solid var(--surface);
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.timeline-step.active {
+    border-bottom-color: var(--primary);
+    color: var(--primary);
+    font-weight: 600;
+}
+
+.timeline-step.done {
+    border-bottom-color: var(--status-delivered-bg);
+    color: var(--status-delivered-bg);
+}
+
+/* ---- Cart widget ---- */
+.cart-widget {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    background: var(--primary);
+    color: #fff;
+    border-radius: 12px;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.2);
+    z-index: 200;
+}
+
+.cart-widget .cart-summary { font-size: 13px; }
+.cart-widget button { background: #fff; color: var(--primary); padding: 6px 12px; font-size: 13px; }
+
+/* ---- Error toast ---- */
+.error-toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--danger);
+    color: #fff;
+    padding: 10px 24px;
+    border-radius: 8px;
+    font-size: 14px;
+    z-index: 300;
+    box-shadow: 0 4px 16px rgba(0,0,0,.2);
+    max-width: 480px;
+    text-align: center;
+}
+
+/* ---- Forms ---- */
+.form-group { margin-bottom: 16px; }
+.form-group label { display: block; margin-bottom: 4px; font-weight: 500; }
+.form-group input, .form-group select {
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 14px;
+}
+
+.form-group input:focus, .form-group select:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(31,111,235,.15);
+}
+
+.form-group input:disabled, .form-group select:disabled {
+    background: var(--surface);
+    color: var(--muted);
+}
+
+/* Payment segmented control */
+.payment-tabs {
+    display: flex;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    overflow: hidden;
+    margin-bottom: 16px;
+}
+
+.payment-tabs label {
+    flex: 1;
+    text-align: center;
+    padding: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.payment-tabs input[type="radio"] { display: none; }
+.payment-tabs input[type="radio"]:checked + label {
+    background: var(--primary);
+    color: #fff;
+}
+
+/* ---- Cart review table ---- */
+.cart-review { margin-bottom: 24px; }
+.cart-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--surface);
+}
+
+.cart-row .cart-item-name { flex: 1; }
+.cart-row .qty-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #d1d5db;
+    background: var(--bg);
+    color: var(--text);
+    border-radius: 4px;
+    font-size: 16px;
+}
+
+/* ---- Back link ---- */
+.back-link {
+    display: inline-block;
+    color: var(--primary);
+    text-decoration: none;
+    margin-bottom: 16px;
+    font-size: 14px;
+}
+
+.back-link:hover { text-decoration: underline; }
+
+/* ---- Utilities ---- */
+.muted { color: var(--muted); }
+.mt-8  { margin-top: 8px; }
+.mt-16 { margin-top: 16px; }
+.mt-24 { margin-top: 24px; }
+.mb-8  { margin-bottom: 8px; }
+.mb-16 { margin-bottom: 16px; }

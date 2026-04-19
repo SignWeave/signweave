@@ -39,6 +39,9 @@ artifacts/
 # Logs
 *.log
 
+# MSBuild binary logs
+*.binlog
+
 # OS
 .DS_Store
 Thumbs.db
@@ -46,8 +49,21 @@ Thumbs.db
 # Local Claude Code worktrees
 .worktrees/
 
-# ASP.NET launch profiles (user-local)
+# ASP.NET launch profiles (user-local) — except for sample projects, which
+# pin reproducible ports for the documented frontend examples.
 launchSettings.json
+!samples/**/launchSettings.json
 
 # Throwaway generator output
 tmp-output/
+
+# Generated SignWeave client output in sample frontends
+samples/frontends/blazor/generated/
+samples/frontends/*/src/generated/
+
+# Node / Playwright artefacts in sample frontends
+samples/frontends/**/node_modules/
+samples/frontends/**/dist/
+samples/frontends/**/playwright-report/
+samples/frontends/**/test-results/
+samples/frontends/**/.vite/

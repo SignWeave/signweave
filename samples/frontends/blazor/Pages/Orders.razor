@@ -1,0 +1,77 @@
+@page "/orders"
+@inject IOrdersClient OrdersClient
+@inject AppState AppState
+
+<PageTitle>My Orders — SignWeave Delivery</PageTitle>
+
+<h1>My Orders</h1>
+
+@if (_loading)
+{
+    <p class="loading">Loading…</p>
+}
+else if (_orders.Count == 0)
+{
+    <p class="empty">You have no orders yet. <a href="/">Browse restaurants</a>.</p>
+}
+else
+{
+    @foreach (var order in _orders)
+    {
+        <div class="card">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                <span style="font-weight:700;font-size:14px">
+                    #@order.Id.ToString()[..8]
+                </span>
+                <span class="badge badge-@order.Status.ToString()">
+                    @FormatStatus(order.Status)
+                </span>
+                <span class="text-muted">@order.PlacedAt.ToLocalTime().ToString("g")</span>
+                <span style="margin-left:auto;font-weight:600">@FormatPrice(order.TotalCents)</span>
+            </div>
+            <div style="margin-top:8px">
+                <a href="/orders/@order.Id" class="btn btn-outline btn-sm">View</a>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private bool _loading = true;
+    private List<SampleBackend.Client.Contracts.Order> _orders = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var page = await OrdersClient.ListAsync(pageSize: 10);
+            _orders = [..page.Items.OrderByDescending(o => o.PlacedAt)];
+        }
+        catch (Exception ex)
+        {
+            AppState.ShowError($"Failed to load orders: {ex.Message}");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string FormatStatus(SampleBackend.Client.Contracts.OrderStatus status) => status switch
+    {
+        SampleBackend.Client.Contracts.OrderStatus.Placed => "Placed",
+        SampleBackend.Client.Contracts.OrderStatus.Accepted => "Accepted",
+        SampleBackend.Client.Contracts.OrderStatus.Preparing => "Preparing",
+        SampleBackend.Client.Contracts.OrderStatus.OutForDelivery => "Out for delivery",
+        SampleBackend.Client.Contracts.OrderStatus.Delivered => "Delivered",
+        SampleBackend.Client.Contracts.OrderStatus.Cancelled => "Cancelled",
+        _ => status.ToString()
+    };
+
+    private static string FormatPrice(int cents)
+    {
+        var euros = cents / 100;
+        var centsPart = (cents % 100).ToString().PadLeft(2, '0');
+        return $"€{euros}.{centsPart}";
+    }
+}

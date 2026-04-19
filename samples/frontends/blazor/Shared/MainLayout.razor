@@ -1,0 +1,38 @@
+@inherits LayoutComponentBase
+
+<div class="page">
+    <header class="site-header">
+        <div class="header-inner">
+            <a href="/" class="brand">SignWeave Delivery</a>
+            <Nav />
+            <ConnectionDot State="@AppState.ConnectionState" />
+        </div>
+    </header>
+
+    <main class="main-content">
+        <div class="container">
+            @Body
+        </div>
+    </main>
+
+    @if (!string.IsNullOrEmpty(AppState.ErrorMessage))
+    {
+        <div class="error-toast" role="alert">
+            @AppState.ErrorMessage
+        </div>
+    }
+</div>
+
+@code {
+    [Inject] private AppState AppState { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        AppState.OnChange += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        AppState.OnChange -= StateHasChanged;
+    }
+}

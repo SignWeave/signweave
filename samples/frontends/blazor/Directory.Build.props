@@ -1,0 +1,27 @@
+<Project>
+  <!-- Override repo-wide settings that are incompatible with the Blazor sample project.
+       The Blazor sample is a consumer of the generated client, not part of the SignWeave
+       library itself, so it doesn't need the strict code-style enforcement. -->
+  <PropertyGroup>
+    <!-- Explicit LangVersion=12 for this Blazor sample.
+         The .NET 11 preview CSC (Roslyn 5.6.0) defaults to C# 14 when no langversion flag
+         is passed, which enables CS9348 ("compilation unit cannot contain members directly").
+         The .NET 11 preview Razor source generator emits enhanced #line directives that
+         the C# 14 analyser maps to virtual "Index.razor" compilation units and then fires
+         CS9348 for @inject-generated properties inside the class body. C# 12 does not have
+         CS9348, and the enhanced #line directives are silently ignored (falling back to
+         classic line-mapping), so the code compiles correctly. -->
+    <LangVersion>12</LangVersion>
+    <!-- TreatWarningsAsErrors would fail on Razor-generated code style warnings. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- EnforceCodeStyleInBuild causes analyzer failures in generated Razor code. -->
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <!-- The sample doesn't need to publish doc XML. -->
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- CS9348 is emitted by the .NET 11 preview Razor source generator as a false
+         positive: the generator's virtual C# 14 compilation-unit analysis of .razor
+         files triggers the error even though the generated code is correct. NoWarn
+         suppresses it so the project builds cleanly. -->
+    <NoWarn>$(NoWarn);CS9348</NoWarn>
+  </PropertyGroup>
+</Project>

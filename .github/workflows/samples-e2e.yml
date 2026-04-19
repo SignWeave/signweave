@@ -1,0 +1,73 @@
+name: Samples E2E
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'samples/frontends/**'
+      - 'samples/SampleBackend/**'
+      - 'src/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'samples/frontends/**'
+      - 'samples/SampleBackend/**'
+      - 'src/**'
+  workflow_dispatch:
+
+jobs:
+  frontend:
+    name: ${{ matrix.frontend }} e2e
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        frontend: [blazor, vanilla-ts, vue, react]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install SignWeave CLI (for vue + react CLI generation path)
+        if: matrix.frontend == 'vue' || matrix.frontend == 'react'
+        run: |
+          dotnet pack src/SignWeave.Cli -c Release -o ./local-feed /p:Version=1.0.0-ci
+          dotnet tool install -g SignWeave.Cli --version 1.0.0-ci --add-source ./local-feed
+          echo "$HOME/.dotnet/tools" >> $GITHUB_PATH
+
+      - name: Restore SignWeave solution (needed for Blazor + vanilla-ts MSBuild path)
+        if: matrix.frontend == 'blazor' || matrix.frontend == 'vanilla-ts'
+        run: dotnet restore
+
+      # Blazor (no npm project at root; e2e is in /e2e/)
+      - name: Blazor e2e
+        if: matrix.frontend == 'blazor'
+        working-directory: samples/frontends/blazor/e2e
+        run: |
+          npm install
+          npx playwright install --with-deps chromium
+          npx playwright test
+
+      # JS frontends (vanilla-ts | vue | react)
+      - name: ${{ matrix.frontend }} e2e
+        if: matrix.frontend != 'blazor'
+        working-directory: samples/frontends/${{ matrix.frontend }}
+        run: |
+          npm install
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.frontend }}
+          path: samples/frontends/${{ matrix.frontend }}/**/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
