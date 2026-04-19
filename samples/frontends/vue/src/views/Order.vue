@@ -3,6 +3,7 @@ import { ref, watch, onMounted, inject, type Ref } from "vue";
 import { useOrdersClient } from "../generated/composables/useOrdersClient";
 import { useOrderTrackingHub } from "../generated/composables/useOrderTrackingHub";
 import { fetchAdapter } from "../runtime";
+import { formatPrice } from "../utils/formatPrice";
 import { HubConnectionState } from "@microsoft/signalr";
 import type { Order, OrderStatus } from "../generated/schema";
 
@@ -23,12 +24,6 @@ const loading = ref(true);
 const cancellationReason = ref("");
 const showCancelInput = ref(false);
 const cancelling = ref(false);
-
-function formatCents(cents: number): string {
-    const euros = Math.floor(cents / 100);
-    const c = Math.abs(cents % 100);
-    return `€${euros}.${c.toString().padStart(2, "0")}`;
-}
 
 function statusLabel(s: OrderStatus): string {
     const map: Record<OrderStatus, string> = {
@@ -77,13 +72,16 @@ watch(hubState, (s) => {
     connectionState.value = s;
 });
 
-// When the hub client is available, subscribe and set up event handlers
-watch(hubClient, (c) => {
+// When the hub client is (re)created, subscribe and set up event handlers.
+// onCleanup runs before the next watch invocation OR on unmount, so the
+// per-handler unsubscribe functions are always called — preventing
+// duplicate registrations on reconnect.
+watch(hubClient, (c, _previous, onCleanup) => {
     if (!c) return;
 
     void c.subscribeToOrder(props.id);
 
-    c.onOrderStatusChanged((orderId, newStatus) => {
+    const unsubStatus = c.onOrderStatusChanged((orderId, newStatus) => {
         if (orderId !== props.id || !order.value) return;
         order.value = { ...order.value, status: newStatus };
         if (!isCancellable(newStatus)) {
@@ -91,17 +89,23 @@ watch(hubClient, (c) => {
         }
     });
 
-    c.onDriverLocationUpdated((orderId, location) => {
+    const unsubDriver = c.onDriverLocationUpdated((orderId, location) => {
         if (orderId !== props.id) return;
         const ts = new Date().toLocaleTimeString();
         driverLocationText.value = `Driver is at ${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}, updated ${ts}`;
     });
 
-    c.onOrderCancelled((orderId, reason) => {
+    const unsubCancelled = c.onOrderCancelled((orderId, reason) => {
         if (orderId !== props.id || !order.value) return;
         order.value = { ...order.value, status: "cancelled" };
         cancelReason.value = reason;
         showCancelInput.value = false;
+    });
+
+    onCleanup(() => {
+        unsubStatus();
+        unsubDriver();
+        unsubCancelled();
     });
 });
 
@@ -147,7 +151,7 @@ onMounted(async () => {
                 :class="statusClass(order.status)"
                 data-testid="status-badge"
             >{{ statusLabel(order.status) }}</span>
-            <span style="margin-left:auto;font-weight:600">{{ formatCents(order.totalCents) }}</span>
+            <span style="margin-left:auto;font-weight:600">{{ formatPrice(order.totalCents) }}</span>
         </div>
 
         <!-- Timeline (cancelled state) -->
@@ -194,7 +198,7 @@ onMounted(async () => {
         <div class="mt-8">
             <div v-for="item in order.items" :key="item.menuItemId" class="menu-item-row">
                 <span>{{ item.nameSnapshot }} × {{ item.quantity }}</span>
-                <span>{{ formatCents(item.unitPriceCents * item.quantity) }}</span>
+                <span>{{ formatPrice(item.unitPriceCents * item.quantity) }}</span>
             </div>
         </div>
     </template>
