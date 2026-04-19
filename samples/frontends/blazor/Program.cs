@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.SignalR.Client;
 using SampleBackend.Blazor.Services;
 using SampleBackend.Client.Rest;
@@ -16,6 +18,17 @@ internal sealed partial class Program
         builder.Services.AddRazorPages();
         builder.Services.AddServerSideBlazor();
 
+        // Match the backend's wire format. SampleBackend serializes with
+        // CamelCase property naming and stringly-typed enums (also CamelCase),
+        // see samples/SampleBackend/Program.cs::ConfigureJson. The generated
+        // REST clients use whatever JsonSerializerOptions you hand them, so we
+        // construct a single shared instance here that mirrors the server.
+        var jsonOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        };
+
         // Register the generated REST clients as scoped services.
         // They share a named HttpClient pointed at the SampleBackend.
         builder.Services.AddHttpClient("SampleBackend", client =>
@@ -27,14 +40,14 @@ internal sealed partial class Program
         {
             var factory = sp.GetRequiredService<IHttpClientFactory>();
             var http = factory.CreateClient("SampleBackend");
-            return new RestaurantsClient(http);
+            return new RestaurantsClient(http, jsonOptions);
         });
 
         builder.Services.AddScoped<IOrdersClient>(sp =>
         {
             var factory = sp.GetRequiredService<IHttpClientFactory>();
             var http = factory.CreateClient("SampleBackend");
-            return new OrdersClient(http);
+            return new OrdersClient(http, jsonOptions);
         });
 
         // Register a factory function for building OrderTrackingHubClient so
