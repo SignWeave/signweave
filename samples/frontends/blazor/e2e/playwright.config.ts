@@ -9,7 +9,7 @@ export default defineConfig({
     workers: 1,
     reporter: [["list"]],
     use: {
-        baseURL: "http://localhost:5180",
+        baseURL: "http://localhost:5176",
         trace: "on-first-retry",
     },
     projects: [
@@ -24,7 +24,7 @@ export default defineConfig({
         },
         {
             command: "dotnet run --project ../",
-            url: "http://localhost:5180",
+            url: "http://localhost:5176",
             reuseExistingServer: !process.env.CI,
             timeout: 120_000,
         },
