@@ -403,3 +403,73 @@ a:hover {
     right: 0.75rem;
     top: 0.5rem;
 }
+
+/* ─── Razor-page convenience aliases ─────────────────────────────────────── */
+/* The Blazor sample's pages introduced its own naming for some elements
+   before the shared style tokens existed. Rather than refactor every .razor
+   file, alias the page-specific classes to the canonical ones defined above. */
+.restaurant-card {
+    background: var(--surface);
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 12px;
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.restaurant-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+.restaurant-name {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 4px;
+}
+.restaurant-address {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+}
+
+.restaurant-grid {
+    display: block;
+}
+@media (min-width: 768px) {
+    .restaurant-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+    }
+    .restaurant-grid .restaurant-card {
+        margin-bottom: 0;
+    }
+}
+
+.cart-bar {
+    position: fixed;
+    bottom: 16px;
+    right: 16px;
+    background: var(--text);
+    color: #fff;
+    padding: 12px 16px;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    z-index: 100;
+}
+.cart-bar .btn-primary {
+    padding: 6px 12px;
+    font-size: 13px;
+}
+
+.timeline-label {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+    text-align: center;
+    margin-top: 4px;
+}
