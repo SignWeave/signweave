@@ -1,4 +1,8 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+<!-- InitialTargets fires before MSBuild evaluates ItemGroups, so the
+     generated client csproj is on disk by the time the ProjectReference
+     below is resolved. Without this, a fresh clone fails with CS0234 because
+     the generated/ folder is empty when the Razor compiler runs. -->
+<Project Sdk="Microsoft.NET.Sdk.Web" InitialTargets="EnsureSignWeaveClientGenerated">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -21,29 +25,43 @@
     <None Remove="generated\**" />
   </ItemGroup>
 
-  <!-- SignalR client is used directly in Program.cs (HubConnectionBuilder) and
-       AppState.cs (HubConnectionState). Microsoft.NET.Sdk.Web strips SignalR.Client
-       from the compile-reference list even with ExcludeAssets=none, because the SDK
-       merges all NuGet compile assets into ResolvedCompileFileDefinitions and then
-       FrameworkReference suppression removes anything that appears in the shared framework.
-       Work-around: keep the PackageReference for runtime/transitive resolution, but add
-       explicit <Reference> items that bypass the prune pipeline entirely. -->
+  <!-- SignalR.Client is used in Program.cs (HubConnectionBuilder) and
+       AppState.cs (HubConnectionState). Microsoft.NET.Sdk.Web's prune
+       pipeline strips the compile-time references to SignalR.Client because
+       the server-side SignalR types live in Microsoft.AspNetCore.App and the
+       SDK assumes any SignalR namespace is server-side. We keep the
+       PackageReference for restore + runtime resolution and add explicit
+       <Reference> items that bypass the prune pipeline.
+
+       The HintPath uses a property that resolves from $(NuGetPackageRoot)
+       once Restore has populated it, falling back to $(UserProfile) so the
+       reference also resolves on no-restore builds and fresh clones. -->
+  <PropertyGroup>
+    <_SignWeaveNuGetCache Condition="'$(NuGetPackageRoot)' != ''">$(NuGetPackageRoot)</_SignWeaveNuGetCache>
+    <_SignWeaveNuGetCache Condition="'$(_SignWeaveNuGetCache)' == ''">$(UserProfile)\.nuget\packages\</_SignWeaveNuGetCache>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Microsoft.AspNetCore.SignalR.Client">
-      <HintPath>$(NuGetPackageRoot)microsoft.aspnetcore.signalr.client\8.0.26\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.dll</HintPath>
+      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.client\8.0.26\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Microsoft.AspNetCore.SignalR.Client.Core">
-      <HintPath>$(NuGetPackageRoot)microsoft.aspnetcore.signalr.client.core\8.0.26\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.Core.dll</HintPath>
+      <HintPath>$(_SignWeaveNuGetCache)microsoft.aspnetcore.signalr.client.core\8.0.26\lib\net8.0\Microsoft.AspNetCore.SignalR.Client.Core.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="Client.csproj" Private="false" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="generated\SampleBackend.Client.csproj" Condition="Exists('generated\SampleBackend.Client.csproj')" />
+    <ProjectReference Include="generated\SampleBackend.Client.csproj" />
   </ItemGroup>
+
+  <Target Name="EnsureSignWeaveClientGenerated"
+          Condition="!Exists('$(MSBuildProjectDirectory)\generated\SampleBackend.Client.csproj')">
+    <Message Text="SignWeave: bootstrapping generated client (first build)..." Importance="high" />
+    <Exec Command="dotnet build &quot;$(MSBuildProjectDirectory)\Client.csproj&quot; --nologo --verbosity quiet" />
+  </Target>
 </Project>
