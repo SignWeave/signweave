@@ -2,6 +2,7 @@
 @inject IRestaurantsClient RestaurantsClient
 @inject AppState AppState
 @inject NavigationManager Nav
+@implements IDisposable
 
 <PageTitle>SignWeave Delivery</PageTitle>
 
@@ -21,7 +22,11 @@ else
         @foreach (var r in _restaurants)
         {
             var restaurantId = r.Id;
-            <div class="restaurant-card" @onclick='() => Nav.NavigateTo($"/restaurants/{restaurantId}")'>
+            var restaurantName = r.Name;
+            <div class="restaurant-card"
+                 data-testid="restaurant-card"
+                 data-restaurant-name="@restaurantName"
+                 @onclick='() => Nav.NavigateTo($"/restaurants/{restaurantId}")'>
                 <div class="restaurant-name">@r.Name</div>
                 <div class="restaurant-address">@r.Address.Line1, @r.Address.City</div>
             </div>
@@ -32,7 +37,7 @@ else
 @if (AppState.CartCount > 0)
 {
     <div class="cart-bar">
-        <span>@AppState.CartCount item(s) &mdash; @FormatPrice(AppState.CartTotalCents)</span>
+        <span data-testid="cart-count">@AppState.CartCount item(s) &mdash; @PriceFormatter.Format(AppState.CartTotalCents)</span>
         <button class="btn btn-primary" @onclick='() => Nav.NavigateTo("/checkout")'>Checkout</button>
     </div>
 }
@@ -43,6 +48,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        AppState.OnChange += StateHasChanged;
         try
         {
             var page = await RestaurantsClient.ListAsync();
@@ -58,10 +64,5 @@ else
         }
     }
 
-    private static string FormatPrice(int cents)
-    {
-        var euros = cents / 100;
-        var centsPart = (cents % 100).ToString().PadLeft(2, '0');
-        return $"€{euros}.{centsPart}";
-    }
+    public void Dispose() => AppState.OnChange -= StateHasChanged;
 }

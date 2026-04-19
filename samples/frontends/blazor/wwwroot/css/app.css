@@ -283,13 +283,13 @@ a:hover {
     border-color: var(--primary);
 }
 
-.timeline-step.completed .timeline-dot {
+.timeline-step.done .timeline-dot {
     background: #10b981;
     border-color: #10b981;
 }
 
 .timeline-step.active .timeline-label,
-.timeline-step.completed .timeline-label {
+.timeline-step.done .timeline-label {
     color: var(--text);
     font-weight: 600;
 }

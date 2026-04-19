@@ -25,7 +25,7 @@ else
         </span>
     </div>
     <p class="text-muted">Placed @_order.PlacedAt.ToLocalTime().ToString("g")</p>
-    <p><strong>Total: @FormatPrice(_order.TotalCents)</strong></p>
+    <p><strong>Total: @PriceFormatter.Format(_order.TotalCents)</strong></p>
 
     <!-- Status timeline -->
     @if (_order.Status != SampleBackend.Client.Contracts.OrderStatus.Cancelled)
@@ -74,7 +74,7 @@ else
                 <span class="menu-item-name">@item.NameSnapshot</span>
             </div>
             <span>×@item.Quantity</span>
-            <span class="menu-item-price">@FormatPrice(item.Quantity * item.UnitPriceCents)</span>
+            <span class="menu-item-price">@PriceFormatter.Format(item.Quantity * item.UnitPriceCents)</span>
         </div>
     }
 
@@ -274,7 +274,7 @@ else
         SampleBackend.Client.Contracts.OrderStatus.Placed => "Placed",
         SampleBackend.Client.Contracts.OrderStatus.Accepted => "Accepted",
         SampleBackend.Client.Contracts.OrderStatus.Preparing => "Preparing",
-        SampleBackend.Client.Contracts.OrderStatus.OutForDelivery => "Out for delivery",
+        SampleBackend.Client.Contracts.OrderStatus.OutForDelivery => "Out for Delivery",
         SampleBackend.Client.Contracts.OrderStatus.Delivered => "Delivered",
         SampleBackend.Client.Contracts.OrderStatus.Cancelled => "Cancelled",
         _ => status.ToString()
@@ -286,16 +286,9 @@ else
     {
         var order = Array.IndexOf(_timelineSteps, step);
         var currentOrder = Array.IndexOf(_timelineSteps, current);
-        if (order < currentOrder) return "completed";
+        if (order < currentOrder) return "done";
         if (order == currentOrder) return "active";
         return "";
-    }
-
-    private static string FormatPrice(int cents)
-    {
-        var euros = cents / 100;
-        var centsPart = (cents % 100).ToString().PadLeft(2, '0');
-        return $"€{euros}.{centsPart}";
     }
 
     private static string TimeSince(DateTimeOffset recorded)
