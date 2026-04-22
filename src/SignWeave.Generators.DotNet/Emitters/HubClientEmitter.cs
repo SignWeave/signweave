@@ -71,6 +71,13 @@ internal static class HubClientEmitter
         sb.AppendLine("        _connection = connection;");
         sb.AppendLine("    }");
         sb.AppendLine();
+        sb.AppendLine("    /// <summary>");
+        sb.AppendLine("    /// The underlying SignalR connection. Exposed so consumers can attach");
+        sb.AppendLine("    /// lifecycle handlers (Reconnecting, Reconnected, Closed) and inspect");
+        sb.AppendLine("    /// state without subclassing.");
+        sb.AppendLine("    /// </summary>");
+        sb.AppendLine("    public global::Microsoft.AspNetCore.SignalR.Client.HubConnection Connection => _connection;");
+        sb.AppendLine();
 
         foreach (var method in hub.ServerMethods)
         {
