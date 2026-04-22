@@ -6,9 +6,10 @@ namespace SignWeave.Generators.DotNet;
 /// <summary>
 /// Public entry for the .NET adapter. Takes a SignWeave IR
 /// <see cref="Model"/> and emits the full set of generated .NET files:
-/// the csproj, a sidecar Directory.Build.props that isolates the generated
-/// project from inherited consumer-repo properties, contracts, REST clients,
-/// hub clients, polyfills, README.
+/// the csproj, sidecar Directory.Build.props + NuGet.config that isolate
+/// the generated project from inherited consumer-repo properties and
+/// machine-global package feeds, contracts, REST clients, hub clients,
+/// polyfills, README.
 /// </summary>
 public static class DotNetGenerator
 {
@@ -18,6 +19,7 @@ public static class DotNetGenerator
         {
             CsprojEmitter.Emit(model, options),
             DirectoryBuildPropsEmitter.Emit(model, options),
+            NuGetConfigEmitter.Emit(model, options),
             GlobalUsingsEmitter.Emit(model, options),
             ContractsEmitter.Emit(model, options),
             RestClientEmitter.Emit(model, options),
