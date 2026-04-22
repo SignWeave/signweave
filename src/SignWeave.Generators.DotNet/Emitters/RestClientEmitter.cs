@@ -33,7 +33,7 @@ internal static class RestClientEmitter
         foreach (var resource in model.Rest)
         {
             AppendInterface(sb, resource);
-            AppendClass(sb, resource);
+            AppendClass(sb, resource, model);
         }
         return sb.ToString();
     }
@@ -52,8 +52,12 @@ internal static class RestClientEmitter
         sb.AppendLine("}").AppendLine();
     }
 
-    private static void AppendClass(StringBuilder sb, RestResource resource)
+    private static void AppendClass(StringBuilder sb, RestResource resource, Model model)
     {
+        var propertyPolicyExpr = BuildJsonPolicyExpr(model.Serialization.Rest.PropertyNaming);
+        var enumPolicyExpr = BuildJsonPolicyExpr(model.Serialization.Rest.DefaultEnumNaming);
+        var useDefaultsHelper = propertyPolicyExpr != "null" || enumPolicyExpr != "null";
+
         sb.Append("public sealed class ").Append(resource.Name).Append("Client : I").Append(resource.Name).AppendLine("Client");
         sb.AppendLine("{");
         sb.AppendLine("    private readonly global::System.Net.Http.HttpClient _http;");
@@ -62,7 +66,10 @@ internal static class RestClientEmitter
         sb.Append("    public ").Append(resource.Name).AppendLine("Client(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions? json = null)");
         sb.AppendLine("    {");
         sb.AppendLine("        _http = http;");
-        sb.AppendLine("        _json = json ?? new global::System.Text.Json.JsonSerializerOptions();");
+        if (useDefaultsHelper)
+            sb.AppendLine("        _json = json ?? CreateDefaultJsonOptions();");
+        else
+            sb.AppendLine("        _json = json ?? new global::System.Text.Json.JsonSerializerOptions();");
         sb.AppendLine("    }");
         sb.AppendLine();
 
@@ -71,8 +78,31 @@ internal static class RestClientEmitter
             AppendMethodBody(sb, resource, op);
         }
 
+        if (useDefaultsHelper)
+        {
+            sb.AppendLine("    private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()");
+            sb.AppendLine("    {");
+            sb.AppendLine("        var o = new global::System.Text.Json.JsonSerializerOptions");
+            sb.AppendLine("        {");
+            sb.Append("            PropertyNamingPolicy = ").Append(propertyPolicyExpr).AppendLine(",");
+            sb.AppendLine("        };");
+            sb.Append("        o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(").Append(enumPolicyExpr).AppendLine("));");
+            sb.AppendLine("        return o;");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+        }
+
         sb.AppendLine("}").AppendLine();
     }
+
+    private static string BuildJsonPolicyExpr(NamingConvention naming) => naming switch
+    {
+        NamingConvention.CamelCase => "global::System.Text.Json.JsonNamingPolicy.CamelCase",
+        NamingConvention.SnakeCase => "global::System.Text.Json.JsonNamingPolicy.SnakeCaseLower",
+        NamingConvention.KebabCase => "global::System.Text.Json.JsonNamingPolicy.KebabCaseLower",
+        NamingConvention.ScreamingSnakeCase => "global::System.Text.Json.JsonNamingPolicy.SnakeCaseUpper",
+        _ => "null", // PascalCase / AsWritten → .NET default (no policy applied)
+    };
 
     private static void AppendMethodBody(StringBuilder sb, RestResource resource, RestOperation op)
     {
