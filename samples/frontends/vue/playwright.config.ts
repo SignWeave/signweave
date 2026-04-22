@@ -16,7 +16,7 @@ export default defineConfig({
     ],
     webServer: [
         {
-            command: "dotnet run --project ../../SampleBackend",
+            command: "dotnet run --project ../../SampleBackend/SampleBackend.csproj",
             url: "http://localhost:5080/healthz",
             reuseExistingServer: !process.env.CI,
             timeout: 120_000,
