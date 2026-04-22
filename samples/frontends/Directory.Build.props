@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <!-- In-repo development uses the SignWeave source tree directly so changes
+         to the generators show up in the samples without packaging-and-restoring.
+         External users who clone an individual sample default to the published
+         SignWeave.Build NuGet package (Client.csproj has matching conditionals). -->
+    <SignWeaveAsRepoConsumer>true</SignWeaveAsRepoConsumer>
+  </PropertyGroup>
+</Project>

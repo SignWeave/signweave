@@ -7,9 +7,11 @@
          it is a build-shim that only runs the SignWeaveGenerate target. -->
     <NoWarn>$(NoWarn);CS2008</NoWarn>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
-    <_CliProject>$(MSBuildThisFileDirectory)..\..\..\src\SignWeave.Cli\SignWeave.Cli.csproj</_CliProject>
-    <_BackendProject>$(MSBuildThisFileDirectory)..\..\SampleBackend\SampleBackend.csproj</_BackendProject>
-    <_OutputDir>$(MSBuildProjectDirectory)\generated</_OutputDir>
+
+    <!-- Default for external users: pull SignWeave.Build from NuGet. The
+         repo-level samples/frontends/Directory.Build.props sets this to true
+         so in-repo development uses the local source tree instead. -->
+    <SignWeaveAsRepoConsumer Condition="'$(SignWeaveAsRepoConsumer)' == ''">false</SignWeaveAsRepoConsumer>
   </PropertyGroup>
 
   <!-- Client.csproj is a build-shim only — exclude all source files in this folder. -->
@@ -20,32 +22,47 @@
     <None Remove="**" />
   </ItemGroup>
 
-  <!-- Depend on SignWeave.Cli being built so all generator assemblies are available. -->
+  <!-- Backend definition — read by SignWeave.Build's targets file (external path)
+       and by the SignWeaveGenerateInRepo target below (in-repo path). -->
   <ItemGroup>
-    <ProjectReference Include="..\..\..\src\SignWeave.Cli\SignWeave.Cli.csproj"
-                      Private="false"
-                      ReferenceOutputAssembly="false" />
-  </ItemGroup>
-
-  <!--
-    SignWeaveGenerate: invokes the CLI (dotnet run) to generate the .NET client.
-    Using the CLI (rather than direct MSBuild task) sidesteps the Roslyn assembly-
-    loading issue that occurs when task DLLs run inside the MSBuild host process
-    without their full transitive closure bundled alongside them (the packed NuGet
-    bundles them in tasks/net8.0/; a ProjectReference cannot replicate that).
-    Comment from Plan §7: swap ProjectReference → PackageReference before alpha tag.
-  -->
-  <Target Name="SignWeaveGenerate" BeforeTargets="CoreCompile">
-    <Exec Command="dotnet run --project &quot;$(_CliProject)&quot; -- generate --project &quot;$(_BackendProject)&quot; --target dotnet --out &quot;$(_OutputDir)&quot;"
-          WorkingDirectory="$(MSBuildProjectDirectory)"
-          ConsoleToMsBuild="true" />
-  </Target>
-
-  <ItemGroup>
-    <!-- Keep the SignWeaveBackend item for documentation / future PackageReference path. -->
     <SignWeaveBackend Include="..\..\SampleBackend\SampleBackend.csproj">
       <GeneratorTarget>dotnet</GeneratorTarget>
       <OutputDir>$(MSBuildProjectDirectory)\generated</OutputDir>
     </SignWeaveBackend>
   </ItemGroup>
+
+  <!-- ────────────────────────────────────────────────────────────────────────
+       External user path: PackageReference on SignWeave.Build pulls in the
+       NuGet package, whose build/SignWeave.Build.targets hooks the generator
+       into BeforeTargets="CoreCompile" automatically.
+       ──────────────────────────────────────────────────────────────────── -->
+  <ItemGroup Condition="'$(SignWeaveAsRepoConsumer)' != 'true'">
+    <PackageReference Include="SignWeave.Build" Version="1.0.0-alpha.1" />
+  </ItemGroup>
+
+  <!-- ────────────────────────────────────────────────────────────────────────
+       In-repo dev path: invoke the local CLI via dotnet run. Avoids the Roslyn
+       assembly-loading issue that affects in-process MSBuild tasks when their
+       transitive closure isn't bundled (the published NuGet bundles them in
+       tasks/net8.0/; a ProjectReference can't replicate that layout).
+       ──────────────────────────────────────────────────────────────────── -->
+  <PropertyGroup Condition="'$(SignWeaveAsRepoConsumer)' == 'true'">
+    <_CliProject>$(MSBuildThisFileDirectory)..\..\..\src\SignWeave.Cli\SignWeave.Cli.csproj</_CliProject>
+    <_BackendProject>$(MSBuildThisFileDirectory)..\..\SampleBackend\SampleBackend.csproj</_BackendProject>
+    <_OutputDir>$(MSBuildProjectDirectory)\generated</_OutputDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(SignWeaveAsRepoConsumer)' == 'true'">
+    <ProjectReference Include="..\..\..\src\SignWeave.Cli\SignWeave.Cli.csproj"
+                      Private="false"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <Target Name="SignWeaveGenerateInRepo"
+          BeforeTargets="CoreCompile"
+          Condition="'$(SignWeaveAsRepoConsumer)' == 'true'">
+    <Exec Command="dotnet run --project &quot;$(_CliProject)&quot; -- generate --project &quot;$(_BackendProject)&quot; --target dotnet --out &quot;$(_OutputDir)&quot;"
+          WorkingDirectory="$(MSBuildProjectDirectory)"
+          ConsoleToMsBuild="true" />
+  </Target>
 </Project>
