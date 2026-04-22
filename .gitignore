@@ -57,6 +57,9 @@ launchSettings.json
 # Throwaway generator output
 tmp-output/
 
+# NuGet pack output (dotnet pack -o ./release)
+release/
+
 # Generated SignWeave client output in sample frontends
 samples/frontends/blazor/generated/
 samples/frontends/*/src/generated/
