@@ -68,7 +68,7 @@ export function render(el: HTMLElement, _params: RouteParams): void {
 
             <p class="mt-16" id="total-line" style="font-weight:600;font-size:16px;"></p>
 
-            <button type="submit" class="btn-primary mt-16" id="place-order-btn">Place Order</button>
+            <button type="submit" class="btn-primary mt-16" id="place-order-btn" data-testid="place-order">Place Order</button>
         </form>
     `;
 
@@ -181,7 +181,7 @@ function renderPaymentFields(el: HTMLElement, payType: string): void {
             </div>
             <div class="form-group">
                 <label for="last4">Last 4 digits</label>
-                <input type="text" id="last4" name="last4" maxlength="4" pattern="[0-9]{4}" placeholder="4242" required />
+                <input type="text" id="last4" name="last4" maxlength="4" pattern="[0-9]{4}" placeholder="4242" data-testid="card-last4" required />
             </div>
         `;
     } else if (payType === "cash") {

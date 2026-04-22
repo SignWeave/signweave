@@ -126,7 +126,7 @@ export default function Order() {
             <p className="mt-8">
                 <span
                     className={`status-badge ${statusClass(order.status)}`}
-                    data-testid="order-status"
+                    data-testid="status-badge"
                 >
                     {STATUS_LABEL[order.status] ?? order.status}
                 </span>

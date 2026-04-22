@@ -44,20 +44,20 @@ else
     <div class="section-heading">Delivery address</div>
     <div class="form-group">
         <label for="line1">Line 1</label>
-        <input id="line1" class="form-control" @bind="_line1" placeholder="Street address" />
+        <input id="line1" class="form-control" @bind="_line1" @bind:event="oninput" placeholder="Street address" />
     </div>
     <div class="form-group">
         <label for="line2">Line 2 (optional)</label>
-        <input id="line2" class="form-control" @bind="_line2" placeholder="Apartment, suite, etc." />
+        <input id="line2" class="form-control" @bind="_line2" @bind:event="oninput" placeholder="Apartment, suite, etc." />
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
         <div class="form-group">
             <label for="city">City</label>
-            <input id="city" class="form-control" @bind="_city" />
+            <input id="city" class="form-control" @bind="_city" @bind:event="oninput" />
         </div>
         <div class="form-group">
             <label for="postal">Postal Code</label>
-            <input id="postal" class="form-control" @bind="_postalCode" />
+            <input id="postal" class="form-control" @bind="_postalCode" @bind:event="oninput" />
         </div>
     </div>
     <div class="form-group">
@@ -96,7 +96,7 @@ else
             </div>
             <div class="form-group">
                 <label for="last4">Last 4 digits</label>
-                <input id="last4" class="form-control" @bind="_cardLast4"
+                <input id="last4" class="form-control" @bind="_cardLast4" @bind:event="oninput"
                        data-testid="card-last4"
                        maxlength="4" placeholder="1234" inputmode="numeric" />
             </div>
@@ -157,9 +157,23 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        // Pre-fill address from the first restaurant if cart is non-empty
-        // (best-effort convenience; no restaurant context is kept on the cart).
-        await Task.CompletedTask;
+        // Pre-fill address from the cart's restaurant — same convenience as
+        // the other three frontends. Best-effort: silently skip on error.
+        if (AppState.CurrentRestaurantId is { } restaurantId && AppState.CartItems.Count > 0)
+        {
+            try
+            {
+                var restaurant = await RestaurantsClient.GetAsync(restaurantId);
+                _line1 = restaurant.Address.Line1;
+                _line2 = restaurant.Address.Line2;
+                _city = restaurant.Address.City;
+                _postalCode = restaurant.Address.PostalCode;
+            }
+            catch
+            {
+                // Prefill is convenience-only; the user can still type the address manually.
+            }
+        }
     }
 
     private async Task PlaceOrderAsync()

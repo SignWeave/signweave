@@ -15,8 +15,8 @@ test("place a card order and land on order tracking", async ({ page }) => {
     await page.getByTestId("add-menu-item").first().click();
     await expect(page.getByTestId("cart-count")).toHaveText("1");
 
-    // Navigate to checkout
-    await page.getByRole("link", { name: /Checkout/i }).click();
+    // Navigate to checkout (cart widget renders a button, not a link)
+    await page.getByRole("button", { name: /^Checkout$/i }).click();
 
     // Card payment
     await page.locator("input[name='paymentType'][value='card']").check();

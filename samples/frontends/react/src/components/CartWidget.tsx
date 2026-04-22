@@ -11,8 +11,8 @@ export default function CartWidget() {
 
     return (
         <div className="cart-widget" data-testid="cart-widget">
-            <span className="cart-summary" data-testid="cart-count">
-                {count} item{count !== 1 ? "s" : ""} · {formatPrice(total)}
+            <span className="cart-summary">
+                <span data-testid="cart-count">{count}</span> item{count !== 1 ? "s" : ""} · {formatPrice(total)}
             </span>
             <button onClick={() => navigate("/checkout")}>Checkout</button>
         </div>

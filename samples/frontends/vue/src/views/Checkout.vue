@@ -145,7 +145,7 @@ async function placeOrder(): Promise<void> {
             </div>
             <div class="form-group">
                 <label for="last4">Last 4 digits</label>
-                <input id="last4" v-model="last4" type="text" maxlength="4" pattern="[0-9]{4}" placeholder="4242" />
+                <input id="last4" v-model="last4" type="text" maxlength="4" pattern="[0-9]{4}" placeholder="4242" data-testid="card-last4" />
             </div>
         </template>
         <p v-else-if="paymentType === 'cash'" class="muted">Pay the driver when they arrive.</p>
@@ -162,7 +162,7 @@ async function placeOrder(): Promise<void> {
 
         <p class="mt-16" style="font-weight:600;font-size:16px;">Total: {{ formatPrice(cartTotal) }}</p>
 
-        <button class="btn-primary mt-16" :disabled="!canPlace || placing" @click="placeOrder">
+        <button class="btn-primary mt-16" :disabled="!canPlace || placing" data-testid="place-order" @click="placeOrder">
             {{ placing ? "Placing…" : "Place Order" }}
         </button>
     </template>

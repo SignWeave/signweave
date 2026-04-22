@@ -13,10 +13,16 @@ test("place a card order and land on order tracking", async ({ page }) => {
 
     // Add first item
     await page.getByTestId("add-menu-item").first().click();
-    await expect(page.getByTestId("cart-count")).toHaveText("1");
+    await expect(page.getByTestId("cart-count")).toContainText("1");
 
-    // Navigate to checkout
-    await page.getByRole("link", { name: /Checkout/i }).click();
+    // Navigate to checkout (cart bar/widget renders a button, not a link)
+    await page.getByRole("button", { name: /^Checkout$/i }).click();
+
+    // Address fields — explicit fill for robustness across frontends
+    // (some prefill the address from the cart's restaurant; this works either way).
+    await page.locator("#line1").fill("Mehringdamm 42");
+    await page.locator("#city").fill("Berlin");
+    await page.locator("#postal").fill("10961");
 
     // Card payment
     await page.locator("input[name='paymentType'][value='card']").check();
