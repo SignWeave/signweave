@@ -2,13 +2,11 @@
 
 > **Typed REST and SignalR clients, generated from your ASP.NET source — one type graph, many targets.**
 
-<!-- Future badges (once published):
-[![NuGet](https://img.shields.io/nuget/v/SignWeave.Cli.svg)](https://www.nuget.org/packages/SignWeave.Cli)
-[![CI](https://github.com/signweave/signweave/actions/workflows/ci.yml/badge.svg)](https://github.com/signweave/signweave/actions)
+[![NuGet](https://img.shields.io/nuget/vpre/SignWeave.Cli.svg)](https://www.nuget.org/packages/SignWeave.Cli)
+[![CI](https://github.com/SignWeave/signweave/actions/workflows/ci.yml/badge.svg)](https://github.com/SignWeave/signweave/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
--->
 
-> **Status: alpha-ready.** First alpha release is pending final validation via sample frontends. No packages on NuGet yet, but the code is working end-to-end against the SampleBackend and ready for early experimenters to clone and run locally.
+> **Status: alpha — `v1.0.0-alpha.1` published on NuGet.** First public pre-release. The API surface and generator output may change in incompatible ways before `1.0.0`. Bug reports and feedback welcome.
 
 ---
 
