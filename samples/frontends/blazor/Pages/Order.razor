@@ -164,23 +164,16 @@ else
         try
         {
             _hub = HubFactory();
-            // Cast to get the underlying HubConnection for state tracking
+            // Use the public Connection accessor to attach lifecycle handlers.
             if (_hub is SampleBackend.Client.Hubs.OrderTrackingHubClient concrete)
             {
-                var field = typeof(SampleBackend.Client.Hubs.OrderTrackingHubClient)
-                    .GetField("_connection",
-                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                _connection = field?.GetValue(concrete) as Microsoft.AspNetCore.SignalR.Client.HubConnection;
+                _connection = concrete.Connection;
+                _connection.Reconnecting += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Reconnecting; return Task.CompletedTask; };
+                _connection.Reconnected += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected; return Task.CompletedTask; };
+                _connection.Closed += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected; return Task.CompletedTask; };
 
-                if (_connection is not null)
-                {
-                    _connection.Reconnecting += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Reconnecting; return Task.CompletedTask; };
-                    _connection.Reconnected += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected; return Task.CompletedTask; };
-                    _connection.Closed += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected; return Task.CompletedTask; };
-
-                    await _connection.StartAsync();
-                    AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected;
-                }
+                await _connection.StartAsync();
+                AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected;
             }
 
             _subStatus = _hub.OnOrderStatusChanged((orderId, status, _) =>

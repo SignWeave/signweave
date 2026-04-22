@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -11,23 +9,17 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
-// Match the backend's wire format. SampleBackend serializes with CamelCase
-// property naming and stringly-typed enums (also CamelCase),
-// see samples/SampleBackend/Program.cs::ConfigureJson.
-var jsonOptions = new JsonSerializerOptions
-{
-    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
-};
-
 // Single HttpClient, BaseAddress = SampleBackend.
 builder.Services.AddScoped(_ => new HttpClient { BaseAddress = new Uri("http://localhost:5080/") });
 
+// Generated client constructors now default JsonSerializerOptions from
+// the backend's wire-format. Pass a custom JsonSerializerOptions only if
+// you need overrides beyond the IR-derived default.
 builder.Services.AddScoped<IRestaurantsClient>(sp =>
-    new RestaurantsClient(sp.GetRequiredService<HttpClient>(), jsonOptions));
+    new RestaurantsClient(sp.GetRequiredService<HttpClient>()));
 
 builder.Services.AddScoped<IOrdersClient>(sp =>
-    new OrdersClient(sp.GetRequiredService<HttpClient>(), jsonOptions));
+    new OrdersClient(sp.GetRequiredService<HttpClient>()));
 
 // Hub client factory — one HubConnection per Order page instance.
 builder.Services.AddTransient<Func<SampleBackend.Client.Hubs.IOrderTrackingHubClient>>(_ => () =>
