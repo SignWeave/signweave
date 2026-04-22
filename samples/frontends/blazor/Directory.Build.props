@@ -1,4 +1,10 @@
 <Project>
+  <!-- Import the parent samples/frontends/Directory.Build.props (which sets
+       SignWeaveAsRepoConsumer=true for in-repo builds). MSBuild stops walking
+       up the tree at the first Directory.Build.props it finds, so we need
+       this explicit import to re-enable inheritance for this nested file. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
   <!-- Override repo-wide settings that are incompatible with the Blazor sample project.
        The Blazor sample is a consumer of the generated client, not part of the SignWeave
        library itself, so it doesn't need the strict code-style enforcement. -->
