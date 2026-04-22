@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-alpha.1] - 2026-04-22
+
 ### Added
 - `SignWeave.Attributes` — opt-in/opt-out attributes (`[ClientInclude]`, `[ClientExclude]`, `[ClientRename]`, `[HubReceiver]`, `[HubSendEvent]`).
 - `SignWeave.Core` — intermediate representation (IR) for REST + SignalR models with orthogonal nullability/optionality, first-class polymorphism (`UnionType` + `DiscriminatorStrategy`), and per-target filter metadata.
