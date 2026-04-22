@@ -63,9 +63,10 @@ public sealed class DotNetGeneratorTests
             EmitBanner = false,
         });
 
-        Assert.Equal(8, files.Count);
+        Assert.Equal(9, files.Count);
         Assert.Contains(files, f => f.RelativePath == "Smoke.Client.csproj");
         Assert.Contains(files, f => f.RelativePath == "Directory.Build.props");
+        Assert.Contains(files, f => f.RelativePath == "NuGet.config");
         Assert.Contains(files, f => f.RelativePath == "Internal/GlobalUsings.cs");
         Assert.Contains(files, f => f.RelativePath == "Contracts.cs");
         Assert.Contains(files, f => f.RelativePath == "Rest/RestClients.cs");
