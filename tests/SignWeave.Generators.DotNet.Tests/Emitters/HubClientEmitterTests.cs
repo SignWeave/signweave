@@ -165,4 +165,23 @@ public sealed class HubClientEmitterTests
         Assert.Contains("public global::System.IDisposable OnMessage(global::System.Action<string> handler)", file.Contents);
         Assert.Contains("=> _connection.On<string>(\"Message\", handler);", file.Contents);
     }
+
+    [Fact]
+    public void Hub_Client_Exposes_Public_Connection_Property()
+    {
+        var hub = new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = HubClientEmitter.Emit(BuildModel(hub), DefaultOptions);
+
+        Assert.Contains(
+            "public global::Microsoft.AspNetCore.SignalR.Client.HubConnection Connection => _connection;",
+            file.Contents);
+    }
 }

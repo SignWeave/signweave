@@ -164,4 +164,54 @@ public sealed class RestClientEmitterTests
         Assert.Contains("_http.DeleteAsync(url, ct)", file.Contents);
         Assert.DoesNotContain("JsonSerializer.DeserializeAsync", file.Contents);
     }
+
+    [Fact]
+    public void Default_Json_Options_Use_CamelCase_When_Backend_Is_CamelCase()
+    {
+        // BuildModel already sets both PropertyNaming and DefaultEnumNaming to CamelCase.
+        // We need at least one resource so the class body (and helper) is emitted.
+        var resource = new RestResource
+        {
+            Name = "Things",
+            RoutePrefix = "things",
+            Operations = [],
+            Filter = FilterMetadata.Empty,
+        };
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        Assert.Contains("_json = json ?? CreateDefaultJsonOptions();", file.Contents);
+        Assert.Contains("private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()", file.Contents);
+        Assert.Contains("global::System.Text.Json.JsonNamingPolicy.CamelCase", file.Contents);
+    }
+
+    [Fact]
+    public void Default_Json_Options_Skipped_When_Backend_Uses_AsWritten()
+    {
+        var model = new Model
+        {
+            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Types = [],
+            Hubs = [],
+            Rest =
+            [
+                new RestResource
+                {
+                    Name = "Things",
+                    RoutePrefix = "things",
+                    Operations = [],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Serialization = new SerializationContext
+            {
+                Rest = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.AsWritten },
+                SignalR = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.AsWritten },
+            },
+        };
+
+        var file = RestClientEmitter.Emit(model, DefaultOptions);
+
+        Assert.DoesNotContain("CreateDefaultJsonOptions", file.Contents);
+        Assert.Contains("_json = json ?? new global::System.Text.Json.JsonSerializerOptions();", file.Contents);
+    }
 }
