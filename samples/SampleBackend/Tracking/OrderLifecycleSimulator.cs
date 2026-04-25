@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR;
 using SampleBackend.Orders;
@@ -9,8 +10,11 @@ public sealed class OrderLifecycleSimulator : BackgroundService, IOrderLifecycle
     private static readonly TimeSpan StepDelay = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan DriverPingInterval = TimeSpan.FromSeconds(2);
     private const int DriverPingCount = 3;
+    private static readonly TimeSpan EstimatedDeliveryWindow = TimeSpan.FromMinutes(5);
 
     private readonly Channel<Guid> _incoming = Channel.CreateUnbounded<Guid>();
+    private readonly ConcurrentDictionary<Guid, DriverPosition> _driverPositions = new();
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _etas = new();
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IHubContext<OrderTrackingHub, IOrderTrackingClient> _hub;
     private readonly TimeProvider _clock;
@@ -56,7 +60,10 @@ public sealed class OrderLifecycleSimulator : BackgroundService, IOrderLifecycle
                     return;
 
                 if (order.Status == OrderStatus.OutForDelivery)
+                {
+                    _etas[orderId] = _clock.GetUtcNow() + EstimatedDeliveryWindow;
                     await SendDriverPingsAsync(orderId, ct);
+                }
                 else
                     await Task.Delay(StepDelay, _clock, ct);
 
@@ -88,11 +95,23 @@ public sealed class OrderLifecycleSimulator : BackgroundService, IOrderLifecycle
         for (var i = 0; i < DriverPingCount; i++)
         {
             await Task.Delay(DriverPingInterval, _clock, ct);
-            var location = new DriverLocation(
-                Lat: 52.5 + rng.NextDouble() * 0.05,
-                Lng: 13.4 + rng.NextDouble() * 0.05,
-                RecordedAt: _clock.GetUtcNow());
+            var capturedAt = _clock.GetUtcNow();
+            var lat = 52.5 + rng.NextDouble() * 0.05;
+            var lng = 13.4 + rng.NextDouble() * 0.05;
+            var heading = rng.NextDouble() * 360.0;
+            var speed = 10.0 + rng.NextDouble() * 30.0;
+
+            var location = new DriverLocation(lat, lng, capturedAt);
+            _driverPositions[orderId] = new DriverPosition(lat, lng, heading, speed, capturedAt);
+
             await _hub.Clients.Group(groupName).DriverLocationUpdated(orderId.ToString(), location);
         }
+    }
+
+    public (DateTimeOffset? EstimatedDelivery, DriverPosition? Driver) GetCurrentTrackingFor(Guid orderId)
+    {
+        var eta = _etas.TryGetValue(orderId, out var etaValue) ? etaValue : (DateTimeOffset?)null;
+        var driver = _driverPositions.TryGetValue(orderId, out var dp) ? dp : null;
+        return (eta, driver);
     }
 }
