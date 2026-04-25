@@ -109,7 +109,7 @@ public sealed class HubClientEmitterTests
 
         Assert.Contains("public sealed class PingHubClient : IPingHubClient", file.Contents);
         Assert.Contains("private readonly global::Microsoft.AspNetCore.SignalR.Client.HubConnection _connection;", file.Contents);
-        Assert.Contains("=> _connection.InvokeAsync(\"DoPing\", ct);", file.Contents);
+        Assert.Contains("await _connection.InvokeAsync(\"DoPing\", ct).ConfigureAwait(false);", file.Contents);
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public sealed class HubClientEmitterTests
         var file = HubClientEmitter.Emit(BuildModel(hub), DefaultOptions);
 
         Assert.Contains("global::System.Threading.Tasks.Task<int> GetAsync(", file.Contents);
-        Assert.Contains("=> _connection.InvokeAsync<int>(\"Get\", ct);", file.Contents);
+        Assert.Contains("return await _connection.InvokeAsync<int>(\"Get\", ct).ConfigureAwait(false);", file.Contents);
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class HubClientEmitterTests
         var file = HubClientEmitter.Emit(BuildModel(hub), DefaultOptions);
 
         Assert.Contains("public global::System.IDisposable OnMessage(global::System.Action<string> handler)", file.Contents);
-        Assert.Contains("=> _connection.On<string>(\"Message\", handler);", file.Contents);
+        Assert.Contains("var underlying = _connection.On<string>(\"Message\", handler);", file.Contents);
     }
 
     [Fact]

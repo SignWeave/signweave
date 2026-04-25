@@ -32,12 +32,13 @@ internal static class HubClientEmitter
             AppendInterface(sb, hub);
             AppendClass(sb, hub);
         }
+        AppendHandlerSubscription(sb);
         return sb.ToString();
     }
 
     private static void AppendInterface(StringBuilder sb, HubContract hub)
     {
-        sb.Append("public interface I").Append(hub.Name).AppendLine("HubClient");
+        sb.Append("public interface I").Append(hub.Name).AppendLine("HubClient : global::System.IAsyncDisposable");
         sb.AppendLine("{");
 
         foreach (var method in hub.ServerMethods)
@@ -57,14 +58,25 @@ internal static class HubClientEmitter
             sb.Append("    global::System.IDisposable On").Append(method.Name).Append('(').Append(BuildReceiverHandlerType(method)).AppendLine(" handler);");
         }
 
+        sb.AppendLine();
+        sb.AppendLine("    global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState State { get; }");
+        sb.AppendLine("    string? ConnectionId { get; }");
+        sb.AppendLine("    global::System.Threading.Tasks.Task StartAsync(global::System.Threading.CancellationToken ct = default);");
+        sb.AppendLine("    global::System.Threading.Tasks.Task StopAsync(global::System.Threading.CancellationToken ct = default);");
+        sb.AppendLine("    global::System.Threading.Tasks.Task RestartAsync(global::System.Threading.CancellationToken ct = default);");
+        sb.AppendLine("    global::System.IDisposable OnReconnecting(global::System.Func<global::System.Exception?, global::System.Threading.Tasks.Task> handler);");
+        sb.AppendLine("    global::System.IDisposable OnReconnected(global::System.Func<string?, global::System.Threading.Tasks.Task> handler);");
+        sb.AppendLine("    global::System.IDisposable OnClosed(global::System.Func<global::System.Exception?, global::System.Threading.Tasks.Task> handler);");
+
         sb.AppendLine("}").AppendLine();
     }
 
     private static void AppendClass(StringBuilder sb, HubContract hub)
     {
-        sb.Append("public sealed class ").Append(hub.Name).Append("HubClient : I").Append(hub.Name).AppendLine("HubClient");
+        sb.Append("public sealed class ").Append(hub.Name).Append("HubClient : I").Append(hub.Name).Append("HubClient, global::System.IAsyncDisposable").AppendLine();
         sb.AppendLine("{");
         sb.AppendLine("    private readonly global::Microsoft.AspNetCore.SignalR.Client.HubConnection _connection;");
+        sb.AppendLine("    private readonly global::System.Threading.SemaphoreSlim _connectGate = new global::System.Threading.SemaphoreSlim(1, 1);");
         sb.AppendLine();
         sb.Append("    public ").Append(hub.Name).AppendLine("HubClient(global::Microsoft.AspNetCore.SignalR.Client.HubConnection connection)");
         sb.AppendLine("    {");
@@ -72,25 +84,85 @@ internal static class HubClientEmitter
         sb.AppendLine("    }");
         sb.AppendLine();
 
+        sb.AppendLine("    public global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState State => _connection.State;");
+        sb.AppendLine("    public string? ConnectionId => _connection.ConnectionId;");
+        sb.AppendLine();
+        sb.AppendLine("    public global::System.Threading.Tasks.Task StartAsync(global::System.Threading.CancellationToken ct = default) => EnsureStartedAsync(ct);");
+        sb.AppendLine();
+        sb.AppendLine("    public async global::System.Threading.Tasks.Task StopAsync(global::System.Threading.CancellationToken ct = default)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected) return;");
+        sb.AppendLine("        await _connection.StopAsync(ct).ConfigureAwait(false);");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    public async global::System.Threading.Tasks.Task RestartAsync(global::System.Threading.CancellationToken ct = default)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        await StopAsync(ct).ConfigureAwait(false);");
+        sb.AppendLine("        await StartAsync(ct).ConfigureAwait(false);");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    public global::System.IDisposable OnReconnecting(global::System.Func<global::System.Exception?, global::System.Threading.Tasks.Task> handler)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        _connection.Reconnecting += handler;");
+        sb.AppendLine("        return new HandlerSubscription(() => _connection.Reconnecting -= handler);");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    public global::System.IDisposable OnReconnected(global::System.Func<string?, global::System.Threading.Tasks.Task> handler)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        _connection.Reconnected += handler;");
+        sb.AppendLine("        return new HandlerSubscription(() => _connection.Reconnected -= handler);");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    public global::System.IDisposable OnClosed(global::System.Func<global::System.Exception?, global::System.Threading.Tasks.Task> handler)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        _connection.Closed += handler;");
+        sb.AppendLine("        return new HandlerSubscription(() => _connection.Closed -= handler);");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    public async global::System.Threading.Tasks.ValueTask DisposeAsync()");
+        sb.AppendLine("    {");
+        sb.AppendLine("        await StopAsync().ConfigureAwait(false);");
+        sb.AppendLine("        await _connection.DisposeAsync().ConfigureAwait(false);");
+        sb.AppendLine("        _connectGate.Dispose();");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    private async global::System.Threading.Tasks.Task EnsureStartedAsync(global::System.Threading.CancellationToken ct)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected) return;");
+        sb.AppendLine("        await _connectGate.WaitAsync(ct).ConfigureAwait(false);");
+        sb.AppendLine("        try");
+        sb.AppendLine("        {");
+        sb.AppendLine("            if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)");
+        sb.AppendLine("                await _connection.StartAsync(ct).ConfigureAwait(false);");
+        sb.AppendLine("        }");
+        sb.AppendLine("        finally { _connectGate.Release(); }");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+
         foreach (var method in hub.ServerMethods)
         {
-            sb.Append("    public ").Append(BuildServerMethodReturnType(method)).Append(' ').Append(method.Name).Append("Async(");
+            sb.Append("    public async ").Append(BuildServerMethodReturnType(method)).Append(' ').Append(method.Name).Append("Async(");
             sb.Append(BuildHubParameterList(method, includeCancellationToken: true));
             sb.AppendLine(")");
+            sb.AppendLine("    {");
+            sb.AppendLine("        await EnsureStartedAsync(ct).ConfigureAwait(false);");
 
             var argList = method.Parameters.Count == 0 ? "" : ", " + string.Join(", ", method.Parameters.Select(p => p.Name));
             if (method.ReturnType is null)
-                sb.Append("        => _connection.InvokeAsync(\"").Append(method.Name).Append("\"").Append(argList).AppendLine(", ct);");
+                sb.Append("        await _connection.InvokeAsync(\"").Append(method.Name).Append("\"").Append(argList).AppendLine(", ct).ConfigureAwait(false);");
             else
-                sb.Append("        => _connection.InvokeAsync<").Append(CSharpTypeRenderer.Render(method.ReturnType)).Append(">(\"")
-                  .Append(method.Name).Append("\"").Append(argList).AppendLine(", ct);");
+                sb.Append("        return await _connection.InvokeAsync<").Append(CSharpTypeRenderer.Render(method.ReturnType)).Append(">(\"")
+                  .Append(method.Name).Append("\"").Append(argList).AppendLine(", ct).ConfigureAwait(false);");
+
+            sb.AppendLine("    }");
             sb.AppendLine();
         }
 
         foreach (var method in hub.ReceiverMethods)
         {
             sb.Append("    public global::System.IDisposable On").Append(method.Name).Append('(').Append(BuildReceiverHandlerType(method)).AppendLine(" handler)");
-            sb.Append("        => _connection.On");
+            sb.AppendLine("    {");
+            sb.Append("        var underlying = _connection.On");
             if (method.Parameters.Count > 0)
             {
                 sb.Append('<');
@@ -98,10 +170,28 @@ internal static class HubClientEmitter
                 sb.Append('>');
             }
             sb.Append("(\"").Append(method.Name).AppendLine("\", handler);");
+            sb.AppendLine("        return new HandlerSubscription(underlying);");
+            sb.AppendLine("    }");
             sb.AppendLine();
         }
 
         sb.AppendLine("}").AppendLine();
+    }
+
+    private static void AppendHandlerSubscription(StringBuilder sb)
+    {
+        sb.AppendLine("internal sealed class HandlerSubscription : global::System.IDisposable");
+        sb.AppendLine("{");
+        sb.AppendLine("    private global::System.Action? _detach;");
+        sb.AppendLine("    public HandlerSubscription(global::System.Action detach) { _detach = detach; }");
+        sb.AppendLine("    public HandlerSubscription(global::System.IDisposable underlying) : this(underlying.Dispose) { }");
+        sb.AppendLine("    public void Dispose()");
+        sb.AppendLine("    {");
+        sb.AppendLine("        var d = global::System.Threading.Interlocked.Exchange(ref _detach, null);");
+        sb.AppendLine("        d?.Invoke();");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        sb.AppendLine();
     }
 
     private static string BuildServerMethodReturnType(HubMethod method)
