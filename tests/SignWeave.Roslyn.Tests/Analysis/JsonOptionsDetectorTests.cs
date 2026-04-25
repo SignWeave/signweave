@@ -1,6 +1,10 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using SignWeave.Core.IR;
 using SignWeave.Roslyn.Analysis;
 using SignWeave.Roslyn.Tests.Fixtures;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace SignWeave.Roslyn.Tests.Analysis;
 
@@ -140,5 +144,57 @@ public sealed class JsonOptionsDetectorTests
         Assert.Equal(NamingConvention.AsWritten, context.SignalR.PropertyNaming);
         Assert.Equal(NamingConvention.AsWritten, context.SignalR.DefaultEnumNaming);
         Assert.Equal(2, warnings.Count);   // One per surface.
+    }
+
+    [Fact]
+    public void Falls_Back_To_Syntactic_Name_Search_When_SemanticModel_Cannot_Resolve_Helper()
+    {
+        // Simulate the isolated-build scenario: build a Compilation that has the lambda
+        // calling ConfigureJson by name, but lacks the references needed for the
+        // SemanticModel to resolve the helper method's symbol/syntax.
+        var programTree = CSharpSyntaxTree.ParseText("""
+            class Startup
+            {
+                public static void Configure()
+                {
+                    Services.AddControllers().AddJsonOptions(o => ConfigureJson(o.JsonSerializerOptions));
+                }
+                static object Services => null!;
+            }
+            """);
+
+        var helperTree = CSharpSyntaxTree.ParseText("""
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            static class Helpers
+            {
+                public static void ConfigureJson(JsonSerializerOptions o)
+                {
+                    o.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+                    o.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+                }
+            }
+            """);
+
+        // Minimal references — only mscorlib / System.Text.Json. NOT the AspNetCore extensions
+        // that define AddJsonOptions, so the SemanticModel cannot fully bind the lambda's
+        // outer call site. This forces pass-2's SemanticModel.GetSymbolInfo to return null
+        // for the inner ConfigureJson invocation in many environments.
+        var compilation = CSharpCompilation.Create(
+            "RepoIsolated",
+            new[] { programTree, helperTree },
+            new[]
+            {
+                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(JsonSerializerOptions).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(JsonStringEnumConverter).Assembly.Location),
+            });
+
+        var (context, warnings) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.PropertyNaming);
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.DefaultEnumNaming);
+        Assert.Empty(warnings);
     }
 }
