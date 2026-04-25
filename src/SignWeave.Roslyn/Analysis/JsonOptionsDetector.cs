@@ -101,7 +101,7 @@ internal static class JsonOptionsDetector
         }
     }
 
-    internal static void FallbackBySyntacticName(InvocationExpressionSyntax nestedInvocation, Compilation compilation, SurfaceFindings findings)
+    private static void FallbackBySyntacticName(InvocationExpressionSyntax nestedInvocation, Compilation compilation, SurfaceFindings findings)
     {
         var name = ExtractInvocationName(nestedInvocation.Expression);
         if (string.IsNullOrEmpty(name))
@@ -231,7 +231,7 @@ internal static class JsonOptionsDetector
         };
     }
 
-    internal sealed class SurfaceFindings
+    private sealed class SurfaceFindings
     {
         public NamingConvention? PropertyNaming;
         public NamingConvention? EnumNaming;
