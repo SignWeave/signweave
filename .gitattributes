@@ -1,0 +1,5 @@
+# Normalize all text files to LF in the index and the working tree.
+# Matches .editorconfig (end_of_line = lf) and prevents Windows checkouts
+# from converting to CRLF, which would otherwise cause phantom "M" status
+# after every dotnet-format run.
+* text=auto eol=lf
