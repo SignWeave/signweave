@@ -336,7 +336,74 @@ public sealed class HubClientEmitterTests
         Assert.Contains("await _connectGate.WaitAsync(ct).ConfigureAwait(false);", file.Contents);
         // 3. inner check before StartAsync
         Assert.Contains("if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)", file.Contents);
-        // 4. release in finally
-        Assert.Contains("finally { _connectGate.Release(); }", file.Contents);
+        // 4. release in finally, defensive against disposed gate
+        Assert.Contains("finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }", file.Contents);
+    }
+
+    [Fact]
+    public void Hub_Client_Has_Disposed_Flag_And_ObjectDisposedException_Guards()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        }), DefaultOptions);
+
+        Assert.Contains("private bool _disposed;", file.Contents);
+        Assert.Contains("if (_disposed) throw new global::System.ObjectDisposedException(GetType().FullName);", file.Contents);
+    }
+
+    [Fact]
+    public void Hub_Client_DisposeAsync_Drains_Gate_Before_Disposing_Connection_And_Gate()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        }), DefaultOptions);
+
+        // DisposeAsync must early-return if already disposed, set the flag, drain the gate
+        // (no ct), stop+dispose the connection inside the gate, then dispose the gate after
+        // releasing — this prevents tearing the gate down underneath an in-flight WaitAsync.
+        Assert.Contains("if (_disposed) return;", file.Contents);
+        Assert.Contains("_disposed = true;", file.Contents);
+        Assert.Contains("await _connectGate.WaitAsync().ConfigureAwait(false);", file.Contents);
+        Assert.Contains("await _connection.DisposeAsync().ConfigureAwait(false);", file.Contents);
+        Assert.Contains("_connectGate.Dispose();", file.Contents);
+    }
+
+    [Fact]
+    public void Hub_Client_RestartAsync_Holds_Gate_Around_Stop_And_Start()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        }), DefaultOptions);
+
+        // Slice out the RestartAsync method body to assert ordering within the method.
+        var restartIndex = file.Contents.IndexOf("public async global::System.Threading.Tasks.Task RestartAsync(", System.StringComparison.Ordinal);
+        Assert.True(restartIndex >= 0, "RestartAsync method not emitted");
+        var nextMethodIndex = file.Contents.IndexOf("    public ", restartIndex + 1, System.StringComparison.Ordinal);
+        if (nextMethodIndex < 0)
+            nextMethodIndex = file.Contents.Length;
+        var restartBody = file.Contents.Substring(restartIndex, nextMethodIndex - restartIndex);
+
+        // RestartAsync must (a) acquire the gate, (b) call _connection.StopAsync(ct) directly
+        // (not via the wrapper, which would re-enter the gate), (c) call _connection.StartAsync(ct)
+        // directly, all while holding the gate, (d) release the gate in finally with ODE catch.
+        Assert.Contains("await _connectGate.WaitAsync(ct).ConfigureAwait(false);", restartBody);
+        Assert.Contains("await _connection.StopAsync(ct).ConfigureAwait(false);", restartBody);
+        Assert.Contains("await _connection.StartAsync(ct).ConfigureAwait(false);", restartBody);
+        Assert.Contains("finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }", restartBody);
     }
 }
