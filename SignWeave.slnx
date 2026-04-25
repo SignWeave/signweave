@@ -12,6 +12,7 @@
     <Project Path="src/SignWeave.Roslyn/SignWeave.Roslyn.csproj" />
   </Folder>
   <Folder Name="/samples/">
+    <Project Path="samples/SampleAuthBackend/SampleAuthBackend.csproj" />
     <Project Path="samples/SampleBackend/SampleBackend.csproj" />
     <Project Path="samples/frontends/blazor/Client.csproj" />
     <Project Path="samples/frontends/blazor/SampleBackend.Blazor.csproj" />
