@@ -26,6 +26,7 @@ public static class DotNetGenerator
             OptionsEmitter.Emit(model, options),
             RestClientEmitter.Emit(model, options),
             HubClientEmitter.Emit(model, options),
+            FacadeEmitter.Emit(model, options),
             PolyfillsEmitter.Emit(model, options),
             ReadmeEmitter.Emit(model, options),
         };
