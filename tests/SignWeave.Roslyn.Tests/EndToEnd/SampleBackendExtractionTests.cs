@@ -84,9 +84,10 @@ public sealed class SampleBackendExtractionTests
         Assert.Equal("OrderTracking", hub.Name);
         Assert.Equal("/hubs/order-tracking", hub.RoutePath);
 
-        Assert.Equal(2, hub.ServerMethods.Count);
+        Assert.Equal(3, hub.ServerMethods.Count);
         Assert.Contains(hub.ServerMethods, m => m.Name == "SubscribeToOrder");
         Assert.Contains(hub.ServerMethods, m => m.Name == "UnsubscribeFromOrder");
+        Assert.Contains(hub.ServerMethods, m => m.Name == "GetSnapshot");
 
         Assert.NotNull(hub.ReceiverInterface);
         Assert.Equal(3, hub.ReceiverMethods.Count);
@@ -158,6 +159,7 @@ public sealed class SampleBackendExtractionTests
             "Order", "OrderItem", "PaymentMethod", "CardPayment", "CashPayment", "WalletPayment",
             "PlaceOrderRequest", "OrderItemDraft", "CancelOrderRequest",
             "DriverLocation",
+            "OrderTrackingSnapshot", "DriverPosition",
         };
 
         var missing = expected.Where(name => !recordNames.Contains(name)).ToList();
@@ -183,6 +185,20 @@ public sealed class SampleBackendExtractionTests
         Assert.NotNull(listResp.Type);
         var pageRef = Assert.IsType<NamedTypeRef>(listResp.Type);
         Assert.Single(pageRef.TypeArguments);
+    }
+
+    [Fact]
+    public void Hub_Server_Method_Task_Of_T_Is_Extracted_With_NonNull_ReturnType()
+    {
+        var result = ExtractSampleBackend();
+
+        var hub = Assert.Single(result.Model.Hubs, h => h.Name == "OrderTracking");
+        var snapshotMethod = Assert.Single(hub.ServerMethods, m => m.Name == "GetSnapshot");
+        Assert.NotNull(snapshotMethod.ReturnType);
+
+        // The Task<OrderTrackingSnapshot> unwraps to a NamedTypeRef pointing at the snapshot record.
+        var returnRef = Assert.IsType<NamedTypeRef>(snapshotMethod.ReturnType);
+        Assert.EndsWith("OrderTrackingSnapshot", returnRef.Target.Value, StringComparison.Ordinal);
     }
 
     [Fact]
