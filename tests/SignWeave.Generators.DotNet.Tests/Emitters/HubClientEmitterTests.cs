@@ -316,4 +316,27 @@ public sealed class HubClientEmitterTests
         var occurrences = System.Text.RegularExpressions.Regex.Matches(file.Contents, "internal sealed class HandlerSubscription").Count;
         Assert.Equal(1, occurrences);
     }
+
+    [Fact]
+    public void EnsureStartedAsync_Code_Shape_Has_Double_Checked_State_Inside_SemaphoreGate()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        }), DefaultOptions);
+
+        // Assert the canonical double-checked pattern is present:
+        // 1. fast-path check before lock
+        Assert.Contains("if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected) return;", file.Contents);
+        // 2. await on the gate
+        Assert.Contains("await _connectGate.WaitAsync(ct).ConfigureAwait(false);", file.Contents);
+        // 3. inner check before StartAsync
+        Assert.Contains("if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)", file.Contents);
+        // 4. release in finally
+        Assert.Contains("finally { _connectGate.Release(); }", file.Contents);
+    }
 }
