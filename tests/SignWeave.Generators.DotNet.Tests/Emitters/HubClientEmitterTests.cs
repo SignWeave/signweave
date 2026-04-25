@@ -167,7 +167,7 @@ public sealed class HubClientEmitterTests
     }
 
     [Fact]
-    public void Hub_Client_Exposes_Public_Connection_Property()
+    public void Hub_Client_Does_Not_Expose_Public_HubConnection_Property()
     {
         var hub = new HubContract
         {
@@ -180,8 +180,7 @@ public sealed class HubClientEmitterTests
 
         var file = HubClientEmitter.Emit(BuildModel(hub), DefaultOptions);
 
-        Assert.Contains(
-            "public global::Microsoft.AspNetCore.SignalR.Client.HubConnection Connection => _connection;",
-            file.Contents);
+        Assert.DoesNotContain("public global::Microsoft.AspNetCore.SignalR.Client.HubConnection Connection", file.Contents);
+        Assert.DoesNotContain("Connection => _connection", file.Contents);
     }
 }
