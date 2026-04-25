@@ -158,6 +158,7 @@ public sealed class JsonOptionsDetectorTests
                 public static void Configure()
                 {
                     Services.AddControllers().AddJsonOptions(o => ConfigureJson(o.JsonSerializerOptions));
+                    Services.AddSignalR().AddJsonProtocol(o => ConfigureJson(o.PayloadSerializerOptions));
                 }
                 static object Services => null!;
             }
@@ -195,6 +196,8 @@ public sealed class JsonOptionsDetectorTests
 
         Assert.Equal(NamingConvention.CamelCase, context.Rest.PropertyNaming);
         Assert.Equal(NamingConvention.CamelCase, context.Rest.DefaultEnumNaming);
+        Assert.Equal(NamingConvention.CamelCase, context.SignalR.PropertyNaming);
+        Assert.Equal(NamingConvention.CamelCase, context.SignalR.DefaultEnumNaming);
         Assert.Empty(warnings);
     }
 }
