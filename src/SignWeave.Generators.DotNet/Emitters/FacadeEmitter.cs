@@ -84,12 +84,15 @@ internal static class FacadeEmitter
         sb.Append("    public ").Append(projectName).AppendLine("HubClients Hubs => _hubs.Value;");
         sb.AppendLine();
 
-        // DisposeAsync
+        // DisposeAsync — best-effort: one disposal failing must not leak the rest.
         sb.AppendLine("    public async global::System.Threading.Tasks.ValueTask DisposeAsync()");
         sb.AppendLine("    {");
-        sb.AppendLine("        if (_hubs.IsValueCreated)");
-        sb.AppendLine("            await _hubs.Value.DisposeAsync().ConfigureAwait(false);");
-        sb.AppendLine("        _http.Dispose();");
+        sb.AppendLine("        try");
+        sb.AppendLine("        {");
+        sb.AppendLine("            if (_hubs.IsValueCreated)");
+        sb.AppendLine("                await _hubs.Value.DisposeAsync().ConfigureAwait(false);");
+        sb.AppendLine("        }");
+        sb.AppendLine("        finally { _http.Dispose(); }");
         sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();
@@ -134,8 +137,8 @@ internal static class FacadeEmitter
 
         sb.Append("    public ").Append(projectName).AppendLine("RestClients(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions json)");
         sb.AppendLine("    {");
-        sb.AppendLine("        _http = http;");
-        sb.AppendLine("        _json = json;");
+        sb.AppendLine("        _http = http ?? throw new global::System.ArgumentNullException(nameof(http));");
+        sb.AppendLine("        _json = json ?? throw new global::System.ArgumentNullException(nameof(json));");
         foreach (var resource in model.Rest)
         {
             sb.Append("        _").Append(LowerFirst(resource.Name)).Append(" = new global::System.Lazy<I").Append(resource.Name)
@@ -158,13 +161,13 @@ internal static class FacadeEmitter
         sb.Append("    private readonly ").Append(projectName).AppendLine("ClientOptions _options;");
         foreach (var hub in model.Hubs)
         {
-            sb.Append("    internal readonly global::System.Lazy<").Append(hub.Name).Append("HubClient> _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(";");
+            sb.Append("    private readonly global::System.Lazy<").Append(hub.Name).Append("HubClient> _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(";");
         }
         sb.AppendLine();
 
         sb.Append("    public ").Append(projectName).Append("HubClients(").Append(projectName).AppendLine("ClientOptions options)");
         sb.AppendLine("    {");
-        sb.AppendLine("        _options = options;");
+        sb.AppendLine("        _options = options ?? throw new global::System.ArgumentNullException(nameof(options));");
         foreach (var hub in model.Hubs)
         {
             sb.Append("        _").Append(LowerFirst(hub.Name)).Append("Hub = new global::System.Lazy<").Append(hub.Name).Append("HubClient>(() => Build").Append(hub.Name).AppendLine("());");
@@ -205,11 +208,19 @@ internal static class FacadeEmitter
 
         sb.AppendLine("    public async global::System.Threading.Tasks.ValueTask DisposeAsync()");
         sb.AppendLine("    {");
+        sb.AppendLine("        global::System.Collections.Generic.List<global::System.Exception>? errors = null;");
         foreach (var hub in model.Hubs)
         {
             sb.Append("        if (_").Append(LowerFirst(hub.Name)).Append("Hub.IsValueCreated)").AppendLine();
-            sb.Append("            await _").Append(LowerFirst(hub.Name)).Append("Hub.Value.DisposeAsync().ConfigureAwait(false);").AppendLine();
+            sb.AppendLine("        {");
+            sb.AppendLine("            try");
+            sb.AppendLine("            {");
+            sb.Append("                await _").Append(LowerFirst(hub.Name)).Append("Hub.Value.DisposeAsync().ConfigureAwait(false);").AppendLine();
+            sb.AppendLine("            }");
+            sb.AppendLine("            catch (global::System.Exception ex) { (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(ex); }");
+            sb.AppendLine("        }");
         }
+        sb.AppendLine("        if (errors is not null) throw new global::System.AggregateException(errors);");
         sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();
