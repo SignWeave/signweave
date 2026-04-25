@@ -1,0 +1,120 @@
+using SignWeave.Core.IR;
+using SignWeave.Generators.DotNet.Emitters;
+using Xunit;
+
+namespace SignWeave.Generators.DotNet.Tests.Emitters;
+
+public sealed class FacadeEmitterTests
+{
+    private static readonly GeneratorOptions DefaultOptions = new()
+    {
+        IrVersion = "0.1.0",
+        GeneratorVersion = "0.1.0-test",
+        RootNamespace = "Test.Generated",
+        EmitBanner = false,
+    };
+
+    private static Model Model() => new()
+    {
+        Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "SampleBackend" },
+        Types = [],
+        Hubs =
+        [
+            new HubContract
+            {
+                Name = "OrderTracking",
+                RoutePath = "/hubs/order-tracking",
+                ServerMethods = [],
+                ReceiverMethods = [],
+                Filter = FilterMetadata.Empty,
+            },
+        ],
+        Rest =
+        [
+            new RestResource
+            {
+                Name = "Orders",
+                RoutePrefix = "orders",
+                Operations = [],
+                Filter = FilterMetadata.Empty,
+            },
+        ],
+        Serialization = new SerializationContext
+        {
+            Rest = new JsonContext { PropertyNaming = NamingConvention.CamelCase, DefaultEnumNaming = NamingConvention.CamelCase },
+            SignalR = new JsonContext { PropertyNaming = NamingConvention.CamelCase, DefaultEnumNaming = NamingConvention.CamelCase },
+        },
+    };
+
+    [Fact]
+    public void Emits_File_Under_Facade_Path()
+    {
+        var file = FacadeEmitter.Emit(Model(), DefaultOptions);
+        Assert.Equal("SampleBackendClient.cs", file.RelativePath);
+    }
+
+    [Fact]
+    public void Emits_Interface_And_Class()
+    {
+        var file = FacadeEmitter.Emit(Model(), DefaultOptions);
+
+        Assert.Contains("public interface ISampleBackendClient : global::System.IAsyncDisposable", file.Contents);
+        Assert.Contains("SampleBackendRestClients Rest { get; }", file.Contents);
+        Assert.Contains("SampleBackendHubClients Hubs { get; }", file.Contents);
+        Assert.Contains("public sealed class SampleBackendClient : ISampleBackendClient", file.Contents);
+    }
+
+    [Fact]
+    public void Constructor_Accepts_Options_And_IOptions_Wrapper()
+    {
+        var file = FacadeEmitter.Emit(Model(), DefaultOptions);
+
+        Assert.Contains("public SampleBackendClient(SampleBackendClientOptions options)", file.Contents);
+        Assert.Contains("public SampleBackendClient(global::Microsoft.Extensions.Options.IOptions<SampleBackendClientOptions> options)", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Rest_Group_With_Lazy_Sub_Client_Properties()
+    {
+        var file = FacadeEmitter.Emit(Model(), DefaultOptions);
+
+        Assert.Contains("public sealed class SampleBackendRestClients", file.Contents);
+        Assert.Contains("public IOrdersClient Orders", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Hubs_Group_With_Lazy_Wrapper_Properties()
+    {
+        var file = FacadeEmitter.Emit(Model(), DefaultOptions);
+
+        Assert.Contains("public sealed class SampleBackendHubClients", file.Contents);
+        Assert.Contains("public IOrderTrackingHubClient OrderTracking", file.Contents);
+    }
+
+    [Fact]
+    public void Builds_HttpClient_With_BearerTokenDelegatingHandler_When_Provider_Set()
+    {
+        var file = FacadeEmitter.Emit(Model(), DefaultOptions);
+
+        Assert.Contains("new BearerTokenDelegatingHandler(_options.AccessTokenProvider)", file.Contents);
+    }
+
+    [Fact]
+    public void Builds_HubConnection_With_AccessTokenProvider_Plumbing()
+    {
+        var file = FacadeEmitter.Emit(Model(), DefaultOptions);
+
+        Assert.Contains("opts.AccessTokenProvider = async () =>", file.Contents);
+        Assert.Contains("WithAutomaticReconnect", file.Contents);
+    }
+
+    [Fact]
+    public void Implements_AsyncDisposable_Disposing_Initialized_Hubs_And_HttpClient()
+    {
+        var file = FacadeEmitter.Emit(Model(), DefaultOptions);
+
+        Assert.Contains("public async global::System.Threading.Tasks.ValueTask DisposeAsync()", file.Contents);
+        Assert.Contains("await _orderTrackingHub.Value.DisposeAsync().ConfigureAwait(false);", file.Contents);
+        Assert.Contains("_http.Dispose();", file.Contents);
+    }
+}
