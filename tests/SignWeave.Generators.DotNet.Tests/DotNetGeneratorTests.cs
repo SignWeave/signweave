@@ -6,7 +6,7 @@ namespace SignWeave.Generators.DotNet.Tests;
 public sealed class DotNetGeneratorTests
 {
     [Fact]
-    public void Generates_Eight_Files_From_Minimal_Model()
+    public void Generates_All_Expected_Files_From_Minimal_Model()
     {
         var model = new Model
         {
@@ -63,14 +63,18 @@ public sealed class DotNetGeneratorTests
             EmitBanner = false,
         });
 
-        Assert.Equal(9, files.Count);
+        Assert.Equal(13, files.Count);
         Assert.Contains(files, f => f.RelativePath == "Smoke.Client.csproj");
         Assert.Contains(files, f => f.RelativePath == "Directory.Build.props");
         Assert.Contains(files, f => f.RelativePath == "NuGet.config");
         Assert.Contains(files, f => f.RelativePath == "Internal/GlobalUsings.cs");
         Assert.Contains(files, f => f.RelativePath == "Contracts.cs");
+        Assert.Contains(files, f => f.RelativePath == "Auth/BearerTokenDelegatingHandler.cs");
+        Assert.Contains(files, f => f.RelativePath == "Options/SmokeClientOptions.cs");
         Assert.Contains(files, f => f.RelativePath == "Rest/RestClients.cs");
         Assert.Contains(files, f => f.RelativePath == "Hubs/HubClients.cs");
+        Assert.Contains(files, f => f.RelativePath == "SmokeClient.cs");
+        Assert.Contains(files, f => f.RelativePath == "Extensions/SmokeClientServiceCollectionExtensions.cs");
         Assert.Contains(files, f => f.RelativePath == "Internal/Polyfills.cs");
         Assert.Contains(files, f => f.RelativePath == "README.md");
 
