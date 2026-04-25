@@ -92,6 +92,7 @@ internal static class HubClientEmitter
         sb.AppendLine();
         sb.AppendLine("    public async global::System.Threading.Tasks.Task StopAsync(global::System.Threading.CancellationToken ct = default)");
         sb.AppendLine("    {");
+        sb.AppendLine("        if (_disposed) throw new global::System.ObjectDisposedException(GetType().FullName);");
         sb.AppendLine("        if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected) return;");
         sb.AppendLine("        await _connection.StopAsync(ct).ConfigureAwait(false);");
         sb.AppendLine("    }");

@@ -406,4 +406,29 @@ public sealed class HubClientEmitterTests
         Assert.Contains("await _connection.StartAsync(ct).ConfigureAwait(false);", restartBody);
         Assert.Contains("finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }", restartBody);
     }
+
+    [Fact]
+    public void Hub_Client_StopAsync_Throws_ObjectDisposedException_After_Dispose()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        }), DefaultOptions);
+
+        // Slice out the StopAsync method body so the assertion is scoped to it
+        // (the same _disposed-throw substring is also emitted by EnsureStartedAsync,
+        // RestartAsync; this test specifically locks down StopAsync's guard).
+        var stopIndex = file.Contents.IndexOf("public async global::System.Threading.Tasks.Task StopAsync(", System.StringComparison.Ordinal);
+        Assert.True(stopIndex >= 0, "StopAsync method not emitted");
+        var nextMethodIndex = file.Contents.IndexOf("    public ", stopIndex + 1, System.StringComparison.Ordinal);
+        if (nextMethodIndex < 0)
+            nextMethodIndex = file.Contents.Length;
+        var stopBody = file.Contents.Substring(stopIndex, nextMethodIndex - stopIndex);
+
+        Assert.Contains("if (_disposed) throw new global::System.ObjectDisposedException(GetType().FullName);", stopBody);
+    }
 }
