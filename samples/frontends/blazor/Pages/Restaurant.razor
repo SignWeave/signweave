@@ -1,5 +1,5 @@
 @page "/restaurants/{Id:guid}"
-@inject IRestaurantsClient RestaurantsClient
+@inject ISampleBackendClient Client
 @inject AppState AppState
 @inject NavigationManager Nav
 @implements IDisposable
@@ -70,7 +70,7 @@ else
     {
         try
         {
-            _restaurant = await RestaurantsClient.GetAsync(Id);
+            _restaurant = await Client.Rest.Restaurants.GetAsync(Id);
         }
         catch (Exception ex)
         {

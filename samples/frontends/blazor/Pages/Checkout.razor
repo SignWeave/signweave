@@ -1,6 +1,5 @@
 @page "/checkout"
-@inject IRestaurantsClient RestaurantsClient
-@inject IOrdersClient OrdersClient
+@inject ISampleBackendClient Client
 @inject AppState AppState
 @inject NavigationManager Nav
 
@@ -163,7 +162,7 @@ else
         {
             try
             {
-                var restaurant = await RestaurantsClient.GetAsync(restaurantId);
+                var restaurant = await Client.Rest.Restaurants.GetAsync(restaurantId);
                 _line1 = restaurant.Address.Line1;
                 _line2 = restaurant.Address.Line2;
                 _city = restaurant.Address.City;

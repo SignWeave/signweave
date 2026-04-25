@@ -1,5 +1,5 @@
 @page "/"
-@inject IRestaurantsClient RestaurantsClient
+@inject ISampleBackendClient Client
 @inject AppState AppState
 @inject NavigationManager Nav
 @implements IDisposable
@@ -51,7 +51,7 @@ else
         AppState.OnChange += StateHasChanged;
         try
         {
-            var page = await RestaurantsClient.ListAsync();
+            var page = await Client.Rest.Restaurants.ListAsync();
             _restaurants = page.Items.ToList();
         }
         catch (Exception ex)

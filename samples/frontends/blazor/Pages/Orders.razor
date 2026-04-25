@@ -1,5 +1,5 @@
 @page "/orders"
-@inject IOrdersClient OrdersClient
+@inject ISampleBackendClient Client
 @inject AppState AppState
 
 <PageTitle>My Orders — SignWeave Delivery</PageTitle>
@@ -44,7 +44,7 @@ else
     {
         try
         {
-            var page = await OrdersClient.ListAsync(pageSize: 10);
+            var page = await Client.Rest.Orders.ListAsync(pageSize: 10);
             _orders = [..page.Items.OrderByDescending(o => o.PlacedAt)];
         }
         catch (Exception ex)
