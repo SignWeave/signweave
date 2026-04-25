@@ -1,8 +1,7 @@
 @page "/orders/{Id:guid}"
 @implements IAsyncDisposable
-@inject IOrdersClient OrdersClient
+@inject ISampleBackendClient Client
 @inject AppState AppState
-@inject Func<IOrderTrackingHubClient> HubFactory
 
 <PageTitle>Order @(ShortId(_orderId)) — SignWeave Delivery</PageTitle>
 
@@ -132,11 +131,12 @@ else
     private string _cancelReason = "";
     private bool _cancelling;
 
-    private IOrderTrackingHubClient? _hub;
-    private IDisposable? _subStatus;
-    private IDisposable? _subDriver;
-    private IDisposable? _subCancelled;
-    private Microsoft.AspNetCore.SignalR.Client.HubConnection? _connection;
+    // Page-scoped subscriptions to a singleton hub. Disposed on page-unmount;
+    // the underlying HubConnection is owned by the facade and survives navigation.
+    private IDisposable? _onStatusChanged;
+    private IDisposable? _onDriverLocation;
+    private IDisposable? _onCancelled;
+    private readonly List<IDisposable> _lifecycleSubs = [];
 
     private bool _canCancel => _order?.Status is
         SampleBackend.Client.Contracts.OrderStatus.Placed or
@@ -149,7 +149,7 @@ else
 
         try
         {
-            _order = await OrdersClient.GetAsync(Id);
+            _order = await Client.Rest.Orders.GetAsync(Id);
         }
         catch (Exception ex)
         {
@@ -160,23 +160,29 @@ else
             _loading = false;
         }
 
-        // Connect to hub
+        // Hub: attach handlers FIRST, then trigger connect via SubscribeToOrder
+        // (which calls EnsureStartedAsync internally on the wrapper).
         try
         {
-            _hub = HubFactory();
-            // Use the public Connection accessor to attach lifecycle handlers.
-            if (_hub is SampleBackend.Client.Hubs.OrderTrackingHubClient concrete)
+            var hub = Client.Hubs.OrderTracking;
+
+            _lifecycleSubs.Add(hub.OnReconnecting(_ =>
             {
-                _connection = concrete.Connection;
-                _connection.Reconnecting += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Reconnecting; return Task.CompletedTask; };
-                _connection.Reconnected += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected; return Task.CompletedTask; };
-                _connection.Closed += _ => { AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected; return Task.CompletedTask; };
-
-                await _connection.StartAsync();
+                AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Reconnecting;
+                return Task.CompletedTask;
+            }));
+            _lifecycleSubs.Add(hub.OnReconnected(_ =>
+            {
                 AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected;
-            }
+                return Task.CompletedTask;
+            }));
+            _lifecycleSubs.Add(hub.OnClosed(_ =>
+            {
+                AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected;
+                return Task.CompletedTask;
+            }));
 
-            _subStatus = _hub.OnOrderStatusChanged((orderId, status, _) =>
+            _onStatusChanged = hub.OnOrderStatusChanged((orderId, status, _) =>
             {
                 if (orderId == Id.ToString())
                 {
@@ -185,7 +191,7 @@ else
                 }
             });
 
-            _subDriver = _hub.OnDriverLocationUpdated((orderId, location) =>
+            _onDriverLocation = hub.OnDriverLocationUpdated((orderId, location) =>
             {
                 if (orderId == Id.ToString())
                 {
@@ -194,7 +200,7 @@ else
                 }
             });
 
-            _subCancelled = _hub.OnOrderCancelled((orderId, reason, _) =>
+            _onCancelled = hub.OnOrderCancelled((orderId, reason, _) =>
             {
                 if (orderId == Id.ToString())
                 {
@@ -207,7 +213,18 @@ else
                 }
             });
 
-            await _hub.SubscribeToOrderAsync(Id.ToString());
+            await hub.SubscribeToOrderAsync(Id.ToString());
+            AppState.ConnectionState = Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected;
+
+            // Pull initial driver-position snapshot now that we're subscribed,
+            // so the UI doesn't have to wait for the first push event.
+            var snapshot = await hub.GetSnapshotAsync(Id.ToString());
+            if (snapshot.Driver is { } driver)
+            {
+                _driverLocation = new SampleBackend.Client.Contracts.DriverLocation(
+                    driver.Latitude, driver.Longitude, driver.CapturedAt);
+                StateHasChanged();
+            }
         }
         catch (Exception ex)
         {
@@ -225,7 +242,7 @@ else
         _cancelling = true;
         try
         {
-            _order = await OrdersClient.CancelAsync(Id, new SampleBackend.Client.Contracts.CancelOrderRequest(_cancelReason));
+            _order = await Client.Rest.Orders.CancelAsync(Id, new SampleBackend.Client.Contracts.CancelOrderRequest(_cancelReason));
             _showCancelForm = false;
         }
         catch (Exception ex)
@@ -240,24 +257,21 @@ else
 
     public async ValueTask DisposeAsync()
     {
-        _subStatus?.Dispose();
-        _subDriver?.Dispose();
-        _subCancelled?.Dispose();
+        foreach (var sub in _lifecycleSubs) sub.Dispose();
+        _onStatusChanged?.Dispose();
+        _onDriverLocation?.Dispose();
+        _onCancelled?.Dispose();
 
-        if (_hub is not null)
+        try
         {
-            try
-            {
-                await _hub.UnsubscribeFromOrderAsync(Id.ToString());
-            }
-            catch { /* best effort */ }
+            await Client.Hubs.OrderTracking.UnsubscribeFromOrderAsync(Id.ToString());
+        }
+        catch
+        {
+            // Best effort: server may already have closed the connection.
         }
 
-        if (_connection is not null)
-        {
-            AppState.ConnectionState = null;
-            await _connection.DisposeAsync();
-        }
+        AppState.ConnectionState = null;
     }
 
     private static string ShortId(Guid id) => id.ToString()[..8];

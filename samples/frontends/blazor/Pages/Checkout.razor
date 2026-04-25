@@ -208,7 +208,7 @@ else
                 DeliveryAddress: address,
                 Payment: payment);
 
-            var order = await OrdersClient.PlaceAsync(request);
+            var order = await Client.Rest.Orders.PlaceAsync(request);
             AppState.ClearCart();
             Nav.NavigateTo($"/orders/{order.Id}");
         }
