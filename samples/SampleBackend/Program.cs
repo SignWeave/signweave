@@ -29,6 +29,7 @@ builder.Services.AddSingleton<IRestaurantStore>(_ => new InMemoryRestaurantStore
 builder.Services.AddSingleton<IOrderStore, InMemoryOrderStore>();
 builder.Services.AddSingleton<OrderLifecycleSimulator>();
 builder.Services.AddSingleton<IOrderLifecycleScheduler>(sp => sp.GetRequiredService<OrderLifecycleSimulator>());
+builder.Services.AddSingleton<IOrderTrackingQuery, OrderTrackingQuery>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<OrderLifecycleSimulator>());
 
 var app = builder.Build();
