@@ -64,31 +64,71 @@ internal static class JsonOptionsDetector
         // Pass 1: walk the lambda body itself for the two patterns we recognise.
         AbsorbBody(body, findings);
 
-        // Pass 2: if the lambda body delegates to a local method (e.g. `o => ConfigureJson(o.X)`),
-        // resolve that method and walk its body too. One level deep.
+        // Pass 2: if the lambda body delegates to a helper (e.g. `o => ConfigureJson(o.X)`),
+        // resolve and walk it too. SemanticModel-based first (precise); syntactic-name
+        // fallback second (best-effort, covers partial-Compilation cases like consumer-csproj
+        // builds where MSBuildLocator/MSBuildWorkspace yield an incomplete reference set).
         foreach (var nestedInvocation in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
         {
+            var resolvedAny = false;
             var symbol = semanticModel.GetSymbolInfo(nestedInvocation).Symbol;
-            if (symbol is not IMethodSymbol method)
-                continue;
-            if (method.DeclaringSyntaxReferences.Length == 0)
-                continue;
-
-            foreach (var syntaxRef in method.DeclaringSyntaxReferences)
+            if (symbol is IMethodSymbol method && method.DeclaringSyntaxReferences.Length > 0)
             {
-                if (syntaxRef.GetSyntax() is MethodDeclarationSyntax decl
-                    && decl.Body is not null)
+                foreach (var syntaxRef in method.DeclaringSyntaxReferences)
                 {
-                    AbsorbBody(decl.Body, findings);
+                    if (syntaxRef.GetSyntax() is MethodDeclarationSyntax decl
+                        && decl.Body is not null)
+                    {
+                        AbsorbBody(decl.Body, findings);
+                        resolvedAny = true;
+                    }
+                    else if (syntaxRef.GetSyntax() is LocalFunctionStatementSyntax localFunction
+                        && localFunction.Body is not null)
+                    {
+                        AbsorbBody(localFunction.Body, findings);
+                        resolvedAny = true;
+                    }
                 }
-                else if (syntaxRef.GetSyntax() is LocalFunctionStatementSyntax localFunction
-                    && localFunction.Body is not null)
-                {
-                    AbsorbBody(localFunction.Body, findings);
-                }
+            }
+
+            if (!resolvedAny)
+            {
+                // SemanticModel could not bind. Fall back to syntactic name match across all trees.
+                // False-positive risk: same-named method in another file with conflicting settings → last-write-wins.
+                // Acceptable: cross-named conflicting JSON config in one project is implausible / a code smell.
+                FallbackBySyntacticName(nestedInvocation, semanticModel.Compilation, findings);
             }
         }
     }
+
+    internal static void FallbackBySyntacticName(InvocationExpressionSyntax nestedInvocation, Compilation compilation, SurfaceFindings findings)
+    {
+        var name = ExtractInvocationName(nestedInvocation.Expression);
+        if (string.IsNullOrEmpty(name))
+            return;
+
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var root = tree.GetRoot();
+            foreach (var decl in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+            {
+                if (decl.Identifier.ValueText == name && decl.Body is not null)
+                    AbsorbBody(decl.Body, findings);
+            }
+            foreach (var local in root.DescendantNodes().OfType<LocalFunctionStatementSyntax>())
+            {
+                if (local.Identifier.ValueText == name && local.Body is not null)
+                    AbsorbBody(local.Body, findings);
+            }
+        }
+    }
+
+    private static string? ExtractInvocationName(ExpressionSyntax expr) => expr switch
+    {
+        IdentifierNameSyntax id => id.Identifier.ValueText,
+        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+        _ => null,
+    };
 
     private static void AbsorbBody(SyntaxNode body, SurfaceFindings findings)
     {
@@ -191,7 +231,7 @@ internal static class JsonOptionsDetector
         };
     }
 
-    private sealed class SurfaceFindings
+    internal sealed class SurfaceFindings
     {
         public NamingConvention? PropertyNaming;
         public NamingConvention? EnumNaming;
