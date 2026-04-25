@@ -23,6 +23,7 @@ public static class DotNetGenerator
             GlobalUsingsEmitter.Emit(model, options),
             ContractsEmitter.Emit(model, options),
             AuthHandlerEmitter.Emit(model, options),
+            OptionsEmitter.Emit(model, options),
             RestClientEmitter.Emit(model, options),
             HubClientEmitter.Emit(model, options),
             PolyfillsEmitter.Emit(model, options),
