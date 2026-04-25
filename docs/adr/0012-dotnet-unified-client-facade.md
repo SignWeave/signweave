@@ -20,3 +20,17 @@ Generate a top-level `<Project>Client` façade exposing `Rest.{Controller}` and 
 - Per-hub generated clients (`OrderTrackingHubClient`, etc.) remain publicly constructable for tests / advanced scenarios.
 - Cookie-auth and API-key remain documented escape hatches (`ConfigureHttpClient` / per-hub `Configure`), not first-class options.
 - Streaming (`IAsyncEnumerable<T>` / `ChannelReader<T>`) is the only legitimate use case requiring direct `HubConnection` access today; documented as a known limitation pointing at a post-beta streaming integration item.
+
+## Disposal protocol (added in alpha.2 hardening)
+
+Hub-client disposal must coordinate with concurrent `EnsureStartedAsync` / `RestartAsync` callers so that the underlying `HubConnection` and the `SemaphoreSlim` gate are not torn down underneath an in-flight server-method invocation. The generated `DisposeAsync`:
+
+1. Early-returns if `_disposed` is already set (idempotent).
+2. Sets `_disposed = true` immediately. Subsequent gate-callers re-check this flag both at the fast path AND after acquiring the gate, and throw `ObjectDisposedException` cleanly.
+3. Acquires the gate (`WaitAsync()` without `CancellationToken`) before stopping the connection — this drains any caller already past the fast-path so the connection is stopped only once everyone has released.
+4. Stops + disposes the underlying `HubConnection` while holding the gate.
+5. Releases the gate, then disposes the gate. `EnsureStartedAsync.finally` defensively wraps `_connectGate.Release()` in `try { … } catch (ObjectDisposedException) { }` to absorb the last-caller race where dispose has already torn the gate down.
+
+`RestartAsync` likewise holds the gate around its stop→start sequence (using the low-level `_connection.StopAsync` / `_connection.StartAsync` directly to avoid re-entering the gate via the wrapper methods), so a concurrent `InvokeAsync` cannot observe a `Connected` state between stop and start. The two wrapper methods `StartAsync` and `StopAsync` themselves remain plain entry points for direct consumer use; their idempotency comes from `EnsureStartedAsync` (Start) and an explicit `Disconnected` early-return (Stop).
+
+`ObjectDisposedException` uses `GetType().FullName` so the same emitter shape works for every generated hub class without per-hub substitution.
