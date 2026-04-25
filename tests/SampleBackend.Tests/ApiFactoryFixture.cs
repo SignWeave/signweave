@@ -13,10 +13,13 @@ public class ApiFactoryFixture : WebApplicationFactory<Program>
     {
         builder.ConfigureServices(services =>
         {
-            // Replace the real simulator + hosted service with a no-op for endpoint tests.
-            services.RemoveAll<OrderLifecycleSimulator>();
-            services.RemoveAll<IOrderLifecycleScheduler>();
+            // Stop the simulator's BackgroundService timer and swap the scheduler action
+            // surface for a no-op, so endpoint tests don't trigger lifecycle progression.
+            // The simulator singleton itself stays registered because IOrderTrackingQuery
+            // depends on it directly for snapshot reads (returns empty state when no orders
+            // are tracked, which is what endpoint tests expect).
             services.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>();
+            services.RemoveAll<IOrderLifecycleScheduler>();
 
             services.AddSingleton<IOrderLifecycleScheduler, NoOpLifecycleScheduler>();
         });
