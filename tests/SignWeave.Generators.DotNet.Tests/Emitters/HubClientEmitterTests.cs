@@ -183,4 +183,137 @@ public sealed class HubClientEmitterTests
         Assert.DoesNotContain("public global::Microsoft.AspNetCore.SignalR.Client.HubConnection Connection", file.Contents);
         Assert.DoesNotContain("Connection => _connection", file.Contents);
     }
+
+    [Fact]
+    public void Hub_Client_Exposes_State_And_ConnectionId_Properties()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        }), DefaultOptions);
+
+        Assert.Contains("public global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState State => _connection.State;", file.Contents);
+        Assert.Contains("public string? ConnectionId => _connection.ConnectionId;", file.Contents);
+    }
+
+    [Fact]
+    public void Hub_Client_Exposes_StartAsync_StopAsync_RestartAsync_All_Idempotent()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        }), DefaultOptions);
+
+        Assert.Contains("public global::System.Threading.Tasks.Task StartAsync(global::System.Threading.CancellationToken ct = default)", file.Contents);
+        Assert.Contains("public async global::System.Threading.Tasks.Task StopAsync(global::System.Threading.CancellationToken ct = default)", file.Contents);
+        Assert.Contains("public async global::System.Threading.Tasks.Task RestartAsync(global::System.Threading.CancellationToken ct = default)", file.Contents);
+        // EnsureStartedAsync wired up
+        Assert.Contains("private async global::System.Threading.Tasks.Task EnsureStartedAsync(global::System.Threading.CancellationToken ct)", file.Contents);
+        Assert.Contains("private readonly global::System.Threading.SemaphoreSlim _connectGate", file.Contents);
+    }
+
+    [Fact]
+    public void Hub_Client_Exposes_OnReconnecting_OnReconnected_OnClosed_Returning_IDisposable()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        }), DefaultOptions);
+
+        Assert.Contains("public global::System.IDisposable OnReconnecting(global::System.Func<global::System.Exception?, global::System.Threading.Tasks.Task> handler)", file.Contents);
+        Assert.Contains("public global::System.IDisposable OnReconnected(global::System.Func<string?, global::System.Threading.Tasks.Task> handler)", file.Contents);
+        Assert.Contains("public global::System.IDisposable OnClosed(global::System.Func<global::System.Exception?, global::System.Threading.Tasks.Task> handler)", file.Contents);
+    }
+
+    [Fact]
+    public void Hub_Client_Implements_IAsyncDisposable()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        }), DefaultOptions);
+
+        Assert.Contains(": IPingHubClient, global::System.IAsyncDisposable", file.Contents);
+        Assert.Contains("public async global::System.Threading.Tasks.ValueTask DisposeAsync()", file.Contents);
+    }
+
+    [Fact]
+    public void Hub_Interface_Includes_Lifecycle_Members()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        }), DefaultOptions);
+
+        Assert.Contains("public interface IPingHubClient : global::System.IAsyncDisposable", file.Contents);
+        Assert.Contains("global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState State { get; }", file.Contents);
+        Assert.Contains("string? ConnectionId { get; }", file.Contents);
+        Assert.Contains("global::System.Threading.Tasks.Task StartAsync(global::System.Threading.CancellationToken ct = default);", file.Contents);
+        Assert.Contains("global::System.Threading.Tasks.Task StopAsync(global::System.Threading.CancellationToken ct = default);", file.Contents);
+        Assert.Contains("global::System.Threading.Tasks.Task RestartAsync(global::System.Threading.CancellationToken ct = default);", file.Contents);
+        Assert.Contains("global::System.IDisposable OnReconnecting(global::System.Func<global::System.Exception?, global::System.Threading.Tasks.Task> handler);", file.Contents);
+    }
+
+    [Fact]
+    public void Hub_Server_Methods_Use_EnsureStartedAsync_Before_Invoke()
+    {
+        var hub = new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods =
+            [
+                new HubMethod
+                {
+                    Name = "DoPing",
+                    Parameters = [],
+                    ReturnType = null,
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = HubClientEmitter.Emit(BuildModel(hub), DefaultOptions);
+
+        // Method body now opens with EnsureStartedAsync; expression-bodied form is gone.
+        Assert.Contains("await EnsureStartedAsync(ct).ConfigureAwait(false);", file.Contents);
+        Assert.Contains("await _connection.InvokeAsync(\"DoPing\", ct).ConfigureAwait(false);", file.Contents);
+        // Old expression-bodied syntax must NOT appear.
+        Assert.DoesNotContain("=> _connection.InvokeAsync(\"DoPing\", ct);", file.Contents);
+    }
+
+    [Fact]
+    public void HandlerSubscription_Helper_Is_Emitted_Once_Per_File()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(
+            new HubContract { Name = "A", RoutePath = "/a", ServerMethods = [], ReceiverMethods = [], Filter = FilterMetadata.Empty },
+            new HubContract { Name = "B", RoutePath = "/b", ServerMethods = [], ReceiverMethods = [], Filter = FilterMetadata.Empty }
+        ), DefaultOptions);
+
+        // Exactly one declaration of the helper.
+        var occurrences = System.Text.RegularExpressions.Regex.Matches(file.Contents, "internal sealed class HandlerSubscription").Count;
+        Assert.Equal(1, occurrences);
+    }
 }
