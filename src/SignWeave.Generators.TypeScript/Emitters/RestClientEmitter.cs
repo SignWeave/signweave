@@ -27,9 +27,52 @@ internal static class RestClientEmitter
         so["generator_version"] = options.GeneratorVersion;
         so["ir_version"] = options.IrVersion;
         so["body"] = body;
+        so["schema_import"] = BuildSchemaImport(model);
         ctx.PushGlobal(so);
 
         return new EmittedFile("rest-client.ts", template.Render(ctx));
+    }
+
+    private static string BuildSchemaImport(Model model)
+    {
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var resource in model.Rest)
+        {
+            foreach (var op in resource.Operations)
+            {
+                foreach (var p in op.Parameters)
+                    CollectNamedTypes(p.Type, names);
+                if (op.Body is not null)
+                    CollectNamedTypes(op.Body.Type, names);
+                foreach (var r in op.Responses)
+                    if (r.Type is not null)
+                        CollectNamedTypes(r.Type, names);
+            }
+        }
+        return names.Count > 0
+            ? "import type { " + string.Join(", ", names) + " } from \"./schema\";"
+            : "";
+    }
+
+    private static void CollectNamedTypes(TypeRef typeRef, SortedSet<string> names)
+    {
+        switch (typeRef)
+        {
+            case NamedTypeRef named:
+                names.Add(Naming.TypeIdToTsName(named.Target));
+                foreach (var arg in named.TypeArguments)
+                    CollectNamedTypes(arg, names);
+                break;
+            case ArrayTypeRef arr:
+                CollectNamedTypes(arr.Element, names);
+                break;
+            case ListTypeRef list:
+                CollectNamedTypes(list.Element, names);
+                break;
+            case MapTypeRef map:
+                CollectNamedTypes(map.Value, names);
+                break;
+        }
     }
 
     private static EmittedFile EmitRuntimeAdapter(GeneratorOptions options)

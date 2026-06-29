@@ -4,5 +4,8 @@
 
 {{ end -}}
 import type { HttpAdapter } from "./runtime/http-adapter";
+{{- if schema_import != "" }}
+{{ schema_import }}
+{{- end }}
 
 {{ body }}

@@ -58,7 +58,8 @@ public sealed class SampleBackendExtractionTests
         var result = ExtractSampleBackend();
         var rest = result.Model.Rest;
 
-        Assert.Equal(2, rest.Count);
+        // SampleBackend now has three controllers: Orders, Restaurants, Items (Items added in C5 for multi-status e2e gate).
+        Assert.Equal(3, rest.Count);
 
         var orders = Assert.Single(rest, r => r.Name == "Orders");
         Assert.Equal("orders", orders.RoutePrefix);
@@ -73,6 +74,12 @@ public sealed class SampleBackendExtractionTests
         Assert.Equal(2, restaurants.Operations.Count);
         Assert.Contains(restaurants.Operations, o => o.Name == "List" && o.Method == RestMethod.Get);
         Assert.Contains(restaurants.Operations, o => o.Name == "Get" && o.Method == RestMethod.Get);
+
+        var items = Assert.Single(rest, r => r.Name == "Items");
+        Assert.Equal("items", items.RoutePrefix);
+        var itemsGet = Assert.Single(items.Operations);
+        Assert.Equal("Get", itemsGet.Name);
+        Assert.Equal(RestMethod.Get, itemsGet.Method);
     }
 
     [Fact]
@@ -124,8 +131,8 @@ public sealed class SampleBackendExtractionTests
     {
         var result = ExtractSampleBackend();
 
-        var status = Assert.Single(result.Model.Types.OfType<EnumType>());
-        Assert.Equal("OrderStatus", status.Name);
+        // SampleBackend now has two enums: OrderStatus and ItemCategory (ItemCategory added in C5).
+        var status = Assert.Single(result.Model.Types.OfType<EnumType>(), e => e.Name == "OrderStatus");
         Assert.IsType<StringEnumWireFormat>(status.WireFormat);
         Assert.Equal(NamingConvention.CamelCase, ((StringEnumWireFormat)status.WireFormat).Naming);
         Assert.Equal(6, status.Members.Count);

@@ -4,6 +4,9 @@
 
 {{ end -}}
 import type { HubConnection } from "@microsoft/signalr";
+{{- if schema_import != "" }}
+{{ schema_import }}
+{{- end }}
 
 export type Unsubscribe = () => void;
 

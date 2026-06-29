@@ -18,9 +18,54 @@ internal static class HubClientEmitter
         so["generator_version"] = options.GeneratorVersion;
         so["ir_version"] = options.IrVersion;
         so["body"] = body;
+        so["schema_import"] = BuildSchemaImport(model);
         ctx.PushGlobal(so);
 
         return new EmittedFile("hub-client.ts", template.Render(ctx));
+    }
+
+    private static string BuildSchemaImport(Model model)
+    {
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var hub in model.Hubs)
+        {
+            foreach (var method in hub.ServerMethods)
+            {
+                foreach (var p in method.Parameters)
+                    CollectNamedTypes(p.Type, names);
+                if (method.ReturnType is not null)
+                    CollectNamedTypes(method.ReturnType, names);
+            }
+            foreach (var method in hub.ReceiverMethods)
+            {
+                foreach (var p in method.Parameters)
+                    CollectNamedTypes(p.Type, names);
+            }
+        }
+        return names.Count > 0
+            ? "import type { " + string.Join(", ", names) + " } from \"./schema\";"
+            : "";
+    }
+
+    private static void CollectNamedTypes(TypeRef typeRef, SortedSet<string> names)
+    {
+        switch (typeRef)
+        {
+            case NamedTypeRef named:
+                names.Add(Naming.TypeIdToTsName(named.Target));
+                foreach (var arg in named.TypeArguments)
+                    CollectNamedTypes(arg, names);
+                break;
+            case ArrayTypeRef arr:
+                CollectNamedTypes(arr.Element, names);
+                break;
+            case ListTypeRef list:
+                CollectNamedTypes(list.Element, names);
+                break;
+            case MapTypeRef map:
+                CollectNamedTypes(map.Value, names);
+                break;
+        }
     }
 
     private static string BuildBody(Model model)
