@@ -181,6 +181,34 @@ public sealed class JsonOptionsDetectorTests
     }
 
     [Fact]
+    public void Detector_Sets_StringEnumsEnabled_True_When_JsonStringEnumConverter_Registered()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json.Serialization;
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o =>
+                o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+            """);
+        var (context, _) = JsonOptionsDetector.Detect(compilation);
+        Assert.True(context.Rest.StringEnumsEnabled);
+    }
+
+    [Fact]
+    public void Detector_Sets_StringEnumsEnabled_False_When_No_Converter()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o => { });
+            """);
+        var (context, _) = JsonOptionsDetector.Detect(compilation);
+        Assert.False(context.Rest.StringEnumsEnabled);
+    }
+
+    [Fact]
     public void Falls_Back_To_Syntactic_Name_Search_When_SemanticModel_Cannot_Resolve_Helper()
     {
         // Simulate the isolated-build scenario: build a Compilation that has the lambda

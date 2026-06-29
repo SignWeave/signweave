@@ -25,4 +25,6 @@ public sealed record JsonContext
     public bool IgnoreNullValues { get; init; }
 
     public bool IgnoreReadOnlyProperties { get; init; }
+
+    public bool StringEnumsEnabled { get; init; }
 }

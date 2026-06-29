@@ -147,12 +147,40 @@ public sealed class TypeGraphWalkerTests
         Assert.Contains(types, t => t.Name == "Animal");
     }
 
+    [Fact]
+    public void BuildEnum_Produces_IntegerEnumWireFormat_When_StringEnumsEnabled_Is_False()
+    {
+        var (_, types) = WalkSource("""
+            namespace Test;
+            public enum Priority { Low, Medium, High }
+            public sealed record Item(Priority Level);
+            """,
+            stringEnumsEnabled: false);
+        var e = Assert.Single(types.OfType<EnumType>());
+        Assert.IsType<IntegerEnumWireFormat>(e.WireFormat);
+    }
+
+    [Fact]
+    public void BuildEnum_Produces_StringEnumWireFormat_When_StringEnumsEnabled_Is_True()
+    {
+        var (_, types) = WalkSource("""
+            namespace Test;
+            public enum Priority { Low, Medium, High }
+            public sealed record Item(Priority Level);
+            """,
+            enumNaming: NamingConvention.CamelCase,
+            stringEnumsEnabled: true);
+        var e = Assert.Single(types.OfType<EnumType>());
+        Assert.IsType<StringEnumWireFormat>(e.WireFormat);
+    }
+
     // ── helpers ──
 
     private static (TypeRegistry Registry, IReadOnlyList<TypeDefinition> Types) WalkSource(
         string source,
         NamingConvention enumNaming = NamingConvention.AsWritten,
-        NamingConvention propertyNaming = NamingConvention.AsWritten)
+        NamingConvention propertyNaming = NamingConvention.AsWritten,
+        bool stringEnumsEnabled = true)
     {
         var compilation = CompilationFixture.Build(source);
         var registry = new TypeRegistry();
@@ -169,8 +197,8 @@ public sealed class TypeGraphWalkerTests
 
         var serialization = new SerializationContext
         {
-            Rest = new JsonContext { PropertyNaming = propertyNaming, DefaultEnumNaming = enumNaming },
-            SignalR = new JsonContext { PropertyNaming = propertyNaming, DefaultEnumNaming = enumNaming },
+            Rest = new JsonContext { PropertyNaming = propertyNaming, DefaultEnumNaming = enumNaming, StringEnumsEnabled = stringEnumsEnabled },
+            SignalR = new JsonContext { PropertyNaming = propertyNaming, DefaultEnumNaming = enumNaming, StringEnumsEnabled = stringEnumsEnabled },
         };
 
         TypeGraphWalker.Walk(seed, registry, serialization, compilation, new FilterContext("typescript", null));

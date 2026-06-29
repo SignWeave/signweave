@@ -175,6 +175,8 @@ internal static class JsonOptionsDetector
             if (typeName != "JsonStringEnumConverter")
                 continue;
 
+            findings.HasStringEnumConverter = true;
+
             if (creation.ArgumentList?.Arguments.Count >= 1
                 && TryReadJsonNamingPolicy(creation.ArgumentList.Arguments[0].Expression, out var enumNaming))
             {
@@ -239,6 +241,7 @@ internal static class JsonOptionsDetector
             PropertyNaming = findings.PropertyNaming
                 ?? (findings.RegistrationFound ? NamingConvention.CamelCase : NamingConvention.AsWritten),
             DefaultEnumNaming = findings.EnumNaming ?? NamingConvention.AsWritten,
+            StringEnumsEnabled = findings.HasStringEnumConverter,
         };
     }
 
@@ -247,5 +250,6 @@ internal static class JsonOptionsDetector
         public NamingConvention? PropertyNaming;
         public NamingConvention? EnumNaming;
         public bool RegistrationFound;
+        public bool HasStringEnumConverter;
     }
 }

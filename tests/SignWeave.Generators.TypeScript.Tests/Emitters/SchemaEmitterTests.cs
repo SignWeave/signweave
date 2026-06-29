@@ -137,6 +137,29 @@ public sealed class SchemaEmitterTests
     }
 
     [Fact]
+    public void SchemaEmitter_Emits_Const_Enum_For_IntegerEnumWireFormat()
+    {
+        var enumType = new EnumType
+        {
+            Id = new TypeId("Test.Priority"),
+            Name = "Priority",
+            Filter = FilterMetadata.Empty,
+            WireFormat = new IntegerEnumWireFormat(),
+            Members =
+            [
+                new EnumMember { Name = "Low", IntegerValue = 0, WireName = "Low" },
+                new EnumMember { Name = "Medium", IntegerValue = 1, WireName = "Medium" },
+                new EnumMember { Name = "High", IntegerValue = 2, WireName = "High" },
+            ],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(enumType), DefaultOptions);
+
+        Assert.Contains("export const enum Priority {", file.Contents);
+        Assert.Contains("Low = 0,", file.Contents);
+    }
+
+    [Fact]
     public void Emits_Integer_Enum_As_Const_Enum()
     {
         var enumType = new EnumType

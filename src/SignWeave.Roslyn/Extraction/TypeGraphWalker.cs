@@ -196,9 +196,11 @@ internal static class TypeGraphWalker
         if (!decision.IsIncluded)
             return null;
 
-        // Default to string-enum with the REST surface's default-enum naming.
-        // (For SampleBackend both REST and SignalR use the same naming, so this is fine for v1.)
-        EnumWireFormat wireFormat = new StringEnumWireFormat(serialization.Rest.DefaultEnumNaming);
+        // Select wire format: string when JsonStringEnumConverter is registered, integer otherwise.
+        // (For SampleBackend both REST and SignalR use the same naming, so REST surface is authoritative for v1.)
+        EnumWireFormat wireFormat = serialization.Rest.StringEnumsEnabled
+            ? new StringEnumWireFormat(serialization.Rest.DefaultEnumNaming)
+            : new IntegerEnumWireFormat();
 
         var members = new List<EnumMember>();
         foreach (var member in enumSymbol.GetMembers().OfType<IFieldSymbol>())

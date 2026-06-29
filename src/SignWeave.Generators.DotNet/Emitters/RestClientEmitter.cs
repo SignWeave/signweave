@@ -56,7 +56,8 @@ internal static class RestClientEmitter
     {
         var propertyPolicyExpr = BuildJsonPolicyExpr(model.Serialization.Rest.PropertyNaming);
         var enumPolicyExpr = BuildJsonPolicyExpr(model.Serialization.Rest.DefaultEnumNaming);
-        var useDefaultsHelper = propertyPolicyExpr != "null" || enumPolicyExpr != "null";
+        var useDefaultsHelper = propertyPolicyExpr != "null"
+            || (model.Serialization.Rest.StringEnumsEnabled && enumPolicyExpr != "null");
 
         sb.Append("public sealed class ").Append(resource.Name).Append("Client : I").Append(resource.Name).AppendLine("Client");
         sb.AppendLine("{");
@@ -86,7 +87,8 @@ internal static class RestClientEmitter
             sb.AppendLine("        {");
             sb.Append("            PropertyNamingPolicy = ").Append(propertyPolicyExpr).AppendLine(",");
             sb.AppendLine("        };");
-            sb.Append("        o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(").Append(enumPolicyExpr).AppendLine("));");
+            if (model.Serialization.Rest.StringEnumsEnabled)
+                sb.Append("        o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(").Append(enumPolicyExpr).AppendLine("));");
             sb.AppendLine("        return o;");
             sb.AppendLine("    }");
             sb.AppendLine();
