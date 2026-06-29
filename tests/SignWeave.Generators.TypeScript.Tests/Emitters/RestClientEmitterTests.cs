@@ -174,4 +174,39 @@ public sealed class RestClientEmitterTests
         Assert.Contains("export interface HttpAdapter {", runtime);
         Assert.Contains("request(input: HttpRequest): Promise<HttpResponse>;", runtime);
     }
+
+    [Fact]
+    public void Emits_Status_Discriminated_Union_For_Multi_Status_Operation()
+    {
+        var resource = new RestResource
+        {
+            Name = "Items",
+            RoutePrefix = "items",
+            Operations = [new RestOperation
+            {
+                Name = "Get",
+                Method = RestMethod.Get,
+                Path = "{id}",
+                Parameters = [new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Path, IsRequired = true }],
+                Responses =
+                [
+                    new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.ItemDto") }, ContentType = "application/json" },
+                    new RestResponse { StatusCode = 404, Type = null, ContentType = null },
+                ],
+                Filter = FilterMetadata.Empty,
+            }],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+        var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        // Interface uses inline union
+        Assert.Contains("{ status: 200; body: ItemDto } | { status: 404 } | { status: number; body: string }", client);
+        // Factory body has switch
+        Assert.Contains("switch (response.status)", client);
+        Assert.Contains("case 200: return { status: 200, body: JSON.parse(response.body) as ItemDto };", client);
+        Assert.Contains("case 404: return { status: 404 };", client);
+        Assert.Contains("default: return { status: response.status, body: response.body };", client);
+    }
 }

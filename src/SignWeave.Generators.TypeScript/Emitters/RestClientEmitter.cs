@@ -126,16 +126,37 @@ internal static class RestClientEmitter
 
         sb.AppendLine("            });");
 
-        var ret = BuildReturnType(op);
-        if (ret == "void")
+        if (op.Responses.Count >= 2)
         {
-            sb.AppendLine("            void response;");
-            sb.AppendLine("            return;");
+            AppendMultiStatusSwitch(sb, op);
         }
         else
         {
-            sb.Append("            return JSON.parse(response.body) as ").Append(ret).AppendLine(";");
+            var ret = BuildReturnType(op);
+            if (ret == "void")
+            {
+                sb.AppendLine("            void response;");
+                sb.AppendLine("            return;");
+            }
+            else
+            {
+                sb.Append("            return JSON.parse(response.body) as ").Append(ret).AppendLine(";");
+            }
         }
+    }
+
+    private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op)
+    {
+        sb.AppendLine("            switch (response.status) {");
+        foreach (var resp in op.Responses)
+        {
+            sb.Append("                case ").Append(resp.StatusCode).Append(": return { status: ").Append(resp.StatusCode);
+            if (resp.Type is not null)
+                sb.Append(", body: JSON.parse(response.body) as ").Append(TypeRenderer.Render(resp.Type));
+            sb.AppendLine(" };");
+        }
+        sb.AppendLine("                default: return { status: response.status, body: response.body };");
+        sb.AppendLine("            }");
     }
 
     private static string QueryValueExpression(RestParameter p)
@@ -204,10 +225,26 @@ internal static class RestClientEmitter
 
     private static string BuildReturnType(RestOperation op)
     {
+        if (op.Responses.Count >= 2)
+            return BuildUnionReturnType(op);
         var primary = op.Responses.FirstOrDefault();
         if (primary?.Type is null)
             return "void";
         return TypeRenderer.Render(primary.Type);
+    }
+
+    private static string BuildUnionReturnType(RestOperation op)
+    {
+        var parts = new List<string>();
+        foreach (var resp in op.Responses)
+        {
+            if (resp.Type is null)
+                parts.Add($"{{ status: {resp.StatusCode} }}");
+            else
+                parts.Add($"{{ status: {resp.StatusCode}; body: {TypeRenderer.Render(resp.Type)} }}");
+        }
+        parts.Add("{ status: number; body: string }"); // catch-all
+        return string.Join(" | ", parts);
     }
 
     private static string LowerFirst(string s)
