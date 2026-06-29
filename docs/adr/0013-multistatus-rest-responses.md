@@ -1,0 +1,26 @@
+# ADR 0013: Multi-status REST responses as discriminated results
+
+Date: 2026-06-29
+Status: Proposed
+
+## Context
+
+`RestExtractor.BuildResponses` emits exactly one `RestResponse` per operation, and both generators read only `Responses[0]`, returning the bare success type (`Promise<T>` / `Task<T>`). This loses every non-success outcome.
+
+Modern ASP.NET controllers express the full outcome set in the return type via `Microsoft.AspNetCore.Http.HttpResults` — e.g. `Task<Results<Ok<T>, NotFound, BadRequest<string>>>`. A backend that uses this pattern on every endpoint expects the generated client to discriminate all statuses, not just the happy path. `RestOperation.Responses` is already a list, so the IR can represent this without a shape change; the decision concerns the **generated-output shape** (an adapter-output change, which requires an ADR).
+
+## Decision
+
+Extract **all** variants of a `Results<…>` (and bare `HttpResults`) return type into `RestOperation.Responses` (2xx first), via a fixed `HttpResults`→(status, body?) mapping. Generators emit a **discriminated result** when an operation has ≥ 2 response statuses; single-response operations keep the bare-`T`/`void` return (backward compatible).
+
+- **TypeScript** (inherited by Vue/React): a status-discriminated union `{ status: N; body: T } | … | { status: number; body: string }` (the last is a catch-all for unmodelled statuses). The generated method switches on `response.status`; adapters stop throwing on non-2xx (transport errors still throw).
+- **.NET**: a per-operation sealed-record union (`abstract record XxxResult` with one nominal case per status + an `Unexpected(int Status, string Body)` catch-all), matched via C# 9 `switch` expressions. The method switches on `(int)response.StatusCode`; `EnsureSuccessStatusCode()` is removed.
+
+Rejected alternatives: a generic `OneOf<…>` type (structural arity limit, undiscoverable `AsT0` call sites, runtime dependency); exception-based errors à la Kiota (discards the typed variants, contrary to the goal).
+
+## Consequences
+
+- Clients can exhaustively handle every documented response, type-safely, idiomatically per target.
+- **Breaking change** to generated REST output for multi-status operations (return type changes). Acceptable at alpha; surfaced via `feat!:`.
+- Generator method bodies and the sample/runtime adapters change (non-2xx no longer throws). Sample runtimes must be updated.
+- No IR structural change; `Responses` already modelled this. The mapping table must be maintained as new `HttpResults` types appear.
