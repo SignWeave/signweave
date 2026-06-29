@@ -150,7 +150,7 @@ internal static class ContractsEmitter
         {
             var member = enumType.Members[i];
             AppendDocComment(sb, member.XmlDoc, indent: "    ");
-            sb.Append("    ").Append(member.Name);
+            sb.Append("    ").Append(member.Name).Append(" = ").Append(member.IntegerValue);
             sb.AppendLine(i < enumType.Members.Count - 1 ? "," : ",");
         }
         sb.AppendLine("}").AppendLine();

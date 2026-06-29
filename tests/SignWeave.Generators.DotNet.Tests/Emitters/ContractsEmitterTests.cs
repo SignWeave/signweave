@@ -119,8 +119,8 @@ public sealed class ContractsEmitterTests
 
         Assert.Contains("[global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))]", file.Contents);
         Assert.Contains("public enum Status", file.Contents);
-        Assert.Contains("Placed,", file.Contents);
-        Assert.Contains("Cancelled,", file.Contents);
+        Assert.Contains("Placed = 0,", file.Contents);
+        Assert.Contains("Cancelled = 1,", file.Contents);
     }
 
     // I1 — TDD: enum attribute gated on StringEnumsEnabled
@@ -160,6 +160,31 @@ public sealed class ContractsEmitterTests
 
         Assert.Contains("[global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))]", file.Contents);
         Assert.Contains("public enum Category", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Enum_With_Explicit_Integer_Values_For_Numeric_Format()
+    {
+        // TDD: Enums with non-sequential explicit values should emit `Name = IntegerValue`.
+        // This ensures generated C# enum matches source explicit values (e.g. Status { Active = 2, Suspended = 4 }).
+        var enumType = new EnumType
+        {
+            Id = new TypeId("Test.Status"),
+            Name = "Status",
+            Filter = FilterMetadata.Empty,
+            WireFormat = new IntegerEnumWireFormat(),
+            Members =
+            [
+                new EnumMember { Name = "Active", IntegerValue = 2, WireName = "2" },
+                new EnumMember { Name = "Suspended", IntegerValue = 4, WireName = "4" },
+            ],
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(enumType), DefaultOptions);
+
+        // Must emit explicit integer values, not implicit 0,1.
+        Assert.Contains("Active = 2,", file.Contents);
+        Assert.Contains("Suspended = 4,", file.Contents);
     }
 
     [Fact]
