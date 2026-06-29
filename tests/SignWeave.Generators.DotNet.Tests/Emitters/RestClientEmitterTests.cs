@@ -166,6 +166,101 @@ public sealed class RestClientEmitterTests
     }
 
     [Fact]
+    public void Emits_Abstract_Union_Record_For_Multi_Status_Operation()
+    {
+        var resource = new RestResource
+        {
+            Name = "Items",
+            RoutePrefix = "items",
+            Operations = [new RestOperation
+            {
+                Name = "Get",
+                Method = RestMethod.Get,
+                Path = "{id}",
+                Parameters = [new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Path, IsRequired = true }],
+                Responses =
+                [
+                    new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.ItemDto") }, ContentType = "application/json" },
+                    new RestResponse { StatusCode = 404, Type = null, ContentType = null },
+                ],
+                Filter = FilterMetadata.Empty,
+            }],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        Assert.Contains("public abstract record ItemsGetResult", file.Contents);
+        Assert.Contains("public sealed record Ok(ItemDto Value) : ItemsGetResult;", file.Contents);
+        Assert.Contains("public sealed record NotFound : ItemsGetResult;", file.Contents);
+        Assert.Contains("public sealed record Unexpected(int Status, string Body) : ItemsGetResult;", file.Contents);
+        Assert.Contains("global::System.Threading.Tasks.Task<ItemsGetResult>", file.Contents);
+    }
+
+    [Fact]
+    public void Multi_Status_Method_Switches_On_StatusCode_Without_EnsureSuccessStatusCode()
+    {
+        var resource = new RestResource
+        {
+            Name = "Items",
+            RoutePrefix = "items",
+            Operations = [new RestOperation
+            {
+                Name = "Get",
+                Method = RestMethod.Get,
+                Path = "{id}",
+                Parameters = [new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Path, IsRequired = true }],
+                Responses =
+                [
+                    new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.ItemDto") }, ContentType = "application/json" },
+                    new RestResponse { StatusCode = 404, Type = null, ContentType = null },
+                ],
+                Filter = FilterMetadata.Empty,
+            }],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        Assert.Contains("(int)response.StatusCode switch", file.Contents);
+        Assert.Contains("200 => new ItemsGetResult.Ok(", file.Contents);
+        Assert.Contains("404 => new ItemsGetResult.NotFound()", file.Contents);
+        Assert.Contains("_ => new ItemsGetResult.Unexpected((int)response.StatusCode, body)", file.Contents);
+        Assert.DoesNotContain("EnsureSuccessStatusCode", file.Contents);
+    }
+
+    [Fact]
+    public void StringEnumsEnabled_Emits_JsonStringEnumConverter_Even_When_EnumNaming_IsAsWritten()
+    {
+        var model = new Model
+        {
+            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Types = [],
+            Hubs = [],
+            Rest =
+            [
+                new RestResource
+                {
+                    Name = "Things",
+                    RoutePrefix = "things",
+                    Operations = [],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Serialization = new SerializationContext
+            {
+                Rest = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.AsWritten, StringEnumsEnabled = true },
+                SignalR = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.AsWritten, StringEnumsEnabled = false },
+            },
+        };
+
+        var file = RestClientEmitter.Emit(model, DefaultOptions);
+
+        Assert.Contains("CreateDefaultJsonOptions", file.Contents);
+        Assert.Contains("JsonStringEnumConverter", file.Contents);
+    }
+
+    [Fact]
     public void Default_Json_Options_Use_CamelCase_When_Backend_Is_CamelCase()
     {
         // BuildModel already sets both PropertyNaming and DefaultEnumNaming to CamelCase.

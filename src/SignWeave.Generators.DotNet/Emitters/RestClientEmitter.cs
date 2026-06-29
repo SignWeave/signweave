@@ -32,6 +32,9 @@ internal static class RestClientEmitter
         var sb = new StringBuilder();
         foreach (var resource in model.Rest)
         {
+            // Emit union records for any multi-status operations BEFORE the interface
+            foreach (var op in resource.Operations.Where(o => o.Responses.Count >= 2))
+                AppendUnionRecord(sb, resource, op);
             AppendInterface(sb, resource);
             AppendClass(sb, resource, model);
         }
@@ -45,7 +48,7 @@ internal static class RestClientEmitter
         foreach (var op in resource.Operations)
         {
             AppendDocComment(sb, op.XmlDoc, indent: "    ");
-            sb.Append("    ").Append(BuildReturnType(op)).Append(' ').Append(op.Name).Append("Async(");
+            sb.Append("    ").Append(BuildReturnType(op, resource)).Append(' ').Append(op.Name).Append("Async(");
             sb.Append(BuildParameterList(op));
             sb.AppendLine(");");
         }
@@ -57,7 +60,7 @@ internal static class RestClientEmitter
         var propertyPolicyExpr = BuildJsonPolicyExpr(model.Serialization.Rest.PropertyNaming);
         var enumPolicyExpr = BuildJsonPolicyExpr(model.Serialization.Rest.DefaultEnumNaming);
         var useDefaultsHelper = propertyPolicyExpr != "null"
-            || (model.Serialization.Rest.StringEnumsEnabled && enumPolicyExpr != "null");
+            || model.Serialization.Rest.StringEnumsEnabled;
 
         sb.Append("public sealed class ").Append(resource.Name).Append("Client : I").Append(resource.Name).AppendLine("Client");
         sb.AppendLine("{");
@@ -108,7 +111,7 @@ internal static class RestClientEmitter
 
     private static void AppendMethodBody(StringBuilder sb, RestResource resource, RestOperation op)
     {
-        sb.Append("    public async ").Append(BuildReturnType(op)).Append(' ').Append(op.Name).Append("Async(");
+        sb.Append("    public async ").Append(BuildReturnType(op, resource)).Append(' ').Append(op.Name).Append("Async(");
         sb.Append(BuildParameterList(op));
         sb.AppendLine(")");
         sb.AppendLine("    {");
@@ -184,21 +187,43 @@ internal static class RestClientEmitter
                 break;
         }
 
-        sb.AppendLine("        response.EnsureSuccessStatusCode();");
-
-        var returnType = BuildReturnType(op);
-        if (returnType == "global::System.Threading.Tasks.Task")
+        if (op.Responses.Count >= 2)
         {
-            // Void return — nothing more to do.
+            // Multi-status: read body first, then switch on status code. No EnsureSuccessStatusCode.
+            var unionName = BuildUnionTypeName(resource, op);
+            sb.AppendLine("        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);");
+            sb.AppendLine("        return (int)response.StatusCode switch");
+            sb.AppendLine("        {");
+            foreach (var resp in op.Responses)
+            {
+                var caseName = StatusCodeToCaseName(resp.StatusCode);
+                sb.Append("            ").Append(resp.StatusCode).Append(" => new ").Append(unionName).Append('.').Append(caseName).Append('(');
+                if (resp.Type is not null)
+                    sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(CSharpTypeRenderer.Render(resp.Type)).Append(">(body, _json)!");
+                sb.AppendLine("),");
+            }
+            sb.Append("            _ => new ").Append(unionName).AppendLine(".Unexpected((int)response.StatusCode, body),");
+            sb.AppendLine("        };");
         }
         else
         {
-            // Task<T> — unwrap T, deserialize.
-            var innerType = returnType["global::System.Threading.Tasks.Task<".Length..^1];
-            sb.AppendLine("        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);");
-            sb.Append("        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<").Append(innerType)
-              .AppendLine(">(stream, _json, ct).ConfigureAwait(false)");
-            sb.AppendLine("            ?? throw new global::System.InvalidOperationException(\"Server returned null body.\");");
+            // Single-status: keep original EnsureSuccessStatusCode + deserialization shape.
+            sb.AppendLine("        response.EnsureSuccessStatusCode();");
+
+            var returnType = BuildReturnType(op, resource);
+            if (returnType == "global::System.Threading.Tasks.Task")
+            {
+                // Void return — nothing more to do.
+            }
+            else
+            {
+                // Task<T> — unwrap T, deserialize.
+                var innerType = returnType["global::System.Threading.Tasks.Task<".Length..^1];
+                sb.AppendLine("        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);");
+                sb.Append("        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<").Append(innerType)
+                  .AppendLine(">(stream, _json, ct).ConfigureAwait(false)");
+                sb.AppendLine("            ?? throw new global::System.InvalidOperationException(\"Server returned null body.\");");
+            }
         }
 
         sb.AppendLine("    }");
@@ -280,8 +305,47 @@ internal static class RestClientEmitter
         };
     }
 
-    private static string BuildReturnType(RestOperation op)
+    private static string BuildUnionTypeName(RestResource resource, RestOperation op) =>
+        resource.Name + op.Name + "Result";
+
+    private static string StatusCodeToCaseName(int statusCode) => statusCode switch
     {
+        200 => "Ok",
+        201 => "Created",
+        202 => "Accepted",
+        204 => "NoContent",
+        400 => "BadRequest",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "NotFound",
+        409 => "Conflict",
+        422 => "UnprocessableEntity",
+        500 => "InternalServerError",
+        _ => $"Status{statusCode}",
+    };
+
+    private static void AppendUnionRecord(StringBuilder sb, RestResource resource, RestOperation op)
+    {
+        var unionName = BuildUnionTypeName(resource, op);
+        sb.Append("public abstract record ").AppendLine(unionName);
+        sb.AppendLine("{");
+        foreach (var resp in op.Responses)
+        {
+            var caseName = StatusCodeToCaseName(resp.StatusCode);
+            if (resp.Type is not null)
+                sb.Append("    public sealed record ").Append(caseName).Append('(')
+                  .Append(CSharpTypeRenderer.Render(resp.Type)).Append(" Value) : ").Append(unionName).AppendLine(";");
+            else
+                sb.Append("    public sealed record ").Append(caseName).Append(" : ").Append(unionName).AppendLine(";");
+        }
+        sb.Append("    public sealed record Unexpected(int Status, string Body) : ").Append(unionName).AppendLine(";");
+        sb.AppendLine("}").AppendLine();
+    }
+
+    private static string BuildReturnType(RestOperation op, RestResource? resource = null)
+    {
+        if (op.Responses.Count >= 2 && resource is not null)
+            return $"global::System.Threading.Tasks.Task<{BuildUnionTypeName(resource, op)}>";
         var primary = op.Responses.FirstOrDefault();
         if (primary?.Type is null)
             return "global::System.Threading.Tasks.Task";
