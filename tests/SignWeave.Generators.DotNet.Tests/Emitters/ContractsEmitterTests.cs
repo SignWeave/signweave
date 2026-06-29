@@ -14,7 +14,9 @@ public sealed class ContractsEmitterTests
         EmitBanner = false,
     };
 
-    private static Model BuildModel(params TypeDefinition[] types) => new()
+    private static Model BuildModel(params TypeDefinition[] types) => BuildModel(stringEnumsEnabled: false, types);
+
+    private static Model BuildModel(bool stringEnumsEnabled, params TypeDefinition[] types) => new()
     {
         Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
         Types = types,
@@ -22,8 +24,8 @@ public sealed class ContractsEmitterTests
         Rest = [],
         Serialization = new SerializationContext
         {
-            Rest = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.CamelCase },
-            SignalR = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.CamelCase },
+            Rest = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.CamelCase, StringEnumsEnabled = stringEnumsEnabled },
+            SignalR = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.CamelCase, StringEnumsEnabled = stringEnumsEnabled },
         },
     };
 
@@ -112,12 +114,52 @@ public sealed class ContractsEmitterTests
             ],
         };
 
-        var file = ContractsEmitter.Emit(BuildModel(enumType), DefaultOptions);
+        // StringEnumsEnabled=true so the attribute is emitted.
+        var file = ContractsEmitter.Emit(BuildModel(stringEnumsEnabled: true, enumType), DefaultOptions);
 
         Assert.Contains("[global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))]", file.Contents);
         Assert.Contains("public enum Status", file.Contents);
         Assert.Contains("Placed,", file.Contents);
         Assert.Contains("Cancelled,", file.Contents);
+    }
+
+    // I1 — TDD: enum attribute gated on StringEnumsEnabled
+
+    [Fact]
+    public void Enum_StringEnumsDisabled_Has_No_JsonConverter_Attribute()
+    {
+        var enumType = new EnumType
+        {
+            Id = new TypeId("Test.Category"),
+            Name = "Category",
+            Filter = FilterMetadata.Empty,
+            WireFormat = new IntegerEnumWireFormat(),
+            Members = [new EnumMember { Name = "A", IntegerValue = 0, WireName = "0" }],
+        };
+
+        // StringEnumsEnabled defaults to false via the overload — numeric enums, no attribute.
+        var file = ContractsEmitter.Emit(BuildModel(enumType), DefaultOptions);
+
+        Assert.DoesNotContain("JsonStringEnumConverter", file.Contents);
+        Assert.Contains("public enum Category", file.Contents);
+    }
+
+    [Fact]
+    public void Enum_StringEnumsEnabled_Has_JsonConverter_Attribute()
+    {
+        var enumType = new EnumType
+        {
+            Id = new TypeId("Test.Category"),
+            Name = "Category",
+            Filter = FilterMetadata.Empty,
+            WireFormat = new StringEnumWireFormat(NamingConvention.CamelCase),
+            Members = [new EnumMember { Name = "A", IntegerValue = 0, WireName = "a" }],
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(stringEnumsEnabled: true, enumType), DefaultOptions);
+
+        Assert.Contains("[global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))]", file.Contents);
+        Assert.Contains("public enum Category", file.Contents);
     }
 
     [Fact]

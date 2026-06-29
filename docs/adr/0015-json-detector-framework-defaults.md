@@ -20,7 +20,7 @@ Make the *absence* of explicit config resolve to the framework default, not `AsW
 - **Property naming:** default to **camelCase** for a surface whose registration is present (`AddControllers`/`AddJsonOptions` for REST; `AddSignalR`/`AddJsonProtocol` for SignalR). Explicit `PropertyNamingPolicy` and `[JsonPropertyName]` still win.
 - **Enums:** when no `JsonStringEnumConverter` is detected for a surface, emit **numeric** enums (`IntegerEnumWireFormat`); a detected converter still selects string enums with its naming.
 
-An explicit `signweave.yaml` `serialization.*` override continues to win over the framework default (escape hatch retained).
+An explicit `signweave.yaml` `serialization.*` override is intended to win over the framework default (escape hatch retained), but this wiring is not yet implemented in `src`; it is a planned follow-up.
 
 ## Consequences
 

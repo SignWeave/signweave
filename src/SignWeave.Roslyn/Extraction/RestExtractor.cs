@@ -195,6 +195,11 @@ internal static class RestExtractor
                 .Where(r => r is not null)
                 .Select(r => r!)
                 .OrderBy(r => r.StatusCode is >= 200 and < 300 ? 0 : 1)
+                // Dedup: two type-args mapping to the same status code (e.g. Ok<T1> + Ok<T2>)
+                // would produce duplicate record names in the generated .NET union, causing a
+                // compile error. Keep the first occurrence per distinct status code (stable).
+                .GroupBy(r => r.StatusCode)
+                .Select(g => g.First())
                 .ToList();
             return responses.Count > 0
                 ? responses

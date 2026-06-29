@@ -1,4 +1,4 @@
 namespace SampleBackend.Items;
 
-// No [JsonConverter] — will be numeric under ASP.NET defaults
+// Global JsonStringEnumConverter applies — serialized as camelCase strings
 public enum ItemCategory { Electronics = 0, Books = 1, Clothing = 2 }

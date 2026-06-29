@@ -34,6 +34,7 @@ internal static class ContractsEmitter
     private static string BuildBody(Model model)
     {
         var sb = new StringBuilder();
+        var stringEnumsEnabled = model.Serialization.Rest.StringEnumsEnabled;
 
         // Build a quick map: TypeId → UnionType (so we know which records have polymorphism wired).
         var unionByBaseId = model.Types.OfType<UnionType>()
@@ -56,7 +57,7 @@ internal static class ContractsEmitter
                     AppendRecord(sb, record, unionByBaseId, baseOfVariant);
                     break;
                 case EnumType enumType:
-                    AppendEnum(sb, enumType);
+                    AppendEnum(sb, enumType, stringEnumsEnabled);
                     break;
                 case UnionType:
                     // Handled inline as part of the corresponding RecordType.
@@ -132,13 +133,15 @@ internal static class ContractsEmitter
         return $"{typeExpr} {field.Name}";
     }
 
-    private static void AppendEnum(StringBuilder sb, EnumType enumType)
+    private static void AppendEnum(StringBuilder sb, EnumType enumType, bool stringEnumsEnabled)
     {
         AppendDocComment(sb, enumType.XmlDoc, indent: "");
 
-        // Always emit the StringEnumConverter attribute. The naming policy is honoured at
-        // serialiser-options time by the consumer.
-        sb.AppendLine("[global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))]");
+        // Only emit the JsonStringEnumConverter attribute when string-enum serialization is
+        // explicitly enabled for this surface. When false, System.Text.Json serialises the
+        // enum numerically (the framework default), so no attribute is needed.
+        if (stringEnumsEnabled)
+            sb.AppendLine("[global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))]");
 
         var name = Naming.TypeIdToCsName(enumType.Id);
         sb.Append("public enum ").Append(name).AppendLine();

@@ -261,6 +261,33 @@ public sealed class RestExtractorTests
         Assert.Equal(200, resp.StatusCode);
     }
 
+    // I2 — TDD: duplicate status codes are deduplicated in the extractor
+
+    [Fact]
+    public void Duplicate_Status_Codes_In_Results_Union_Are_Deduplicated()
+    {
+        // Results<Ok<string>, Ok<int>> — both Ok variants map to status 200.
+        // The extractor must return exactly one response per distinct status code.
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            using System.Threading.Tasks;
+            namespace Test;
+            [ApiController, Route("t")]
+            public sealed class TController : ControllerBase
+            {
+                [HttpGet]
+                public Task<Results<Ok<string>, Ok<int>>> Get() => default!;
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        // Before the fix this returned 2 responses (both status 200), which produces
+        // a non-compiling .NET union with duplicate record names.
+        Assert.Single(op.Responses);
+        Assert.Equal(200, op.Responses[0].StatusCode);
+    }
+
     // ── helpers ──
 
     private static RestResource ExtractFirst(string source)

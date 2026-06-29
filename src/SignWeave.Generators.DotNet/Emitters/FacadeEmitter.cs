@@ -108,7 +108,7 @@ internal static class FacadeEmitter
         if (propertyExpr != "null")
             sb.Append("                PropertyNamingPolicy = ").Append(propertyExpr).AppendLine(",");
         sb.AppendLine("            };");
-        if (enumExpr != "null")
+        if (model.Serialization.Rest.StringEnumsEnabled)
             sb.Append("            o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(").Append(enumExpr).AppendLine("));");
         sb.AppendLine("            _options.ConfigureJson?.Invoke(o);");
         sb.AppendLine("            return o;");
