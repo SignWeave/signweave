@@ -32,12 +32,6 @@ export const bearerAdapter: HttpAdapter = {
 
         const body = await response.text();
 
-        if (!response.ok) {
-            throw new Error(
-                `HTTP ${response.status} ${response.statusText} — ${req.method} ${req.path}: ${body.slice(0, 200)}`,
-            );
-        }
-
         return { status: response.status, body };
     },
 };
