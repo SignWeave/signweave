@@ -70,6 +70,7 @@ internal static class RestClientEmitter
                 CollectNamedTypes(list.Element, names);
                 break;
             case MapTypeRef map:
+                CollectNamedTypes(map.Key, names);
                 CollectNamedTypes(map.Value, names);
                 break;
         }

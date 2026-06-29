@@ -176,6 +176,47 @@ public sealed class RestClientEmitterTests
     }
 
     [Fact]
+    public void Emits_Schema_Import_For_MapTypeRef_With_Named_Type_Key()
+    {
+        var resource = new RestResource
+        {
+            Name = "Translations",
+            RoutePrefix = "translations",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "Get",
+                    Method = RestMethod.Get,
+                    Path = "",
+                    Parameters =
+                    [
+                        new RestParameter
+                        {
+                            Name = "translations",
+                            Type = new MapTypeRef
+                            {
+                                Key = new NamedTypeRef { Target = new TypeId("Test.Language") },
+                                Value = new PrimitiveRef(PrimitiveKind.String),
+                            },
+                            Location = RestParameterLocation.Query,
+                            IsRequired = true,
+                        },
+                    ],
+                    Responses = [new RestResponse { StatusCode = 200, Type = new PrimitiveRef(PrimitiveKind.String) }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+        var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        Assert.Contains("import type { Language } from \"./schema\";", client);
+    }
+
+    [Fact]
     public void Emits_Status_Discriminated_Union_For_Multi_Status_Operation()
     {
         var resource = new RestResource
