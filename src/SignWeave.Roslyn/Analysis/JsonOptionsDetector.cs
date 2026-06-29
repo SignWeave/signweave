@@ -30,10 +30,20 @@ internal static class JsonOptionsDetector
 
                 var calleeName = member.Name.Identifier.ValueText;
 
-                if (calleeName == "AddJsonOptions")
+                if (calleeName is "AddControllers" or "AddControllersWithViews" or "AddMvc")
+                    rest.RegistrationFound = true;
+                else if (calleeName == "AddSignalR")
+                    signalR.RegistrationFound = true;
+                else if (calleeName == "AddJsonOptions")
+                {
+                    rest.RegistrationFound = true;
                     AbsorbLambda(invocation, rest, semanticModel);
+                }
                 else if (calleeName == "AddJsonProtocol")
+                {
+                    signalR.RegistrationFound = true;
                     AbsorbLambda(invocation, signalR, semanticModel);
+                }
             }
         }
 
@@ -216,17 +226,18 @@ internal static class JsonOptionsDetector
 
     private static JsonContext BuildJsonContext(SurfaceFindings findings, string surfaceLabel, List<string> warnings)
     {
-        if (findings.PropertyNaming is null && findings.EnumNaming is null)
+        if (!findings.RegistrationFound)
         {
             warnings.Add(
-                $"No JSON naming configuration detected for {surfaceLabel}. Falling back to AsWritten policy "
+                $"No JSON registration detected for {surfaceLabel}. Falling back to AsWritten policy "
                 + $"for property and enum naming. Set serialization.{(surfaceLabel.StartsWith("REST") ? "rest" : "signalR")}.* "
                 + "in signweave.yaml to override.");
         }
 
         return new JsonContext
         {
-            PropertyNaming = findings.PropertyNaming ?? NamingConvention.AsWritten,
+            PropertyNaming = findings.PropertyNaming
+                ?? (findings.RegistrationFound ? NamingConvention.CamelCase : NamingConvention.AsWritten),
             DefaultEnumNaming = findings.EnumNaming ?? NamingConvention.AsWritten,
         };
     }
@@ -235,5 +246,6 @@ internal static class JsonOptionsDetector
     {
         public NamingConvention? PropertyNaming;
         public NamingConvention? EnumNaming;
+        public bool RegistrationFound;
     }
 }

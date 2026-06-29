@@ -128,7 +128,24 @@ public sealed class JsonOptionsDetectorTests
     }
 
     [Fact]
-    public void Falls_Back_To_AsWritten_With_Warning_When_No_Configuration_Detected()
+    public void Falls_Back_To_CamelCase_When_Registration_Present_But_No_Explicit_PropertyNamingPolicy()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o => { /* no explicit PropertyNamingPolicy */ });
+            """);
+
+        var (context, warnings) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.PropertyNaming);
+        Assert.Equal(NamingConvention.AsWritten, context.SignalR.PropertyNaming);
+        Assert.Single(warnings); // only SignalR surface warns (no SignalR registration present)
+    }
+
+    [Fact]
+    public void Falls_Back_To_AsWritten_With_Warning_When_No_Registration_Detected()
     {
         var compilation = CompilationFixture.Build("""
             using Microsoft.AspNetCore.Builder;
@@ -144,6 +161,23 @@ public sealed class JsonOptionsDetectorTests
         Assert.Equal(NamingConvention.AsWritten, context.SignalR.PropertyNaming);
         Assert.Equal(NamingConvention.AsWritten, context.SignalR.DefaultEnumNaming);
         Assert.Equal(2, warnings.Count);   // One per surface.
+    }
+
+    [Fact]
+    public void Falls_Back_To_CamelCase_For_SignalR_When_AddSignalR_Present_Without_Explicit_Policy()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddSignalR().AddJsonProtocol(o => { });
+            """);
+
+        var (context, warnings) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.CamelCase, context.SignalR.PropertyNaming);
+        Assert.Equal(NamingConvention.AsWritten, context.Rest.PropertyNaming); // no REST registration
+        Assert.Single(warnings); // only REST surface warns
     }
 
     [Fact]
