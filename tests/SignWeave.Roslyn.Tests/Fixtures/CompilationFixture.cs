@@ -82,6 +82,38 @@ internal static class CompilationFixture
             .ToList();
     }
 
+    public static (CSharpCompilation Models, CSharpCompilation Entry) BuildWithReference(
+        string modelsSource,
+        string entrySource,
+        string modelsAssemblyName = "TestModels",
+        string entryAssemblyName = "TestEntry")
+    {
+        var models = Build(modelsSource, modelsAssemblyName);
+
+        using var stream = new System.IO.MemoryStream();
+        var emitResult = models.Emit(stream);
+        if (!emitResult.Success)
+            throw new InvalidOperationException(
+                "Models compilation failed to emit:\n"
+                + string.Join("\n", emitResult.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
+        stream.Position = 0;
+        var modelsRef = MetadataReference.CreateFromStream(stream);
+
+        var entryTree = CSharpSyntaxTree.ParseText(
+            entrySource,
+            new CSharpParseOptions(LanguageVersion.CSharp12));
+
+        var entry = CSharpCompilation.Create(
+            entryAssemblyName,
+            [entryTree],
+            [.. SharedReferences, modelsRef],
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        return (models, entry);
+    }
+
     public static CSharpCompilation BuildFromFolder(string folderPath, string assemblyName)
     {
         if (!Directory.Exists(folderPath))

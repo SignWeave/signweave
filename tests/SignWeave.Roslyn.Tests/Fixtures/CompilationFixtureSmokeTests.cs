@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+
 namespace SignWeave.Roslyn.Tests.Fixtures;
 
 public sealed class CompilationFixtureSmokeTests
@@ -96,6 +98,22 @@ public sealed class CompilationFixtureSmokeTests
             """);
 
         AssertNoErrors(compilation);
+    }
+
+    [Fact]
+    public void BuildWithReference_Compiles_Entry_That_Sees_Models_Type()
+    {
+        var (models, entry) = CompilationFixture.BuildWithReference(
+            modelsSource: "namespace Mdl; public sealed record Dto(string Name);",
+            entrySource: """
+                using Mdl;
+                namespace Ent;
+                public sealed class Holder { public Dto? Value { get; set; } }
+                """);
+
+        Assert.Empty(models.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Empty(entry.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.NotEqual(models.Assembly, entry.Assembly, SymbolEqualityComparer.Default);
     }
 
     private static void AssertNoErrors(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
