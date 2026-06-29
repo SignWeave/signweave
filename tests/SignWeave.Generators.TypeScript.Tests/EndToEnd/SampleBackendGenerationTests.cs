@@ -137,6 +137,22 @@ public sealed class SampleBackendGenerationTests
     }
 
     [Fact]
+    public void RestClient_Contains_Items_Multi_Status_Union()
+    {
+        var client = ReadFile("rest-client.ts");
+
+        // ItemsController.Get returns Results<Ok<ItemDto>, NotFound, BadRequest<string>>
+        Assert.Contains("export interface ItemsClient {", client);
+        Assert.Contains("{ status: 200; body: ItemDto }", client);
+        Assert.Contains("{ status: 404 }", client);
+        Assert.Contains("{ status: 400; body: string }", client);
+        // catch-all always present
+        Assert.Contains("{ status: number; body: string }", client);
+        // switch present in factory
+        Assert.Contains("switch (response.status)", client);
+    }
+
+    [Fact]
     public void HubClient_Contains_OrderTracking_Server_And_Receiver_Methods()
     {
         var hub = ReadFile("hub-client.ts");
