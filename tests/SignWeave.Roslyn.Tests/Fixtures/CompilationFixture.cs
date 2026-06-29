@@ -66,6 +66,7 @@ internal static class CompilationFixture
         AddAssemblyOf(refs, typeof(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)); // Microsoft.AspNetCore.Routing
         AddAssemblyOf(refs, typeof(Microsoft.AspNetCore.Builder.WebApplication));        // Microsoft.AspNetCore
         AddAssemblyOf(refs, typeof(Microsoft.AspNetCore.Builder.WebApplicationBuilder)); // same
+        AddAssemblyOf(refs, typeof(Microsoft.AspNetCore.Http.HttpResults.Ok));           // Microsoft.AspNetCore.Http.Results
 
         // System.Text.Json (for [JsonPolymorphic], [JsonDerivedType], JsonStringEnumConverter)
         AddAssemblyOf(refs, typeof(System.Text.Json.Serialization.JsonPolymorphicAttribute));

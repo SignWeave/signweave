@@ -175,6 +175,92 @@ public sealed class RestExtractorTests
         Assert.Null(resp.Type);
     }
 
+    [Fact]
+    public void Results_Union_Produces_Multiple_Responses_2xx_First()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            using System.Threading.Tasks;
+            namespace Test;
+            public sealed record ItemDto(string Name);
+            [ApiController, Route("items")]
+            public sealed class ItemsController : ControllerBase
+            {
+                [HttpGet("{id}")]
+                public Task<Results<Ok<ItemDto>, NotFound, BadRequest<string>>> Get(string id) => default!;
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        Assert.Equal(3, op.Responses.Count);
+        Assert.Equal(200, op.Responses[0].StatusCode);
+        Assert.NotNull(op.Responses[0].Type);           // Ok<ItemDto> → ItemDto
+        Assert.Equal(404, op.Responses[1].StatusCode);
+        Assert.Null(op.Responses[1].Type);
+        Assert.Equal(400, op.Responses[2].StatusCode);
+        Assert.NotNull(op.Responses[2].Type);           // BadRequest<string> → string
+    }
+
+    [Fact]
+    public void Bare_Ok_Of_T_Produces_Single_200_Response()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            using System.Threading.Tasks;
+            namespace Test;
+            public sealed record Dto(int X);
+            [ApiController, Route("t")]
+            public sealed class TController : ControllerBase
+            {
+                [HttpGet] public Ok<Dto> Get() => default!;
+            }
+            """);
+        var op = Assert.Single(resource.Operations);
+        var resp = Assert.Single(op.Responses);
+        Assert.Equal(200, resp.StatusCode);
+        Assert.NotNull(resp.Type);
+    }
+
+    [Fact]
+    public void Bare_NoContent_Produces_204_With_Null_Type()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController, Route("t")]
+            public sealed class TController : ControllerBase
+            {
+                [HttpDelete("{id}")] public NoContent Delete(string id) => default!;
+            }
+            """);
+        var op = Assert.Single(resource.Operations);
+        var resp = Assert.Single(op.Responses);
+        Assert.Equal(204, resp.StatusCode);
+        Assert.Null(resp.Type);
+    }
+
+    [Fact]
+    public void ActionResult_Of_T_Still_Produces_Single_200_Response()
+    {
+        // existing behavior — this should already pass
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            public sealed record Dto(int X);
+            [ApiController, Route("t")]
+            public sealed class TController : ControllerBase
+            {
+                [HttpGet] public ActionResult<Dto> Get() => default!;
+            }
+            """);
+        var op = Assert.Single(resource.Operations);
+        var resp = Assert.Single(op.Responses);
+        Assert.Equal(200, resp.StatusCode);
+    }
+
     // ── helpers ──
 
     private static RestResource ExtractFirst(string source)

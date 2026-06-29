@@ -178,38 +178,101 @@ internal static class RestExtractor
 
         // void / Task → 204.
         if (unwrapped is null
-            || (unwrapped is INamedTypeSymbol voidNamed && voidNamed.SpecialType == SpecialType.System_Void))
+            || (unwrapped is INamedTypeSymbol { SpecialType: SpecialType.System_Void }))
         {
             return [new RestResponse { StatusCode = 204, Type = null, ContentType = null }];
         }
 
+        if (unwrapped is not INamedTypeSymbol named)
+            return [new RestResponse { StatusCode = 200, Type = TypeRefBuilder.Build(unwrapped, registry), ContentType = "application/json" }];
+
+        // Results<T1,...,Tn> → multi-status
+        if (IsResultsUnion(named))
+        {
+            var responses = named.TypeArguments
+                .OfType<INamedTypeSymbol>()
+                .Select(t => MapHttpResult(t, registry))
+                .Where(r => r is not null)
+                .Select(r => r!)
+                .OrderBy(r => r.StatusCode is >= 200 and < 300 ? 0 : 1)
+                .ToList();
+            return responses.Count > 0
+                ? responses
+                : [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];
+        }
+
+        // Bare HttpResults type (Ok<T>, NotFound, etc.)
+        if (named.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults")
+        {
+            var mapped = MapHttpResult(named, registry);
+            return mapped is not null
+                ? [mapped]
+                : [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];
+        }
+
         // ActionResult<T> → 200/T.
-        if (unwrapped is INamedTypeSymbol actionResultGeneric
-            && actionResultGeneric.OriginalDefinition.ToDisplayString() == "Microsoft.AspNetCore.Mvc.ActionResult<TValue>"
-            && actionResultGeneric.TypeArguments.Length == 1)
+        if (named.OriginalDefinition.ToDisplayString() == "Microsoft.AspNetCore.Mvc.ActionResult<TValue>"
+            && named.TypeArguments.Length == 1)
         {
             return [new RestResponse
             {
                 StatusCode = 200,
-                Type = TypeRefBuilder.Build(actionResultGeneric.TypeArguments[0], registry),
+                Type = TypeRefBuilder.Build(named.TypeArguments[0], registry),
                 ContentType = "application/json",
             }];
         }
 
         // IActionResult / ActionResult → 200/null (untyped).
-        var unwrappedFullName = unwrapped.OriginalDefinition.ToDisplayString();
-        if (unwrappedFullName is "Microsoft.AspNetCore.Mvc.IActionResult" or "Microsoft.AspNetCore.Mvc.ActionResult")
-        {
+        var openName = named.OriginalDefinition.ToDisplayString();
+        if (openName is "Microsoft.AspNetCore.Mvc.IActionResult" or "Microsoft.AspNetCore.Mvc.ActionResult")
             return [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];
-        }
 
-        // Plain T.
+        // IResult (bare, untyped) → 200/null.
+        if (openName is "Microsoft.AspNetCore.Http.IResult")
+            return [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];
+
+        // Plain T → 200/T.
         return [new RestResponse
         {
             StatusCode = 200,
             Type = TypeRefBuilder.Build(unwrapped, registry),
             ContentType = "application/json",
         }];
+    }
+
+    // Returns true when named is Microsoft.AspNetCore.Http.HttpResults.Results<T1,...,Tn>
+    private static bool IsResultsUnion(INamedTypeSymbol named) =>
+        named.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults"
+        && named.OriginalDefinition.Name == "Results"
+        && named.TypeArguments.Length >= 1;
+
+    // Returns the mapped RestResponse for a bare HttpResults type (Ok, NotFound, etc.)
+    // Returns null for unrecognised non-HttpResults types.
+    private static RestResponse? MapHttpResult(INamedTypeSymbol named, TypeRegistry registry)
+    {
+        if (named.ContainingNamespace?.ToDisplayString() != "Microsoft.AspNetCore.Http.HttpResults")
+            return null;
+        var typeName = named.OriginalDefinition.Name;
+        var bodyType = named.TypeArguments.Length == 1
+            ? TypeRefBuilder.Build(named.TypeArguments[0], registry)
+            : null;
+        var contentType = bodyType is null ? null : "application/json";
+        return typeName switch
+        {
+            "Ok" => new RestResponse { StatusCode = 200, Type = bodyType, ContentType = contentType },
+            "Created" => new RestResponse { StatusCode = 201, Type = bodyType, ContentType = contentType },
+            "CreatedAtRoute" => new RestResponse { StatusCode = 201, Type = bodyType, ContentType = contentType },
+            "Accepted" => new RestResponse { StatusCode = 202, Type = bodyType, ContentType = contentType },
+            "NoContent" => new RestResponse { StatusCode = 204, Type = null, ContentType = null },
+            "BadRequest" => new RestResponse { StatusCode = 400, Type = bodyType, ContentType = contentType },
+            "UnauthorizedHttpResult" => new RestResponse { StatusCode = 401, Type = null, ContentType = null },
+            "ForbidHttpResult" => new RestResponse { StatusCode = 403, Type = null, ContentType = null },
+            "NotFound" => new RestResponse { StatusCode = 404, Type = bodyType, ContentType = contentType },
+            "Conflict" => new RestResponse { StatusCode = 409, Type = bodyType, ContentType = contentType },
+            "UnprocessableEntity" => new RestResponse { StatusCode = 422, Type = bodyType, ContentType = contentType },
+            "InternalServerError" => new RestResponse { StatusCode = 500, Type = bodyType, ContentType = contentType },
+            _ => new RestResponse { StatusCode = 0, Type = null, ContentType = null }, // unrecognised IResult
+        };
     }
 
     private static ITypeSymbol? UnwrapTaskLike(ITypeSymbol type)
