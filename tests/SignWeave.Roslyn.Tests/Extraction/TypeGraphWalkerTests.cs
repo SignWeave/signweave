@@ -174,24 +174,118 @@ public sealed class TypeGraphWalkerTests
         Assert.IsType<StringEnumWireFormat>(e.WireFormat);
     }
 
+    [Fact]
+    public void Referenced_Assembly_DTO_Is_Emitted_When_OwnedAssemblies_Includes_It()
+    {
+        var (models, entry) = CompilationFixture.BuildWithReference(
+            modelsSource: "namespace Mdl; public sealed record RemoteDto(string Name, int Count);",
+            entrySource: """
+                using Mdl;
+                using Microsoft.AspNetCore.Mvc;
+                namespace Ent;
+                [ApiController, Route("items")]
+                public sealed class ItemsController : ControllerBase
+                {
+                    [HttpGet] public ActionResult<RemoteDto> Get() => default!;
+                }
+                """);
+
+        var owned = new HashSet<IAssemblySymbol>(SymbolEqualityComparer.Default)
+        {
+            models.Assembly,
+            entry.Assembly,
+        };
+        var (_, types) = WalkSource(entry, ownedAssemblies: owned);
+
+        Assert.Contains(types, t => t.Name == "RemoteDto");
+    }
+
+    [Fact]
+    public void Referenced_Assembly_DTO_Not_Emitted_Without_OwnedAssemblies_Set()
+    {
+        var (models, entry) = CompilationFixture.BuildWithReference(
+            modelsSource: "namespace Mdl; public sealed record RemoteDto(string Name, int Count);",
+            entrySource: """
+                using Mdl;
+                using Microsoft.AspNetCore.Mvc;
+                namespace Ent;
+                [ApiController, Route("items")]
+                public sealed class ItemsController : ControllerBase
+                {
+                    [HttpGet] public ActionResult<RemoteDto> Get() => default!;
+                }
+                """);
+
+        var (_, types) = WalkSource(entry, ownedAssemblies: null);
+        // Without the owned-assembly set, RemoteDto is dropped (it is in models.Assembly, not entry.Assembly).
+        Assert.DoesNotContain(types, t => t.Name == "RemoteDto");
+    }
+
     // ── helpers ──
 
     private static (TypeRegistry Registry, IReadOnlyList<TypeDefinition> Types) WalkSource(
         string source,
         NamingConvention enumNaming = NamingConvention.AsWritten,
         NamingConvention propertyNaming = NamingConvention.AsWritten,
-        bool stringEnumsEnabled = true)
+        bool stringEnumsEnabled = true,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies = null)
     {
         var compilation = CompilationFixture.Build(source);
+        return WalkSource(compilation,
+            enumNaming: enumNaming,
+            propertyNaming: propertyNaming,
+            stringEnumsEnabled: stringEnumsEnabled,
+            ownedAssemblies: ownedAssemblies);
+    }
+
+    private static (TypeRegistry Registry, IReadOnlyList<TypeDefinition> Types) WalkSource(
+        Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation,
+        NamingConvention enumNaming = NamingConvention.AsWritten,
+        NamingConvention propertyNaming = NamingConvention.AsWritten,
+        bool stringEnumsEnabled = true,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies = null)
+    {
         var registry = new TypeRegistry();
 
-        // Collect all source-defined named types as the seed (for testing — in production
+        // When ownedAssemblies is provided, translate those assembly symbols to this compilation's
+        // own perspective. This is necessary in tests that build referenced projects via
+        // MetadataReference (binary): `models.Assembly` (source symbol) and
+        // `RemoteDto.ContainingAssembly` (metadata symbol inside entry compilation) are not
+        // reference-equal even though they represent the same assembly, so direct HashSet.Contains
+        // would fail. In production (MSBuildWorkspace) project compilations share the same symbol
+        // objects across references, so no translation is needed there.
+        IReadOnlySet<IAssemblySymbol>? walkerOwned = null;
+        if (ownedAssemblies is { Count: > 0 })
+        {
+            var ownedIdentities = ownedAssemblies.Select(a => a.Identity).ToHashSet();
+            var translated = new HashSet<IAssemblySymbol>(SymbolEqualityComparer.Default);
+            if (ownedIdentities.Contains(compilation.Assembly.Identity))
+                translated.Add(compilation.Assembly);
+            foreach (var r in compilation.References)
+                if (compilation.GetAssemblyOrModuleSymbol(r) is IAssemblySymbol refAsm
+                    && ownedIdentities.Contains(refAsm.Identity))
+                    translated.Add(refAsm);
+            walkerOwned = translated;
+        }
+
+        // When walkerOwned is provided, collect types from all owned assemblies via the
+        // merged GlobalNamespace (which spans referenced assemblies too). Otherwise fall back
+        // to the entry assembly's own namespace — preserving existing single-assembly behavior.
+        var rootNs = walkerOwned is { Count: > 0 }
+            ? compilation.GlobalNamespace
+            : compilation.Assembly.GlobalNamespace;
+
+        Func<INamedTypeSymbol, bool> isOwned = walkerOwned is { Count: > 0 }
+            ? t => t.ContainingAssembly is not null && walkerOwned.Contains(t.ContainingAssembly)
+            : t => SymbolEqualityComparer.Default.Equals(t.ContainingAssembly, compilation.Assembly);
+
+        // Collect all owned named types as the seed (for testing — in production
         // the seed comes from controllers/hubs).
-        var seed = compilation.Assembly.GlobalNamespace
+        var seed = rootNs
             .GetMembers().OfType<INamespaceSymbol>()
             .SelectMany(EnumerateNamespace)
-            .Concat(compilation.Assembly.GlobalNamespace.GetMembers().OfType<INamedTypeSymbol>())
-            .Where(t => SymbolEqualityComparer.Default.Equals(t.ContainingAssembly, compilation.Assembly))
+            .Concat(rootNs.GetMembers().OfType<INamedTypeSymbol>())
+            .Where(isOwned)
             .Where(t => t.TypeKind is TypeKind.Class or TypeKind.Struct or TypeKind.Enum)
             .Where(t => !t.IsAbstract || t.IsRecord);  // include abstract records (polymorphic bases)
 
@@ -201,7 +295,7 @@ public sealed class TypeGraphWalkerTests
             SignalR = new JsonContext { PropertyNaming = propertyNaming, DefaultEnumNaming = enumNaming, StringEnumsEnabled = stringEnumsEnabled },
         };
 
-        TypeGraphWalker.Walk(seed, registry, serialization, compilation, new FilterContext("typescript", null));
+        TypeGraphWalker.Walk(seed, registry, serialization, compilation, new FilterContext("typescript", null), walkerOwned);
 
         return (registry, registry.SnapshotOrdered());
     }

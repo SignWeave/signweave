@@ -15,13 +15,14 @@ internal static class TypeGraphWalker
         TypeRegistry registry,
         SerializationContext serialization,
         Compilation compilation,
-        FilterContext filter)
+        FilterContext filter,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies = null)
     {
         var queue = new Queue<INamedTypeSymbol>();
         var seenSymbols = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var seed in seedTypes)
-            Enqueue(seed, queue, seenSymbols, compilation);
+            Enqueue(seed, queue, seenSymbols, compilation, ownedAssemblies);
 
         while (queue.Count > 0)
         {
@@ -41,7 +42,7 @@ internal static class TypeGraphWalker
                     break;
 
                 case TypeKind.Class or TypeKind.Struct when current.IsRecord || current.TypeKind is TypeKind.Class or TypeKind.Struct:
-                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter);
+                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies);
                     break;
             }
         }
@@ -54,7 +55,8 @@ internal static class TypeGraphWalker
         Queue<INamedTypeSymbol> queue,
         HashSet<string> seenSymbols,
         Compilation compilation,
-        FilterContext filter)
+        FilterContext filter,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
     {
         // Apply filter: skip excluded types entirely.
         var decision = filter.Resolve(type);
@@ -71,18 +73,18 @@ internal static class TypeGraphWalker
             if (ServerOnlyFilter.IsServerOnly(member))
                 continue;
 
-            fields.Add(BuildFieldShape(member, type, registry, queue, seenSymbols, compilation));
+            fields.Add(BuildFieldShape(member, type, registry, queue, seenSymbols, compilation, ownedAssemblies));
         }
 
         // Base record reference.
         TypeId? baseId = null;
         if (type.BaseType is INamedTypeSymbol baseRecord
-            && IsInSourceCompilation(baseRecord, compilation)
+            && IsInSourceCompilation(baseRecord, compilation, ownedAssemblies)
             && baseRecord.TypeKind == TypeKind.Class
             && baseRecord.SpecialType != SpecialType.System_Object)
         {
             baseId = registry.GetOrCreateId(baseRecord);
-            Enqueue(baseRecord, queue, seenSymbols, compilation);
+            Enqueue(baseRecord, queue, seenSymbols, compilation, ownedAssemblies);
         }
 
         var recordSourceKind = type.IsRecord
@@ -128,7 +130,7 @@ internal static class TypeGraphWalker
                     Target = variantId,
                     Discriminator = variant.Discriminator,
                 });
-                Enqueue(variant.VariantType, queue, seenSymbols, compilation);
+                Enqueue(variant.VariantType, queue, seenSymbols, compilation, ownedAssemblies);
             }
 
             var unionDef = new UnionType
@@ -156,12 +158,13 @@ internal static class TypeGraphWalker
         TypeRegistry registry,
         Queue<INamedTypeSymbol> queue,
         HashSet<string> seenSymbols,
-        Compilation compilation)
+        Compilation compilation,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
     {
         var typeRef = TypeRefBuilder.Build(prop.Type, registry);
 
         // Recurse into named types within the property's type.
-        EnqueueReachableNamedTypes(prop.Type, queue, seenSymbols, compilation);
+        EnqueueReachableNamedTypes(prop.Type, queue, seenSymbols, compilation, ownedAssemblies);
 
         // [JsonPropertyName("...")] override.
         string? wireName = null;
@@ -255,9 +258,10 @@ internal static class TypeGraphWalker
         INamedTypeSymbol type,
         Queue<INamedTypeSymbol> queue,
         HashSet<string> seenSymbols,
-        Compilation compilation)
+        Compilation compilation,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
     {
-        if (!IsInSourceCompilation(type, compilation))
+        if (!IsInSourceCompilation(type, compilation, ownedAssemblies))
             return;
 
         // Strip generic type arguments — we walk the open form.
@@ -273,7 +277,8 @@ internal static class TypeGraphWalker
         ITypeSymbol type,
         Queue<INamedTypeSymbol> queue,
         HashSet<string> seenSymbols,
-        Compilation compilation)
+        Compilation compilation,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
     {
         switch (type)
         {
@@ -282,25 +287,33 @@ internal static class TypeGraphWalker
                 if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
                     && named.TypeArguments.Length == 1)
                 {
-                    EnqueueReachableNamedTypes(named.TypeArguments[0], queue, seenSymbols, compilation);
+                    EnqueueReachableNamedTypes(named.TypeArguments[0], queue, seenSymbols, compilation, ownedAssemblies);
                     return;
                 }
 
                 // Skip primitives / external types — TypeRefBuilder handles them via PrimitiveRef.
-                if (IsInSourceCompilation(named, compilation))
-                    Enqueue(named, queue, seenSymbols, compilation);
+                if (IsInSourceCompilation(named, compilation, ownedAssemblies))
+                    Enqueue(named, queue, seenSymbols, compilation, ownedAssemblies);
 
                 foreach (var arg in named.TypeArguments)
-                    EnqueueReachableNamedTypes(arg, queue, seenSymbols, compilation);
+                    EnqueueReachableNamedTypes(arg, queue, seenSymbols, compilation, ownedAssemblies);
 
                 break;
 
             case IArrayTypeSymbol array:
-                EnqueueReachableNamedTypes(array.ElementType, queue, seenSymbols, compilation);
+                EnqueueReachableNamedTypes(array.ElementType, queue, seenSymbols, compilation, ownedAssemblies);
                 break;
         }
     }
 
-    private static bool IsInSourceCompilation(ITypeSymbol type, Compilation compilation)
-        => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly);
+    private static bool IsInSourceCompilation(
+        ITypeSymbol type,
+        Compilation compilation,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
+    {
+        if (ownedAssemblies is { Count: > 0 })
+            return type.ContainingAssembly is not null
+                && ownedAssemblies.Contains(type.ContainingAssembly);
+        return SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly);
+    }
 }

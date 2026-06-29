@@ -17,6 +17,37 @@ public static class SymbolExtractor
     private static int _msbuildLocatorRegistered;
 
     public static ExtractionResult ExtractFromCompilation(Compilation compilation, ExtractionOptions options)
+        => ExtractCore(compilation, options, ownedAssemblies: null);
+
+    public static async Task<ExtractionResult> ExtractFromProjectAsync(
+        string projectPath,
+        ExtractionOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureMSBuildLocatorRegistered();
+
+        using var workspace = MSBuildWorkspace.Create();
+        var project = await workspace.OpenProjectAsync(projectPath, cancellationToken: cancellationToken);
+
+        var compilation = await project.GetCompilationAsync(cancellationToken)
+            ?? throw new ExtractionException(
+                $"Project '{projectPath}' did not produce a Compilation. "
+                + "This usually means the project failed to load — check workspace.Diagnostics for details.");
+
+        var ownedAssemblies = new HashSet<IAssemblySymbol>(SymbolEqualityComparer.Default);
+        foreach (var p in workspace.CurrentSolution.Projects)
+        {
+            if (await p.GetCompilationAsync(cancellationToken) is { } refCompilation)
+                ownedAssemblies.Add(refCompilation.Assembly);
+        }
+
+        return ExtractCore(compilation, options, ownedAssemblies);
+    }
+
+    private static ExtractionResult ExtractCore(
+        Compilation compilation,
+        ExtractionOptions options,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
     {
         var (serialization, warnings) = Analysis.JsonOptionsDetector.Detect(compilation);
         var discovery = Discovery.Run(compilation);
@@ -25,7 +56,7 @@ public static class SymbolExtractor
         var filter = new FilterContext(options.Target, options.Config);
 
         var seedTypes = CollectSeedTypes(discovery);
-        TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation, filter);
+        TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation, filter, ownedAssemblies);
 
         // Extracting REST/Hub also registers their parameter/return types via TypeRefBuilder,
         // but TypeGraphWalker has already visited them. Run extraction last to keep the
@@ -61,24 +92,6 @@ public static class SymbolExtractor
         };
 
         return new ExtractionResult(model, warnings);
-    }
-
-    public static async Task<ExtractionResult> ExtractFromProjectAsync(
-        string projectPath,
-        ExtractionOptions options,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureMSBuildLocatorRegistered();
-
-        using var workspace = MSBuildWorkspace.Create();
-        var project = await workspace.OpenProjectAsync(projectPath, cancellationToken: cancellationToken);
-
-        var compilation = await project.GetCompilationAsync(cancellationToken)
-            ?? throw new ExtractionException(
-                $"Project '{projectPath}' did not produce a Compilation. "
-                + "This usually means the project failed to load — check workspace.Diagnostics for details.");
-
-        return ExtractFromCompilation(compilation, options);
     }
 
     private static IEnumerable<INamedTypeSymbol> CollectSeedTypes(DiscoveryResult discovery)
