@@ -3,7 +3,7 @@
      below is resolved. -->
 <Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly" InitialTargets="EnsureSignWeaveClientGenerated">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SampleBackend.Blazor</RootNamespace>

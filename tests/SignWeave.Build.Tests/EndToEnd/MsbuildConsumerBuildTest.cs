@@ -67,7 +67,7 @@ public sealed class MsbuildConsumerBuildTest : IDisposable
         File.WriteAllText(consumerProj,
             "<Project Sdk=\"Microsoft.NET.Sdk\">\n"
             + "  <PropertyGroup>\n"
-            + "    <TargetFramework>net8.0</TargetFramework>\n"
+            + "    <TargetFramework>net10.0</TargetFramework>\n"
             + "    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>\n"
             + "    <IsPackable>false</IsPackable>\n"
             + "    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>\n"

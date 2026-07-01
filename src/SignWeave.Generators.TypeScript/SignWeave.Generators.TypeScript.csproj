@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <PackageId>SignWeave.Generators.TypeScript</PackageId>
     <Description>SignWeave output generator that emits TypeScript types, REST clients, and SignalR hub clients from a SignWeave.Core IR.Model.</Description>
     <PackageTags>typescript;codegen;signweave;aspnetcore;signalr</PackageTags>

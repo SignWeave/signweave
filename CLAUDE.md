@@ -10,7 +10,7 @@ The project exists because every existing tool in this space solves only part of
 
 **Pre-alpha.** Phase 0 (scaffold + IR skeleton) is done. Phase 1 (Roslyn extractor + TypeScript adapter) is the next active build surface.
 
-v1 targets: TypeScript (base), Vue 3 composables, React 18+ hooks, .NET (multi-targeted netstandard2.0 + net8.0).
+v1 targets: TypeScript (base), Vue 3 composables, React 18+ hooks, .NET (multi-targeted netstandard2.0 + net8.0 + net10.0).
 
 ## Architecture (the 60-second version)
 
@@ -19,10 +19,10 @@ C# Source ──Roslyn──▶ SignWeave.Roslyn ──IR──▶ SignWeave.Cor
 ```
 
 - **`SignWeave.Attributes`** (netstandard2.0, NuGet): `[ClientInclude]`/`[ClientExclude]`/`[ClientRename]`/`[HubReceiver]`/`[HubSendEvent]`. Referenced by the backend project.
-- **`SignWeave.Core`** (net8.0, NuGet): the IR — type graph, API graph, filter metadata. No Roslyn dependency.
-- **`SignWeave.Roslyn`** (net8.0): produces `SignWeave.Core.IR.Model` from a C# project. _Not yet created._
-- **`SignWeave.Generators.*`** (net8.0): consume the IR and emit target-specific code. _Not yet created._
-- **`SignWeave.Cli`** (net8.0, dotnet tool): end-user entrypoint. _Not yet created._
+- **`SignWeave.Core`** (net10.0, NuGet): the IR — type graph, API graph, filter metadata. No Roslyn dependency.
+- **`SignWeave.Roslyn`** (net10.0): produces `SignWeave.Core.IR.Model` from a C# project. _Not yet created._
+- **`SignWeave.Generators.*`** (net10.0): consume the IR and emit target-specific code. _Not yet created._
+- **`SignWeave.Cli`** (net10.0, dotnet tool): end-user entrypoint. _Not yet created._
 
 ## Key design invariants (important for any change)
 
@@ -42,7 +42,7 @@ dotnet build
 dotnet test        # once tests exist (Phase 1+)
 ```
 
-CI (`.github/workflows/ci.yml`) runs on ubuntu-latest + windows-latest with .NET 9.0.x.
+CI (`.github/workflows/ci.yml`) runs on ubuntu-latest + windows-latest with .NET 10.0.x.
 
 ## Conventions
 

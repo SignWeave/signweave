@@ -8,6 +8,13 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- net10.0 TFM triggers NuGetAuditMode=all by default, surfacing transitive
+         advisories in the Roslyn/MSBuild dependency chain (GHSA-h4j7-5rxr-p4wc,
+         GHSA-37gx-xxp4-5rgx, GHSA-w3x6-4m5h-cxqf). Those are managed by the
+         upstream packages and need a Roslyn bump to fix properly. Scope the audit
+         to our direct references (matching the pre-net10 behavior) and track the
+         upstream issue separately. -->
+    <NuGetAuditMode>direct</NuGetAuditMode>
   </PropertyGroup>
 
   <PropertyGroup Label="Versioning">

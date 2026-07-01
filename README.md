@@ -45,7 +45,7 @@ SignWeave is an attempt to solve all of them in one coherent tool — by reading
      │     │     │     │
      ▼     ▼     ▼     ▼
     TS    Vue   React  .NET
-  client  hooks hooks  (NS2.0 + net8.0)
+  client  hooks hooks  (NS2.0 + net8.0 + net10.0)
 ```
 
 Single source of truth, one typed output per target, explicit opt-in and opt-out via `[ClientInclude]`/`[ClientExclude]` attributes or a `signweave.yaml` config file.
@@ -70,7 +70,7 @@ Create a tiny "client shim" csproj next to your backend:
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
@@ -95,7 +95,7 @@ All four targets below are implemented and tested end-to-end against the SampleB
 - **TypeScript** base client (REST + SignalR, uses `@microsoft/signalr`)
 - **Vue 3 composables** that layer on the TS client
 - **React 18+ hooks** that layer on the TS client
-- **.NET**, multi-targeted to `netstandard2.0` (for .NET Framework consumers) and `net8.0` (modern)
+- **.NET**, multi-targeted to `netstandard2.0` (for .NET Framework consumers), `net8.0`, and `net10.0` (modern)
 
 All targets draw from one IR, so changing a DTO on the server surfaces as a compile error or typecheck error in every client.
 
@@ -160,7 +160,7 @@ export interface ChatHubClient {
 export function createChatHubClient(connection: HubConnection): ChatHubClient { /* ... */ }
 ```
 
-Narrowing on `content.$type` works. Nullability is wire-accurate. The same IR emits a matching `netstandard2.0`/`net8.0` multi-targeted .NET client with the same semantics.
+Narrowing on `content.$type` works. Nullability is wire-accurate. The same IR emits a matching `netstandard2.0`/`net8.0`/`net10.0` multi-targeted .NET client with the same semantics.
 
 ## Getting involved
 

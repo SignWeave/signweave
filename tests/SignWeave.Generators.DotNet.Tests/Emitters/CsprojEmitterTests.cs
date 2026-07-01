@@ -35,10 +35,10 @@ public sealed class CsprojEmitterTests
     }
 
     [Fact]
-    public void Targets_Both_NetStandard20_And_Net80()
+    public void Targets_NetStandard20_Net80_And_Net100()
     {
         var file = CsprojEmitter.Emit(EmptyModel(), DefaultOptions);
-        Assert.Contains("<TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>", file.Contents);
+        Assert.Contains("<TargetFrameworks>netstandard2.0;net8.0;net10.0</TargetFrameworks>", file.Contents);
     }
 
     [Fact]

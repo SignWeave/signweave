@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>SignWeave.Build</RootNamespace>
     <PackageId>SignWeave.Build</PackageId>
     <Description>MSBuild task that generates SignWeave clients as part of the build.</Description>
@@ -47,10 +47,10 @@
            travel with the package so the task can load them at runtime. -->
       <_SignWeaveTaskBinary Include="$(_SignWeavePublishDir)*.dll"
                             Exclude="$(_SignWeavePublishDir)Microsoft.Build.Framework.dll;$(_SignWeavePublishDir)Microsoft.Build.Utilities.Core.dll" />
-      <None Include="@(_SignWeaveTaskBinary)" Pack="true" PackagePath="tasks\net8.0\" />
+      <None Include="@(_SignWeaveTaskBinary)" Pack="true" PackagePath="tasks\net10.0\" />
       <!-- Roslyn MSBuildWorkspace uses an out-of-process BuildHost; bundle the entire folder. -->
       <_SignWeaveBuildHostFile Include="$(_SignWeavePublishDir)BuildHost-netcore\**\*" />
-      <None Include="@(_SignWeaveBuildHostFile)" Pack="true" PackagePath="tasks\net8.0\BuildHost-netcore\%(RecursiveDir)" />
+      <None Include="@(_SignWeaveBuildHostFile)" Pack="true" PackagePath="tasks\net10.0\BuildHost-netcore\%(RecursiveDir)" />
     </ItemGroup>
   </Target>
 

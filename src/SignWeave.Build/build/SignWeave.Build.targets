@@ -1,6 +1,6 @@
 <Project>
   <UsingTask TaskName="SignWeave.Build.GenerateClientTask"
-             AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net8.0\SignWeave.Build.dll" />
+             AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\SignWeave.Build.dll" />
 
   <Target Name="SignWeaveGenerate"
           BeforeTargets="CoreCompile"

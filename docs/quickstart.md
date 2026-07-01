@@ -4,7 +4,7 @@ This guide walks you through generating a typed client against a real ASP.NET ba
 
 ## Prerequisites
 
-- **.NET 8 SDK** (the backend project targets `net8.0`).
+- **.NET 10 SDK** (the backend project targets `net10.0`).
 - **.NET 9 SDK** (only if you build the SignWeave repo itself — the solution uses `.slnx` which needs 9.0.x or later).
 - An ASP.NET project to generate against. The examples below use `samples/SampleBackend` from the SignWeave repo; any ASP.NET project with controllers and/or `Hub<TClient>` classes will work.
 
@@ -45,7 +45,7 @@ Create a new csproj next to your backend — call it whatever you like (e.g. `Ba
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
@@ -109,7 +109,7 @@ Rules follow the precedence defined in [ADR 0004](adr/0004-filter-precedence.md)
 | `typescript` | `schema.ts`, `rest-client.ts`, `hub-client.ts`, `runtime/http-adapter.ts` | `@microsoft/signalr` |
 | `vue` | All of the above + `composables/use<Resource>Client.ts` / `composables/use<Hub>Hub.ts` | `@microsoft/signalr`, `vue@^3` |
 | `react` | All of the TS output + `hooks/use<Resource>Client.ts` / `hooks/use<Hub>Hub.ts` | `@microsoft/signalr`, `react@^18` |
-| `dotnet` | A complete `*.Client.csproj` targeting `netstandard2.0` + `net8.0` | `Microsoft.AspNetCore.SignalR.Client` (transitively) |
+| `dotnet` | A complete `*.Client.csproj` targeting `netstandard2.0` + `net8.0` + `net10.0` | `Microsoft.AspNetCore.SignalR.Client` (transitively) |
 
 ## Troubleshooting
 

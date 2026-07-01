@@ -8,7 +8,7 @@ namespace SignWeave.Generators.DotNet.Tests.EndToEnd;
 
 /// <summary>
 /// Phase 2 milestone: generate a .NET client from SampleBackend and confirm
-/// the emitted csproj builds cleanly against BOTH netstandard2.0 and net8.0.
+/// the emitted csproj builds cleanly against netstandard2.0 and net10.0.
 /// </summary>
 public sealed class SampleBackendCompileTests : IDisposable
 {
@@ -31,7 +31,7 @@ public sealed class SampleBackendCompileTests : IDisposable
     }
 
     [Fact(Timeout = 300_000)]
-    public async Task Generated_Client_Builds_Against_NetStandard20_And_Net80()
+    public async Task Generated_Client_Builds_Against_NetStandard20_And_Net100()
     {
         await Task.Yield(); // make this genuinely async so xUnit Timeout is honoured
         // 1. Extract from SampleBackend source.
@@ -73,8 +73,8 @@ public sealed class SampleBackendCompileTests : IDisposable
         // 4. Build for netstandard2.0.
         RunDotnetBuild(csprojPath, "netstandard2.0");
 
-        // 5. Build for net8.0.
-        RunDotnetBuild(csprojPath, "net8.0");
+        // 5. Build for net10.0.
+        RunDotnetBuild(csprojPath, "net10.0");
     }
 
     private static void RunDotnetBuild(string csprojPath, string targetFramework)

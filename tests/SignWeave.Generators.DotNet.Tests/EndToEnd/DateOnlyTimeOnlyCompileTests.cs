@@ -8,8 +8,8 @@ namespace SignWeave.Generators.DotNet.Tests.EndToEnd;
 /// Regression test for the DateOnly/TimeOnly → DateTime/TimeSpan remap on
 /// netstandard2.0. The SampleBackend doesn't exercise these primitives, so a
 /// hand-built model is the only coverage. Asserts the generated csproj builds
-/// cleanly against both frameworks even when the contracts include DateOnly
-/// and TimeOnly fields.
+/// cleanly against netstandard2.0 and net10.0 even when the contracts include
+/// DateOnly and TimeOnly fields.
 /// </summary>
 public sealed class DateOnlyTimeOnlyCompileTests : IDisposable
 {
@@ -32,7 +32,7 @@ public sealed class DateOnlyTimeOnlyCompileTests : IDisposable
     }
 
     [Fact(Timeout = 300_000)]
-    public async Task Generated_Client_With_DateOnly_And_TimeOnly_Fields_Builds_On_Both_TFMs()
+    public async Task Generated_Client_With_DateOnly_And_TimeOnly_Fields_Builds_On_All_TFMs()
     {
         await Task.Yield(); // make this genuinely async so xUnit Timeout is honoured
         var model = BuildModelWithDateOnlyAndTimeOnly();
@@ -58,7 +58,7 @@ public sealed class DateOnlyTimeOnlyCompileTests : IDisposable
         Assert.True(File.Exists(csprojPath), "generated csproj missing");
 
         RunDotnetBuild(csprojPath, "netstandard2.0");
-        RunDotnetBuild(csprojPath, "net8.0");
+        RunDotnetBuild(csprojPath, "net10.0");
     }
 
     private static Model BuildModelWithDateOnlyAndTimeOnly()

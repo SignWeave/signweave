@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <PackageId>SignWeave.Generators.DotNet</PackageId>
     <Description>SignWeave output generator that emits a multi-target .NET client (records, REST, SignalR) from a SignWeave.Core IR.Model.</Description>
     <PackageTags>dotnet;codegen;signweave;aspnetcore;signalr</PackageTags>

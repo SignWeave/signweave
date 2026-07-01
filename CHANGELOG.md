@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- All tooling, tests, and sample projects now target `net10.0` (migrated from `net8.0`).
+- The generated `.NET` client csproj now multi-targets `netstandard2.0;net8.0;net10.0` (the `net8.0` leg is retained for consumers that have not yet moved to .NET 10).
+
 ## [1.0.0-alpha.1] - 2026-04-22
 
 ### Added

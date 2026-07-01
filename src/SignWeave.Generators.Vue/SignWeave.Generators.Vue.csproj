@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <PackageId>SignWeave.Generators.Vue</PackageId>
     <Description>SignWeave output generator emitting Vue 3 composables on top of the TypeScript adapter.</Description>
     <PackageTags>vue;typescript;codegen;signweave;aspnetcore;signalr</PackageTags>
