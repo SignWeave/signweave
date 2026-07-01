@@ -38,7 +38,7 @@ jobs:
         if: matrix.frontend == 'vue' || matrix.frontend == 'react'
         run: |
           dotnet pack src/SignWeave.Cli -c Release -o ./local-feed /p:Version=1.0.0-ci
-          dotnet tool install -g SignWeave.Cli --version 1.0.0-ci --add-source ./local-feed
+          dotnet tool install -g SignWeave.Cli --version 1.0.0-ci --add-source ./local-feed --configfile eng/ci-tool-nuget.config
           echo "$HOME/.dotnet/tools" >> $GITHUB_PATH
 
       - name: Restore SignWeave solution (needed for Blazor + vanilla-ts MSBuild path)

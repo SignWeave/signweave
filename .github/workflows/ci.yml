@@ -30,6 +30,12 @@ jobs:
           # SDK version pinned via global.json (10.0.x stable).
           global-json-file: global.json
 
+      # The Blazor WASM sample needs the wasm-tools workload; GitHub's ubuntu image
+      # ships it preinstalled, the windows image does not (→ NETSDK1047 on browser-wasm).
+      - name: Install wasm-tools workload (Windows)
+        if: runner.os == 'Windows'
+        run: dotnet workload install wasm-tools
+
       - name: Restore
         run: dotnet restore
 
