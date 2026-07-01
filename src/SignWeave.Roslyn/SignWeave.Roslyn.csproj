@@ -19,6 +19,15 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" />
     <PackageReference Include="Microsoft.Build.Locator" />
+    <!-- Pins to clear GHSA-h4j7-5rxr-p4wc (Tasks.Core 17.7.2 in [17.0.0,17.8.3]).
+         ExcludeAssets="runtime": Locator loads MSBuild from the SDK; these DLLs must
+         NOT be copy-local (MSBL001). No PrivateAssets so the patched version floor
+         propagates to consumer projects that also directly ref Workspaces.MSBuild. -->
+    <PackageReference Include="Microsoft.Build.Tasks.Core" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build" ExcludeAssets="runtime" />
+    <!-- System.Security.Cryptography.Xml: Tasks.Core 17.12.50 → Xml 8.0.0 (vulnerable,
+         GHSA-37gx-xxp4-5rgx + GHSA-w3x6-4m5h-cxqf). Pin to 8.0.3 (first patched 8.x). -->
+    <PackageReference Include="System.Security.Cryptography.Xml" />
   </ItemGroup>
 
 </Project>

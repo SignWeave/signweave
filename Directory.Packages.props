@@ -19,15 +19,30 @@
   </ItemGroup>
 
   <ItemGroup Label="Roslyn (extraction)">
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.11.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.11.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="4.11.0" />
-    <PackageVersion Include="Microsoft.Build.Locator" Version="1.7.8" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.14.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="4.14.0" />
+    <PackageVersion Include="Microsoft.Build.Locator" Version="1.9.1" />
   </ItemGroup>
 
   <ItemGroup Label="MSBuild integration">
+    <!-- Framework/Utilities: direct refs in SignWeave.Build; 17.12.50 is above GHSA-w3q9 range [17.12.0,17.12.36] -->
     <PackageVersion Include="Microsoft.Build.Framework" Version="17.12.50" />
     <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="17.12.50" />
+    <!-- Tasks.Core: direct PackageReference in SignWeave.Roslyn pins this to 17.12.50
+         to clear GHSA-h4j7-5rxr-p4wc (17.7.2 in [17.0.0,17.8.3]); propagated to
+         consumer projects that also directly reference Workspaces.MSBuild. -->
+    <PackageVersion Include="Microsoft.Build.Tasks.Core" Version="17.12.50" />
+    <!-- Microsoft.Build: not directly referenced (17.7.2 not in any advisory range);
+         defensive version declaration in case a project adds a direct ref later. -->
+    <PackageVersion Include="Microsoft.Build" Version="17.12.50" />
+  </ItemGroup>
+
+  <ItemGroup Label="Security patches">
+    <!-- System.Security.Cryptography.Xml: patch GHSA-37gx-xxp4-5rgx + GHSA-w3x6-4m5h-cxqf
+         ([8.0.0,8.0.2] vulnerable; 8.0.3+ clean). Tasks.Core 17.12.50 requests Xml 8.0.0
+         (net9-TFM dep), so we stay in the 8.x series to avoid binary-compat risk. -->
+    <PackageVersion Include="System.Security.Cryptography.Xml" Version="8.0.3" />
   </ItemGroup>
 
   <ItemGroup Label="TypeScript generation">
