@@ -188,15 +188,15 @@ public sealed class HubExtractorTests
         Assert.Contains(contract.ServerMethods, m => m.Name == "Broadcast");
     }
 
-    // P1a — Hub<T> override of OnConnectedAsync IS filtered (validates the "Hub<T>" string fix)
+    // P1a — a Hub<T> subclass (a common real-world pattern, e.g. Hub<IGameHubClient>) has its OnConnectedAsync override filtered
 
     [Fact]
     public void HubOfT_Override_OnConnectedAsync_IsFiltered()
     {
-        // Hub<T> exposes OnConnectedAsync as a virtual lifecycle method.
-        // An override declared on a Hub<IReceiver> subclass must be filtered out.
-        // This test specifically validates the fix that changed "Hub<TClient>" → "Hub<T>"
-        // in IsHubLifecycleOverride — the old string never matched, so the override leaked.
+        // OnConnectedAsync is declared on the non-generic Hub, so an override on a Hub<IReceiver>
+        // subclass chains to "...SignalR.Hub" and is filtered via that arm. This characterizes the
+        // real-world subclass pattern (e.g. GameHub : Hub<IGameHubClient>); it does NOT exercise the
+        // defensive "Hub<T>" arm (no virtual lifecycle method is declared on Hub<T> itself).
         var compilation = CompilationFixture.Build("""
             using Microsoft.AspNetCore.SignalR;
             using System.Threading.Tasks;

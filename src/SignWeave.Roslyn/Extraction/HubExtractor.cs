@@ -82,6 +82,10 @@ internal static class HubExtractor
         while (current is not null)
         {
             var containingDisplay = current.ContainingType.OriginalDefinition.ToDisplayString();
+            // The non-generic "Hub" arm catches every real case: OnConnected/DisconnectedAsync are
+            // declared on Hub, so a Hub<T> subclass's override still chains to "...SignalR.Hub". The
+            // "Hub<T>" arm is defensive/forward-looking should a future SignalR declare a virtual
+            // method on Hub<T> itself.
             if (containingDisplay is "Microsoft.AspNetCore.SignalR.Hub"
                                   or "Microsoft.AspNetCore.SignalR.Hub<T>")
             {
