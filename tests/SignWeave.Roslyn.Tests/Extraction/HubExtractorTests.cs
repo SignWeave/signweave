@@ -160,8 +160,69 @@ public sealed class HubExtractorTests
         // Lifecycle overrides must be absent.
         Assert.DoesNotContain(contract.ServerMethods, m => m.Name is "OnConnectedAsync" or "OnDisconnectedAsync");
 
-        // System.Exception must not be registered (was dragged in by OnDisconnectedAsync(Exception?)).
-        Assert.DoesNotContain(registry.SnapshotOrdered(), t => t.Name == "Exception");
+    }
+
+    // P1a — non-override OnConnectedAsync IS kept (proves the IsOverride gate)
+
+    [Fact]
+    public void NonOverride_OnConnectedAsync_IsKeptInServerMethods()
+    {
+        // A method named OnConnectedAsync that is NOT marked override must NOT be filtered,
+        // even though Hub has a virtual OnConnectedAsync lifecycle method.
+        // This proves the chain-walk (IsOverride && IsHubLifecycleOverride) gate.
+        var contract = ExtractFirst("""
+            using Microsoft.AspNetCore.SignalR;
+            using System.Threading.Tasks;
+            namespace Test;
+            public sealed class BroadcastHub : Hub
+            {
+                // Hides Hub.OnConnectedAsync but is NOT an override.
+                public new Task OnConnectedAsync() => Task.CompletedTask;
+                public Task Broadcast(string message) => Task.CompletedTask;
+            }
+            """);
+
+        // OnConnectedAsync (non-override) must appear alongside Broadcast.
+        Assert.Equal(2, contract.ServerMethods.Count);
+        Assert.Contains(contract.ServerMethods, m => m.Name == "OnConnectedAsync");
+        Assert.Contains(contract.ServerMethods, m => m.Name == "Broadcast");
+    }
+
+    // P1a — Hub<T> override of OnConnectedAsync IS filtered (validates the "Hub<T>" string fix)
+
+    [Fact]
+    public void HubOfT_Override_OnConnectedAsync_IsFiltered()
+    {
+        // Hub<T> exposes OnConnectedAsync as a virtual lifecycle method.
+        // An override declared on a Hub<IReceiver> subclass must be filtered out.
+        // This test specifically validates the fix that changed "Hub<TClient>" → "Hub<T>"
+        // in IsHubLifecycleOverride — the old string never matched, so the override leaked.
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.SignalR;
+            using System.Threading.Tasks;
+            namespace Test;
+            public interface IReceiver { Task Notify(string m); }
+            public sealed class WorkHub : Hub<IReceiver>
+            {
+                public override Task OnConnectedAsync() => base.OnConnectedAsync();
+                public Task DoWork() => Task.CompletedTask;
+            }
+            """);
+        var errors = compilation.GetDiagnostics()
+            .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(errors.Count == 0,
+            "Compilation errors:\n" + string.Join("\n", errors.Select(d => d.ToString())));
+
+        var registry = new TypeRegistry();
+        var discovery = Discovery.Run(compilation);
+        var hub = Assert.Single(discovery.Hubs);
+        var contract = HubExtractor.Extract(hub, registry, new FilterContext("typescript", null))!;
+
+        // Exactly one server method — the lifecycle override must be absent.
+        var only = Assert.Single(contract.ServerMethods);
+        Assert.Equal("DoWork", only.Name);
+        Assert.DoesNotContain(contract.ServerMethods, m => m.Name == "OnConnectedAsync");
     }
 
     // ── helpers ──

@@ -289,7 +289,11 @@ internal static class RestExtractor
             "EmptyHttpResult" => new RestResponse { StatusCode = 200, Type = null, ContentType = null },
             "JsonHttpResult" => new RestResponse { StatusCode = 200, Type = bodyType, ContentType = contentType },
             "BadRequest" => new RestResponse { StatusCode = 400, Type = bodyType, ContentType = contentType },
-            "ProblemHttpResult" => new RestResponse { StatusCode = 400, Type = null, ContentType = null },
+            // ProblemHttpResult has a dynamic status code (e.g. TypedResults.Problem() can return 400, 404, 500…);
+            // it cannot be mapped to a static code, so drop it like StatusCodeHttpResult.
+            "ProblemHttpResult" => null,
+            // ValidationProblem always signals 400 (renamed from ValidationProblemHttpResult in ASP.NET Core 8+).
+            "ValidationProblem" => new RestResponse { StatusCode = 400, Type = null, ContentType = null },
             "UnauthorizedHttpResult" => new RestResponse { StatusCode = 401, Type = null, ContentType = null },
             "ForbidHttpResult" => new RestResponse { StatusCode = 403, Type = null, ContentType = null },
             "NotFound" => new RestResponse { StatusCode = 404, Type = bodyType, ContentType = contentType },

@@ -110,6 +110,18 @@ public sealed class ConfigLoaderTests
     }
 
     [Fact]
+    public void Parse_RouteOptions_LowercaseUrls_Roundtrips()
+    {
+        // Verifies that routeOptions.lowercaseUrls deserialises correctly from YAML.
+        const string yaml = "routeOptions:\n  lowercaseUrls: true\n";
+
+        var cfg = ConfigLoader.Parse(yaml);
+
+        Assert.NotNull(cfg.RouteOptions);
+        Assert.True(cfg.RouteOptions!.LowercaseUrls);
+    }
+
+    [Fact]
     public void Parse_Malformed_Yaml_Throws_ConfigException()
     {
         const string yaml = "targets:\n  - [unclosed bracket";

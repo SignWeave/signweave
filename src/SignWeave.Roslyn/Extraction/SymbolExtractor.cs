@@ -44,10 +44,12 @@ public static class SymbolExtractor
             if (await p.GetCompilationAsync(cancellationToken) is { } rc)
                 ownedIdentities.Add(rc.Assembly.Identity);
 
-        // Log workspace diagnostics at verbose level so "Found project reference without a
-        // matching metadata reference" is visible when a referenced project hasn't been built.
-        foreach (var diag in workspace.Diagnostics)
-            System.Diagnostics.Debug.WriteLine($"[SignWeave workspace] {diag.Kind}: {diag.Message}");
+        // Collect workspace diagnostics so callers can surface them (e.g. the CLI) and so the
+        // extraction result carries them as warnings.  "Found project reference without a matching
+        // metadata reference" appears here when a referenced project hasn't been built yet.
+        var workspaceDiagnosticWarnings = workspace.Diagnostics
+            .Select(d => $"[workspace] {d.Kind}: {d.Message}")
+            .ToList();
 
         // Phase 2: build the owned-assembly set from the entry compilation's perspective.
         // Walking compilation.References resolves PEAssemblySymbols as seen by the entry
@@ -58,7 +60,16 @@ public static class SymbolExtractor
                 && ownedIdentities.Contains(refAsm.Identity))
                 ownedAssemblies.Add(refAsm);
 
-        return ExtractCore(compilation, options, ownedAssemblies);
+        var result = ExtractCore(compilation, options, ownedAssemblies);
+
+        // Prepend workspace diagnostics so callers see them first.
+        if (workspaceDiagnosticWarnings.Count > 0)
+        {
+            var merged = workspaceDiagnosticWarnings.Concat(result.Warnings).ToList();
+            result = new ExtractionResult(result.Model, merged);
+        }
+
+        return result;
     }
 
     private static ExtractionResult ExtractCore(

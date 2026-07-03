@@ -83,7 +83,7 @@ internal static class HubExtractor
         {
             var containingDisplay = current.ContainingType.OriginalDefinition.ToDisplayString();
             if (containingDisplay is "Microsoft.AspNetCore.SignalR.Hub"
-                                  or "Microsoft.AspNetCore.SignalR.Hub<TClient>")
+                                  or "Microsoft.AspNetCore.SignalR.Hub<T>")
             {
                 return true;
             }

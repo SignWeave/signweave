@@ -61,6 +61,8 @@ dotnet tool install -g SignWeave.Cli
 signweave generate --project path/to/Backend.csproj --target typescript --out ./src/generated
 ```
 
+> **Note:** Build the backend solution (and all referenced projects) before running `signweave generate` — the extractor reads referenced DTOs from their compiled assemblies.
+
 Supported targets: `typescript`, `vue`, `react`, `dotnet`.
 
 ### As a build-integrated task (MSBuild)

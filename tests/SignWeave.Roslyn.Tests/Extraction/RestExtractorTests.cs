@@ -379,6 +379,65 @@ public sealed class RestExtractorTests
         Assert.Contains("{accountId", op.Path);
     }
 
+    // P1b — ValidationProblem maps to 400 (class name in ASP.NET Core 8+; earlier versions used ValidationProblemHttpResult)
+
+    [Fact]
+    public void ValidationProblemHttpResult_MapsTo400()
+    {
+        // ValidationProblem (Microsoft.AspNetCore.Http.HttpResults.ValidationProblem) always signals
+        // an HTTP 400 validation failure. The type was named ValidationProblemHttpResult in older
+        // versions; ASP.NET Core 8+ shortened it to ValidationProblem.
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            using System.Threading.Tasks;
+            namespace Test;
+            public sealed record ItemDto(string Name);
+            [ApiController, Route("t")]
+            public sealed class TController : ControllerBase
+            {
+                [HttpPost]
+                public Task<Results<Ok<ItemDto>, ValidationProblem>> Create(ItemDto dto) => default!;
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        Assert.Equal(2, op.Responses.Count);
+        Assert.Equal(200, op.Responses[0].StatusCode);
+        var badResponse = Assert.Single(op.Responses, r => r.StatusCode == 400);
+        Assert.Equal(400, badResponse.StatusCode);
+    }
+
+    // P1b — ProblemHttpResult is dropped (dynamic status code, cannot be statically mapped)
+
+    [Fact]
+    public void ProblemHttpResult_IsDropped()
+    {
+        // ProblemHttpResult (from TypedResults.Problem()) has a dynamic status code;
+        // it must be dropped from the union rather than emitted as status 400 or 0.
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            using System.Threading.Tasks;
+            namespace Test;
+            public sealed record ItemDto(string Name);
+            [ApiController, Route("t")]
+            public sealed class TController : ControllerBase
+            {
+                [HttpGet("{id}")]
+                public Task<Results<Ok<ItemDto>, NotFound, ProblemHttpResult>> Get(string id) => default!;
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        // ProblemHttpResult is dropped; only Ok<ItemDto> (200) and NotFound (404) remain.
+        Assert.Equal(2, op.Responses.Count);
+        Assert.Contains(op.Responses, r => r.StatusCode == 200);
+        Assert.Contains(op.Responses, r => r.StatusCode == 404);
+        // No arm from ProblemHttpResult (must not produce status 400 or anything else).
+        Assert.DoesNotContain(op.Responses, r => r.StatusCode == 400);
+    }
+
     // ── helpers ──
 
     private static RestResource ExtractFirst(string source, bool lowercaseUrls = false)
