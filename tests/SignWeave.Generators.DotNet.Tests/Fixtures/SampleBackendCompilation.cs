@@ -8,8 +8,14 @@ internal static class SampleBackendCompilation
     public static CSharpCompilation Build()
     {
         var folder = LocateSampleBackendFolder();
+        var modelsFolder = LocateSampleModelsFolder();
 
+        // Include SampleBackend.Models sources inline so ExtractFromCompilation
+        // (which has no MSBuildWorkspace solution context) can walk CrossProjectPing
+        // via compilation.Assembly.  The CLI end-to-end test exercises true
+        // cross-project extraction via ExtractFromProjectAsync + MSBuildWorkspace.
         var files = Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories)
+            .Concat(Directory.EnumerateFiles(modelsFolder, "*.cs", SearchOption.AllDirectories))
             .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
                      || p.EndsWith(".GlobalUsings.g.cs", StringComparison.OrdinalIgnoreCase))
@@ -88,5 +94,22 @@ internal static class SampleBackendCompilation
         }
         throw new DirectoryNotFoundException(
             "Could not locate samples/SampleBackend by walking up from " + AppContext.BaseDirectory);
+    }
+
+    private static string LocateSampleModelsFolder()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "samples", "SampleBackend.Models");
+            if (Directory.Exists(candidate)
+                && File.Exists(Path.Combine(candidate, "SampleBackend.Models.csproj")))
+            {
+                return candidate;
+            }
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "Could not locate samples/SampleBackend.Models by walking up from " + AppContext.BaseDirectory);
     }
 }
