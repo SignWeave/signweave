@@ -10,4 +10,11 @@ public sealed record SignWeaveConfig
     public SerializationOverride? Serialization { get; init; }
 
     public List<TargetConfig> Targets { get; init; } = [];
+
+    /// <summary>
+    /// ASP.NET route-level options (token resolution, URL casing).
+    /// Mirrors the runtime <c>RouteOptions</c> so generated paths are correct
+    /// without running the server.
+    /// </summary>
+    public RouteOptions? RouteOptions { get; init; }
 }

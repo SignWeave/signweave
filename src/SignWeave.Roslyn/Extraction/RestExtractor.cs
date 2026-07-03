@@ -20,6 +20,10 @@ internal static class RestExtractor
 
     private static readonly Regex RouteParamRegex = new(@"\{([^:?\}]+)", RegexOptions.Compiled);
 
+    // Matches either a complete {param:constraint} placeholder or a run of literal characters.
+    // Used by ResolveRouteTokens to lowercase literal segments without touching placeholder names.
+    private static readonly Regex RouteSegmentRegex = new(@"(\{[^}]+\})|([^{]+)", RegexOptions.Compiled);
+
     private static readonly Dictionary<string, RestMethod> HttpMethodAttributes = new(StringComparer.Ordinal)
     {
         ["Microsoft.AspNetCore.Mvc.HttpGetAttribute"] = RestMethod.Get,
@@ -31,20 +35,28 @@ internal static class RestExtractor
         ["Microsoft.AspNetCore.Mvc.HttpOptionsAttribute"] = RestMethod.Options,
     };
 
-    public static RestResource? Extract(INamedTypeSymbol controller, TypeRegistry registry, FilterContext filter)
+    public static RestResource? Extract(
+        INamedTypeSymbol controller,
+        TypeRegistry registry,
+        FilterContext filter,
+        bool lowercaseUrls = false)
     {
         // Apply filter: skip excluded controllers entirely.
         var decision = filter.Resolve(controller);
         if (!decision.IsIncluded)
             return null;
 
-        // If [ClientRename] is set, use it verbatim; otherwise strip "Controller" suffix.
-        var name = decision.RenamedTo
-            ?? (controller.Name.EndsWith("Controller", StringComparison.Ordinal)
-                ? controller.Name[..^"Controller".Length]
-                : controller.Name);
+        // The controller segment is the class name with "Controller" suffix stripped.
+        // Used both for the client name and for [controller] route token substitution.
+        var controllerSegment = controller.Name.EndsWith("Controller", StringComparison.Ordinal)
+            ? controller.Name[..^"Controller".Length]
+            : controller.Name;
 
-        var routePrefix = ReadStringAttribute(controller, RouteAttributeFullName) ?? string.Empty;
+        // If [ClientRename] is set, use it for the client name; otherwise fall back to the segment.
+        var name = decision.RenamedTo ?? controllerSegment;
+
+        var rawPrefix = ReadStringAttribute(controller, RouteAttributeFullName) ?? string.Empty;
+        var routePrefix = ResolveRouteTokens(rawPrefix, controllerSegment, lowercaseUrls);
 
         var operations = new List<RestOperation>();
         foreach (var member in controller.GetMembers().OfType<IMethodSymbol>())
@@ -56,7 +68,7 @@ internal static class RestExtractor
             if (HasAttribute(member, NonActionAttributeFullName))
                 continue;
 
-            var operation = TryBuildOperation(member, registry);
+            var operation = TryBuildOperation(member, registry, controllerSegment, lowercaseUrls);
             if (operation is not null)
                 operations.Add(operation);
         }
@@ -72,7 +84,11 @@ internal static class RestExtractor
         };
     }
 
-    private static RestOperation? TryBuildOperation(IMethodSymbol method, TypeRegistry registry)
+    private static RestOperation? TryBuildOperation(
+        IMethodSymbol method,
+        TypeRegistry registry,
+        string controllerSegment,
+        bool lowercaseUrls)
     {
         RestMethod? httpMethod = null;
         string path = string.Empty;
@@ -89,7 +105,7 @@ internal static class RestExtractor
                 if (attr.ConstructorArguments.Length > 0
                     && attr.ConstructorArguments[0].Value is string templateArg)
                 {
-                    path = templateArg;
+                    path = ResolveRouteTokens(templateArg, controllerSegment, lowercaseUrls);
                 }
                 break;
             }
@@ -326,6 +342,28 @@ internal static class RestExtractor
     }
 
     private static bool IsBodyMethod(RestMethod method) => method is RestMethod.Post or RestMethod.Put or RestMethod.Patch;
+
+    /// <summary>
+    /// Replaces the <c>[controller]</c> route token with <paramref name="controllerSegment"/>
+    /// (optionally lowercased). When <paramref name="lowercaseUrls"/> is <see langword="true"/>,
+    /// literal path segments are also lowercased — but <c>{param}</c> placeholder names are never
+    /// modified to preserve camelCase binding (e.g. <c>{accountId}</c> must not become
+    /// <c>{accountid}</c>).
+    /// </summary>
+    private static string ResolveRouteTokens(string template, string controllerSegment, bool lowercaseUrls)
+    {
+        var segment = lowercaseUrls ? controllerSegment.ToLowerInvariant() : controllerSegment;
+        var resolved = template.Replace("[controller]", segment, StringComparison.Ordinal);
+
+        if (!lowercaseUrls)
+            return resolved;
+
+        // Lowercase only the literal portions; {param:constraint} blocks are kept verbatim.
+        return RouteSegmentRegex.Replace(resolved, m =>
+            m.Groups[1].Success
+                ? m.Value                        // {param} — preserve
+                : m.Value.ToLowerInvariant());    // literal text — lowercase
+    }
 
     private static IReadOnlySet<string> ExtractRouteParamNames(string path)
     {

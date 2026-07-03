@@ -78,8 +78,9 @@ public static class SymbolExtractor
         // Extracting REST/Hub also registers their parameter/return types via TypeRefBuilder,
         // but TypeGraphWalker has already visited them. Run extraction last to keep the
         // registry stable.
+        var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls ?? false;
         var rest = discovery.Controllers
-            .Select(c => RestExtractor.Extract(c, registry, filter))
+            .Select(c => RestExtractor.Extract(c, registry, filter, lowercaseUrls))
             .Where(r => r is not null)
             .Select(r => r!)
             .OrderBy(r => r.Name, StringComparer.Ordinal)

@@ -1,3 +1,4 @@
+using SignWeave.Config;
 using SignWeave.Core.IR;
 using SignWeave.Roslyn.Extraction;
 using SignWeave.Roslyn.Tests.Fixtures;
@@ -288,9 +289,67 @@ public sealed class RestExtractorTests
         Assert.Equal(200, op.Responses[0].StatusCode);
     }
 
+    // P0b — [controller] token resolution
+    [Fact]
+    public void Controller_Token_Resolved_LowercaseUrls_False()
+    {
+        // With LowercaseUrls=false (default), [controller] → class name minus "Controller" suffix.
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            [Route("api/[controller]")]
+            public sealed class OrderHistoryController : ControllerBase
+            {
+                [HttpGet] public ActionResult<int> Get() => 0;
+            }
+            """, lowercaseUrls: false);
+
+        Assert.Equal("api/OrderHistory", resource.RoutePrefix);
+    }
+
+    [Fact]
+    public void Controller_Token_Resolved_LowercaseUrls_True()
+    {
+        // With LowercaseUrls=true, the controller segment is lowercased.
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            [Route("api/[controller]")]
+            public sealed class OrderHistoryController : ControllerBase
+            {
+                [HttpGet] public ActionResult<int> Get() => 0;
+            }
+            """, lowercaseUrls: true);
+
+        Assert.Equal("api/orderhistory", resource.RoutePrefix);
+    }
+
+    [Fact]
+    public void Route_Param_Placeholder_CamelCase_Preserved_When_LowercaseUrls_True()
+    {
+        // {accountId} must never be lowercased to {accountid}, even when LowercaseUrls=true.
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            [Route("api/[controller]")]
+            public sealed class OrderHistoryController : ControllerBase
+            {
+                [HttpGet("{accountId:guid}")]
+                public ActionResult<int> Get(System.Guid accountId) => 0;
+            }
+            """, lowercaseUrls: true);
+
+        var op = Assert.Single(resource.Operations);
+        // The route param name must remain camelCase.
+        Assert.Contains("{accountId", op.Path);
+    }
+
     // ── helpers ──
 
-    private static RestResource ExtractFirst(string source)
+    private static RestResource ExtractFirst(string source, bool lowercaseUrls = false)
     {
         var compilation = CompilationFixture.Build(source);
         var diagnostics = compilation.GetDiagnostics()
@@ -302,6 +361,10 @@ public sealed class RestExtractorTests
         var discovery = Discovery.Run(compilation);
         var controller = Assert.Single(discovery.Controllers);
 
-        return RestExtractor.Extract(controller, new TypeRegistry(), new FilterContext("typescript", null))!;
+        var config = lowercaseUrls
+            ? new SignWeaveConfig { RouteOptions = new RouteOptions { LowercaseUrls = true } }
+            : null;
+
+        return RestExtractor.Extract(controller, new TypeRegistry(), new FilterContext("typescript", config), lowercaseUrls)!;
     }
 }
