@@ -284,15 +284,22 @@ internal static class RestExtractor
             "Created" => new RestResponse { StatusCode = 201, Type = bodyType, ContentType = contentType },
             "CreatedAtRoute" => new RestResponse { StatusCode = 201, Type = bodyType, ContentType = contentType },
             "Accepted" => new RestResponse { StatusCode = 202, Type = bodyType, ContentType = contentType },
+            "AcceptedAtRoute" => new RestResponse { StatusCode = 202, Type = bodyType, ContentType = contentType },
             "NoContent" => new RestResponse { StatusCode = 204, Type = null, ContentType = null },
+            "EmptyHttpResult" => new RestResponse { StatusCode = 200, Type = null, ContentType = null },
+            "JsonHttpResult" => new RestResponse { StatusCode = 200, Type = bodyType, ContentType = contentType },
             "BadRequest" => new RestResponse { StatusCode = 400, Type = bodyType, ContentType = contentType },
+            "ProblemHttpResult" => new RestResponse { StatusCode = 400, Type = null, ContentType = null },
             "UnauthorizedHttpResult" => new RestResponse { StatusCode = 401, Type = null, ContentType = null },
             "ForbidHttpResult" => new RestResponse { StatusCode = 403, Type = null, ContentType = null },
             "NotFound" => new RestResponse { StatusCode = 404, Type = bodyType, ContentType = contentType },
             "Conflict" => new RestResponse { StatusCode = 409, Type = bodyType, ContentType = contentType },
             "UnprocessableEntity" => new RestResponse { StatusCode = 422, Type = bodyType, ContentType = contentType },
             "InternalServerError" => new RestResponse { StatusCode = 500, Type = bodyType, ContentType = contentType },
-            _ => new RestResponse { StatusCode = 0, Type = null, ContentType = null }, // unrecognised IResult
+            // StatusCodeHttpResult has no static status (e.g. TypedResults.StatusCode(429)); drop it.
+            // File/redirect/auth result types are dropped too — the Unexpected arm handles them at runtime.
+            "StatusCodeHttpResult" => null,
+            _ => null, // unrecognised IResult — drop rather than emit status:0
         };
     }
 

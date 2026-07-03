@@ -289,6 +289,38 @@ public sealed class RestExtractorTests
         Assert.Equal(200, op.Responses[0].StatusCode);
     }
 
+    // P1b — StatusCodeHttpResult drop
+
+    [Fact]
+    public void StatusCodeHttpResult_In_Union_Is_Dropped_Not_Status_0()
+    {
+        // StatusCodeHttpResult (returned by TypedResults.StatusCode(429)) has no static status code;
+        // it must be dropped (null from MapHttpResult) rather than emitting {StatusCode: 0}.
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            using System.Threading.Tasks;
+            namespace Test;
+            public sealed record TaskDto(string Id);
+            [ApiController, Route("t")]
+            public sealed class TController : ControllerBase
+            {
+                [HttpPost]
+                public Task<Results<Accepted<TaskDto>, NotFound, StatusCodeHttpResult, InternalServerError>> Run()
+                    => default!;
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        // StatusCodeHttpResult is dropped; exactly 3 responses (202, 404, 500).
+        Assert.Equal(3, op.Responses.Count);
+        Assert.Contains(op.Responses, r => r.StatusCode == 202);
+        Assert.Contains(op.Responses, r => r.StatusCode == 404);
+        Assert.Contains(op.Responses, r => r.StatusCode == 500);
+        // No response with StatusCode <= 0.
+        Assert.DoesNotContain(op.Responses, r => r.StatusCode <= 0);
+    }
+
     // P0b — [controller] token resolution
     [Fact]
     public void Controller_Token_Resolved_LowercaseUrls_False()
