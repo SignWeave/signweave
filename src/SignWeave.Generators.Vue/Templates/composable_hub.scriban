@@ -25,7 +25,7 @@ export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
 
     connection.onreconnecting(() => { state.value = HubConnectionState.Reconnecting; });
     connection.onreconnected(() => { state.value = HubConnectionState.Connected; });
-    connection.onclose(err => {
+    connection.onclose((err?: Error) => {
         state.value = HubConnectionState.Disconnected;
         error.value = err ?? null;
     });

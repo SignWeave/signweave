@@ -8,6 +8,10 @@ internal static class SampleBackendCompilation
     public static CSharpCompilation Build()
     {
         var folder = LocateSampleBackendFolder();
+        var sharedRefs = BuildSharedReferences();
+
+        // SampleBackend references SampleBackend.Models; compile models first and add as reference.
+        var modelsRef = BuildModelsReference(sharedRefs);
 
         var sources = Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories)
             .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
@@ -30,10 +34,38 @@ internal static class SampleBackendCompilation
         return CSharpCompilation.Create(
             "SampleBackend",
             trees,
-            BuildSharedReferences(),
+            [.. sharedRefs, modelsRef],
             new CSharpCompilationOptions(
                 OutputKind.ConsoleApplication,
                 nullableContextOptions: NullableContextOptions.Enable));
+    }
+
+    private static MetadataReference BuildModelsReference(IReadOnlyList<MetadataReference> sharedRefs)
+    {
+        var modelsFolder = LocateSampleModelsFolder();
+        var modelsSources = Directory.EnumerateFiles(modelsFolder, "*.cs", SearchOption.AllDirectories)
+            .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                     && !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Select(File.ReadAllText);
+        var modelsTrees = modelsSources
+            .Select(s => CSharpSyntaxTree.ParseText(s, new CSharpParseOptions(LanguageVersion.CSharp12)));
+        var modelsCompilation = CSharpCompilation.Create(
+            "SampleBackend.Models",
+            modelsTrees,
+            sharedRefs,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable));
+        using var stream = new MemoryStream();
+        var result = modelsCompilation.Emit(stream);
+        if (!result.Success)
+            throw new InvalidOperationException(
+                "SampleBackend.Models compilation failed:\n"
+                + string.Join("\n", result.Diagnostics
+                    .Where(d => d.Severity == DiagnosticSeverity.Error)
+                    .Select(d => d.ToString())));
+        stream.Position = 0;
+        return MetadataReference.CreateFromStream(stream);
     }
 
     private static IReadOnlyList<MetadataReference> BuildSharedReferences()
@@ -96,5 +128,22 @@ internal static class SampleBackendCompilation
         }
         throw new DirectoryNotFoundException(
             "Could not locate samples/SampleBackend by walking up from " + AppContext.BaseDirectory);
+    }
+
+    private static string LocateSampleModelsFolder()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "samples", "SampleBackend.Models");
+            if (Directory.Exists(candidate)
+                && File.Exists(Path.Combine(candidate, "SampleBackend.Models.csproj")))
+            {
+                return candidate;
+            }
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "Could not locate samples/SampleBackend.Models by walking up from " + AppContext.BaseDirectory);
     }
 }
