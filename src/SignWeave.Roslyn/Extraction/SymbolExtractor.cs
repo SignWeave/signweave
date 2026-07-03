@@ -34,12 +34,29 @@ public static class SymbolExtractor
                 $"Project '{projectPath}' did not produce a Compilation. "
                 + "This usually means the project failed to load — check workspace.Diagnostics for details.");
 
-        var ownedAssemblies = new HashSet<IAssemblySymbol>(SymbolEqualityComparer.Default);
+        // Phase 1: collect assembly identities for every project in the workspace solution.
+        // This uses AssemblyIdentity (value equality on Name/Version/Culture/Token) rather than
+        // IAssemblySymbol reference equality, which differs for SourceAssemblySymbol vs
+        // PEAssemblySymbol (MSBuildWorkspace loads referenced projects as metadata from their
+        // built obj/ DLLs, so the same logical assembly appears as two different Roslyn symbols).
+        var ownedIdentities = new HashSet<AssemblyIdentity>();
         foreach (var p in workspace.CurrentSolution.Projects)
-        {
-            if (await p.GetCompilationAsync(cancellationToken) is { } refCompilation)
-                ownedAssemblies.Add(refCompilation.Assembly);
-        }
+            if (await p.GetCompilationAsync(cancellationToken) is { } rc)
+                ownedIdentities.Add(rc.Assembly.Identity);
+
+        // Log workspace diagnostics at verbose level so "Found project reference without a
+        // matching metadata reference" is visible when a referenced project hasn't been built.
+        foreach (var diag in workspace.Diagnostics)
+            System.Diagnostics.Debug.WriteLine($"[SignWeave workspace] {diag.Kind}: {diag.Message}");
+
+        // Phase 2: build the owned-assembly set from the entry compilation's perspective.
+        // Walking compilation.References resolves PEAssemblySymbols as seen by the entry
+        // project, then we keep only those whose identity is in the workspace solution.
+        var ownedAssemblies = new HashSet<IAssemblySymbol>(SymbolEqualityComparer.Default) { compilation.Assembly };
+        foreach (var reference in compilation.References)
+            if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol refAsm
+                && ownedIdentities.Contains(refAsm.Identity))
+                ownedAssemblies.Add(refAsm);
 
         return ExtractCore(compilation, options, ownedAssemblies);
     }

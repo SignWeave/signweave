@@ -16,7 +16,10 @@ public sealed class SampleBackendExtractionTests
     private static ExtractionResult ExtractSampleBackend()
     {
         var sampleBackendFolder = LocateSampleBackendFolder();
-        var compilation = CompilationFixture.BuildFromFolder(sampleBackendFolder, "SampleBackend");
+        var modelsFolder = LocateSampleModelsFolder();
+        var compilation = CompilationFixture.BuildFromFolderWithDependency(
+            sampleBackendFolder, "SampleBackend",
+            modelsFolder, "SampleBackend.Models");
 
         var diagnostics = compilation.GetDiagnostics()
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
@@ -52,14 +55,31 @@ public sealed class SampleBackendExtractionTests
             "Could not locate samples/SampleBackend by walking up from " + AppContext.BaseDirectory);
     }
 
+    private static string LocateSampleModelsFolder()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "samples", "SampleBackend.Models");
+            if (Directory.Exists(candidate)
+                && File.Exists(Path.Combine(candidate, "SampleBackend.Models.csproj")))
+            {
+                return candidate;
+            }
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "Could not locate samples/SampleBackend.Models by walking up from " + AppContext.BaseDirectory);
+    }
+
     [Fact]
     public void Extracts_Both_REST_Controllers_With_Expected_Operations()
     {
         var result = ExtractSampleBackend();
         var rest = result.Model.Rest;
 
-        // SampleBackend now has three controllers: Orders, Restaurants, Items (Items added in C5 for multi-status e2e gate).
-        Assert.Equal(3, rest.Count);
+        // SampleBackend now has four controllers: Orders, Restaurants, Items, Ping (Ping added for P0a cross-project fixture).
+        Assert.Equal(4, rest.Count);
 
         var orders = Assert.Single(rest, r => r.Name == "Orders");
         Assert.Equal("orders", orders.RoutePrefix);

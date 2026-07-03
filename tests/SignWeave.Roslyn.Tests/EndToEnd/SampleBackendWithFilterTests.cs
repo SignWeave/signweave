@@ -15,7 +15,10 @@ public sealed class SampleBackendWithFilterTests
     private static Model ExtractWithConfig(SignWeaveConfig? config, string target = "typescript")
     {
         var folder = LocateSampleBackendFolder();
-        var compilation = CompilationFixture.BuildFromFolder(folder, "SampleBackend");
+        var modelsFolder = LocateSampleModelsFolder();
+        var compilation = CompilationFixture.BuildFromFolderWithDependency(
+            folder, "SampleBackend",
+            modelsFolder, "SampleBackend.Models");
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).ToList();
         Assert.True(errors.Count == 0,
             "SampleBackend source had compilation errors:\n" + string.Join("\n", errors.Select(e => e.ToString())));
@@ -47,6 +50,23 @@ public sealed class SampleBackendWithFilterTests
             "Could not locate samples/SampleBackend by walking up from " + AppContext.BaseDirectory);
     }
 
+    private static string LocateSampleModelsFolder()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "samples", "SampleBackend.Models");
+            if (Directory.Exists(candidate)
+                && File.Exists(Path.Combine(candidate, "SampleBackend.Models.csproj")))
+            {
+                return candidate;
+            }
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "Could not locate samples/SampleBackend.Models by walking up from " + AppContext.BaseDirectory);
+    }
+
     [Fact]
     public void Excluding_Tracking_Namespace_Removes_Hub_From_Model()
     {
@@ -71,11 +91,12 @@ public sealed class SampleBackendWithFilterTests
         // so once the hub is excluded, DriverLocation isn't reachable through any seed path).
         Assert.DoesNotContain(model.Types, t => t.Name == "DriverLocation");
 
-        // REST resources untouched (Items was added in C5 and is not in the Tracking namespace).
-        Assert.Equal(3, model.Rest.Count);
+        // REST resources untouched (Items was added in C5, Ping added for P0a cross-project fixture).
+        Assert.Equal(4, model.Rest.Count);
         Assert.Contains(model.Rest, r => r.Name == "Orders");
         Assert.Contains(model.Rest, r => r.Name == "Restaurants");
         Assert.Contains(model.Rest, r => r.Name == "Items");
+        Assert.Contains(model.Rest, r => r.Name == "Ping");
 
         // Core domain types stay.
         Assert.Contains(model.Types, t => t.Name == "Order");
@@ -88,9 +109,9 @@ public sealed class SampleBackendWithFilterTests
     {
         var model = ExtractWithConfig(config: null);
 
-        // Items controller was added in C5; total REST count is now 3.
+        // Items controller was added in C5, Ping added for P0a; total REST count is now 4.
         Assert.Single(model.Hubs);
-        Assert.Equal(3, model.Rest.Count);
+        Assert.Equal(4, model.Rest.Count);
         Assert.Contains(model.Types, t => t.Name == "DriverLocation");
     }
 

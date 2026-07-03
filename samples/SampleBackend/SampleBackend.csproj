@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SignWeave.Attributes\SignWeave.Attributes.csproj" />
+    <ProjectReference Include="..\SampleBackend.Models\SampleBackend.Models.csproj" />
   </ItemGroup>
 
 </Project>

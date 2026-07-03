@@ -60,6 +60,8 @@ public sealed class GenerateAgainstSampleBackendTests : IDisposable
 
         // Sanity-check the schema content.
         var schema = await File.ReadAllTextAsync(Path.Combine(_outputDir, "schema.ts"));
+        // P0a: cross-project DTO from SampleBackend.Models must appear in the generated schema.
+        Assert.Contains("CrossProjectPing", schema);
         Assert.Contains("export type PaymentMethod =", schema);
         Assert.Contains("({ type: \"card\" } & CardPayment)", schema);
         Assert.Contains("export type OrderStatus =", schema);

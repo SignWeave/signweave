@@ -116,6 +116,46 @@ internal static class CompilationFixture
     }
 
     public static CSharpCompilation BuildFromFolder(string folderPath, string assemblyName)
+        => BuildFromFolderCore(folderPath, assemblyName, []);
+
+    /// <summary>
+    /// Builds <paramref name="mainFolder"/> as the entry compilation, first compiling
+    /// <paramref name="dependencyFolder"/> as a referenced DLL (emitted in memory).
+    /// This mirrors the MSBuildWorkspace ProjectReference relationship for in-memory tests.
+    /// </summary>
+    public static CSharpCompilation BuildFromFolderWithDependency(
+        string mainFolder,
+        string mainAssemblyName,
+        string dependencyFolder,
+        string dependencyAssemblyName)
+    {
+        // Compile the dependency project as a library.
+        var depCompilation = BuildFromFolderCore(
+            dependencyFolder,
+            dependencyAssemblyName,
+            [],
+            outputKind: OutputKind.DynamicallyLinkedLibrary);
+
+        using var stream = new System.IO.MemoryStream();
+        var emitResult = depCompilation.Emit(stream);
+        if (!emitResult.Success)
+            throw new InvalidOperationException(
+                $"Dependency compilation '{dependencyAssemblyName}' failed to emit:\n"
+                + string.Join("\n", emitResult.Diagnostics
+                    .Where(d => d.Severity == DiagnosticSeverity.Error)
+                    .Select(d => d.ToString())));
+
+        stream.Position = 0;
+        var depRef = MetadataReference.CreateFromStream(stream);
+
+        return BuildFromFolderCore(mainFolder, mainAssemblyName, [depRef]);
+    }
+
+    private static CSharpCompilation BuildFromFolderCore(
+        string folderPath,
+        string assemblyName,
+        IReadOnlyList<MetadataReference> extraRefs,
+        OutputKind outputKind = OutputKind.ConsoleApplication)
     {
         if (!Directory.Exists(folderPath))
             throw new DirectoryNotFoundException($"Source folder not found: {folderPath}");
@@ -145,9 +185,9 @@ internal static class CompilationFixture
         return CSharpCompilation.Create(
             assemblyName,
             trees,
-            SharedReferences,
+            [.. SharedReferences, .. extraRefs],
             new CSharpCompilationOptions(
-                OutputKind.ConsoleApplication,
+                outputKind,
                 nullableContextOptions: NullableContextOptions.Enable));
     }
 
