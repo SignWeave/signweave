@@ -56,11 +56,40 @@ internal static class HubExtractor
             // Only methods declared on this hub class — not inherited from Hub<T>.
             if (!SymbolEqualityComparer.Default.Equals(member.ContainingType, hub))
                 continue;
+            // Skip overrides of Hub/Hub<T> lifecycle methods (OnConnectedAsync, OnDisconnectedAsync).
+            // Chain-walk rather than name-match so the filter is general and doesn't exclude a
+            // user method that happens to share a lifecycle name but is NOT an override.
+            if (member.IsOverride && IsHubLifecycleOverride(member))
+                continue;
 
             methods.Add(BuildHubMethod(member, registry));
         }
 
         return methods.OrderBy(m => m.Name, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> when <paramref name="method"/> overrides (directly or
+    /// transitively) a method declared on <c>Microsoft.AspNetCore.SignalR.Hub</c> or
+    /// <c>Microsoft.AspNetCore.SignalR.Hub&lt;T&gt;</c>.
+    /// Chain-walks <see cref="IMethodSymbol.OverriddenMethod"/> rather than matching on name
+    /// so that a user-defined method named <c>OnConnectedAsync</c> that is NOT an override is
+    /// not filtered.
+    /// </summary>
+    private static bool IsHubLifecycleOverride(IMethodSymbol method)
+    {
+        var current = method.OverriddenMethod;
+        while (current is not null)
+        {
+            var containingDisplay = current.ContainingType.OriginalDefinition.ToDisplayString();
+            if (containingDisplay is "Microsoft.AspNetCore.SignalR.Hub"
+                                  or "Microsoft.AspNetCore.SignalR.Hub<TClient>")
+            {
+                return true;
+            }
+            current = current.OverriddenMethod;
+        }
+        return false;
     }
 
     private static IReadOnlyList<HubMethod> ExtractReceiverMethods(INamedTypeSymbol receiverInterface, TypeRegistry registry)

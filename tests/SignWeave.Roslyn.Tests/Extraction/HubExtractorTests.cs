@@ -122,6 +122,48 @@ public sealed class HubExtractorTests
         Assert.Null(fireAndForget.ReturnType);
     }
 
+    // P1a — Hub lifecycle override filtering
+
+    [Fact]
+    public void HubExtractor_ExcludesLifecycleOverrides()
+    {
+        // Overrides of OnConnectedAsync / OnDisconnectedAsync must be stripped;
+        // DoWork() is the only real server method. OnDisconnectedAsync(Exception?)
+        // must NOT drag System.Exception into the type registry.
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.SignalR;
+            using System;
+            using System.Threading.Tasks;
+            namespace Test;
+            public sealed class WorkHub : Hub
+            {
+                public override Task OnConnectedAsync() => base.OnConnectedAsync();
+                public override Task OnDisconnectedAsync(Exception? exception) => base.OnDisconnectedAsync(exception);
+                public Task DoWork() => Task.CompletedTask;
+            }
+            """);
+        var errors = compilation.GetDiagnostics()
+            .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(errors.Count == 0,
+            "Compilation errors:\n" + string.Join("\n", errors.Select(d => d.ToString())));
+
+        var registry = new TypeRegistry();
+        var discovery = Discovery.Run(compilation);
+        var hub = Assert.Single(discovery.Hubs);
+        var contract = HubExtractor.Extract(hub, registry, new FilterContext("typescript", null))!;
+
+        // Exactly one server method — the real one.
+        var only = Assert.Single(contract.ServerMethods);
+        Assert.Equal("DoWork", only.Name);
+
+        // Lifecycle overrides must be absent.
+        Assert.DoesNotContain(contract.ServerMethods, m => m.Name is "OnConnectedAsync" or "OnDisconnectedAsync");
+
+        // System.Exception must not be registered (was dragged in by OnDisconnectedAsync(Exception?)).
+        Assert.DoesNotContain(registry.SnapshotOrdered(), t => t.Name == "Exception");
+    }
+
     // ── helpers ──
 
     private static HubContract ExtractFirst(string source)
