@@ -34,6 +34,10 @@ internal static class SchemaEmitter
         var sb = new StringBuilder();
         var propertyNaming = model.Serialization.Rest.PropertyNaming;
 
+        // P3: build the set of owned type IDs so TypeRenderer can fall back to
+        // `unknown` for any NamedTypeRef whose target is an external/unmapped type.
+        var ownedIds = new HashSet<TypeId>(model.Types.Select(t => t.Id));
+
         // A polymorphic hierarchy is represented in the IR as two sibling
         // TypeDefinitions: a RecordType for the abstract base (id = "Foo") and
         // a UnionType for the discriminated union (id = "Foo:union"). In
@@ -56,7 +60,7 @@ internal static class SchemaEmitter
                     // Base of a polymorphic hierarchy — the UnionType carries the name.
                     break;
                 case RecordType record:
-                    AppendRecord(sb, record, propertyNaming);
+                    AppendRecord(sb, record, propertyNaming, ownedIds);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType);
@@ -65,7 +69,7 @@ internal static class SchemaEmitter
                     AppendUnion(sb, union, model);
                     break;
                 case AliasType alias:
-                    AppendAlias(sb, alias);
+                    AppendAlias(sb, alias, ownedIds);
                     break;
                     // PrimitiveType: skip — primitives are inlined via TypeRenderer.
             }
@@ -74,7 +78,7 @@ internal static class SchemaEmitter
         return sb.ToString();
     }
 
-    private static void AppendRecord(StringBuilder sb, RecordType record, NamingConvention propertyNaming)
+    private static void AppendRecord(StringBuilder sb, RecordType record, NamingConvention propertyNaming, HashSet<TypeId> ownedIds)
     {
         AppendXmlDocComment(sb, record.XmlDoc);
 
@@ -92,7 +96,7 @@ internal static class SchemaEmitter
         {
             AppendXmlDocComment(sb, field.XmlDoc, indent: "    ");
             var nameOut = Naming.FieldName(field, propertyNaming);
-            var typeExpr = TypeRenderer.Render(field.Type);
+            var typeExpr = TypeRenderer.Render(field.Type, ownedIds);
             var optionalMark = field.IsRequired ? "" : "?";
             var nullSuffix = field.IsNullable ? " | null" : "";
             sb.Append("    ").Append(nameOut).Append(optionalMark).Append(": ").Append(typeExpr).Append(nullSuffix).AppendLine(";");
@@ -146,11 +150,11 @@ internal static class SchemaEmitter
         sb.AppendLine(";").AppendLine();
     }
 
-    private static void AppendAlias(StringBuilder sb, AliasType alias)
+    private static void AppendAlias(StringBuilder sb, AliasType alias, HashSet<TypeId> ownedIds)
     {
         AppendXmlDocComment(sb, alias.XmlDoc);
         sb.Append("export type ").Append(Naming.TypeIdToTsName(alias.Id))
-          .Append(" = ").Append(TypeRenderer.Render(alias.Target)).AppendLine(";").AppendLine();
+          .Append(" = ").Append(TypeRenderer.Render(alias.Target, ownedIds)).AppendLine(";").AppendLine();
     }
 
     private static void AppendXmlDocComment(StringBuilder sb, string? xmlDoc, string indent = "")

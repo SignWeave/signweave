@@ -9,14 +9,22 @@ namespace SignWeave.Generators.DotNet;
 /// </summary>
 internal static class CSharpTypeRenderer
 {
-    public static string Render(TypeRef typeRef) => typeRef switch
+    /// <summary>
+    /// Renders <paramref name="typeRef"/> to a C# type expression.
+    /// When <paramref name="ownedTypes"/> is provided, any <see cref="NamedTypeRef"/>
+    /// whose <c>Target</c> is not present in the set and whose namespace is not a
+    /// known framework namespace (<c>System.*</c> / <c>Microsoft.*</c>) falls back
+    /// to <c>object</c> to avoid dangling third-party type references in generated code.
+    /// Pass <c>null</c> (the default) to suppress the ownership check.
+    /// </summary>
+    public static string Render(TypeRef typeRef, HashSet<TypeId>? ownedTypes = null) => typeRef switch
     {
         PrimitiveRef prim => RenderPrimitive(prim.Kind),
-        NamedTypeRef named => RenderNamed(named),
+        NamedTypeRef named => RenderNamed(named, ownedTypes),
         TypeParameterRef tp => tp.Name,
-        ArrayTypeRef arr => RenderArray(arr),
-        ListTypeRef list => RenderList(list),
-        MapTypeRef map => RenderMap(map),
+        ArrayTypeRef arr => RenderArray(arr, ownedTypes),
+        ListTypeRef list => RenderList(list, ownedTypes),
+        MapTypeRef map => RenderMap(map, ownedTypes),
         _ => "object",
     };
 
@@ -52,24 +60,35 @@ internal static class CSharpTypeRenderer
         _ => "object",
     };
 
-    private static string RenderNamed(NamedTypeRef named)
+    private static string RenderNamed(NamedTypeRef named, HashSet<TypeId>? ownedTypes)
     {
+        // P3: non-owned third-party type (not a BCL/framework namespace) falls back to object.
+        // Framework types (System.*, Microsoft.*) may stay — they resolve in any .NET context.
+        if (ownedTypes is not null && !ownedTypes.Contains(named.Target))
+        {
+            var typeValue = named.Target.Value;
+            var isFramework = typeValue.StartsWith("System.", StringComparison.Ordinal)
+                || typeValue.StartsWith("Microsoft.", StringComparison.Ordinal);
+            if (!isFramework)
+                return "object";
+        }
+
         var baseName = Naming.TypeIdToCsName(named.Target);
         if (named.TypeArguments.Count == 0)
             return baseName;
-        var args = string.Join(", ", named.TypeArguments.Select(Render));
+        var args = string.Join(", ", named.TypeArguments.Select(a => Render(a, ownedTypes)));
         return $"{baseName}<{args}>";
     }
 
-    private static string RenderArray(ArrayTypeRef arr)
+    private static string RenderArray(ArrayTypeRef arr, HashSet<TypeId>? ownedTypes)
     {
-        var element = Render(arr.Element);
+        var element = Render(arr.Element, ownedTypes);
         return arr.ElementNullable ? $"{element}?[]" : $"{element}[]";
     }
 
-    private static string RenderList(ListTypeRef list)
+    private static string RenderList(ListTypeRef list, HashSet<TypeId>? ownedTypes)
     {
-        var element = Render(list.Element);
+        var element = Render(list.Element, ownedTypes);
         var elementWithNull = list.ElementNullable ? element + "?" : element;
         return list.Shape switch
         {
@@ -81,10 +100,10 @@ internal static class CSharpTypeRenderer
         };
     }
 
-    private static string RenderMap(MapTypeRef map)
+    private static string RenderMap(MapTypeRef map, HashSet<TypeId>? ownedTypes)
     {
-        var key = Render(map.Key);
-        var value = Render(map.Value);
+        var key = Render(map.Key, ownedTypes);
+        var value = Render(map.Value, ownedTypes);
         var valueWithNull = map.ValueNullable ? value + "?" : value;
         return $"global::System.Collections.Generic.IReadOnlyDictionary<{key}, {valueWithNull}>";
     }

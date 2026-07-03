@@ -36,6 +36,10 @@ internal static class ContractsEmitter
         var sb = new StringBuilder();
         var stringEnumsEnabled = model.Serialization.Rest.StringEnumsEnabled;
 
+        // P3: build the set of owned type IDs so CSharpTypeRenderer can fall back to
+        // `object` for any NamedTypeRef whose target is a non-framework external type.
+        var ownedIds = new HashSet<TypeId>(model.Types.Select(t => t.Id));
+
         // Build a quick map: TypeId → UnionType (so we know which records have polymorphism wired).
         var unionByBaseId = model.Types.OfType<UnionType>()
             .ToDictionary(u => StripUnionSuffix(u.Id.Value), u => u, StringComparer.Ordinal);
@@ -54,7 +58,7 @@ internal static class ContractsEmitter
             switch (type)
             {
                 case RecordType record:
-                    AppendRecord(sb, record, unionByBaseId, baseOfVariant);
+                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, ownedIds);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, stringEnumsEnabled);
@@ -72,7 +76,8 @@ internal static class ContractsEmitter
         StringBuilder sb,
         RecordType record,
         IReadOnlyDictionary<string, UnionType> unionByBaseId,
-        IReadOnlyDictionary<string, string> baseOfVariant)
+        IReadOnlyDictionary<string, string> baseOfVariant,
+        HashSet<TypeId> ownedIds)
     {
         AppendDocComment(sb, record.XmlDoc, indent: "");
 
@@ -108,7 +113,7 @@ internal static class ContractsEmitter
         if (record.Fields.Count > 0)
         {
             sb.Append('(');
-            sb.Append(string.Join(", ", record.Fields.Select(RenderRecordParameter)));
+            sb.Append(string.Join(", ", record.Fields.Select(f => RenderRecordParameter(f, ownedIds))));
             sb.Append(')');
         }
 
@@ -121,9 +126,9 @@ internal static class ContractsEmitter
         sb.AppendLine(";").AppendLine();
     }
 
-    private static string RenderRecordParameter(FieldShape field)
+    private static string RenderRecordParameter(FieldShape field, HashSet<TypeId> ownedIds)
     {
-        var typeExpr = CSharpTypeRenderer.Render(field.Type);
+        var typeExpr = CSharpTypeRenderer.Render(field.Type, ownedIds);
         if (field.IsNullable)
             typeExpr += "?";
 

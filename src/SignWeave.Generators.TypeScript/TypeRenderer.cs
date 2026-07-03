@@ -9,14 +9,22 @@ namespace SignWeave.Generators.TypeScript;
 /// </summary>
 internal static class TypeRenderer
 {
-    public static string Render(TypeRef typeRef) => typeRef switch
+    /// <summary>
+    /// Renders <paramref name="typeRef"/> to a TypeScript type expression.
+    /// When <paramref name="ownedTypes"/> is provided, any <see cref="NamedTypeRef"/>
+    /// whose <c>Target</c> is not present in the set is an external/unmapped type
+    /// and falls back to <c>unknown</c> (prevents dangling references in generated TS).
+    /// Pass <c>null</c> (the default) to suppress the ownership check — backward-compatible
+    /// with callers that don't have model context.
+    /// </summary>
+    public static string Render(TypeRef typeRef, HashSet<TypeId>? ownedTypes = null) => typeRef switch
     {
         PrimitiveRef prim => RenderPrimitive(prim.Kind),
-        NamedTypeRef named => RenderNamed(named),
+        NamedTypeRef named => RenderNamed(named, ownedTypes),
         TypeParameterRef tp => tp.Name,
-        ArrayTypeRef arr => RenderElement(arr.Element, arr.ElementNullable) + "[]",
-        ListTypeRef list => RenderElement(list.Element, list.ElementNullable) + "[]",
-        MapTypeRef map => $"{{ [key: string]: {RenderElement(map.Value, map.ValueNullable)} }}",
+        ArrayTypeRef arr => RenderElement(arr.Element, arr.ElementNullable, ownedTypes) + "[]",
+        ListTypeRef list => RenderElement(list.Element, list.ElementNullable, ownedTypes) + "[]",
+        MapTypeRef map => $"{{ [key: string]: {RenderElement(map.Value, map.ValueNullable, ownedTypes)} }}",
         _ => "unknown",
     };
 
@@ -39,19 +47,23 @@ internal static class TypeRenderer
         _ => "unknown",
     };
 
-    private static string RenderNamed(NamedTypeRef named)
+    private static string RenderNamed(NamedTypeRef named, HashSet<TypeId>? ownedTypes)
     {
+        // P3: external/unmapped type — not a known BCL primitive and not an owned emitted type.
+        if (ownedTypes is not null && !ownedTypes.Contains(named.Target))
+            return "unknown";
+
         var baseName = Naming.TypeIdToTsName(named.Target);
         if (named.TypeArguments.Count == 0)
             return baseName;
 
-        var args = string.Join(", ", named.TypeArguments.Select(Render));
+        var args = string.Join(", ", named.TypeArguments.Select(a => Render(a, ownedTypes)));
         return $"{baseName}<{args}>";
     }
 
-    private static string RenderElement(TypeRef element, bool nullable)
+    private static string RenderElement(TypeRef element, bool nullable, HashSet<TypeId>? ownedTypes)
     {
-        var rendered = Render(element);
+        var rendered = Render(element, ownedTypes);
         if (!nullable)
             return rendered;
 
