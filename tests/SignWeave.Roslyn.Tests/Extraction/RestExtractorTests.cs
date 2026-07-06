@@ -438,7 +438,61 @@ public sealed class RestExtractorTests
         Assert.DoesNotContain(op.Responses, r => r.StatusCode == 400);
     }
 
+    // Method-level filter attributes — per-action scoping (co-dev fix).
+    // A [ClientExclude] on a single controller ACTION must omit only that action for the
+    // targeted target, while the sibling action AND the class stay included; a different
+    // target keeps the excluded action.
+
+    [Fact]
+    public void Method_Level_ClientExclude_Omits_Only_That_Action_For_Targeted_Target()
+    {
+        const string source = """
+            using SignWeave;
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            [Route("messages")]
+            public sealed class MessagesController : ControllerBase
+            {
+                [HttpGet] public ActionResult<int> List() => 0;
+
+                [HttpPost("{id}/uses")]
+                [ClientExclude(Targets = new[] { "vue" })]
+                public ActionResult RecordUse(int id) => Ok();
+            }
+            """;
+
+        // Target "vue": the excluded action is gone; the sibling action + the class remain.
+        var vue = ExtractForTarget(source, "vue");
+        Assert.NotNull(vue);                       // the class itself stays included
+        Assert.Equal("Messages", vue!.Name);
+        var op = Assert.Single(vue.Operations);    // only the sibling survives
+        Assert.Equal("List", op.Name);
+        Assert.DoesNotContain(vue.Operations, o => o.Name == "RecordUse");
+
+        // A different target ("dotnet"): the excluded action is kept.
+        var dotnet = ExtractForTarget(source, "dotnet");
+        Assert.NotNull(dotnet);
+        Assert.Equal(2, dotnet!.Operations.Count);
+        Assert.Contains(dotnet.Operations, o => o.Name == "RecordUse");
+        Assert.Contains(dotnet.Operations, o => o.Name == "List");
+    }
+
     // ── helpers ──
+
+    private static RestResource? ExtractForTarget(string source, string target)
+    {
+        var compilation = CompilationFixture.Build(source);
+        var diagnostics = compilation.GetDiagnostics()
+            .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(diagnostics.Count == 0,
+            "Compilation errors:\n" + string.Join("\n", diagnostics.Select(d => d.ToString())));
+
+        var discovery = Discovery.Run(compilation);
+        var controller = Assert.Single(discovery.Controllers);
+        return RestExtractor.Extract(controller, new TypeRegistry(), new FilterContext(target, null));
+    }
 
     private static RestResource ExtractFirst(string source, bool lowercaseUrls = false)
     {

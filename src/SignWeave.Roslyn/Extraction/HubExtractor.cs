@@ -24,10 +24,10 @@ internal static class HubExtractor
                 ? discovery.HubClass.Name[..^"Hub".Length]
                 : discovery.HubClass.Name);
 
-        var serverMethods = ExtractServerMethods(discovery.HubClass, registry);
+        var serverMethods = ExtractServerMethods(discovery.HubClass, registry, filter, decision);
         var receiverMethods = discovery.ReceiverInterface is null
             ? Array.Empty<HubMethod>()
-            : ExtractReceiverMethods(discovery.ReceiverInterface, registry);
+            : ExtractReceiverMethods(discovery.ReceiverInterface, registry, filter, decision);
 
         TypeRef? receiverInterfaceRef = discovery.ReceiverInterface is null
             ? null
@@ -44,7 +44,8 @@ internal static class HubExtractor
         };
     }
 
-    private static IReadOnlyList<HubMethod> ExtractServerMethods(INamedTypeSymbol hub, TypeRegistry registry)
+    private static IReadOnlyList<HubMethod> ExtractServerMethods(
+        INamedTypeSymbol hub, TypeRegistry registry, FilterContext filter, FilterDecision classDecision)
     {
         var methods = new List<HubMethod>();
         foreach (var member in hub.GetMembers().OfType<IMethodSymbol>())
@@ -62,7 +63,9 @@ internal static class HubExtractor
             if (member.IsOverride && IsHubLifecycleOverride(member))
                 continue;
 
-            methods.Add(BuildHubMethod(member, registry));
+            var built = BuildHubMethod(member, registry, filter, classDecision);
+            if (built is not null)
+                methods.Add(built);
         }
 
         return methods.OrderBy(m => m.Name, StringComparer.Ordinal).ToList();
@@ -96,7 +99,8 @@ internal static class HubExtractor
         return false;
     }
 
-    private static IReadOnlyList<HubMethod> ExtractReceiverMethods(INamedTypeSymbol receiverInterface, TypeRegistry registry)
+    private static IReadOnlyList<HubMethod> ExtractReceiverMethods(
+        INamedTypeSymbol receiverInterface, TypeRegistry registry, FilterContext filter, FilterDecision classDecision)
     {
         var methods = new List<HubMethod>();
         foreach (var member in receiverInterface.GetMembers().OfType<IMethodSymbol>())
@@ -104,14 +108,24 @@ internal static class HubExtractor
             if (member.MethodKind != MethodKind.Ordinary)
                 continue;
 
-            methods.Add(BuildHubMethod(member, registry, forceVoidReturn: true));
+            var built = BuildHubMethod(member, registry, filter, classDecision, forceVoidReturn: true);
+            if (built is not null)
+                methods.Add(built);
         }
 
         return methods.OrderBy(m => m.Name, StringComparer.Ordinal).ToList();
     }
 
-    private static HubMethod BuildHubMethod(IMethodSymbol method, TypeRegistry registry, bool forceVoidReturn = false)
+    private static HubMethod? BuildHubMethod(
+        IMethodSymbol method, TypeRegistry registry, FilterContext filter, FilterDecision classDecision,
+        bool forceVoidReturn = false)
     {
+        // Apply the method-level filter: a [ClientExclude] on this hub method (or an inherited
+        // class-level exclude) skips it entirely — mirroring how an excluded hub returns null.
+        var methodDecision = filter.ResolveMember(method, classDecision);
+        if (!methodDecision.IsIncluded)
+            return null;
+
         var parameters = new List<HubParameter>();
         foreach (var param in method.Parameters)
         {
@@ -142,7 +156,7 @@ internal static class HubExtractor
             ReturnType = returnRef,
             IsStreaming = false,
             XmlDoc = XmlDocReader.GetSummary(method),
-            Filter = FilterMetadata.Empty,
+            Filter = filter.ToMetadata(methodDecision),
         };
     }
 

@@ -225,7 +225,59 @@ public sealed class HubExtractorTests
         Assert.DoesNotContain(contract.ServerMethods, m => m.Name == "OnConnectedAsync");
     }
 
+    // Method-level filter attributes — per-hub-method scoping (co-dev fix).
+    // A [ClientExclude] on a single hub server METHOD must omit only that method for the
+    // targeted target, while the sibling method AND the hub stay included; a different
+    // target keeps the excluded method.
+
+    [Fact]
+    public void Method_Level_ClientExclude_On_Hub_Method_Omits_Only_That_Method_For_Targeted_Target()
+    {
+        const string source = """
+            using SignWeave;
+            using Microsoft.AspNetCore.SignalR;
+            using System.Threading.Tasks;
+            namespace Test;
+            public interface IClient { Task Notify(string m); }
+            public sealed class ChatHub : Hub<IClient>
+            {
+                public Task Send(string m) => Task.CompletedTask;
+
+                [ClientExclude(Targets = new[] { "vue" })]
+                public Task AdminBroadcast(string m) => Task.CompletedTask;
+            }
+            """;
+
+        // Target "vue": AdminBroadcast excluded; Send + the hub remain.
+        var vue = ExtractForTarget(source, "vue");
+        Assert.NotNull(vue);
+        var only = Assert.Single(vue!.ServerMethods);
+        Assert.Equal("Send", only.Name);
+        Assert.DoesNotContain(vue.ServerMethods, m => m.Name == "AdminBroadcast");
+
+        // A different target ("dotnet"): AdminBroadcast is kept.
+        var dotnet = ExtractForTarget(source, "dotnet");
+        Assert.NotNull(dotnet);
+        Assert.Equal(2, dotnet!.ServerMethods.Count);
+        Assert.Contains(dotnet.ServerMethods, m => m.Name == "AdminBroadcast");
+        Assert.Contains(dotnet.ServerMethods, m => m.Name == "Send");
+    }
+
     // ── helpers ──
+
+    private static HubContract? ExtractForTarget(string source, string target)
+    {
+        var compilation = CompilationFixture.Build(source);
+        var diagnostics = compilation.GetDiagnostics()
+            .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(diagnostics.Count == 0,
+            "Compilation errors:\n" + string.Join("\n", diagnostics.Select(d => d.ToString())));
+
+        var discovery = Discovery.Run(compilation);
+        var hub = Assert.Single(discovery.Hubs);
+        return HubExtractor.Extract(hub, new TypeRegistry(), new FilterContext(target, null));
+    }
 
     private static HubContract ExtractFirst(string source)
     {

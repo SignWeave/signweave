@@ -68,7 +68,7 @@ internal static class RestExtractor
             if (HasAttribute(member, NonActionAttributeFullName))
                 continue;
 
-            var operation = TryBuildOperation(member, registry, controllerSegment, lowercaseUrls);
+            var operation = TryBuildOperation(member, registry, controllerSegment, lowercaseUrls, filter, decision);
             if (operation is not null)
                 operations.Add(operation);
         }
@@ -88,7 +88,9 @@ internal static class RestExtractor
         IMethodSymbol method,
         TypeRegistry registry,
         string controllerSegment,
-        bool lowercaseUrls)
+        bool lowercaseUrls,
+        FilterContext filter,
+        FilterDecision classDecision)
     {
         RestMethod? httpMethod = null;
         string path = string.Empty;
@@ -112,6 +114,14 @@ internal static class RestExtractor
         }
 
         if (httpMethod is null)
+            return null;
+
+        // Apply the method-level filter: a [ClientExclude] on this action (or an inherited
+        // class-level exclude) skips it entirely — mirroring how an excluded controller returns
+        // null. Since generators iterate resource.Operations directly, skipping here is what
+        // actually removes the action from the emitted client.
+        var operationDecision = filter.ResolveMember(method, classDecision);
+        if (!operationDecision.IsIncluded)
             return null;
 
         var routeParamNames = ExtractRouteParamNames(path);
@@ -184,7 +194,7 @@ internal static class RestExtractor
             Body = body,
             Responses = responses,
             XmlDoc = XmlDocReader.GetSummary(method),
-            Filter = FilterMetadata.Empty,
+            Filter = filter.ToMetadata(operationDecision),
         };
     }
 
