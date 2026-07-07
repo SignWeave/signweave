@@ -242,19 +242,29 @@ internal static class RestClientEmitter
 
     private static string BuildParameterList(RestOperation op)
     {
+        // Required parameters MUST precede optional ones, otherwise TypeScript rejects the
+        // signature (TS1016: "A required parameter cannot follow an optional parameter").
+        // The body is always required, so it — like required path/query params — has to come
+        // before any optional query param. Emission order: path (always required) → required
+        // query → body → optional query LAST. The method body maps params by name, so this
+        // reordering does not affect path substitution, the query object, or JSON.stringify(body).
         var parts = new List<string>();
 
         // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path))
             parts.Add(BuildParameterDecl(p));
 
-        // Query params (preserve declaration order).
-        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query))
+        // Required query params (preserve declaration order).
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && x.IsRequired))
             parts.Add(BuildParameterDecl(p));
 
-        // Body, if any.
+        // Body, if any — always required.
         if (op.Body is not null)
             parts.Add("body: " + TypeRenderer.Render(op.Body.Type));
+
+        // Optional query params LAST (preserve declaration order).
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
+            parts.Add(BuildParameterDecl(p));
 
         return string.Join(", ", parts);
     }

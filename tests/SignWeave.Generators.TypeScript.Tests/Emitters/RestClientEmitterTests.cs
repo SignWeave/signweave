@@ -217,6 +217,77 @@ public sealed class RestClientEmitterTests
     }
 
     [Fact]
+    public void Emits_Required_Body_Before_Optional_Query_Param()
+    {
+        // A POST /teams/{id}/members shape: a required path param,
+        // an optional query param, and a required body. Naive path→query→body ordering
+        // would emit `addMember(id, notifyOwner?, body)` — a required param after an
+        // optional one, which is TS1016. Required params must precede optional ones.
+        var resource = new RestResource
+        {
+            Name = "Teams",
+            RoutePrefix = "teams",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "AddMember",
+                    Method = RestMethod.Post,
+                    Path = "{id}/members",
+                    Parameters =
+                    [
+                        new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Path, IsRequired = true },
+                        new RestParameter { Name = "notifyOwner", Type = new PrimitiveRef(PrimitiveKind.Boolean), Location = RestParameterLocation.Query, IsRequired = false },
+                    ],
+                    Body = new RestBody { Type = new NamedTypeRef { Target = new TypeId("Test.AddTeamMemberRequest") }, ContentType = "application/json" },
+                    Responses = [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.TeamMember") } }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+        var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        // The required body must precede the optional query param in the emitted signature.
+        Assert.Contains("addMember(id: string, body: AddTeamMemberRequest, notifyOwner?: boolean): Promise<TeamMember>;", client);
+
+        // Guard against regression: no required parameter (one without `?`) may follow an
+        // optional one (`?:`) within any emitted method signature.
+        AssertNoRequiredParamAfterOptional(client);
+    }
+
+    /// <summary>
+    /// Scans every emitted method signature for the TS1016 shape: a required parameter
+    /// (declared as <c>name: Type</c>) following an optional one (<c>name?: Type</c>).
+    /// </summary>
+    private static void AssertNoRequiredParamAfterOptional(string client)
+    {
+        foreach (System.Text.RegularExpressions.Match m in
+                 System.Text.RegularExpressions.Regex.Matches(client, @"\(([^()]*)\)\s*:\s*Promise<"))
+        {
+            var paramList = m.Groups[1].Value;
+            if (string.IsNullOrWhiteSpace(paramList))
+                continue;
+
+            var seenOptional = false;
+            foreach (var raw in paramList.Split(','))
+            {
+                var part = raw.Trim();
+                if (part.Length == 0)
+                    continue;
+                var name = part.Split(':')[0].Trim();
+                var isOptional = name.EndsWith("?", StringComparison.Ordinal);
+                if (isOptional)
+                    seenOptional = true;
+                else
+                    Assert.False(seenOptional, $"Required parameter '{name}' follows an optional one in signature: ({paramList})");
+            }
+        }
+    }
+
+    [Fact]
     public void Emits_Status_Discriminated_Union_For_Multi_Status_Operation()
     {
         var resource = new RestResource
