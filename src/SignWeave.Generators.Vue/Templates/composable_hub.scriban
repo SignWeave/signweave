@@ -20,7 +20,7 @@ export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
 
     const builder = new HubConnectionBuilder().withUrl(options.url, {
         accessTokenFactory: options.accessTokenFactory,
-    });
+    }).withAutomaticReconnect();
     const connection: HubConnection = builder.build();
 
     connection.onreconnecting(() => { state.value = HubConnectionState.Reconnecting; });
