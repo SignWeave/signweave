@@ -321,4 +321,120 @@ public sealed class RestClientEmitterTests
         Assert.Contains("case 404: return { status: 404 };", client);
         Assert.Contains("default: return { status: response.status, body: response.body };", client);
     }
+
+    [Fact]
+    public void Emits_Status_Guard_That_Throws_ApiError_For_Bare_Return_Operation()
+    {
+        // A single-success-status endpoint (e.g. Ok<T[]>) previously generated a bare
+        // `return JSON.parse(response.body) as T[];` with NO status check — a non-2xx body
+        // would silently mis-type or throw a raw SyntaxError. It must guard first.
+        var resource = new RestResource
+        {
+            Name = "Verifications",
+            RoutePrefix = "verifications",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "List",
+                    Method = RestMethod.Get,
+                    Path = "",
+                    Parameters = [],
+                    Responses = [new RestResponse { StatusCode = 200, Type = new ArrayTypeRef { Element = new NamedTypeRef { Target = new TypeId("Test.Verification") } } }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+        var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        // Guard is emitted before the parse, throwing the typed error on any non-2xx.
+        Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, response.body);", client);
+        // Success path still parses; the return type is unchanged.
+        Assert.Contains("return JSON.parse(response.body) as Verification[];", client);
+        // The typed error is imported from the runtime (value import, not type-only).
+        Assert.Contains("import { ApiError } from \"./runtime/http-adapter\";", client);
+    }
+
+    [Fact]
+    public void Runtime_Adapter_Defines_ApiError_Class_With_Status_And_Body()
+    {
+        var files = RestClientEmitter.Emit(BuildModel(), DefaultOptions);
+        var runtime = files.First(f => f.RelativePath == "runtime/http-adapter.ts").Contents;
+
+        Assert.Contains("export class ApiError extends Error {", runtime);
+        Assert.Contains("public readonly status: number", runtime);
+        Assert.Contains("public readonly body: string", runtime);
+    }
+
+    [Fact]
+    public void Does_Not_Import_ApiError_When_No_Bare_Return_Operation_Exists()
+    {
+        // A resource whose only op is a void (204) response never emits a bare-return-throw,
+        // so the ApiError value import must NOT be added (keeps the surface byte-identical).
+        var resource = new RestResource
+        {
+            Name = "Things",
+            RoutePrefix = "things",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "Delete",
+                    Method = RestMethod.Delete,
+                    Path = "{id:guid}",
+                    Parameters = [new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.Guid), Location = RestParameterLocation.Path, IsRequired = true }],
+                    Responses = [new RestResponse { StatusCode = 204, Type = null }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+        var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        Assert.DoesNotContain("import { ApiError }", client);
+    }
+
+    [Fact]
+    public void Guards_Every_Scalar_Query_Param_Against_Null_And_Undefined()
+    {
+        // Non-nullable OPTIONAL scalar (`limit?: number`): previously emitted `String(limit)`
+        // unconditionally, so a runtime-undefined serialized to the literal "undefined"
+        // (produced ?limit=undefined → HTTP 400). Every scalar query param must guard uniformly.
+        var resource = new RestResource
+        {
+            Name = "Foos",
+            RoutePrefix = "foos",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "List",
+                    Method = RestMethod.Get,
+                    Path = "",
+                    Parameters =
+                    [
+                        new RestParameter { Name = "limit", Type = new PrimitiveRef(PrimitiveKind.Int32), Location = RestParameterLocation.Query, IsRequired = false },
+                        new RestParameter { Name = "cursor", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Query, IsRequired = false, IsNullable = true },
+                    ],
+                    Responses = [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.FooDto") } }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+        var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        // Uniform guard applied regardless of declared nullability or scalar type.
+        Assert.Contains("limit: limit == null ? undefined : String(limit),", client);
+        Assert.Contains("cursor: cursor == null ? undefined : String(cursor),", client);
+        // The unconditional-String() shape that turned undefined into "undefined" is gone.
+        Assert.DoesNotContain("limit: String(limit)", client);
+    }
 }

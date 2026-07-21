@@ -28,6 +28,7 @@ internal static class RestClientEmitter
         so["ir_version"] = options.IrVersion;
         so["body"] = body;
         so["schema_import"] = BuildSchemaImport(model);
+        so["needs_api_error"] = ModelNeedsApiError(model);
         ctx.PushGlobal(so);
 
         return new EmittedFile("rest-client.ts", template.Render(ctx));
@@ -184,10 +185,21 @@ internal static class RestClientEmitter
             }
             else
             {
+                // Bare-return form (single success status). Guard against a non-2xx BEFORE parsing:
+                // otherwise a wrong-shape error body is silently mis-typed or throws a raw SyntaxError.
+                // The return type is unchanged — only the error path differs.
+                sb.AppendLine("            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, response.body);");
                 sb.Append("            return JSON.parse(response.body) as ").Append(ret).AppendLine(";");
             }
         }
     }
+
+    /// <summary>
+    /// True when the model contains at least one operation that emits the bare-return form
+    /// (single success status with a typed body) — the only form that references <c>ApiError</c>.
+    /// </summary>
+    private static bool ModelNeedsApiError(Model model)
+        => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2 && BuildReturnType(op) != "void"));
 
     private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op)
     {
@@ -205,13 +217,13 @@ internal static class RestClientEmitter
 
     private static string QueryValueExpression(RestParameter p)
     {
-        // For non-string types, we still String() them; null/undefined handling happens at the adapter level.
-        var rendered = TypeRenderer.Render(p.Type);
-        if (rendered == "string")
-            return p.Name + (p.IsNullable ? " ?? undefined" : "");
-        return p.IsNullable
-            ? $"{p.Name} == null ? undefined : String({p.Name})"
-            : $"String({p.Name})";
+        // Guard EVERY scalar query param uniformly against null AND undefined before String()-ing.
+        // A non-nullable optional (`?:`) param that is undefined at runtime must drop out of the
+        // query rather than serialize to the literal "undefined" (which produced ?limit=undefined
+        // → HTTP 400). `== null` catches both null and undefined; the guarded `undefined` is omitted
+        // by the adapter. Do NOT special-case by declared nullability or scalar type — String() on a
+        // string is an identity no-op.
+        return $"{p.Name} == null ? undefined : String({p.Name})";
     }
 
     private static string ReplacePathParams(string path, IReadOnlyList<RestParameter> pathParams)

@@ -19,3 +19,17 @@ export interface HttpResponse {
     status: number;
     body: string;
 }
+
+/**
+ * Thrown by generated bare-return client methods when the response status is not 2xx,
+ * so callers get a typed failure instead of a mis-parsed body or a raw SyntaxError.
+ */
+export class ApiError extends Error {
+    constructor(
+        public readonly status: number,
+        public readonly body: string,
+    ) {
+        super(`HTTP ${status}`);
+        this.name = "ApiError";
+    }
+}
