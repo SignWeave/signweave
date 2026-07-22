@@ -352,8 +352,12 @@ public sealed class HubClientEmitterTests
             Filter = FilterMetadata.Empty,
         }), DefaultOptions);
 
-        Assert.Contains("private bool _disposed;", file.Contents);
-        Assert.Contains("if (_disposed) throw new global::System.ObjectDisposedException(GetType().FullName);", file.Contents);
+        // Atomic flag: an int-backed field so DisposeAsync can guard via Interlocked.Exchange.
+        Assert.Contains("private int _disposed;", file.Contents);
+        Assert.Contains("if (_disposed != 0) throw new global::System.ObjectDisposedException(GetType().FullName);", file.Contents);
+        // The old non-atomic bool shape must be gone.
+        Assert.DoesNotContain("private bool _disposed;", file.Contents);
+        Assert.DoesNotContain("if (_disposed) throw", file.Contents);
     }
 
     [Fact]
@@ -368,11 +372,14 @@ public sealed class HubClientEmitterTests
             Filter = FilterMetadata.Empty,
         }), DefaultOptions);
 
-        // DisposeAsync must early-return if already disposed, set the flag, drain the gate
-        // (no ct), stop+dispose the connection inside the gate, then dispose the gate after
-        // releasing — this prevents tearing the gate down underneath an in-flight WaitAsync.
-        Assert.Contains("if (_disposed) return;", file.Contents);
-        Assert.Contains("_disposed = true;", file.Contents);
+        // DisposeAsync must atomically claim the disposed flag and early-return if a concurrent
+        // caller already claimed it (no non-atomic check/set race), drain the gate (no ct),
+        // stop+dispose the connection inside the gate, then dispose the gate after releasing —
+        // this prevents tearing the gate down underneath an in-flight WaitAsync.
+        Assert.Contains("if (global::System.Threading.Interlocked.Exchange(ref _disposed, 1) != 0) return;", file.Contents);
+        // The old non-atomic check-then-set pair must be gone.
+        Assert.DoesNotContain("if (_disposed) return;", file.Contents);
+        Assert.DoesNotContain("_disposed = true;", file.Contents);
         Assert.Contains("await _connectGate.WaitAsync().ConfigureAwait(false);", file.Contents);
         Assert.Contains("await _connection.DisposeAsync().ConfigureAwait(false);", file.Contents);
         Assert.Contains("_connectGate.Dispose();", file.Contents);
@@ -429,6 +436,6 @@ public sealed class HubClientEmitterTests
             nextMethodIndex = file.Contents.Length;
         var stopBody = file.Contents.Substring(stopIndex, nextMethodIndex - stopIndex);
 
-        Assert.Contains("if (_disposed) throw new global::System.ObjectDisposedException(GetType().FullName);", stopBody);
+        Assert.Contains("if (_disposed != 0) throw new global::System.ObjectDisposedException(GetType().FullName);", stopBody);
     }
 }
