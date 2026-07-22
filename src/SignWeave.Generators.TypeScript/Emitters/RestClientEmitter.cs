@@ -197,9 +197,11 @@ internal static class RestClientEmitter
     /// <summary>
     /// True when the model contains at least one operation that emits the bare-return form
     /// (single success status with a typed body) — the only form that references <c>ApiError</c>.
+    /// Checks the response <c>Type</c> directly rather than rendering the return-type string, so
+    /// the predicate does not depend on <see cref="BuildReturnType"/>'s <c>"void"</c> sentinel.
     /// </summary>
     private static bool ModelNeedsApiError(Model model)
-        => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2 && BuildReturnType(op) != "void"));
+        => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2 && op.Responses.FirstOrDefault()?.Type is not null));
 
     private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op)
     {
