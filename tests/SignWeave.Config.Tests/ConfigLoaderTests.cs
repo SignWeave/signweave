@@ -38,6 +38,18 @@ public sealed class ConfigLoaderTests
     }
 
     [Fact]
+    public void Parse_Rejects_Unrecognised_SignalR_PropertyNaming_Value()
+    {
+        // The signalR surface override is validated eagerly too — even though only the REST
+        // override is consumed downstream — so an invalid value is never silently accepted.
+        const string yaml = "serialization:\n  signalR:\n    propertyNaming: bogusCase\n";
+
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
+        Assert.Contains("propertyNaming", ex.Message);
+        Assert.Contains("bogusCase", ex.Message);
+    }
+
+    [Fact]
     public void Parse_Empty_Yaml_Returns_Empty_Config()
     {
         var cfg = ConfigLoader.Parse("");

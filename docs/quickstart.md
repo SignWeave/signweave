@@ -135,8 +135,8 @@ Leaving it unset keeps detection unchanged. Scope is REST only — SignalR uses
 **The MSBuild task reports "BackendProject not found" with a path that looks relative.**
 The `Include=` path is resolved relative to the consumer csproj. If your backend lives two directories up, use `..\..\Backend\Backend.csproj`. Check the absolute path in the error message.
 
-**The task logs a parser warning about `JsonStringEnumConverter`.**
-`JsonOptionsDetector` walks the `Program.cs` of your backend to detect naming policies. If it can't find the converter registration, it falls back to a sensible default and logs a warning. Most of the time this is harmless. To silence it and pin the REST casing explicitly, set `serialization.rest.propertyNaming` in `signweave.yaml` (see "Forcing the REST JSON naming policy" above). See also [ADR 0009](adr/0009-enum-naming-from-programcs.md).
+**The task logs a warning that it couldn't detect a JSON registration for a surface.**
+`JsonOptionsDetector` walks the `Program.cs` of your backend to detect the naming policies (both property naming and enum naming). If it can't find any JSON registration chain for a surface (e.g. no `AddJsonOptions` / `ConfigureHttpJsonOptions` for REST), it falls back to sensible defaults and logs a warning. Most of the time this is harmless. To silence it for REST and pin the casing explicitly, set `serialization.rest.propertyNaming` in `signweave.yaml` (see "Forcing the REST JSON naming policy" above). See also [ADR 0009](adr/0009-enum-naming-from-programcs.md).
 
 **`signweave.yaml` fails to parse.**
 YAML is strict about indentation (two spaces) and `:` spacing. Run `signweave generate` with the same `--config` path and read the stderr — parse errors point at the exact line.
