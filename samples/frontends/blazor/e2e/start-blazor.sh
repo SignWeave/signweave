@@ -57,11 +57,15 @@ run_with_retry() {
     done
 }
 
-run_with_retry "restore (browser-wasm)" \
-    dotnet restore ../SampleBackend.Blazor.csproj --runtime browser-wasm --force --nologo || exit 1
-
-run_with_retry "build" \
-    dotnet build ../SampleBackend.Blazor.csproj --no-restore --nologo || exit 1
+# Retry restore+build AS A UNIT: the browser-wasm restore can exit 0 yet leave the
+# framework references unresolved for the wasm TFM (observed intermittently as CS0234
+# in the build phase). Re-running `build --no-restore` alone cannot recover that --
+# only a fresh `--force` restore does -- so each attempt re-restores before rebuilding.
+restore_and_build() {
+    dotnet restore ../SampleBackend.Blazor.csproj --runtime browser-wasm --force --nologo \
+        && dotnet build ../SampleBackend.Blazor.csproj --no-restore --nologo
+}
+run_with_retry "restore+build (browser-wasm)" restore_and_build || exit 1
 
 log "launch: dotnet run --urls http://localhost:5176"
 exec dotnet run --project ../SampleBackend.Blazor.csproj --no-build --no-launch-profile --urls http://localhost:5176
