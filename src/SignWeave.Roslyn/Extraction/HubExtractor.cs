@@ -130,7 +130,9 @@ internal static class HubExtractor
 
         // SignalR injects a CancellationToken into a hub method ONLY when the method streams
         // (IAsyncEnumerable<T> / ChannelReader<T>). Detection is purely return-type based.
-        var isStreaming = IsStreamingHubMethod(method);
+        // Receiver-interface methods (forceVoidReturn) are client-side handlers, not server hub
+        // methods, so they are never a server-streaming invocation regardless of return shape.
+        var isStreaming = !forceVoidReturn && IsStreamingHubMethod(method);
 
         var parameters = new List<HubParameter>();
         foreach (var param in method.Parameters)
@@ -185,7 +187,7 @@ internal static class HubExtractor
              + "streaming hub methods; for a non-streaming method it treats the parameter as a client wire "
              + "argument, so the generated client omits it and the server expects one more argument than the "
              + "client sends — the method is uncallable. Remove the CancellationToken parameter and use "
-             + "Hub.Context.ConnectionAborted inside the method instead.";
+             + "Context.ConnectionAborted inside the method instead.";
     }
 
     /// <summary>
