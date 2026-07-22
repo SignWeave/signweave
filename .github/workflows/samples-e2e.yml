@@ -71,3 +71,16 @@ jobs:
           path: samples/frontends/${{ matrix.frontend }}/**/playwright-report/
           if-no-files-found: ignore
           retention-days: 7
+
+      # The Blazor browser-wasm launch runs as a Playwright webServer; if it
+      # fails before any test, there is no Playwright report. start-blazor.sh
+      # tees the restore/build/run output here so the failing phase is
+      # recoverable even in that case.
+      - name: Upload Blazor webServer log on failure
+        if: failure() && matrix.frontend == 'blazor'
+        uses: actions/upload-artifact@v4
+        with:
+          name: blazor-webserver-log
+          path: samples/frontends/blazor/e2e/start-blazor.log
+          if-no-files-found: ignore
+          retention-days: 7

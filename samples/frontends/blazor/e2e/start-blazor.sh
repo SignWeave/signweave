@@ -2,8 +2,65 @@
 # Blazor-WASM-on-.NET-10 launch sequence for Playwright.
 # dotnet's implicit restore omits the browser-wasm RID and trips NETSDK1047,
 # so we run restore + build + run as three explicit phases.
+#
+# The restore/build phases are wrapped in a small bounded retry: the
+# `--runtime browser-wasm --force` restore fetches the WASM runtime pack fresh
+# and is prone to transient CI failures (network / workload-version drift on the
+# hosted runner image / resource pressure). A genuine, persistent error STILL
+# fails after the retries are exhausted -- only transients are absorbed, real
+# build breaks are never masked. Combined phase output is appended to a log file
+# and, on final failure, echoed to stdout so the offending phase is diagnosable
+# (Playwright otherwise suppresses webServer output; the workflow also uploads
+# this log as an artifact on failure).
 
 set -e
-dotnet restore ../SampleBackend.Blazor.csproj --runtime browser-wasm --force --nologo
-dotnet build ../SampleBackend.Blazor.csproj --no-restore --nologo
+
+LOG_FILE="${BLAZOR_E2E_LOG:-start-blazor.log}"
+MAX_ATTEMPTS="${BLAZOR_E2E_MAX_ATTEMPTS:-3}"
+BACKOFF_SECS="${BLAZOR_E2E_BACKOFF_SECS:-3}"
+: >"$LOG_FILE"
+
+log() {
+    printf '[start-blazor] %s\n' "$1" | tee -a "$LOG_FILE"
+}
+
+# run_with_retry LABEL CMD [ARGS...]
+# Runs CMD up to MAX_ATTEMPTS times with a linear backoff, appending its combined
+# output to LOG_FILE. Returns the command's real exit status on persistent
+# failure so the caller's `|| exit` still fails the launch. Because every call
+# site is an `... || exit` OR-list, errexit is suspended inside this function, so
+# a failed attempt cannot trip `set -e` mid-loop -- the retry decision is made
+# explicitly from the captured status below.
+run_with_retry() {
+    label=$1
+    shift
+    attempt=1
+    while [ "$attempt" -le "$MAX_ATTEMPTS" ]; do
+        log "$label: attempt $attempt/$MAX_ATTEMPTS"
+        # `cmd && return 0` keeps a failure out of any inherited errexit (the
+        # command's status is tested), so on failure we fall through and read
+        # the real exit code instead of aborting.
+        "$@" >>"$LOG_FILE" 2>&1 && return 0
+        rc=$?
+        if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+            log "$label: FAILED after $MAX_ATTEMPTS attempts (exit $rc) -- genuine failure, giving up"
+            echo "----- start-blazor: last output of '$label' -----"
+            tail -n 200 "$LOG_FILE" 2>/dev/null || cat "$LOG_FILE"
+            echo "----- start-blazor: end of $LOG_FILE -----"
+            return "$rc"
+        fi
+        backoff=$((attempt * BACKOFF_SECS))
+        log "$label: attempt $attempt failed (exit $rc); retrying in ${backoff}s (assuming transient)"
+        sleep "$backoff"
+        attempt=$((attempt + 1))
+    done
+}
+
+run_with_retry "restore (browser-wasm)" \
+    dotnet restore ../SampleBackend.Blazor.csproj --runtime browser-wasm --force --nologo || exit 1
+
+run_with_retry "build" \
+    dotnet build ../SampleBackend.Blazor.csproj --no-restore --nologo || exit 1
+
+log "launch: dotnet run --urls http://localhost:5176"
 exec dotnet run --project ../SampleBackend.Blazor.csproj --no-build --no-launch-profile --urls http://localhost:5176
