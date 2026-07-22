@@ -27,10 +27,11 @@ log() {
 # run_with_retry LABEL CMD [ARGS...]
 # Runs CMD up to MAX_ATTEMPTS times with a linear backoff, appending its combined
 # output to LOG_FILE. Returns the command's real exit status on persistent
-# failure so the caller's `|| exit` still fails the launch. Because every call
-# site is an `... || exit` OR-list, errexit is suspended inside this function, so
-# a failed attempt cannot trip `set -e` mid-loop -- the retry decision is made
-# explicitly from the captured status below.
+# failure so the caller's `|| exit` still fails the launch. errexit stays safe
+# NOT because of the caller's `|| exit`, but because each attempt runs as the left
+# side of `... && return 0` below: POSIX exempts any non-final command of an AND-OR
+# list from `set -e`, so a failed attempt does not abort -- execution falls through
+# to capture `$?` and decide whether to retry (portable across bash and dash).
 run_with_retry() {
     label=$1
     shift
