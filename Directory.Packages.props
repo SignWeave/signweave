@@ -44,8 +44,10 @@
          plus the earlier GHSA-37gx-xxp4-5rgx + GHSA-w3x6-4m5h-cxqf. The 8.0.x line has NO
          patched build — the latest 8.0.4 is still flagged by all four Jan-2026 advisories;
          the fix ships only in 9.0.18 / 10.0.10. Tasks.Core 17.12.50 requests Xml 8.0.0 as a
-         net9-TFM transitive, but every consumer targets net10.0, so we override up to 10.0.10
-         (matches the net10.0 shared framework; a straight upgrade, no downgrade). -->
+         net9-TFM transitive, but SignWeave.Roslyn — the only project that references this
+         package — targets net10.0, so we override up to 10.0.10 (matches the net10.0 shared
+         framework; a straight upgrade, no downgrade). Other projects (e.g. the netstandard2.0
+         SignWeave.Attributes) don't consume it. -->
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.10" />
   </ItemGroup>
 

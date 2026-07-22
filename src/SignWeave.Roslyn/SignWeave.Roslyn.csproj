@@ -28,7 +28,8 @@
     <!-- System.Security.Cryptography.Xml: Tasks.Core 17.12.50 → Xml 8.0.0 (vulnerable,
          GHSA-37gx-xxp4-5rgx + GHSA-w3x6-4m5h-cxqf and the Jan-2026 XML-encryption DoS
          advisories that flag the whole 8.0.x line incl. 8.0.4). Pin to 10.0.10 (first
-         patched 10.x; every consumer is net10.0). -->
+         patched 10.x; SignWeave.Roslyn — the only consumer of this package — targets
+         net10.0). -->
     <PackageReference Include="System.Security.Cryptography.Xml" />
   </ItemGroup>
 
