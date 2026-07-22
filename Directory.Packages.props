@@ -39,10 +39,14 @@
   </ItemGroup>
 
   <ItemGroup Label="Security patches">
-    <!-- System.Security.Cryptography.Xml: patch GHSA-37gx-xxp4-5rgx + GHSA-w3x6-4m5h-cxqf
-         ([8.0.0,8.0.2] vulnerable; 8.0.3+ clean). Tasks.Core 17.12.50 requests Xml 8.0.0
-         (net9-TFM dep), so we stay in the 8.x series to avoid binary-compat risk. -->
-    <PackageVersion Include="System.Security.Cryptography.Xml" Version="8.0.3" />
+    <!-- System.Security.Cryptography.Xml: patch the Jan-2026 XML-encryption DoS advisories
+         (GHSA-23rf-6693-g89p, GHSA-8q5v-6pqq-x66h, GHSA-cvvh-rhrc-wg4q, GHSA-g8r8-53c2-pm3f)
+         plus the earlier GHSA-37gx-xxp4-5rgx + GHSA-w3x6-4m5h-cxqf. The 8.0.x line has NO
+         patched build — the latest 8.0.4 is still flagged by all four Jan-2026 advisories;
+         the fix ships only in 9.0.18 / 10.0.10. Tasks.Core 17.12.50 requests Xml 8.0.0 as a
+         net9-TFM transitive, but every consumer targets net10.0, so we override up to 10.0.10
+         (matches the net10.0 shared framework; a straight upgrade, no downgrade). -->
+    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.10" />
   </ItemGroup>
 
   <ItemGroup Label="TypeScript generation">
