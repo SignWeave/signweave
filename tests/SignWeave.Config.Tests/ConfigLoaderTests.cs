@@ -16,7 +16,7 @@ public sealed class ConfigLoaderTests
         var cfg = ConfigLoader.Parse($"serialization:\n  rest:\n    propertyNaming: {value}\n");
 
         Assert.Equal(value, cfg.Serialization!.Rest!.PropertyNaming);
-        Assert.Equal(expected, cfg.Serialization.Rest.ResolvePropertyNaming());
+        Assert.Equal(expected, cfg.Serialization!.Rest!.ResolvePropertyNaming());
     }
 
     [Fact]
