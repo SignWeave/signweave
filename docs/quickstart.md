@@ -102,6 +102,25 @@ Rules follow the precedence defined in [ADR 0004](adr/0004-filter-precedence.md)
 2. `signweave.yaml` applies to anything not touched by an attribute.
 3. Default behaviour (include public contracts) applies otherwise.
 
+## Forcing the REST JSON naming policy (escape hatch)
+
+Normally `JsonOptionsDetector` reads your backend's `Program.cs` to infer the REST
+client's JSON property-naming policy. When detection is wrong — or can't run (e.g. an
+isolated consumer-project build where the backend's `Program.cs` isn't in the
+compilation) — pin it explicitly:
+
+```yaml
+serialization:
+  rest:
+    propertyNaming: camelCase   # camelCase | snake_case | PascalCase | asWritten
+```
+
+Precedence is **config override > detector > framework default**. Setting the override
+forces the emitted property casing regardless of what detection would infer and
+suppresses the "no JSON registration detected" fallback warning for the REST surface.
+Leaving it unset keeps detection unchanged. Scope is REST only — SignalR uses
+`JsonHubProtocol` with its own defaults and detects cleanly.
+
 ## Targets at a glance
 
 | Target | Output | Runtime deps |
@@ -117,7 +136,7 @@ Rules follow the precedence defined in [ADR 0004](adr/0004-filter-precedence.md)
 The `Include=` path is resolved relative to the consumer csproj. If your backend lives two directories up, use `..\..\Backend\Backend.csproj`. Check the absolute path in the error message.
 
 **The task logs a parser warning about `JsonStringEnumConverter`.**
-`JsonOptionsDetector` walks the `Program.cs` of your backend to detect naming policies. If it can't find the converter registration, it falls back to a sensible default and logs a warning. Most of the time this is harmless. See [ADR 0009](adr/0009-enum-naming-from-programcs.md).
+`JsonOptionsDetector` walks the `Program.cs` of your backend to detect naming policies. If it can't find the converter registration, it falls back to a sensible default and logs a warning. Most of the time this is harmless. To silence it and pin the REST casing explicitly, set `serialization.rest.propertyNaming` in `signweave.yaml` (see "Forcing the REST JSON naming policy" above). See also [ADR 0009](adr/0009-enum-naming-from-programcs.md).
 
 **`signweave.yaml` fails to parse.**
 YAML is strict about indentation (two spaces) and `:` spacing. Run `signweave generate` with the same `--config` path and read the stderr — parse errors point at the exact line.

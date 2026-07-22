@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using SignWeave.Config;
 using SignWeave.Core.IR;
 
 namespace SignWeave.Roslyn.Analysis;
@@ -13,7 +14,17 @@ namespace SignWeave.Roslyn.Analysis;
 /// </summary>
 internal static class JsonOptionsDetector
 {
-    public static (SerializationContext Context, IReadOnlyList<string> Warnings) Detect(Compilation compilation)
+    /// <param name="compilation">The source compilation to scan for JSON registration patterns.</param>
+    /// <param name="overrides">
+    /// Optional <c>serialization</c> block from <c>signweave.yaml</c>. When
+    /// <c>serialization.rest.propertyNaming</c> is set it overrides the detected
+    /// REST property-naming policy (precedence: config override &gt; detector &gt;
+    /// default) and suppresses the "no JSON registration" fallback warning for the
+    /// REST surface. SignalR detection is unaffected.
+    /// </param>
+    public static (SerializationContext Context, IReadOnlyList<string> Warnings) Detect(
+        Compilation compilation,
+        SerializationOverride? overrides = null)
     {
         var rest = new SurfaceFindings();
         var signalR = new SurfaceFindings();
@@ -48,8 +59,8 @@ internal static class JsonOptionsDetector
         }
 
         var warnings = new List<string>();
-        var restContext = BuildJsonContext(rest, "REST (AddJsonOptions)", warnings);
-        var signalRContext = BuildJsonContext(signalR, "SignalR (AddJsonProtocol)", warnings);
+        var restContext = BuildJsonContext(rest, "REST (AddJsonOptions)", warnings, overrides?.Rest?.ResolvePropertyNaming());
+        var signalRContext = BuildJsonContext(signalR, "SignalR (AddJsonProtocol)", warnings, propertyNamingOverride: null);
 
         return (
             new SerializationContext { Rest = restContext, SignalR = signalRContext },
@@ -263,9 +274,15 @@ internal static class JsonOptionsDetector
         _ => NamingConvention.AsWritten,
     };
 
-    private static JsonContext BuildJsonContext(SurfaceFindings findings, string surfaceLabel, List<string> warnings)
+    private static JsonContext BuildJsonContext(
+        SurfaceFindings findings,
+        string surfaceLabel,
+        List<string> warnings,
+        NamingConvention? propertyNamingOverride)
     {
-        if (!findings.RegistrationFound)
+        // A config override is the explicit escape hatch: it wins over detection and
+        // suppresses the fallback warning, since the user has pinned the policy.
+        if (propertyNamingOverride is null && !findings.RegistrationFound)
         {
             warnings.Add(
                 $"No JSON registration detected for {surfaceLabel}. Falling back to AsWritten policy "
@@ -275,7 +292,9 @@ internal static class JsonOptionsDetector
 
         return new JsonContext
         {
-            PropertyNaming = findings.PropertyNaming
+            // Precedence: config override > detector > framework default.
+            PropertyNaming = propertyNamingOverride
+                ?? findings.PropertyNaming
                 ?? (findings.RegistrationFound ? NamingConvention.CamelCase : NamingConvention.AsWritten),
             DefaultEnumNaming = findings.EnumNaming ?? NamingConvention.AsWritten,
             StringEnumsEnabled = findings.HasStringEnumConverter,

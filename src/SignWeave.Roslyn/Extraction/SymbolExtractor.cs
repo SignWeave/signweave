@@ -77,7 +77,7 @@ public static class SymbolExtractor
         ExtractionOptions options,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
     {
-        var (serialization, warnings) = Analysis.JsonOptionsDetector.Detect(compilation);
+        var (serialization, warnings) = Analysis.JsonOptionsDetector.Detect(compilation, options.Config?.Serialization);
         var discovery = Discovery.Run(compilation);
 
         var registry = new TypeRegistry();

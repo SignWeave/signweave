@@ -1,3 +1,5 @@
+using SignWeave.Core.IR;
+
 namespace SignWeave.Config;
 
 public sealed record SerializationOverride
@@ -10,4 +12,42 @@ public sealed record SurfaceOverride
 {
     public string? PropertyNaming { get; init; }
     public string? EnumNaming { get; init; }
+
+    /// <summary>
+    /// Resolves <see cref="PropertyNaming"/> to a <see cref="NamingConvention"/>.
+    /// Returns <c>null</c> when unset (no override; detection is left untouched).
+    /// Throws <see cref="ConfigException"/> for an unrecognised value.
+    /// </summary>
+    public NamingConvention? ResolvePropertyNaming()
+        => NamingConventionOverride.Resolve(PropertyNaming);
+}
+
+/// <summary>
+/// Parses the user-facing <c>serialization.*.propertyNaming</c> strings from
+/// <c>signweave.yaml</c> into the IR <see cref="NamingConvention"/> enum.
+/// Matching is case-insensitive and tolerant of <c>_</c>/<c>-</c> separators so
+/// <c>snake_case</c>, <c>snakeCase</c> and <c>SnakeCase</c> are all accepted.
+/// </summary>
+internal static class NamingConventionOverride
+{
+    public static NamingConvention? Resolve(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        var normalized = value.Trim().Replace("_", "").Replace("-", "").ToLowerInvariant();
+        return normalized switch
+        {
+            "aswritten" or "none" => NamingConvention.AsWritten,
+            "camelcase" or "camel" => NamingConvention.CamelCase,
+            "pascalcase" or "pascal" => NamingConvention.PascalCase,
+            "snakecase" or "snake" => NamingConvention.SnakeCase,
+            "kebabcase" or "kebab" => NamingConvention.KebabCase,
+            "screamingsnakecase" => NamingConvention.ScreamingSnakeCase,
+            _ => throw new ConfigException(
+                $"Unrecognised serialization propertyNaming override '{value}'. "
+                + "Expected one of: asWritten, camelCase, pascalCase, snake_case "
+                + "(also accepted: kebabCase, screamingSnakeCase)."),
+        };
+    }
 }

@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using SignWeave.Config;
 using SignWeave.Core.IR;
 using SignWeave.Roslyn.Analysis;
 using SignWeave.Roslyn.Tests.Fixtures;
@@ -10,6 +11,77 @@ namespace SignWeave.Roslyn.Tests.Analysis;
 
 public sealed class JsonOptionsDetectorTests
 {
+    [Fact]
+    public void Rest_PropertyNaming_Override_Wins_And_Suppresses_No_Registration_Warning()
+    {
+        // No REST JSON registration at all: the detector would otherwise fall back to
+        // AsWritten and emit a warning for the REST surface.
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+
+            var builder = WebApplication.CreateBuilder(args);
+            // No AddControllers() / AddJsonOptions() at all.
+            """);
+
+        var overrides = new SerializationOverride
+        {
+            Rest = new SurfaceOverride { PropertyNaming = "camelCase" },
+        };
+
+        var (context, warnings) = JsonOptionsDetector.Detect(compilation, overrides);
+
+        // Override wins over the AsWritten fallback...
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.PropertyNaming);
+        // ...and suppresses the REST warning, while SignalR (no override) still warns.
+        Assert.DoesNotContain(warnings, w => w.Contains("REST"));
+        Assert.Contains(warnings, w => w.Contains("SignalR"));
+    }
+
+    [Fact]
+    public void Rest_PropertyNaming_Override_Beats_Detected_Policy()
+    {
+        // Program.cs configures REST as camelCase; the override forces snake_case.
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o =>
+                o.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
+            """);
+
+        var overrides = new SerializationOverride
+        {
+            Rest = new SurfaceOverride { PropertyNaming = "snake_case" },
+        };
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation, overrides);
+
+        Assert.Equal(NamingConvention.SnakeCase, context.Rest.PropertyNaming);
+    }
+
+    [Fact]
+    public void No_Override_Leaves_Detection_Unchanged()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o =>
+                o.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
+            """);
+
+        // A serialization block with no propertyNaming set must not change detection.
+        var overrides = new SerializationOverride { Rest = new SurfaceOverride() };
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation, overrides);
+
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.PropertyNaming);
+    }
+
     [Fact]
     public void Detects_CamelCase_Property_Naming_For_Rest_From_Standard_AddJsonOptions_Pattern()
     {

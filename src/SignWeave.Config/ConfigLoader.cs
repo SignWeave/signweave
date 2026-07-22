@@ -41,6 +41,7 @@ public static class ConfigLoader
                 ?? new SignWeaveConfig();
 
             ValidateTargets(config);
+            ValidateSerialization(config);
 
             return config;
         }
@@ -65,5 +66,14 @@ public static class ConfigLoader
             if (!seenNames.Add(target.Name))
                 throw new ConfigException($"Duplicate target name '{target.Name}' in signweave.yaml.");
         }
+    }
+
+    /// <summary>
+    /// Resolves the serialization property-naming override eagerly so an invalid
+    /// value fails at config-load time rather than mid-extraction.
+    /// </summary>
+    private static void ValidateSerialization(SignWeaveConfig config)
+    {
+        config.Serialization?.Rest?.ResolvePropertyNaming();
     }
 }

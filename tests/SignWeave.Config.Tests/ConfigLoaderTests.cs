@@ -1,9 +1,42 @@
+using SignWeave.Core.IR;
 using Xunit;
 
 namespace SignWeave.Config.Tests;
 
 public sealed class ConfigLoaderTests
 {
+    [Theory]
+    [InlineData("camelCase", NamingConvention.CamelCase)]
+    [InlineData("snake_case", NamingConvention.SnakeCase)]
+    [InlineData("snakeCase", NamingConvention.SnakeCase)]
+    [InlineData("PascalCase", NamingConvention.PascalCase)]
+    [InlineData("asWritten", NamingConvention.AsWritten)]
+    public void Parse_Serialization_Rest_PropertyNaming_Resolves_To_NamingConvention(string value, NamingConvention expected)
+    {
+        var cfg = ConfigLoader.Parse($"serialization:\n  rest:\n    propertyNaming: {value}\n");
+
+        Assert.Equal(value, cfg.Serialization!.Rest!.PropertyNaming);
+        Assert.Equal(expected, cfg.Serialization.Rest.ResolvePropertyNaming());
+    }
+
+    [Fact]
+    public void Unset_PropertyNaming_Resolves_To_Null()
+    {
+        var cfg = ConfigLoader.Parse("serialization:\n  rest:\n    enumNaming: camelCase\n");
+
+        Assert.Null(cfg.Serialization!.Rest!.ResolvePropertyNaming());
+    }
+
+    [Fact]
+    public void Parse_Rejects_Unrecognised_PropertyNaming_Value()
+    {
+        const string yaml = "serialization:\n  rest:\n    propertyNaming: bogusCase\n";
+
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
+        Assert.Contains("propertyNaming", ex.Message);
+        Assert.Contains("bogusCase", ex.Message);
+    }
+
     [Fact]
     public void Parse_Empty_Yaml_Returns_Empty_Config()
     {

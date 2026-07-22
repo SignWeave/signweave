@@ -141,6 +141,47 @@ public sealed class ExtractionWithConfigTests
     }
 
     [Fact]
+    public void Config_Serialization_Rest_PropertyNaming_Overrides_Detected_Policy()
+    {
+        // Program.cs explicitly configures REST as camelCase, so detection alone yields CamelCase.
+        var compilation = CompilationFixture.Build(
+        [
+            """
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o =>
+                o.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
+            """,
+            """
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            public sealed record Foo(int X);
+            [ApiController]
+            public sealed class FooController : ControllerBase
+            {
+                [HttpGet] public ActionResult<Foo> Get() => default!;
+            }
+            """,
+        ]);
+
+        var config = new SignWeaveConfig
+        {
+            Serialization = new SerializationOverride
+            {
+                Rest = new SurfaceOverride { PropertyNaming = "snake_case" },
+            },
+        };
+
+        var model = SymbolExtractor.ExtractFromCompilation(compilation, Options(config)).Model;
+
+        // The config override wins over the detected CamelCase.
+        Assert.Equal(NamingConvention.SnakeCase, model.Serialization.Rest.PropertyNaming);
+    }
+
+    [Fact]
     public void FilterMetadata_Is_Populated_For_The_Active_Target()
     {
         var compilation = CompilationFixture.Build("""
