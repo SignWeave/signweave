@@ -86,18 +86,8 @@ internal static class JsonOptionsDetector
             {
                 foreach (var syntaxRef in method.DeclaringSyntaxReferences)
                 {
-                    if (syntaxRef.GetSyntax() is MethodDeclarationSyntax decl
-                        && decl.Body is not null)
-                    {
-                        AbsorbBody(decl.Body, findings);
+                    if (AbsorbCallableBody(syntaxRef.GetSyntax(), findings))
                         resolvedAny = true;
-                    }
-                    else if (syntaxRef.GetSyntax() is LocalFunctionStatementSyntax localFunction
-                        && localFunction.Body is not null)
-                    {
-                        AbsorbBody(localFunction.Body, findings);
-                        resolvedAny = true;
-                    }
                 }
             }
 
@@ -122,15 +112,62 @@ internal static class JsonOptionsDetector
             var root = tree.GetRoot();
             foreach (var decl in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
             {
-                if (decl.Identifier.ValueText == name && decl.Body is not null)
-                    AbsorbBody(decl.Body, findings);
+                if (decl.Identifier.ValueText == name)
+                    AbsorbCallableBody(decl, findings);
             }
             foreach (var local in root.DescendantNodes().OfType<LocalFunctionStatementSyntax>())
             {
-                if (local.Identifier.ValueText == name && local.Body is not null)
-                    AbsorbBody(local.Body, findings);
+                if (local.Identifier.ValueText == name)
+                    AbsorbCallableBody(local, findings);
+            }
+            // Lambda-valued helpers: `Action<JsonSerializerOptions> configure = o => ...;`
+            // invoked as `configure(o.X)`. The invocation binds to a delegate (no source
+            // declaration), so walk the lambda assigned to the matching local/field directly.
+            foreach (var declarator in root.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+            {
+                if (declarator.Identifier.ValueText == name)
+                    AbsorbLambdaValue(declarator.Initializer?.Value, findings);
             }
         }
+    }
+
+    /// <summary>
+    /// Walks the body of a method or local-function declaration, following either its block
+    /// body or its expression body (<c>=&gt; ...</c>). Returns whether the node was a callable
+    /// whose body could be walked. Expression bodies matter for the isolated-build case where a
+    /// consumer's JSON helper is written as an expression-bodied member.
+    /// </summary>
+    private static bool AbsorbCallableBody(SyntaxNode node, SurfaceFindings findings)
+    {
+        switch (node)
+        {
+            case MethodDeclarationSyntax { Body: { } body }:
+                AbsorbBody(body, findings);
+                return true;
+            case MethodDeclarationSyntax { ExpressionBody.Expression: { } expr }:
+                AbsorbBody(expr, findings);
+                return true;
+            case LocalFunctionStatementSyntax { Body: { } body }:
+                AbsorbBody(body, findings);
+                return true;
+            case LocalFunctionStatementSyntax { ExpressionBody.Expression: { } expr }:
+                AbsorbBody(expr, findings);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static void AbsorbLambdaValue(ExpressionSyntax? value, SurfaceFindings findings)
+    {
+        SyntaxNode? lambdaBody = value switch
+        {
+            SimpleLambdaExpressionSyntax simple => simple.Body,
+            ParenthesizedLambdaExpressionSyntax parens => parens.Body,
+            _ => null,
+        };
+        if (lambdaBody is not null)
+            AbsorbBody(lambdaBody, findings);
     }
 
     private static string? ExtractInvocationName(ExpressionSyntax expr) => expr switch

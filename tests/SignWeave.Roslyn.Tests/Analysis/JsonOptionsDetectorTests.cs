@@ -262,4 +262,92 @@ public sealed class JsonOptionsDetectorTests
         Assert.Equal(NamingConvention.CamelCase, context.SignalR.DefaultEnumNaming);
         Assert.Empty(warnings);
     }
+
+    /// <summary>
+    /// Builds an isolated-build compilation: the sources are present but the ASP.NET Core
+    /// extension references that define AddJsonOptions/AddJsonProtocol are absent, so the
+    /// SemanticModel cannot fully bind the outer call site (the state a consumer csproj build
+    /// hits outside the SignWeave repo).
+    /// </summary>
+    private static Compilation IsolatedBuild(params string[] sources)
+    {
+        var trees = sources.Select(s => CSharpSyntaxTree.ParseText(s)).ToArray();
+        return CSharpCompilation.Create(
+            "RepoIsolated",
+            trees,
+            new[]
+            {
+                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(JsonSerializerOptions).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(JsonStringEnumConverter).Assembly.Location),
+            });
+    }
+
+    // The following two tests deliberately use SnakeCaseLower (not camelCase): when detection
+    // fails, BuildJsonContext falls back to camelCase because a registration is present
+    // (ADR-0015), which would mask a mis-detection. Asserting SnakeCase — and the enum-converter
+    // signals, which have no such fallback — proves the helper body was actually traced.
+
+    [Fact]
+    public void Traces_ExpressionBodied_LocalFunction_Helper_In_Isolated_Build()
+    {
+        // "local functions" arm of #4: an expression-bodied local function helper reached from
+        // the AddJsonOptions/AddJsonProtocol lambda. Pre-fix this mis-detected as camelCase
+        // because the walk gated on a non-null block Body and skipped the `=> ...` expression body.
+        var compilation = IsolatedBuild("""
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            class Startup
+            {
+                public static void Configure()
+                {
+                    Services.AddControllers().AddJsonOptions(o => ConfigureRest(o.JsonSerializerOptions));
+                    Services.AddSignalR().AddJsonProtocol(o => ConfigureHub(o.PayloadSerializerOptions));
+
+                    static void ConfigureRest(JsonSerializerOptions o) => o.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+                    static void ConfigureHub(JsonSerializerOptions o) => o.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+                }
+                static dynamic Services => null!;
+            }
+            """);
+
+        var (context, warnings) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.SnakeCase, context.Rest.PropertyNaming);
+        Assert.Equal(NamingConvention.SnakeCase, context.SignalR.PropertyNaming);
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public void Traces_LambdaValued_Helper_Variable_In_Isolated_Build()
+    {
+        // "lambdas" arm of #4: the helper is a lambda assigned to a local, invoked from the
+        // AddJsonOptions lambda. The invocation binds to a delegate (no source declaration), so
+        // neither the method nor local-function search found it; pre-fix mis-detected as camelCase.
+        var compilation = IsolatedBuild("""
+            using System;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            class Startup
+            {
+                public static void Configure()
+                {
+                    Action<JsonSerializerOptions> configureJson = o =>
+                    {
+                        o.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+                        o.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower));
+                    };
+                    Services.AddControllers().AddJsonOptions(o => configureJson(o.JsonSerializerOptions));
+                }
+                static dynamic Services => null!;
+            }
+            """);
+
+        var (context, warnings) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.SnakeCase, context.Rest.PropertyNaming);
+        Assert.Equal(NamingConvention.SnakeCase, context.Rest.DefaultEnumNaming);
+        Assert.True(context.Rest.StringEnumsEnabled);
+        Assert.Single(warnings); // only the SignalR surface warns (no SignalR registration present)
+    }
 }
