@@ -62,8 +62,13 @@ run_with_retry() {
 # in the build phase). Re-running `build --no-restore` alone cannot recover that --
 # only a fresh `--force` restore does -- so each attempt re-restores before rebuilding.
 restore_and_build() {
-    dotnet restore ../SampleBackend.Blazor.csproj --runtime browser-wasm --force --nologo \
-        && dotnet build ../SampleBackend.Blazor.csproj --no-restore --nologo
+    # `|| return 1` on EACH command keeps both exempt from errexit regardless of whether a
+    # function called in an errexit-ignored context propagates that into its body (bash does;
+    # POSIX/dash leaves it unspecified). A bare `restore && build` would make `build` the
+    # final command of the list -- not exempt -- so under dash a build failure could abort the
+    # script instead of returning to run_with_retry. This form always returns to be retried.
+    dotnet restore ../SampleBackend.Blazor.csproj --runtime browser-wasm --force --nologo || return 1
+    dotnet build ../SampleBackend.Blazor.csproj --no-restore --nologo || return 1
 }
 run_with_retry "restore+build (browser-wasm)" restore_and_build || exit 1
 
