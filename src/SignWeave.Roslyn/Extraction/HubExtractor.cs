@@ -11,7 +11,8 @@ namespace SignWeave.Roslyn.Extraction;
 /// </summary>
 internal static class HubExtractor
 {
-    public static HubContract? Extract(HubDiscovery discovery, TypeRegistry registry, FilterContext filter)
+    public static HubContract? Extract(
+        HubDiscovery discovery, TypeRegistry registry, FilterContext filter, ICollection<string>? warnings = null)
     {
         // Apply filter: skip excluded hubs entirely.
         var decision = filter.Resolve(discovery.HubClass);
@@ -24,7 +25,7 @@ internal static class HubExtractor
                 ? discovery.HubClass.Name[..^"Hub".Length]
                 : discovery.HubClass.Name);
 
-        var serverMethods = ExtractServerMethods(discovery.HubClass, registry, filter, decision);
+        var serverMethods = ExtractServerMethods(discovery.HubClass, registry, filter, decision, warnings);
         var receiverMethods = discovery.ReceiverInterface is null
             ? Array.Empty<HubMethod>()
             : ExtractReceiverMethods(discovery.ReceiverInterface, registry, filter, decision);
@@ -45,7 +46,8 @@ internal static class HubExtractor
     }
 
     private static IReadOnlyList<HubMethod> ExtractServerMethods(
-        INamedTypeSymbol hub, TypeRegistry registry, FilterContext filter, FilterDecision classDecision)
+        INamedTypeSymbol hub, TypeRegistry registry, FilterContext filter, FilterDecision classDecision,
+        ICollection<string>? warnings)
     {
         var methods = new List<HubMethod>();
         foreach (var member in hub.GetMembers().OfType<IMethodSymbol>())
@@ -63,7 +65,7 @@ internal static class HubExtractor
             if (member.IsOverride && IsHubLifecycleOverride(member))
                 continue;
 
-            var built = BuildHubMethod(member, registry, filter, classDecision);
+            var built = BuildHubMethod(member, registry, filter, classDecision, warnings: warnings);
             if (built is not null)
                 methods.Add(built);
         }
@@ -118,7 +120,7 @@ internal static class HubExtractor
 
     private static HubMethod? BuildHubMethod(
         IMethodSymbol method, TypeRegistry registry, FilterContext filter, FilterDecision classDecision,
-        bool forceVoidReturn = false)
+        bool forceVoidReturn = false, ICollection<string>? warnings = null)
     {
         // Apply the method-level filter: a [ClientExclude] on this hub method (or an inherited
         // class-level exclude) skips it entirely — mirroring how an excluded hub returns null.
@@ -126,11 +128,26 @@ internal static class HubExtractor
         if (!methodDecision.IsIncluded)
             return null;
 
+        // SignalR injects a CancellationToken into a hub method ONLY when the method streams
+        // (IAsyncEnumerable<T> / ChannelReader<T>). Detection is purely return-type based.
+        var isStreaming = IsStreamingHubMethod(method);
+
         var parameters = new List<HubParameter>();
         foreach (var param in method.Parameters)
         {
             if (ServerOnlyFilter.IsServerOnly(param))
+            {
+                // A CancellationToken on a non-streaming server hub method is invalid: SignalR
+                // does NOT inject one there — it counts the parameter as a client wire argument.
+                // Stripping it (below, by skipping) yields a client that under-sends by one and is
+                // therefore uncallable. This is silent otherwise, so surface a build-time diagnostic.
+                // (Receiver-interface methods — forceVoidReturn — are client-side handlers, not
+                // server hub methods, so the injection rule does not apply to them.)
+                if (!forceVoidReturn && !isStreaming && ServerOnlyFilter.IsCancellationToken(param))
+                    warnings?.Add(BuildCancellationTokenDiagnostic(method));
+
                 continue;
+            }
 
             parameters.Add(new HubParameter
             {
@@ -154,10 +171,45 @@ internal static class HubExtractor
             Name = method.Name,
             Parameters = parameters,
             ReturnType = returnRef,
-            IsStreaming = false,
+            IsStreaming = isStreaming,
             XmlDoc = XmlDocReader.GetSummary(method),
             Filter = filter.ToMetadata(methodDecision),
         };
+    }
+
+    private static string BuildCancellationTokenDiagnostic(IMethodSymbol method)
+    {
+        var hubName = method.ContainingType.Name;
+        return $"Hub method '{hubName}.{method.Name}' declares a CancellationToken parameter but is a "
+             + "request/response (non-streaming) method. SignalR only injects a CancellationToken for "
+             + "streaming hub methods; for a non-streaming method it treats the parameter as a client wire "
+             + "argument, so the generated client omits it and the server expects one more argument than the "
+             + "client sends — the method is uncallable. Remove the CancellationToken parameter and use "
+             + "Hub.Context.ConnectionAborted inside the method instead.";
+    }
+
+    /// <summary>
+    /// A hub method streams when it returns <c>IAsyncEnumerable&lt;T&gt;</c> or
+    /// <c>ChannelReader&lt;T&gt;</c>, optionally wrapped in <c>Task&lt;&gt;</c>/<c>ValueTask&lt;&gt;</c>
+    /// (SignalR accepts e.g. <c>Task&lt;ChannelReader&lt;T&gt;&gt;</c>). Only for these does SignalR
+    /// inject a <see cref="System.Threading.CancellationToken"/>.
+    /// </summary>
+    private static bool IsStreamingHubMethod(IMethodSymbol method)
+    {
+        var type = method.ReturnType;
+        if (type is INamedTypeSymbol named)
+        {
+            var open = named.OriginalDefinition.ToDisplayString();
+            if (open is "System.Threading.Tasks.Task<TResult>" or "System.Threading.Tasks.ValueTask<TResult>"
+                && named.TypeArguments.Length == 1)
+            {
+                type = named.TypeArguments[0];
+            }
+        }
+
+        var openName = (type as INamedTypeSymbol)?.OriginalDefinition.ToDisplayString();
+        return openName is "System.Collections.Generic.IAsyncEnumerable<T>"
+                        or "System.Threading.Channels.ChannelReader<T>";
     }
 
     private static ITypeSymbol? UnwrapTaskLike(ITypeSymbol type)

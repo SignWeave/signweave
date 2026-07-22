@@ -22,7 +22,7 @@ public sealed class HubExtractorTests
             public sealed class OrderHub : Hub<IClient>
             {
                 public Task SubscribeToOrder(string orderId) => Task.CompletedTask;
-                public Task UnsubscribeFromOrder(string orderId, CancellationToken ct) => Task.CompletedTask;
+                public Task UnsubscribeFromOrder(string orderId) => Task.CompletedTask;
             }
             """);
 
@@ -31,7 +31,9 @@ public sealed class HubExtractorTests
         Assert.Equal(2, contract.ReceiverMethods.Count);
         Assert.NotNull(contract.ReceiverInterface);
 
-        // Server methods — alphabetical, CancellationToken stripped from Unsubscribe.
+        // Server methods — alphabetical. (CancellationToken stripping is covered by the
+        // dedicated streaming test below; a CancellationToken on a non-streaming method is now
+        // an invalid, diagnostic-raising pattern rather than a happy-path stripping example.)
         Assert.Equal("SubscribeToOrder", contract.ServerMethods[0].Name);
         Assert.Single(contract.ServerMethods[0].Parameters);
         Assert.Equal("UnsubscribeFromOrder", contract.ServerMethods[1].Name);
@@ -263,7 +265,81 @@ public sealed class HubExtractorTests
         Assert.Contains(dotnet.ServerMethods, m => m.Name == "Send");
     }
 
+    // #22 — CancellationToken on a NON-streaming hub method is an invalid, uncallable method:
+    // SignalR only injects a CancellationToken for STREAMING hub methods; for request/response
+    // methods it counts the parameter as a client wire argument, so the generated client (which
+    // omits it) under-sends and the method cannot be invoked. Surface a build-time diagnostic.
+
+    [Fact]
+    public void NonStreaming_Hub_Method_With_CancellationToken_Emits_Diagnostic()
+    {
+        var result = Extract("""
+            using Microsoft.AspNetCore.SignalR;
+            using System.Threading;
+            using System.Threading.Tasks;
+            namespace Test;
+            public sealed class ChatHub : Hub
+            {
+                public Task<int> GetCount(string room, CancellationToken ct) => Task.FromResult(0);
+            }
+            """);
+
+        var warning = Assert.Single(result.Warnings, w => w.Contains("GetCount", StringComparison.Ordinal));
+        Assert.Contains("CancellationToken", warning, StringComparison.Ordinal);
+        Assert.Contains("ConnectionAborted", warning, StringComparison.Ordinal);
+
+        // The parameter is still stripped from the IR (it can never cross the wire) — the
+        // diagnostic is what makes the otherwise-silent breakage visible.
+        var hub = Assert.Single(result.Model.Hubs);
+        var method = Assert.Single(hub.ServerMethods, m => m.Name == "GetCount");
+        Assert.Single(method.Parameters);
+        Assert.False(method.IsStreaming);
+    }
+
+    [Fact]
+    public void Streaming_Hub_Method_With_CancellationToken_Does_Not_Emit_Diagnostic_And_Still_Strips_It()
+    {
+        // A server-streaming method (IAsyncEnumerable<T>) IS injected a CancellationToken by
+        // SignalR, so stripping it is correct and no diagnostic must be raised.
+        var result = Extract("""
+            using Microsoft.AspNetCore.SignalR;
+            using System.Collections.Generic;
+            using System.Threading;
+            namespace Test;
+            public sealed class ChatHub : Hub
+            {
+                public IAsyncEnumerable<int> Stream(string room, CancellationToken ct)
+                    => throw new System.NotImplementedException();
+            }
+            """);
+
+        Assert.DoesNotContain(result.Warnings, w => w.Contains("CancellationToken", StringComparison.Ordinal));
+
+        var hub = Assert.Single(result.Model.Hubs);
+        var method = Assert.Single(hub.ServerMethods, m => m.Name == "Stream");
+        Assert.Single(method.Parameters); // ct stripped, room kept
+        Assert.True(method.IsStreaming);
+    }
+
     // ── helpers ──
+
+    private static ExtractionResult Extract(string source)
+    {
+        var compilation = CompilationFixture.Build(source);
+        var diagnostics = compilation.GetDiagnostics()
+            .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(diagnostics.Count == 0,
+            "Compilation errors:\n" + string.Join("\n", diagnostics.Select(d => d.ToString())));
+
+        return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "Test",
+            Target = "typescript",
+        });
+    }
 
     private static HubContract? ExtractForTarget(string source, string target)
     {

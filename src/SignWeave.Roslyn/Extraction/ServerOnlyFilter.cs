@@ -42,6 +42,14 @@ internal static class ServerOnlyFilter
     }
 
     /// <summary>
+    /// True when the parameter is a <see cref="System.Threading.CancellationToken"/>.
+    /// Used to distinguish the (correct) streaming-method stripping from the (invalid)
+    /// non-streaming case, which warrants a build-time diagnostic (issue #22).
+    /// </summary>
+    public static bool IsCancellationToken(IParameterSymbol param)
+        => param.Type.OriginalDefinition.ToDisplayString() == CancellationTokenFullName;
+
+    /// <summary>
     /// True when the property is server-only and must NOT appear in the IR.
     /// </summary>
     public static bool IsServerOnly(IPropertySymbol prop)

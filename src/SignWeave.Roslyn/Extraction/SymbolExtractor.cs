@@ -77,7 +77,10 @@ public static class SymbolExtractor
         ExtractionOptions options,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
     {
-        var (serialization, warnings) = Analysis.JsonOptionsDetector.Detect(compilation, options.Config?.Serialization);
+        var (serialization, jsonWarnings) = Analysis.JsonOptionsDetector.Detect(compilation, options.Config?.Serialization);
+        // Collect warnings from every extraction phase (JSON detection + hub extraction) into one
+        // mutable sink so the ExtractionResult carries them all to the CLI / MSBuild task.
+        var warnings = new List<string>(jsonWarnings);
         var discovery = Discovery.Run(compilation);
 
         var registry = new TypeRegistry();
@@ -98,7 +101,7 @@ public static class SymbolExtractor
             .ToList();
 
         var hubs = discovery.Hubs
-            .Select(h => HubExtractor.Extract(h, registry, filter))
+            .Select(h => HubExtractor.Extract(h, registry, filter, warnings))
             .Where(h => h is not null)
             .Select(h => h!)
             .OrderBy(h => h.Name, StringComparer.Ordinal)

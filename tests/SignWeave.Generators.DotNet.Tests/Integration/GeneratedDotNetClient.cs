@@ -137,10 +137,11 @@ public sealed class GeneratedOrderTrackingClient : IAsyncDisposable
     public Task SubscribeToOrderAsync(string orderId, CancellationToken ct = default)
         => (Task)_client.SubscribeToOrderAsync(orderId, ct);
 
-    // The generated return type is Task<OrderTrackingSnapshot>; upcast to Task — the
-    // tests that use this never read the (interrupted) result.
-    public Task GetSnapshotAsync(string orderId, CancellationToken ct = default)
-        => (Task)_client.GetSnapshotAsync(orderId, ct);
+    // The generated return type is Task<OrderTrackingSnapshot>. Returned as object so the
+    // caller can read the (generated) snapshot record's members via dynamic — this is what
+    // proves the GetSnapshot wire arity now matches the server (issue #22).
+    public async Task<object?> GetSnapshotAsync(string orderId, CancellationToken ct = default)
+        => await _client.GetSnapshotAsync(orderId, ct).ConfigureAwait(false);
 
     public ValueTask DisposeAsync() => (ValueTask)_client.DisposeAsync();
 }
