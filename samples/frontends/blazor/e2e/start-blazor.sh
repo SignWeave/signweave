@@ -18,6 +18,12 @@ set -e
 LOG_FILE="${BLAZOR_E2E_LOG:-start-blazor.log}"
 MAX_ATTEMPTS="${BLAZOR_E2E_MAX_ATTEMPTS:-3}"
 BACKOFF_SECS="${BLAZOR_E2E_BACKOFF_SECS:-3}"
+# These are env-overridable; coerce a non-numeric or non-positive MAX_ATTEMPTS (which would skip the
+# retry loop entirely -> a false success where nothing is built) and a non-numeric BACKOFF_SECS
+# (which would break `sleep` and trip dash arithmetic with "Illegal number") back to safe defaults.
+case "$MAX_ATTEMPTS" in ''|*[!0-9]*) MAX_ATTEMPTS=3 ;; esac
+if [ "$MAX_ATTEMPTS" -lt 1 ]; then MAX_ATTEMPTS=3; fi
+case "$BACKOFF_SECS" in ''|*[!0-9]*) BACKOFF_SECS=3 ;; esac
 : >"$LOG_FILE"
 
 log() {
