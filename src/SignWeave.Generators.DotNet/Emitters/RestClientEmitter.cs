@@ -79,7 +79,7 @@ internal static class RestClientEmitter
 
         foreach (var op in resource.Operations)
         {
-            AppendMethodBody(sb, resource, op);
+            AppendMethodBody(sb, resource, op, model);
         }
 
         if (useDefaultsHelper)
@@ -109,7 +109,7 @@ internal static class RestClientEmitter
         _ => "null", // PascalCase / AsWritten → .NET default (no policy applied)
     };
 
-    private static void AppendMethodBody(StringBuilder sb, RestResource resource, RestOperation op)
+    private static void AppendMethodBody(StringBuilder sb, RestResource resource, RestOperation op, Model model)
     {
         sb.Append("    public async ").Append(BuildReturnType(op, resource)).Append(' ').Append(op.Name).Append("Async(");
         sb.Append(BuildParameterList(op));
@@ -141,6 +141,12 @@ internal static class RestClientEmitter
             sb.AppendLine("        var query = new global::System.Collections.Generic.List<string>();");
             foreach (var q in queryParams)
             {
+                if (q.Type is ListTypeRef or ArrayTypeRef)
+                {
+                    AppendCollectionQueryPairs(sb, q, model);
+                    continue;
+                }
+
                 var encode = BuildQueryEncodeExpression(q);
                 if (q.IsNullable || !q.IsRequired)
                 {
@@ -288,6 +294,63 @@ internal static class RestClientEmitter
             _ => $"global::System.Uri.EscapeDataString({p.Name}?.ToString() ?? string.Empty)",
         };
     }
+
+    private static void AppendCollectionQueryPairs(StringBuilder sb, RestParameter q, Model model)
+    {
+        // Collection query params encode as one repeated key=value pair per element
+        // (?k=a&k=b) — ASP.NET Core's default collection binding expects repeated keys
+        // and does NOT split comma-joined values. The previous fallback called
+        // ToString() on the collection itself, emitting the CLR type name.
+        // A null (guarded) or empty collection contributes no pairs.
+        var (element, elementNullable) = q.Type switch
+        {
+            ListTypeRef list => (list.Element, list.ElementNullable),
+            ArrayTypeRef arr => (arr.Element, arr.ElementNullable),
+            _ => throw new InvalidOperationException($"Not a collection-typed parameter: {q.Name}"),
+        };
+        var encode = BuildQueryElementEncodeExpression(element, elementNullable, model);
+
+        if (q.IsNullable || !q.IsRequired)
+        {
+            sb.Append("        if (").Append(q.Name).AppendLine(" is not null)");
+            sb.Append("            foreach (var __item in ").Append(q.Name).AppendLine(")");
+            sb.Append("                query.Add(\"").Append(q.Name).Append("=\" + ").Append(encode).AppendLine(");");
+        }
+        else
+        {
+            sb.Append("        foreach (var __item in ").Append(q.Name).AppendLine(")");
+            sb.Append("            query.Add(\"").Append(q.Name).Append("=\" + ").Append(encode).AppendLine(");");
+        }
+    }
+
+    private static string BuildQueryElementEncodeExpression(TypeRef element, bool elementNullable, Model model)
+    {
+        // Mirrors BuildQueryEncodeExpression, applied to the loop variable __item.
+        // Enum elements use ToString() — the same casing the single-value fallback path
+        // uses; ASP.NET Core binds enum names case-insensitively. Enums are non-nullable
+        // value types, so the reference-type fallback (`?.`) would not compile for them.
+        return element switch
+        {
+            PrimitiveRef prim when prim.Kind == PrimitiveKind.String
+                => elementNullable
+                    ? "global::System.Uri.EscapeDataString(__item ?? string.Empty)"
+                    : "global::System.Uri.EscapeDataString(__item)",
+            PrimitiveRef prim when prim.Kind == PrimitiveKind.Guid
+                => elementNullable
+                    ? "global::System.Uri.EscapeDataString(__item?.ToString() ?? string.Empty)"
+                    : "global::System.Uri.EscapeDataString(__item.ToString())",
+            PrimitiveRef when elementNullable
+                => "global::System.Uri.EscapeDataString(__item?.ToString(global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)",
+            PrimitiveRef
+                => "global::System.Uri.EscapeDataString(__item.ToString(global::System.Globalization.CultureInfo.InvariantCulture))",
+            NamedTypeRef named when IsEnumType(named, model) && !elementNullable
+                => "global::System.Uri.EscapeDataString(__item.ToString())",
+            _ => "global::System.Uri.EscapeDataString(__item?.ToString() ?? string.Empty)",
+        };
+    }
+
+    private static bool IsEnumType(NamedTypeRef named, Model model)
+        => model.Types.Any(t => t.Id == named.Target && t is EnumType);
 
     private static string BuildQueryEncodeExpression(RestParameter p)
     {

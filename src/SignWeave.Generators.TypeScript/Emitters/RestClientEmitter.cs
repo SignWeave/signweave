@@ -225,6 +225,13 @@ internal static class RestClientEmitter
         // → HTTP 400). `== null` catches both null and undefined; the guarded `undefined` is omitted
         // by the adapter. Do NOT special-case by declared nullability or scalar type — String() on a
         // string is an identity no-op.
+        //
+        // Collection params encode as one entry per element (repeated key on the wire —
+        // ?kind=a&kind=b): the adapter receives a string[] and appends key=value per element.
+        // String(array) would comma-join (?kind=a,b), which ASP.NET Core's default collection
+        // binding does NOT split — the server would bind null. Null/undefined drops the key.
+        if (p.Type is ListTypeRef or ArrayTypeRef)
+            return $"{p.Name} == null ? undefined : {p.Name}.map((v) => String(v))";
         return $"{p.Name} == null ? undefined : String({p.Name})";
     }
 

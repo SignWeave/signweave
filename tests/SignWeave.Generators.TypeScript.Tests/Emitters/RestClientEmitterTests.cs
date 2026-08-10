@@ -437,4 +437,71 @@ public sealed class RestClientEmitterTests
         // The unconditional-String() shape that turned undefined into "undefined" is gone.
         Assert.DoesNotContain("limit: String(limit)", client);
     }
+
+    [Fact]
+    public void Collection_Query_Params_Map_To_One_Entry_Per_Element()
+    {
+        // A GET /teams/{id}/activity shape
+        // (IReadOnlyList<EventCategory>? categories, IReadOnlyList<string>? memberIds):
+        // String(array) comma-joins the elements (?categories=a,b), which ASP.NET Core's
+        // default collection binding does NOT split — the server binds null and the filter
+        // silently no-ops. Collections must instead pass a string[] so the adapter appends
+        // one repeated key=value pair per element (?categories=a&categories=b).
+        var resource = new RestResource
+        {
+            Name = "Activity",
+            RoutePrefix = "teams/{id}/activity",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "List",
+                    Method = RestMethod.Get,
+                    Path = "",
+                    Parameters =
+                    [
+                        new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Path, IsRequired = true },
+                        new RestParameter
+                        {
+                            Name = "categories",
+                            Type = new ListTypeRef { Element = new NamedTypeRef { Target = new TypeId("Test.EventCategory") }, Shape = CollectionShape.ReadOnlyList },
+                            Location = RestParameterLocation.Query,
+                            IsRequired = false,
+                            IsNullable = true,
+                        },
+                        new RestParameter
+                        {
+                            Name = "memberIds",
+                            Type = new ListTypeRef { Element = new PrimitiveRef(PrimitiveKind.String), Shape = CollectionShape.ReadOnlyList },
+                            Location = RestParameterLocation.Query,
+                            IsRequired = false,
+                            IsNullable = true,
+                        },
+                    ],
+                    Responses = [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.ActivityPage") } }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+        var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        // Enum-typed and string-typed collections both map element-wise, null/undefined guarded.
+        Assert.Contains("categories: categories == null ? undefined : categories.map((v) => String(v)),", client);
+        Assert.Contains("memberIds: memberIds == null ? undefined : memberIds.map((v) => String(v)),", client);
+        // The comma-joining String(collection) shape must be gone.
+        Assert.DoesNotContain("String(categories)", client);
+        Assert.DoesNotContain("String(memberIds)", client);
+    }
+
+    [Fact]
+    public void Runtime_Adapter_Query_Accepts_String_Arrays_For_Repeated_Keys()
+    {
+        var files = RestClientEmitter.Emit(BuildModel(), DefaultOptions);
+        var runtime = files.First(f => f.RelativePath == "runtime/http-adapter.ts").Contents;
+
+        Assert.Contains("query?: Record<string, string | readonly string[] | undefined>;", runtime);
+    }
 }

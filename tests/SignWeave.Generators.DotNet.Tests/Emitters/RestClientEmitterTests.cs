@@ -333,6 +333,109 @@ public sealed class RestClientEmitterTests
     }
 
     [Fact]
+    public void Collection_Of_Enum_Query_Param_Encodes_As_Repeated_Keys()
+    {
+        // A GET /projects/{id}/activity shape (IReadOnlyList<EventCategory>? categories):
+        // the fallback previously called ToString() on the collection itself, emitting the CLR
+        // type name (?categories=System.Collections.Generic.List`1[...]). ASP.NET Core's default
+        // collection binding expects one repeated key per element (?categories=a&categories=b).
+        var enumId = new TypeId("Test.EventCategory");
+        var enumType = new EnumType
+        {
+            Id = enumId,
+            Name = "EventCategory",
+            WireFormat = new StringEnumWireFormat(NamingConvention.CamelCase),
+            Members =
+            [
+                new EnumMember { Name = "Orders", WireName = "orders" },
+                new EnumMember { Name = "Moderation", WireName = "moderation" },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+        var resource = new RestResource
+        {
+            Name = "Activity",
+            RoutePrefix = "activity",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "List",
+                    Method = RestMethod.Get,
+                    Path = "",
+                    Parameters =
+                    [
+                        new RestParameter
+                        {
+                            Name = "categories",
+                            Type = new ListTypeRef { Element = new NamedTypeRef { Target = enumId }, Shape = CollectionShape.ReadOnlyList },
+                            Location = RestParameterLocation.Query,
+                            IsRequired = false,
+                            IsNullable = true,
+                        },
+                    ],
+                    Responses = [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.ActivityPage") } }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var model = BuildModel(resource) with { Types = [enumType] };
+        var file = RestClientEmitter.Emit(model, DefaultOptions);
+
+        // One repeated key=value pair per element, null guarded, enum elements ToString()'d
+        // (same casing as the single-value path; enums are non-nullable value types, so `?.`
+        // would not compile).
+        Assert.Contains("if (categories is not null)", file.Contents);
+        Assert.Contains("foreach (var __item in categories)", file.Contents);
+        Assert.Contains("query.Add(\"categories=\" + global::System.Uri.EscapeDataString(__item.ToString()));", file.Contents);
+        // The broken collection-ToString() shape must be gone.
+        Assert.DoesNotContain("categories?.ToString()", file.Contents);
+    }
+
+    [Fact]
+    public void Collection_Of_String_Query_Param_Encodes_As_Repeated_Keys()
+    {
+        // A GET /me/messages shape (IReadOnlyList<string>? kind).
+        var resource = new RestResource
+        {
+            Name = "Inbox",
+            RoutePrefix = "me/messages",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "List",
+                    Method = RestMethod.Get,
+                    Path = "",
+                    Parameters =
+                    [
+                        new RestParameter
+                        {
+                            Name = "kind",
+                            Type = new ListTypeRef { Element = new PrimitiveRef(PrimitiveKind.String), Shape = CollectionShape.ReadOnlyList },
+                            Location = RestParameterLocation.Query,
+                            IsRequired = false,
+                            IsNullable = true,
+                        },
+                    ],
+                    Responses = [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.MessagePage") } }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        Assert.Contains("if (kind is not null)", file.Contents);
+        Assert.Contains("foreach (var __item in kind)", file.Contents);
+        Assert.Contains("query.Add(\"kind=\" + global::System.Uri.EscapeDataString(__item));", file.Contents);
+        Assert.DoesNotContain("kind?.ToString()", file.Contents);
+    }
+
+    [Fact]
     public void StringEnumsEnabled_Emits_JsonStringEnumConverter_Even_When_EnumNaming_IsAsWritten()
     {
         var model = new Model
