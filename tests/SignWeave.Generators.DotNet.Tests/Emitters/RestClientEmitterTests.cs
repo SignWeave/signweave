@@ -137,6 +137,46 @@ public sealed class RestClientEmitterTests
     }
 
     [Fact]
+    public void Required_Body_Precedes_Optional_Query_Params()
+    {
+        // A POST /teams/{id}/members shape: a required path param,
+        // an optional query param, and a required body. Naive path→query→body ordering
+        // would emit `AddMemberAsync(string id, bool? notifyOwner = null, AddTeamMemberRequest body, ...)`
+        // — a required param after an optional one, which is CS1737. Required params
+        // (path, required query, body) must precede optional query params; ct = default stays last.
+        var resource = new RestResource
+        {
+            Name = "Teams",
+            RoutePrefix = "teams",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "AddMember",
+                    Method = RestMethod.Post,
+                    Path = "{id}/members",
+                    Parameters =
+                    [
+                        new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Path, IsRequired = true },
+                        new RestParameter { Name = "notifyOwner", Type = new PrimitiveRef(PrimitiveKind.Boolean), Location = RestParameterLocation.Query, IsRequired = false },
+                    ],
+                    Body = new RestBody { Type = new NamedTypeRef { Target = new TypeId("Test.AddTeamMemberRequest") }, ContentType = "application/json" },
+                    Responses = [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.TeamMember") } }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        // The required body must precede the optional query param in the emitted signature.
+        Assert.Contains("AddMemberAsync(string id, AddTeamMemberRequest body, bool? notifyOwner = null, global::System.Threading.CancellationToken ct = default)", file.Contents);
+        // Guard against regression: the broken CS1737 shape must not be emitted.
+        Assert.DoesNotContain("bool? notifyOwner = null, AddTeamMemberRequest body", file.Contents);
+    }
+
+    [Fact]
     public void Emits_Delete_With_No_Return_As_Task()
     {
         var resource = new RestResource

@@ -354,16 +354,31 @@ internal static class RestClientEmitter
 
     private static string BuildParameterList(RestOperation op)
     {
+        // Required parameters MUST precede optional ones, otherwise C# rejects the
+        // signature (CS1737: optional parameters must appear after all required parameters).
+        // Optional query params are emitted with `= null` defaults, and the body is always
+        // required, so it — like required path/query params — has to come before any
+        // optional query param. Emission order: path (always required) → required query →
+        // body → optional query → ct = default LAST. The method body references params by
+        // name, so this reordering does not affect path substitution, the query list, or
+        // body serialization. Mirrors the TypeScript emitter's ordering (TS1016).
         var parts = new List<string>();
 
+        // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path))
             parts.Add(BuildParameterDecl(p));
 
-        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query))
+        // Required query params (preserve declaration order).
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && x.IsRequired))
             parts.Add(BuildParameterDecl(p));
 
+        // Body, if any — always required.
         if (op.Body is not null)
             parts.Add(CSharpTypeRenderer.Render(op.Body.Type) + " body");
+
+        // Optional query params last (preserve declaration order), before the CancellationToken.
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
+            parts.Add(BuildParameterDecl(p));
 
         parts.Add("global::System.Threading.CancellationToken ct = default");
 
