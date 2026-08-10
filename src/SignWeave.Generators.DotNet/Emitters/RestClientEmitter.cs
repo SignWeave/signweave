@@ -177,12 +177,12 @@ internal static class RestClientEmitter
                     sb.Append("global::System.Array.Empty<byte>()");
                 sb.AppendLine(");");
                 sb.AppendLine("        content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue(\"application/json\");");
-                sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.").Append(op.Method.ToString()).AppendLine(", url) { Content = content };");
+                sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(").Append(BuildHttpMethodExpression(op.Method)).AppendLine(", url) { Content = content };");
                 sb.AppendLine("        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);");
                 break;
             case RestMethod.Head:
             case RestMethod.Options:
-                sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.").Append(op.Method.ToString()).AppendLine(", url);");
+                sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(").Append(BuildHttpMethodExpression(op.Method)).AppendLine(", url);");
                 sb.AppendLine("        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);");
                 break;
         }
@@ -190,8 +190,10 @@ internal static class RestClientEmitter
         if (op.Responses.Count >= 2)
         {
             // Multi-status: read body first, then switch on status code. No EnsureSuccessStatusCode.
+            // The local is named __body (matching the __seg_* convention for emitter-internal locals)
+            // so it never collides with a request-body parameter named `body` (CS0136/CS0841).
             var unionName = BuildUnionTypeName(resource, op);
-            sb.AppendLine("        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);");
+            sb.AppendLine("        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);");
             sb.AppendLine("        return (int)response.StatusCode switch");
             sb.AppendLine("        {");
             foreach (var resp in op.Responses)
@@ -199,10 +201,10 @@ internal static class RestClientEmitter
                 var caseName = StatusCodeToCaseName(resp.StatusCode);
                 sb.Append("            ").Append(resp.StatusCode).Append(" => new ").Append(unionName).Append('.').Append(caseName).Append('(');
                 if (resp.Type is not null)
-                    sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(CSharpTypeRenderer.Render(resp.Type)).Append(">(body, _json)!");
+                    sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(CSharpTypeRenderer.Render(resp.Type)).Append(">(__body, _json)!");
                 sb.AppendLine("),");
             }
-            sb.Append("            _ => new ").Append(unionName).AppendLine(".Unexpected((int)response.StatusCode, body),");
+            sb.Append("            _ => new ").Append(unionName).AppendLine(".Unexpected((int)response.StatusCode, __body),");
             sb.AppendLine("        };");
         }
         else
@@ -304,6 +306,14 @@ internal static class RestClientEmitter
             _ => $"global::System.Uri.EscapeDataString({p.Name}?.ToString() ?? string.Empty)",
         };
     }
+
+    private static string BuildHttpMethodExpression(RestMethod method) => method switch
+    {
+        // HttpMethod.Patch does not exist on netstandard2.0 (added in .NET Core 2.1) —
+        // construct the method by name so the generated client compiles on all TFMs.
+        RestMethod.Patch => "new global::System.Net.Http.HttpMethod(\"PATCH\")",
+        _ => "global::System.Net.Http.HttpMethod." + method,
+    };
 
     private static string BuildUnionTypeName(RestResource resource, RestOperation op) =>
         resource.Name + op.Name + "Result";

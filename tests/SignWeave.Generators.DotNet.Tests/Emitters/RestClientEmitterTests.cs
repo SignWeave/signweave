@@ -265,8 +265,71 @@ public sealed class RestClientEmitterTests
         Assert.Contains("(int)response.StatusCode switch", file.Contents);
         Assert.Contains("200 => new ItemsGetResult.Ok(", file.Contents);
         Assert.Contains("404 => new ItemsGetResult.NotFound()", file.Contents);
-        Assert.Contains("_ => new ItemsGetResult.Unexpected((int)response.StatusCode, body)", file.Contents);
+        Assert.Contains("_ => new ItemsGetResult.Unexpected((int)response.StatusCode, __body)", file.Contents);
         Assert.DoesNotContain("EnsureSuccessStatusCode", file.Contents);
+    }
+
+    [Fact]
+    public void Multi_Status_Response_Local_Does_Not_Collide_With_Body_Parameter()
+    {
+        // A multi-status op WITH a request body has a parameter named `body`; the local that
+        // captures the response payload must not redeclare it (CS0136/CS0841).
+        var resource = new RestResource
+        {
+            Name = "Items",
+            RoutePrefix = "items",
+            Operations = [new RestOperation
+            {
+                Name = "Create",
+                Method = RestMethod.Post,
+                Path = "",
+                Parameters = [],
+                Body = new RestBody { Type = new NamedTypeRef { Target = new TypeId("Test.CreateItemRequest") }, ContentType = "application/json" },
+                Responses =
+                [
+                    new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.ItemDto") }, ContentType = "application/json" },
+                    new RestResponse { StatusCode = 404, Type = null, ContentType = null },
+                ],
+                Filter = FilterMetadata.Empty,
+            }],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        Assert.Contains("CreateAsync(CreateItemRequest body,", file.Contents);
+        Assert.Contains("SerializeToUtf8Bytes(body, _json)", file.Contents);
+        Assert.Contains("var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);", file.Contents);
+        Assert.Contains("Deserialize<ItemDto>(__body, _json)!", file.Contents);
+        Assert.DoesNotContain("var body = ", file.Contents);
+    }
+
+    [Fact]
+    public void Patch_Uses_Constructed_HttpMethod_For_Netstandard20()
+    {
+        // HttpMethod.Patch does not exist on netstandard2.0 (CS0117) — the emitter must
+        // construct the method by name instead.
+        var resource = new RestResource
+        {
+            Name = "Items",
+            RoutePrefix = "items",
+            Operations = [new RestOperation
+            {
+                Name = "Update",
+                Method = RestMethod.Patch,
+                Path = "{id}",
+                Parameters = [new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Path, IsRequired = true }],
+                Body = new RestBody { Type = new NamedTypeRef { Target = new TypeId("Test.UpdateItemRequest") }, ContentType = "application/json" },
+                Responses = [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.ItemDto") } }],
+                Filter = FilterMetadata.Empty,
+            }],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        Assert.Contains("new global::System.Net.Http.HttpMethod(\"PATCH\")", file.Contents);
+        Assert.DoesNotContain("global::System.Net.Http.HttpMethod.Patch", file.Contents);
     }
 
     [Fact]
