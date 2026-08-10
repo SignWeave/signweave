@@ -45,6 +45,37 @@ public sealed class VueGeneratorTests
     }
 
     [Fact]
+    public void Schema_Emits_Defaulted_Member_As_Optional()
+    {
+        // Contract-additive convention (#30): a DTO member with a C# default
+        // (IsRequired = false) must emit as `member?: T` in schema.ts.
+        var model = BuildMinimalModel() with
+        {
+            Types =
+            [
+                new RecordType
+                {
+                    Id = new TypeId("Test.MessageSentEvent"),
+                    Name = "MessageSentEvent",
+                    Filter = FilterMetadata.Empty,
+                    SourceKind = RecordSourceKind.Record,
+                    Fields =
+                    [
+                        new FieldShape { Name = "MessageId", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = true, Filter = FilterMetadata.Empty },
+                        new FieldShape { Name = "SenderName", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = false, IsNullable = true, Filter = FilterMetadata.Empty },
+                    ],
+                },
+            ],
+        };
+
+        var files = VueGenerator.Generate(model, DefaultOptions);
+        var schema = files.First(f => f.RelativePath == "schema.ts").Contents;
+
+        Assert.Contains("messageId: string;", schema);
+        Assert.Contains("senderName?: string | null;", schema);
+    }
+
+    [Fact]
     public void Emits_Typescript_Files_Plus_Vue_Composables()
     {
         var files = VueGenerator.Generate(BuildMinimalModel(), DefaultOptions);

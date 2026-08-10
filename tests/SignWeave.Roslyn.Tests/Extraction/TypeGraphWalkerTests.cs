@@ -26,6 +26,32 @@ public sealed class TypeGraphWalkerTests
     }
 
     [Fact]
+    public void Defaulted_Trailing_Record_Parameters_Are_Not_Required_And_Capture_Default()
+    {
+        var (registry, types) = WalkSource("""
+            namespace Test;
+            public sealed record MessageSentEvent(string MessageId, string? SenderName = null, int Count = 3);
+            """);
+
+        var rec = Assert.Single(types.OfType<RecordType>(), r => r.Name == "MessageSentEvent");
+        Assert.Equal(3, rec.Fields.Count);
+
+        // Required positional parameter — unchanged.
+        Assert.True(rec.Fields[0].IsRequired);
+        Assert.Null(rec.Fields[0].DefaultValue);
+
+        // `string? SenderName = null` — optional; default literal is null.
+        Assert.False(rec.Fields[1].IsRequired);
+        Assert.True(rec.Fields[1].IsNullable);
+        Assert.Null(rec.Fields[1].DefaultValue);
+
+        // `int Count = 3` — optional; default literal captured.
+        Assert.False(rec.Fields[2].IsRequired);
+        Assert.False(rec.Fields[2].IsNullable);
+        Assert.Equal(3, rec.Fields[2].DefaultValue);
+    }
+
+    [Fact]
     public void Recurses_Into_Property_Types()
     {
         var (registry, types) = WalkSource("""

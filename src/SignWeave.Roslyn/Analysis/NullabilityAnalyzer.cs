@@ -28,7 +28,9 @@ internal static class NullabilityAnalyzer
     /// Evaluation order (first match wins):
     /// 1. C# 11 <c>required</c> modifier ⇒ required.
     /// 2. <c>[Required]</c> attribute (System.ComponentModel.DataAnnotations) ⇒ required.
-    /// 3. Property is a positional record parameter ⇒ required.
+    /// 3. Property is a positional record parameter ⇒ required unless the
+    ///    parameter declares an explicit default value (contract-additive
+    ///    members appended with defaults stay optional for consumers).
     /// 4. Property has an initializer in source ⇒ NOT required.
     /// 5. Default: required iff the type is non-nullable (reference or value).
     /// </summary>
@@ -43,9 +45,14 @@ internal static class NullabilityAnalyzer
             return true;
 
         // 3. Positional record parameter — does the type have a primary constructor
-        //    with a parameter matching this property's name?
-        if (containingType.IsRecord && IsPositionalRecordParameter(prop, containingType))
-            return true;
+        //    with a parameter matching this property's name? A default value on the
+        //    parameter (e.g. `record Foo(string? Bar = null)`) makes the member
+        //    optional: callers may omit it and the constructor fills the default.
+        if (containingType.IsRecord
+            && FindPositionalRecordParameter(prop, containingType) is { } recordParam)
+        {
+            return !recordParam.HasExplicitDefaultValue;
+        }
 
         // 4. Initializer in source
         if (HasInitializer(prop))
@@ -87,7 +94,12 @@ internal static class NullabilityAnalyzer
         return false;
     }
 
-    private static bool IsPositionalRecordParameter(IPropertySymbol prop, INamedTypeSymbol record)
+    /// <summary>
+    /// Finds the primary-constructor parameter backing a positional record
+    /// property, or null when the property is not a positional parameter.
+    /// Exposed so extraction can read <see cref="IParameterSymbol.ExplicitDefaultValue"/>.
+    /// </summary>
+    public static IParameterSymbol? FindPositionalRecordParameter(IPropertySymbol prop, INamedTypeSymbol record)
     {
         // The synthesized backing property of a positional record parameter shares
         // the same name as the parameter and is auto-implemented. Roslyn surfaces
@@ -109,11 +121,11 @@ internal static class NullabilityAnalyzer
                 foreach (var parameter in ctor.Parameters)
                 {
                     if (parameter.Name == prop.Name)
-                        return true;
+                        return parameter;
                 }
             }
         }
-        return false;
+        return null;
     }
 
     private static bool HasInitializer(IPropertySymbol prop)

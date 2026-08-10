@@ -91,6 +91,46 @@ public sealed class SchemaEmitterTests
     }
 
     [Fact]
+    public void Emits_Defaulted_Member_As_Optional_Next_To_Required_Member()
+    {
+        // Contract-additive convention (#30): a DTO member appended with a C#
+        // default (IsRequired = false, DefaultValue captured) must emit as
+        // `member?: T` so existing consumer object literals keep type-checking.
+        var record = new RecordType
+        {
+            Id = new TypeId("Test.MessageSentEvent"),
+            Name = "MessageSentEvent",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields =
+            [
+                new FieldShape
+                {
+                    Name = "MessageId",
+                    Type = new PrimitiveRef(PrimitiveKind.String),
+                    IsRequired = true,
+                    IsNullable = false,
+                    Filter = FilterMetadata.Empty,
+                },
+                new FieldShape
+                {
+                    Name = "SenderName",
+                    Type = new PrimitiveRef(PrimitiveKind.String),
+                    IsRequired = false,
+                    IsNullable = true,
+                    DefaultValue = null,
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(record), DefaultOptions);
+
+        Assert.Contains("MessageId: string;", file.Contents);
+        Assert.Contains("SenderName?: string | null;", file.Contents);
+    }
+
+    [Fact]
     public void Emits_Generic_Interface_With_Type_Parameters()
     {
         var record = new RecordType

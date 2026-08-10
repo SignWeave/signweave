@@ -63,6 +63,22 @@ public sealed class NullabilityAnalyzerTests
     }
 
     [Fact]
+    public void IsRequired_False_For_Positional_Record_Parameter_With_Default_Value()
+    {
+        // Contract-additive convention: members appended with a default stay
+        // optional for consumers — the constructor fills the default when omitted.
+        var (prop, type) = LoadPropertyAndType("public sealed record Foo(string? Bar = null);");
+        Assert.False(NullabilityAnalyzer.IsRequired(prop, type));
+    }
+
+    [Fact]
+    public void IsRequired_False_For_NonNullable_Positional_Record_Parameter_With_Default_Value()
+    {
+        var (prop, type) = LoadPropertyAndType("public sealed record Foo(int Bar = 42);");
+        Assert.False(NullabilityAnalyzer.IsRequired(prop, type));
+    }
+
+    [Fact]
     public void IsRequired_False_When_Property_Has_Initializer()
     {
         var (prop, type) = LoadPropertyAndType("public class Foo { public string Bar { get; init; } = string.Empty; }");

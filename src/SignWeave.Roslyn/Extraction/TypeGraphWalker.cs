@@ -179,13 +179,22 @@ internal static class TypeGraphWalker
             }
         }
 
+        // Defaulted positional record parameter (e.g. `record Foo(string? Bar = null)`):
+        // capture the declared default so adapters can surface the member as optional.
+        object? defaultValue = null;
+        if (containingType.IsRecord
+            && NullabilityAnalyzer.FindPositionalRecordParameter(prop, containingType) is { HasExplicitDefaultValue: true } recordParam)
+        {
+            defaultValue = recordParam.ExplicitDefaultValue;
+        }
+
         return new FieldShape
         {
             Name = prop.Name,
             Type = typeRef,
             IsNullable = NullabilityAnalyzer.IsNullable(prop),
             IsRequired = NullabilityAnalyzer.IsRequired(prop, containingType),
-            DefaultValue = null,
+            DefaultValue = defaultValue,
             XmlDoc = XmlDocReader.GetSummary(prop),
             WireName = wireName,
             Filter = FilterMetadata.Empty,
