@@ -30,6 +30,7 @@ internal static class RestClientEmitter
     private static string BuildBody(Model model)
     {
         var sb = new StringBuilder();
+        ObsoleteRendering.AppendPragmaSuppression(sb, model);
         foreach (var resource in model.Rest)
         {
             // Emit union records for any multi-status operations BEFORE the interface
@@ -48,6 +49,7 @@ internal static class RestClientEmitter
         foreach (var op in resource.Operations)
         {
             AppendDocComment(sb, op.XmlDoc, indent: "    ");
+            ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
             sb.Append("    ").Append(BuildReturnType(op, resource)).Append(' ').Append(op.Name).Append("Async(");
             sb.Append(BuildParameterList(op));
             sb.AppendLine(");");
@@ -111,6 +113,9 @@ internal static class RestClientEmitter
 
     private static void AppendMethodBody(StringBuilder sb, RestResource resource, RestOperation op, Model model)
     {
+        // The implementation carries [Obsolete] too, so call sites typed as the
+        // concrete client class (not just the interface) also get CS0618/CS0619.
+        ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
         sb.Append("    public async ").Append(BuildReturnType(op, resource)).Append(' ').Append(op.Name).Append("Async(");
         sb.Append(BuildParameterList(op));
         sb.AppendLine(")");

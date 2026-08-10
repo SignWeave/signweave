@@ -194,6 +194,7 @@ internal static class RestExtractor
             Body = body,
             Responses = responses,
             XmlDoc = XmlDocReader.GetSummary(method),
+            Obsolete = ObsoleteReader.Read(method),
             Filter = filter.ToMetadata(operationDecision),
         };
     }

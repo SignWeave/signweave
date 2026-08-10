@@ -48,6 +48,21 @@ public readonly record struct TypeId(string Value)
 }
 
 /// <summary>
+/// Deprecation info carried from <c>[System.Obsolete]</c> on the source symbol.
+/// Present on operations, hub methods, and DTO types so generators can surface
+/// the deprecation at every consumer call site (C# <c>[Obsolete]</c>,
+/// TS <c>@deprecated</c> JSDoc).
+/// </summary>
+public sealed record Obsolescence
+{
+    /// <summary>Deprecation message, if one was given.</summary>
+    public string? Message { get; init; }
+
+    /// <summary>True when <c>[Obsolete(..., error: true)]</c> — use should be a compile error.</summary>
+    public bool IsError { get; init; }
+}
+
+/// <summary>
 /// Source-code origin of an IR node (for diagnostics and "go to source"
 /// in generated artifacts). Null for types imported from external assemblies.
 /// </summary>

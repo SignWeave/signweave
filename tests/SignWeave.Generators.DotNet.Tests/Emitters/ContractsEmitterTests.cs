@@ -249,4 +249,52 @@ public sealed class ContractsEmitterTests
         Assert.Contains("public sealed record CardPayment(string Brand) : Payment;", file.Contents);
         Assert.Contains("public sealed record CashPayment : Payment;", file.Contents);
     }
+
+    [Fact]
+    public void Emits_Obsolete_Attribute_On_Record_And_Enum_With_Pragma_Suppression()
+    {
+        var record = new RecordType
+        {
+            Id = new TypeId("Test.OldDto"),
+            Name = "OldDto",
+            Obsolete = new Obsolescence { Message = "Use NewDto instead." },
+            Fields = [new FieldShape { Name = "Name", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = true, Filter = FilterMetadata.Empty }],
+            SourceKind = RecordSourceKind.Record,
+            Filter = FilterMetadata.Empty,
+        };
+        var bareEnum = new EnumType
+        {
+            Id = new TypeId("Test.Legacy"),
+            Name = "Legacy",
+            Obsolete = new Obsolescence(),   // bare [Obsolete] — no message, no error
+            WireFormat = new IntegerEnumWireFormat(),
+            Members = [new EnumMember { Name = "A", IntegerValue = 0, WireName = "A" }],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(record, bareEnum), DefaultOptions);
+
+        Assert.Contains("[global::System.Obsolete(\"Use NewDto instead.\")]", file.Contents);
+        Assert.Contains("[global::System.Obsolete]\npublic enum Legacy", file.Contents.Replace("\r\n", "\n"));
+        // The file itself may reference obsolete types (fields, JsonDerivedType) —
+        // suppress self-inflicted CS0618 without affecting consumer call sites.
+        Assert.Contains("#pragma warning disable CS0612, CS0618, CS0619", file.Contents);
+    }
+
+    [Fact]
+    public void No_Pragma_Suppression_Without_Obsolete_Types()
+    {
+        var record = new RecordType
+        {
+            Id = new TypeId("Test.Foo"),
+            Name = "Foo",
+            Fields = [],
+            SourceKind = RecordSourceKind.Record,
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(record), DefaultOptions);
+
+        Assert.DoesNotContain("#pragma warning disable", file.Contents);
+    }
 }

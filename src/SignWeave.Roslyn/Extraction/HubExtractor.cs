@@ -175,6 +175,7 @@ internal static class HubExtractor
             ReturnType = returnRef,
             IsStreaming = isStreaming,
             XmlDoc = XmlDocReader.GetSummary(method),
+            Obsolete = ObsoleteReader.Read(method),
             Filter = filter.ToMetadata(methodDecision),
         };
     }

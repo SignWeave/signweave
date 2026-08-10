@@ -34,6 +34,7 @@ internal static class ContractsEmitter
     private static string BuildBody(Model model)
     {
         var sb = new StringBuilder();
+        ObsoleteRendering.AppendPragmaSuppression(sb, model);
         var stringEnumsEnabled = model.Serialization.Rest.StringEnumsEnabled;
 
         // P3: build the set of owned type IDs so CSharpTypeRenderer can fall back to
@@ -80,6 +81,7 @@ internal static class ContractsEmitter
         HashSet<TypeId> ownedIds)
     {
         AppendDocComment(sb, record.XmlDoc, indent: "");
+        ObsoleteRendering.AppendAttribute(sb, record.Obsolete, indent: "");
 
         // Polymorphic base: prepend [JsonPolymorphic] + [JsonDerivedType] attributes.
         if (unionByBaseId.TryGetValue(record.Id.Value, out var union))
@@ -141,6 +143,7 @@ internal static class ContractsEmitter
     private static void AppendEnum(StringBuilder sb, EnumType enumType, bool stringEnumsEnabled)
     {
         AppendDocComment(sb, enumType.XmlDoc, indent: "");
+        ObsoleteRendering.AppendAttribute(sb, enumType.Obsolete, indent: "");
 
         // Only emit the JsonStringEnumConverter attribute when string-enum serialization is
         // explicitly enabled for this surface. When false, System.Text.Json serialises the

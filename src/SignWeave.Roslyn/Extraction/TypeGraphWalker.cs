@@ -106,6 +106,7 @@ internal static class TypeGraphWalker
                 ? type.ContainingNamespace.ToDisplayString()
                 : null,
             XmlDoc = XmlDocReader.GetSummary(type),
+            Obsolete = ObsoleteReader.Read(type),
             Source = null,
             Filter = filter.ToMetadata(decision),
             Fields = fields,
@@ -139,6 +140,7 @@ internal static class TypeGraphWalker
                 Name = emittedName,
                 Namespace = recordDef.Namespace,
                 XmlDoc = recordDef.XmlDoc,
+                Obsolete = recordDef.Obsolete,
                 Source = null,
                 Filter = filter.ToMetadata(decision),
                 Discriminator = new DiscriminatorStrategy
@@ -243,6 +245,7 @@ internal static class TypeGraphWalker
                 ? enumSymbol.ContainingNamespace.ToDisplayString()
                 : null,
             XmlDoc = XmlDocReader.GetSummary(enumSymbol),
+            Obsolete = ObsoleteReader.Read(enumSymbol),
             Source = null,
             Filter = filter.ToMetadata(decision),
             WireFormat = wireFormat,

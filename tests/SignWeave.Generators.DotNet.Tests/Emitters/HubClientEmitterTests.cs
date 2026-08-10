@@ -438,4 +438,41 @@ public sealed class HubClientEmitterTests
 
         Assert.Contains("if (_disposed != 0) throw new global::System.ObjectDisposedException(GetType().FullName);", stopBody);
     }
+
+    [Fact]
+    public void Emits_Obsolete_Attribute_On_Server_And_Receiver_Methods()
+    {
+        var hub = new HubContract
+        {
+            Name = "Chat",
+            RoutePath = "/hubs/chat",
+            ServerMethods =
+            [
+                new HubMethod
+                {
+                    Name = "Send",
+                    Parameters = [new HubParameter { Name = "message", Type = new PrimitiveRef(PrimitiveKind.String) }],
+                    Obsolete = new Obsolescence { Message = "Use SendV2 instead.", IsError = true },
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            ReceiverMethods =
+            [
+                new HubMethod
+                {
+                    Name = "ItemChanged",
+                    Parameters = [new HubParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.String) }],
+                    Obsolete = new Obsolescence { Message = "Use ItemChangedV2 instead." },
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = HubClientEmitter.Emit(BuildModel(hub), DefaultOptions);
+
+        // Interface member + class implementation each — for both directions.
+        Assert.Equal(2, file.Contents.Split("[global::System.Obsolete(\"Use SendV2 instead.\", true)]").Length - 1);
+        Assert.Equal(2, file.Contents.Split("[global::System.Obsolete(\"Use ItemChangedV2 instead.\")]").Length - 1);
+    }
 }

@@ -109,7 +109,7 @@ internal static class RestClientEmitter
         sb.Append("export interface ").Append(resource.Name).AppendLine("Client {");
         foreach (var op in resource.Operations)
         {
-            AppendDocComment(sb, op.XmlDoc, indent: "    ");
+            DocComments.Append(sb, op.XmlDoc, op.Obsolete, indent: "    ");
             sb.Append("    ").Append(LowerFirst(op.Name)).Append('(');
             sb.Append(BuildParameterList(op));
             sb.Append("): Promise<");
@@ -324,11 +324,4 @@ internal static class RestClientEmitter
 
     private static string LowerFirst(string s)
         => string.IsNullOrEmpty(s) ? s : char.ToLowerInvariant(s[0]) + s[1..];
-
-    private static void AppendDocComment(StringBuilder sb, string? doc, string indent)
-    {
-        if (string.IsNullOrWhiteSpace(doc))
-            return;
-        sb.Append(indent).Append("/** ").Append(doc.Replace("\n", " ")).AppendLine(" */");
-    }
 }

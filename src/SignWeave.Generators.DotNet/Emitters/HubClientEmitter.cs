@@ -27,6 +27,7 @@ internal static class HubClientEmitter
     private static string BuildBody(Model model)
     {
         var sb = new StringBuilder();
+        ObsoleteRendering.AppendPragmaSuppression(sb, model);
         foreach (var hub in model.Hubs)
         {
             AppendInterface(sb, hub);
@@ -44,6 +45,7 @@ internal static class HubClientEmitter
         foreach (var method in hub.ServerMethods)
         {
             AppendDocComment(sb, method.XmlDoc, indent: "    ");
+            ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
             sb.Append("    ").Append(BuildServerMethodReturnType(method)).Append(' ').Append(method.Name).Append("Async(");
             sb.Append(BuildHubParameterList(method, includeCancellationToken: true));
             sb.AppendLine(");");
@@ -55,6 +57,7 @@ internal static class HubClientEmitter
         foreach (var method in hub.ReceiverMethods)
         {
             AppendDocComment(sb, method.XmlDoc, indent: "    ");
+            ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
             sb.Append("    global::System.IDisposable On").Append(method.Name).Append('(').Append(BuildReceiverHandlerType(method)).AppendLine(" handler);");
         }
 
@@ -160,6 +163,9 @@ internal static class HubClientEmitter
 
         foreach (var method in hub.ServerMethods)
         {
+            // The implementation carries [Obsolete] too, so call sites typed as the
+            // concrete client class (not just the interface) also get CS0618/CS0619.
+            ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
             sb.Append("    public async ").Append(BuildServerMethodReturnType(method)).Append(' ').Append(method.Name).Append("Async(");
             sb.Append(BuildHubParameterList(method, includeCancellationToken: true));
             sb.AppendLine(")");
@@ -179,6 +185,7 @@ internal static class HubClientEmitter
 
         foreach (var method in hub.ReceiverMethods)
         {
+            ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
             sb.Append("    public global::System.IDisposable On").Append(method.Name).Append('(').Append(BuildReceiverHandlerType(method)).AppendLine(" handler)");
             sb.AppendLine("    {");
             sb.Append("        var underlying = _connection.On");

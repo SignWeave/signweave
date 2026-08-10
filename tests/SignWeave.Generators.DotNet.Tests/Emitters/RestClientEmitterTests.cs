@@ -515,4 +515,76 @@ public sealed class RestClientEmitterTests
         Assert.DoesNotContain("CreateDefaultJsonOptions", file.Contents);
         Assert.Contains("_json = json ?? new global::System.Text.Json.JsonSerializerOptions();", file.Contents);
     }
+
+    [Fact]
+    public void Emits_Obsolete_Attribute_On_Interface_And_Implementation()
+    {
+        var resource = BuildObsoleteResource(new Obsolescence { Message = "Use ListV2 instead." });
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        // Once on the interface member, once on the class implementation — so the
+        // CS0618 warning fires at call sites typed as either.
+        Assert.Equal(2, CountOccurrences(file.Contents, "[global::System.Obsolete(\"Use ListV2 instead.\")]"));
+        Assert.DoesNotContain("Obsolete(\"Use ListV2 instead.\", ", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Obsolete_Error_Flag_And_Escapes_Message()
+    {
+        var resource = BuildObsoleteResource(new Obsolescence
+        {
+            Message = "Use \"V2\" \\ now.\nSecond line.",
+            IsError = true,
+        });
+
+        var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+
+        Assert.Equal(2, CountOccurrences(file.Contents,
+            "[global::System.Obsolete(\"Use \\\"V2\\\" \\\\ now.\\nSecond line.\", true)]"));
+    }
+
+    [Fact]
+    public void Emits_Pragma_Suppression_Only_When_Model_Has_Obsolete_Types()
+    {
+        var resource = BuildObsoleteResource(obsolete: null);
+        var obsoleteDto = new RecordType
+        {
+            Id = new TypeId("Test.OldDto"),
+            Name = "OldDto",
+            Obsolete = new Obsolescence { Message = "old" },
+            Fields = [],
+            SourceKind = RecordSourceKind.Record,
+            Filter = FilterMetadata.Empty,
+        };
+
+        var withObsoleteType = BuildModel(resource) with { Types = [obsoleteDto] };
+        var without = BuildModel(resource);
+
+        Assert.Contains("#pragma warning disable CS0612, CS0618, CS0619", RestClientEmitter.Emit(withObsoleteType, DefaultOptions).Contents);
+        Assert.DoesNotContain("#pragma warning disable", RestClientEmitter.Emit(without, DefaultOptions).Contents);
+    }
+
+    private static RestResource BuildObsoleteResource(Obsolescence? obsolete) => new()
+    {
+        Name = "Widgets",
+        RoutePrefix = "widgets",
+        Operations =
+        [
+            new RestOperation
+            {
+                Name = "List",
+                Method = RestMethod.Get,
+                Path = "",
+                Parameters = [],
+                Responses = [new RestResponse { StatusCode = 200, Type = new PrimitiveRef(PrimitiveKind.Int32) }],
+                Obsolete = obsolete,
+                Filter = FilterMetadata.Empty,
+            },
+        ],
+        Filter = FilterMetadata.Empty,
+    };
+
+    private static int CountOccurrences(string haystack, string needle)
+        => haystack.Split(needle).Length - 1;
 }

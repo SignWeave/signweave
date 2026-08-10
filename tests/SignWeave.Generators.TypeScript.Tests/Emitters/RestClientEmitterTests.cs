@@ -504,4 +504,56 @@ public sealed class RestClientEmitterTests
 
         Assert.Contains("query?: Record<string, string | readonly string[] | undefined>;", runtime);
     }
+
+    [Fact]
+    public void Emits_Deprecated_JsDoc_On_Obsolete_Operation()
+    {
+        var resource = BuildObsoleteResource(
+            new Obsolescence { Message = "Use listV2 instead." }, xmlDoc: null);
+
+        var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+        var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        Assert.Contains("    /** @deprecated Use listV2 instead. */", client);
+    }
+
+    [Fact]
+    public void Merges_Deprecated_Tag_Into_Existing_Summary_JsDoc_Block()
+    {
+        var resource = BuildObsoleteResource(
+            new Obsolescence { Message = "Use listV2 instead." }, xmlDoc: "Lists all widgets.");
+
+        var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+        var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        // One merged JSDoc block — summary and @deprecated together, not two blocks.
+        var expected =
+            "    /**\n" +
+            "     * Lists all widgets.\n" +
+            "     * @deprecated Use listV2 instead.\n" +
+            "     */\n";
+        Assert.Contains(expected, client.Replace("\r\n", "\n"));
+        Assert.DoesNotContain("/** Lists all widgets. */", client);
+    }
+
+    private static RestResource BuildObsoleteResource(Obsolescence? obsolete, string? xmlDoc) => new()
+    {
+        Name = "Widgets",
+        RoutePrefix = "widgets",
+        Operations =
+        [
+            new RestOperation
+            {
+                Name = "List",
+                Method = RestMethod.Get,
+                Path = "",
+                Parameters = [],
+                Responses = [new RestResponse { StatusCode = 200, Type = new PrimitiveRef(PrimitiveKind.Int32) }],
+                XmlDoc = xmlDoc,
+                Obsolete = obsolete,
+                Filter = FilterMetadata.Empty,
+            },
+        ],
+        Filter = FilterMetadata.Empty,
+    };
 }

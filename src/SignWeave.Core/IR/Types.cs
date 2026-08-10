@@ -11,6 +11,9 @@ public abstract record TypeDefinition
 
     public string? XmlDoc { get; init; }
 
+    /// <summary>Set when the source type is <c>[Obsolete]</c>.</summary>
+    public Obsolescence? Obsolete { get; init; }
+
     public SourceLocation? Source { get; init; }
 
     public required FilterMetadata Filter { get; init; }

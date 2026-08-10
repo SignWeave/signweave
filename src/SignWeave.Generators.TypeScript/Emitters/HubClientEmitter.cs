@@ -87,7 +87,7 @@ internal static class HubClientEmitter
         // Server-invokable methods (client → server).
         foreach (var method in hub.ServerMethods)
         {
-            AppendDocComment(sb, method.XmlDoc, indent: "    ");
+            DocComments.Append(sb, method.XmlDoc, method.Obsolete, indent: "    ");
             sb.Append("    ").Append(LowerFirst(method.Name)).Append('(');
             sb.Append(BuildParameterList(method));
             sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : TypeRenderer.Render(method.ReturnType)).AppendLine(">;");
@@ -99,7 +99,7 @@ internal static class HubClientEmitter
         // Receiver subscriptions (server → client).
         foreach (var method in hub.ReceiverMethods)
         {
-            AppendDocComment(sb, method.XmlDoc, indent: "    ");
+            DocComments.Append(sb, method.XmlDoc, method.Obsolete, indent: "    ");
             sb.Append("    on").Append(method.Name).Append("(handler: (");
             sb.Append(BuildParameterList(method));
             sb.Append(") => void): Unsubscribe;");
@@ -167,11 +167,4 @@ internal static class HubClientEmitter
 
     private static string LowerFirst(string s)
         => string.IsNullOrEmpty(s) ? s : char.ToLowerInvariant(s[0]) + s[1..];
-
-    private static void AppendDocComment(StringBuilder sb, string? doc, string indent)
-    {
-        if (string.IsNullOrWhiteSpace(doc))
-            return;
-        sb.Append(indent).Append("/** ").Append(doc.Replace("\n", " ")).AppendLine(" */");
-    }
 }

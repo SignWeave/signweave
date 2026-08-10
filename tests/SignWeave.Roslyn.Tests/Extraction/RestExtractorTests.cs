@@ -478,6 +478,62 @@ public sealed class RestExtractorTests
         Assert.Contains(dotnet.Operations, o => o.Name == "List");
     }
 
+    [Fact]
+    public void Extracts_Obsolete_On_Action_With_Message()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            [Route("widgets")]
+            public sealed class WidgetsController : ControllerBase
+            {
+                [HttpGet]
+                [System.Obsolete("Use ListV2 instead.")]
+                public ActionResult<int> List() => 0;
+
+                [HttpGet("v2")]
+                public ActionResult<int> ListV2() => 0;
+            }
+            """);
+
+        var list = Assert.Single(resource.Operations, o => o.Name == "List");
+        Assert.NotNull(list.Obsolete);
+        Assert.Equal("Use ListV2 instead.", list.Obsolete!.Message);
+        Assert.False(list.Obsolete.IsError);
+        Assert.Null(Assert.Single(resource.Operations, o => o.Name == "ListV2").Obsolete);
+    }
+
+    [Fact]
+    public void Extracts_Obsolete_Error_Flag_And_Bare_Attribute()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            [Route("widgets")]
+            public sealed class WidgetsController : ControllerBase
+            {
+                [HttpGet]
+                [System.Obsolete("Gone for good.", true)]
+                public ActionResult<int> Hard() => 0;
+
+                [HttpGet("bare")]
+                [System.Obsolete]
+                public ActionResult<int> Bare() => 0;
+            }
+            """);
+
+        var hard = Assert.Single(resource.Operations, o => o.Name == "Hard");
+        Assert.Equal("Gone for good.", hard.Obsolete!.Message);
+        Assert.True(hard.Obsolete.IsError);
+
+        var bare = Assert.Single(resource.Operations, o => o.Name == "Bare");
+        Assert.NotNull(bare.Obsolete);
+        Assert.Null(bare.Obsolete!.Message);
+        Assert.False(bare.Obsolete.IsError);
+    }
+
     // ── helpers ──
 
     private static RestResource? ExtractForTarget(string source, string target)

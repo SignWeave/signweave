@@ -80,7 +80,7 @@ internal static class SchemaEmitter
 
     private static void AppendRecord(StringBuilder sb, RecordType record, NamingConvention propertyNaming, HashSet<TypeId> ownedIds)
     {
-        AppendXmlDocComment(sb, record.XmlDoc);
+        DocComments.Append(sb, record.XmlDoc, record.Obsolete);
 
         var name = Naming.TypeIdToTsName(record.Id);
         sb.Append("export interface ").Append(name);
@@ -94,7 +94,7 @@ internal static class SchemaEmitter
 
         foreach (var field in record.Fields)
         {
-            AppendXmlDocComment(sb, field.XmlDoc, indent: "    ");
+            DocComments.Append(sb, field.XmlDoc, obsolete: null, indent: "    ");
             var nameOut = Naming.FieldName(field, propertyNaming);
             var typeExpr = TypeRenderer.Render(field.Type, ownedIds);
             var optionalMark = field.IsRequired ? "" : "?";
@@ -107,7 +107,7 @@ internal static class SchemaEmitter
 
     private static void AppendEnum(StringBuilder sb, EnumType enumType)
     {
-        AppendXmlDocComment(sb, enumType.XmlDoc);
+        DocComments.Append(sb, enumType.XmlDoc, enumType.Obsolete);
         var name = Naming.TypeIdToTsName(enumType.Id);
 
         switch (enumType.WireFormat)
@@ -131,7 +131,7 @@ internal static class SchemaEmitter
 
     private static void AppendUnion(StringBuilder sb, UnionType union, Model model)
     {
-        AppendXmlDocComment(sb, union.XmlDoc);
+        DocComments.Append(sb, union.XmlDoc, union.Obsolete);
         var name = Naming.TypeIdToTsName(union.Id);
 
         sb.Append("export type ").Append(name).Append(" =");
@@ -152,15 +152,8 @@ internal static class SchemaEmitter
 
     private static void AppendAlias(StringBuilder sb, AliasType alias, HashSet<TypeId> ownedIds)
     {
-        AppendXmlDocComment(sb, alias.XmlDoc);
+        DocComments.Append(sb, alias.XmlDoc, alias.Obsolete);
         sb.Append("export type ").Append(Naming.TypeIdToTsName(alias.Id))
           .Append(" = ").Append(TypeRenderer.Render(alias.Target, ownedIds)).AppendLine(";").AppendLine();
-    }
-
-    private static void AppendXmlDocComment(StringBuilder sb, string? xmlDoc, string indent = "")
-    {
-        if (string.IsNullOrWhiteSpace(xmlDoc))
-            return;
-        sb.Append(indent).Append("/** ").Append(xmlDoc.Replace("\n", " ")).AppendLine(" */");
     }
 }

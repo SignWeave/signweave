@@ -247,6 +247,29 @@ public sealed class TypeGraphWalkerTests
         Assert.DoesNotContain(types, t => t.Name == "RemoteDto");
     }
 
+    [Fact]
+    public void Extracts_Obsolete_On_Record_And_Enum_Types()
+    {
+        var (_, types) = WalkSource("""
+            namespace Test;
+            [System.Obsolete("Use FooV2 instead.")]
+            public sealed record Foo(string Name);
+            [System.Obsolete]
+            public enum Legacy { A, B }
+            public sealed record Fresh(int X);
+            """);
+
+        var foo = Assert.Single(types.OfType<RecordType>(), r => r.Name == "Foo");
+        Assert.Equal("Use FooV2 instead.", foo.Obsolete!.Message);
+        Assert.False(foo.Obsolete.IsError);
+
+        var legacy = Assert.Single(types.OfType<EnumType>(), e => e.Name == "Legacy");
+        Assert.NotNull(legacy.Obsolete);
+        Assert.Null(legacy.Obsolete!.Message);
+
+        Assert.Null(Assert.Single(types.OfType<RecordType>(), r => r.Name == "Fresh").Obsolete);
+    }
+
     // ── helpers ──
 
     private static (TypeRegistry Registry, IReadOnlyList<TypeDefinition> Types) WalkSource(

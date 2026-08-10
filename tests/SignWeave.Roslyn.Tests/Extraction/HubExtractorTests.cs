@@ -321,6 +321,38 @@ public sealed class HubExtractorTests
         Assert.True(method.IsStreaming);
     }
 
+    [Fact]
+    public void Extracts_Obsolete_On_Server_And_Receiver_Methods()
+    {
+        var contract = ExtractFirst("""
+            using Microsoft.AspNetCore.SignalR;
+            using System.Threading.Tasks;
+            namespace Test;
+            public interface IClient
+            {
+                [System.Obsolete("Use ItemChangedV2 instead.")]
+                Task ItemChanged(string id);
+                Task ItemChangedV2(string id);
+            }
+            public sealed class ChatHub : Hub<IClient>
+            {
+                [System.Obsolete("Use SendV2 instead.", true)]
+                public Task Send(string message) => Task.CompletedTask;
+                public Task SendV2(string message) => Task.CompletedTask;
+            }
+            """);
+
+        var send = Assert.Single(contract.ServerMethods, m => m.Name == "Send");
+        Assert.Equal("Use SendV2 instead.", send.Obsolete!.Message);
+        Assert.True(send.Obsolete.IsError);
+        Assert.Null(Assert.Single(contract.ServerMethods, m => m.Name == "SendV2").Obsolete);
+
+        var receiver = Assert.Single(contract.ReceiverMethods, m => m.Name == "ItemChanged");
+        Assert.Equal("Use ItemChangedV2 instead.", receiver.Obsolete!.Message);
+        Assert.False(receiver.Obsolete.IsError);
+        Assert.Null(Assert.Single(contract.ReceiverMethods, m => m.Name == "ItemChangedV2").Obsolete);
+    }
+
     // ── helpers ──
 
     private static ExtractionResult Extract(string source)

@@ -32,6 +32,9 @@ public sealed record RestOperation
 
     public string? XmlDoc { get; init; }
 
+    /// <summary>Set when the source action is <c>[Obsolete]</c>.</summary>
+    public Obsolescence? Obsolete { get; init; }
+
     public required FilterMetadata Filter { get; init; }
 }
 
@@ -124,6 +127,9 @@ public sealed record HubMethod
     public bool IsStreaming { get; init; }
 
     public string? XmlDoc { get; init; }
+
+    /// <summary>Set when the source hub/receiver method is <c>[Obsolete]</c>.</summary>
+    public Obsolescence? Obsolete { get; init; }
 
     public required FilterMetadata Filter { get; init; }
 }

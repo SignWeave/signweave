@@ -385,4 +385,40 @@ public sealed class SchemaEmitterTests
         // No dangling bare reference to the external type name.
         Assert.DoesNotContain("JsonElement", file.Contents);
     }
+
+    [Fact]
+    public void Emits_Deprecated_JsDoc_On_Obsolete_Record_Merging_With_Summary()
+    {
+        var deprecated = new RecordType
+        {
+            Id = new TypeId("Test.OldDto"),
+            Name = "OldDto",
+            XmlDoc = "Legacy shape.",
+            Obsolete = new Obsolescence { Message = "Use NewDto instead." },
+            Fields = [],
+            SourceKind = RecordSourceKind.Record,
+            Filter = FilterMetadata.Empty,
+        };
+        var bare = new RecordType
+        {
+            Id = new TypeId("Test.GoneDto"),
+            Name = "GoneDto",
+            Obsolete = new Obsolescence(),   // bare [Obsolete] — tag without message
+            Fields = [],
+            SourceKind = RecordSourceKind.Record,
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(deprecated, bare), DefaultOptions);
+        var normalized = file.Contents.Replace("\r\n", "\n");
+
+        var expected =
+            "/**\n" +
+            " * Legacy shape.\n" +
+            " * @deprecated Use NewDto instead.\n" +
+            " */\n" +
+            "export interface OldDto {";
+        Assert.Contains(expected, normalized);
+        Assert.Contains("/** @deprecated */\nexport interface GoneDto {", normalized);
+    }
 }
