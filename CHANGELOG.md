@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `dotnet` target: `FacadeEmitter`/`OptionsEmitter`/`DiExtensionsEmitter` now sanitize the backend project name before using it as a C# type/method-name prefix, so a dotted project file name (e.g. `MyCompany.Core.csproj`) no longer produces invalid identifiers (`MyCompany.CoreClient`) and hundreds of compile errors on the generated client. (#36)
+
 ### Changed
 - All tooling, tests, and sample projects now target `net10.0` (migrated from `net8.0`).
 - The generated `.NET` client csproj now multi-targets `netstandard2.0;net8.0;net10.0` (the `net8.0` leg is retained for consumers that have not yet moved to .NET 10).
