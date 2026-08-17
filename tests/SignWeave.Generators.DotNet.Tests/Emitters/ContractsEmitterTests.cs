@@ -250,6 +250,95 @@ public sealed class ContractsEmitterTests
         Assert.Contains("public sealed record CashPayment : Payment;", file.Contents);
     }
 
+    // I40 — TDD: derived positional record whose polymorphic base has its own fields
+    // (issue #40 / a consumer's `JobCommand(JobId)` -> `PrintCommand(JobId, Message)`).
+
+    [Fact]
+    public void Derived_Record_With_Parameterized_Base_Forwards_Base_Ctor_Params()
+    {
+        var baseRecord = new RecordType
+        {
+            Id = new TypeId("Test.JobCommand"),
+            Name = "JobCommand",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [new FieldShape { Name = "JobId", Type = new PrimitiveRef(PrimitiveKind.Guid), IsRequired = true, Filter = FilterMetadata.Empty }],
+        };
+        var printRecord = new RecordType
+        {
+            Id = new TypeId("Test.PrintCommand"),
+            Name = "PrintCommand",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            // Extraction only reports PrintCommand's *own* member — JobId is
+            // inherited, not redeclared, matching real Roslyn symbol behavior.
+            Fields = [new FieldShape { Name = "Message", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = true, Filter = FilterMetadata.Empty }],
+        };
+        var union = new UnionType
+        {
+            Id = new TypeId("Test.JobCommand:union"),
+            Name = "JobCommand",
+            Filter = FilterMetadata.Empty,
+            Discriminator = new DiscriminatorStrategy
+            {
+                PropertyName = "type",
+                Mapping = new Dictionary<string, TypeId>(StringComparer.Ordinal) { ["print"] = new TypeId("Test.PrintCommand") },
+            },
+            Variants = [new UnionVariant { Discriminator = "print", Target = new TypeId("Test.PrintCommand") }],
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(baseRecord, printRecord, union), DefaultOptions);
+
+        // Base record keeps its own primary ctor, unaffected.
+        Assert.Contains("public abstract record JobCommand(global::System.Guid JobId);", file.Contents);
+
+        // Derived record's primary ctor includes the forwarded base field ahead of its own,
+        // and the base call forwards it by name — this is the exact syntax CS1729 requires.
+        Assert.Contains(
+            "public sealed record PrintCommand(global::System.Guid JobId, string Message) : JobCommand(JobId);",
+            file.Contents);
+    }
+
+    [Fact]
+    public void Derived_Record_With_Zero_Field_Base_Still_Emits_No_Argument_List()
+    {
+        // Regression guard: bases with no fields of their own (e.g. BlockContent in the #40 consumer's
+        // schema) must keep emitting `: Base` with no parens — a zero-arg forwarding list
+        // would be as invalid as the missing one this fix addresses.
+        var baseRecord = new RecordType
+        {
+            Id = new TypeId("Test.BlockContent"),
+            Name = "BlockContent",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [],
+        };
+        var variantRecord = new RecordType
+        {
+            Id = new TypeId("Test.ImageContent"),
+            Name = "ImageContent",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [new FieldShape { Name = "ImagePath", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = true, Filter = FilterMetadata.Empty }],
+        };
+        var union = new UnionType
+        {
+            Id = new TypeId("Test.BlockContent:union"),
+            Name = "BlockContent",
+            Filter = FilterMetadata.Empty,
+            Discriminator = new DiscriminatorStrategy
+            {
+                PropertyName = "type",
+                Mapping = new Dictionary<string, TypeId>(StringComparer.Ordinal) { ["image"] = new TypeId("Test.ImageContent") },
+            },
+            Variants = [new UnionVariant { Discriminator = "image", Target = new TypeId("Test.ImageContent") }],
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(baseRecord, variantRecord, union), DefaultOptions);
+
+        Assert.Contains("public sealed record ImageContent(string ImagePath) : BlockContent;", file.Contents);
+    }
+
     [Fact]
     public void Emits_Obsolete_Attribute_On_Record_And_Enum_With_Pragma_Suppression()
     {

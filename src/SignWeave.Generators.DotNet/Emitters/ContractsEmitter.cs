@@ -54,12 +54,18 @@ internal static class ContractsEmitter
                 baseOfVariant[variant.Target.Value] = StripUnionSuffix(union.Id.Value);
         }
 
+        // Map every record's own id to its RecordType, so a variant can look up its base's
+        // *own* fields (needed to forward them through the base constructor call — see
+        // AppendRecord/GetBaseForwardedFields).
+        var recordsById = model.Types.OfType<RecordType>()
+            .ToDictionary(r => r.Id.Value, r => r, StringComparer.Ordinal);
+
         foreach (var type in model.Types)
         {
             switch (type)
             {
                 case RecordType record:
-                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, ownedIds);
+                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, ownedIds);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, stringEnumsEnabled);
@@ -78,6 +84,7 @@ internal static class ContractsEmitter
         RecordType record,
         IReadOnlyDictionary<string, UnionType> unionByBaseId,
         IReadOnlyDictionary<string, string> baseOfVariant,
+        IReadOnlyDictionary<string, RecordType> recordsById,
         HashSet<TypeId> ownedIds)
     {
         AppendDocComment(sb, record.XmlDoc, indent: "");
@@ -109,23 +116,57 @@ internal static class ContractsEmitter
             sb.Append('<').Append(string.Join(", ", record.TypeParameters.Select(p => p.Name))).Append('>');
         }
 
+        // Derived records of polymorphic unions must forward the base record's own
+        // (recursively flattened) primary-constructor parameters — C# requires the derived
+        // positional record to redeclare a parameter with the same name/type as an inherited
+        // positional property in order to forward it via `: Base(...)`, at which point the
+        // compiler binds it to the inherited property rather than synthesizing a new one.
+        var baseFields = baseOfVariant.TryGetValue(record.Id.Value, out var baseTypeId)
+            ? GetBaseForwardedFields(baseTypeId, baseOfVariant, recordsById)
+            : [];
+
         // Emit positional record parameters from FieldShape list (only when there are fields and the record is not abstract,
         // OR when fields exist on an abstract record we could still emit them as primary-ctor params; for simplicity emit
         // primary ctor for every record with non-zero fields).
-        if (record.Fields.Count > 0)
+        var allParameters = baseFields.Count > 0 ? baseFields.Concat(record.Fields).ToList() : record.Fields;
+        if (allParameters.Count > 0)
         {
             sb.Append('(');
-            sb.Append(string.Join(", ", record.Fields.Select(f => RenderRecordParameter(f, ownedIds))));
+            sb.Append(string.Join(", ", allParameters.Select(f => RenderRecordParameter(f, ownedIds))));
             sb.Append(')');
         }
 
-        // Inheritance — derived records of polymorphic unions inherit from the base.
-        if (baseOfVariant.TryGetValue(record.Id.Value, out var baseTypeId))
+        // Inheritance — derived records of polymorphic unions inherit from the base, forwarding
+        // any base-owned fields through the base constructor call.
+        if (baseTypeId is not null)
         {
             sb.Append(" : ").Append(Naming.TypeIdToCsName(new TypeId(baseTypeId)));
+            if (baseFields.Count > 0)
+                sb.Append('(').Append(string.Join(", ", baseFields.Select(f => f.Name))).Append(')');
         }
 
         sb.AppendLine(";").AppendLine();
+    }
+
+    /// <summary>
+    /// Returns the fields a derived record must forward to its base's primary constructor:
+    /// the base record's own fields, preceded (recursively) by whatever the base itself
+    /// forwards to its own base, if any. Empty when the base declares no fields of its own
+    /// (e.g. <c>BlockContent</c>), matching the existing no-argument-list `: Base` case.
+    /// </summary>
+    private static IReadOnlyList<FieldShape> GetBaseForwardedFields(
+        string baseTypeId,
+        IReadOnlyDictionary<string, string> baseOfVariant,
+        IReadOnlyDictionary<string, RecordType> recordsById)
+    {
+        if (!recordsById.TryGetValue(baseTypeId, out var baseRecord))
+            return [];
+
+        var grandBaseFields = baseOfVariant.TryGetValue(baseRecord.Id.Value, out var grandBaseTypeId)
+            ? GetBaseForwardedFields(grandBaseTypeId, baseOfVariant, recordsById)
+            : [];
+
+        return grandBaseFields.Count > 0 ? grandBaseFields.Concat(baseRecord.Fields).ToList() : baseRecord.Fields;
     }
 
     private static string RenderRecordParameter(FieldShape field, HashSet<TypeId> ownedIds)

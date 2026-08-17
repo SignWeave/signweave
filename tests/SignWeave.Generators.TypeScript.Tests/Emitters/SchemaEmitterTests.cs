@@ -300,6 +300,93 @@ public sealed class SchemaEmitterTests
         Assert.Contains("export interface CardPayment {", file.Contents);
     }
 
+    // I40 — TDD: a polymorphic union variant must inherit fields declared on its base record
+    // (issue #40 / a consumer's `JobCommand(JobId)` -> `PrintCommand(JobId, Message)`).
+    // Unlike the dotnet target this compiles either way (TS is structurally typed) — the bug
+    // is silent wire-contract data loss, not a build failure.
+
+    [Fact]
+    public void Variant_Interface_Includes_Base_Records_Own_Fields()
+    {
+        var baseRecord = new RecordType
+        {
+            Id = new TypeId("Test.JobCommand"),
+            Name = "JobCommand",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [new FieldShape { Name = "JobId", Type = new PrimitiveRef(PrimitiveKind.Guid), IsRequired = true, Filter = FilterMetadata.Empty }],
+        };
+        var printRecord = new RecordType
+        {
+            Id = new TypeId("Test.PrintCommand"),
+            Name = "PrintCommand",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            // Extraction only reports PrintCommand's *own* member, same as the dotnet target.
+            Fields = [new FieldShape { Name = "Message", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = true, Filter = FilterMetadata.Empty }],
+        };
+        var union = new UnionType
+        {
+            Id = new TypeId("Test.JobCommand:union"),
+            Name = "JobCommand",
+            Filter = FilterMetadata.Empty,
+            Discriminator = new DiscriminatorStrategy
+            {
+                PropertyName = "type",
+                Mapping = new Dictionary<string, TypeId>(StringComparer.Ordinal) { ["print"] = new TypeId("Test.PrintCommand") },
+            },
+            Variants = [new UnionVariant { Discriminator = "print", Target = new TypeId("Test.PrintCommand") }],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(baseRecord, printRecord, union), DefaultOptions);
+
+        Assert.Contains("export interface PrintCommand {", file.Contents);
+        // The inherited field must be present — this is what was silently dropped.
+        Assert.Contains("JobId: string;", file.Contents);
+        Assert.Contains("Message: string;", file.Contents);
+
+        // The discriminated-union intersection therefore carries the inherited field too,
+        // since it intersects the discriminator with the (now-complete) variant interface.
+        Assert.Contains("({ type: \"print\" } & PrintCommand)", file.Contents);
+    }
+
+    [Fact]
+    public void Variant_Interface_With_Zero_Field_Base_Is_Unaffected()
+    {
+        var baseRecord = new RecordType
+        {
+            Id = new TypeId("Test.BlockContent"),
+            Name = "BlockContent",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [],
+        };
+        var variantRecord = new RecordType
+        {
+            Id = new TypeId("Test.ImageContent"),
+            Name = "ImageContent",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [new FieldShape { Name = "ImagePath", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = true, Filter = FilterMetadata.Empty }],
+        };
+        var union = new UnionType
+        {
+            Id = new TypeId("Test.BlockContent:union"),
+            Name = "BlockContent",
+            Filter = FilterMetadata.Empty,
+            Discriminator = new DiscriminatorStrategy
+            {
+                PropertyName = "type",
+                Mapping = new Dictionary<string, TypeId>(StringComparer.Ordinal) { ["image"] = new TypeId("Test.ImageContent") },
+            },
+            Variants = [new UnionVariant { Discriminator = "image", Target = new TypeId("Test.ImageContent") }],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(baseRecord, variantRecord, union), DefaultOptions);
+
+        Assert.Contains("export interface ImageContent {\n    ImagePath: string;\n}", file.Contents.Replace("\r\n", "\n"));
+    }
+
     [Fact]
     public void Emits_Banner_When_Option_Is_Enabled()
     {

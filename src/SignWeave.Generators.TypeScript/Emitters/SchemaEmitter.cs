@@ -45,12 +45,25 @@ internal static class SchemaEmitter
         // emitting the base record as an interface would produce TS2300
         // duplicate identifier. Collect those bases and skip them below.
         var shadowedBases = new HashSet<string>(StringComparer.Ordinal);
+        // Variant TypeId → base TypeId (without the ":union" suffix), so a variant's
+        // interface can be extended with the base's own fields — a union base with its
+        // own fields (e.g. a shared `invocationId`) is otherwise invisible to every variant
+        // interface, since each variant's RecordType.Fields only holds its *own* members.
+        var baseOfVariant = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var union in model.Types.OfType<UnionType>())
         {
             var value = union.Id.Value;
-            if (value.EndsWith(":union", StringComparison.Ordinal))
-                shadowedBases.Add(value[..^":union".Length]);
+            var baseId = value.EndsWith(":union", StringComparison.Ordinal) ? value[..^":union".Length] : value;
+            shadowedBases.Add(baseId);
+
+            foreach (var variant in union.Variants)
+                baseOfVariant[variant.Target.Value] = baseId;
         }
+
+        // Map every record's own id to its RecordType, so a variant can look up its base's
+        // *own* fields.
+        var recordsById = model.Types.OfType<RecordType>()
+            .ToDictionary(r => r.Id.Value, r => r, StringComparer.Ordinal);
 
         foreach (var type in model.Types)
         {
@@ -60,7 +73,7 @@ internal static class SchemaEmitter
                     // Base of a polymorphic hierarchy — the UnionType carries the name.
                     break;
                 case RecordType record:
-                    AppendRecord(sb, record, propertyNaming, ownedIds);
+                    AppendRecord(sb, record, propertyNaming, ownedIds, baseOfVariant, recordsById);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType);
@@ -78,7 +91,13 @@ internal static class SchemaEmitter
         return sb.ToString();
     }
 
-    private static void AppendRecord(StringBuilder sb, RecordType record, NamingConvention propertyNaming, HashSet<TypeId> ownedIds)
+    private static void AppendRecord(
+        StringBuilder sb,
+        RecordType record,
+        NamingConvention propertyNaming,
+        HashSet<TypeId> ownedIds,
+        IReadOnlyDictionary<string, string> baseOfVariant,
+        IReadOnlyDictionary<string, RecordType> recordsById)
     {
         DocComments.Append(sb, record.XmlDoc, record.Obsolete);
 
@@ -92,7 +111,15 @@ internal static class SchemaEmitter
 
         sb.AppendLine(" {");
 
-        foreach (var field in record.Fields)
+        // A polymorphic union variant's own RecordType.Fields only holds its *own* members —
+        // fields declared on the (shadowed, unemitted) base interface must be merged in here,
+        // or the variant's interface silently loses them on the wire contract.
+        var baseFields = baseOfVariant.TryGetValue(record.Id.Value, out var baseTypeId)
+            ? GetBaseFields(baseTypeId, baseOfVariant, recordsById)
+            : [];
+        var allFields = baseFields.Count > 0 ? baseFields.Concat(record.Fields) : record.Fields;
+
+        foreach (var field in allFields)
         {
             DocComments.Append(sb, field.XmlDoc, obsolete: null, indent: "    ");
             var nameOut = Naming.FieldName(field, propertyNaming);
@@ -103,6 +130,26 @@ internal static class SchemaEmitter
         }
 
         sb.AppendLine("}").AppendLine();
+    }
+
+    /// <summary>
+    /// Returns the base record's own fields, recursively preceded by whatever its own base
+    /// contributes, so multi-level polymorphic hierarchies flatten correctly. Empty when the
+    /// base declares no fields of its own.
+    /// </summary>
+    private static IReadOnlyList<FieldShape> GetBaseFields(
+        string baseTypeId,
+        IReadOnlyDictionary<string, string> baseOfVariant,
+        IReadOnlyDictionary<string, RecordType> recordsById)
+    {
+        if (!recordsById.TryGetValue(baseTypeId, out var baseRecord))
+            return [];
+
+        var grandBaseFields = baseOfVariant.TryGetValue(baseRecord.Id.Value, out var grandBaseTypeId)
+            ? GetBaseFields(grandBaseTypeId, baseOfVariant, recordsById)
+            : [];
+
+        return grandBaseFields.Count > 0 ? grandBaseFields.Concat(baseRecord.Fields).ToList() : baseRecord.Fields;
     }
 
     private static void AppendEnum(StringBuilder sb, EnumType enumType)

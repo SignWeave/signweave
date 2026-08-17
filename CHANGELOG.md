@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `dotnet` target: `FacadeEmitter`/`OptionsEmitter`/`DiExtensionsEmitter` now sanitize the backend project name before using it as a C# type/method-name prefix, so a dotted project file name (e.g. `MyCompany.Core.csproj`) no longer produces invalid identifiers (`MyCompany.CoreClient`) and hundreds of compile errors on the generated client. (#36)
+- `dotnet` target: a polymorphic union variant whose base record declares its own primary-constructor parameters (e.g. `JobCommand(Guid JobId)` -> `PrintCommand(Guid JobId, string Message)`) now forwards those parameters through the base constructor call (`: JobCommand(JobId)`) instead of emitting an invalid parameterless base call (`CS1729`). TS-family targets (`schema.ts`, shared by React/Vue) now include the inherited field in the variant's interface instead of silently dropping it from the wire contract. (#40)
 
 ### Changed
 - All tooling, tests, and sample projects now target `net10.0` (migrated from `net8.0`).
