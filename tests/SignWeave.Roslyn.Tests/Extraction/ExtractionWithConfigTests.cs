@@ -182,6 +182,64 @@ public sealed class ExtractionWithConfigTests
     }
 
     [Fact]
+    public void Config_Serialization_Rest_EnumNaming_Forces_String_Enum_Even_When_Converter_Registration_Is_Undetectable()
+    {
+        // Mirrors the real-world shape that defeats detection: converters are copied from a
+        // shared JsonSerializerOptions via a loop, so the detector's literal
+        // `new JsonStringEnumConverter(...)` match never fires and the enum would otherwise be
+        // emitted as numeric (IntegerEnumWireFormat).
+        var compilation = CompilationFixture.Build(
+        [
+            """
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            var sharedOptions = new JsonSerializerOptions
+            {
+                Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+            };
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(json =>
+            {
+                foreach (var converter in sharedOptions.Converters)
+                    json.JsonSerializerOptions.Converters.Add(converter);
+            });
+            """,
+            """
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+
+            public enum JobStatus { Accepted, Completed, Failed }
+
+            public sealed record JobResult(JobStatus Status);
+
+            [ApiController]
+            public sealed class InvokesController : ControllerBase
+            {
+                [HttpGet] public ActionResult<JobResult> Get() => default!;
+            }
+            """,
+        ]);
+
+        var config = new SignWeaveConfig
+        {
+            Serialization = new SerializationOverride
+            {
+                Rest = new SurfaceOverride { EnumNaming = "camelCase" },
+            },
+        };
+
+        var model = SymbolExtractor.ExtractFromCompilation(compilation, Options(config)).Model;
+
+        var status = Assert.Single(model.Types.OfType<EnumType>());
+        var wireFormat = Assert.IsType<StringEnumWireFormat>(status.WireFormat);
+        Assert.Equal(NamingConvention.CamelCase, wireFormat.Naming);
+    }
+
+    [Fact]
     public void FilterMetadata_Is_Populated_For_The_Active_Target()
     {
         var compilation = CompilationFixture.Build("""

@@ -105,21 +105,28 @@ Rules follow the precedence defined in [ADR 0004](adr/0004-filter-precedence.md)
 ## Forcing the REST JSON naming policy (escape hatch)
 
 Normally `JsonOptionsDetector` reads your backend's `Program.cs` to infer the REST
-client's JSON property-naming policy. When detection is wrong — or can't run (e.g. an
-isolated consumer-project build where the backend's `Program.cs` isn't in the
-compilation) — pin it explicitly:
+client's JSON property- and enum-naming policy. When detection is wrong — or can't run
+(e.g. an isolated consumer-project build where the backend's `Program.cs` isn't in the
+compilation, or a `JsonStringEnumConverter` registered through an indirection the
+detector can't trace, such as copying converters from a shared `JsonSerializerOptions`
+in a loop) — pin it explicitly:
 
 ```yaml
 serialization:
   rest:
     propertyNaming: camelCase   # camelCase | snake_case | PascalCase | asWritten
+    enumNaming: camelCase       # camelCase | snake_case | PascalCase | asWritten
 ```
 
-Precedence is **config override > detector > framework default**. Setting the override
-forces the emitted property casing regardless of what detection would infer and
-suppresses the "no JSON registration detected" fallback warning for the REST surface.
-Leaving it unset keeps detection unchanged. Scope is REST only — SignalR uses
-`JsonHubProtocol` with its own defaults and detects cleanly.
+Precedence is **config override > detector > framework default**, independently for
+`propertyNaming` and `enumNaming`. Setting `propertyNaming` forces the emitted property
+casing regardless of what detection would infer. Setting `enumNaming` forces **string**
+enum emission (not numeric) with that casing, regardless of whether the detector found a
+`JsonStringEnumConverter` registration — pinning a naming policy is itself the signal
+that the enum is meant to be a string on the wire. Either override suppresses the "no
+JSON registration detected" fallback warning for the REST surface. Leaving a key unset
+keeps detection unchanged for it. Scope is REST only — `serialization.signalR.*` is
+parsed and validated but not yet applied to generated output.
 
 ## Targets at a glance
 
@@ -136,7 +143,7 @@ Leaving it unset keeps detection unchanged. Scope is REST only — SignalR uses
 The `Include=` path is resolved relative to the consumer csproj. If your backend lives two directories up, use `..\..\Backend\Backend.csproj`. Check the absolute path in the error message.
 
 **The task logs a warning that it couldn't detect a JSON registration for a surface.**
-`JsonOptionsDetector` walks the `Program.cs` of your backend to detect the naming policies (both property naming and enum naming). If it can't find any JSON registration chain for a surface (e.g. no `AddJsonOptions` / `ConfigureHttpJsonOptions` for REST), it falls back to sensible defaults and logs a warning. Most of the time this is harmless. To silence it for REST and pin the casing explicitly, set `serialization.rest.propertyNaming` in `signweave.yaml` (see "Forcing the REST JSON naming policy" above). See also [ADR 0009](adr/0009-enum-naming-from-programcs.md).
+`JsonOptionsDetector` walks the `Program.cs` of your backend to detect the naming policies (both property naming and enum naming). If it can't find any JSON registration chain for a surface (e.g. no `AddJsonOptions` / `ConfigureHttpJsonOptions` for REST), it falls back to sensible defaults and logs a warning. Most of the time this is harmless. To silence it for REST and pin the casing explicitly, set `serialization.rest.propertyNaming` and/or `serialization.rest.enumNaming` in `signweave.yaml` (see "Forcing the REST JSON naming policy" above). See also [ADR 0009](adr/0009-enum-naming-from-programcs.md).
 
 **`signweave.yaml` fails to parse.**
 YAML is strict about indentation (two spaces) and `:` spacing. Run `signweave generate` with the same `--config` path and read the stderr — parse errors point at the exact line.

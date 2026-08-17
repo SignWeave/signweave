@@ -49,6 +49,49 @@ public sealed class ConfigLoaderTests
         Assert.Contains("bogusCase", ex.Message);
     }
 
+    [Theory]
+    [InlineData("camelCase", NamingConvention.CamelCase)]
+    [InlineData("snake_case", NamingConvention.SnakeCase)]
+    [InlineData("PascalCase", NamingConvention.PascalCase)]
+    [InlineData("asWritten", NamingConvention.AsWritten)]
+    public void Parse_Serialization_Rest_EnumNaming_Resolves_To_NamingConvention(string value, NamingConvention expected)
+    {
+        var cfg = ConfigLoader.Parse($"serialization:\n  rest:\n    enumNaming: {value}\n");
+
+        Assert.Equal(value, cfg.Serialization!.Rest!.EnumNaming);
+        Assert.Equal(expected, cfg.Serialization.Rest.ResolveEnumNaming());
+    }
+
+    [Fact]
+    public void Unset_EnumNaming_Resolves_To_Null()
+    {
+        var cfg = ConfigLoader.Parse("serialization:\n  rest:\n    propertyNaming: camelCase\n");
+
+        Assert.Null(cfg.Serialization!.Rest!.ResolveEnumNaming());
+    }
+
+    [Fact]
+    public void Parse_Rejects_Unrecognised_EnumNaming_Value()
+    {
+        const string yaml = "serialization:\n  rest:\n    enumNaming: bogusCase\n";
+
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
+        Assert.Contains("enumNaming", ex.Message);
+        Assert.Contains("bogusCase", ex.Message);
+    }
+
+    [Fact]
+    public void Parse_Rejects_Unrecognised_SignalR_EnumNaming_Value()
+    {
+        // Validated eagerly for symmetry even though not yet consumed downstream — same
+        // contract as the SignalR propertyNaming override above.
+        const string yaml = "serialization:\n  signalR:\n    enumNaming: bogusCase\n";
+
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
+        Assert.Contains("enumNaming", ex.Message);
+        Assert.Contains("bogusCase", ex.Message);
+    }
+
     [Fact]
     public void Parse_Empty_Yaml_Returns_Empty_Config()
     {

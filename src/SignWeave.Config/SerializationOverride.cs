@@ -20,17 +20,27 @@ public sealed record SurfaceOverride
     /// </summary>
     public NamingConvention? ResolvePropertyNaming()
         => NamingConventionOverride.Resolve(PropertyNaming);
+
+    /// <summary>
+    /// Resolves <see cref="EnumNaming"/> to a <see cref="NamingConvention"/>.
+    /// Returns <c>null</c> when unset (no override; detection is left untouched).
+    /// Throws <see cref="ConfigException"/> for an unrecognised value. Setting this
+    /// value is also the signal that string (not numeric) enums are wanted — see
+    /// <c>JsonOptionsDetector.BuildJsonContext</c>.
+    /// </summary>
+    public NamingConvention? ResolveEnumNaming()
+        => NamingConventionOverride.Resolve(EnumNaming, "enumNaming");
 }
 
 /// <summary>
-/// Parses the user-facing <c>serialization.*.propertyNaming</c> strings from
-/// <c>signweave.yaml</c> into the IR <see cref="NamingConvention"/> enum.
+/// Parses the user-facing <c>serialization.*.propertyNaming</c>/<c>enumNaming</c> strings
+/// from <c>signweave.yaml</c> into the IR <see cref="NamingConvention"/> enum.
 /// Matching is case-insensitive and tolerant of <c>_</c>/<c>-</c> separators so
 /// <c>snake_case</c>, <c>snakeCase</c> and <c>SnakeCase</c> are all accepted.
 /// </summary>
 internal static class NamingConventionOverride
 {
-    public static NamingConvention? Resolve(string? value)
+    public static NamingConvention? Resolve(string? value, string fieldName = "propertyNaming")
     {
         if (string.IsNullOrWhiteSpace(value))
             return null;
@@ -45,7 +55,7 @@ internal static class NamingConventionOverride
             "kebabcase" or "kebab" => NamingConvention.KebabCase,
             "screamingsnakecase" => NamingConvention.ScreamingSnakeCase,
             _ => throw new ConfigException(
-                $"Unrecognised serialization propertyNaming override '{value}'. "
+                $"Unrecognised serialization {fieldName} override '{value}'. "
                 + "Expected one of: asWritten, camelCase, pascalCase, snake_case "
                 + "(also accepted: kebabCase, screamingSnakeCase)."),
         };

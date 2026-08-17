@@ -20,7 +20,10 @@ internal static class JsonOptionsDetector
     /// <c>serialization.rest.propertyNaming</c> is set it overrides the detected
     /// REST property-naming policy (precedence: config override &gt; detector &gt;
     /// default) and suppresses the "no JSON registration" fallback warning for the
-    /// REST surface. SignalR detection is unaffected.
+    /// REST surface. When <c>serialization.rest.enumNaming</c> is set it overrides the
+    /// detected REST enum-naming policy with the same precedence, and additionally forces
+    /// string (not numeric) enum emission — pinning a naming policy implies the enum is
+    /// meant to be serialized as a string. SignalR detection is unaffected by either override.
     /// </param>
     public static (SerializationContext Context, IReadOnlyList<string> Warnings) Detect(
         Compilation compilation,
@@ -59,8 +62,18 @@ internal static class JsonOptionsDetector
         }
 
         var warnings = new List<string>();
-        var restContext = BuildJsonContext(rest, "REST (AddJsonOptions)", warnings, overrides?.Rest?.ResolvePropertyNaming());
-        var signalRContext = BuildJsonContext(signalR, "SignalR (AddJsonProtocol)", warnings, propertyNamingOverride: null);
+        var restContext = BuildJsonContext(
+            rest,
+            "REST (AddJsonOptions)",
+            warnings,
+            overrides?.Rest?.ResolvePropertyNaming(),
+            overrides?.Rest?.ResolveEnumNaming());
+        var signalRContext = BuildJsonContext(
+            signalR,
+            "SignalR (AddJsonProtocol)",
+            warnings,
+            propertyNamingOverride: null,
+            enumNamingOverride: null);
 
         return (
             new SerializationContext { Rest = restContext, SignalR = signalRContext },
@@ -278,11 +291,12 @@ internal static class JsonOptionsDetector
         SurfaceFindings findings,
         string surfaceLabel,
         List<string> warnings,
-        NamingConvention? propertyNamingOverride)
+        NamingConvention? propertyNamingOverride,
+        NamingConvention? enumNamingOverride)
     {
         // A config override is the explicit escape hatch: it wins over detection and
         // suppresses the fallback warning, since the user has pinned the policy.
-        if (propertyNamingOverride is null && !findings.RegistrationFound)
+        if (propertyNamingOverride is null && enumNamingOverride is null && !findings.RegistrationFound)
         {
             warnings.Add(
                 $"No JSON registration detected for {surfaceLabel}. Falling back to AsWritten policy "
@@ -296,8 +310,11 @@ internal static class JsonOptionsDetector
             PropertyNaming = propertyNamingOverride
                 ?? findings.PropertyNaming
                 ?? (findings.RegistrationFound ? NamingConvention.CamelCase : NamingConvention.AsWritten),
-            DefaultEnumNaming = findings.EnumNaming ?? NamingConvention.AsWritten,
-            StringEnumsEnabled = findings.HasStringEnumConverter,
+            DefaultEnumNaming = enumNamingOverride ?? findings.EnumNaming ?? NamingConvention.AsWritten,
+            // Pinning an enum-naming override is itself the signal that the enum is meant to be
+            // serialized as a string — mirroring how a detected `new JsonStringEnumConverter(naming)`
+            // sets both HasStringEnumConverter and EnumNaming together.
+            StringEnumsEnabled = enumNamingOverride is not null || findings.HasStringEnumConverter,
         };
     }
 

@@ -83,6 +83,108 @@ public sealed class JsonOptionsDetectorTests
     }
 
     [Fact]
+    public void Rest_EnumNaming_Override_Forces_String_Enums_Even_When_No_Converter_Is_Detected()
+    {
+        // A real consumer's shape: converters are copied from a shared JsonSerializerOptions via a
+        // loop, so the detector's literal `new JsonStringEnumConverter(...)` match never fires
+        // and HasStringEnumConverter stays false. The override is the escape hatch.
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            var sharedOptions = new JsonSerializerOptions
+            {
+                Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+            };
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(json =>
+            {
+                foreach (var converter in sharedOptions.Converters)
+                    json.JsonSerializerOptions.Converters.Add(converter);
+            });
+            """);
+
+        var overrides = new SerializationOverride
+        {
+            Rest = new SurfaceOverride { EnumNaming = "camelCase" },
+        };
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation, overrides);
+
+        Assert.True(context.Rest.StringEnumsEnabled);
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.DefaultEnumNaming);
+    }
+
+    [Fact]
+    public void Rest_EnumNaming_Override_Wins_And_Suppresses_No_Registration_Warning()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+
+            var builder = WebApplication.CreateBuilder(args);
+            // No AddControllers() / AddJsonOptions() at all.
+            """);
+
+        var overrides = new SerializationOverride
+        {
+            Rest = new SurfaceOverride { EnumNaming = "snake_case" },
+        };
+
+        var (context, warnings) = JsonOptionsDetector.Detect(compilation, overrides);
+
+        Assert.True(context.Rest.StringEnumsEnabled);
+        Assert.Equal(NamingConvention.SnakeCase, context.Rest.DefaultEnumNaming);
+        Assert.DoesNotContain(warnings, w => w.Contains("REST"));
+        Assert.Contains(warnings, w => w.Contains("SignalR"));
+    }
+
+    [Fact]
+    public void Rest_EnumNaming_Override_Beats_Detected_Converter_Naming()
+    {
+        // Program.cs registers a string converter with CamelCase; the override forces SnakeCase.
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o =>
+                o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
+            """);
+
+        var overrides = new SerializationOverride
+        {
+            Rest = new SurfaceOverride { EnumNaming = "snake_case" },
+        };
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation, overrides);
+
+        Assert.True(context.Rest.StringEnumsEnabled);
+        Assert.Equal(NamingConvention.SnakeCase, context.Rest.DefaultEnumNaming);
+    }
+
+    [Fact]
+    public void No_EnumNaming_Override_Leaves_Numeric_Enum_Detection_Unchanged()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o => { });
+            """);
+
+        var overrides = new SerializationOverride { Rest = new SurfaceOverride() };
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation, overrides);
+
+        Assert.False(context.Rest.StringEnumsEnabled);
+    }
+
+    [Fact]
     public void Detects_CamelCase_Property_Naming_For_Rest_From_Standard_AddJsonOptions_Pattern()
     {
         var compilation = CompilationFixture.Build("""
