@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `serialization.rest.enumNaming` in `signweave.yaml` now actually forces string enum emission with the given naming policy for the REST surface, overriding both detection and the numeric-enum framework default. Previously documented (ADR 0009) but never consumed. (#37)
+
 ### Fixed
 - `dotnet` target: `FacadeEmitter`/`OptionsEmitter`/`DiExtensionsEmitter` now sanitize the backend project name before using it as a C# type/method-name prefix, so a dotted project file name (e.g. `MyCompany.Core.csproj`) no longer produces invalid identifiers (`MyCompany.CoreClient`) and hundreds of compile errors on the generated client. (#36)
 
