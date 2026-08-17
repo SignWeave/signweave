@@ -1,3 +1,4 @@
+using System.Text;
 using SignWeave.Core.IR;
 
 namespace SignWeave.Generators.DotNet;
@@ -16,5 +17,38 @@ internal static class Naming
 
         var dotIdx = value.LastIndexOf('.');
         return dotIdx >= 0 ? value[(dotIdx + 1)..] : value;
+    }
+
+    /// <summary>
+    /// Sanitizes an arbitrary string (typically <c>Model.Header.SourceProjectName</c>, which is
+    /// derived from the backend project's file name and may contain <c>.</c> or other characters
+    /// that are legal in a project file name but not in a bare C# identifier) into a valid,
+    /// non-reserved C# identifier suitable for use as a type/method-name prefix.
+    ///
+    /// Invalid characters (anything that isn't a letter, digit, or underscore — including `.`)
+    /// are dropped rather than replaced, so <c>"MyCompany.Core"</c> becomes <c>"MyCompanyCore"</c>, not
+    /// <c>"MyCompany_Core"</c>. A leading digit is prefixed with `_` since C# identifiers can't start
+    /// with one. An empty or all-invalid-characters input falls back to `_`.
+    ///
+    /// Deliberately independent of the `RootNamespace` fallback (`SignWeave.Build.TargetRouter`):
+    /// that value governs `namespace X;` declarations, where dotted names are valid C# and
+    /// should be preserved as-is.
+    /// </summary>
+    public static string SanitizeIdentifier(string value)
+    {
+        var sb = new StringBuilder(value.Length);
+        foreach (var ch in value)
+        {
+            if (char.IsLetterOrDigit(ch) || ch == '_')
+                sb.Append(ch);
+        }
+
+        if (sb.Length == 0)
+            return "_";
+
+        if (char.IsDigit(sb[0]))
+            sb.Insert(0, '_');
+
+        return sb.ToString();
     }
 }

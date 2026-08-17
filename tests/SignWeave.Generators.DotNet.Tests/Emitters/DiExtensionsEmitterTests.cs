@@ -46,4 +46,17 @@ public sealed class DiExtensionsEmitterTests
         Assert.Contains("services.AddSingleton<SampleBackendClient>();", file.Contents);
         Assert.Contains("services.AddSingleton<ISampleBackendClient>(sp => sp.GetRequiredService<SampleBackendClient>());", file.Contents);
     }
+
+    [Fact]
+    public void Dotted_SourceProjectName_Is_Sanitized_Into_A_Valid_CSharp_Identifier()
+    {
+        var model = Model() with { Header = Model().Header with { SourceProjectName = "MyCompany.Core" } };
+
+        var file = DiExtensionsEmitter.Emit(model, DefaultOptions);
+
+        Assert.Equal("Extensions/MyCompanyCoreClientServiceCollectionExtensions.cs", file.RelativePath);
+        Assert.Contains("public static class MyCompanyCoreClientServiceCollectionExtensions", file.Contents);
+        Assert.Contains("public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddMyCompanyCoreClient(", file.Contents);
+        Assert.DoesNotContain("MyCompany.Core", file.Contents);
+    }
 }

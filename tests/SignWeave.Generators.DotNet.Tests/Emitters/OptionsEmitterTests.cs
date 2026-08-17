@@ -75,4 +75,16 @@ public sealed class OptionsEmitterTests
         Assert.Contains("public bool AutoReconnect { get; set; } = true;", file.Contents);
         Assert.Contains("public global::System.Action<global::Microsoft.AspNetCore.SignalR.Client.IHubConnectionBuilder>? Configure { get; set; }", file.Contents);
     }
+
+    [Fact]
+    public void Dotted_SourceProjectName_Is_Sanitized_Into_A_Valid_CSharp_Identifier()
+    {
+        var model = BuildModel() with { Header = BuildModel().Header with { SourceProjectName = "MyCompany.Core" } };
+
+        var file = OptionsEmitter.Emit(model, DefaultOptions);
+
+        Assert.Equal("Options/MyCompanyCoreClientOptions.cs", file.RelativePath);
+        Assert.Contains("public sealed class MyCompanyCoreClientOptions", file.Contents);
+        Assert.DoesNotContain("MyCompany.Core", file.Contents);
+    }
 }

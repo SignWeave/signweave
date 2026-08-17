@@ -10,7 +10,7 @@ internal static class OptionsEmitter
     {
         var template = TemplateLoader.Load("options");
 
-        var projectName = model.Header.SourceProjectName;
+        var projectName = Naming.SanitizeIdentifier(model.Header.SourceProjectName);
         var hubNames = model.Hubs.Select(h => h.Name).ToArray();
 
         var ctx = new TemplateContext();

@@ -117,4 +117,19 @@ public sealed class FacadeEmitterTests
         Assert.Contains("await _orderTrackingHub.Value.DisposeAsync().ConfigureAwait(false);", file.Contents);
         Assert.Contains("_http.Dispose();", file.Contents);
     }
+
+    [Fact]
+    public void Dotted_SourceProjectName_Is_Sanitized_Into_A_Valid_CSharp_Identifier()
+    {
+        var model = Model() with { Header = Model().Header with { SourceProjectName = "MyCompany.Core" } };
+
+        var file = FacadeEmitter.Emit(model, DefaultOptions);
+
+        Assert.Equal("MyCompanyCoreClient.cs", file.RelativePath);
+        Assert.Contains("public interface IMyCompanyCoreClient : global::System.IAsyncDisposable", file.Contents);
+        Assert.Contains("public sealed class MyCompanyCoreClient : IMyCompanyCoreClient", file.Contents);
+        Assert.Contains("public sealed class MyCompanyCoreRestClients", file.Contents);
+        Assert.Contains("public sealed class MyCompanyCoreHubClients", file.Contents);
+        Assert.DoesNotContain("MyCompany.Core", file.Contents);
+    }
 }
