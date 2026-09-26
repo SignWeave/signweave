@@ -95,7 +95,7 @@ public static class SymbolExtractor
         // Each resource/hub keeps its source class's full name alongside, for the collision report.
         var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls ?? false;
         var restBySource = discovery.Controllers
-            .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(c, registry, filter, lowercaseUrls)))
+            .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(c, registry, filter, lowercaseUrls, warnings)))
             .Where(r => r.Resource is not null)
             .Select(r => (r.SourceName, Resource: r.Resource!))
             .OrderBy(r => r.Resource.Name, StringComparer.Ordinal)
@@ -107,6 +107,9 @@ public static class SymbolExtractor
             .Select(h => (h.SourceName, Hub: h.Hub!))
             .OrderBy(h => h.Hub.Name, StringComparer.Ordinal)
             .ToList();
+
+        // Well-known framework types (ProblemDetails, …) enter the model only once referenced (ADR 0016).
+        WellKnownTypes.RegisterReferenced(registry, filter, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub));
 
         var types = registry.SnapshotOrdered();
 

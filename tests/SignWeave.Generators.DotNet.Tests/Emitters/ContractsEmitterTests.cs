@@ -106,6 +106,43 @@ public sealed class ContractsEmitterTests
             file.Contents);
     }
 
+    // #43 / ADR 0016 — additional properties become a [JsonExtensionData] member, declared only
+    // on the record that owns them.
+
+    [Fact]
+    public void Additional_Properties_Become_A_JsonExtensionData_Member_On_The_Declaring_Record_Only()
+    {
+        var problem = new RecordType
+        {
+            Id = new TypeId("Microsoft.AspNetCore.Mvc.ProblemDetails"),
+            Name = "ProblemDetails",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Class,
+            Fields = [new FieldShape { Name = "Title", WireName = "title", Type = new PrimitiveRef(PrimitiveKind.String), IsNullable = true, Filter = FilterMetadata.Empty }],
+            AdditionalProperties = new AdditionalProperties { ValueType = new PrimitiveRef(PrimitiveKind.Object), MemberName = "Extensions" },
+        };
+        var derived = new RecordType
+        {
+            Id = new TypeId("Test.OutOfStockProblem"),
+            Name = "OutOfStockProblem",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Class,
+            BaseType = problem.Id,
+            Fields = [new FieldShape { Name = "Sku", Type = new PrimitiveRef(PrimitiveKind.Int32), IsRequired = true, Filter = FilterMetadata.Empty }],
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(problem, derived), DefaultOptions);
+
+        Assert.Contains("""
+            public record ProblemDetails([property: global::System.Text.Json.Serialization.JsonPropertyName("title")] string? Title)
+            {
+                [global::System.Text.Json.Serialization.JsonExtensionData]
+                public global::System.Collections.Generic.Dictionary<string, global::System.Text.Json.JsonElement>? Extensions { get; init; }
+            }
+            """.ReplaceLineEndings("\n"), file.Contents.ReplaceLineEndings("\n"));
+        Assert.Contains("public sealed record OutOfStockProblem(string? Title, int Sku) : ProblemDetails(Title);", file.Contents);
+    }
+
     [Fact]
     public void Emits_JsonPropertyName_Only_For_Fields_With_A_WireName()
     {

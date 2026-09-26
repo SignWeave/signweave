@@ -35,6 +35,13 @@ public sealed record RecordType : TypeDefinition
     /// <summary>Id of the base record if this type inherits from one.</summary>
     public TypeId? BaseType { get; init; }
 
+    /// <summary>
+    /// Members the record accepts beyond its declared fields, written at the top level of the
+    /// JSON object (C# <c>[JsonExtensionData]</c>). Set only on the record that declares them;
+    /// derived records inherit it through <see cref="BaseType"/> (ADR 0016).
+    /// </summary>
+    public AdditionalProperties? AdditionalProperties { get; init; }
+
     public required RecordSourceKind SourceKind { get; init; }
 }
 
@@ -97,6 +104,19 @@ public enum RecordSourceKind
 }
 
 public sealed record TypeParameter(string Name);
+
+/// <summary>
+/// The open-ended part of a record: JSON members that aren't declared fields but sit at the
+/// same level (JSON Schema's <c>additionalProperties</c>).
+/// </summary>
+public sealed record AdditionalProperties
+{
+    /// <summary>Type of each additional member's value.</summary>
+    public required TypeRef ValueType { get; init; }
+
+    /// <summary>Name of the C# member that collects them, e.g. <c>Extensions</c>.</summary>
+    public required string MemberName { get; init; }
+}
 
 public sealed record EnumMember
 {

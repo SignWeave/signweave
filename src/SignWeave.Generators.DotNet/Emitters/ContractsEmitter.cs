@@ -163,6 +163,23 @@ internal static class ContractsEmitter
                 sb.Append('(').Append(string.Join(", ", baseFields.Select(f => f.Name))).Append(')');
         }
 
+        // Additional properties (ADR 0016) become a [JsonExtensionData] member on the declaring
+        // record only — System.Text.Json rejects extension data on both a type and its base.
+        // It must be a body member: as a positional parameter it would fail to deserialize.
+        if (record.AdditionalProperties is { } extra)
+        {
+            var valueType = extra.ValueType is PrimitiveRef { Kind: PrimitiveKind.Object }
+                ? "global::System.Text.Json.JsonElement"
+                : CSharpTypeRenderer.Render(extra.ValueType, typeNames, ownedIds);
+            sb.AppendLine();
+            sb.AppendLine("{");
+            sb.AppendLine("    [global::System.Text.Json.Serialization.JsonExtensionData]");
+            sb.Append("    public global::System.Collections.Generic.Dictionary<string, ").Append(valueType)
+              .Append(">? ").Append(extra.MemberName).AppendLine(" { get; init; }");
+            sb.AppendLine("}").AppendLine();
+            return;
+        }
+
         sb.AppendLine(";").AppendLine();
     }
 

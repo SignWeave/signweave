@@ -139,7 +139,30 @@ internal static class SchemaEmitter
             sb.Append("    ").Append(nameOut).Append(optionalMark).Append(": ").Append(typeExpr).Append(nullSuffix).AppendLine(";");
         }
 
+        // Additional properties (ADR 0016) sit at the top level of the JSON object. The client
+        // parses with `JSON.parse(...) as T`, so they can only be an index signature; derived
+        // interfaces repeat it because their base fields are flattened in, not inherited.
+        if (FindAdditionalProperties(record, baseOfVariant, recordsById) is { } extra)
+            sb.Append("    [key: string]: ").Append(TypeRenderer.Render(extra.ValueType, typeNames, ownedIds)).AppendLine(";");
+
         sb.AppendLine("}").AppendLine();
+    }
+
+    private static AdditionalProperties? FindAdditionalProperties(
+        RecordType record,
+        IReadOnlyDictionary<string, string> baseOfVariant,
+        IReadOnlyDictionary<string, RecordType> recordsById)
+    {
+        for (RecordType? current = record; current is not null;)
+        {
+            if (current.AdditionalProperties is { } extra)
+                return extra;
+            current = baseOfVariant.TryGetValue(current.Id.Value, out var baseId) && recordsById.TryGetValue(baseId, out var baseRecord)
+                ? baseRecord
+                : null;
+        }
+
+        return null;
     }
 
     /// <summary>

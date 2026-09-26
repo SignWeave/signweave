@@ -392,6 +392,89 @@ public sealed class SchemaEmitterTests
         Assert.Contains("LeafFlag: boolean;", leafBlock);
     }
 
+    // #43 / ADR 0016 — additional properties render as an index signature, inherited by
+    // derived interfaces (their fields are flattened, so the signature is repeated there).
+
+    private static (RecordType Problem, RecordType Validation) ProblemRecords()
+    {
+        static FieldShape Optional(string name, string wire, PrimitiveKind kind) => new()
+        {
+            Name = name,
+            WireName = wire,
+            Type = new PrimitiveRef(kind),
+            IsRequired = false,
+            IsNullable = true,
+            Filter = FilterMetadata.Empty,
+        };
+
+        var problem = new RecordType
+        {
+            Id = new TypeId("Microsoft.AspNetCore.Mvc.ProblemDetails"),
+            Name = "ProblemDetails",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Class,
+            Fields = [Optional("Title", "title", PrimitiveKind.String), Optional("Status", "status", PrimitiveKind.Int32)],
+            AdditionalProperties = new AdditionalProperties { ValueType = new PrimitiveRef(PrimitiveKind.Object), MemberName = "Extensions" },
+        };
+        var validation = new RecordType
+        {
+            Id = new TypeId("Microsoft.AspNetCore.Http.HttpValidationProblemDetails"),
+            Name = "HttpValidationProblemDetails",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Class,
+            BaseType = problem.Id,
+            Fields =
+            [
+                new FieldShape
+                {
+                    Name = "Errors",
+                    WireName = "errors",
+                    IsRequired = true,
+                    Filter = FilterMetadata.Empty,
+                    Type = new MapTypeRef
+                    {
+                        Key = new PrimitiveRef(PrimitiveKind.String),
+                        Value = new ArrayTypeRef { Element = new PrimitiveRef(PrimitiveKind.String) },
+                    },
+                },
+            ],
+        };
+        return (problem, validation);
+    }
+
+    [Fact]
+    public void Additional_Properties_Render_As_Index_Signature()
+    {
+        var (problem, _) = ProblemRecords();
+
+        var file = SchemaEmitter.Emit(BuildModel(problem), DefaultOptions);
+
+        Assert.Contains("""
+            export interface ProblemDetails {
+                title?: string | null;
+                status?: number | null;
+                [key: string]: unknown;
+            }
+            """.ReplaceLineEndings("\n"), file.Contents.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void Derived_Interface_Inherits_The_Index_Signature()
+    {
+        var (problem, validation) = ProblemRecords();
+
+        var file = SchemaEmitter.Emit(BuildModel(problem, validation), DefaultOptions);
+
+        Assert.Contains("""
+            export interface HttpValidationProblemDetails {
+                title?: string | null;
+                status?: number | null;
+                errors: { [key: string]: string[] };
+                [key: string]: unknown;
+            }
+            """.ReplaceLineEndings("\n"), file.Contents.ReplaceLineEndings("\n"));
+    }
+
     [Fact]
     public void Variant_Interface_With_Zero_Field_Base_Is_Unaffected()
     {

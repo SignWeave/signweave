@@ -73,11 +73,21 @@ internal static class TypeGraphWalker
         var flattenedLevels = new List<List<FieldShape>>();
         for (var current = type.BaseType;
              current is INamedTypeSymbol baseRecord
-             && IsInSourceCompilation(baseRecord, compilation, ownedAssemblies)
              && baseRecord.TypeKind == TypeKind.Class
              && baseRecord.SpecialType != SpecialType.System_Object;
              current = baseRecord.BaseType)
         {
+            // A well-known framework base (e.g. ProblemDetails) is synthesized from the catalog
+            // once referenced, so a user subclass inherits from it like from any record (ADR 0016).
+            if (WellKnownTypes.Contains(baseRecord))
+            {
+                baseId = registry.GetOrCreateId(baseRecord);
+                break;
+            }
+
+            if (!IsInSourceCompilation(baseRecord, compilation, ownedAssemblies))
+                break;
+
             if (!baseRecord.IsGenericType && filter.Resolve(baseRecord).IsIncluded)
             {
                 baseId = registry.GetOrCreateId(baseRecord);

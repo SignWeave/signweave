@@ -39,7 +39,8 @@ internal static class RestExtractor
         INamedTypeSymbol controller,
         TypeRegistry registry,
         FilterContext filter,
-        bool lowercaseUrls = false)
+        bool lowercaseUrls = false,
+        ICollection<string>? warnings = null)
     {
         // Apply filter: skip excluded controllers entirely.
         var decision = filter.Resolve(controller);
@@ -68,7 +69,9 @@ internal static class RestExtractor
             if (HasAttribute(member, NonActionAttributeFullName))
                 continue;
 
-            var operation = TryBuildOperation(member, registry, controllerSegment, lowercaseUrls, filter, decision);
+            var operationLabel = $"{name}.{member.Name}";
+            var operation = TryBuildOperation(member, registry, controllerSegment, lowercaseUrls, filter, decision,
+                warn: warnings is null ? null : message => warnings.Add($"{operationLabel}: {message}"));
             if (operation is not null)
                 operations.Add(operation);
         }
@@ -90,7 +93,8 @@ internal static class RestExtractor
         string controllerSegment,
         bool lowercaseUrls,
         FilterContext filter,
-        FilterDecision classDecision)
+        FilterDecision classDecision,
+        Action<string>? warn)
     {
         RestMethod? httpMethod = null;
         string path = string.Empty;
@@ -183,7 +187,7 @@ internal static class RestExtractor
             });
         }
 
-        var responses = BuildResponses(method.ReturnType, registry);
+        var responses = BuildResponses(method.ReturnType, registry, warn);
 
         return new RestOperation
         {
@@ -199,7 +203,7 @@ internal static class RestExtractor
         };
     }
 
-    private static IReadOnlyList<RestResponse> BuildResponses(ITypeSymbol returnType, TypeRegistry registry)
+    private static IReadOnlyList<RestResponse> BuildResponses(ITypeSymbol returnType, TypeRegistry registry, Action<string>? warn)
     {
         var unwrapped = UnwrapTaskLike(returnType);
 
@@ -218,7 +222,7 @@ internal static class RestExtractor
         {
             var responses = named.TypeArguments
                 .OfType<INamedTypeSymbol>()
-                .Select(t => MapHttpResult(t, registry))
+                .Select(t => MapHttpResult(t, registry, warn))
                 .Where(r => r is not null)
                 .Select(r => r!)
                 .OrderBy(r => r.StatusCode is >= 200 and < 300 ? 0 : 1)
@@ -236,7 +240,7 @@ internal static class RestExtractor
         // Bare HttpResults type (Ok<T>, NotFound, etc.)
         if (named.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults")
         {
-            var mapped = MapHttpResult(named, registry);
+            var mapped = MapHttpResult(named, registry, warn);
             return mapped is not null
                 ? [mapped]
                 : [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];
@@ -280,7 +284,7 @@ internal static class RestExtractor
 
     // Returns the mapped RestResponse for a bare HttpResults type (Ok, NotFound, etc.)
     // Returns null for unrecognised non-HttpResults types.
-    private static RestResponse? MapHttpResult(INamedTypeSymbol named, TypeRegistry registry)
+    private static RestResponse? MapHttpResult(INamedTypeSymbol named, TypeRegistry registry, Action<string>? warn)
     {
         if (named.ContainingNamespace?.ToDisplayString() != "Microsoft.AspNetCore.Http.HttpResults")
             return null;
@@ -301,10 +305,16 @@ internal static class RestExtractor
             "JsonHttpResult" => new RestResponse { StatusCode = 200, Type = bodyType, ContentType = contentType },
             "BadRequest" => new RestResponse { StatusCode = 400, Type = bodyType, ContentType = contentType },
             // ProblemHttpResult has a dynamic status code (e.g. TypedResults.Problem() can return 400, 404, 500…);
-            // it cannot be mapped to a static code, so drop it like StatusCodeHttpResult.
-            "ProblemHttpResult" => null,
-            // ValidationProblem always signals 400 (renamed from ValidationProblemHttpResult in ASP.NET Core 8+).
-            "ValidationProblem" => new RestResponse { StatusCode = 400, Type = null, ContentType = null },
+            // it cannot be mapped to a static code, so drop it like StatusCodeHttpResult — but say so.
+            "ProblemHttpResult" => DropProblemHttpResult(warn),
+            // ValidationProblem always signals 400 (renamed from ValidationProblemHttpResult in ASP.NET Core 8+)
+            // and carries an HttpValidationProblemDetails body (a well-known type, ADR 0016).
+            "ValidationProblem" => new RestResponse
+            {
+                StatusCode = 400,
+                Type = new NamedTypeRef { Target = WellKnownTypes.HttpValidationProblemDetailsId },
+                ContentType = "application/problem+json",
+            },
             "UnauthorizedHttpResult" => new RestResponse { StatusCode = 401, Type = null, ContentType = null },
             "ForbidHttpResult" => new RestResponse { StatusCode = 403, Type = null, ContentType = null },
             "NotFound" => new RestResponse { StatusCode = 404, Type = bodyType, ContentType = contentType },
@@ -316,6 +326,15 @@ internal static class RestExtractor
             "StatusCodeHttpResult" => null,
             _ => null, // unrecognised IResult — drop rather than emit status:0
         };
+    }
+
+    private static RestResponse? DropProblemHttpResult(Action<string>? warn)
+    {
+        warn?.Invoke(
+            "ProblemHttpResult (TypedResults.Problem) has a status code that is only known at runtime, "
+            + "so it is not part of the generated result type and its responses arrive in the catch-all arm. "
+            + "For a fixed status, return a status-typed result such as NotFound<ProblemDetails> or Conflict<ProblemDetails>.");
+        return null;
     }
 
     private static ITypeSymbol? UnwrapTaskLike(ITypeSymbol type)
