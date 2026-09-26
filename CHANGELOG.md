@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `typescript`, `vue`, `react` and `dotnet` targets: a type-level `[ClientRename]` now reaches the generated code (declarations, references, union variants, base types and TS `import type` lists) instead of only the IR. Generation now fails when two emitted names would collide for a target, for example two types, controllers or hubs with the same simple name in different namespaces, or a type named like a generator-owned identifier such as `ApiError`. Previously these collisions went through silently as merged TS interfaces or duplicate C# declarations. The error lists every collision with the source types' full names and suggests `[ClientRename]`. (#54)
 
 ### Changed
+- **BREAKING** — `typescript`, `vue`, `react` targets: the catch-all arm of a multi-status result is now `{ status: number; body: string; unexpected: true }`, and declared arms carry `unexpected?: false` (ADR 0020). The old catch-all's `status: number` overlapped every declared status, so `if (r.status === 200)` left `r.body` as `T | string`. After ruling out `r.unexpected`, `r.status` now narrows to the declared arm. (#98)
 - **BREAKING** — all targets: REST operations now carry 401/403 arms derived from their authorization metadata (ADR 0018):
   - `[Authorize]` and `AuthorizeAttribute` subclasses on the action, controller or base classes add a bodyless 401.
   - A `Policy`, `Roles` or a custom subclass also adds a 403.
