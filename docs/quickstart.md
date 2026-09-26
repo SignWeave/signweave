@@ -148,6 +148,18 @@ generation with an error. With MSBuild, the `RootNamespace`/`ClientName` metadat
 `SignWeaveBackend` item wins over these options, because it lives in the consuming project
 while `signweave.yaml` is shared by every consumer.
 
+## 401 and 403 from `[Authorize]`
+
+The authentication/authorization middleware answers before your action runs, so its 401 and 403 aren't in the action's `Results<…>`. SignWeave derives them from the same metadata ASP.NET evaluates: `[Authorize]` and subclasses of `AuthorizeAttribute` on the action, the controller and its base classes.
+
+- **401 (no body):** added when the endpoint requires authentication.
+- **403 (no body):** added as well when there is an authorization requirement: a `Policy`, `Roles`, or a custom `AuthorizeAttribute` subclass. `[Authorize]` alone, or with only `AuthenticationSchemes`, can't produce a 403.
+- **`[AllowAnonymous]`:** anywhere, it removes both.
+- **Merging:** derived arms merge with your own arms of the same status. A `ForbidHttpResult` in the handler and a derived 403 become one arm.
+- **Single-response endpoints become results:** an endpoint that used to return a bare `T` now returns a status-discriminated result, so callers handle 401 explicitly instead of catching an exception.
+
+A global `FallbackPolicy` or a `RequireAuthorization()` convention isn't visible to the generator. Put `[Authorize]` on a base controller if you want the 401 described. SignalR hubs are not covered.
+
 ## Error bodies (`ProblemDetails`)
 
 ASP.NET Core's RFC 9457 error body is available in every generated client, even though it is a framework type. It appears as soon as an endpoint references it, and include/exclude rules don't apply to it:
