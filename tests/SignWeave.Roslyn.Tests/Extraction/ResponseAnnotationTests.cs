@@ -1,0 +1,161 @@
+using SignWeave.Core.IR;
+using SignWeave.Roslyn.Extraction;
+using SignWeave.Roslyn.Tests.Fixtures;
+
+namespace SignWeave.Roslyn.Tests.Extraction;
+
+/// <summary>
+/// #52 / ADR 0019: [ProducesResponseType] and [ProducesErrorResponseType] describe responses
+/// the return type can't (ProblemHttpResult, untyped IActionResult), with MVC ApiExplorer
+/// semantics — for the same status, the attribute replaces the Results arm.
+/// </summary>
+public sealed class ResponseAnnotationTests
+{
+    private const string ProblemDetailsId = "Microsoft.AspNetCore.Mvc.ProblemDetails";
+
+    private static ExtractionResult Extract(string controller)
+    {
+        var compilation = CompilationFixture.Build($$"""
+            using Microsoft.AspNetCore.Http;
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            public sealed record Dto(int X);
+            public sealed record ErrorDto(string Code);
+            {{controller}}
+            """);
+        var errors = compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).ToList();
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
+
+        return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "Test",
+            Target = "typescript",
+        });
+    }
+
+    private static IReadOnlyList<RestResponse> Responses(ExtractionResult result, string operation = "Get")
+        => result.Model.Rest.Single().Operations.Single(o => o.Name == operation).Responses;
+
+    private static string? Body(RestResponse response)
+        => response.BodyTypes.Count == 0 ? null : Assert.IsType<NamedTypeRef>(Assert.Single(response.BodyTypes)).Target.Value;
+
+    [Fact]
+    public void Annotation_Describes_The_Status_Of_A_ProblemHttpResult_And_Silences_The_Warning()
+    {
+        var result = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpGet, ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+                public Results<Ok<Dto>, ProblemHttpResult> Get() => default!;
+            }
+            """);
+
+        var responses = Responses(result);
+        Assert.Equal([200, 404], responses.Select(r => r.StatusCode));
+        Assert.Equal(ProblemDetailsId, Body(responses[1]));
+        Assert.DoesNotContain(result.Warnings, w => w.Contains("ProblemHttpResult", StringComparison.Ordinal));
+        Assert.Contains(result.Model.Types, t => t.Id.Value == ProblemDetailsId);
+    }
+
+    [Fact]
+    public void ProblemHttpResult_Without_Annotation_Warns_And_Mentions_Both_Remedies()
+    {
+        var result = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [HttpGet] public Results<Ok<Dto>, ProblemHttpResult> Get() => default!; }
+            """);
+
+        var warning = Assert.Single(result.Warnings, w => w.Contains("ProblemHttpResult", StringComparison.Ordinal));
+        Assert.Contains("NotFound<ProblemDetails>", warning);
+        Assert.Contains("[ProducesResponseType", warning);
+    }
+
+    [Theory]
+    [InlineData("[ApiController, Route(\"t\")]", ProblemDetailsId)]
+    [InlineData("[Route(\"t\")]", null)]
+    public void Untyped_Error_Annotation_Gets_ProblemDetails_Only_Under_ApiController(string controllerAttributes, string? expectedBody)
+    {
+        var result = Extract($$"""
+            {{controllerAttributes}} public sealed class TController : ControllerBase
+            { [HttpGet, ProducesResponseType(404)] public ActionResult<Dto> Get() => default!; }
+            """);
+
+        var notFound = Assert.Single(Responses(result), r => r.StatusCode == 404);
+        Assert.Equal(expectedBody, Body(notFound));
+    }
+
+    [Fact]
+    public void ProducesErrorResponseType_Sets_The_Body_Of_Untyped_Error_Annotations()
+    {
+        var result = Extract("""
+            [ApiController, Route("t"), ProducesErrorResponseType(typeof(ErrorDto))] public sealed class TController : ControllerBase
+            { [HttpGet, ProducesResponseType(400)] public ActionResult<Dto> Get() => default!; }
+            """);
+
+        Assert.Equal("Test.ErrorDto", Body(Assert.Single(Responses(result), r => r.StatusCode == 400)));
+        Assert.Contains(result.Model.Types, t => t.Name == "ErrorDto");
+    }
+
+    [Fact]
+    public void Annotation_Replaces_A_Results_Arm_Of_The_Same_Status()
+    {
+        var result = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpGet, ProducesResponseType(typeof(ErrorDto), 404)]
+                public Results<Ok<Dto>, NotFound> Get() => default!;
+            }
+            """);
+
+        var notFound = Assert.Single(Responses(result), r => r.StatusCode == 404);
+        Assert.Equal("Test.ErrorDto", Body(notFound));
+        Assert.False(notFound.IsBodyOptional);
+        Assert.Contains(result.Model.Types, t => t.Name == "ErrorDto");
+    }
+
+    [Fact]
+    public void Untyped_Action_Result_Is_Typed_By_Its_Annotations()
+    {
+        var result = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpGet, ProducesResponseType(typeof(Dto), 200), ProducesResponseType(404)]
+                public IActionResult Get() => default!;
+            }
+            """);
+
+        var responses = Responses(result);
+        Assert.Equal([200, 404], responses.Select(r => r.StatusCode));
+        Assert.Equal("Test.Dto", Body(responses[0]));
+        Assert.Equal(ProblemDetailsId, Body(responses[1]));
+    }
+
+    [Fact]
+    public void Untyped_Success_Annotation_Uses_The_Declared_Return_Type()
+    {
+        var result = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [HttpGet, ProducesResponseType(200), ProducesResponseType(404)] public ActionResult<Dto> Get() => default!; }
+            """);
+
+        Assert.Equal("Test.Dto", Body(Assert.Single(Responses(result), r => r.StatusCode == 200)));
+    }
+
+    [Fact]
+    public void Controller_Level_Annotations_Apply_To_Every_Action()
+    {
+        var result = Extract("""
+            [ApiController, Route("t"), ProducesResponseType(typeof(ErrorDto), 500)] public sealed class TController : ControllerBase
+            {
+                [HttpGet] public ActionResult<Dto> Get() => default!;
+                [HttpDelete] public NoContent Delete() => default!;
+            }
+            """);
+
+        Assert.Equal([200, 500], Responses(result, "Get").Select(r => r.StatusCode));
+        Assert.Equal([204, 500], Responses(result, "Delete").Select(r => r.StatusCode));
+    }
+}

@@ -1,0 +1,133 @@
+using Microsoft.CodeAnalysis;
+using SignWeave.Core.IR;
+
+namespace SignWeave.Roslyn.Extraction;
+
+/// <summary>
+/// Reads the response annotations MVC's ApiExplorer reads (ADR 0019): <c>[ProducesResponseType]</c>
+/// (every constructor form, and the generic <c>[ProducesResponseType&lt;T&gt;]</c>) on the action and
+/// on the controller and its base classes, plus <c>[ProducesErrorResponseType]</c>. They describe
+/// responses the return type can't: a <c>ProblemHttpResult</c>'s runtime status, or the
+/// statuses of an untyped <c>IActionResult</c>.
+/// </summary>
+internal static class ResponseAnnotations
+{
+    private const string ProducesResponseType = "Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute";
+    private const string ProducesResponseTypeOfT = "Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute<T>";
+    private const string ProducesErrorResponseType = "Microsoft.AspNetCore.Mvc.ProducesErrorResponseTypeAttribute";
+    private const string ApiController = "Microsoft.AspNetCore.Mvc.ApiControllerAttribute";
+    private static readonly TypeId ProblemDetailsId = new("Microsoft.AspNetCore.Mvc.ProblemDetails");
+
+    private sealed record Annotation(int StatusCode, ITypeSymbol? Type, bool ExplicitlyVoid);
+
+    /// <summary>
+    /// The annotated arms of <paramref name="action"/>; for a status declared on both the action
+    /// and the controller, the action wins. An untyped annotation takes the declared return type
+    /// for a success status and the default error type for an error status (ApiExplorer rules).
+    /// </summary>
+    public static IReadOnlyList<RestResponse> Read(
+        IMethodSymbol action,
+        INamedTypeSymbol controller,
+        TypeRef? declaredSuccessBody,
+        TypeRegistry registry)
+    {
+        var annotations = new Dictionary<int, Annotation>();
+        foreach (var annotation in Annotations(action).Concat(ClassChain(controller).SelectMany(Annotations)))
+            annotations.TryAdd(annotation.StatusCode, annotation);
+
+        if (annotations.Count == 0)
+            return [];
+
+        var defaultError = DefaultErrorBody(action, controller, registry);
+        return annotations.Values
+            .Select(a => new RestResponse
+            {
+                StatusCode = a.StatusCode,
+                Type = a.ExplicitlyVoid ? null
+                    : a.Type is not null ? TypeRefBuilder.Build(a.Type, registry)
+                    : a.StatusCode is >= 200 and < 300 ? declaredSuccessBody
+                    : a.StatusCode >= 400 ? defaultError
+                    : null,
+            })
+            .ToList();
+    }
+
+    /// <summary>The types the annotations name, so the type-graph walker can emit them.</summary>
+    public static IEnumerable<ITypeSymbol> ReferencedTypes(IMethodSymbol action, INamedTypeSymbol controller)
+    {
+        var symbols = new ISymbol[] { action }.Concat(ClassChain(controller));
+        foreach (var attribute in symbols.SelectMany(s => s.GetAttributes()))
+        {
+            if (ProducedType(attribute) is { } produced)
+                yield return produced;
+            if (attribute.AttributeClass?.ToDisplayString() == ProducesErrorResponseType
+                && attribute.ConstructorArguments is [{ Value: ITypeSymbol errorType }])
+            {
+                yield return errorType;
+            }
+        }
+    }
+
+    private static IEnumerable<Annotation> Annotations(ISymbol symbol)
+    {
+        foreach (var attribute in symbol.GetAttributes())
+        {
+            var name = attribute.AttributeClass?.OriginalDefinition.ToDisplayString();
+            if (name is not (ProducesResponseType or ProducesResponseTypeOfT))
+                continue;
+
+            // TypedConstant.Value throws for arrays (the params content-type list), so skip them.
+            var status = attribute.ConstructorArguments.FirstOrDefault(a => a.Kind != TypedConstantKind.Array && a.Value is int).Value as int?;
+            if (attribute.NamedArguments.FirstOrDefault(n => n.Key == "StatusCode").Value.Value is int namedStatus)
+                status = namedStatus;
+            if (status is not { } statusCode)
+                continue;
+
+            var type = ProducedType(attribute);
+            var explicitlyVoid = type?.SpecialType == SpecialType.System_Void;
+            yield return new Annotation(statusCode, explicitlyVoid ? null : type, explicitlyVoid);
+        }
+    }
+
+    private static ITypeSymbol? ProducedType(AttributeData attribute)
+    {
+        if (attribute.AttributeClass is not { } attributeClass)
+            return null;
+        if (attributeClass.OriginalDefinition.ToDisplayString() == ProducesResponseTypeOfT)
+            return attributeClass.TypeArguments[0];
+        if (attributeClass.ToDisplayString() != ProducesResponseType)
+            return null;
+
+        return attribute.NamedArguments.FirstOrDefault(n => n.Key == "Type").Value.Value as ITypeSymbol
+            ?? attribute.ConstructorArguments.Where(a => a.Kind != TypedConstantKind.Array).Select(a => a.Value).OfType<ITypeSymbol>().FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The body of an untyped error annotation: <c>[ProducesErrorResponseType]</c> on the action,
+    /// the controller chain or the assembly; otherwise <c>ProblemDetails</c> under
+    /// <c>[ApiController]</c>; otherwise none.
+    /// </summary>
+    private static TypeRef? DefaultErrorBody(IMethodSymbol action, INamedTypeSymbol controller, TypeRegistry registry)
+    {
+        var holders = new ISymbol[] { action }.Concat(ClassChain(controller)).Append(controller.ContainingAssembly);
+        foreach (var attribute in holders.SelectMany(h => h.GetAttributes()))
+        {
+            if (attribute.AttributeClass?.ToDisplayString() == ProducesErrorResponseType
+                && attribute.ConstructorArguments is [{ Value: ITypeSymbol errorType }])
+            {
+                return TypeRefBuilder.Build(errorType, registry);
+            }
+        }
+
+        var isApiController = ClassChain(controller).Cast<ISymbol>().Append(controller.ContainingAssembly)
+            .SelectMany(s => s.GetAttributes())
+            .Any(a => a.AttributeClass?.ToDisplayString() == ApiController);
+        return isApiController ? new NamedTypeRef { Target = ProblemDetailsId } : null;
+    }
+
+    private static IEnumerable<INamedTypeSymbol> ClassChain(INamedTypeSymbol controller)
+    {
+        for (var current = controller; current is { SpecialType: not SpecialType.System_Object }; current = current.BaseType)
+            yield return current;
+    }
+}

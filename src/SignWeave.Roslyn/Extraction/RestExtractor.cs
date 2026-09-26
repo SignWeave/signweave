@@ -188,10 +188,27 @@ internal static class RestExtractor
             });
         }
 
-        // Handler arms first, then the arms the auth middleware adds (ADR 0018), merged by status (ADR 0017).
+        // Handler arms, where response annotations (ADR 0019) replace the arm of a status they
+        // declare — as in MVC's ApiExplorer — then the arms the auth middleware adds (ADR 0018),
+        // all merged by status (ADR 0017).
+        var handlerArms = BuildResponses(method.ReturnType, registry, warn);
+        var annotatedArms = ResponseAnnotations.Read(
+            method, controller, handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300)?.Type, registry);
+        var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
         var responses = ResponseMerger.MergeByStatus(
-            BuildResponses(method.ReturnType, registry, warn).Concat(AuthorizationArms.Derive(method, controller)),
+            handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode))
+                .Concat(annotatedArms)
+                .Concat(AuthorizationArms.Derive(method, controller)),
             warn);
+
+        if (ReturnsProblemHttpResult(method.ReturnType) && !annotatedStatuses.Any(s => s >= 400))
+        {
+            warn?.Invoke(
+                "ProblemHttpResult (TypedResults.Problem) has a status code that is only known at runtime, "
+                + "so it is not part of the generated result type and its responses arrive in the catch-all arm. "
+                + "For a fixed status, return a status-typed result such as NotFound<ProblemDetails> or Conflict<ProblemDetails>; "
+                + "otherwise declare the statuses with [ProducesResponseType<ProblemDetails>(…)].");
+        }
 
         return new RestOperation
         {
@@ -307,7 +324,8 @@ internal static class RestExtractor
             "BadRequest" => new RestResponse { StatusCode = 400, Type = bodyType, ContentType = contentType },
             // ProblemHttpResult has a dynamic status code (e.g. TypedResults.Problem() can return 400, 404, 500…);
             // it cannot be mapped to a static code, so drop it like StatusCodeHttpResult — but say so.
-            "ProblemHttpResult" => DropProblemHttpResult(warn),
+            // (TryBuildOperation warns about it unless an annotation describes its statuses.)
+            "ProblemHttpResult" => null,
             // ValidationProblem always signals 400 (renamed from ValidationProblemHttpResult in ASP.NET Core 8+)
             // and carries an HttpValidationProblemDetails body (a well-known type, ADR 0016).
             "ValidationProblem" => new RestResponse
@@ -329,13 +347,14 @@ internal static class RestExtractor
         };
     }
 
-    private static RestResponse? DropProblemHttpResult(Action<string>? warn)
+    private static bool ReturnsProblemHttpResult(ITypeSymbol returnType)
     {
-        warn?.Invoke(
-            "ProblemHttpResult (TypedResults.Problem) has a status code that is only known at runtime, "
-            + "so it is not part of the generated result type and its responses arrive in the catch-all arm. "
-            + "For a fixed status, return a status-typed result such as NotFound<ProblemDetails> or Conflict<ProblemDetails>.");
-        return null;
+        if (UnwrapTaskLike(returnType) is not INamedTypeSymbol named)
+            return false;
+        var candidates = IsResultsUnion(named) ? named.TypeArguments.OfType<INamedTypeSymbol>() : [named];
+        return candidates.Any(t =>
+            t.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults"
+            && t.Name == "ProblemHttpResult");
     }
 
     private static ITypeSymbol? UnwrapTaskLike(ITypeSymbol type)

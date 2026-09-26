@@ -154,6 +154,12 @@ public static class SymbolExtractor
                 foreach (var n in CollectNamedTypes(method.ReturnType))
                     if (seen.Add(n))
                         yield return n;
+
+                // Bodies named only in response annotations (ADR 0019).
+                foreach (var annotated in ResponseAnnotations.ReferencedTypes(method, controller))
+                    foreach (var n in CollectNamedTypes(annotated))
+                        if (seen.Add(n))
+                            yield return n;
             }
         }
 
