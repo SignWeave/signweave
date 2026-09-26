@@ -84,6 +84,58 @@ public sealed class GenerateAgainstSampleBackendTests : IDisposable
     }
 
     [Fact]
+    public async Task Generate_Dotnet_Applies_RootNamespace_And_ClientName_Target_Options()
+    {
+        Directory.CreateDirectory(_outputDir);
+        var configPath = Path.Combine(_outputDir, "signweave.yaml");
+        await File.WriteAllTextAsync(configPath, """
+            targets:
+              - name: dotnet
+                options:
+                  rootNamespace: Contoso.Client
+                  clientName: Contoso
+            """);
+        var outDir = Path.Combine(_outputDir, "out");
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+
+        var exitCode = await GenerateCommand.RunAsync(new CliOptions
+        {
+            Project = LocateSampleBackendCsproj(),
+            Target = "dotnet",
+            Out = outDir,
+            Config = configPath,
+        }, stdout, stderr);
+
+        Assert.True(exitCode == 0, $"exit {exitCode}\nstderr:\n{stderr}");
+        Assert.True(File.Exists(Path.Combine(outDir, "Contoso.Client.csproj")));
+        var facade = await File.ReadAllTextAsync(Path.Combine(outDir, "ContosoClient.cs"));
+        Assert.Contains("namespace Contoso.Client;", facade);
+        Assert.Contains("public sealed class ContosoClient : IContosoClient", facade);
+        Assert.False(File.Exists(Path.Combine(outDir, "SampleBackendClient.cs")));
+    }
+
+    [Fact]
+    public async Task Generate_With_Invalid_Target_Option_Returns_Exit_Code_1()
+    {
+        Directory.CreateDirectory(_outputDir);
+        var configPath = Path.Combine(_outputDir, "signweave.yaml");
+        await File.WriteAllTextAsync(configPath, "targets:\n  - name: dotnet\n    options:\n      rootNamespace: My-App\n");
+        var stderr = new StringWriter();
+
+        var exitCode = await GenerateCommand.RunAsync(new CliOptions
+        {
+            Project = LocateSampleBackendCsproj(),
+            Target = "dotnet",
+            Out = Path.Combine(_outputDir, "out"),
+            Config = configPath,
+        }, new StringWriter(), stderr);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("rootNamespace", stderr.ToString());
+    }
+
+    [Fact]
     public async Task Generate_With_Missing_Project_Returns_Exit_Code_1()
     {
         var stdout = new StringWriter();

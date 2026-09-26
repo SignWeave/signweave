@@ -16,6 +16,7 @@ internal sealed record RouteOptions
     public required string IrVersion { get; init; }
     public required string GeneratorVersion { get; init; }
     public string? RootNamespace { get; init; }
+    public string? ClientName { get; init; }
 }
 
 internal static class TargetRouter
@@ -49,6 +50,7 @@ internal static class TargetRouter
                 IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
                 RootNamespace = options.RootNamespace ?? $"{options.SourceProjectName}.Client",
+                ClientName = options.ClientName,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             _ => throw new ArgumentException($"Unknown target '{target}'. Supported: typescript, dotnet, vue, react.", nameof(target)),

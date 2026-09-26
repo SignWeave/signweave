@@ -64,6 +64,8 @@ internal static class GenerateCommand
             foreach (var warning in extraction.Warnings)
                 stderr.WriteLine("warning: " + warning);
 
+            var dotnetOptions = DotNetTargetOptions.From(config?.FindTarget(options.Target));
+
             var files = options.Target switch
             {
                 "typescript" => TsGenerator.Generate(extraction.Model, new TsOptions
@@ -77,7 +79,8 @@ internal static class GenerateCommand
                 {
                     IrVersion = "0.1.0",
                     GeneratorVersion = version,
-                    RootNamespace = $"{sourceName}.Client",
+                    RootNamespace = dotnetOptions.RootNamespace ?? $"{sourceName}.Client",
+                    ClientName = dotnetOptions.ClientName,
                 }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
                 "vue" => VueGen.Generate(extraction.Model, new VueOptions

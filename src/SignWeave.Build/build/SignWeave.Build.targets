@@ -10,6 +10,7 @@
         Target="%(SignWeaveBackend.GeneratorTarget)"
         OutputDir="%(SignWeaveBackend.OutputDir)"
         Config="%(SignWeaveBackend.Config)"
-        RootNamespace="%(SignWeaveBackend.RootNamespace)" />
+        RootNamespace="%(SignWeaveBackend.RootNamespace)"
+        ClientName="%(SignWeaveBackend.ClientName)" />
   </Target>
 </Project>

@@ -37,6 +37,47 @@ public sealed class TargetRouterTests
     }
 
     [Fact]
+    public void Dotnet_Uses_RootNamespace_And_ClientName_From_RouteOptions()
+    {
+        var files = TargetRouter.Route("dotnet", EmptyModel(), new RouteOptions
+        {
+            SourceProjectName = "ShopBackend",
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            RootNamespace = "Contoso.Client",
+            ClientName = "Contoso",
+        });
+
+        var facade = Assert.Single(files, f => f.RelativePath == "ContosoClient.cs");
+        Assert.Contains("namespace Contoso.Client;", facade.Contents);
+        Assert.DoesNotContain(files, f => f.RelativePath.Contains("ShopBackend", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Meta.Client", "Yaml.Client", "Meta.Client")]
+    [InlineData(null, "Yaml.Client", "Yaml.Client")]
+    [InlineData("", "Yaml.Client", "Yaml.Client")]
+    [InlineData(null, null, null)]
+    public void RootNamespace_Precedence_Is_Metadata_Then_Yaml(string? metadata, string? yaml, string? expected)
+    {
+        var resolved = DotNetNames.Resolve(metadata, null, new Config.DotNetTargetOptions { RootNamespace = yaml });
+
+        Assert.Equal(expected, resolved.RootNamespace);
+    }
+
+    [Theory]
+    [InlineData("MetaName", "YamlName", "MetaName")]
+    [InlineData(null, "YamlName", "YamlName")]
+    [InlineData(" ", "YamlName", "YamlName")]
+    [InlineData(null, null, null)]
+    public void ClientName_Precedence_Is_Metadata_Then_Yaml(string? metadata, string? yaml, string? expected)
+    {
+        var resolved = DotNetNames.Resolve(null, metadata, new Config.DotNetTargetOptions { ClientName = yaml });
+
+        Assert.Equal(expected, resolved.ClientName);
+    }
+
+    [Fact]
     public void Unknown_Target_Throws()
     {
         var ex = Assert.Throws<ArgumentException>(() =>

@@ -132,4 +132,20 @@ public sealed class FacadeEmitterTests
         Assert.Contains("public sealed class MyCompanyCoreHubClients", file.Contents);
         Assert.DoesNotContain("MyCompany.Core", file.Contents);
     }
+
+    [Fact]
+    public void ClientName_Option_Replaces_The_SourceProjectName_Prefix()
+    {
+        var model = Model() with { Header = Model().Header with { SourceProjectName = "ShopBackend" } };
+
+        var file = FacadeEmitter.Emit(model, DefaultOptions with { ClientName = "Contoso" });
+
+        Assert.Equal("ContosoClient.cs", file.RelativePath);
+        Assert.Contains("public interface IContosoClient : global::System.IAsyncDisposable", file.Contents);
+        Assert.Contains("public sealed class ContosoClient : IContosoClient", file.Contents);
+        Assert.Contains("ContosoClientOptions", file.Contents);
+        Assert.Contains("public sealed class ContosoRestClients", file.Contents);
+        Assert.Contains("public sealed class ContosoHubClients", file.Contents);
+        Assert.DoesNotContain("ShopBackend", file.Contents);
+    }
 }

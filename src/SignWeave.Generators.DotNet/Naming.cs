@@ -20,6 +20,14 @@ internal static class Naming
     }
 
     /// <summary>
+    /// The prefix for the façade, options and DI-extension names: the configured
+    /// <see cref="GeneratorOptions.ClientName"/> (validated at config load), otherwise the
+    /// sanitized source project name.
+    /// </summary>
+    public static string ClientPrefix(Model model, GeneratorOptions options)
+        => options.ClientName ?? SanitizeIdentifier(model.Header.SourceProjectName);
+
+    /// <summary>
     /// Sanitizes an arbitrary string (typically <c>Model.Header.SourceProjectName</c>, which is
     /// derived from the backend project's file name and may contain <c>.</c> or other characters
     /// that are legal in a project file name but not in a bare C# identifier) into a valid,

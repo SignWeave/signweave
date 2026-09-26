@@ -81,7 +81,8 @@ You can list multiple `<SignWeaveBackend>` items — one client csproj can emit 
 | `GeneratorTarget` | `typescript` | One of `typescript`, `dotnet`, `vue`, `react`. |
 | `OutputDir` | `$(MSBuildProjectDirectory)\generated` | Absolute or relative output folder. Will be created. |
 | `Config` | (empty) | Optional path to a `signweave.yaml`. See below. |
-| `RootNamespace` | `<BackendName>.Client` | Only used by the `dotnet` target. |
+| `RootNamespace` | `<BackendName>.Client` | Only used by the `dotnet` target. Overrides the `rootNamespace` target option (see below). |
+| `ClientName` | `<BackendName>` | Only used by the `dotnet` target. Overrides the `clientName` target option (see below). |
 
 ## Configuring filters and renames (`signweave.yaml`)
 
@@ -101,6 +102,29 @@ Rules follow the precedence defined in [ADR 0004](adr/0004-filter-precedence.md)
 1. `[ClientInclude]`/`[ClientExclude]`/`[ClientRename]` attributes on a type win.
 2. `signweave.yaml` applies to anything not touched by an attribute.
 3. Default behaviour (include public contracts) applies otherwise.
+
+## Target options (`options:`)
+
+Each target can carry adapter-specific options. Only the `dotnet` adapter has options today:
+
+```yaml
+targets:
+  - name: dotnet
+    options:
+      rootNamespace: Contoso.Client   # namespace + csproj/assembly name
+      clientName: Contoso             # ContosoClient, AddContosoClient(), ...
+```
+
+| Option | Default | Effect |
+|---|---|---|
+| `rootNamespace` | `<BackendName>.Client` | Root namespace of the generated client; also names the generated `*.csproj` and therefore the assembly/package. Must be dot-separated C# identifiers that are not keywords. |
+| `clientName` | `<BackendName>` (sanitized) | Prefix for the façade (`<Name>Client`, `I<Name>Client`), its options (`<Name>ClientOptions`) and the DI extension (`Add<Name>Client`). Must be a single C# identifier. |
+
+Options are validated when the config loads: an unknown key, a non-string value, an invalid
+name, or options on a target whose adapter takes none (`typescript`, `vue`, `react`) fail
+generation with an error. With MSBuild, the `RootNamespace`/`ClientName` metadata on the
+`SignWeaveBackend` item wins over these options, because it lives in the consuming project
+while `signweave.yaml` is shared by every consumer.
 
 ## Forcing the REST JSON naming policy (escape hatch)
 

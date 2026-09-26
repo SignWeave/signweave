@@ -11,6 +11,7 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
     [Required] public string OutputDir { get; set; } = "";
     public string? Config { get; set; }
     public string? RootNamespace { get; set; }
+    public string? ClientName { get; set; }
     public string IrVersion { get; set; } = "0.1.0";
 
     public override bool Execute()
@@ -24,6 +25,24 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
         if (!string.IsNullOrWhiteSpace(Config) && !File.Exists(Config))
         {
             Log.LogError("SignWeave: Config file not found: '{0}'.", Config);
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(RootNamespace) && !CSharpNames.IsValidNamespace(RootNamespace))
+        {
+            Log.LogError(
+                "SignWeave: SignWeaveBackend RootNamespace metadata '{0}' is not a valid C# namespace. "
+                + "Use dot-separated identifiers that are not C# keywords, e.g. 'MyApp.Client'.",
+                RootNamespace);
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(ClientName) && !CSharpNames.IsValidIdentifier(ClientName))
+        {
+            Log.LogError(
+                "SignWeave: SignWeaveBackend ClientName metadata '{0}' is not a valid C# identifier. "
+                + "Use a single identifier without dots that is not a C# keyword, e.g. 'MyApp'.",
+                ClientName);
             return false;
         }
 
@@ -52,12 +71,16 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
                 Log.LogWarning("SignWeave: {0}", warning);
             }
 
+            var (rootNamespace, clientName) = DotNetNames.Resolve(
+                RootNamespace, ClientName, DotNetTargetOptions.From(config?.FindTarget(Target)));
+
             var files = TargetRouter.Route(Target, extraction.Model, new RouteOptions
             {
                 SourceProjectName = sourceName,
                 IrVersion = IrVersion,
                 GeneratorVersion = version,
-                RootNamespace = string.IsNullOrWhiteSpace(RootNamespace) ? null : RootNamespace,
+                RootNamespace = rootNamespace,
+                ClientName = clientName,
             });
 
             Directory.CreateDirectory(OutputDir);

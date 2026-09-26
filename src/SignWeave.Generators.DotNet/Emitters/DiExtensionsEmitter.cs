@@ -7,7 +7,7 @@ internal static class DiExtensionsEmitter
 {
     public static EmittedFile Emit(Model model, GeneratorOptions options)
     {
-        var projectName = Naming.SanitizeIdentifier(model.Header.SourceProjectName);
+        var projectName = Naming.ClientPrefix(model, options);
         var sb = new StringBuilder();
 
         if (options.EmitBanner)

@@ -87,4 +87,16 @@ public sealed class OptionsEmitterTests
         Assert.Contains("public sealed class MyCompanyCoreClientOptions", file.Contents);
         Assert.DoesNotContain("MyCompany.Core", file.Contents);
     }
+
+    [Fact]
+    public void ClientName_Option_Replaces_The_SourceProjectName_Prefix()
+    {
+        var model = BuildModel() with { Header = BuildModel().Header with { SourceProjectName = "ShopBackend" } };
+
+        var file = OptionsEmitter.Emit(model, DefaultOptions with { ClientName = "Contoso" });
+
+        Assert.Equal("Options/ContosoClientOptions.cs", file.RelativePath);
+        Assert.Contains("public sealed class ContosoClientOptions", file.Contents);
+        Assert.DoesNotContain("ShopBackend", file.Contents);
+    }
 }

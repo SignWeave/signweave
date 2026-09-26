@@ -59,4 +59,19 @@ public sealed class DiExtensionsEmitterTests
         Assert.Contains("public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddMyCompanyCoreClient(", file.Contents);
         Assert.DoesNotContain("MyCompany.Core", file.Contents);
     }
+
+    [Fact]
+    public void ClientName_Option_Replaces_The_SourceProjectName_Prefix()
+    {
+        var model = Model() with { Header = Model().Header with { SourceProjectName = "ShopBackend" } };
+
+        var file = DiExtensionsEmitter.Emit(model, DefaultOptions with { ClientName = "Contoso" });
+
+        Assert.Equal("Extensions/ContosoClientServiceCollectionExtensions.cs", file.RelativePath);
+        Assert.Contains("public static class ContosoClientServiceCollectionExtensions", file.Contents);
+        Assert.Contains("IServiceCollection AddContosoClient(", file.Contents);
+        Assert.Contains("global::System.Action<ContosoClientOptions> configure", file.Contents);
+        Assert.Contains("services.AddSingleton<IContosoClient>", file.Contents);
+        Assert.DoesNotContain("ShopBackend", file.Contents);
+    }
 }

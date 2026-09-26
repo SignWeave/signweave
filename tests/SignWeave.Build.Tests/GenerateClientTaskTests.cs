@@ -106,6 +106,63 @@ public sealed class GenerateClientTaskTests : IDisposable
         Assert.Equal(firstWriteTime, secondWriteTime);
     }
 
+    [Theory]
+    [InlineData("My-App.Client", null, "RootNamespace")]
+    [InlineData(null, "Contoso.Shop", "ClientName")]
+    public void Execute_With_Invalid_Naming_Metadata_Logs_Error_Before_Extraction(
+        string? rootNamespace, string? clientName, string expectedMetadata)
+    {
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask
+        {
+            BuildEngine = engine,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = "dotnet",
+            OutputDir = _outputDir,
+            RootNamespace = rootNamespace,
+            ClientName = clientName,
+        };
+
+        var ok = task.Execute();
+
+        Assert.False(ok);
+        Assert.Contains(engine.Errors, e => e.Message!.Contains(expectedMetadata) && e.Message.Contains("SignWeaveBackend"));
+        Assert.False(Directory.Exists(_outputDir), "nothing should be generated for invalid metadata");
+    }
+
+    [Fact]
+    public void Execute_Dotnet_Applies_Yaml_Options_With_Metadata_Taking_Precedence()
+    {
+        Directory.CreateDirectory(_outputDir);
+        var configPath = Path.Combine(_outputDir, "signweave.yaml");
+        File.WriteAllText(configPath, """
+            targets:
+              - name: dotnet
+                options:
+                  rootNamespace: Yaml.Client
+                  clientName: YamlName
+            """);
+        var outDir = Path.Combine(_outputDir, "out");
+
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask
+        {
+            BuildEngine = engine,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = "dotnet",
+            OutputDir = outDir,
+            Config = configPath,
+            RootNamespace = "Meta.Client",
+        };
+
+        var ok = task.Execute();
+
+        Assert.True(ok, "Execute returned false. Errors:\n" + string.Join("\n", engine.Errors.Select(e => e.Message)));
+        var facade = File.ReadAllText(Path.Combine(outDir, "YamlNameClient.cs"));
+        Assert.Contains("namespace Meta.Client;", facade);
+        Assert.True(File.Exists(Path.Combine(outDir, "Meta.Client.csproj")));
+    }
+
     private static string LocateSampleBackendCsproj()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
