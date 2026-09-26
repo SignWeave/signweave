@@ -14,6 +14,8 @@
 
   <ItemGroup>
     <PackageReference Include="YamlDotNet" />
+    <!-- SyntaxFacts: validates target options that end up verbatim in generated C# (e.g. rootNamespace). -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
 
 </Project>

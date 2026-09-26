@@ -17,4 +17,8 @@ public sealed record SignWeaveConfig
     /// without running the server.
     /// </summary>
     public RouteOptions? RouteOptions { get; init; }
+
+    /// <summary>Returns the target whose <c>name</c> matches exactly, or <c>null</c>.</summary>
+    public TargetConfig? FindTarget(string name)
+        => Targets.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.Ordinal));
 }

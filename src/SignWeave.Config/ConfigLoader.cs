@@ -65,6 +65,8 @@ public static class ConfigLoader
 
             if (!seenNames.Add(target.Name))
                 throw new ConfigException($"Duplicate target name '{target.Name}' in signweave.yaml.");
+
+            TargetOptionsSchema.Validate(target);
         }
     }
 
