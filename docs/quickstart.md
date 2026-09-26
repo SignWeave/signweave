@@ -148,6 +148,21 @@ generation with an error. With MSBuild, the `RootNamespace`/`ClientName` metadat
 `SignWeaveBackend` item wins over these options, because it lives in the consuming project
 while `signweave.yaml` is shared by every consumer.
 
+## Error bodies (`ProblemDetails`)
+
+ASP.NET Core's RFC 9457 error body is available in every generated client, even though it is a framework type. It appears as soon as an endpoint references it, and include/exclude rules don't apply to it:
+
+```csharp
+public Results<Ok<ItemDto>, NotFound<ProblemDetails>> Get(Guid id) => ...;
+public Results<Created<ItemDto>, ValidationProblem, Conflict<ProblemDetails>> Create(ItemDto item) => ...;
+```
+
+- **Standard members:** `type`, `title`, `status`, `detail` and `instance` are optional. Their JSON names are fixed lowercase, independent of your naming policy.
+- **Extension members:** these (e.g. `traceId`) are written next to the standard members. TypeScript exposes them through an index signature (`[key: string]: unknown`). In .NET they land in `Extensions` (a `[JsonExtensionData]` dictionary of `JsonElement`).
+- **`ValidationProblem`:** maps to a 400 whose body is `HttpValidationProblemDetails`, adding a required `errors: { [field]: string[] }`. MVC's `ValidationProblemDetails` is available under that name too.
+- **Your own subclasses:** a type like `class OutOfStockProblem : ProblemDetails` inherits the standard members in the client.
+- **`ProblemHttpResult`** (`TypedResults.Problem(...)`): its status code is only known at runtime, so it can't be part of the typed result. Generation warns about it, and those responses arrive in the catch-all arm. Prefer status-typed results such as `NotFound<ProblemDetails>` whenever the status is fixed.
+
 ## Forcing the REST JSON naming policy (escape hatch)
 
 Normally `JsonOptionsDetector` reads your backend's `Program.cs` to infer the REST
