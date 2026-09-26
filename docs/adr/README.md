@@ -53,5 +53,6 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0016 — ProblemDetails as well-known types; records gain additional properties](0016-well-known-types-problem-details.md)
 - [ADR 0017 — Merge response arms that share a status code](0017-merge-same-status-response-arms.md)
 - [ADR 0018 — Derive 401/403 response arms from authorization metadata](0018-authorization-derived-response-arms.md)
+- [ADR 0019 — Read response annotations with MVC ApiExplorer semantics](0019-response-annotations.md)
 
 Note: [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under the number 0001 as well. It keeps that number so existing links stay valid.
