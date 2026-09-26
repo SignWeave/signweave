@@ -174,6 +174,58 @@ public sealed class TypeGraphWalkerTests
     }
 
     [Fact]
+    public void Plain_Class_Inheritance_Records_The_Base_And_Only_Own_Fields()
+    {
+        var (_, types) = WalkSource("""
+            namespace Test;
+            public class BaseDto { public int BaseId { get; set; } }
+            public class DerivedDto : BaseDto { public bool Extra { get; set; } }
+            public sealed record Holder(DerivedDto D);
+            """);
+
+        var derived = Assert.Single(types.OfType<RecordType>(), r => r.Name == "DerivedDto");
+        Assert.Equal(new TypeId("Test.BaseDto"), derived.BaseType);
+        Assert.Equal("Extra", Assert.Single(derived.Fields).Name);
+        Assert.Contains(types, t => t.Name == "BaseDto");
+    }
+
+    [Fact]
+    public void Generic_Base_Class_Is_Flattened_With_Substituted_Type_Arguments()
+    {
+        var (_, types) = WalkSource("""
+            namespace Test;
+            using System.Collections.Generic;
+            public sealed record Item(int Id);
+            public class PageBase<T> { public List<T> Items { get; set; } = new(); public int Total { get; set; } }
+            public class ItemPage : PageBase<Item> { public int PageNo { get; set; } }
+            public sealed record Holder(ItemPage P);
+            """);
+
+        var page = Assert.Single(types.OfType<RecordType>(), r => r.Name == "ItemPage");
+        Assert.Null(page.BaseType);
+        Assert.Equal(["Items", "Total", "PageNo"], page.Fields.Select(f => f.Name));
+        var items = Assert.IsType<ListTypeRef>(page.Fields[0].Type);
+        Assert.Equal(new TypeId("Test.Item"), Assert.IsType<NamedTypeRef>(items.Element).Target);
+    }
+
+    [Fact]
+    public void Excluded_Base_Class_Is_Flattened_Into_The_Derived_Record()
+    {
+        var (_, types) = WalkSource("""
+            namespace Test;
+            [SignWeave.ClientExclude]
+            public class InternalBase { public int BaseId { get; set; } }
+            public class PublicDto : InternalBase { public bool Extra { get; set; } }
+            public sealed record Holder(PublicDto D);
+            """);
+
+        var dto = Assert.Single(types.OfType<RecordType>(), r => r.Name == "PublicDto");
+        Assert.Null(dto.BaseType);
+        Assert.Equal(["BaseId", "Extra"], dto.Fields.Select(f => f.Name));
+        Assert.DoesNotContain(types, t => t.Name == "InternalBase");
+    }
+
+    [Fact]
     public void BuildEnum_Produces_IntegerEnumWireFormat_When_StringEnumsEnabled_Is_False()
     {
         var (_, types) = WalkSource("""

@@ -64,6 +64,48 @@ public sealed class ContractsEmitterTests
         Assert.Contains("public sealed record Foo(string Name, int? Quantity);", file.Contents);
     }
 
+    // #92 — plain (non-polymorphic) inheritance.
+
+    private static RecordType PlainRecord(string name, string? baseName, params (string Field, PrimitiveKind Kind)[] fields) => new()
+    {
+        Id = new TypeId("Test." + name),
+        Name = name,
+        Filter = FilterMetadata.Empty,
+        SourceKind = RecordSourceKind.Class,
+        BaseType = baseName is null ? null : new TypeId("Test." + baseName),
+        Fields = fields.Select(f => new FieldShape { Name = f.Field, Type = new PrimitiveRef(f.Kind), IsRequired = true, Filter = FilterMetadata.Empty }).ToList(),
+    };
+
+    [Fact]
+    public void Plain_Base_Is_Unsealed_And_Derived_Forwards_Its_Fields()
+    {
+        var baseDto = PlainRecord("BaseDto", null, ("BaseId", PrimitiveKind.Int32), ("BaseName", PrimitiveKind.String));
+        var derivedDto = PlainRecord("DerivedDto", "BaseDto", ("Extra", PrimitiveKind.Boolean));
+
+        var file = ContractsEmitter.Emit(BuildModel(baseDto, derivedDto), DefaultOptions);
+
+        Assert.Contains("public record BaseDto(int BaseId, string BaseName);", file.Contents);
+        Assert.Contains(
+            "public sealed record DerivedDto(int BaseId, string BaseName, bool Extra) : BaseDto(BaseId, BaseName);",
+            file.Contents);
+    }
+
+    [Fact]
+    public void Plain_Two_Level_Inheritance_Forwards_Through_The_Middle_Record()
+    {
+        var root = PlainRecord("RootDto", null, ("RootId", PrimitiveKind.Int32));
+        var middle = PlainRecord("MiddleDto", "RootDto", ("MiddleName", PrimitiveKind.String));
+        var leaf = PlainRecord("LeafDto", "MiddleDto", ("LeafFlag", PrimitiveKind.Boolean));
+
+        var file = ContractsEmitter.Emit(BuildModel(root, middle, leaf), DefaultOptions);
+
+        Assert.Contains("public record RootDto(int RootId);", file.Contents);
+        Assert.Contains("public record MiddleDto(int RootId, string MiddleName) : RootDto(RootId);", file.Contents);
+        Assert.Contains(
+            "public sealed record LeafDto(int RootId, string MiddleName, bool LeafFlag) : MiddleDto(RootId, MiddleName);",
+            file.Contents);
+    }
+
     [Fact]
     public void Emits_JsonPropertyName_Only_For_Fields_With_A_WireName()
     {

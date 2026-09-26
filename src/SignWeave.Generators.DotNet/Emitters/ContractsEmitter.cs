@@ -60,6 +60,14 @@ internal static class ContractsEmitter
         var recordsById = model.Types.OfType<RecordType>()
             .ToDictionary(r => r.Id.Value, r => r, StringComparer.Ordinal);
 
+        // Plain (non-polymorphic) inheritance: derived records inherit and forward exactly like
+        // union variants do, so they share the map (#92).
+        foreach (var record in recordsById.Values)
+        {
+            if (record.BaseType is { } plainBase && recordsById.ContainsKey(plainBase.Value))
+                baseOfVariant.TryAdd(record.Id.Value, plainBase.Value);
+        }
+
         foreach (var type in model.Types)
         {
             switch (type)
@@ -107,9 +115,13 @@ internal static class ContractsEmitter
         }
 
         var name = Naming.TypeIdToCsName(record.Id);
-        var modifier = unionByBaseId.ContainsKey(record.Id.Value) ? "abstract" : "sealed";
+        // A polymorphic base is abstract; a plain base stays instantiable but can't be sealed;
+        // every other record is sealed.
+        var modifier = unionByBaseId.ContainsKey(record.Id.Value) ? "abstract "
+            : baseOfVariant.Values.Contains(record.Id.Value, StringComparer.Ordinal) ? ""
+            : "sealed ";
 
-        sb.Append("public ").Append(modifier).Append(" record ").Append(name);
+        sb.Append("public ").Append(modifier).Append("record ").Append(name);
 
         if (record.TypeParameters.Count > 0)
         {
@@ -128,11 +140,15 @@ internal static class ContractsEmitter
         // Emit positional record parameters from FieldShape list (only when there are fields and the record is not abstract,
         // OR when fields exist on an abstract record we could still emit them as primary-ctor params; for simplicity emit
         // primary ctor for every record with non-zero fields).
-        var allParameters = baseFields.Count > 0 ? baseFields.Concat(record.Fields).ToList() : record.Fields;
+        // Forwarded base parameters bind to the inherited property, which already carries any
+        // wire-name attribute; only the record's own parameters declare one.
+        var allParameters = baseFields.Select(f => RenderRecordParameter(f, ownedIds, forwarded: true))
+            .Concat(record.Fields.Select(f => RenderRecordParameter(f, ownedIds, forwarded: false)))
+            .ToList();
         if (allParameters.Count > 0)
         {
             sb.Append('(');
-            sb.Append(string.Join(", ", allParameters.Select(f => RenderRecordParameter(f, ownedIds))));
+            sb.Append(string.Join(", ", allParameters));
             sb.Append(')');
         }
 
@@ -169,7 +185,7 @@ internal static class ContractsEmitter
         return grandBaseFields.Count > 0 ? grandBaseFields.Concat(baseRecord.Fields).ToList() : baseRecord.Fields;
     }
 
-    private static string RenderRecordParameter(FieldShape field, HashSet<TypeId> ownedIds)
+    private static string RenderRecordParameter(FieldShape field, HashSet<TypeId> ownedIds, bool forwarded)
     {
         var typeExpr = CSharpTypeRenderer.Render(field.Type, ownedIds);
         if (field.IsNullable)
@@ -180,7 +196,7 @@ internal static class ContractsEmitter
 
         // A server-side [JsonPropertyName] fixes the wire name; without the attribute the
         // client's naming policy would rename the member and the value would never bind.
-        if (field.WireName is not null)
+        if (field.WireName is not null && !forwarded)
             return $"[property: global::System.Text.Json.Serialization.JsonPropertyName({CSharpLiteral.String(field.WireName)})] {typeExpr} {field.Name}";
 
         return $"{typeExpr} {field.Name}";

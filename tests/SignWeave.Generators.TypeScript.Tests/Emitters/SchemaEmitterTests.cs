@@ -350,6 +350,48 @@ public sealed class SchemaEmitterTests
         Assert.Contains("({ type: \"print\" } & PrintCommand)", file.Contents);
     }
 
+    // #92 — plain (non-polymorphic) inheritance: a derived record's own Fields only hold its
+    // own members, so the base chain's fields must be merged in, exactly as for union variants.
+
+    private static RecordType PlainRecord(string name, string? baseName, params (string Field, PrimitiveKind Kind)[] fields) => new()
+    {
+        Id = new TypeId("Test." + name),
+        Name = name,
+        Filter = FilterMetadata.Empty,
+        SourceKind = RecordSourceKind.Class,
+        BaseType = baseName is null ? null : new TypeId("Test." + baseName),
+        Fields = fields.Select(f => new FieldShape { Name = f.Field, Type = new PrimitiveRef(f.Kind), IsRequired = true, Filter = FilterMetadata.Empty }).ToList(),
+    };
+
+    [Fact]
+    public void Plain_Derived_Interface_Includes_Base_Fields()
+    {
+        var baseDto = PlainRecord("BaseDto", null, ("BaseId", PrimitiveKind.Int32));
+        var derivedDto = PlainRecord("DerivedDto", "BaseDto", ("Extra", PrimitiveKind.Boolean));
+
+        var file = SchemaEmitter.Emit(BuildModel(baseDto, derivedDto), DefaultOptions);
+
+        var derivedBlock = file.Contents[file.Contents.IndexOf("export interface DerivedDto {", StringComparison.Ordinal)..];
+        Assert.Contains("BaseId: number;", derivedBlock);
+        Assert.Contains("Extra: boolean;", derivedBlock);
+        Assert.Contains("export interface BaseDto {", file.Contents);
+    }
+
+    [Fact]
+    public void Plain_Two_Level_Inheritance_Flattens_The_Whole_Chain()
+    {
+        var root = PlainRecord("RootDto", null, ("RootId", PrimitiveKind.Int32));
+        var middle = PlainRecord("MiddleDto", "RootDto", ("MiddleName", PrimitiveKind.String));
+        var leaf = PlainRecord("LeafDto", "MiddleDto", ("LeafFlag", PrimitiveKind.Boolean));
+
+        var file = SchemaEmitter.Emit(BuildModel(root, middle, leaf), DefaultOptions);
+
+        var leafBlock = file.Contents[file.Contents.IndexOf("export interface LeafDto {", StringComparison.Ordinal)..];
+        Assert.Contains("RootId: number;", leafBlock);
+        Assert.Contains("MiddleName: string;", leafBlock);
+        Assert.Contains("LeafFlag: boolean;", leafBlock);
+    }
+
     [Fact]
     public void Variant_Interface_With_Zero_Field_Base_Is_Unaffected()
     {

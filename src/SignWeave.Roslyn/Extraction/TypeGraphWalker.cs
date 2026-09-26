@@ -63,28 +63,39 @@ internal static class TypeGraphWalker
         if (!decision.IsIncluded)
             return;
 
-        var fields = new List<FieldShape>();
-        foreach (var member in type.GetMembers().OfType<IPropertySymbol>())
-        {
-            if (member.DeclaredAccessibility != Accessibility.Public)
-                continue;
-            if (member.IsStatic)
-                continue;
-            if (ServerOnlyFilter.IsServerOnly(member))
-                continue;
+        var fields = BuildOwnFields(type, registry, queue, seenSymbols, compilation, ownedAssemblies);
 
-            fields.Add(BuildFieldShape(member, type, registry, queue, seenSymbols, compilation, ownedAssemblies));
+        // Base record reference. A base the client can express as a named type becomes BaseType.
+        // A base it can't — excluded for this target, or generic (BaseType carries no type
+        // arguments) — is flattened instead: its members, with type arguments substituted, move
+        // into this record, base-most level first. Members this record redeclares win.
+        TypeId? baseId = null;
+        var flattenedLevels = new List<List<FieldShape>>();
+        for (var current = type.BaseType;
+             current is INamedTypeSymbol baseRecord
+             && IsInSourceCompilation(baseRecord, compilation, ownedAssemblies)
+             && baseRecord.TypeKind == TypeKind.Class
+             && baseRecord.SpecialType != SpecialType.System_Object;
+             current = baseRecord.BaseType)
+        {
+            if (!baseRecord.IsGenericType && filter.Resolve(baseRecord).IsIncluded)
+            {
+                baseId = registry.GetOrCreateId(baseRecord);
+                Enqueue(baseRecord, queue, seenSymbols, compilation, ownedAssemblies);
+                break;
+            }
+
+            flattenedLevels.Add(BuildOwnFields(baseRecord, registry, queue, seenSymbols, compilation, ownedAssemblies));
         }
 
-        // Base record reference.
-        TypeId? baseId = null;
-        if (type.BaseType is INamedTypeSymbol baseRecord
-            && IsInSourceCompilation(baseRecord, compilation, ownedAssemblies)
-            && baseRecord.TypeKind == TypeKind.Class
-            && baseRecord.SpecialType != SpecialType.System_Object)
+        if (flattenedLevels.Count > 0)
         {
-            baseId = registry.GetOrCreateId(baseRecord);
-            Enqueue(baseRecord, queue, seenSymbols, compilation, ownedAssemblies);
+            var ownNames = fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+            var inherited = Enumerable.Reverse(flattenedLevels)
+                .SelectMany(level => level)
+                .Where(f => ownNames.Add(f.Name))
+                .ToList();
+            fields = [.. inherited, .. fields];
         }
 
         var recordSourceKind = type.IsRecord
@@ -152,6 +163,34 @@ internal static class TypeGraphWalker
             };
             registry.Register(unionDef);
         }
+    }
+
+    /// <summary>
+    /// The public instance properties <paramref name="type"/> declares itself (not inherited ones).
+    /// For a constructed generic base, property types come back with type arguments substituted.
+    /// </summary>
+    private static List<FieldShape> BuildOwnFields(
+        INamedTypeSymbol type,
+        TypeRegistry registry,
+        Queue<INamedTypeSymbol> queue,
+        HashSet<string> seenSymbols,
+        Compilation compilation,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
+    {
+        var fields = new List<FieldShape>();
+        foreach (var member in type.GetMembers().OfType<IPropertySymbol>())
+        {
+            if (member.DeclaredAccessibility != Accessibility.Public)
+                continue;
+            if (member.IsStatic)
+                continue;
+            if (ServerOnlyFilter.IsServerOnly(member))
+                continue;
+
+            fields.Add(BuildFieldShape(member, type, registry, queue, seenSymbols, compilation, ownedAssemblies));
+        }
+
+        return fields;
     }
 
     private static FieldShape BuildFieldShape(

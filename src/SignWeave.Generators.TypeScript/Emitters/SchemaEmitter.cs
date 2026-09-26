@@ -65,6 +65,14 @@ internal static class SchemaEmitter
         var recordsById = model.Types.OfType<RecordType>()
             .ToDictionary(r => r.Id.Value, r => r, StringComparer.Ordinal);
 
+        // Plain (non-polymorphic) inheritance has the same problem: RecordType.Fields holds only
+        // the record's own members, so the base chain's fields are merged in the same way (#92).
+        foreach (var record in recordsById.Values)
+        {
+            if (record.BaseType is { } plainBase && recordsById.ContainsKey(plainBase.Value))
+                baseOfVariant.TryAdd(record.Id.Value, plainBase.Value);
+        }
+
         foreach (var type in model.Types)
         {
             switch (type)
