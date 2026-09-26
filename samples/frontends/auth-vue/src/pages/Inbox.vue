@@ -53,9 +53,8 @@ onMounted(async () => {
             router.push("/login");
             return;
         }
-        // The catch-all arm ({ status: number; body: string }) also matches 200, so the
-        // string check is what narrows `body` to the typed arm (see issue #98).
-        if (result.status !== 200 || typeof result.body === "string") {
+        // `unexpected` marks the catch-all arm; once it's ruled out, `status` narrows the result.
+        if (result.unexpected || result.status !== 200) {
             error.value = `HTTP ${result.status}`;
             return;
         }
