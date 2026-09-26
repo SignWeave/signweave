@@ -1,0 +1,61 @@
+# SignWeave
+
+SignWeave reads an ASP.NET backend's C# source and generates typed clients for several languages from one intermediate model. This glossary fixes the words used for the concepts that model describes.
+
+## Language
+
+### Configuration
+
+**Target**:
+A named entry in `signweave.yaml` that describes one generated client: its adapter, its filters and its target options.
+_Avoid_: output, profile
+
+**Adapter**:
+The generator for one client language or framework (`typescript`, `vue`, `react`, `dotnet`). Each adapter declares which target options it understands.
+_Avoid_: generator (when meaning the per-language unit), plugin
+
+**Target option**:
+An adapter-specific setting on a target, such as the .NET client's root namespace.
+_Avoid_: adapter setting, flag
+
+### Responses
+
+**Response arm**:
+One status-keyed variant of an operation's typed result: a status code together with the body that may accompany it.
+_Avoid_: case, variant, branch
+
+**Handler arm**:
+A response arm the action declares itself, through its return type or its response annotations.
+_Avoid_: explicit arm, declared response
+
+**Derived arm**:
+A response arm that SignWeave adds from endpoint metadata, for a response the action never returns itself (e.g. a 401 from an authentication requirement).
+_Avoid_: injected arm, middleware arm, synthetic arm
+
+**Catch-all arm**:
+The arm that receives every status the operation does not declare, with its body left untyped.
+_Avoid_: default arm, fallback arm
+
+**Optional body**:
+A response arm's body that may be absent on the wire. It is independent of whether the body, when present, may be `null`.
+_Avoid_: nullable body
+
+### Types
+
+**Well-known type**:
+A framework type with a fixed wire contract that every generated client provides, independent of include/exclude rules (e.g. `ProblemDetails`).
+_Avoid_: built-in type, framework type (framework types in general are not emitted)
+
+### Authorization
+
+**Authentication requirement**:
+An operation's demand that the caller be authenticated. Failing it yields 401.
+_Avoid_: login requirement
+
+**Authorization requirement**:
+A demand beyond being authenticated: a policy, a role set, or a custom authorize attribute. Failing it yields 403.
+_Avoid_: permission, capability (those are one application's kinds of requirement)
+
+**Effective authorization**:
+The combined authentication and authorization requirements that apply to one operation, gathered from the action, its controller and the controller's base classes, where anonymous access overrides everything.
+_Avoid_: auth level
