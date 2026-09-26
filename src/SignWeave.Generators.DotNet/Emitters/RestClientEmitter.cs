@@ -245,8 +245,11 @@ internal static class RestClientEmitter
             }
             else
             {
-                // Task<T> — unwrap T, deserialize.
+                // Task<T> — unwrap T, deserialize. A value type is read as T? so the null-body
+                // check below still compiles (`??` needs a nullable left operand, #99).
                 var innerType = returnType["global::System.Threading.Tasks.Task<".Length..^1];
+                if (IsValueTypeBody(op.Responses[0], model))
+                    innerType += "?";
                 sb.AppendLine("        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);");
                 sb.Append("        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<").Append(innerType)
                   .AppendLine(">(stream, _json, ct).ConfigureAwait(false)");
@@ -453,6 +456,19 @@ internal static class RestClientEmitter
         => response.BodyTypes.Count == 1
             ? CSharpTypeRenderer.Render(response.BodyTypes[0], typeNames)
             : "global::System.Text.Json.JsonElement";
+
+    /// <summary>
+    /// True when the body renders as a C# value type in the generated client: the primitives
+    /// other than string/Uri/byte[]/object, enums, and the JsonElement fallback for several
+    /// bodies. Records are always emitted as (reference-type) records.
+    /// </summary>
+    private static bool IsValueTypeBody(RestResponse response, Model model)
+        => response.BodyTypes.Count != 1 || response.BodyTypes[0] switch
+        {
+            PrimitiveRef primitive => primitive.Kind is not (PrimitiveKind.String or PrimitiveKind.Uri or PrimitiveKind.Bytes or PrimitiveKind.Object),
+            NamedTypeRef named => IsEnumType(named, model),
+            _ => false,
+        };
 
     /// <summary>The body's type as a value: nullable when the body is optional.</summary>
     private static string BodyValueType(RestResponse response, TypeNameResolver typeNames)
