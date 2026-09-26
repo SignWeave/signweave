@@ -314,12 +314,12 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         // Interface uses inline union
-        Assert.Contains("{ status: 200; body: ItemDto } | { status: 404 } | { status: number; body: string }", client);
+        Assert.Contains("{ status: 200; body: ItemDto; unexpected?: false } | { status: 404; unexpected?: false } | { status: number; body: string; unexpected: true }", client);
         // Factory body has switch
         Assert.Contains("switch (response.status)", client);
         Assert.Contains("case 200: return { status: 200, body: JSON.parse(response.body) as ItemDto };", client);
         Assert.Contains("case 404: return { status: 404 };", client);
-        Assert.Contains("default: return { status: response.status, body: response.body };", client);
+        Assert.Contains("default: return { status: response.status, body: response.body, unexpected: true };", client);
     }
 
     // ADR 0017 — merged arms: optional bodies and several bodies per status.
@@ -353,7 +353,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
             new RestResponse { StatusCode = 404, BodyTypes = [Named("ProblemDetails")], IsBodyOptional = true });
 
-        Assert.Contains("{ status: 404; body?: ProblemDetails }", client);
+        Assert.Contains("{ status: 404; body?: ProblemDetails; unexpected?: false }", client);
         Assert.Contains(
             "case 404: return response.body ? { status: 404, body: JSON.parse(response.body) as ProblemDetails } : { status: 404 };",
             client);
@@ -367,7 +367,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 200, BodyTypes = [Named("A"), Named("B")] },
             new RestResponse { StatusCode = 404 });
 
-        Assert.Contains("{ status: 200; body: A | B }", client);
+        Assert.Contains("{ status: 200; body: A | B; unexpected?: false }", client);
         Assert.Contains("case 200: return { status: 200, body: JSON.parse(response.body) as A | B };", client);
         Assert.Contains("import type { A, B } from \"./schema\";", client);
     }

@@ -227,7 +227,7 @@ internal static class RestClientEmitter
                 sb.Append(" : { status: ").Append(resp.StatusCode).Append(" }");
             sb.AppendLine(";");
         }
-        sb.AppendLine("                default: return { status: response.status, body: response.body };");
+        sb.AppendLine("                default: return { status: response.status, body: response.body, unexpected: true };");
         sb.AppendLine("            }");
     }
 
@@ -333,11 +333,14 @@ internal static class RestClientEmitter
         foreach (var resp in op.Responses)
         {
             if (resp.BodyTypes.Count == 0)
-                parts.Add($"{{ status: {resp.StatusCode} }}");
+                parts.Add($"{{ status: {resp.StatusCode}; unexpected?: false }}");
             else
-                parts.Add($"{{ status: {resp.StatusCode}; body{(resp.IsBodyOptional ? "?" : "")}: {BodyTypeExpression(resp, typeNames)} }}");
+                parts.Add($"{{ status: {resp.StatusCode}; body{(resp.IsBodyOptional ? "?" : "")}: {BodyTypeExpression(resp, typeNames)}; unexpected?: false }}");
         }
-        parts.Add("{ status: number; body: string }"); // catch-all
+        // Catch-all (ADR 0020): its `status: number` overlaps every declared status, so checking
+        // `status` alone can't narrow the union. The `unexpected` flag can: after
+        // `if (!r.unexpected)`, `r.status` discriminates the declared arms.
+        parts.Add("{ status: number; body: string; unexpected: true }");
         return string.Join(" | ", parts);
     }
 
