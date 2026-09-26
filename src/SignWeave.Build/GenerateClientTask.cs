@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Build.Framework;
 using SignWeave.Config;
 using SignWeave.Roslyn.Extraction;
@@ -55,7 +56,11 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
             }
 
             var sourceName = Path.GetFileNameWithoutExtension(BackendProject);
-            var version = typeof(GenerateClientTask).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+            // Package version (e.g. 1.0.0-alpha.2) without build metadata; AssemblyVersion is pinned to 1.0.0.0.
+            var version = typeof(GenerateClientTask).Assembly
+                    .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+                ?? typeof(GenerateClientTask).Assembly.GetName().Version?.ToString(3)
+                ?? "0.0.0";
 
             var extraction = SymbolExtractor.ExtractFromProjectAsync(BackendProject, new ExtractionOptions
             {

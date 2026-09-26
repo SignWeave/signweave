@@ -1,3 +1,4 @@
+using System.Reflection;
 using SignWeave.Cli.Cli;
 using SignWeave.Config;
 using SignWeave.Roslyn.Extraction;
@@ -119,6 +120,15 @@ internal static class GenerateCommand
         }
     }
 
+    /// <summary>
+    /// The package version (e.g. <c>1.0.0-alpha.2</c>) for the generated-file banner. The
+    /// AssemblyVersion is pinned to 1.0.0.0 and would hide the pre-release; build metadata
+    /// (<c>+sha</c>) is stripped so the output stays deterministic.
+    /// </summary>
     private static string ToolVersion()
-        => typeof(GenerateCommand).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+        => typeof(GenerateCommand).Assembly
+               .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+               .InformationalVersion.Split('+')[0]
+           ?? typeof(GenerateCommand).Assembly.GetName().Version?.ToString(3)
+           ?? "0.0.0";
 }
