@@ -51,5 +51,6 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0014 — Emit types from referenced source projects](0014-emit-referenced-project-types.md)
 - [ADR 0015 — JSON/enum detector defaults mirror ASP.NET framework defaults](0015-json-detector-framework-defaults.md)
 - [ADR 0016 — ProblemDetails as well-known types; records gain additional properties](0016-well-known-types-problem-details.md)
+- [ADR 0017 — Merge response arms that share a status code](0017-merge-same-status-response-arms.md)
 
 Note: [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under the number 0001 as well. It keeps that number so existing links stay valid.
