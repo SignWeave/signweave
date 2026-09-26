@@ -178,6 +178,11 @@ internal static class ContractsEmitter
         // Default values: only meaningful when not required AND there's a literal we can render.
         // For v1, skip default-value emission and rely on optional-default semantics handled by callers.
 
+        // A server-side [JsonPropertyName] fixes the wire name; without the attribute the
+        // client's naming policy would rename the member and the value would never bind.
+        if (field.WireName is not null)
+            return $"[property: global::System.Text.Json.Serialization.JsonPropertyName({CSharpLiteral.String(field.WireName)})] {typeExpr} {field.Name}";
+
         return $"{typeExpr} {field.Name}";
     }
 

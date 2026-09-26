@@ -65,6 +65,29 @@ public sealed class ContractsEmitterTests
     }
 
     [Fact]
+    public void Emits_JsonPropertyName_Only_For_Fields_With_A_WireName()
+    {
+        var record = new RecordType
+        {
+            Id = new TypeId("Test.WireDto"),
+            Name = "WireDto",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields =
+            [
+                new FieldShape { Name = "UserId", WireName = "user_id", Type = new PrimitiveRef(PrimitiveKind.Int32), IsRequired = true, Filter = FilterMetadata.Empty },
+                new FieldShape { Name = "DisplayName", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = true, Filter = FilterMetadata.Empty },
+            ],
+        };
+
+        var file = ContractsEmitter.Emit(BuildModel(record), DefaultOptions);
+
+        Assert.Contains(
+            "public sealed record WireDto([property: global::System.Text.Json.Serialization.JsonPropertyName(\"user_id\")] int UserId, string DisplayName);",
+            file.Contents);
+    }
+
+    [Fact]
     public void Emits_Generic_Record_With_Type_Parameters()
     {
         var record = new RecordType

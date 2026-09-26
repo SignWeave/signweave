@@ -93,6 +93,16 @@ public sealed class DateOnlyTimeOnlyCompileTests : IDisposable
                     IsNullable = true,
                     Filter = FilterMetadata.Empty,
                 },
+                // Also covers the [property: JsonPropertyName] emitted for a wire-name override,
+                // which must compile against the System.Text.Json package on netstandard2.0.
+                new FieldShape
+                {
+                    Name = "Label",
+                    WireName = "label_text",
+                    Type = new PrimitiveRef(PrimitiveKind.String),
+                    IsRequired = true,
+                    Filter = FilterMetadata.Empty,
+                },
             ],
         };
 
