@@ -87,7 +87,7 @@ public static class SymbolExtractor
         var filter = new FilterContext(options.Target, options.Config);
 
         var seedTypes = CollectSeedTypes(discovery);
-        TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation, filter, ownedAssemblies);
+        TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation, filter, ownedAssemblies, warnings);
 
         // Extracting REST/Hub also registers their parameter/return types via TypeRefBuilder,
         // but TypeGraphWalker has already visited them. Run extraction last to keep the

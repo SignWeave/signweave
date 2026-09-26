@@ -144,6 +144,26 @@ public sealed class WellKnownTypesTests
     }
 
     [Fact]
+    public void Subclass_Redeclaring_Extension_Data_Keeps_The_Base_Member_And_Warns()
+    {
+        var result = Extract(
+            """[HttpGet("{id}")] public Results<Ok<ItemDto>, Conflict<ChattyProblem>> Get(int id) => default!;""",
+            extraTypes: """
+                public sealed class ChattyProblem : ProblemDetails
+                {
+                    [System.Text.Json.Serialization.JsonExtensionData]
+                    public System.Collections.Generic.Dictionary<string, object>? More { get; set; }
+                }
+                """);
+
+        var sub = Assert.Single(result.Model.Types.OfType<RecordType>(), r => r.Name == "ChattyProblem");
+        Assert.Null(sub.AdditionalProperties);
+        Assert.Empty(sub.Fields);
+        var warning = Assert.Single(result.Warnings, w => w.Contains("JsonExtensionData", StringComparison.Ordinal));
+        Assert.Contains("MyApp.Api.ChattyProblem.More", warning);
+    }
+
+    [Fact]
     public void ProblemHttpResult_Is_Dropped_With_A_Warning_Pointing_To_Status_Typed_Results()
     {
         var result = Extract("""[HttpGet("{id}")] public Results<Ok<ItemDto>, ProblemHttpResult> Get(int id) => default!;""");

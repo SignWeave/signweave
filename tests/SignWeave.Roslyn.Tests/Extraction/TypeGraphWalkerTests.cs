@@ -225,6 +225,51 @@ public sealed class TypeGraphWalkerTests
         Assert.DoesNotContain(types, t => t.Name == "InternalBase");
     }
 
+    // #49 — [JsonExtensionData] members are additional properties, not a field.
+
+    [Theory]
+    [InlineData("global::System.Collections.Generic.Dictionary<string, global::System.Text.Json.JsonElement>")]
+    [InlineData("global::System.Collections.Generic.Dictionary<string, object>")]
+    public void JsonExtensionData_Member_Becomes_Additional_Properties(string dictionaryType)
+    {
+        var (_, types) = WalkSource($$"""
+            namespace Test;
+            public class Payload
+            {
+                public int Id { get; set; }
+                [System.Text.Json.Serialization.JsonExtensionData]
+                public {{dictionaryType}}? Extra { get; set; }
+            }
+            public sealed record Holder(Payload P);
+            """);
+
+        var payload = Assert.Single(types.OfType<RecordType>(), r => r.Name == "Payload");
+        Assert.Equal("Id", Assert.Single(payload.Fields).Name);
+        Assert.Equal("Extra", payload.AdditionalProperties!.MemberName);
+        Assert.Equal(new PrimitiveRef(PrimitiveKind.Object), payload.AdditionalProperties.ValueType);
+        Assert.DoesNotContain(types, t => t.Id.Value.Contains("JsonElement", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Extension_Data_Of_A_Flattened_Base_Moves_Into_The_Derived_Record()
+    {
+        var (_, types) = WalkSource("""
+            namespace Test;
+            public class EnvelopeBase<T>
+            {
+                public T? Data { get; set; }
+                [System.Text.Json.Serialization.JsonExtensionData]
+                public global::System.Collections.Generic.Dictionary<string, object>? Meta { get; set; }
+            }
+            public class IntEnvelope : EnvelopeBase<int> { }
+            public sealed record Holder(IntEnvelope E);
+            """);
+
+        var envelope = Assert.Single(types.OfType<RecordType>(), r => r.Name == "IntEnvelope");
+        Assert.Equal("Data", Assert.Single(envelope.Fields).Name);
+        Assert.Equal("Meta", envelope.AdditionalProperties!.MemberName);
+    }
+
     [Fact]
     public void BuildEnum_Produces_IntegerEnumWireFormat_When_StringEnumsEnabled_Is_False()
     {

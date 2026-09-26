@@ -16,7 +16,8 @@ internal static class TypeGraphWalker
         SerializationContext serialization,
         Compilation compilation,
         FilterContext filter,
-        IReadOnlySet<IAssemblySymbol>? ownedAssemblies = null)
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies = null,
+        ICollection<string>? warnings = null)
     {
         var queue = new Queue<INamedTypeSymbol>();
         var seenSymbols = new HashSet<string>(StringComparer.Ordinal);
@@ -42,7 +43,7 @@ internal static class TypeGraphWalker
                     break;
 
                 case TypeKind.Class or TypeKind.Struct when current.IsRecord || current.TypeKind is TypeKind.Class or TypeKind.Struct:
-                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies);
+                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings);
                     break;
             }
         }
@@ -56,7 +57,8 @@ internal static class TypeGraphWalker
         HashSet<string> seenSymbols,
         Compilation compilation,
         FilterContext filter,
-        IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
+        ICollection<string>? warnings)
     {
         // Apply filter: skip excluded types entirely.
         var decision = filter.Resolve(type);
@@ -70,7 +72,10 @@ internal static class TypeGraphWalker
         // arguments) — is flattened instead: its members, with type arguments substituted, move
         // into this record, base-most level first. Members this record redeclares win.
         TypeId? baseId = null;
+        INamedTypeSymbol? namedBase = null;
         var flattenedLevels = new List<List<FieldShape>>();
+        // [JsonExtensionData] (#49): this record's own member, else one from a flattened base.
+        var extensionData = ExtensionDataMembers(type).FirstOrDefault();
         for (var current = type.BaseType;
              current is INamedTypeSymbol baseRecord
              && baseRecord.TypeKind == TypeKind.Class
@@ -82,6 +87,7 @@ internal static class TypeGraphWalker
             if (WellKnownTypes.Contains(baseRecord))
             {
                 baseId = registry.GetOrCreateId(baseRecord);
+                namedBase = baseRecord;
                 break;
             }
 
@@ -91,12 +97,16 @@ internal static class TypeGraphWalker
             if (!baseRecord.IsGenericType && filter.Resolve(baseRecord).IsIncluded)
             {
                 baseId = registry.GetOrCreateId(baseRecord);
+                namedBase = baseRecord;
                 Enqueue(baseRecord, queue, seenSymbols, compilation, ownedAssemblies);
                 break;
             }
 
             flattenedLevels.Add(BuildOwnFields(baseRecord, registry, queue, seenSymbols, compilation, ownedAssemblies));
+            extensionData ??= ExtensionDataMembers(baseRecord).FirstOrDefault();
         }
+
+        var additionalProperties = ResolveAdditionalProperties(type, extensionData, namedBase, warnings);
 
         if (flattenedLevels.Count > 0)
         {
@@ -133,6 +143,7 @@ internal static class TypeGraphWalker
             Fields = fields,
             TypeParameters = typeParameters,
             BaseType = baseId,
+            AdditionalProperties = additionalProperties,
             SourceKind = recordSourceKind,
         };
         registry.Register(recordDef);
@@ -175,9 +186,60 @@ internal static class TypeGraphWalker
         }
     }
 
+    private const string JsonExtensionDataAttribute = "System.Text.Json.Serialization.JsonExtensionDataAttribute";
+
+    /// <summary>
+    /// Maps a <c>[JsonExtensionData]</c> member onto the record's additional properties (#49,
+    /// ADR 0016). System.Text.Json rejects extension data declared on both a type and its base,
+    /// so if the named base already has one, the base's member wins and this one is reported.
+    /// The value type is always "any JSON": System.Text.Json only accepts <c>object</c>,
+    /// <c>JsonElement</c> or <c>JsonObject</c> values there.
+    /// </summary>
+    private static AdditionalProperties? ResolveAdditionalProperties(
+        INamedTypeSymbol type,
+        IPropertySymbol? extensionData,
+        INamedTypeSymbol? namedBase,
+        ICollection<string>? warnings)
+    {
+        if (extensionData is null)
+            return null;
+
+        var extras = ExtensionDataMembers(type).Skip(1).ToList();
+        if (extras.Count > 0)
+        {
+            warnings?.Add(
+                $"{type.ToDisplayString()}: more than one [JsonExtensionData] member ({string.Join(", ", ExtensionDataMembers(type).Select(p => p.Name))}); "
+                + $"System.Text.Json rejects this at runtime. The client uses '{extensionData.Name}'.");
+        }
+
+        for (var current = namedBase; current is not null; current = current.BaseType)
+        {
+            if (ExtensionDataMembers(current).FirstOrDefault() is { } inherited)
+            {
+                warnings?.Add(
+                    $"{type.ToDisplayString()}.{extensionData.Name}: [JsonExtensionData] is also declared by the base member "
+                    + $"'{inherited.ContainingType.ToDisplayString()}.{inherited.Name}'. System.Text.Json rejects extension data "
+                    + "on both a type and its base at runtime; the client keeps only the base's member.");
+                return null;
+            }
+        }
+
+        return new AdditionalProperties
+        {
+            ValueType = new PrimitiveRef(PrimitiveKind.Object),
+            MemberName = extensionData.Name,
+        };
+    }
+
+    private static IEnumerable<IPropertySymbol> ExtensionDataMembers(INamedTypeSymbol type)
+        => type.GetMembers().OfType<IPropertySymbol>()
+            .Where(p => !p.IsStatic
+                && p.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == JsonExtensionDataAttribute));
+
     /// <summary>
     /// The public instance properties <paramref name="type"/> declares itself (not inherited ones).
     /// For a constructed generic base, property types come back with type arguments substituted.
+    /// <c>[JsonExtensionData]</c> members are additional properties, not fields (#49).
     /// </summary>
     private static List<FieldShape> BuildOwnFields(
         INamedTypeSymbol type,
@@ -195,6 +257,8 @@ internal static class TypeGraphWalker
             if (member.IsStatic)
                 continue;
             if (ServerOnlyFilter.IsServerOnly(member))
+                continue;
+            if (member.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == JsonExtensionDataAttribute))
                 continue;
 
             fields.Add(BuildFieldShape(member, type, registry, queue, seenSymbols, compilation, ownedAssemblies));
