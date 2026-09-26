@@ -70,7 +70,7 @@ internal static class RestExtractor
                 continue;
 
             var operationLabel = $"{name}.{member.Name}";
-            var operation = TryBuildOperation(member, registry, controllerSegment, lowercaseUrls, filter, decision,
+            var operation = TryBuildOperation(member, controller, registry, controllerSegment, lowercaseUrls, filter, decision,
                 warn: warnings is null ? null : message => warnings.Add($"{operationLabel}: {message}"));
             if (operation is not null)
                 operations.Add(operation);
@@ -89,6 +89,7 @@ internal static class RestExtractor
 
     private static RestOperation? TryBuildOperation(
         IMethodSymbol method,
+        INamedTypeSymbol controller,
         TypeRegistry registry,
         string controllerSegment,
         bool lowercaseUrls,
@@ -187,7 +188,10 @@ internal static class RestExtractor
             });
         }
 
-        var responses = BuildResponses(method.ReturnType, registry, warn);
+        // Handler arms first, then the arms the auth middleware adds (ADR 0018), merged by status (ADR 0017).
+        var responses = ResponseMerger.MergeByStatus(
+            BuildResponses(method.ReturnType, registry, warn).Concat(AuthorizationArms.Derive(method, controller)),
+            warn);
 
         return new RestOperation
         {

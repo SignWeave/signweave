@@ -1,0 +1,161 @@
+using SignWeave.Core.IR;
+using SignWeave.Roslyn.Extraction;
+using SignWeave.Roslyn.Tests.Fixtures;
+
+namespace SignWeave.Roslyn.Tests.Extraction;
+
+/// <summary>
+/// #44 / ADR 0018: 401/403 arms derived from authorization metadata — the responses the
+/// authentication/authorization middleware produces before the action runs.
+/// </summary>
+public sealed class AuthDerivedArmsTests
+{
+    private static RestResource Extract(string source)
+    {
+        var compilation = CompilationFixture.Build($$"""
+            using Microsoft.AspNetCore.Authorization;
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            public sealed record Dto(int X);
+            {{source}}
+            """);
+        var errors = compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).ToList();
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
+
+        var controller = Assert.Single(Discovery.Run(compilation).Controllers);
+        return RestExtractor.Extract(controller, new TypeRegistry(), new FilterContext("typescript", null))!;
+    }
+
+    private static IEnumerable<int> Statuses(RestResource resource, string operation)
+        => resource.Operations.Single(o => o.Name == operation).Responses.Select(r => r.StatusCode);
+
+    [Fact]
+    public void No_Authorization_Metadata_Derives_Nothing()
+    {
+        var resource = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [HttpGet] public Results<Ok<Dto>, NotFound> Get() => default!; }
+            """);
+
+        Assert.Equal([200, 404], Statuses(resource, "Get"));
+    }
+
+    [Fact]
+    public void Bare_Authorize_On_The_Action_Derives_401_Only()
+    {
+        var resource = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [Authorize, HttpGet] public Results<Ok<Dto>, NotFound> Get() => default!; }
+            """);
+
+        Assert.Equal([200, 401, 404], Statuses(resource, "Get"));
+        var unauthorized = resource.Operations.Single().Responses.Single(r => r.StatusCode == 401);
+        Assert.Empty(unauthorized.BodyTypes);
+    }
+
+    [Fact]
+    public void Authorize_On_The_Controller_Applies_To_Every_Action()
+    {
+        var resource = Extract("""
+            [ApiController, Authorize, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpGet] public Ok<Dto> Get() => default!;
+                [HttpDelete] public NoContent Delete() => default!;
+            }
+            """);
+
+        Assert.Equal([200, 401], Statuses(resource, "Get"));
+        Assert.Equal([204, 401], Statuses(resource, "Delete"));
+    }
+
+    [Fact]
+    public void Authorize_On_An_Abstract_Base_Controller_Is_Inherited()
+    {
+        var resource = Extract("""
+            [ApiController, Authorize(AuthenticationSchemes = "Bearer")] public abstract class SecuredControllerBase : ControllerBase { }
+            [Route("t")] public sealed class TController : SecuredControllerBase
+            { [HttpGet] public Ok<Dto> Get() => default!; }
+            """);
+
+        Assert.Equal([200, 401], Statuses(resource, "Get"));
+    }
+
+    [Theory]
+    [InlineData("[Authorize(Policy = \"Verified\")]")]
+    [InlineData("[Authorize(\"Verified\")]")]
+    [InlineData("[Authorize(Roles = \"Admin\")]")]
+    [InlineData("[RequirePermission(\"orders.edit\")]")]
+    public void An_Authorization_Requirement_Also_Derives_403(string attribute)
+    {
+        var resource = Extract($$"""
+            public sealed class RequirePermissionAttribute : AuthorizeAttribute
+            { public RequirePermissionAttribute(string permission) { Policy = "Permission:" + permission; } }
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            { {{attribute}} [HttpGet] public Ok<Dto> Get() => default!; }
+            """);
+
+        Assert.Equal([200, 401, 403], Statuses(resource, "Get"));
+    }
+
+    [Fact]
+    public void A_Requirement_On_The_Controller_Combines_With_A_Bare_Authorize_On_The_Action()
+    {
+        var resource = Extract("""
+            [ApiController, Authorize(Roles = "Admin"), Route("t")] public sealed class TController : ControllerBase
+            { [Authorize, HttpGet] public Ok<Dto> Get() => default!; }
+            """);
+
+        Assert.Equal([200, 401, 403], Statuses(resource, "Get"));
+    }
+
+    [Theory]
+    [InlineData("[ApiController, Authorize, Route(\"t\")]", "[AllowAnonymous, HttpGet]")]
+    [InlineData("[ApiController, AllowAnonymous, Route(\"t\")]", "[Authorize(Policy = \"Verified\"), HttpGet]")]
+    public void AllowAnonymous_Anywhere_Wins(string controllerAttributes, string actionAttributes)
+    {
+        var resource = Extract($$"""
+            {{controllerAttributes}} public sealed class TController : ControllerBase
+            { {{actionAttributes}} public Ok<Dto> Get() => default!; }
+            """);
+
+        Assert.Equal([200], Statuses(resource, "Get"));
+    }
+
+    [Fact]
+    public void Handler_ForbidHttpResult_And_Derived_403_Become_One_Bodyless_Arm()
+    {
+        var resource = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [Authorize(Policy = "Verified"), HttpGet] public Results<Ok<Dto>, ForbidHttpResult> Get() => default!; }
+            """);
+
+        var forbidden = Assert.Single(resource.Operations.Single().Responses, r => r.StatusCode == 403);
+        Assert.Empty(forbidden.BodyTypes);
+        Assert.False(forbidden.IsBodyOptional);
+    }
+
+    [Fact]
+    public void Anonymous_Endpoint_That_Authenticates_Itself_Keeps_Its_Handler_401()
+    {
+        var resource = Extract("""
+            [ApiController, Route("auth")] public sealed class AuthController : ControllerBase
+            { [AllowAnonymous, HttpPost("refresh")] public Results<Ok<Dto>, UnauthorizedHttpResult> Refresh() => default!; }
+            """);
+
+        Assert.Equal([200, 401], Statuses(resource, "Refresh"));
+    }
+
+    [Fact]
+    public void Single_Response_Operation_Becomes_Multi_Status_When_Authentication_Is_Required()
+    {
+        var resource = Extract("""
+            [ApiController, Authorize, Route("t")] public sealed class TController : ControllerBase
+            { [HttpGet] public ActionResult<Dto> Get() => default!; }
+            """);
+
+        var responses = resource.Operations.Single().Responses;
+        Assert.Equal([200, 401], responses.Select(r => r.StatusCode));
+        Assert.Equal(new TypeId("Test.Dto"), Assert.IsType<NamedTypeRef>(responses[0].Type).Target);
+    }
+}
