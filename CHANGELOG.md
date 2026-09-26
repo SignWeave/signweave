@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `typescript`, `vue`, `react` and `dotnet` targets: a type-level `[ClientRename]` now reaches the generated code (declarations, references, union variants, base types and TS `import type` lists) instead of only the IR. Generation now fails when two emitted names would collide for a target, for example two types, controllers or hubs with the same simple name in different namespaces, or a type named like a generator-owned identifier such as `ApiError`. Previously these collisions went through silently as merged TS interfaces or duplicate C# declarations. The error lists every collision with the source types' full names and suggests `[ClientRename]`. (#54)
 
 ### Changed
+- **BREAKING** — all targets: response arms that share a status code are now merged into one arm (ADR 0017) instead of keeping only the first.
+  - `Results<Ok<A>, Ok<B>>` types the 200 body as `A | B` in TypeScript and as `JsonElement` in .NET, with a generation warning.
+  - `Results<NotFound, NotFound<ProblemDetails>>` gives an optional body in either order: TS `body?: ProblemDetails`, .NET `NotFound(ProblemDetails? Value)`. It is parsed only when the response actually has one.
+  - Arms are now ordered success first, then by ascending status code, rather than by type-argument order.
+  - IR: `RestResponse` gains `BodyTypes`/`IsBodyOptional`. (#44)
 - `signweave.yaml` target `options:` are now forwarded to the generators and validated when the config loads: unknown keys, non-string values, invalid names, and options on targets whose adapter takes none (`typescript`, `vue`, `react`) now fail generation instead of being silently ignored. (#42)
 - All tooling, tests, and sample projects now target `net10.0` (migrated from `net8.0`).
 - The generated `.NET` client csproj now multi-targets `netstandard2.0;net8.0;net10.0` (the `net8.0` leg is retained for consumers that have not yet moved to .NET 10).
