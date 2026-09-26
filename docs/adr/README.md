@@ -47,3 +47,9 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0010 — Polymorphic types with non-uniform discriminator property names are a validator error](0010-polymorphism-discriminator-uniformity.md)
 - [ADR 0011 — Build integration ships as a standalone MSBuild-Task DLL, not a tool-wrapper or source-generator](0011-msbuild-integration-model.md)
 - [ADR 0012 — The .NET adapter emits a unified-client façade](0012-dotnet-unified-client-facade.md)
+- [ADR 0013 — Multi-status REST responses as discriminated results](0013-multistatus-rest-responses.md)
+- [ADR 0014 — Emit types from referenced source projects](0014-emit-referenced-project-types.md)
+- [ADR 0015 — JSON/enum detector defaults mirror ASP.NET framework defaults](0015-json-detector-framework-defaults.md)
+- [ADR 0016 — ProblemDetails as well-known types; records gain additional properties](0016-well-known-types-problem-details.md)
+
+Note: [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under the number 0001 as well. It keeps that number so existing links stay valid.
