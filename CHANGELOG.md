@@ -9,12 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `serialization.rest.enumNaming` in `signweave.yaml` now actually forces string enum emission with the given naming policy for the REST surface, overriding both detection and the numeric-enum framework default. Previously documented (ADR 0009) but never consumed. (#37)
+- `dotnet` target: new target options `rootNamespace` (root namespace and csproj/assembly name, default `<Backend>.Client`) and `clientName` (prefix for `<Name>Client`, `<Name>ClientOptions` and `Add<Name>Client()`, default the backend project name) in `signweave.yaml`. The MSBuild integration gains a matching `ClientName` item metadata; `RootNamespace`/`ClientName` metadata wins over the YAML options, and both are validated as C# names. (#42)
 
 ### Fixed
 - `dotnet` target: `FacadeEmitter`/`OptionsEmitter`/`DiExtensionsEmitter` now sanitize the backend project name before using it as a C# type/method-name prefix, so a dotted project file name (e.g. `MyCompany.Core.csproj`) no longer produces invalid identifiers (`MyCompany.CoreClient`) and hundreds of compile errors on the generated client. (#36)
 - `dotnet` target: a polymorphic union variant whose base record declares its own primary-constructor parameters (e.g. `JobCommand(Guid JobId)` -> `PrintCommand(Guid JobId, string Message)`) now forwards those parameters through the base constructor call (`: JobCommand(JobId)`) instead of emitting an invalid parameterless base call (`CS1729`). TS-family targets (`schema.ts`, shared by React/Vue) now include the inherited field in the variant's interface instead of silently dropping it from the wire contract. (#40)
 
 ### Changed
+- `signweave.yaml` target `options:` are now forwarded to the generators and validated when the config loads: unknown keys, non-string values, invalid names, and options on targets whose adapter takes none (`typescript`, `vue`, `react`) now fail generation instead of being silently ignored. (#42)
 - All tooling, tests, and sample projects now target `net10.0` (migrated from `net8.0`).
 - The generated `.NET` client csproj now multi-targets `netstandard2.0;net8.0;net10.0` (the `net8.0` leg is retained for consumers that have not yet moved to .NET 10).
 
