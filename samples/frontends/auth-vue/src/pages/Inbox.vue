@@ -45,11 +45,25 @@ watch(hubClient, (c, _previous, onCleanup) => {
 
 onMounted(async () => {
     try {
-        const initial = await restClient.value.list();
-        notifications.value = initial;
+        // The generated client types the 401 the auth middleware returns for [Authorize]
+        // endpoints, so an expired/missing token is a regular result, not an exception.
+        const result = await restClient.value.list();
+        if (result.status === 401) {
+            auth.clear();
+            router.push("/login");
+            return;
+        }
+        // The catch-all arm ({ status: number; body: string }) also matches 200, so the
+        // string check is what narrows `body` to the typed arm (see issue #98).
+        if (result.status !== 200 || typeof result.body === "string") {
+            error.value = `HTTP ${result.status}`;
+            return;
+        }
+        notifications.value = result.body;
 
         await start();
     } catch (e: unknown) {
+        // Transport errors and a rejected hub negotiate (401) still surface as exceptions.
         const msg = String(e);
         if (/401|Unauthorized/i.test(msg)) {
             auth.clear();
