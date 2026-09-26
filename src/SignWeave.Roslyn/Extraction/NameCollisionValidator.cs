@@ -262,9 +262,8 @@ internal static class NameCollisionValidator
             yield return p.Type;
         if (op.Body is not null)
             yield return op.Body.Type;
-        foreach (var r in op.Responses)
-            if (r.Type is not null)
-                yield return r.Type;
+        foreach (var body in op.Responses.SelectMany(r => r.BodyTypes))
+            yield return body;
     }
 
     private static IEnumerable<TypeRef> HubSignatureTypes(HubContract hub)

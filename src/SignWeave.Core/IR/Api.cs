@@ -83,11 +83,37 @@ public sealed record RestBody
     public required string ContentType { get; init; }
 }
 
+/// <summary>
+/// One response arm of an operation: a status code and the body that may accompany it.
+/// The extractor merges every arm of one status into a single <see cref="RestResponse"/>
+/// (ADR 0017), so an operation never lists a status twice.
+/// </summary>
 public sealed record RestResponse
 {
     public required int StatusCode { get; init; }
 
-    public TypeRef? Type { get; init; }
+    /// <summary>
+    /// The possible body types. Empty: no body. More than one: the merged arms declared
+    /// different bodies for this status.
+    /// </summary>
+    public IReadOnlyList<TypeRef> BodyTypes { get; init; } = [];
+
+    /// <summary>
+    /// True when the body may be absent on the wire although <see cref="BodyTypes"/> is not
+    /// empty (some merged arm had no body). Independent of the body being <c>null</c>.
+    /// </summary>
+    public bool IsBodyOptional { get; init; }
+
+    /// <summary>
+    /// Convenience view for the common single-body case: the only body type, or <c>null</c>
+    /// when there is none or more than one. Setting it replaces <see cref="BodyTypes"/>.
+    /// Emitters read <see cref="BodyTypes"/>.
+    /// </summary>
+    public TypeRef? Type
+    {
+        get => BodyTypes.Count == 1 ? BodyTypes[0] : null;
+        init => BodyTypes = value is null ? [] : [value];
+    }
 
     public string? ContentType { get; init; }
 }

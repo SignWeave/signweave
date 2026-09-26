@@ -237,6 +237,63 @@ public sealed class RestClientEmitterTests
         Assert.Contains("global::System.Threading.Tasks.Task<ItemsGetResult>", file.Contents);
     }
 
+    // ADR 0017 — merged arms: optional bodies and several bodies per status.
+
+    private static string EmitItemsGet(params RestResponse[] responses)
+    {
+        var resource = new RestResource
+        {
+            Name = "Items",
+            RoutePrefix = "items",
+            Operations = [new RestOperation
+            {
+                Name = "Get",
+                Method = RestMethod.Get,
+                Path = "",
+                Parameters = [],
+                Responses = responses,
+                Filter = FilterMetadata.Empty,
+            }],
+            Filter = FilterMetadata.Empty,
+        };
+        return RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).Contents;
+    }
+
+    private static NamedTypeRef Named(string name) => new() { Target = new TypeId("Test." + name) };
+
+    [Fact]
+    public void Optional_Body_Case_Is_Nullable_And_Deserialized_Only_When_Present()
+    {
+        var contents = EmitItemsGet(
+            new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
+            new RestResponse { StatusCode = 404, BodyTypes = [Named("ProblemDetails")], IsBodyOptional = true });
+
+        Assert.Contains("public sealed record NotFound(ProblemDetails? Value) : ItemsGetResult;", contents);
+        Assert.Contains(
+            "404 => new ItemsGetResult.NotFound(string.IsNullOrEmpty(__body) ? null : global::System.Text.Json.JsonSerializer.Deserialize<ProblemDetails>(__body, _json)),",
+            contents);
+    }
+
+    [Fact]
+    public void Several_Bodies_For_One_Status_Fall_Back_To_JsonElement()
+    {
+        var contents = EmitItemsGet(
+            new RestResponse { StatusCode = 200, BodyTypes = [Named("A"), Named("B")] },
+            new RestResponse { StatusCode = 404 });
+
+        Assert.Contains("public sealed record Ok(global::System.Text.Json.JsonElement Value) : ItemsGetResult;", contents);
+        Assert.Contains("200 => new ItemsGetResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<global::System.Text.Json.JsonElement>(__body, _json)!),", contents);
+    }
+
+    [Fact]
+    public void Single_Optional_Body_Response_Returns_Null_For_An_Empty_Body()
+    {
+        var contents = EmitItemsGet(new RestResponse { StatusCode = 200, BodyTypes = [Named("ItemDto")], IsBodyOptional = true });
+
+        Assert.Contains("global::System.Threading.Tasks.Task<ItemDto?> GetAsync(", contents);
+        Assert.Contains("return string.IsNullOrEmpty(__body) ? null : global::System.Text.Json.JsonSerializer.Deserialize<ItemDto>(__body, _json);", contents);
+    }
+
     [Fact]
     public void Multi_Status_Method_Switches_On_StatusCode_Without_EnsureSuccessStatusCode()
     {

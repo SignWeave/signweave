@@ -220,18 +220,15 @@ internal static class RestExtractor
         // Results<T1,...,Tn> → multi-status
         if (IsResultsUnion(named))
         {
-            var responses = named.TypeArguments
-                .OfType<INamedTypeSymbol>()
-                .Select(t => MapHttpResult(t, registry, warn))
-                .Where(r => r is not null)
-                .Select(r => r!)
-                .OrderBy(r => r.StatusCode is >= 200 and < 300 ? 0 : 1)
-                // Dedup: two type-args mapping to the same status code (e.g. Ok<T1> + Ok<T2>)
-                // would produce duplicate record names in the generated .NET union, causing a
-                // compile error. Keep the first occurrence per distinct status code (stable).
-                .GroupBy(r => r.StatusCode)
-                .Select(g => g.First())
-                .ToList();
+            // Two type-args mapping to the same status (e.g. Ok<T1> + Ok<T2>, NotFound +
+            // NotFound<T>) merge into one arm (ADR 0017) instead of the first silently winning.
+            var responses = ResponseMerger.MergeByStatus(
+                named.TypeArguments
+                    .OfType<INamedTypeSymbol>()
+                    .Select(t => MapHttpResult(t, registry, warn))
+                    .Where(r => r is not null)
+                    .Select(r => r!),
+                warn);
             return responses.Count > 0
                 ? responses
                 : [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];

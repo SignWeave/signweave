@@ -156,7 +156,7 @@ internal static class WellKnownTypes
         {
             var refs = operation.Parameters.Select(p => p.Type)
                 .Concat(operation.Body is { } body ? [body.Type] : [])
-                .Concat(operation.Responses.Select(r => r.Type).OfType<TypeRef>());
+                .Concat(operation.Responses.SelectMany(r => r.BodyTypes));
             foreach (var id in refs.SelectMany(NamedTargets))
                 yield return id;
         }

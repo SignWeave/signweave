@@ -46,9 +46,8 @@ internal static class RestClientEmitter
                     CollectNamedTypes(p.Type, typeNames, names);
                 if (op.Body is not null)
                     CollectNamedTypes(op.Body.Type, typeNames, names);
-                foreach (var r in op.Responses)
-                    if (r.Type is not null)
-                        CollectNamedTypes(r.Type, typeNames, names);
+                foreach (var body in op.Responses.SelectMany(r => r.BodyTypes))
+                    CollectNamedTypes(body, typeNames, names);
             }
         }
         return names.Count > 0
@@ -190,7 +189,10 @@ internal static class RestClientEmitter
                 // otherwise a wrong-shape error body is silently mis-typed or throws a raw SyntaxError.
                 // The return type is unchanged — only the error path differs.
                 sb.AppendLine("            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, response.body);");
-                sb.Append("            return JSON.parse(response.body) as ").Append(ret).AppendLine(";");
+                var single = op.Responses[0];
+                if (single.IsBodyOptional)
+                    sb.AppendLine("            if (!response.body) return undefined;");
+                sb.Append("            return JSON.parse(response.body) as ").Append(BodyTypeExpression(single, typeNames)).AppendLine(";");
             }
         }
     }
@@ -202,17 +204,28 @@ internal static class RestClientEmitter
     /// the predicate does not depend on <see cref="BuildReturnType"/>'s <c>"void"</c> sentinel.
     /// </summary>
     private static bool ModelNeedsApiError(Model model)
-        => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2 && op.Responses.FirstOrDefault()?.Type is not null));
+        => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2 && op.Responses.FirstOrDefault()?.BodyTypes.Count > 0));
 
     private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames)
     {
         sb.AppendLine("            switch (response.status) {");
         foreach (var resp in op.Responses)
         {
-            sb.Append("                case ").Append(resp.StatusCode).Append(": return { status: ").Append(resp.StatusCode);
-            if (resp.Type is not null)
-                sb.Append(", body: JSON.parse(response.body) as ").Append(TypeRenderer.Render(resp.Type, typeNames));
-            sb.AppendLine(" };");
+            sb.Append("                case ").Append(resp.StatusCode).Append(": return ");
+            if (resp.BodyTypes.Count == 0)
+            {
+                sb.Append("{ status: ").Append(resp.StatusCode).AppendLine(" };");
+                continue;
+            }
+
+            // An optional body (ADR 0017) is parsed only when the response actually has one.
+            if (resp.IsBodyOptional)
+                sb.Append("response.body ? ");
+            sb.Append("{ status: ").Append(resp.StatusCode)
+              .Append(", body: JSON.parse(response.body) as ").Append(BodyTypeExpression(resp, typeNames)).Append(" }");
+            if (resp.IsBodyOptional)
+                sb.Append(" : { status: ").Append(resp.StatusCode).Append(" }");
+            sb.AppendLine(";");
         }
         sb.AppendLine("                default: return { status: response.status, body: response.body };");
         sb.AppendLine("            }");
@@ -304,20 +317,25 @@ internal static class RestClientEmitter
         if (op.Responses.Count >= 2)
             return BuildUnionReturnType(op, typeNames);
         var primary = op.Responses.FirstOrDefault();
-        if (primary?.Type is null)
+        if (primary is null || primary.BodyTypes.Count == 0)
             return "void";
-        return TypeRenderer.Render(primary.Type, typeNames);
+        var body = BodyTypeExpression(primary, typeNames);
+        return primary.IsBodyOptional ? body + " | undefined" : body;
     }
+
+    /// <summary>The body's type; several merged bodies (ADR 0017) become a union.</summary>
+    private static string BodyTypeExpression(RestResponse response, TypeNameResolver typeNames)
+        => string.Join(" | ", response.BodyTypes.Select(t => TypeRenderer.Render(t, typeNames)));
 
     private static string BuildUnionReturnType(RestOperation op, TypeNameResolver typeNames)
     {
         var parts = new List<string>();
         foreach (var resp in op.Responses)
         {
-            if (resp.Type is null)
+            if (resp.BodyTypes.Count == 0)
                 parts.Add($"{{ status: {resp.StatusCode} }}");
             else
-                parts.Add($"{{ status: {resp.StatusCode}; body: {TypeRenderer.Render(resp.Type, typeNames)} }}");
+                parts.Add($"{{ status: {resp.StatusCode}; body{(resp.IsBodyOptional ? "?" : "")}: {BodyTypeExpression(resp, typeNames)} }}");
         }
         parts.Add("{ status: number; body: string }"); // catch-all
         return string.Join(" | ", parts);

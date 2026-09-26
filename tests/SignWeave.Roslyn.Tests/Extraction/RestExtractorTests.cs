@@ -193,14 +193,15 @@ public sealed class RestExtractorTests
             }
             """);
 
+        // 2xx first, then ascending status (ADR 0017) — independent of type-argument order.
         var op = Assert.Single(resource.Operations);
         Assert.Equal(3, op.Responses.Count);
         Assert.Equal(200, op.Responses[0].StatusCode);
         Assert.NotNull(op.Responses[0].Type);           // Ok<ItemDto> → ItemDto
-        Assert.Equal(404, op.Responses[1].StatusCode);
-        Assert.Null(op.Responses[1].Type);
-        Assert.Equal(400, op.Responses[2].StatusCode);
-        Assert.NotNull(op.Responses[2].Type);           // BadRequest<string> → string
+        Assert.Equal(400, op.Responses[1].StatusCode);
+        Assert.NotNull(op.Responses[1].Type);           // BadRequest<string> → string
+        Assert.Equal(404, op.Responses[2].StatusCode);
+        Assert.Null(op.Responses[2].Type);
     }
 
     [Fact]
@@ -283,10 +284,11 @@ public sealed class RestExtractorTests
             """);
 
         var op = Assert.Single(resource.Operations);
-        // Before the fix this returned 2 responses (both status 200), which produces
-        // a non-compiling .NET union with duplicate record names.
-        Assert.Single(op.Responses);
-        Assert.Equal(200, op.Responses[0].StatusCode);
+        // Two responses with status 200 would produce a non-compiling .NET union with duplicate
+        // record names. Since ADR 0017 they merge into one arm carrying both bodies.
+        var ok = Assert.Single(op.Responses);
+        Assert.Equal(200, ok.StatusCode);
+        Assert.Equal(2, ok.BodyTypes.Count);
     }
 
     // P1b — StatusCodeHttpResult drop

@@ -212,8 +212,15 @@ internal static class RestClientEmitter
             {
                 var caseName = StatusCodeToCaseName(resp.StatusCode);
                 sb.Append("            ").Append(resp.StatusCode).Append(" => new ").Append(unionName).Append('.').Append(caseName).Append('(');
-                if (resp.Type is not null)
-                    sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(CSharpTypeRenderer.Render(resp.Type, typeNames)).Append(">(__body, _json)!");
+                if (resp.BodyTypes.Count > 0)
+                {
+                    // An optional body (ADR 0017) is deserialized only when the response has one.
+                    if (resp.IsBodyOptional)
+                        sb.Append("string.IsNullOrEmpty(__body) ? null : ");
+                    sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(BodyTypeExpression(resp, typeNames)).Append(">(__body, _json)");
+                    if (!resp.IsBodyOptional)
+                        sb.Append('!');
+                }
                 sb.AppendLine("),");
             }
             sb.Append("            _ => new ").Append(unionName).AppendLine(".Unexpected((int)response.StatusCode, __body),");
@@ -228,6 +235,13 @@ internal static class RestClientEmitter
             if (returnType == "global::System.Threading.Tasks.Task")
             {
                 // Void return — nothing more to do.
+            }
+            else if (op.Responses[0].IsBodyOptional)
+            {
+                // Optional body (ADR 0017): an empty response yields null instead of throwing.
+                sb.AppendLine("        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);");
+                sb.Append("        return string.IsNullOrEmpty(__body) ? null : global::System.Text.Json.JsonSerializer.Deserialize<")
+                  .Append(BodyTypeExpression(op.Responses[0], typeNames)).AppendLine(">(__body, _json);");
             }
             else
             {
@@ -411,9 +425,9 @@ internal static class RestClientEmitter
         foreach (var resp in op.Responses)
         {
             var caseName = StatusCodeToCaseName(resp.StatusCode);
-            if (resp.Type is not null)
+            if (resp.BodyTypes.Count > 0)
                 sb.Append("    public sealed record ").Append(caseName).Append('(')
-                  .Append(CSharpTypeRenderer.Render(resp.Type, typeNames)).Append(" Value) : ").Append(unionName).AppendLine(";");
+                  .Append(BodyValueType(resp, typeNames)).Append(" Value) : ").Append(unionName).AppendLine(";");
             else
                 sb.Append("    public sealed record ").Append(caseName).Append(" : ").Append(unionName).AppendLine(";");
         }
@@ -426,10 +440,23 @@ internal static class RestClientEmitter
         if (op.Responses.Count >= 2 && resource is not null)
             return $"global::System.Threading.Tasks.Task<{BuildUnionTypeName(resource, op)}>";
         var primary = op.Responses.FirstOrDefault();
-        if (primary?.Type is null)
+        if (primary is null || primary.BodyTypes.Count == 0)
             return "global::System.Threading.Tasks.Task";
-        return $"global::System.Threading.Tasks.Task<{CSharpTypeRenderer.Render(primary.Type, typeNames)}>";
+        return $"global::System.Threading.Tasks.Task<{BodyValueType(primary, typeNames)}>";
     }
+
+    /// <summary>
+    /// The body's type. Several merged bodies (ADR 0017) have no common C# type, so they fall
+    /// back to <c>JsonElement</c>; the extractor has already warned about them.
+    /// </summary>
+    private static string BodyTypeExpression(RestResponse response, TypeNameResolver typeNames)
+        => response.BodyTypes.Count == 1
+            ? CSharpTypeRenderer.Render(response.BodyTypes[0], typeNames)
+            : "global::System.Text.Json.JsonElement";
+
+    /// <summary>The body's type as a value: nullable when the body is optional.</summary>
+    private static string BodyValueType(RestResponse response, TypeNameResolver typeNames)
+        => BodyTypeExpression(response, typeNames) + (response.IsBodyOptional ? "?" : "");
 
     private static string BuildParameterList(RestOperation op, TypeNameResolver typeNames)
     {

@@ -322,6 +322,65 @@ public sealed class RestClientEmitterTests
         Assert.Contains("default: return { status: response.status, body: response.body };", client);
     }
 
+    // ADR 0017 — merged arms: optional bodies and several bodies per status.
+
+    private static string EmitClient(params RestResponse[] responses)
+    {
+        var resource = new RestResource
+        {
+            Name = "Items",
+            RoutePrefix = "items",
+            Operations = [new RestOperation
+            {
+                Name = "Get",
+                Method = RestMethod.Get,
+                Path = "",
+                Parameters = [],
+                Responses = responses,
+                Filter = FilterMetadata.Empty,
+            }],
+            Filter = FilterMetadata.Empty,
+        };
+        return RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
+    }
+
+    private static NamedTypeRef Named(string name) => new() { Target = new TypeId("Test." + name) };
+
+    [Fact]
+    public void Optional_Body_Arm_Is_Typed_Optional_And_Parsed_Only_When_Present()
+    {
+        var client = EmitClient(
+            new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
+            new RestResponse { StatusCode = 404, BodyTypes = [Named("ProblemDetails")], IsBodyOptional = true });
+
+        Assert.Contains("{ status: 404; body?: ProblemDetails }", client);
+        Assert.Contains(
+            "case 404: return response.body ? { status: 404, body: JSON.parse(response.body) as ProblemDetails } : { status: 404 };",
+            client);
+        Assert.Contains("import type { ItemDto, ProblemDetails } from \"./schema\";", client);
+    }
+
+    [Fact]
+    public void Several_Bodies_For_One_Status_Render_As_A_Union()
+    {
+        var client = EmitClient(
+            new RestResponse { StatusCode = 200, BodyTypes = [Named("A"), Named("B")] },
+            new RestResponse { StatusCode = 404 });
+
+        Assert.Contains("{ status: 200; body: A | B }", client);
+        Assert.Contains("case 200: return { status: 200, body: JSON.parse(response.body) as A | B };", client);
+        Assert.Contains("import type { A, B } from \"./schema\";", client);
+    }
+
+    [Fact]
+    public void Single_Optional_Body_Response_Returns_Undefined_For_An_Empty_Body()
+    {
+        var client = EmitClient(new RestResponse { StatusCode = 200, BodyTypes = [Named("ItemDto")], IsBodyOptional = true });
+
+        Assert.Contains("get(): Promise<ItemDto | undefined>;", client);
+        Assert.Contains("if (!response.body) return undefined;", client);
+    }
+
     [Fact]
     public void Emits_Status_Guard_That_Throws_ApiError_For_Bare_Return_Operation()
     {
