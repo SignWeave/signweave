@@ -5,6 +5,12 @@ namespace SignWeave.Generators.DotNet;
 
 internal static class Naming
 {
+    /// <summary>
+    /// Reduces a fully-qualified <see cref="TypeId"/> to its simple C# name (no namespace,
+    /// containing types, generic arity or <c>:union</c> suffix). Only the fallback for ids
+    /// without a definition — emitters go through <see cref="TypeNameResolver"/>, which
+    /// honours a type-level <c>[ClientRename]</c>.
+    /// </summary>
     public static string TypeIdToCsName(TypeId id)
     {
         var value = id.Value;

@@ -34,7 +34,7 @@ internal static class SampleBackendCompilation
                 nullableContextOptions: NullableContextOptions.Enable));
     }
 
-    private static IReadOnlyList<MetadataReference> BuildSharedReferences()
+    internal static IReadOnlyList<MetadataReference> BuildSharedReferences()
     {
         var refs = new List<MetadataReference>();
 

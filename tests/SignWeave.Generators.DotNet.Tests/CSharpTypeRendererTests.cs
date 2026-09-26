@@ -5,6 +5,9 @@ namespace SignWeave.Generators.DotNet.Tests;
 
 public sealed class CSharpTypeRendererTests
 {
+    // No definitions: every NamedTypeRef falls back to the simple name derived from its TypeId.
+    private static readonly TypeNameResolver NoDefinitions = new([]);
+
     [Theory]
     [InlineData(PrimitiveKind.Boolean, "bool")]
     [InlineData(PrimitiveKind.String, "string")]
@@ -34,14 +37,14 @@ public sealed class CSharpTypeRendererTests
     [InlineData(PrimitiveKind.Object, "object")]
     public void Renders_Primitive(PrimitiveKind kind, string expected)
     {
-        Assert.Equal(expected, CSharpTypeRenderer.Render(new PrimitiveRef(kind)));
+        Assert.Equal(expected, CSharpTypeRenderer.Render(new PrimitiveRef(kind), NoDefinitions));
     }
 
     [Fact]
     public void Renders_Named_Without_TypeArguments()
     {
         var named = new NamedTypeRef { Target = new TypeId("Test.Foo") };
-        Assert.Equal("Foo", CSharpTypeRenderer.Render(named));
+        Assert.Equal("Foo", CSharpTypeRenderer.Render(named, NoDefinitions));
     }
 
     [Fact]
@@ -52,27 +55,27 @@ public sealed class CSharpTypeRendererTests
             Target = new TypeId("Test.Page<T>"),
             TypeArguments = [new PrimitiveRef(PrimitiveKind.Int32)],
         };
-        Assert.Equal("Page<int>", CSharpTypeRenderer.Render(named));
+        Assert.Equal("Page<int>", CSharpTypeRenderer.Render(named, NoDefinitions));
     }
 
     [Fact]
     public void Renders_TypeParameterRef_As_Name()
     {
-        Assert.Equal("T", CSharpTypeRenderer.Render(new TypeParameterRef("T")));
+        Assert.Equal("T", CSharpTypeRenderer.Render(new TypeParameterRef("T"), NoDefinitions));
     }
 
     [Fact]
     public void Renders_Array_Of_Primitive()
     {
         var arr = new ArrayTypeRef { Element = new PrimitiveRef(PrimitiveKind.Int32) };
-        Assert.Equal("int[]", CSharpTypeRenderer.Render(arr));
+        Assert.Equal("int[]", CSharpTypeRenderer.Render(arr, NoDefinitions));
     }
 
     [Fact]
     public void Renders_Array_With_Nullable_Element_As_NullableSquare()
     {
         var arr = new ArrayTypeRef { Element = new PrimitiveRef(PrimitiveKind.String), ElementNullable = true };
-        Assert.Equal("string?[]", CSharpTypeRenderer.Render(arr));
+        Assert.Equal("string?[]", CSharpTypeRenderer.Render(arr, NoDefinitions));
     }
 
     [Theory]
@@ -83,7 +86,7 @@ public sealed class CSharpTypeRendererTests
     public void Renders_List_Shape(CollectionShape shape, string expected)
     {
         var list = new ListTypeRef { Element = new PrimitiveRef(PrimitiveKind.Int32), Shape = shape };
-        Assert.Equal(expected, CSharpTypeRenderer.Render(list));
+        Assert.Equal(expected, CSharpTypeRenderer.Render(list, NoDefinitions));
     }
 
     [Fact]
@@ -95,14 +98,14 @@ public sealed class CSharpTypeRendererTests
             Shape = CollectionShape.ReadOnlyList,
             ElementNullable = true,
         };
-        Assert.Equal("global::System.Collections.Generic.IReadOnlyList<string?>", CSharpTypeRenderer.Render(list));
+        Assert.Equal("global::System.Collections.Generic.IReadOnlyList<string?>", CSharpTypeRenderer.Render(list, NoDefinitions));
     }
 
     [Fact]
     public void Renders_Map()
     {
         var map = new MapTypeRef { Key = new PrimitiveRef(PrimitiveKind.Guid), Value = new PrimitiveRef(PrimitiveKind.String) };
-        Assert.Equal("global::System.Collections.Generic.IReadOnlyDictionary<global::System.Guid, string>", CSharpTypeRenderer.Render(map));
+        Assert.Equal("global::System.Collections.Generic.IReadOnlyDictionary<global::System.Guid, string>", CSharpTypeRenderer.Render(map, NoDefinitions));
     }
 
     [Fact]
@@ -114,7 +117,7 @@ public sealed class CSharpTypeRendererTests
             Value = new PrimitiveRef(PrimitiveKind.String),
             ValueNullable = true,
         };
-        Assert.Equal("global::System.Collections.Generic.IReadOnlyDictionary<int, string?>", CSharpTypeRenderer.Render(map));
+        Assert.Equal("global::System.Collections.Generic.IReadOnlyDictionary<int, string?>", CSharpTypeRenderer.Render(map, NoDefinitions));
     }
 
     [Fact]
@@ -132,6 +135,6 @@ public sealed class CSharpTypeRendererTests
                 },
             ],
         };
-        Assert.Equal("Page<global::System.Collections.Generic.IReadOnlyList<Foo>>", CSharpTypeRenderer.Render(outer));
+        Assert.Equal("Page<global::System.Collections.Generic.IReadOnlyList<Foo>>", CSharpTypeRenderer.Render(outer, NoDefinitions));
     }
 }

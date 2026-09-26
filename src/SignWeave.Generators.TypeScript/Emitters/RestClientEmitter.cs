@@ -18,7 +18,8 @@ internal static class RestClientEmitter
 
     private static EmittedFile EmitMainClient(Model model, GeneratorOptions options)
     {
-        var body = BuildBody(model);
+        var typeNames = TypeNameResolver.For(model);
+        var body = BuildBody(model, typeNames);
         var template = TemplateLoader.Load("rest_client");
 
         var ctx = new TemplateContext();
@@ -27,14 +28,14 @@ internal static class RestClientEmitter
         so["generator_version"] = options.GeneratorVersion;
         so["ir_version"] = options.IrVersion;
         so["body"] = body;
-        so["schema_import"] = BuildSchemaImport(model);
+        so["schema_import"] = BuildSchemaImport(model, typeNames);
         so["needs_api_error"] = ModelNeedsApiError(model);
         ctx.PushGlobal(so);
 
         return new EmittedFile("rest-client.ts", template.Render(ctx));
     }
 
-    private static string BuildSchemaImport(Model model)
+    private static string BuildSchemaImport(Model model, TypeNameResolver typeNames)
     {
         var names = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var resource in model.Rest)
@@ -42,12 +43,12 @@ internal static class RestClientEmitter
             foreach (var op in resource.Operations)
             {
                 foreach (var p in op.Parameters)
-                    CollectNamedTypes(p.Type, names);
+                    CollectNamedTypes(p.Type, typeNames, names);
                 if (op.Body is not null)
-                    CollectNamedTypes(op.Body.Type, names);
+                    CollectNamedTypes(op.Body.Type, typeNames, names);
                 foreach (var r in op.Responses)
                     if (r.Type is not null)
-                        CollectNamedTypes(r.Type, names);
+                        CollectNamedTypes(r.Type, typeNames, names);
             }
         }
         return names.Count > 0
@@ -55,24 +56,24 @@ internal static class RestClientEmitter
             : "";
     }
 
-    private static void CollectNamedTypes(TypeRef typeRef, SortedSet<string> names)
+    private static void CollectNamedTypes(TypeRef typeRef, TypeNameResolver typeNames, SortedSet<string> names)
     {
         switch (typeRef)
         {
             case NamedTypeRef named:
-                names.Add(Naming.TypeIdToTsName(named.Target));
+                names.Add(typeNames.Resolve(named.Target));
                 foreach (var arg in named.TypeArguments)
-                    CollectNamedTypes(arg, names);
+                    CollectNamedTypes(arg, typeNames, names);
                 break;
             case ArrayTypeRef arr:
-                CollectNamedTypes(arr.Element, names);
+                CollectNamedTypes(arr.Element, typeNames, names);
                 break;
             case ListTypeRef list:
-                CollectNamedTypes(list.Element, names);
+                CollectNamedTypes(list.Element, typeNames, names);
                 break;
             case MapTypeRef map:
-                CollectNamedTypes(map.Key, names);
-                CollectNamedTypes(map.Value, names);
+                CollectNamedTypes(map.Key, typeNames, names);
+                CollectNamedTypes(map.Value, typeNames, names);
                 break;
         }
     }
@@ -91,35 +92,35 @@ internal static class RestClientEmitter
         return new EmittedFile("runtime/http-adapter.ts", template.Render(ctx));
     }
 
-    private static string BuildBody(Model model)
+    private static string BuildBody(Model model, TypeNameResolver typeNames)
     {
         var sb = new StringBuilder();
 
         foreach (var resource in model.Rest)
         {
-            AppendInterface(sb, resource);
-            AppendFactory(sb, resource);
+            AppendInterface(sb, resource, typeNames);
+            AppendFactory(sb, resource, typeNames);
         }
 
         return sb.ToString();
     }
 
-    private static void AppendInterface(StringBuilder sb, RestResource resource)
+    private static void AppendInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames)
     {
         sb.Append("export interface ").Append(resource.Name).AppendLine("Client {");
         foreach (var op in resource.Operations)
         {
             DocComments.Append(sb, op.XmlDoc, op.Obsolete, indent: "    ");
             sb.Append("    ").Append(LowerFirst(op.Name)).Append('(');
-            sb.Append(BuildParameterList(op));
+            sb.Append(BuildParameterList(op, typeNames));
             sb.Append("): Promise<");
-            sb.Append(BuildReturnType(op));
+            sb.Append(BuildReturnType(op, typeNames));
             sb.AppendLine(">;");
         }
         sb.AppendLine("}").AppendLine();
     }
 
-    private static void AppendFactory(StringBuilder sb, RestResource resource)
+    private static void AppendFactory(StringBuilder sb, RestResource resource, TypeNameResolver typeNames)
     {
         sb.Append("export function create").Append(resource.Name)
           .Append("Client(adapter: HttpAdapter): ").Append(resource.Name).AppendLine("Client {")
@@ -128,16 +129,16 @@ internal static class RestClientEmitter
         foreach (var op in resource.Operations)
         {
             sb.Append("        async ").Append(LowerFirst(op.Name)).Append('(');
-            sb.Append(BuildParameterList(op));
-            sb.Append("): Promise<").Append(BuildReturnType(op)).AppendLine("> {");
-            AppendOperationBody(sb, resource, op);
+            sb.Append(BuildParameterList(op, typeNames));
+            sb.Append("): Promise<").Append(BuildReturnType(op, typeNames)).AppendLine("> {");
+            AppendOperationBody(sb, resource, op, typeNames);
             sb.AppendLine("        },");
         }
 
         sb.AppendLine("    };").AppendLine("}").AppendLine();
     }
 
-    private static void AppendOperationBody(StringBuilder sb, RestResource resource, RestOperation op)
+    private static void AppendOperationBody(StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames)
     {
         var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
         var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
@@ -173,11 +174,11 @@ internal static class RestClientEmitter
 
         if (op.Responses.Count >= 2)
         {
-            AppendMultiStatusSwitch(sb, op);
+            AppendMultiStatusSwitch(sb, op, typeNames);
         }
         else
         {
-            var ret = BuildReturnType(op);
+            var ret = BuildReturnType(op, typeNames);
             if (ret == "void")
             {
                 sb.AppendLine("            void response;");
@@ -203,14 +204,14 @@ internal static class RestClientEmitter
     private static bool ModelNeedsApiError(Model model)
         => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2 && op.Responses.FirstOrDefault()?.Type is not null));
 
-    private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op)
+    private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames)
     {
         sb.AppendLine("            switch (response.status) {");
         foreach (var resp in op.Responses)
         {
             sb.Append("                case ").Append(resp.StatusCode).Append(": return { status: ").Append(resp.StatusCode);
             if (resp.Type is not null)
-                sb.Append(", body: JSON.parse(response.body) as ").Append(TypeRenderer.Render(resp.Type));
+                sb.Append(", body: JSON.parse(response.body) as ").Append(TypeRenderer.Render(resp.Type, typeNames));
             sb.AppendLine(" };");
         }
         sb.AppendLine("                default: return { status: response.status, body: response.body };");
@@ -261,7 +262,7 @@ internal static class RestClientEmitter
         return p + "/" + s;
     }
 
-    private static string BuildParameterList(RestOperation op)
+    private static string BuildParameterList(RestOperation op, TypeNameResolver typeNames)
     {
         // Required parameters MUST precede optional ones, otherwise TypeScript rejects the
         // signature (TS1016: "A required parameter cannot follow an optional parameter").
@@ -273,42 +274,42 @@ internal static class RestClientEmitter
 
         // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path))
-            parts.Add(BuildParameterDecl(p));
+            parts.Add(BuildParameterDecl(p, typeNames));
 
         // Required query params (preserve declaration order).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && x.IsRequired))
-            parts.Add(BuildParameterDecl(p));
+            parts.Add(BuildParameterDecl(p, typeNames));
 
         // Body, if any — always required.
         if (op.Body is not null)
-            parts.Add("body: " + TypeRenderer.Render(op.Body.Type));
+            parts.Add("body: " + TypeRenderer.Render(op.Body.Type, typeNames));
 
         // Optional query params LAST (preserve declaration order).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
-            parts.Add(BuildParameterDecl(p));
+            parts.Add(BuildParameterDecl(p, typeNames));
 
         return string.Join(", ", parts);
     }
 
-    private static string BuildParameterDecl(RestParameter p)
+    private static string BuildParameterDecl(RestParameter p, TypeNameResolver typeNames)
     {
-        var typeExpr = TypeRenderer.Render(p.Type);
+        var typeExpr = TypeRenderer.Render(p.Type, typeNames);
         var nullSuffix = p.IsNullable ? " | null" : "";
         var optional = p.IsRequired ? "" : "?";
         return $"{p.Name}{optional}: {typeExpr}{nullSuffix}";
     }
 
-    private static string BuildReturnType(RestOperation op)
+    private static string BuildReturnType(RestOperation op, TypeNameResolver typeNames)
     {
         if (op.Responses.Count >= 2)
-            return BuildUnionReturnType(op);
+            return BuildUnionReturnType(op, typeNames);
         var primary = op.Responses.FirstOrDefault();
         if (primary?.Type is null)
             return "void";
-        return TypeRenderer.Render(primary.Type);
+        return TypeRenderer.Render(primary.Type, typeNames);
     }
 
-    private static string BuildUnionReturnType(RestOperation op)
+    private static string BuildUnionReturnType(RestOperation op, TypeNameResolver typeNames)
     {
         var parts = new List<string>();
         foreach (var resp in op.Responses)
@@ -316,7 +317,7 @@ internal static class RestClientEmitter
             if (resp.Type is null)
                 parts.Add($"{{ status: {resp.StatusCode} }}");
             else
-                parts.Add($"{{ status: {resp.StatusCode}; body: {TypeRenderer.Render(resp.Type)} }}");
+                parts.Add($"{{ status: {resp.StatusCode}; body: {TypeRenderer.Render(resp.Type, typeNames)} }}");
         }
         parts.Add("{ status: number; body: string }"); // catch-all
         return string.Join(" | ", parts);

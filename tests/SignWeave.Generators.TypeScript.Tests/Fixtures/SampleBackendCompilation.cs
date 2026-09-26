@@ -68,7 +68,7 @@ internal static class SampleBackendCompilation
         return MetadataReference.CreateFromStream(stream);
     }
 
-    private static IReadOnlyList<MetadataReference> BuildSharedReferences()
+    internal static IReadOnlyList<MetadataReference> BuildSharedReferences()
     {
         var refs = new List<MetadataReference>();
 

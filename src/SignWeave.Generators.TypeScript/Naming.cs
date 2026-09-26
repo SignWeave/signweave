@@ -12,6 +12,8 @@ internal static class Naming
     /// Reduces a fully-qualified <see cref="TypeId"/> like
     /// <c>"Test.Orders.Page&lt;T&gt;"</c> to its TS-side simple name (<c>Page</c>).
     /// Drops trailing <c>:union</c> suffix used for polymorphic <see cref="UnionType"/>s.
+    /// Only the fallback for ids without a definition — emitters go through
+    /// <see cref="TypeNameResolver"/>, which honours a type-level <c>[ClientRename]</c>.
     /// </summary>
     public static string TypeIdToTsName(TypeId id)
     {

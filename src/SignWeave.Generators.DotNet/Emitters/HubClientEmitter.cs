@@ -27,17 +27,18 @@ internal static class HubClientEmitter
     private static string BuildBody(Model model)
     {
         var sb = new StringBuilder();
+        var typeNames = TypeNameResolver.For(model);
         ObsoleteRendering.AppendPragmaSuppression(sb, model);
         foreach (var hub in model.Hubs)
         {
-            AppendInterface(sb, hub);
-            AppendClass(sb, hub);
+            AppendInterface(sb, hub, typeNames);
+            AppendClass(sb, hub, typeNames);
         }
         AppendHandlerSubscription(sb);
         return sb.ToString();
     }
 
-    private static void AppendInterface(StringBuilder sb, HubContract hub)
+    private static void AppendInterface(StringBuilder sb, HubContract hub, TypeNameResolver typeNames)
     {
         sb.Append("public interface I").Append(hub.Name).AppendLine("HubClient : global::System.IAsyncDisposable");
         sb.AppendLine("{");
@@ -46,8 +47,8 @@ internal static class HubClientEmitter
         {
             AppendDocComment(sb, method.XmlDoc, indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
-            sb.Append("    ").Append(BuildServerMethodReturnType(method)).Append(' ').Append(method.Name).Append("Async(");
-            sb.Append(BuildHubParameterList(method, includeCancellationToken: true));
+            sb.Append("    ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(method.Name).Append("Async(");
+            sb.Append(BuildHubParameterList(method, typeNames, includeCancellationToken: true));
             sb.AppendLine(");");
         }
 
@@ -58,7 +59,7 @@ internal static class HubClientEmitter
         {
             AppendDocComment(sb, method.XmlDoc, indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
-            sb.Append("    global::System.IDisposable On").Append(method.Name).Append('(').Append(BuildReceiverHandlerType(method)).AppendLine(" handler);");
+            sb.Append("    global::System.IDisposable On").Append(method.Name).Append('(').Append(BuildReceiverHandlerType(method, typeNames)).AppendLine(" handler);");
         }
 
         sb.AppendLine();
@@ -74,7 +75,7 @@ internal static class HubClientEmitter
         sb.AppendLine("}").AppendLine();
     }
 
-    private static void AppendClass(StringBuilder sb, HubContract hub)
+    private static void AppendClass(StringBuilder sb, HubContract hub, TypeNameResolver typeNames)
     {
         sb.Append("public sealed class ").Append(hub.Name).Append("HubClient : I").Append(hub.Name).Append("HubClient, global::System.IAsyncDisposable").AppendLine();
         sb.AppendLine("{");
@@ -166,8 +167,8 @@ internal static class HubClientEmitter
             // The implementation carries [Obsolete] too, so call sites typed as the
             // concrete client class (not just the interface) also get CS0618/CS0619.
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
-            sb.Append("    public async ").Append(BuildServerMethodReturnType(method)).Append(' ').Append(method.Name).Append("Async(");
-            sb.Append(BuildHubParameterList(method, includeCancellationToken: true));
+            sb.Append("    public async ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(method.Name).Append("Async(");
+            sb.Append(BuildHubParameterList(method, typeNames, includeCancellationToken: true));
             sb.AppendLine(")");
             sb.AppendLine("    {");
             sb.AppendLine("        await EnsureStartedAsync(ct).ConfigureAwait(false);");
@@ -176,7 +177,7 @@ internal static class HubClientEmitter
             if (method.ReturnType is null)
                 sb.Append("        await _connection.InvokeAsync(\"").Append(method.Name).Append("\"").Append(argList).AppendLine(", ct).ConfigureAwait(false);");
             else
-                sb.Append("        return await _connection.InvokeAsync<").Append(CSharpTypeRenderer.Render(method.ReturnType)).Append(">(\"")
+                sb.Append("        return await _connection.InvokeAsync<").Append(CSharpTypeRenderer.Render(method.ReturnType, typeNames)).Append(">(\"")
                   .Append(method.Name).Append("\"").Append(argList).AppendLine(", ct).ConfigureAwait(false);");
 
             sb.AppendLine("    }");
@@ -186,13 +187,13 @@ internal static class HubClientEmitter
         foreach (var method in hub.ReceiverMethods)
         {
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
-            sb.Append("    public global::System.IDisposable On").Append(method.Name).Append('(').Append(BuildReceiverHandlerType(method)).AppendLine(" handler)");
+            sb.Append("    public global::System.IDisposable On").Append(method.Name).Append('(').Append(BuildReceiverHandlerType(method, typeNames)).AppendLine(" handler)");
             sb.AppendLine("    {");
             sb.Append("        var underlying = _connection.On");
             if (method.Parameters.Count > 0)
             {
                 sb.Append('<');
-                sb.Append(string.Join(", ", method.Parameters.Select(BuildParameterTypeWithNullability)));
+                sb.Append(string.Join(", ", method.Parameters.Select(p => BuildParameterTypeWithNullability(p, typeNames))));
                 sb.Append('>');
             }
             sb.Append("(\"").Append(method.Name).AppendLine("\", handler);");
@@ -220,40 +221,40 @@ internal static class HubClientEmitter
         sb.AppendLine();
     }
 
-    private static string BuildServerMethodReturnType(HubMethod method)
+    private static string BuildServerMethodReturnType(HubMethod method, TypeNameResolver typeNames)
     {
         if (method.ReturnType is null)
             return "global::System.Threading.Tasks.Task";
-        return $"global::System.Threading.Tasks.Task<{CSharpTypeRenderer.Render(method.ReturnType)}>";
+        return $"global::System.Threading.Tasks.Task<{CSharpTypeRenderer.Render(method.ReturnType, typeNames)}>";
     }
 
-    private static string BuildHubParameterList(HubMethod method, bool includeCancellationToken)
+    private static string BuildHubParameterList(HubMethod method, TypeNameResolver typeNames, bool includeCancellationToken)
     {
-        var parts = method.Parameters.Select(BuildParameterDecl).ToList();
+        var parts = method.Parameters.Select(p => BuildParameterDecl(p, typeNames)).ToList();
         if (includeCancellationToken)
             parts.Add("global::System.Threading.CancellationToken ct = default");
         return string.Join(", ", parts);
     }
 
-    private static string BuildParameterDecl(HubParameter p)
+    private static string BuildParameterDecl(HubParameter p, TypeNameResolver typeNames)
     {
-        var typeExpr = CSharpTypeRenderer.Render(p.Type);
+        var typeExpr = CSharpTypeRenderer.Render(p.Type, typeNames);
         if (p.IsNullable)
             typeExpr += "?";
         return $"{typeExpr} {p.Name}";
     }
 
-    private static string BuildParameterTypeWithNullability(HubParameter p)
+    private static string BuildParameterTypeWithNullability(HubParameter p, TypeNameResolver typeNames)
     {
-        var typeExpr = CSharpTypeRenderer.Render(p.Type);
+        var typeExpr = CSharpTypeRenderer.Render(p.Type, typeNames);
         return p.IsNullable ? typeExpr + "?" : typeExpr;
     }
 
-    private static string BuildReceiverHandlerType(HubMethod method)
+    private static string BuildReceiverHandlerType(HubMethod method, TypeNameResolver typeNames)
     {
         if (method.Parameters.Count == 0)
             return "global::System.Action";
-        var typeArgs = string.Join(", ", method.Parameters.Select(BuildParameterTypeWithNullability));
+        var typeArgs = string.Join(", ", method.Parameters.Select(p => BuildParameterTypeWithNullability(p, typeNames)));
         return $"global::System.Action<{typeArgs}>";
     }
 

@@ -30,19 +30,20 @@ internal static class RestClientEmitter
     private static string BuildBody(Model model)
     {
         var sb = new StringBuilder();
+        var typeNames = TypeNameResolver.For(model);
         ObsoleteRendering.AppendPragmaSuppression(sb, model);
         foreach (var resource in model.Rest)
         {
             // Emit union records for any multi-status operations BEFORE the interface
             foreach (var op in resource.Operations.Where(o => o.Responses.Count >= 2))
-                AppendUnionRecord(sb, resource, op);
-            AppendInterface(sb, resource);
-            AppendClass(sb, resource, model);
+                AppendUnionRecord(sb, resource, op, typeNames);
+            AppendInterface(sb, resource, typeNames);
+            AppendClass(sb, resource, model, typeNames);
         }
         return sb.ToString();
     }
 
-    private static void AppendInterface(StringBuilder sb, RestResource resource)
+    private static void AppendInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames)
     {
         sb.Append("public interface I").Append(resource.Name).AppendLine("Client");
         sb.AppendLine("{");
@@ -50,14 +51,14 @@ internal static class RestClientEmitter
         {
             AppendDocComment(sb, op.XmlDoc, indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
-            sb.Append("    ").Append(BuildReturnType(op, resource)).Append(' ').Append(op.Name).Append("Async(");
-            sb.Append(BuildParameterList(op));
+            sb.Append("    ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(op.Name).Append("Async(");
+            sb.Append(BuildParameterList(op, typeNames));
             sb.AppendLine(");");
         }
         sb.AppendLine("}").AppendLine();
     }
 
-    private static void AppendClass(StringBuilder sb, RestResource resource, Model model)
+    private static void AppendClass(StringBuilder sb, RestResource resource, Model model, TypeNameResolver typeNames)
     {
         var propertyPolicyExpr = BuildJsonPolicyExpr(model.Serialization.Rest.PropertyNaming);
         var enumPolicyExpr = BuildJsonPolicyExpr(model.Serialization.Rest.DefaultEnumNaming);
@@ -81,7 +82,7 @@ internal static class RestClientEmitter
 
         foreach (var op in resource.Operations)
         {
-            AppendMethodBody(sb, resource, op, model);
+            AppendMethodBody(sb, resource, op, model, typeNames);
         }
 
         if (useDefaultsHelper)
@@ -111,13 +112,13 @@ internal static class RestClientEmitter
         _ => "null", // PascalCase / AsWritten → .NET default (no policy applied)
     };
 
-    private static void AppendMethodBody(StringBuilder sb, RestResource resource, RestOperation op, Model model)
+    private static void AppendMethodBody(StringBuilder sb, RestResource resource, RestOperation op, Model model, TypeNameResolver typeNames)
     {
         // The implementation carries [Obsolete] too, so call sites typed as the
         // concrete client class (not just the interface) also get CS0618/CS0619.
         ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
-        sb.Append("    public async ").Append(BuildReturnType(op, resource)).Append(' ').Append(op.Name).Append("Async(");
-        sb.Append(BuildParameterList(op));
+        sb.Append("    public async ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(op.Name).Append("Async(");
+        sb.Append(BuildParameterList(op, typeNames));
         sb.AppendLine(")");
         sb.AppendLine("    {");
 
@@ -212,7 +213,7 @@ internal static class RestClientEmitter
                 var caseName = StatusCodeToCaseName(resp.StatusCode);
                 sb.Append("            ").Append(resp.StatusCode).Append(" => new ").Append(unionName).Append('.').Append(caseName).Append('(');
                 if (resp.Type is not null)
-                    sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(CSharpTypeRenderer.Render(resp.Type)).Append(">(__body, _json)!");
+                    sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(CSharpTypeRenderer.Render(resp.Type, typeNames)).Append(">(__body, _json)!");
                 sb.AppendLine("),");
             }
             sb.Append("            _ => new ").Append(unionName).AppendLine(".Unexpected((int)response.StatusCode, __body),");
@@ -223,7 +224,7 @@ internal static class RestClientEmitter
             // Single-status: keep original EnsureSuccessStatusCode + deserialization shape.
             sb.AppendLine("        response.EnsureSuccessStatusCode();");
 
-            var returnType = BuildReturnType(op, resource);
+            var returnType = BuildReturnType(op, typeNames, resource);
             if (returnType == "global::System.Threading.Tasks.Task")
             {
                 // Void return — nothing more to do.
@@ -402,7 +403,7 @@ internal static class RestClientEmitter
         _ => $"Status{statusCode}",
     };
 
-    private static void AppendUnionRecord(StringBuilder sb, RestResource resource, RestOperation op)
+    private static void AppendUnionRecord(StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames)
     {
         var unionName = BuildUnionTypeName(resource, op);
         sb.Append("public abstract record ").AppendLine(unionName);
@@ -412,7 +413,7 @@ internal static class RestClientEmitter
             var caseName = StatusCodeToCaseName(resp.StatusCode);
             if (resp.Type is not null)
                 sb.Append("    public sealed record ").Append(caseName).Append('(')
-                  .Append(CSharpTypeRenderer.Render(resp.Type)).Append(" Value) : ").Append(unionName).AppendLine(";");
+                  .Append(CSharpTypeRenderer.Render(resp.Type, typeNames)).Append(" Value) : ").Append(unionName).AppendLine(";");
             else
                 sb.Append("    public sealed record ").Append(caseName).Append(" : ").Append(unionName).AppendLine(";");
         }
@@ -420,17 +421,17 @@ internal static class RestClientEmitter
         sb.AppendLine("}").AppendLine();
     }
 
-    private static string BuildReturnType(RestOperation op, RestResource? resource = null)
+    private static string BuildReturnType(RestOperation op, TypeNameResolver typeNames, RestResource? resource = null)
     {
         if (op.Responses.Count >= 2 && resource is not null)
             return $"global::System.Threading.Tasks.Task<{BuildUnionTypeName(resource, op)}>";
         var primary = op.Responses.FirstOrDefault();
         if (primary?.Type is null)
             return "global::System.Threading.Tasks.Task";
-        return $"global::System.Threading.Tasks.Task<{CSharpTypeRenderer.Render(primary.Type)}>";
+        return $"global::System.Threading.Tasks.Task<{CSharpTypeRenderer.Render(primary.Type, typeNames)}>";
     }
 
-    private static string BuildParameterList(RestOperation op)
+    private static string BuildParameterList(RestOperation op, TypeNameResolver typeNames)
     {
         // Required parameters MUST precede optional ones, otherwise C# rejects the
         // signature (CS1737: optional parameters must appear after all required parameters).
@@ -444,28 +445,28 @@ internal static class RestClientEmitter
 
         // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path))
-            parts.Add(BuildParameterDecl(p));
+            parts.Add(BuildParameterDecl(p, typeNames));
 
         // Required query params (preserve declaration order).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && x.IsRequired))
-            parts.Add(BuildParameterDecl(p));
+            parts.Add(BuildParameterDecl(p, typeNames));
 
         // Body, if any — always required.
         if (op.Body is not null)
-            parts.Add(CSharpTypeRenderer.Render(op.Body.Type) + " body");
+            parts.Add(CSharpTypeRenderer.Render(op.Body.Type, typeNames) + " body");
 
         // Optional query params last (preserve declaration order), before the CancellationToken.
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
-            parts.Add(BuildParameterDecl(p));
+            parts.Add(BuildParameterDecl(p, typeNames));
 
         parts.Add("global::System.Threading.CancellationToken ct = default");
 
         return string.Join(", ", parts);
     }
 
-    private static string BuildParameterDecl(RestParameter p)
+    private static string BuildParameterDecl(RestParameter p, TypeNameResolver typeNames)
     {
-        var typeExpr = CSharpTypeRenderer.Render(p.Type);
+        var typeExpr = CSharpTypeRenderer.Render(p.Type, typeNames);
         // Mark nullable if explicitly nullable OR if optional — optional params default to null,
         // so the type must carry ? for value types as well.
         if (p.IsNullable || !p.IsRequired)

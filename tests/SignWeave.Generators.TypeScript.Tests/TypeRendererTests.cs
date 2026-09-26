@@ -4,6 +4,9 @@ namespace SignWeave.Generators.TypeScript.Tests;
 
 public sealed class TypeRendererTests
 {
+    // No definitions: every NamedTypeRef falls back to the simple name derived from its TypeId.
+    private static readonly TypeNameResolver NoDefinitions = new([]);
+
     [Theory]
     [InlineData(PrimitiveKind.Boolean, "boolean")]
     [InlineData(PrimitiveKind.String, "string")]
@@ -29,14 +32,14 @@ public sealed class TypeRendererTests
     [InlineData(PrimitiveKind.Object, "unknown")]
     public void Renders_Primitive(PrimitiveKind kind, string expected)
     {
-        Assert.Equal(expected, TypeRenderer.Render(new PrimitiveRef(kind)));
+        Assert.Equal(expected, TypeRenderer.Render(new PrimitiveRef(kind), NoDefinitions));
     }
 
     [Fact]
     public void Renders_NamedType_Without_TypeArguments()
     {
         var named = new NamedTypeRef { Target = new TypeId("Test.Foo") };
-        Assert.Equal("Foo", TypeRenderer.Render(named));
+        Assert.Equal("Foo", TypeRenderer.Render(named, NoDefinitions));
     }
 
     [Fact]
@@ -47,7 +50,7 @@ public sealed class TypeRendererTests
             Target = new TypeId("Test.Page<T>"),
             TypeArguments = [new PrimitiveRef(PrimitiveKind.Int32)],
         };
-        Assert.Equal("Page<number>", TypeRenderer.Render(named));
+        Assert.Equal("Page<number>", TypeRenderer.Render(named, NoDefinitions));
     }
 
     [Fact]
@@ -58,20 +61,20 @@ public sealed class TypeRendererTests
             Target = new TypeId("Test.Pair<TKey, TValue>"),
             TypeArguments = [new PrimitiveRef(PrimitiveKind.String), new PrimitiveRef(PrimitiveKind.Int32)],
         };
-        Assert.Equal("Pair<string, number>", TypeRenderer.Render(named));
+        Assert.Equal("Pair<string, number>", TypeRenderer.Render(named, NoDefinitions));
     }
 
     [Fact]
     public void Renders_TypeParameterRef_As_The_Parameter_Name()
     {
-        Assert.Equal("T", TypeRenderer.Render(new TypeParameterRef("T")));
+        Assert.Equal("T", TypeRenderer.Render(new TypeParameterRef("T"), NoDefinitions));
     }
 
     [Fact]
     public void Renders_Array_Of_Primitives_As_Suffix_Brackets()
     {
         var arr = new ArrayTypeRef { Element = new PrimitiveRef(PrimitiveKind.Int32) };
-        Assert.Equal("number[]", TypeRenderer.Render(arr));
+        Assert.Equal("number[]", TypeRenderer.Render(arr, NoDefinitions));
     }
 
     [Fact]
@@ -82,7 +85,7 @@ public sealed class TypeRendererTests
             Element = new PrimitiveRef(PrimitiveKind.String),
             ElementNullable = true,
         };
-        Assert.Equal("(string | null)[]", TypeRenderer.Render(arr));
+        Assert.Equal("(string | null)[]", TypeRenderer.Render(arr, NoDefinitions));
     }
 
     [Theory]
@@ -97,7 +100,7 @@ public sealed class TypeRendererTests
             Element = new PrimitiveRef(PrimitiveKind.Int32),
             Shape = shape,
         };
-        Assert.Equal("number[]", TypeRenderer.Render(list));
+        Assert.Equal("number[]", TypeRenderer.Render(list, NoDefinitions));
     }
 
     [Fact]
@@ -109,7 +112,7 @@ public sealed class TypeRendererTests
             ElementNullable = true,
             Shape = CollectionShape.List,
         };
-        Assert.Equal("(string | null)[]", TypeRenderer.Render(list));
+        Assert.Equal("(string | null)[]", TypeRenderer.Render(list, NoDefinitions));
     }
 
     [Fact]
@@ -120,7 +123,7 @@ public sealed class TypeRendererTests
             Key = new PrimitiveRef(PrimitiveKind.Guid),
             Value = new PrimitiveRef(PrimitiveKind.String),
         };
-        Assert.Equal("{ [key: string]: string }", TypeRenderer.Render(map));
+        Assert.Equal("{ [key: string]: string }", TypeRenderer.Render(map, NoDefinitions));
     }
 
     [Fact]
@@ -132,7 +135,7 @@ public sealed class TypeRendererTests
             Value = new PrimitiveRef(PrimitiveKind.String),
             ValueNullable = true,
         };
-        Assert.Equal("{ [key: string]: (string | null) }", TypeRenderer.Render(map));
+        Assert.Equal("{ [key: string]: (string | null) }", TypeRenderer.Render(map, NoDefinitions));
     }
 
     [Fact]
@@ -151,6 +154,6 @@ public sealed class TypeRendererTests
                 },
             ],
         };
-        Assert.Equal("Page<Foo[]>", TypeRenderer.Render(named));
+        Assert.Equal("Page<Foo[]>", TypeRenderer.Render(named, NoDefinitions));
     }
 }

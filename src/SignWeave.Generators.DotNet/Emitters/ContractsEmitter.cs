@@ -40,6 +40,7 @@ internal static class ContractsEmitter
         // P3: build the set of owned type IDs so CSharpTypeRenderer can fall back to
         // `object` for any NamedTypeRef whose target is a non-framework external type.
         var ownedIds = new HashSet<TypeId>(model.Types.Select(t => t.Id));
+        var typeNames = TypeNameResolver.For(model);
 
         // Build a quick map: TypeId → UnionType (so we know which records have polymorphism wired).
         var unionByBaseId = model.Types.OfType<UnionType>()
@@ -73,10 +74,10 @@ internal static class ContractsEmitter
             switch (type)
             {
                 case RecordType record:
-                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, ownedIds);
+                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds);
                     break;
                 case EnumType enumType:
-                    AppendEnum(sb, enumType, stringEnumsEnabled);
+                    AppendEnum(sb, enumType, stringEnumsEnabled, typeNames);
                     break;
                 case UnionType:
                     // Handled inline as part of the corresponding RecordType.
@@ -93,6 +94,7 @@ internal static class ContractsEmitter
         IReadOnlyDictionary<string, UnionType> unionByBaseId,
         IReadOnlyDictionary<string, string> baseOfVariant,
         IReadOnlyDictionary<string, RecordType> recordsById,
+        TypeNameResolver typeNames,
         HashSet<TypeId> ownedIds)
     {
         AppendDocComment(sb, record.XmlDoc, indent: "");
@@ -107,14 +109,14 @@ internal static class ContractsEmitter
             foreach (var variant in union.Variants)
             {
                 sb.Append("[global::System.Text.Json.Serialization.JsonDerivedType(typeof(")
-                  .Append(Naming.TypeIdToCsName(variant.Target))
+                  .Append(typeNames.Resolve(variant.Target))
                   .Append("), \"")
                   .Append(variant.Discriminator)
                   .AppendLine("\")]");
             }
         }
 
-        var name = Naming.TypeIdToCsName(record.Id);
+        var name = typeNames.Resolve(record.Id);
         // A polymorphic base is abstract; a plain base stays instantiable but can't be sealed;
         // every other record is sealed.
         var modifier = unionByBaseId.ContainsKey(record.Id.Value) ? "abstract "
@@ -142,8 +144,8 @@ internal static class ContractsEmitter
         // primary ctor for every record with non-zero fields).
         // Forwarded base parameters bind to the inherited property, which already carries any
         // wire-name attribute; only the record's own parameters declare one.
-        var allParameters = baseFields.Select(f => RenderRecordParameter(f, ownedIds, forwarded: true))
-            .Concat(record.Fields.Select(f => RenderRecordParameter(f, ownedIds, forwarded: false)))
+        var allParameters = baseFields.Select(f => RenderRecordParameter(f, typeNames, ownedIds, forwarded: true))
+            .Concat(record.Fields.Select(f => RenderRecordParameter(f, typeNames, ownedIds, forwarded: false)))
             .ToList();
         if (allParameters.Count > 0)
         {
@@ -156,7 +158,7 @@ internal static class ContractsEmitter
         // any base-owned fields through the base constructor call.
         if (baseTypeId is not null)
         {
-            sb.Append(" : ").Append(Naming.TypeIdToCsName(new TypeId(baseTypeId)));
+            sb.Append(" : ").Append(typeNames.Resolve(new TypeId(baseTypeId)));
             if (baseFields.Count > 0)
                 sb.Append('(').Append(string.Join(", ", baseFields.Select(f => f.Name))).Append(')');
         }
@@ -185,9 +187,9 @@ internal static class ContractsEmitter
         return grandBaseFields.Count > 0 ? grandBaseFields.Concat(baseRecord.Fields).ToList() : baseRecord.Fields;
     }
 
-    private static string RenderRecordParameter(FieldShape field, HashSet<TypeId> ownedIds, bool forwarded)
+    private static string RenderRecordParameter(FieldShape field, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, bool forwarded)
     {
-        var typeExpr = CSharpTypeRenderer.Render(field.Type, ownedIds);
+        var typeExpr = CSharpTypeRenderer.Render(field.Type, typeNames, ownedIds);
         if (field.IsNullable)
             typeExpr += "?";
 
@@ -202,7 +204,7 @@ internal static class ContractsEmitter
         return $"{typeExpr} {field.Name}";
     }
 
-    private static void AppendEnum(StringBuilder sb, EnumType enumType, bool stringEnumsEnabled)
+    private static void AppendEnum(StringBuilder sb, EnumType enumType, bool stringEnumsEnabled, TypeNameResolver typeNames)
     {
         AppendDocComment(sb, enumType.XmlDoc, indent: "");
         ObsoleteRendering.AppendAttribute(sb, enumType.Obsolete, indent: "");
@@ -213,7 +215,7 @@ internal static class ContractsEmitter
         if (stringEnumsEnabled)
             sb.AppendLine("[global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))]");
 
-        var name = Naming.TypeIdToCsName(enumType.Id);
+        var name = typeNames.Resolve(enumType.Id);
         sb.Append("public enum ").Append(name).AppendLine();
         sb.AppendLine("{");
         for (var i = 0; i < enumType.Members.Count; i++)

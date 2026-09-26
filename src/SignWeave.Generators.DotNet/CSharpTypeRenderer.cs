@@ -10,21 +10,23 @@ namespace SignWeave.Generators.DotNet;
 internal static class CSharpTypeRenderer
 {
     /// <summary>
-    /// Renders <paramref name="typeRef"/> to a C# type expression.
+    /// Renders <paramref name="typeRef"/> to a C# type expression. A
+    /// <see cref="NamedTypeRef"/> is emitted under the name <paramref name="typeNames"/>
+    /// resolves for its target, so a type-level <c>[ClientRename]</c> is honoured.
     /// When <paramref name="ownedTypes"/> is provided, any <see cref="NamedTypeRef"/>
     /// whose <c>Target</c> is not present in the set and whose namespace is not a
     /// known framework namespace (<c>System.*</c> / <c>Microsoft.*</c>) falls back
     /// to <c>object</c> to avoid dangling third-party type references in generated code.
     /// Pass <c>null</c> (the default) to suppress the ownership check.
     /// </summary>
-    public static string Render(TypeRef typeRef, HashSet<TypeId>? ownedTypes = null) => typeRef switch
+    public static string Render(TypeRef typeRef, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes = null) => typeRef switch
     {
         PrimitiveRef prim => RenderPrimitive(prim.Kind),
-        NamedTypeRef named => RenderNamed(named, ownedTypes),
+        NamedTypeRef named => RenderNamed(named, typeNames, ownedTypes),
         TypeParameterRef tp => tp.Name,
-        ArrayTypeRef arr => RenderArray(arr, ownedTypes),
-        ListTypeRef list => RenderList(list, ownedTypes),
-        MapTypeRef map => RenderMap(map, ownedTypes),
+        ArrayTypeRef arr => RenderArray(arr, typeNames, ownedTypes),
+        ListTypeRef list => RenderList(list, typeNames, ownedTypes),
+        MapTypeRef map => RenderMap(map, typeNames, ownedTypes),
         _ => "object",
     };
 
@@ -60,7 +62,7 @@ internal static class CSharpTypeRenderer
         _ => "object",
     };
 
-    private static string RenderNamed(NamedTypeRef named, HashSet<TypeId>? ownedTypes)
+    private static string RenderNamed(NamedTypeRef named, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes)
     {
         // P3: non-owned third-party type (not a BCL/framework namespace) falls back to object.
         // Framework types (System.*, Microsoft.*) may stay — they resolve in any .NET context.
@@ -73,22 +75,22 @@ internal static class CSharpTypeRenderer
                 return "object";
         }
 
-        var baseName = Naming.TypeIdToCsName(named.Target);
+        var baseName = typeNames.Resolve(named.Target);
         if (named.TypeArguments.Count == 0)
             return baseName;
-        var args = string.Join(", ", named.TypeArguments.Select(a => Render(a, ownedTypes)));
+        var args = string.Join(", ", named.TypeArguments.Select(a => Render(a, typeNames, ownedTypes)));
         return $"{baseName}<{args}>";
     }
 
-    private static string RenderArray(ArrayTypeRef arr, HashSet<TypeId>? ownedTypes)
+    private static string RenderArray(ArrayTypeRef arr, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes)
     {
-        var element = Render(arr.Element, ownedTypes);
+        var element = Render(arr.Element, typeNames, ownedTypes);
         return arr.ElementNullable ? $"{element}?[]" : $"{element}[]";
     }
 
-    private static string RenderList(ListTypeRef list, HashSet<TypeId>? ownedTypes)
+    private static string RenderList(ListTypeRef list, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes)
     {
-        var element = Render(list.Element, ownedTypes);
+        var element = Render(list.Element, typeNames, ownedTypes);
         var elementWithNull = list.ElementNullable ? element + "?" : element;
         return list.Shape switch
         {
@@ -100,10 +102,10 @@ internal static class CSharpTypeRenderer
         };
     }
 
-    private static string RenderMap(MapTypeRef map, HashSet<TypeId>? ownedTypes)
+    private static string RenderMap(MapTypeRef map, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes)
     {
-        var key = Render(map.Key, ownedTypes);
-        var value = Render(map.Value, ownedTypes);
+        var key = Render(map.Key, typeNames, ownedTypes);
+        var value = Render(map.Value, typeNames, ownedTypes);
         var valueWithNull = map.ValueNullable ? value + "?" : value;
         return $"global::System.Collections.Generic.IReadOnlyDictionary<{key}, {valueWithNull}>";
     }
