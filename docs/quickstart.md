@@ -126,6 +126,28 @@ generation with an error. With MSBuild, the `RootNamespace`/`ClientName` metadat
 `SignWeaveBackend` item wins over these options, because it lives in the consuming project
 while `signweave.yaml` is shared by every consumer.
 
+### Name collisions
+
+Generated types use the simple C# name (no namespace), and clients use the controller or hub class name. Two types from different namespaces can therefore end up with the same name, for example `A.Contracts.Item` and `B.Contracts.Item`. The same goes for two controllers or hubs with the same class name. SignWeave never renames anything on its own. Generation fails instead, with one error that lists every collision for the target:
+
+```
+Type name collision for target 'typescript': 'A.Contracts.Item' and 'B.Contracts.Item' would both be emitted as 'Item'. Rename one of them with [ClientRename("…")] (optionally scoped with Targets = …).
+```
+
+To fix it, rename one side, either for every target or only for the targets that clash:
+
+```csharp
+[ClientRename("LegacyItem")]                                   // all targets
+[ClientRename("LegacyItem", Targets = new[] { "typescript" })] // only the typescript target
+```
+
+The check runs per target after filters and renames, so an excluded type is never reported. Some rules differ by target:
+
+- TypeScript (`typescript`, `vue`, `react`) can't overload by generic arity, so `Page` and `Page<T>` collide. The `dotnet` target allows both.
+- Names that the generator imports next to your types are reserved:
+  - TypeScript: `ApiError` and `HttpAdapter` for types used in REST signatures, and `HubConnection` and `Unsubscribe` for types used in hub signatures.
+  - `dotnet`: `DateOnly` and `TimeOnly`, and the `Microsoft.AspNetCore.SignalR.Client` type names for types used in hub signatures.
+
 ## Forcing the REST JSON naming policy (escape hatch)
 
 Normally `JsonOptionsDetector` reads your backend's `Program.cs` to infer the REST

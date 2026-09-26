@@ -1,0 +1,328 @@
+using SignWeave.Core.IR;
+
+namespace SignWeave.Roslyn.Extraction;
+
+/// <summary>
+/// Fails extraction when two identifiers would clash in the generated output for the current
+/// target (issue #54). Emitters reduce every type to its (possibly <c>[ClientRename]</c>d)
+/// simple name and every controller/hub to a client name, so two source symbols from different
+/// namespaces can land on the same identifier — silently merged interfaces in TypeScript, CS0101
+/// in C#. The generator never auto-renames; it reports every clash in one
+/// <see cref="ExtractionException"/> and points at <c>[ClientRename]</c>.
+/// </summary>
+/// <remarks>
+/// Runs on the per-target model, i.e. after filters and renames: excluded symbols never take
+/// part, and a target-scoped rename resolves a clash only for the targets it names.
+/// </remarks>
+internal static class NameCollisionValidator
+{
+    private const string Hint = "[ClientRename(\"…\")] (optionally scoped with Targets = …).";
+
+    private enum TargetFamily
+    {
+        TypeScript,
+        DotNet,
+
+        /// <summary>
+        /// A target outside the known adapters (e.g. <see cref="ExtractionOptions.Target"/>'s
+        /// <c>"default"</c>). Its model may feed any adapter, so it gets the strictest rules:
+        /// the name-only key (which subsumes the .NET name-plus-arity key) and every adapter's
+        /// reserved names.
+        /// </summary>
+        Unknown,
+    }
+
+    /// <summary>Where a reserved name clashes with a schema type of the same name.</summary>
+    private enum ReservedScope
+    {
+        /// <summary>Every emitted type — the name is in scope project-wide.</summary>
+        Everywhere,
+
+        /// <summary>Types named directly in a REST operation's parameters, body or responses.</summary>
+        RestSignatures,
+
+        /// <summary>Types named directly in a hub server method's parameters/return or a receiver's parameters.</summary>
+        HubSignatures,
+    }
+
+    private sealed record ReservedName(string Name, string Description, ReservedScope Scope);
+
+    /// <summary>
+    /// Fixed generator-owned identifiers that share a TypeScript module with imported schema
+    /// types. Only the modules that import schema types matter: <c>rest-client.ts</c> and
+    /// <c>hub-client.ts</c> import exactly the types named in their signatures (see the TS
+    /// emitters' <c>BuildSchemaImport</c>); <c>runtime/http-adapter.ts</c> (<c>HttpRequest</c>,
+    /// <c>HttpResponse</c>) and the Vue/React wrappers import no schema types. <c>ApiError</c> is
+    /// treated as reserved even when the model happens not to need its import.
+    /// </summary>
+    private static readonly ReservedName[] TypeScriptReserved =
+    [
+        new("ApiError", "the generator-owned 'ApiError' imported into rest-client.ts", ReservedScope.RestSignatures),
+        new("HttpAdapter", "the generator-owned 'HttpAdapter' imported into rest-client.ts", ReservedScope.RestSignatures),
+        new("HubConnection", "'HubConnection' imported into hub-client.ts from @microsoft/signalr", ReservedScope.HubSignatures),
+        new("Unsubscribe", "the generator-owned 'Unsubscribe' declared in hub-client.ts", ReservedScope.HubSignatures),
+    ];
+
+    /// <summary>
+    /// Fixed names that actually clash with a contract in the generated .NET project. Contracts
+    /// live in <c>{root}.Contracts</c>, and <c>Rest/RestClients.cs</c> imports nothing besides
+    /// that namespace. Two other sources of names do clash:
+    /// <list type="bullet">
+    ///   <item><c>Internal/GlobalUsings.cs</c> declares project-wide <c>global using DateOnly</c> /
+    ///   <c>TimeOnly</c> aliases, and those primitives are rendered unqualified. A contract of that
+    ///   name binds first (namespace members and namespace-level usings win over global usings),
+    ///   silently retyping every DateOnly/TimeOnly field.</item>
+    ///   <item><c>Hubs/HubClients.cs</c> has <c>using Microsoft.AspNetCore.SignalR.Client;</c> next to
+    ///   <c>using {root}.Contracts;</c>. A contract sharing a name with a public type of that
+    ///   namespace (Microsoft.AspNetCore.SignalR.Client 8.0) is an ambiguous reference (CS0104)
+    ///   wherever a hub signature names it.</item>
+    /// </list>
+    /// </summary>
+    private static readonly ReservedName[] DotNetReserved =
+    [
+        new("DateOnly", "the generator-owned global using alias 'DateOnly' in Internal/GlobalUsings.cs", ReservedScope.Everywhere),
+        new("TimeOnly", "the generator-owned global using alias 'TimeOnly' in Internal/GlobalUsings.cs", ReservedScope.Everywhere),
+        .. new[]
+        {
+            "HubConnection", "HubConnectionBuilder", "HubConnectionBuilderExtensions",
+            "HubConnectionBuilderHttpExtensions", "HubConnectionExtensions", "HubConnectionOptions",
+            "HubConnectionState", "IHubConnectionBuilder", "IRetryPolicy", "RetryContext",
+        }.Select(name => new ReservedName(
+            name,
+            $"'Microsoft.AspNetCore.SignalR.Client.{name}', imported alongside the contracts into Hubs/HubClients.cs",
+            ReservedScope.HubSignatures)),
+    ];
+
+    /// <summary>
+    /// Throws an <see cref="ExtractionException"/> listing every collision group (sorted by emitted
+    /// name) when any emitted identifier clashes for <paramref name="target"/>.
+    /// </summary>
+    /// <param name="target">The extraction target (<see cref="ExtractionOptions.Target"/>).</param>
+    /// <param name="types">The emitted type definitions — already filtered and renamed for the target.</param>
+    /// <param name="rest">Each included REST resource with its controller's full name.</param>
+    /// <param name="hubs">Each included hub with its hub class's full name.</param>
+    public static void Validate(
+        string target,
+        IReadOnlyList<TypeDefinition> types,
+        IReadOnlyList<(string SourceName, RestResource Resource)> rest,
+        IReadOnlyList<(string SourceName, HubContract Hub)> hubs)
+    {
+        var family = FamilyOf(target);
+        var collisions = new List<(string EmittedName, string Message)>();
+
+        collisions.AddRange(TypeCollisions(target, family, types, rest, hubs));
+        collisions.AddRange(ClientCollisions(
+            target, "Client", "controllers", rest.Select(r => (r.SourceName, r.Resource.Name + "Client"))));
+        collisions.AddRange(ClientCollisions(
+            target, "Hub client", "hubs", hubs.Select(h => (h.SourceName, h.Hub.Name + "HubClient"))));
+
+        if (collisions.Count == 0)
+            return;
+
+        var messages = collisions
+            .OrderBy(c => c.EmittedName, StringComparer.Ordinal)
+            .ThenBy(c => c.Message, StringComparer.Ordinal)
+            .Select(c => c.Message)
+            .ToList();
+
+        throw new ExtractionException(messages.Count == 1
+            ? messages[0]
+            : $"Found {messages.Count} output-name collisions:\n" + string.Join("\n", messages.Select(m => "  - " + m)));
+    }
+
+    private static IEnumerable<(string EmittedName, string Message)> TypeCollisions(
+        string target,
+        TargetFamily family,
+        IReadOnlyList<TypeDefinition> types,
+        IReadOnlyList<(string SourceName, RestResource Resource)> rest,
+        IReadOnlyList<(string SourceName, HubContract Hub)> hubs)
+    {
+        // One entry per emitted source type. A polymorphic base record ("Foo") and its union
+        // ("Foo:union") are the same source type under the same name — each emitter emits only
+        // one of them under that identifier — so they fold into one entry instead of colliding.
+        var emitted = new SortedDictionary<string, (string Name, int Arity)>(StringComparer.Ordinal);
+        foreach (var type in types)
+        {
+            if (type is PrimitiveType)
+                continue;
+
+            var sourceName = StripUnionSuffix(type.Id.Value);
+            var arity = type is RecordType record ? record.TypeParameters.Count : 0;
+            emitted[sourceName] = emitted.TryGetValue(sourceName, out var existing)
+                ? (existing.Name, Math.Max(existing.Arity, arity))
+                : (type.Name, arity);
+        }
+
+        var restReferenced = CollectReferencedIds(rest.SelectMany(r => r.Resource.Operations).SelectMany(RestSignatureTypes));
+        var hubReferenced = CollectReferencedIds(hubs.SelectMany(h => HubSignatureTypes(h.Hub)));
+        var reserved = ReservedNamesFor(family);
+
+        foreach (var group in emitted.GroupBy(e => CollisionKey(family, e.Value.Name, e.Value.Arity), StringComparer.Ordinal))
+        {
+            var sources = group.Select(e => e.Key).ToList();
+            var (name, arity) = group.First().Value;
+
+            // Reserved names are all non-generic: in .NET a generic contract of that name can
+            // coexist with them, in TypeScript it cannot (same key rule as above).
+            var clash = (family != TargetFamily.DotNet || arity == 0)
+                && reserved.TryGetValue(name, out var reservedName)
+                && sources.Any(s => InScope(reservedName.Scope, s, restReferenced, hubReferenced))
+                ? reservedName
+                : null;
+
+            if (sources.Count < 2 && clash is null)
+                continue;
+
+            var emittedName = DisplayName(family, name, arity);
+            yield return (emittedName, TypeCollisionMessage(target, sources, emittedName, clash));
+        }
+    }
+
+    private static string TypeCollisionMessage(string target, IReadOnlyList<string> sources, string emittedName, ReservedName? clash)
+    {
+        var quoted = JoinQuoted(sources);
+        var message = $"Type name collision for target '{target}': ";
+
+        if (sources.Count == 1)
+        {
+            return message + $"{quoted} would be emitted as '{emittedName}', which clashes with {clash!.Description}. "
+                + "Rename it with " + Hint;
+        }
+
+        message += $"{quoted} would {(sources.Count == 2 ? "both" : "all")} be emitted as '{emittedName}'";
+        if (clash is not null)
+            return message + $", which also clashes with {clash.Description}. Rename them with " + Hint;
+
+        return message + $". Rename {(sources.Count == 2 ? "one" : "all but one")} of them with " + Hint;
+    }
+
+    private static IEnumerable<(string EmittedName, string Message)> ClientCollisions(
+        string target,
+        string kind,
+        string sourceKind,
+        IEnumerable<(string SourceName, string ClientName)> clients)
+    {
+        foreach (var group in clients.GroupBy(c => c.ClientName, StringComparer.Ordinal))
+        {
+            var sources = group.Select(c => c.SourceName).Order(StringComparer.Ordinal).ToList();
+            if (sources.Count < 2)
+                continue;
+
+            yield return (group.Key,
+                $"{kind} name collision for target '{target}': {sourceKind} {JoinQuoted(sources)} would "
+                + $"{(sources.Count == 2 ? "both" : "all")} be emitted as '{group.Key}'. "
+                + $"Rename {(sources.Count == 2 ? "one" : "all but one")} of them with " + Hint);
+        }
+    }
+
+    private static TargetFamily FamilyOf(string target) => target switch
+    {
+        "typescript" or "vue" or "react" => TargetFamily.TypeScript,
+        "dotnet" => TargetFamily.DotNet,
+        _ => TargetFamily.Unknown,
+    };
+
+    /// <summary>
+    /// TypeScript has no overloading by arity, so <c>Page</c> and <c>Page&lt;T&gt;</c> are one
+    /// identifier; C# declares them side by side, so .NET keys on name plus arity.
+    /// </summary>
+    private static string CollisionKey(TargetFamily family, string name, int arity)
+        => family == TargetFamily.DotNet ? $"{name}`{arity}" : name;
+
+    private static string DisplayName(TargetFamily family, string name, int arity)
+        => family == TargetFamily.DotNet && arity > 0 ? $"{name}<{new string(',', arity - 1)}>" : name;
+
+    private static Dictionary<string, ReservedName> ReservedNamesFor(TargetFamily family)
+    {
+        var names = family switch
+        {
+            TargetFamily.TypeScript => TypeScriptReserved,
+            TargetFamily.DotNet => DotNetReserved,
+            _ => [.. TypeScriptReserved, .. DotNetReserved],
+        };
+
+        // Unknown targets merge both lists; "HubConnection" appears in each — keep the first.
+        var byName = new Dictionary<string, ReservedName>(StringComparer.Ordinal);
+        foreach (var name in names)
+            byName.TryAdd(name.Name, name);
+        return byName;
+    }
+
+    private static bool InScope(ReservedScope scope, string sourceName, HashSet<string> restReferenced, HashSet<string> hubReferenced)
+        => scope switch
+        {
+            ReservedScope.RestSignatures => restReferenced.Contains(sourceName),
+            ReservedScope.HubSignatures => hubReferenced.Contains(sourceName),
+            _ => true,
+        };
+
+    private static IEnumerable<TypeRef> RestSignatureTypes(RestOperation op)
+    {
+        foreach (var p in op.Parameters)
+            yield return p.Type;
+        if (op.Body is not null)
+            yield return op.Body.Type;
+        foreach (var r in op.Responses)
+            if (r.Type is not null)
+                yield return r.Type;
+    }
+
+    private static IEnumerable<TypeRef> HubSignatureTypes(HubContract hub)
+    {
+        foreach (var method in hub.ServerMethods)
+        {
+            foreach (var p in method.Parameters)
+                yield return p.Type;
+            if (method.ReturnType is not null)
+                yield return method.ReturnType;
+        }
+        foreach (var method in hub.ReceiverMethods)
+            foreach (var p in method.Parameters)
+                yield return p.Type;
+    }
+
+    /// <summary>
+    /// The ids of every named type a signature spells out, including generic arguments and
+    /// collection elements — the same walk the TS emitters use to build their import lists.
+    /// </summary>
+    private static HashSet<string> CollectReferencedIds(IEnumerable<TypeRef> typeRefs)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var typeRef in typeRefs)
+            Collect(typeRef, ids);
+        return ids;
+
+        static void Collect(TypeRef typeRef, HashSet<string> ids)
+        {
+            switch (typeRef)
+            {
+                case NamedTypeRef named:
+                    ids.Add(StripUnionSuffix(named.Target.Value));
+                    foreach (var arg in named.TypeArguments)
+                        Collect(arg, ids);
+                    break;
+                case ArrayTypeRef arr:
+                    Collect(arr.Element, ids);
+                    break;
+                case ListTypeRef list:
+                    Collect(list.Element, ids);
+                    break;
+                case MapTypeRef map:
+                    Collect(map.Key, ids);
+                    Collect(map.Value, ids);
+                    break;
+            }
+        }
+    }
+
+    private static string JoinQuoted(IReadOnlyList<string> names)
+    {
+        var quoted = names.Select(n => $"'{n}'").ToList();
+        return quoted.Count == 1
+            ? quoted[0]
+            : string.Join(", ", quoted.Take(quoted.Count - 1)) + " and " + quoted[^1];
+    }
+
+    private static string StripUnionSuffix(string id)
+        => id.EndsWith(":union", StringComparison.Ordinal) ? id[..^":union".Length] : id;
+}

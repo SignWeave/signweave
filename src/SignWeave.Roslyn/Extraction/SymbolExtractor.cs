@@ -92,20 +92,26 @@ public static class SymbolExtractor
         // Extracting REST/Hub also registers their parameter/return types via TypeRefBuilder,
         // but TypeGraphWalker has already visited them. Run extraction last to keep the
         // registry stable.
+        // Each resource/hub keeps its source class's full name alongside, for the collision report.
         var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls ?? false;
-        var rest = discovery.Controllers
-            .Select(c => RestExtractor.Extract(c, registry, filter, lowercaseUrls))
-            .Where(r => r is not null)
-            .Select(r => r!)
-            .OrderBy(r => r.Name, StringComparer.Ordinal)
+        var restBySource = discovery.Controllers
+            .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(c, registry, filter, lowercaseUrls)))
+            .Where(r => r.Resource is not null)
+            .Select(r => (r.SourceName, Resource: r.Resource!))
+            .OrderBy(r => r.Resource.Name, StringComparer.Ordinal)
             .ToList();
 
-        var hubs = discovery.Hubs
-            .Select(h => HubExtractor.Extract(h, registry, filter, warnings))
-            .Where(h => h is not null)
-            .Select(h => h!)
-            .OrderBy(h => h.Name, StringComparer.Ordinal)
+        var hubsBySource = discovery.Hubs
+            .Select(h => (SourceName: h.HubClass.ToDisplayString(), Hub: HubExtractor.Extract(h, registry, filter, warnings)))
+            .Where(h => h.Hub is not null)
+            .Select(h => (h.SourceName, Hub: h.Hub!))
+            .OrderBy(h => h.Hub.Name, StringComparer.Ordinal)
             .ToList();
+
+        var types = registry.SnapshotOrdered();
+
+        // Fail before building the model if two emitted identifiers would clash for this target (#54).
+        NameCollisionValidator.Validate(filter.TargetName, types, restBySource, hubsBySource);
 
         var model = new Model
         {
@@ -117,9 +123,9 @@ public static class SymbolExtractor
                 ExtractedAt = DateTimeOffset.UtcNow,
                 SourceCommitSha = null,
             },
-            Types = registry.SnapshotOrdered(),
-            Hubs = hubs,
-            Rest = rest,
+            Types = types,
+            Hubs = hubsBySource.Select(h => h.Hub).ToList(),
+            Rest = restBySource.Select(r => r.Resource).ToList(),
             Serialization = serialization,
         };
 
