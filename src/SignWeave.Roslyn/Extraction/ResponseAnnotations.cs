@@ -22,13 +22,14 @@ internal static class ResponseAnnotations
 
     /// <summary>
     /// The annotated arms of <paramref name="action"/>; for a status declared on both the action
-    /// and the controller, the action wins. An untyped annotation takes the declared return type
-    /// for a success status and the default error type for an error status (ApiExplorer rules).
+    /// and the controller, the action wins. An untyped annotation takes the declared success
+    /// body — every body the return type's success arm carries — for a success status, and the
+    /// default error type for an error status (ApiExplorer rules).
     /// </summary>
     public static IReadOnlyList<RestResponse> Read(
         IMethodSymbol action,
         INamedTypeSymbol controller,
-        TypeRef? declaredSuccessBody,
+        RestResponse? declaredSuccess,
         TypeRegistry registry)
     {
         var annotations = new Dictionary<int, Annotation>();
@@ -40,14 +41,18 @@ internal static class ResponseAnnotations
 
         var defaultError = DefaultErrorBody(action, controller, registry);
         return annotations.Values
-            .Select(a => new RestResponse
+            .Select(a => a switch
             {
-                StatusCode = a.StatusCode,
-                Type = a.ExplicitlyVoid ? null
-                    : a.Type is not null ? TypeRefBuilder.Build(a.Type, registry)
-                    : a.StatusCode is >= 200 and < 300 ? declaredSuccessBody
-                    : a.StatusCode >= 400 ? defaultError
-                    : null,
+                { ExplicitlyVoid: true } => new RestResponse { StatusCode = a.StatusCode },
+                { Type: { } type } => new RestResponse { StatusCode = a.StatusCode, Type = TypeRefBuilder.Build(type, registry) },
+                { StatusCode: >= 200 and < 300 } => new RestResponse
+                {
+                    StatusCode = a.StatusCode,
+                    BodyTypes = declaredSuccess?.BodyTypes ?? [],
+                    IsBodyOptional = declaredSuccess?.IsBodyOptional ?? false,
+                },
+                { StatusCode: >= 400 } => new RestResponse { StatusCode = a.StatusCode, Type = defaultError },
+                _ => new RestResponse { StatusCode = a.StatusCode },
             })
             .ToList();
     }
@@ -55,7 +60,8 @@ internal static class ResponseAnnotations
     /// <summary>The types the annotations name, so the type-graph walker can emit them.</summary>
     public static IEnumerable<ITypeSymbol> ReferencedTypes(IMethodSymbol action, INamedTypeSymbol controller)
     {
-        var symbols = new ISymbol[] { action }.Concat(ClassChain(controller));
+        // Same holders as DefaultErrorBody, including an assembly-level [ProducesErrorResponseType].
+        var symbols = new ISymbol[] { action }.Concat(ClassChain(controller)).Append(controller.ContainingAssembly);
         foreach (var attribute in symbols.SelectMany(s => s.GetAttributes()))
         {
             if (ProducedType(attribute) is { } produced)

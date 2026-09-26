@@ -193,7 +193,7 @@ internal static class RestExtractor
         // all merged by status (ADR 0017).
         var handlerArms = BuildResponses(method.ReturnType, registry, warn);
         var annotatedArms = ResponseAnnotations.Read(
-            method, controller, handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300)?.Type, registry);
+            method, controller, handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry);
         var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
         var responses = ResponseMerger.MergeByStatus(
             handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode))

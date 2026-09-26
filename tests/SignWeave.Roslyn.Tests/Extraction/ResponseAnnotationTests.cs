@@ -145,6 +145,46 @@ public sealed class ResponseAnnotationTests
     }
 
     [Fact]
+    public void Assembly_Level_Error_Response_Type_Is_Emitted()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Mvc;
+            [assembly: ProducesErrorResponseType(typeof(Test.ErrorDto))]
+            namespace Test;
+            public sealed record ErrorDto(string Code);
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [HttpGet, ProducesResponseType(404)] public IActionResult Get() => default!; }
+            """);
+
+        var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "Test",
+            Target = "typescript",
+        }).Model;
+
+        var notFound = Assert.Single(model.Rest.Single().Operations.Single().Responses, r => r.StatusCode == 404);
+        Assert.Equal("Test.ErrorDto", Body(notFound));
+        Assert.Contains(model.Types, t => t.Name == "ErrorDto");
+    }
+
+    [Fact]
+    public void Untyped_Success_Annotation_Keeps_Every_Merged_Body_Of_The_Return_Type()
+    {
+        var result = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpGet, ProducesResponseType(200)]
+                public Results<Ok<Dto>, JsonHttpResult<ErrorDto>> Get() => default!;
+            }
+            """);
+
+        var ok = Assert.Single(Responses(result), r => r.StatusCode == 200);
+        Assert.Equal(["Test.Dto", "Test.ErrorDto"], ok.BodyTypes.Select(t => Assert.IsType<NamedTypeRef>(t).Target.Value));
+    }
+
+    [Fact]
     public void Controller_Level_Annotations_Apply_To_Every_Action()
     {
         var result = Extract("""
