@@ -173,7 +173,27 @@ public Results<Created<ItemDto>, ValidationProblem, Conflict<ProblemDetails>> Cr
 - **Extension members:** these (e.g. `traceId`) are written next to the standard members. TypeScript exposes them through an index signature (`[key: string]: unknown`). In .NET they land in `Extensions` (a `[JsonExtensionData]` dictionary of `JsonElement`).
 - **`ValidationProblem`:** maps to a 400 whose body is `HttpValidationProblemDetails`, adding a required `errors: { [field]: string[] }`. MVC's `ValidationProblemDetails` is available under that name too.
 - **Your own subclasses:** a type like `class OutOfStockProblem : ProblemDetails` inherits the standard members in the client.
-- **`ProblemHttpResult`** (`TypedResults.Problem(...)`): its status code is only known at runtime, so it can't be part of the typed result. Generation warns about it, and those responses arrive in the catch-all arm. Prefer status-typed results such as `NotFound<ProblemDetails>` whenever the status is fixed.
+- **`ProblemHttpResult`** (`TypedResults.Problem(...)`): its status code is only known at runtime, so it can't be part of the typed result. Prefer status-typed results such as `NotFound<ProblemDetails>` whenever the status is fixed. Otherwise declare the statuses with `[ProducesResponseType<ProblemDetails>(404)]` (see below). Without either, generation warns, and those responses arrive in the catch-all arm.
+
+## Response annotations (`[ProducesResponseType]`)
+
+When the return type can't describe a response, SignWeave reads the same annotations as MVC's ApiExplorer (and therefore your OpenAPI document). Typical cases are a `ProblemHttpResult`, or an untyped `IActionResult`.
+
+```csharp
+[HttpGet("{id}")]
+[ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+public Results<Ok<ItemDto>, ProblemHttpResult> Get(Guid id) => ...;
+
+[HttpDelete("{id}")]
+[ProducesResponseType(StatusCodes.Status204NoContent)]
+[ProducesResponseType(StatusCodes.Status404NotFound)]   // untyped error: ProblemDetails under [ApiController]
+public IActionResult Delete(Guid id) => ...;
+```
+
+- **Where:** annotations on the action and on the controller (or its base classes) are read. For the same status, the action's annotation wins.
+- **Precedence over `Results<…>`:** for a status an annotation declares, the annotation replaces the arm from `Results<…>`.
+- **Untyped annotations:** a success status takes the declared return type. An error status takes `[ProducesErrorResponseType]`, otherwise `ProblemDetails` under `[ApiController]`.
+- **Not read:** `[ProducesDefaultResponseType]` and API conventions.
 
 ## Forcing the REST JSON naming policy (escape hatch)
 
