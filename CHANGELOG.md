@@ -7,41 +7,79 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- All targets: `[ProducesResponseType]` (every form, including `<T>`) and `[ProducesErrorResponseType]` on actions, controllers and base classes are now read with MVC ApiExplorer semantics (ADR 0019).
-  - For a status an annotation declares, it replaces the arm from `Results<…>`.
-  - An untyped success status takes the declared return type; an untyped error status takes the error response type, which defaults to `ProblemDetails` under `[ApiController]`.
-  - This types the statuses of a `ProblemHttpResult` and of untyped `IActionResult` endpoints. The `ProblemHttpResult` warning now only fires when no error annotation covers it. (#52)
-- All targets: `ProblemDetails`, `HttpValidationProblemDetails` and `ValidationProblemDetails` are now well-known types (ADR 0016). They are emitted whenever the API references them (e.g. `NotFound<ProblemDetails>`), regardless of include/exclude. They have fixed RFC 9457 member names and top-level extension members: a TS index signature, and a .NET `[JsonExtensionData] Extensions`. User subclasses inherit from them. `ValidationProblem` now maps to 400 with an `HttpValidationProblemDetails` body instead of no body. `ProblemHttpResult` is still left out of the typed result, because its status is only known at runtime, but it now produces a generation warning instead of being dropped silently. Previously these bodies were dangling references that broke the generated clients. (#43)
-- `serialization.rest.enumNaming` in `signweave.yaml` now actually forces string enum emission with the given naming policy for the REST surface, overriding both detection and the numeric-enum framework default. Previously documented (ADR 0009) but never consumed. (#37)
-- `dotnet` target: new target options `rootNamespace` (root namespace and csproj/assembly name, default `<Backend>.Client`) and `clientName` (prefix for `<Name>Client`, `<Name>ClientOptions` and `Add<Name>Client()`, default the backend project name) in `signweave.yaml`. The MSBuild integration gains a matching `ClientName` item metadata; `RootNamespace`/`ClientName` metadata wins over the YAML options, and both are validated as C# names. (#42)
+## [1.0.0-alpha.2] - 2026-09-27
 
-### Fixed
-- `dotnet` target: a single-response operation whose body is a value type (e.g. `ActionResult<int>`, `Ok<bool>`, a `Guid` or an enum) no longer generates `DeserializeAsync<int>(…) ?? throw …`, which failed to compile (CS0019). Value types are now read as `T?`, which keeps the "server returned null body" check. (#99)
-- `dotnet` target: `FacadeEmitter`/`OptionsEmitter`/`DiExtensionsEmitter` now sanitize the backend project name before using it as a C# type/method-name prefix, so a dotted project file name (e.g. `MyCompany.Core.csproj`) no longer produces invalid identifiers (`MyCompany.CoreClient`) and hundreds of compile errors on the generated client. (#36)
-- All targets: a DTO member marked `[JsonExtensionData]` is now modelled as additional properties (ADR 0016) instead of an ordinary field. It becomes a TS index signature and a .NET `[JsonExtensionData]` dictionary, matching the wire, where its entries sit at the top level of the object. A member redeclared on top of a base that already has one (e.g. a `ProblemDetails` subclass), or several on one type, produce a warning, because System.Text.Json rejects both at runtime. (#49)
-- All targets: a DTO that inherits from a plain (non-polymorphic) base class now keeps the inherited fields. TS-family interfaces include the base chain's fields, and the .NET client emits the base as a non-sealed record with the derived record forwarding its parameters (`: BaseDto(BaseId, BaseName)`). A base that is excluded for the target, or generic, is flattened into the derived type with its type arguments substituted. Previously every inherited field was silently dropped. (#92)
-- `dotnet` target: DTO members with a server-side `[JsonPropertyName]` override now emit `[property: JsonPropertyName("…")]` on the generated record parameter. Previously the client's naming policy renamed them, so their values never deserialized (e.g. `user_id` expected as `userId`, silently left at its default). (#93)
-- `dotnet` target: a polymorphic union variant whose base record declares its own primary-constructor parameters (e.g. `JobCommand(Guid JobId)` -> `PrintCommand(Guid JobId, string Message)`) now forwards those parameters through the base constructor call (`: JobCommand(JobId)`) instead of emitting an invalid parameterless base call (`CS1729`). TS-family targets (`schema.ts`, shared by React/Vue) now include the inherited field in the variant's interface instead of silently dropping it from the wire contract. (#40)
-- `typescript`, `vue`, `react` and `dotnet` targets: a type-level `[ClientRename]` now reaches the generated code (declarations, references, union variants, base types and TS `import type` lists) instead of only the IR. Generation now fails when two emitted names would collide for a target, for example two types, controllers or hubs with the same simple name in different namespaces, or a type named like a generator-owned identifier such as `ApiError`. Previously these collisions went through silently as merged TS interfaces or duplicate C# declarations. The error lists every collision with the source types' full names and suggests `[ClientRename]`. (#54)
-
-### Changed
-- **BREAKING** — `typescript`, `vue`, `react` targets: the catch-all arm of a multi-status result is now `{ status: number; body: string; unexpected: true }`, and declared arms carry `unexpected?: false` (ADR 0020). The old catch-all's `status: number` overlapped every declared status, so `if (r.status === 200)` left `r.body` as `T | string`. After ruling out `r.unexpected`, `r.status` now narrows to the declared arm. (#98)
-- **BREAKING** — all targets: REST operations now carry 401/403 arms derived from their authorization metadata (ADR 0018):
-  - `[Authorize]` and `AuthorizeAttribute` subclasses on the action, controller or base classes add a bodyless 401.
-  - A `Policy`, `Roles` or a custom subclass also adds a 403.
-  - `[AllowAnonymous]` anywhere wins.
+### BREAKING
+- **Tooling needs .NET 10.** `SignWeave.Cli` and the `SignWeave.Build` task now target `net10.0` (alpha.1: `net8.0`), so consumers need a .NET 10 SDK or runtime to generate clients. All tests and samples moved to `net10.0` as well.
+- `dotnet` target: **unified-client façade** (ADR 0012, #6).
+  - New `{Project}Client` with `Rest.{Controller}` and `Hubs.{Hub}` groups, and a singleton `services.Add{Project}Client(...)`.
+  - New `{Project}ClientOptions`: `BaseAddress`, `AccessTokenProvider`, `ConfigureJson`, `ConfigureHttpClient`, `ConfigureAllHubs`, and per hub `AutoReconnect` (default `true`) and `Configure`.
+  - REST bearer auth goes through a generated `BearerTokenDelegatingHandler`.
+  - Hub clients connect lazily and idempotently, with `StartAsync`/`StopAsync`/`RestartAsync`, `State`, `ConnectionId` and `OnReconnecting`/`OnReconnected`/`OnClosed` (#1).
+  - The public `HubConnection Connection` accessor was removed.
+- All targets: **multi-status responses** (ADR 0013, #7).
+  - `Results<…>`/`TypedResults` return types are extracted.
+  - The TypeScript family returns a status-discriminated union for operations with two or more statuses; .NET returns a sealed-record union.
+  - The runtime adapters return non-2xx responses as data instead of throwing.
+- All targets: response arms that share a status code are merged into one arm (ADR 0017) instead of keeping only the first.
+  - `Results<Ok<A>, Ok<B>>` types the 200 body as `A | B` in TypeScript and as `JsonElement` in .NET, with a generation warning.
+  - `Results<NotFound, NotFound<ProblemDetails>>` gives an optional body in either order: TS `body?: ProblemDetails`, .NET `NotFound(ProblemDetails? Value)`. It is parsed only when the response actually has one.
+  - Arms are ordered success first, then by ascending status code. IR: `RestResponse` gains `BodyTypes`/`IsBodyOptional`. (#44)
+- All targets: REST operations carry 401/403 arms derived from their authorization metadata (ADR 0018).
+  - `[Authorize]` and `AuthorizeAttribute` subclasses on the action, controller or base classes add a bodyless 401; a `Policy`, `Roles` or a custom subclass also adds a 403. `[AllowAnonymous]` anywhere wins.
   - Derived arms merge with the handler's own arms of the same status.
   - An authenticated endpoint that returned a bare `T` becomes a status-discriminated result.
   - SignalR hubs are not covered (#46); fallback policies are not detected (#53). (#44)
-- **BREAKING** — all targets: response arms that share a status code are now merged into one arm (ADR 0017) instead of keeping only the first.
-  - `Results<Ok<A>, Ok<B>>` types the 200 body as `A | B` in TypeScript and as `JsonElement` in .NET, with a generation warning.
-  - `Results<NotFound, NotFound<ProblemDetails>>` gives an optional body in either order: TS `body?: ProblemDetails`, .NET `NotFound(ProblemDetails? Value)`. It is parsed only when the response actually has one.
-  - Arms are now ordered success first, then by ascending status code, rather than by type-argument order.
-  - IR: `RestResponse` gains `BodyTypes`/`IsBodyOptional`. (#44)
-- `signweave.yaml` target `options:` are now forwarded to the generators and validated when the config loads: unknown keys, non-string values, invalid names, and options on targets whose adapter takes none (`typescript`, `vue`, `react`) now fail generation instead of being silently ignored. (#42)
-- All tooling, tests, and sample projects now target `net10.0` (migrated from `net8.0`).
-- The generated `.NET` client csproj now multi-targets `netstandard2.0;net8.0;net10.0` (the `net8.0` leg is retained for consumers that have not yet moved to .NET 10).
+- `typescript`, `vue`, `react` targets: the catch-all arm of a multi-status result is `{ status: number; body: string; unexpected: true }`, and declared arms carry `unexpected?: false` (ADR 0020). The old catch-all's `status: number` overlapped every declared status, so `if (r.status === 200)` left `r.body` as `T | string`. After ruling out `r.unexpected`, `r.status` narrows to the declared arm. (#98)
+- All targets: **JSON defaults follow the ASP.NET framework defaults** (ADR 0015, #7). With no `JsonStringEnumConverter` detected, enums are emitted as numbers; with `AddControllers`/`AddSignalR` present, property names fall back to camelCase.
+- `typescript`, `vue`, `react` targets: DTO members that have a default value, or were appended to a positional record, are emitted as optional (`member?: T`), so consumers reading them see `T | undefined`. (#30)
+- `dotnet` and TS-family targets: collection-typed query parameters are sent as repeated keys (`?tag=a&tag=b`) instead of a comma-joined value, a wire change. (#28)
+- `signweave.yaml` target `options:` are forwarded to the generators and validated when the config loads: unknown keys, non-string values, invalid names, and options on targets whose adapter takes none (`typescript`, `vue`, `react`) now fail generation instead of being silently ignored. (#42)
+- `typescript`, `vue`, `react` and `dotnet` targets: generation fails when two emitted names would collide for a target, for example two types, controllers or hubs with the same simple name in different namespaces, or a type named like a generator-owned identifier such as `ApiError`. Previously these went through silently as merged TS interfaces or duplicate C# declarations. The error lists every collision and suggests `[ClientRename]`. (#54)
+
+### Added
+- All targets: `ProblemDetails`, `HttpValidationProblemDetails` and `ValidationProblemDetails` are well-known types (ADR 0016).
+  - They are emitted whenever the API references them (e.g. `NotFound<ProblemDetails>`), regardless of include/exclude.
+  - They have fixed RFC 9457 member names and top-level extension members: a TS index signature, and a .NET `[JsonExtensionData] Extensions`. User subclasses inherit from them.
+  - `ValidationProblem` maps to 400 with an `HttpValidationProblemDetails` body instead of no body.
+  - `ProblemHttpResult` stays out of the typed result, because its status is only known at runtime; it now produces a generation warning instead of being dropped silently. (#43)
+- All targets: `[ProducesResponseType]` (every form, including `<T>`) and `[ProducesErrorResponseType]` on actions, controllers, base classes and the assembly are read with MVC ApiExplorer semantics (ADR 0019).
+  - For a status an annotation declares, it replaces the arm from `Results<…>`.
+  - An untyped success status takes the declared return type; an untyped error status takes the error response type, which defaults to `ProblemDetails` under `[ApiController]`.
+  - This types the statuses of a `ProblemHttpResult` and of untyped `IActionResult` endpoints. (#52)
+- `dotnet` target: target options `rootNamespace` (root namespace and csproj/assembly name, default `<Backend>.Client`) and `clientName` (prefix for `<Name>Client`, `<Name>ClientOptions` and `Add<Name>Client()`, default the backend project name) in `signweave.yaml`. The MSBuild integration gains a matching `ClientName` item metadata; `RootNamespace`/`ClientName` metadata wins over the YAML options, and both are validated as C# names. (#42)
+- All targets: types from referenced source projects are emitted (ADR 0014, #7, #8).
+- All targets: `[controller]` route tokens are resolved, and `signweave.yaml` gains `routeOptions.lowercaseUrls`. (#8)
+- `serialization.rest.propertyNaming` override in `signweave.yaml` for the REST naming policy. (#5)
+- `serialization.rest.enumNaming` in `signweave.yaml` forces string enum emission with the given naming policy for the REST surface, overriding both detection and the numeric-enum framework default. Previously documented (ADR 0009) but never consumed. (#37)
+- All targets: `[Obsolete]` on endpoints and hub methods propagates to C# `[Obsolete]` and TS `@deprecated`. (#33)
+- Build-time warning for a `CancellationToken` parameter on a non-streaming hub method. (#22)
+- Samples: `SampleAuthBackend` with the `auth-vue` frontend (JWT, protected hub, token expiry); a multi-status `ItemsController` demonstrating ProblemDetails bodies; `OrderTrackingHub.GetSnapshot`; `SampleBackend.Models` for cross-project DTOs; the Blazor sample migrated to the façade.
+
+### Changed
+- The generated `.NET` client csproj multi-targets `netstandard2.0;net8.0;net10.0` (the `net8.0` leg is kept for consumers that haven't moved to .NET 10).
+- `vue` target: the generated hub composable enables automatic reconnect. (#12)
+- Dependency updates: Roslyn 4.14 with aligned `Microsoft.Build.*`, Scriban 7.2.5, ASP.NET Core 10.0.x packages, and `System.Security.Cryptography.Xml` past NU1903. (#14)
+
+### Fixed
+- All targets: the `// Generated by SignWeave …` banner carries the package version including its pre-release suffix (e.g. `1.0.0-alpha.2`) instead of the pinned assembly version `1.0.0`. (#55)
+- `dotnet` target: a single-response operation whose body is a value type (e.g. `ActionResult<int>`, `Ok<bool>`, a `Guid` or an enum) no longer generates `DeserializeAsync<int>(…) ?? throw …`, which failed to compile (CS0019). (#99)
+- All targets: a DTO that inherits from a plain (non-polymorphic) base class keeps the inherited fields. TS-family interfaces include the base chain's fields; the .NET client emits the base as a non-sealed record and forwards its parameters. A base that is excluded for the target, or generic, is flattened with its type arguments substituted. (#92)
+- `dotnet` target: DTO members with a server-side `[JsonPropertyName]` override emit `[property: JsonPropertyName("…")]`, so the client's naming policy no longer renames them and their values deserialize. (#93)
+- All targets: a DTO member marked `[JsonExtensionData]` is modelled as additional properties (ADR 0016) instead of an ordinary field, matching the wire. A member redeclared on top of a base that already has one, or several on one type, produce a warning. (#49)
+- `typescript`, `vue`, `react` and `dotnet` targets: a type-level `[ClientRename]` reaches the generated code (declarations, references, union variants, base types and TS `import type` lists) instead of only the IR. (#54)
+- `dotnet` target: a polymorphic union variant whose base record declares its own primary-constructor parameters forwards them through the base constructor call instead of emitting an invalid parameterless call (CS1729); TS-family targets include the inherited field in the variant's interface. (#40)
+- `dotnet` target: the backend project name is sanitized before it is used as a C# type/method-name prefix, so a dotted project file name (e.g. `MyCompany.Core.csproj`) no longer produces invalid identifiers. (#36)
+- `dotnet` target: compile errors in generated REST clients: required body before optional query params (CS1737, #25), a `body` local collision (CS0136) and `HttpMethod.Patch` on netstandard2.0 (CS0117) (#27).
+- `typescript` target: optional REST parameters follow required ones (TS1016). (#11)
+- All targets: method-level `[ClientExclude]`/`[ClientInclude]`/`[ClientRename]` are honoured on actions and hub methods. (#9)
+- Generated .NET hub client: `DisposeAsync` is atomic and idempotent (#2), with disposal/gate coordination and a `StopAsync` disposed guard.
+- `JsonOptionsDetector` traces lambdas and local functions, and falls back to a syntactic-name search when the semantic model can't resolve a helper. (#4)
+- Generated clients guard non-2xx responses on bare-return methods and skip null/undefined query parameters. (#13)
+- Hub extraction: lifecycle overrides are no longer extracted as server methods, and receiver methods are never treated as streaming.
+- A dynamic `StatusCodeHttpResult` is dropped instead of being emitted as status 0; unmapped external types fall back to `unknown`.
+- Generated .NET enums carry explicit integer values, and the enum converter attribute is emitted only for string enums.
+- TS schema imports include `MapTypeRef` keys, and `onclose` is typed so the output passes `tsc --strict`.
 
 ## [1.0.0-alpha.1] - 2026-04-22
 
