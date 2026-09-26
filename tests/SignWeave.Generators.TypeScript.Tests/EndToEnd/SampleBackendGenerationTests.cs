@@ -141,11 +141,14 @@ public sealed class SampleBackendGenerationTests
     {
         var client = ReadFile("rest-client.ts");
 
-        // ItemsController.Get returns Results<Ok<ItemDto>, NotFound, BadRequest<string>>
+        // ItemsController.Get returns Results<Ok<ItemDto>, NotFound<ProblemDetails>, BadRequest<string>>
         Assert.Contains("export interface ItemsClient {", client);
         Assert.Contains("{ status: 200; body: ItemDto }", client);
-        Assert.Contains("{ status: 404 }", client);
+        Assert.Contains("{ status: 404; body: ProblemDetails }", client);
         Assert.Contains("{ status: 400; body: string }", client);
+        // ItemsController.Create returns Results<Created<ItemDto>, ValidationProblem, Conflict<ProblemDetails>>
+        Assert.Contains("{ status: 400; body: HttpValidationProblemDetails }", client);
+        Assert.Contains("{ status: 409; body: ProblemDetails }", client);
         // catch-all always present
         Assert.Contains("{ status: number; body: string }", client);
         // switch present in factory

@@ -97,9 +97,19 @@ public sealed class SampleBackendExtractionTests
 
         var items = Assert.Single(rest, r => r.Name == "Items");
         Assert.Equal("items", items.RoutePrefix);
-        var itemsGet = Assert.Single(items.Operations);
-        Assert.Equal("Get", itemsGet.Name);
+        Assert.Equal(2, items.Operations.Count);
+        var itemsGet = Assert.Single(items.Operations, o => o.Name == "Get");
         Assert.Equal(RestMethod.Get, itemsGet.Method);
+        var itemsCreate = Assert.Single(items.Operations, o => o.Name == "Create");
+        Assert.Equal(RestMethod.Post, itemsCreate.Method);
+
+        // ProblemDetails error bodies (#43): well-known types synthesized because they're referenced.
+        Assert.Equal(new TypeId("Microsoft.AspNetCore.Mvc.ProblemDetails"),
+            Assert.IsType<NamedTypeRef>(itemsGet.Responses.Single(r => r.StatusCode == 404).Type).Target);
+        Assert.Equal(new TypeId("Microsoft.AspNetCore.Http.HttpValidationProblemDetails"),
+            Assert.IsType<NamedTypeRef>(itemsCreate.Responses.Single(r => r.StatusCode == 400).Type).Target);
+        Assert.Contains(result.Model.Types, t => t.Name == "ProblemDetails");
+        Assert.Contains(result.Model.Types, t => t.Name == "HttpValidationProblemDetails");
     }
 
     [Fact]
