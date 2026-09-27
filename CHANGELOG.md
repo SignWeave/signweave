@@ -57,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Samples: `SampleAuthBackend` with the `auth-vue` frontend (JWT, protected hub, token expiry); a multi-status `ItemsController` demonstrating ProblemDetails bodies; `OrderTrackingHub.GetSnapshot`; `SampleBackend.Models` for cross-project DTOs; the Blazor sample migrated to the façade.
 
 ### Changed
+- Packages are built with deterministic source paths (`/_/…`), so the DLLs and PDBs no longer embed the build machine's absolute paths.
 - The generated `.NET` client csproj multi-targets `netstandard2.0;net8.0;net10.0` (the `net8.0` leg is kept for consumers that haven't moved to .NET 10).
 - `vue` target: the generated hub composable enables automatic reconnect. (#12)
 - Dependency updates: Roslyn 4.14 with aligned `Microsoft.Build.*`, Scriban 7.2.5, ASP.NET Core 10.0.x packages, and `System.Security.Cryptography.Xml` past NU1903. (#14)
