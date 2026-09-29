@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0-alpha.2] - 2026-09-27
+## [1.0.0-alpha.2] - 2026-09-29
 
 ### BREAKING
 - **Tooling needs .NET 10.** `SignWeave.Cli` and the `SignWeave.Build` task now target `net10.0` (alpha.1: `net8.0`), so consumers need a .NET 10 SDK or runtime to generate clients. All tests and samples moved to `net10.0` as well.
