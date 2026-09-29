@@ -1,0 +1,116 @@
+name: Release
+
+# Pushing a v* tag builds, tests and packs that commit, scans the packages, publishes
+# them to nuget.org via Trusted Publishing (no stored API key) and creates the GitHub
+# release. A manual run (workflow_dispatch) is a dry run: everything up to and
+# including the privacy scan, nothing is published.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  pack:
+    name: Build, test, pack & scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test --no-build --configuration Release
+
+      - name: Pack
+        run: dotnet pack SignWeave.slnx --no-build --configuration Release --output artifacts
+
+      - name: Check package versions against the tag
+        if: github.ref_type == 'tag'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          shopt -s nullglob
+          packages=(artifacts/*.nupkg)
+          (( ${#packages[@]} > 0 )) || { echo "::error::No packages were produced."; exit 1; }
+          for package in "${packages[@]}"; do
+            [[ "$package" == *".${version}.nupkg" ]] || { echo "::error::$package does not match the tag version $version."; exit 1; }
+          done
+          echo "${#packages[@]} packages at version $version"
+
+      - name: Extract release notes from CHANGELOG.md
+        if: github.ref_type == 'tag'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on { print }' CHANGELOG.md > artifacts/release-notes.md
+          grep -q '[^[:space:]]' artifacts/release-notes.md || { echo "::error::CHANGELOG.md has no section for $version."; exit 1; }
+
+      - name: Privacy scan
+        env:
+          # Maintainer-held denylist; the scanner fails when it is missing and never prints entries.
+          PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}
+        run: python3 .github/scripts/privacy-scan.py artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: artifacts/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to nuget.org and GitHub
+    needs: pack
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the GitHub release
+      id-token: write   # OIDC token for NuGet Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: artifacts
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: NuGet login (OIDC → temporary API key)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Push to nuget.org
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            # Re-run after a partial failure: refresh the assets of the existing release.
+            gh release upload "$tag" artifacts/*.nupkg --clobber
+          else
+            prerelease=()
+            [[ "$tag" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$tag" artifacts/*.nupkg --verify-tag --title "$tag" --notes-file artifacts/release-notes.md "${prerelease[@]}"
+          fi

@@ -79,9 +79,34 @@ Style highlights:
 
 ## Release workflow
 
-Phases land as `--no-ff` merges to `main`. Release tags follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with pre-release qualifiers (`v1.0.0-alpha.1`, `v1.0.0-beta.1`, `v1.0.0`).
+PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with pre-release qualifiers (`v1.0.0-alpha.1`, `v1.0.0-beta.1`, `v1.0.0`).
 
 `CHANGELOG.md` tracks releases in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Every merged PR either adds a line to the `[Unreleased]` block or explains why none is needed.
+
+### Cutting a release
+
+1. In a PR:
+   - set the version in `Directory.Build.props`;
+   - turn `[Unreleased]` into `## [x.y.z-…] - YYYY-MM-DD`, with a fresh empty `[Unreleased]` above it;
+   - bump the version in the README and `docs/quickstart.md`.
+
+   Merge it once CI is green.
+2. Optional dry run: start the *Release* workflow manually (`gh workflow run release.yml`). It builds, tests, packs and scans without publishing anything.
+3. Tag the merge commit and push the tag: `git tag -a v1.0.0-alpha.2 -m "v1.0.0-alpha.2" && git push origin v1.0.0-alpha.2`.
+4. [`.github/workflows/release.yml`](.github/workflows/release.yml) then runs against the tagged commit:
+   - builds, tests and packs it, and checks that every package version matches the tag;
+   - runs the privacy scan;
+   - publishes the packages to nuget.org;
+   - creates the GitHub release, with that version's CHANGELOG section as notes and the packages attached.
+
+   A failed run can be re-run: the push uses `--skip-duplicate`, and an existing release gets its assets replaced.
+
+Packages are never pushed from a local machine. Publishing uses NuGet [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing): the workflow exchanges a GitHub OIDC token for a one-hour API key, so no key is stored anywhere. One-time setup:
+
+- **nuget.org:** the account that owns the `SignWeave.*` packages has a Trusted Publishing policy for repository owner `SignWeave`, repository `signweave` and workflow file `release.yml`.
+- **Repository secrets:**
+  - `NUGET_USER`: that account's profile name.
+  - `PRIVACY_DENYLIST`: the maintainer-held list of strings that must never ship, one entry per line. [`.github/scripts/privacy-scan.py`](.github/scripts/privacy-scan.py) documents the format. The scan fails when the secret is missing, and it never prints entries.
 
 ## License
 
