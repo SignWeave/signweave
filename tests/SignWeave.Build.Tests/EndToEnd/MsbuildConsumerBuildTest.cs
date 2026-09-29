@@ -93,6 +93,44 @@ public sealed class MsbuildConsumerBuildTest : IDisposable
         Assert.True(File.Exists(Path.Combine(generatedDir, "runtime", "http-adapter.ts")));
     }
 
+    [Fact(Timeout = 5 * 60_000)]
+    public async Task Packed_Task_Folder_Has_A_Clean_Layout_On_Every_OS()
+    {
+        var repoRoot = LocateRepoRoot();
+        var buildProj = Path.Combine(repoRoot, "src", "SignWeave.Build", "SignWeave.Build.csproj");
+        var packDir = Path.Combine(_workRoot, "layout-feed");
+
+        await RunDotnetAsync($"pack \"{buildProj}\" -c Release -o \"{packDir}\" --nologo /p:Version=1.0.0-layout");
+
+        using var package = System.IO.Compression.ZipFile.OpenRead(Path.Combine(packDir, "SignWeave.Build.1.0.0-layout.nupkg"));
+        var entries = package.Entries.Select(e => e.FullName).Where(n => n.StartsWith("tasks/", StringComparison.Ordinal)).ToList();
+
+        // A trailing '\' in PackagePath is not a folder separator for NuGet on Linux ("tasks/net10.0//X.dll"),
+        // and an explicit %(RecursiveDir) duplicates the subfolder NuGet already appends ("cs/cs/X.dll").
+        Assert.DoesNotContain(entries, n => n.Contains("//", StringComparison.Ordinal));
+        Assert.DoesNotContain(entries, HasRepeatedSegmentRun);
+
+        Assert.Contains("tasks/net10.0/SignWeave.Build.dll", entries);
+        Assert.Contains("tasks/net10.0/SignWeave.Roslyn.dll", entries);
+        Assert.Contains("tasks/net10.0/BuildHost-netcore/Microsoft.CodeAnalysis.Workspaces.MSBuild.BuildHost.dll", entries);
+        Assert.Contains("tasks/net10.0/BuildHost-netcore/de/System.CommandLine.resources.dll", entries);
+    }
+
+    // True for paths like "a/cs/cs/x" or "a/runtimes/browser/runtimes/browser/x".
+    private static bool HasRepeatedSegmentRun(string path)
+    {
+        var segments = path.Split('/');
+        for (var length = 1; length <= segments.Length / 2; length++)
+        {
+            for (var start = 0; start + 2 * length <= segments.Length; start++)
+            {
+                if (segments.AsSpan(start, length).SequenceEqual(segments.AsSpan(start + length, length)))
+                    return true;
+            }
+        }
+        return false;
+    }
+
     private static async Task RunDotnetAsync(string args)
     {
         var psi = new ProcessStartInfo("dotnet", args)

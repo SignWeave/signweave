@@ -28,8 +28,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="build\SignWeave.Build.props" Pack="true" PackagePath="build\" />
-    <None Include="build\SignWeave.Build.targets" Pack="true" PackagePath="build\" />
+    <None Include="build\SignWeave.Build.props" Pack="true" PackagePath="build/" />
+    <None Include="build\SignWeave.Build.targets" Pack="true" PackagePath="build/" />
   </ItemGroup>
 
   <!-- Publish to a side-folder so all transitive runtime DLLs (Roslyn, etc.) are gathered. -->
@@ -47,10 +47,12 @@
            travel with the package so the task can load them at runtime. -->
       <_SignWeaveTaskBinary Include="$(_SignWeavePublishDir)*.dll"
                             Exclude="$(_SignWeavePublishDir)Microsoft.Build.Framework.dll;$(_SignWeavePublishDir)Microsoft.Build.Utilities.Core.dll" />
-      <None Include="@(_SignWeaveTaskBinary)" Pack="true" PackagePath="tasks\net10.0\" />
-      <!-- Roslyn MSBuildWorkspace uses an out-of-process BuildHost; bundle the entire folder. -->
+      <None Include="@(_SignWeaveTaskBinary)" Pack="true" PackagePath="tasks/net10.0/" />
+      <!-- Roslyn MSBuildWorkspace uses an out-of-process BuildHost; bundle the entire folder.
+           Forward slashes: NuGet on Linux does not treat a trailing '\' as a folder separator.
+           No %(RecursiveDir) in PackagePath: NuGet appends each item's subfolder itself. -->
       <_SignWeaveBuildHostFile Include="$(_SignWeavePublishDir)BuildHost-netcore\**\*" />
-      <None Include="@(_SignWeaveBuildHostFile)" Pack="true" PackagePath="tasks\net10.0\BuildHost-netcore\%(RecursiveDir)" />
+      <None Include="@(_SignWeaveBuildHostFile)" Pack="true" PackagePath="tasks/net10.0/BuildHost-netcore/" />
     </ItemGroup>
   </Target>
 
