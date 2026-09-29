@@ -36,23 +36,16 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release
 
-      - name: Test
-        run: dotnet test --no-build --configuration Release
-
+      # Pack before testing: some SignWeave.Build tests pack that project in place with a
+      # test version, which overwrites the Release output a later `pack --no-build` would ship.
       - name: Pack
         run: dotnet pack SignWeave.slnx --no-build --configuration Release --output artifacts
 
-      - name: Check package versions against the tag
-        if: github.ref_type == 'tag'
+      - name: Verify package versions
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          shopt -s nullglob
-          packages=(artifacts/*.nupkg)
-          (( ${#packages[@]} > 0 )) || { echo "::error::No packages were produced."; exit 1; }
-          for package in "${packages[@]}"; do
-            [[ "$package" == *".${version}.nupkg" ]] || { echo "::error::$package does not match the tag version $version."; exit 1; }
-          done
-          echo "${#packages[@]} packages at version $version"
+          expected=""
+          [[ "$GITHUB_REF_TYPE" == tag ]] && expected="${GITHUB_REF_NAME#v}"
+          python3 .github/scripts/verify-packages.py artifacts "$expected"
 
       - name: Extract release notes from CHANGELOG.md
         if: github.ref_type == 'tag'
@@ -60,6 +53,9 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on { print }' CHANGELOG.md > artifacts/release-notes.md
           grep -q '[^[:space:]]' artifacts/release-notes.md || { echo "::error::CHANGELOG.md has no section for $version."; exit 1; }
+
+      - name: Test
+        run: dotnet test --no-build --configuration Release
 
       - name: Privacy scan
         env:
