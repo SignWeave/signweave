@@ -129,6 +129,16 @@ internal static class RestExtractor
         if (!operationDecision.IsIncluded)
             return null;
 
+        // Binary responses have no generated counterpart yet: leave the operation out, before any
+        // of its parameter or body types are registered, instead of emitting a type like FileResult.
+        if (FileResponses.Find(method, controller) is { } fileType)
+        {
+            warn?.Invoke(
+                $"returns a file ({fileType}); binary responses are not supported yet, so the operation is "
+                + "left out of the generated client. Fetch its URL directly.");
+            return null;
+        }
+
         var routeParamNames = ExtractRouteParamNames(path);
 
         var parameters = new List<RestParameter>();

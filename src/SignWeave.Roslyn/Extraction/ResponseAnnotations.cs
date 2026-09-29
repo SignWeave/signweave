@@ -57,6 +57,12 @@ internal static class ResponseAnnotations
             .ToList();
     }
 
+    /// <summary>The types that success (2xx) annotations on the action or its controller chain name.</summary>
+    public static IEnumerable<ITypeSymbol> SuccessTypes(IMethodSymbol action, INamedTypeSymbol controller)
+        => Annotations(action).Concat(ClassChain(controller).SelectMany(Annotations))
+            .Where(a => a.StatusCode is >= 200 and < 300 && a.Type is not null)
+            .Select(a => a.Type!);
+
     /// <summary>The types the annotations name, so the type-graph walker can emit them.</summary>
     public static IEnumerable<ITypeSymbol> ReferencedTypes(IMethodSymbol action, INamedTypeSymbol controller)
     {

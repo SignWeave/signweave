@@ -195,6 +195,16 @@ public IActionResult Delete(Guid id) => ...;
 - **Untyped annotations:** a success status takes the declared return type. An error status takes `[ProducesErrorResponseType]`, otherwise `ProblemDetails` under `[ApiController]`.
 - **Not read:** `[ProducesDefaultResponseType]` and API conventions.
 
+## File responses
+
+The generated clients read JSON or text bodies only. An operation whose success response is a file is **left out of the generated client**, and generation prints a warning naming it. That covers:
+- `TypedResults.File` or `Stream` (`File*HttpResult`, `PushStreamHttpResult`);
+- an MVC `FileResult` or one of its subclasses;
+- a returned `Stream`;
+- `[ProducesResponseType(typeof(FileResult), …)]`.
+
+Load such a resource by its URL instead, e.g. in an `<img src>` or through `HttpClient`. A `byte[]` body is not affected: System.Text.Json writes it as a base64 string. First-class binary responses are tracked in #115.
+
 ## Forcing the REST JSON naming policy (escape hatch)
 
 Normally `JsonOptionsDetector` reads your backend's `Program.cs` to infer the REST
