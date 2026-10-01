@@ -11,6 +11,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor NoJsonRegistration =
         new("SW1001", "No JSON registration detected; property and enum naming fall back to AsWritten");
 
+    public static readonly DiagnosticDescriptor HttpJsonOptionsDiffer =
+        new("SW1002", "IResult actions are serialized with HTTP JSON options that differ from AddJsonOptions");
+
     public static readonly DiagnosticDescriptor ProblemHttpResultStatus =
         new("SW2001", "ProblemHttpResult has a runtime status and is not part of the result type");
 
@@ -53,6 +56,7 @@ public static class DiagnosticCatalog
     public static IReadOnlyList<DiagnosticDescriptor> All { get; } =
     [
         NoJsonRegistration,
+        HttpJsonOptionsDiffer,
         ProblemHttpResultStatus,
         FileResponseOmitted,
         FormBoundOmitted,

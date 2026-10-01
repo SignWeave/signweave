@@ -85,7 +85,8 @@ public static class SymbolExtractor
         ExtractionOptions options,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
     {
-        var (serialization, jsonWarnings) = Analysis.JsonOptionsDetector.Detect(compilation, options.Config?.Serialization);
+        var json = Analysis.JsonOptionsDetector.DetectAll(compilation, options.Config?.Serialization);
+        var (serialization, jsonWarnings) = (json.Context, json.Warnings);
         // Collect warnings from every extraction phase (JSON detection + hub extraction) into one
         // mutable sink so the ExtractionResult carries them all to the CLI / MSBuild task.
         // Config-file warnings first (SW5xxx, ADR 0022), then everything extraction finds.
@@ -105,14 +106,17 @@ public static class SymbolExtractor
         // registry stable.
         // Each resource/hub keeps its source class's full name alongside, for the collision report.
         var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls ?? false;
+        var httpJsonOperations = new List<string>();
         var restBySource = discovery.Controllers
-            .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(c, registry, filter, lowercaseUrls, warnings)))
+            .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(c, registry, filter, lowercaseUrls, warnings, httpJsonOperations)))
             .Where(r => r.Resource is not null)
             .Select(r => (r.SourceName, Resource: r.Resource!))
             // A controller left without operations for this target emits no client at all (#118).
             .Where(r => r.Resource.Operations.Count > 0)
             .OrderBy(r => r.Resource.Name, StringComparer.Ordinal)
             .ToList();
+
+        HttpJsonOptions.Check(serialization.Rest, json.HttpResults, httpJsonOperations, warnings);
 
         var hubsBySource = discovery.Hubs
             .Select(h => (SourceName: h.HubClass.ToDisplayString(), Hub: HubExtractor.Extract(h, registry, filter, warnings)))

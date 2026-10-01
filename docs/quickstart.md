@@ -250,6 +250,21 @@ Every warning has a stable code and names what it's about, e.g. `warning SW2002:
 
 All codes are listed in [diagnostics.md](diagnostics.md).
 
+## `TypedResults` and `Results<…>` in controllers: two JSON option sets
+
+A controller action that returns `IResult` (`TypedResults.Ok(…)`, `Results<Ok<T>, NotFound>`, …) writes its response with the **HTTP JSON options** (`ConfigureHttpJsonOptions`), not with `AddJsonOptions`. Request bodies and `ActionResult<T>` responses always use `AddJsonOptions`. SignWeave types the client with `AddJsonOptions`, so configure both alike, ideally from one helper:
+
+```csharp
+builder.Services.AddControllers().AddJsonOptions(o => ConfigureJson(o.JsonSerializerOptions));
+builder.Services.ConfigureHttpJsonOptions(o => ConfigureJson(o.SerializerOptions));
+builder.Services.AddSignalR().AddJsonProtocol(o => ConfigureJson(o.PayloadSerializerOptions));
+
+static void ConfigureJson(JsonSerializerOptions o)
+    => o.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+```
+
+When the two differ in property naming or enum format, generation reports warning `SW1002` with the affected operations (ADR 0025).
+
 ## Forcing the REST JSON naming policy (escape hatch)
 
 Normally `JsonOptionsDetector` reads your backend's `Program.cs` to infer the REST

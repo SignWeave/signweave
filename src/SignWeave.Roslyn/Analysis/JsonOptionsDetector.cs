@@ -30,8 +30,21 @@ internal static class JsonOptionsDetector
         Compilation compilation,
         SerializationOverride? overrides = null)
     {
+        var detection = DetectAll(compilation, overrides);
+        return (detection.Context, detection.Warnings);
+    }
+
+    /// <summary>
+    /// <see cref="Detect"/> plus the context of the HTTP JSON options
+    /// (<c>Microsoft.AspNetCore.Http.Json.JsonOptions</c>), which serialize the responses of
+    /// controller actions that return <c>IResult</c> (#138, ADR 0025). That context is null when
+    /// no REST registration was found and none is pinned, because SW1001 already reports that.
+    /// </summary>
+    public static JsonDetection DetectAll(Compilation compilation, SerializationOverride? overrides = null)
+    {
         var rest = new SurfaceFindings();
         var signalR = new SurfaceFindings();
+        var http = new SurfaceFindings();
 
         foreach (var tree in compilation.SyntaxTrees)
         {
@@ -59,6 +72,11 @@ internal static class JsonOptionsDetector
                     signalR.RegistrationFound = true;
                     AbsorbLambda(invocation, signalR, semanticModel);
                 }
+                else if (calleeName == "ConfigureHttpJsonOptions" || ConfiguresHttpJsonOptions(member, invocation, semanticModel))
+                {
+                    http.RegistrationFound = true;
+                    AbsorbLambda(invocation, http, semanticModel);
+                }
             }
         }
 
@@ -76,9 +94,38 @@ internal static class JsonOptionsDetector
             propertyNamingOverride: null,
             enumNamingOverride: null);
 
-        return (
+        // The HTTP JSON options always exist; unconfigured they hold the web defaults
+        // (camelCase properties, numeric enums), like the MVC options.
+        var httpContext = rest.RegistrationFound || overrides?.Rest?.ResolvePropertyNaming() is not null || overrides?.Rest?.ResolveEnumNaming() is not null
+            ? new JsonContext
+            {
+                PropertyNaming = http.PropertyNaming ?? NamingConvention.CamelCase,
+                DefaultEnumNaming = http.EnumNaming ?? NamingConvention.AsWritten,
+                StringEnumsEnabled = http.HasStringEnumConverter,
+            }
+            : null;
+
+        return new JsonDetection(
             new SerializationContext { Rest = restContext, SignalR = signalRContext },
-            warnings);
+            warnings,
+            httpContext);
+    }
+
+    /// <summary>
+    /// <c>Configure&lt;T&gt;</c> or <c>PostConfigure&lt;T&gt;</c> with T =
+    /// <c>Microsoft.AspNetCore.Http.Json.JsonOptions</c>. The MVC <c>JsonOptions</c> shares the
+    /// simple name, so the type argument is resolved semantically, with the written name as a
+    /// fallback when the model can't bind it.
+    /// </summary>
+    private static bool ConfiguresHttpJsonOptions(MemberAccessExpressionSyntax member, InvocationExpressionSyntax invocation, SemanticModel semanticModel)
+    {
+        if (member.Name is not GenericNameSyntax { Identifier.ValueText: "Configure" or "PostConfigure", TypeArgumentList.Arguments: [var typeArgument] })
+            return false;
+
+        const string HttpJsonOptions = "Microsoft.AspNetCore.Http.Json.JsonOptions";
+        if (semanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol { TypeArguments: [var resolved] })
+            return resolved.ToDisplayString() == HttpJsonOptions;
+        return typeArgument.ToString().EndsWith("Http.Json.JsonOptions", StringComparison.Ordinal);
     }
 
     private static void AbsorbLambda(InvocationExpressionSyntax invocation, SurfaceFindings findings, SemanticModel semanticModel)
@@ -320,6 +367,11 @@ internal static class JsonOptionsDetector
             StringEnumsEnabled = enumNamingOverride is not null || findings.HasStringEnumConverter,
         };
     }
+
+    internal sealed record JsonDetection(
+        SerializationContext Context,
+        IReadOnlyList<SignWeaveDiagnostic> Warnings,
+        JsonContext? HttpResults);
 
     private sealed class SurfaceFindings
     {

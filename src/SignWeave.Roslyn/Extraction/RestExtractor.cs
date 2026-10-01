@@ -42,7 +42,8 @@ internal static class RestExtractor
         TypeRegistry registry,
         FilterContext filter,
         bool lowercaseUrls = false,
-        ICollection<SignWeaveDiagnostic>? diagnostics = null)
+        ICollection<SignWeaveDiagnostic>? diagnostics = null,
+        ICollection<string>? httpJsonOperations = null)
     {
         // Apply filter: skip excluded controllers entirely.
         var decision = filter.Resolve(controller);
@@ -75,7 +76,12 @@ internal static class RestExtractor
             var operation = TryBuildOperation(member, controller, registry, controllerSegment, lowercaseUrls, filter, decision,
                 report: diagnostics is null ? null : (descriptor, message) => diagnostics.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
             if (operation is not null)
+            {
                 operations.Add(operation);
+                // An IResult writes its body with the HTTP JSON options, not AddJsonOptions (#138, ADR 0025).
+                if (ReturnsHttpResult(member.ReturnType) && operation.Responses.Any(r => r.BodyTypes.Count > 0))
+                    httpJsonOperations?.Add(operationLabel);
+            }
         }
 
         operations = operations.OrderBy(o => o.Name, StringComparer.Ordinal).ToList();
@@ -386,6 +392,14 @@ internal static class RestExtractor
         return candidates.Any(t =>
             t.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults"
             && t.Name == "ProblemHttpResult");
+    }
+
+    /// <summary>Whether the action returns an <c>IResult</c> (TypedResults, Results&lt;…&gt;, Ok&lt;T&gt;, …), possibly in a Task.</summary>
+    private static bool ReturnsHttpResult(ITypeSymbol returnType)
+    {
+        const string HttpResult = "Microsoft.AspNetCore.Http.IResult";
+        return UnwrapTaskLike(returnType) is INamedTypeSymbol named
+            && (named.ToDisplayString() == HttpResult || named.AllInterfaces.Any(i => i.ToDisplayString() == HttpResult));
     }
 
     private static ITypeSymbol? UnwrapTaskLike(ITypeSymbol type)

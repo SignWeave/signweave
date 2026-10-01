@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { createFetchAdapter } from "../src/runtime";
-import { createPingClient } from "../src/generated/rest-client";
+import { createItemsClient, createPingClient } from "../src/generated/rest-client";
 import { ApiError } from "../src/generated/runtime/http-adapter";
 
 // Calls the generated client from the test runner (Node) straight against the backend, so the
@@ -33,4 +33,13 @@ test("enum values arrive in the wire form the server writes at each field", asyn
     expect(wire.asWritten).toBe("NextDay");
     expect(wire.asNumber).toBe(1);
     expect(wire.named).toBe("pick-up");
+});
+
+test("an IResult action writes its response with the same JSON settings as the client", async () => {
+    // Results<Ok<ItemDto>, …> is written with the HTTP JSON options; the sample configures them like
+    // AddJsonOptions, so the enum arrives as the camelCase string the client is typed with (ADR 0025).
+    const result = await createItemsClient(backend).get("3fa85f64-5717-4562-b3fc-2c963f66afa6");
+
+    expect(result.status).toBe(200);
+    expect(result.status === 200 && result.body.category).toBe("electronics");
 });

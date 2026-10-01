@@ -11,6 +11,10 @@ builder.Services
     .AddControllers()
     .AddJsonOptions(o => ConfigureJson(o.JsonSerializerOptions));
 
+// Actions that return IResult (TypedResults, Results<…>) write their responses with these HTTP JSON
+// options, not with AddJsonOptions, so both get the same settings (ADR 0025, SW1002).
+builder.Services.ConfigureHttpJsonOptions(o => ConfigureJson(o.SerializerOptions));
+
 builder.Services
     .AddSignalR()
     .AddJsonProtocol(o => ConfigureJson(o.PayloadSerializerOptions));
