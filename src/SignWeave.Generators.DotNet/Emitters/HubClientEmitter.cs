@@ -45,7 +45,7 @@ internal static class HubClientEmitter
 
         foreach (var method in hub.ServerMethods)
         {
-            AppendDocComment(sb, method.XmlDoc, indent: "    ");
+            DocComment.Append(sb, method.XmlDoc, indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
             sb.Append("    ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(method.Name).Append("Async(");
             sb.Append(BuildHubParameterList(method, typeNames, includeCancellationToken: true));
@@ -57,7 +57,7 @@ internal static class HubClientEmitter
 
         foreach (var method in hub.ReceiverMethods)
         {
-            AppendDocComment(sb, method.XmlDoc, indent: "    ");
+            DocComment.Append(sb, method.XmlDoc, indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
             sb.Append("    global::System.IDisposable On").Append(method.Name).Append('(').Append(BuildReceiverHandlerType(method, typeNames)).AppendLine(" handler);");
         }
@@ -256,12 +256,5 @@ internal static class HubClientEmitter
             return "global::System.Action";
         var typeArgs = string.Join(", ", method.Parameters.Select(p => BuildParameterTypeWithNullability(p, typeNames)));
         return $"global::System.Action<{typeArgs}>";
-    }
-
-    private static void AppendDocComment(StringBuilder sb, string? doc, string indent)
-    {
-        if (string.IsNullOrWhiteSpace(doc))
-            return;
-        sb.Append(indent).Append("/// <summary>").Append(doc.Replace("\n", " ")).AppendLine("</summary>");
     }
 }

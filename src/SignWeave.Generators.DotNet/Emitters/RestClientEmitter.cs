@@ -49,7 +49,7 @@ internal static class RestClientEmitter
         sb.AppendLine("{");
         foreach (var op in resource.Operations)
         {
-            AppendDocComment(sb, op.XmlDoc, indent: "    ");
+            DocComment.Append(sb, op.XmlDoc, indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
             sb.Append("    ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(op.Name).Append("Async(");
             sb.Append(BuildParameterList(op, typeNames));
@@ -537,11 +537,4 @@ internal static class RestClientEmitter
 
     private static string EscapeForStringLiteral(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");
     private static string EscapeForInterpolatedStringLiteral(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("{", "{{").Replace("}", "}}");
-
-    private static void AppendDocComment(StringBuilder sb, string? doc, string indent)
-    {
-        if (string.IsNullOrWhiteSpace(doc))
-            return;
-        sb.Append(indent).Append("/// <summary>").Append(doc.Replace("\n", " ")).AppendLine("</summary>");
-    }
 }

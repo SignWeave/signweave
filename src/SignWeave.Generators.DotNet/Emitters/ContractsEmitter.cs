@@ -97,7 +97,7 @@ internal static class ContractsEmitter
         TypeNameResolver typeNames,
         HashSet<TypeId> ownedIds)
     {
-        AppendDocComment(sb, record.XmlDoc, indent: "");
+        DocComment.Append(sb, record.XmlDoc, indent: "");
         ObsoleteRendering.AppendAttribute(sb, record.Obsolete, indent: "");
 
         // Polymorphic base: prepend [JsonPolymorphic] + [JsonDerivedType] attributes.
@@ -230,7 +230,7 @@ internal static class ContractsEmitter
 
     private static void AppendEnum(StringBuilder sb, EnumType enumType, bool stringEnumsEnabled, TypeNameResolver typeNames)
     {
-        AppendDocComment(sb, enumType.XmlDoc, indent: "");
+        DocComment.Append(sb, enumType.XmlDoc, indent: "");
         ObsoleteRendering.AppendAttribute(sb, enumType.Obsolete, indent: "");
 
         // The enum's own wire format decides (ADR 0023): a string enum gets the string converter at
@@ -245,20 +245,13 @@ internal static class ContractsEmitter
         for (var i = 0; i < enumType.Members.Count; i++)
         {
             var member = enumType.Members[i];
-            AppendDocComment(sb, member.XmlDoc, indent: "    ");
+            DocComment.Append(sb, member.XmlDoc, indent: "    ");
             if (EnumMemberNames.For(member, enumType, stringEnumsEnabled) is { } memberName)
                 sb.Append("    [global::System.Text.Json.Serialization.JsonStringEnumMemberName(").Append(CSharpLiteral.String(memberName)).AppendLine(")]");
             sb.Append("    ").Append(member.Name).Append(" = ").Append(member.IntegerValue);
             sb.AppendLine(i < enumType.Members.Count - 1 ? "," : ",");
         }
         sb.AppendLine("}").AppendLine();
-    }
-
-    private static void AppendDocComment(StringBuilder sb, string? doc, string indent)
-    {
-        if (string.IsNullOrWhiteSpace(doc))
-            return;
-        sb.Append(indent).Append("/// <summary>").Append(doc.Replace("\n", " ")).AppendLine("</summary>");
     }
 
     private static string StripUnionSuffix(string id)
