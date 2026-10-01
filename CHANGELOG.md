@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-alpha.4] - 2026-10-01
+
 ### BREAKING
 - `typescript`, `vue`, `react` targets: the `HttpAdapter` contract reads bodies lazily (ADR 0026).
   - `HttpResponse` is now `{ status, headers.get(name), text(), blob() }`, a structural subset of the fetch API's `Response`. A fetch-based adapter returns the `fetch(...)` response as it is.
