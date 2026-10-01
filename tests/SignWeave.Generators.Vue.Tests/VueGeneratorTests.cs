@@ -143,4 +143,16 @@ public sealed class VueGeneratorTests
 
         Assert.Contains("connection.onclose((err?: Error) => {", composable);
     }
+
+    [Fact]
+    public void A_Rest_Only_Model_Emits_No_Hub_Client_And_No_SignalR_Import()
+    {
+        // #71, ADR 0024 decision 2.
+        var files = VueGenerator.Generate(BuildMinimalModel() with { Hubs = [] }, DefaultOptions);
+
+        Assert.DoesNotContain(files, f => f.RelativePath == "hub-client.ts");
+        Assert.Contains(files, f => f.RelativePath == "composables/useRestaurantsClient.ts");
+        Assert.All(files, f => Assert.DoesNotContain("@microsoft/signalr", f.Contents));
+        Assert.All(files, f => Assert.DoesNotContain("hub-client", f.Contents));
+    }
 }

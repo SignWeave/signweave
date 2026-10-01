@@ -133,4 +133,16 @@ public sealed class ReactGeneratorTests
 
         Assert.Contains("connection.onclose((err?: Error) => {", hook);
     }
+
+    [Fact]
+    public void A_Rest_Only_Model_Emits_No_Hub_Client_And_No_SignalR_Import()
+    {
+        // #71, ADR 0024 decision 2.
+        var files = ReactGenerator.Generate(BuildMinimalModel() with { Hubs = [] }, DefaultOptions);
+
+        Assert.DoesNotContain(files, f => f.RelativePath == "hub-client.ts");
+        Assert.Contains(files, f => f.RelativePath == "hooks/useRestaurantsClient.ts");
+        Assert.All(files, f => Assert.DoesNotContain("@microsoft/signalr", f.Contents));
+        Assert.All(files, f => Assert.DoesNotContain("hub-client", f.Contents));
+    }
 }

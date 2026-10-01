@@ -280,9 +280,9 @@ parsed and validated but not yet applied to generated output.
 
 | Target | Output | Runtime deps |
 |---|---|---|
-| `typescript` | `schema.ts`, `rest-client.ts`, `hub-client.ts`, `runtime/http-adapter.ts` | `@microsoft/signalr` |
-| `vue` | All of the above + `composables/use<Resource>Client.ts` / `composables/use<Hub>Hub.ts` | `@microsoft/signalr`, `vue@^3` |
-| `react` | All of the TS output + `hooks/use<Resource>Client.ts` / `hooks/use<Hub>Hub.ts` | `@microsoft/signalr`, `react@^18` |
+| `typescript` | `schema.ts`, `rest-client.ts`, `runtime/http-adapter.ts`; `hub-client.ts` when the backend has hubs | `@microsoft/signalr` (only with hubs) |
+| `vue` | All of the above + `composables/use<Resource>Client.ts` / `composables/use<Hub>Hub.ts` | `vue@^3`, `@microsoft/signalr` (only with hubs) |
+| `react` | All of the TS output + `hooks/use<Resource>Client.ts` / `hooks/use<Hub>Hub.ts` | `react@^18`, `@microsoft/signalr` (only with hubs) |
 | `dotnet` | A complete `*.Client.csproj` targeting `netstandard2.0` + `net8.0` + `net10.0` | `Microsoft.AspNetCore.SignalR.Client` (transitively) |
 
 ## Troubleshooting

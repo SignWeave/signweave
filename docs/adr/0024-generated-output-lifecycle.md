@@ -15,6 +15,7 @@ Three problems shared one cause: the generators wrote a fixed set of files and c
 
 1. **No empty clients.** A controller with no operation left for a target, and a hub with neither server nor receiver methods, are dropped from the model. A hub that only receives events keeps its client.
 2. **Hub infrastructure only with hubs.** The hub client file and the hub wrappers are emitted only when the model contains at least one hub. For TypeScript that is `hub-client.ts`; for Vue and React it is the hub composables and hooks. REST-only output then has no `@microsoft/signalr` import.
+   - The .NET client keeps its hub infrastructure without hubs: `Hubs/HubClients.cs`, the façade's `Hubs` group, `ConfigureAllHubs`, and the `Microsoft.AspNetCore.SignalR.Client` package reference. NuGet restores the package with the project, so nothing fails to build. Dropping those members would break code that configures them generically, for no gain.
 3. **A manifest removes stale files.**
    - Every run writes `.signweave-manifest.json` into the output folder, listing the files it generated (relative paths, sorted).
    - On the next run, files that are in the previous manifest but are no longer generated are deleted. So are directories that become empty through such a deletion.
