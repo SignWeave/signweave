@@ -5,7 +5,9 @@ namespace SignWeave.Config;
 
 public static class ConfigLoader
 {
-    private static readonly IDeserializer Deserializer = new DeserializerBuilder()
+    // A fresh deserializer per call: a shared instance is not safe for concurrent first use
+    // (it threw "Exception during deserialization" when several threads parsed at once).
+    private static IDeserializer CreateDeserializer() => new DeserializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)
         .IgnoreUnmatchedProperties()
         .Build();
@@ -37,7 +39,7 @@ public static class ConfigLoader
 
         try
         {
-            var config = Deserializer.Deserialize<SignWeaveConfig>(yaml)
+            var config = CreateDeserializer().Deserialize<SignWeaveConfig>(yaml)
                 ?? new SignWeaveConfig();
 
             ValidateTargets(config);
