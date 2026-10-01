@@ -99,6 +99,8 @@ public static class SymbolExtractor
             .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(c, registry, filter, lowercaseUrls, warnings)))
             .Where(r => r.Resource is not null)
             .Select(r => (r.SourceName, Resource: r.Resource!))
+            // A controller left without operations for this target emits no client at all (#118).
+            .Where(r => r.Resource.Operations.Count > 0)
             .OrderBy(r => r.Resource.Name, StringComparer.Ordinal)
             .ToList();
 
@@ -106,6 +108,8 @@ public static class SymbolExtractor
             .Select(h => (SourceName: h.HubClass.ToDisplayString(), Hub: HubExtractor.Extract(h, registry, filter, warnings)))
             .Where(h => h.Hub is not null)
             .Select(h => (h.SourceName, Hub: h.Hub!))
+            // Likewise a hub with nothing to call and nothing to receive: no client, no connection (#118).
+            .Where(h => h.Hub.ServerMethods.Count + h.Hub.ReceiverMethods.Count > 0)
             .OrderBy(h => h.Hub.Name, StringComparer.Ordinal)
             .ToList();
 

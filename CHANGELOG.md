@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### BREAKING
+- All targets: a controller left without operations for a target, and a hub with neither server nor receiver methods, no longer produce a client (ADR 0024). This happens when everything is filtered out or skipped (file responses, form-bound actions). Previously every generator emitted an empty shell: TS interface and factory, Vue/React wrapper, .NET client class, façade property and hub options, and for hubs a connection with nothing to call. Code that referenced such an empty client no longer compiles; it could call nothing. A hub that only receives events keeps its client. (#118)
 - `typescript`, `vue`, `react` targets (bug fix with a behavior change): a single-response operation without a body now throws `ApiError` on a non-2xx status, like the bare-return form already did. That covers `void`/`Task` (204), `IActionResult`/`IResult` (200) and a bare `NoContent`. Previously a 4xx/5xx resolved as if it had succeeded. Callers that relied on that now get an exception. The .NET target already called `EnsureSuccessStatusCode()`. (#50)
 - CLI: warnings are printed as `warning SWxxxx: subject: message` (stable code first) instead of `warning: subject: message`. Scripts that parse the old prefix need updating. (#124)
 - `SignWeave.Roslyn` API: `ExtractionResult` carries structured `Diagnostics` (`SignWeaveDiagnostic`: code, subject, message); `Warnings` remains as a read-only `subject: message` view. (#124)
