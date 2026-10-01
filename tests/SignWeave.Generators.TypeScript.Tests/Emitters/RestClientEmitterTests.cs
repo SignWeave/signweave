@@ -106,6 +106,40 @@ public sealed class RestClientEmitterTests
     }
 
     [Fact]
+    public void Single_Response_Void_Operation_Throws_On_Non_2xx()
+    {
+        // #50: a bodyless single-response operation used to return without looking at the status.
+        var resource = new RestResource
+        {
+            Name = "Items",
+            RoutePrefix = "items",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "Forget",
+                    Method = RestMethod.Delete,
+                    Path = "{id}",
+                    Parameters = [new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Path, IsRequired = true }],
+                    Responses = [new RestResponse { StatusCode = 204 }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        Assert.Contains("forget(id: string): Promise<void>;", client);
+        Assert.Contains(
+            "if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, response.body);\n            return;",
+            client.Replace("\r\n", "\n"));
+        Assert.DoesNotContain("void response;", client);
+        // A model whose only operation is void still needs the ApiError import.
+        Assert.Contains("import { ApiError } from \"./runtime/http-adapter\";", client);
+    }
+
+    [Fact]
     public void Absolute_Operation_Path_Replaces_The_Resource_Prefix()
     {
         // #123: an IR path starting with "/" is absolute (ASP.NET attribute routing).
@@ -468,10 +502,10 @@ public sealed class RestClientEmitterTests
     }
 
     [Fact]
-    public void Does_Not_Import_ApiError_When_No_Bare_Return_Operation_Exists()
+    public void Does_Not_Import_ApiError_When_Only_Multi_Status_Operations_Exist()
     {
-        // A resource whose only op is a void (204) response never emits a bare-return-throw,
-        // so the ApiError value import must NOT be added (keeps the surface byte-identical).
+        // Multi-status operations return every status as data (ADR 0013) and never throw, so a
+        // model with only those must NOT import ApiError (single-response ones do, incl. void: #50).
         var resource = new RestResource
         {
             Name = "Things",
@@ -484,7 +518,7 @@ public sealed class RestClientEmitterTests
                     Method = RestMethod.Delete,
                     Path = "{id:guid}",
                     Parameters = [new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.Guid), Location = RestParameterLocation.Path, IsRequired = true }],
-                    Responses = [new RestResponse { StatusCode = 204, Type = null }],
+                    Responses = [new RestResponse { StatusCode = 204, Type = null }, new RestResponse { StatusCode = 404, Type = null }],
                     Filter = FilterMetadata.Empty,
                 },
             ],

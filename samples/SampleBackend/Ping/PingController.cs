@@ -18,4 +18,11 @@ public sealed class PingController : ControllerBase
     /// </summary>
     [HttpGet("/ping-root")]
     public Ok<CrossProjectPing> PingRoot() => TypedResults.Ok(new CrossProjectPing("root"));
+
+    /// <summary>
+    /// A bodyless single-response action: 204 for <c>known</c>, 404 otherwise. The generated
+    /// TypeScript method must throw on the 404 rather than return as if it succeeded.
+    /// </summary>
+    [HttpDelete("{id}")]
+    public IActionResult Forget(string id) => id == "known" ? NoContent() : NotFound();
 }

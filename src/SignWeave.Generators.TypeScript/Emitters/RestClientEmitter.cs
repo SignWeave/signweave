@@ -180,7 +180,9 @@ internal static class RestClientEmitter
             var ret = BuildReturnType(op, typeNames);
             if (ret == "void")
             {
-                sb.AppendLine("            void response;");
+                // A bodyless single response still has to be a success (#50): the adapter returns
+                // non-2xx responses as data (ADR 0013), so the method must check the status itself.
+                sb.AppendLine("            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, response.body);");
                 sb.AppendLine("            return;");
             }
             else
@@ -198,13 +200,12 @@ internal static class RestClientEmitter
     }
 
     /// <summary>
-    /// True when the model contains at least one operation that emits the bare-return form
-    /// (single success status with a typed body) — the only form that references <c>ApiError</c>.
-    /// Checks the response <c>Type</c> directly rather than rendering the return-type string, so
-    /// the predicate does not depend on <see cref="BuildReturnType"/>'s <c>"void"</c> sentinel.
+    /// True when the model contains at least one single-response operation — bare return or void —
+    /// the forms that throw <c>ApiError</c> on a non-2xx status. Multi-status operations return
+    /// the status as data instead (ADR 0013).
     /// </summary>
     private static bool ModelNeedsApiError(Model model)
-        => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2 && op.Responses.FirstOrDefault()?.BodyTypes.Count > 0));
+        => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2));
 
     private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames)
     {
