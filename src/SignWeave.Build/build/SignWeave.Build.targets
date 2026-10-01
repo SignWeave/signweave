@@ -9,6 +9,7 @@
         BackendProject="%(SignWeaveBackend.Identity)"
         Target="%(SignWeaveBackend.GeneratorTarget)"
         OutputDir="%(SignWeaveBackend.OutputDir)"
+        DefaultOutputDir="$(MSBuildProjectDirectory)\generated"
         Config="%(SignWeaveBackend.Config)"
         RootNamespace="%(SignWeaveBackend.RootNamespace)"
         ClientName="%(SignWeaveBackend.ClientName)" />

@@ -2,7 +2,8 @@
   <ItemDefinitionGroup>
     <SignWeaveBackend>
       <GeneratorTarget>typescript</GeneratorTarget>
-      <OutputDir>$(MSBuildProjectDirectory)\generated</OutputDir>
+      <!-- Empty: the consumer's 'output' in Config, else $(MSBuildProjectDirectory)\generated (ADR 0022). -->
+      <OutputDir></OutputDir>
       <Config></Config>
       <RootNamespace></RootNamespace>
       <ClientName></ClientName>

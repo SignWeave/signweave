@@ -59,19 +59,14 @@ public sealed class CliParserTests
     }
 
     [Fact]
-    public void Generate_Defaults_Target_To_Typescript()
+    public void Generate_Leaves_Target_And_Out_Unset_For_The_Command_To_Resolve()
     {
+        // ADR 0022: without --target a config generates every consumer, and a consumer's output
+        // is the default for --out; the command applies "typescript" and "./generated" otherwise.
         var parsed = CliParser.Parse(["generate", "--project", "Api.csproj"]);
 
-        Assert.Equal("typescript", parsed.Options.Target);
-    }
-
-    [Fact]
-    public void Generate_Defaults_Out_To_Generated()
-    {
-        var parsed = CliParser.Parse(["generate", "--project", "Api.csproj"]);
-
-        Assert.Equal("./generated", parsed.Options.Out);
+        Assert.Null(parsed.Options.Target);
+        Assert.Null(parsed.Options.Out);
     }
 
     [Fact]

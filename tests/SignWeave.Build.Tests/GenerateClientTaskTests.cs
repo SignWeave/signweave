@@ -164,6 +164,72 @@ public sealed class GenerateClientTaskTests : IDisposable
     }
 
     [Fact]
+    public void A_Consumer_Is_Generated_With_Its_Adapter_Into_Its_Configured_Output()
+    {
+        // ADR 0022: GeneratorTarget names a consumer; without OutputDir its 'output' (relative to the config) applies.
+        var configPath = WriteConfig("targets:\n  - name: web\n    adapter: vue\n    output: clients/web\n");
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask
+        {
+            BuildEngine = engine,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = "web",
+            Config = configPath,
+            DefaultOutputDir = Path.Combine(_outputDir, "default"),
+        };
+
+        Assert.True(task.Execute(), string.Join("\n", engine.Errors.Select(e => e.Message)));
+
+        var web = Path.Combine(_outputDir, "clients", "web");
+        Assert.True(File.Exists(Path.Combine(web, "rest-client.ts")));
+        Assert.NotEmpty(Directory.GetFiles(Path.Combine(web, "composables")));
+        Assert.False(Directory.Exists(Path.Combine(_outputDir, "default")));
+    }
+
+    [Fact]
+    public void Without_OutputDir_Or_A_Configured_Output_The_Default_Output_Is_Used()
+    {
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask
+        {
+            BuildEngine = engine,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = "typescript",
+            DefaultOutputDir = Path.Combine(_outputDir, "default"),
+        };
+
+        Assert.True(task.Execute(), string.Join("\n", engine.Errors.Select(e => e.Message)));
+        Assert.True(File.Exists(Path.Combine(_outputDir, "default", "schema.ts")));
+    }
+
+    [Fact]
+    public void A_Target_That_Is_Neither_A_Consumer_Nor_An_Adapter_Logs_An_Error()
+    {
+        var configPath = WriteConfig("targets:\n  - name: web\n    adapter: vue\n");
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask
+        {
+            BuildEngine = engine,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = "mobile",
+            Config = configPath,
+            OutputDir = Path.Combine(_outputDir, "out"),
+        };
+
+        Assert.False(task.Execute());
+        Assert.Contains(engine.Errors, e => e.Message!.Contains("'mobile'") && e.Message.Contains("web"));
+        Assert.False(Directory.Exists(Path.Combine(_outputDir, "out")));
+    }
+
+    private string WriteConfig(string yaml)
+    {
+        Directory.CreateDirectory(_outputDir);
+        var path = Path.Combine(_outputDir, "signweave.yaml");
+        File.WriteAllText(path, yaml);
+        return path;
+    }
+
+    [Fact]
     public void Banner_Carries_The_Package_Version_Including_The_Prerelease_Suffix()
     {
         var engine = new FakeBuildEngine();

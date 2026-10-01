@@ -10,13 +10,20 @@ internal sealed class FilterContext
     private readonly string _targetName;
     private readonly TargetConfig? _targetConfig;
 
+    /// <param name="targetName">The consumer to extract for, or an adapter id (ADR 0022).</param>
+    /// <param name="config">The parsed <c>signweave.yaml</c>, if any.</param>
     public FilterContext(string targetName, SignWeaveConfig? config)
     {
         _targetName = targetName;
-        _targetConfig = ResolveTargetConfig(targetName, config);
+        _targetConfig = config?.FindTarget(targetName);
+        Adapter = _targetConfig?.ResolvedAdapter ?? targetName;
     }
 
+    /// <summary>The consumer name: the key of the IR's per-target filter metadata.</summary>
     public string TargetName => _targetName;
+
+    /// <summary>The consumer's adapter; without a config block, the target name itself.</summary>
+    public string Adapter { get; }
 
     /// <summary>
     /// Resolves the <see cref="FilterDecision"/> for a named type symbol.
@@ -25,7 +32,7 @@ internal sealed class FilterContext
     {
         var attributes = AttributeReader.Read(symbol);
         var fullName = symbol.OriginalDefinition.ToDisplayString(SymbolDisplayFormat);
-        return FilterResolver.Resolve(attributes, fullName, _targetConfig, _targetName);
+        return FilterResolver.Resolve(attributes, fullName, _targetConfig, _targetName, Adapter);
     }
 
     /// <summary>
@@ -59,7 +66,7 @@ internal sealed class FilterContext
         // The member carries its own SignWeave attribute. Resolve it in isolation from config
         // (see remarks): only its attribute arms and the default apply.
         var fullName = member.OriginalDefinition.ToDisplayString(SymbolDisplayFormat);
-        var memberDecision = FilterResolver.Resolve(attributes, fullName, target: null, _targetName);
+        var memberDecision = FilterResolver.Resolve(attributes, fullName, target: null, _targetName, Adapter);
 
         // An explicit include/exclude that applies to THIS target wins. Anything else (a
         // rename-only attribute, or an include/exclude scoped to other targets) inherits the
@@ -83,18 +90,6 @@ internal sealed class FilterContext
                 [_targetName] = decision,
             },
         };
-    }
-
-    private static TargetConfig? ResolveTargetConfig(string targetName, SignWeaveConfig? config)
-    {
-        if (config is null)
-            return null;
-        foreach (var t in config.Targets)
-        {
-            if (string.Equals(t.Name, targetName, StringComparison.Ordinal))
-                return t;
-        }
-        return null;
     }
 
     private static readonly SymbolDisplayFormat SymbolDisplayFormat = new(

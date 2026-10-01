@@ -24,6 +24,16 @@ public static class SymbolExtractor
         string projectPath,
         ExtractionOptions options,
         CancellationToken cancellationToken = default)
+        => (await ExtractFromProjectAsync(projectPath, [options], cancellationToken))[0];
+
+    /// <summary>
+    /// Loads the project once and extracts one model per entry of <paramref name="options"/>,
+    /// e.g. one per configured consumer (ADR 0022). Results are in the order of the options.
+    /// </summary>
+    public static async Task<IReadOnlyList<ExtractionResult>> ExtractFromProjectAsync(
+        string projectPath,
+        IReadOnlyList<ExtractionOptions> options,
+        CancellationToken cancellationToken = default)
     {
         EnsureMSBuildLocatorRegistered();
 
@@ -61,16 +71,13 @@ public static class SymbolExtractor
                 && ownedIdentities.Contains(refAsm.Identity))
                 ownedAssemblies.Add(refAsm);
 
-        var result = ExtractCore(compilation, options, ownedAssemblies);
-
         // Prepend workspace diagnostics so callers see them first.
-        if (workspaceDiagnosticWarnings.Count > 0)
-        {
-            var merged = workspaceDiagnosticWarnings.Concat(result.Diagnostics).ToList();
-            result = new ExtractionResult(result.Model, merged);
-        }
-
-        return result;
+        return options
+            .Select(o => ExtractCore(compilation, o, ownedAssemblies))
+            .Select(r => workspaceDiagnosticWarnings.Count == 0
+                ? r
+                : new ExtractionResult(r.Model, workspaceDiagnosticWarnings.Concat(r.Diagnostics).ToList()))
+            .ToList();
     }
 
     private static ExtractionResult ExtractCore(
@@ -83,6 +90,7 @@ public static class SymbolExtractor
         // mutable sink so the ExtractionResult carries them all to the CLI / MSBuild task.
         // Config-file warnings first (SW5xxx, ADR 0022), then everything extraction finds.
         var warnings = new List<SignWeaveDiagnostic>(options.Config?.Diagnostics ?? []);
+        TargetStrings.Check(ownedAssemblies ?? new HashSet<IAssemblySymbol>(SymbolEqualityComparer.Default) { compilation.Assembly }, options.Config, warnings);
         warnings.AddRange(jsonWarnings);
         var discovery = Discovery.Run(compilation);
 
@@ -121,7 +129,7 @@ public static class SymbolExtractor
         var types = registry.SnapshotOrdered();
 
         // Fail before building the model if two emitted identifiers would clash for this target (#54).
-        NameCollisionValidator.Validate(filter.TargetName, types, restBySource, hubsBySource);
+        NameCollisionValidator.Validate(filter.TargetName, filter.Adapter, types, restBySource, hubsBySource);
 
         var model = new Model
         {

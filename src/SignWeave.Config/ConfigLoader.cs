@@ -68,7 +68,42 @@ public static class ConfigLoader
             if (!seenNames.Add(target.Name))
                 throw new ConfigException($"Duplicate target name '{target.Name}' in signweave.yaml.");
 
+            ValidateAdapter(target);
             TargetOptionsSchema.Validate(target);
+        }
+    }
+
+    /// <summary>
+    /// A target is a consumer of an adapter (ADR 0022): <c>adapter</c> defaults to the name, so a
+    /// name that is no adapter id needs one, and a name that is an adapter id can't use another
+    /// adapter (a <c>Targets</c> string with that id must mean the same consumers either way).
+    /// </summary>
+    private static void ValidateAdapter(TargetConfig target)
+    {
+        var known = string.Join(", ", Adapters.All);
+        if (target.Adapter is null)
+        {
+            if (!Adapters.IsKnown(target.Name))
+            {
+                throw new ConfigException(
+                    $"Target '{target.Name}' is not an adapter id, so it needs 'adapter: <id>' (one of {known}).");
+            }
+            return;
+        }
+
+        if (!Adapters.IsKnown(target.Adapter))
+        {
+            var suggestion = Spelling.Suggest(target.Adapter, Adapters.All);
+            throw new ConfigException(
+                $"Target '{target.Name}' uses unknown adapter '{target.Adapter}' (known: {known})."
+                + (suggestion is null ? string.Empty : $" Did you mean '{suggestion}'?"));
+        }
+
+        if (Adapters.IsKnown(target.Name) && target.Adapter != target.Name)
+        {
+            throw new ConfigException(
+                $"Target '{target.Name}' is named after an adapter but uses adapter '{target.Adapter}'. "
+                + "Give it a name that is not an adapter id.");
         }
     }
 

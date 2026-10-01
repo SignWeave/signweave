@@ -15,9 +15,11 @@ internal static class HelpText
         writer.WriteLine();
         writer.WriteLine("Options:");
         writer.WriteLine("    --project <csproj>    Path to the backend csproj (required).");
-        writer.WriteLine("    --target <name>       Output adapter (typescript|dotnet|vue|react; default: typescript).");
-        writer.WriteLine("    --out <dir>           Output directory (default: ./generated).");
-        writer.WriteLine("    --config <path>       Optional signweave.yaml config for filter/rename rules.");
+        writer.WriteLine("    --target <name>       A consumer from --config, or an adapter (typescript|dotnet|vue|react).");
+        writer.WriteLine("                          Default: every consumer in --config, else typescript.");
+        writer.WriteLine("    --out <dir>           Output directory (default: the consumer's 'output', else ./generated).");
+        writer.WriteLine("                          Takes one target: with several consumers, combine it with --target.");
+        writer.WriteLine("    --config <path>       Optional signweave.yaml: consumers, filters, serialization overrides.");
         writer.WriteLine("    --warnings-as-errors  Fail (exit 1, nothing written) on any warning.");
         writer.WriteLine("    --warnings-baseline <file>");
         writer.WriteLine("                          Accept the warnings listed in <file> ('CODE subject' per line);");

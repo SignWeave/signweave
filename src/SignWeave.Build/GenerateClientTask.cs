@@ -8,8 +8,16 @@ namespace SignWeave.Build;
 public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
 {
     [Required] public string BackendProject { get; set; } = "";
+
+    /// <summary>A consumer from <see cref="Config"/>, or an adapter id (ADR 0022).</summary>
     [Required] public string Target { get; set; } = "";
-    [Required] public string OutputDir { get; set; } = "";
+
+    /// <summary>Output directory. Empty: the consumer's configured <c>output</c>, else <see cref="DefaultOutputDir"/>.</summary>
+    public string? OutputDir { get; set; }
+
+    /// <summary>Where to write when neither <see cref="OutputDir"/> nor the config sets an output.</summary>
+    public string? DefaultOutputDir { get; set; }
+
     public string? Config { get; set; }
     public string? RootNamespace { get; set; }
     public string? ClientName { get; set; }
@@ -55,6 +63,28 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
                 config = ConfigLoader.Load(Config);
             }
 
+            // GeneratorTarget names a consumer of the config, or an adapter (ADR 0022).
+            var consumer = config?.FindTarget(Target);
+            var adapter = consumer?.ResolvedAdapter ?? Target;
+            if (!Adapters.IsKnown(adapter))
+            {
+                Log.LogError(config is null
+                    ? $"SignWeave: GeneratorTarget '{Target}' is not an adapter ({string.Join(", ", Adapters.All)}); a consumer name needs Config metadata."
+                    : $"SignWeave: GeneratorTarget '{Target}' is neither a consumer in {Config} "
+                      + $"({string.Join(", ", config.Targets.Select(t => t.Name))}) nor an adapter ({string.Join(", ", Adapters.All)}).");
+                return false;
+            }
+
+            var outputDir = !string.IsNullOrWhiteSpace(OutputDir) ? OutputDir
+                : consumer?.Output is { } output ? Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(Config!))!, output))
+                : !string.IsNullOrWhiteSpace(DefaultOutputDir) ? DefaultOutputDir
+                : null;
+            if (outputDir is null)
+            {
+                Log.LogError($"SignWeave: no output directory for '{Target}'. Set OutputDir metadata, or 'output' in the config.");
+                return false;
+            }
+
             var sourceName = Path.GetFileNameWithoutExtension(BackendProject);
             // Package version (e.g. 1.0.0-alpha.2) without build metadata; AssemblyVersion is pinned to 1.0.0.0.
             var version = typeof(GenerateClientTask).Assembly
@@ -74,9 +104,9 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
             LogDiagnostics(extraction.Diagnostics);
 
             var (rootNamespace, clientName) = DotNetNames.Resolve(
-                RootNamespace, ClientName, DotNetTargetOptions.From(config?.FindTarget(Target)));
+                RootNamespace, ClientName, DotNetTargetOptions.From(consumer));
 
-            var files = TargetRouter.Route(Target, extraction.Model, new RouteOptions
+            var files = TargetRouter.Route(adapter, extraction.Model, new RouteOptions
             {
                 SourceProjectName = sourceName,
                 IrVersion = IrVersion,
@@ -85,10 +115,10 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
                 ClientName = clientName,
             });
 
-            Directory.CreateDirectory(OutputDir);
+            Directory.CreateDirectory(outputDir);
             foreach (var (relativePath, contents) in files)
             {
-                var fullPath = Path.Combine(OutputDir, relativePath);
+                var fullPath = Path.Combine(outputDir, relativePath);
                 var dir = Path.GetDirectoryName(fullPath);
                 if (!string.IsNullOrEmpty(dir))
                 {

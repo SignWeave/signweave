@@ -124,14 +124,14 @@ public sealed class ConfigLoaderTests
 
             targets:
               - name: typescript
-                adapter: SignWeave.Generators.TypeScript
+                adapter: typescript
                 output: ../frontend/src/generated
                 include:
                   - "MyApp.Contracts.**"
                 exclude:
                   - "MyApp.Internal.**"
               - name: dotnet
-                adapter: SignWeave.Generators.DotNet
+                adapter: dotnet
                 output: ../MyApp.Client
                 options:
                   rootNamespace: MyApp.Client
@@ -150,7 +150,7 @@ public sealed class ConfigLoaderTests
 
         var ts = cfg.Targets[0];
         Assert.Equal("typescript", ts.Name);
-        Assert.Equal("SignWeave.Generators.TypeScript", ts.Adapter);
+        Assert.Equal("typescript", ts.Adapter);
         Assert.Equal("../frontend/src/generated", ts.Output);
         Assert.Equal(new[] { "MyApp.Contracts.**" }, ts.Include);
         Assert.Equal(new[] { "MyApp.Internal.**" }, ts.Exclude);
@@ -165,7 +165,7 @@ public sealed class ConfigLoaderTests
     {
         const string yaml = """
             targets:
-              - adapter: SignWeave.Generators.TypeScript
+              - adapter: typescript
             """;
 
         var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
@@ -230,6 +230,7 @@ public sealed class ConfigLoaderTests
               - include:
                   - "MyCompany.**"
                 name: mod
+                adapter: dotnet
                 Exclude: []
             """;
 

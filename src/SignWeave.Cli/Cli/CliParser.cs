@@ -23,8 +23,8 @@ internal static class CliParser
         }
 
         string? project = null;
-        var target = "typescript";
-        var output = "./generated";
+        string? target = null;
+        string? output = null;
         string? config = null;
         var warningsAsErrors = false;
         string? warningsBaseline = null;

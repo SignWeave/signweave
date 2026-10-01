@@ -41,7 +41,7 @@ The client lives in `src/generated/` and is **gitignored** — it is regenerated
 npm run gen-client
 ```
 
-This calls `signweave generate --project ../../SampleBackend/SampleBackend.csproj --target vue --out src/generated`, which emits:
+This calls `signweave generate --project ../../SampleBackend/SampleBackend.csproj --config ../signweave.yaml --target vue-app`. `vue-app` is a consumer in [`../signweave.yaml`](../signweave.yaml) that uses the `vue` adapter and writes to `src/generated`. The run emits:
 
 - `schema.ts` — all shared types
 - `rest-client.ts` — `RestaurantsClient`, `OrdersClient`

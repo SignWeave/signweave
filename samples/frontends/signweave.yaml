@@ -1,0 +1,13 @@
+# The CLI-driven sample frontends as consumers of one config (ADR 0022). Each consumer names its
+# adapter and its output folder, relative to this file.
+#
+#   npm run gen-client                      (in vue/ or react/) generates that frontend's consumer
+#   signweave generate --project ../SampleBackend/SampleBackend.csproj --config signweave.yaml
+#                                           (here) generates both with one project load
+targets:
+  - name: vue-app
+    adapter: vue
+    output: vue/src/generated
+  - name: react-app
+    adapter: react
+    output: react/src/generated

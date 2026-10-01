@@ -3,8 +3,12 @@ namespace SignWeave.Cli.Cli;
 internal sealed record CliOptions
 {
     public string? Project { get; init; }
-    public string Target { get; init; } = "typescript";
-    public string Out { get; init; } = "./generated";
+    /// <summary>A consumer from the config, or an adapter id. Null: every configured consumer, else typescript (ADR 0022).</summary>
+    public string? Target { get; init; }
+
+    /// <summary>Output directory. Null: the consumer's configured <c>output</c>, else <c>./generated</c>.</summary>
+    public string? Out { get; init; }
+
     public string? Config { get; init; }
     public bool Help { get; init; }
 

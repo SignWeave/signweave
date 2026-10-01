@@ -113,26 +113,19 @@ public sealed class TargetOptionsTests
     }
 
     [Fact]
-    public void Rejects_Options_On_Unknown_Target_Name()
+    public void Options_Of_A_Consumer_Are_Checked_Against_Its_Adapter()
     {
         const string yaml = """
             targets:
               - name: dotnet-internal
+                adapter: dotnet
                 options:
-                  rootNamespace: MyApp.Client
+                  rootNamespac: MyApp.Client
             """;
 
         var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
-        Assert.Contains("dotnet-internal", ex.Message);
-        Assert.Contains("not a known adapter", ex.Message);
-    }
-
-    [Fact]
-    public void Accepts_Unknown_Target_Name_Without_Options()
-    {
-        var cfg = ConfigLoader.Parse("targets:\n  - name: dotnet-internal\n");
-
-        Assert.Single(cfg.Targets);
+        Assert.Contains("'dotnet-internal'", ex.Message);
+        Assert.Contains("Known options for the dotnet adapter", ex.Message);
     }
 
     [Fact]

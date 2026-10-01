@@ -87,29 +87,7 @@ internal static class ConfigKeyValidator
             : index.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static string UnknownKeyMessage(string key, IEnumerable<string> known)
-    {
-        var suggestion = known
-            .Select(k => (Key: k, Distance: Distance(key.ToLowerInvariant(), k.ToLowerInvariant())))
-            .Where(c => c.Distance <= Math.Max(1, key.Length / 4))
-            .OrderBy(c => c.Distance)
-            .Select(c => c.Key)
-            .FirstOrDefault();
-        return suggestion is null
-            ? $"unknown key '{key}' in signweave.yaml; it has no effect."
-            : $"unknown key '{key}' in signweave.yaml; it has no effect. Did you mean '{suggestion}'?";
-    }
-
-    private static int Distance(string a, string b)
-    {
-        var previous = Enumerable.Range(0, b.Length + 1).ToArray();
-        for (var i = 1; i <= a.Length; i++)
-        {
-            var current = new int[b.Length + 1];
-            current[0] = i;
-            for (var j = 1; j <= b.Length; j++)
-                current[j] = Math.Min(Math.Min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
-            previous = current;
-        }
-        return previous[b.Length];
-    }
+        => Spelling.Suggest(key, known) is { } suggestion
+            ? $"unknown key '{key}' in signweave.yaml; it has no effect. Did you mean '{suggestion}'?"
+            : $"unknown key '{key}' in signweave.yaml; it has no effect.";
 }

@@ -1,3 +1,4 @@
+using SignWeave.Config;
 using SignWeave.Core.IR;
 
 namespace SignWeave.Roslyn.Extraction;
@@ -97,17 +98,19 @@ internal static class NameCollisionValidator
     /// Throws an <see cref="ExtractionException"/> listing every collision group (sorted by emitted
     /// name) when any emitted identifier clashes for <paramref name="target"/>.
     /// </summary>
-    /// <param name="target">The extraction target (<see cref="ExtractionOptions.Target"/>).</param>
+    /// <param name="target">The extraction target (<see cref="ExtractionOptions.Target"/>), named in the message.</param>
+    /// <param name="adapter">The target's adapter, which decides the collision rules (ADR 0022).</param>
     /// <param name="types">The emitted type definitions — already filtered and renamed for the target.</param>
     /// <param name="rest">Each included REST resource with its controller's full name.</param>
     /// <param name="hubs">Each included hub with its hub class's full name.</param>
     public static void Validate(
         string target,
+        string adapter,
         IReadOnlyList<TypeDefinition> types,
         IReadOnlyList<(string SourceName, RestResource Resource)> rest,
         IReadOnlyList<(string SourceName, HubContract Hub)> hubs)
     {
-        var family = FamilyOf(target);
+        var family = FamilyOf(adapter);
         var collisions = new List<(string EmittedName, string Message)>();
 
         collisions.AddRange(TypeCollisions(target, family, types, rest, hubs));
@@ -215,10 +218,10 @@ internal static class NameCollisionValidator
         }
     }
 
-    private static TargetFamily FamilyOf(string target) => target switch
+    private static TargetFamily FamilyOf(string adapter) => adapter switch
     {
-        "typescript" or "vue" or "react" => TargetFamily.TypeScript,
-        "dotnet" => TargetFamily.DotNet,
+        Adapters.TypeScript or Adapters.Vue or Adapters.React => TargetFamily.TypeScript,
+        Adapters.DotNet => TargetFamily.DotNet,
         _ => TargetFamily.Unknown,
     };
 

@@ -19,10 +19,13 @@ Status: Accepted
    - These are warnings, not errors. "Strict" is `--warnings-as-errors`, a warnings baseline, or MSBuild's per-code switches (ADR 0021).
 2. **A target is a consumer of an adapter.**
    - `name` is the consumer id. `adapter` is the generator and defaults to `name`, so existing configs keep working.
-   - A name that isn't an adapter id needs an explicit `adapter`.
-   - `--target` and the MSBuild `GeneratorTarget` select a consumer and generate with its adapter. Without a config they name an adapter, as before.
+   - A name that isn't an adapter id needs an explicit `adapter`. `adapter` takes adapter ids only.
+   - A consumer named after an adapter must use that adapter, so an adapter id in `Targets` means the same consumers either way.
+   - `--target` and the MSBuild `GeneratorTarget` select a consumer and generate with its adapter. Without a config, or when the config has no consumer of that name, they name an adapter, as before.
 3. **`output` is the consumer's default output folder,** relative to the config file. `--out` wins over it.
-   - A run with `--config` and without `--target` generates every configured consumer into its own `output`, so each of them needs one.
+   - A run with `--config` and without `--target` generates every configured consumer into its own `output`, so each of them needs one. The project is loaded once, and the warnings of all consumers pass one gate before anything is written.
+   - With a single consumer configured, `--out` still works and the old default `./generated` applies. With several, `--out` needs `--target`, and two consumers can't share an output.
+   - The MSBuild `OutputDir` metadata defaults to empty: then `output` applies, else `$(MSBuildProjectDirectory)\generated` as before.
 4. **`Targets` strings match consumers, and adapters as a family.**
    - A consumer name matches that consumer. An adapter id matches every consumer of that adapter, so `Targets = new[] { "vue" }` keeps meaning "all Vue consumers".
    - Matching stays case-sensitive.

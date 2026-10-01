@@ -1,3 +1,4 @@
+using SignWeave.Config;
 using SignWeave.Core.IR;
 using TsGen = SignWeave.Generators.TypeScript.TypeScriptGenerator;
 using TsOptions = SignWeave.Generators.TypeScript.GeneratorOptions;
@@ -26,26 +27,26 @@ internal static class TargetRouter
     {
         return target switch
         {
-            "typescript" => TsGen.Generate(model, new TsOptions
+            Adapters.TypeScript => TsGen.Generate(model, new TsOptions
             {
                 IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
                 Target = "typescript",
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
-            "vue" => VueGen.Generate(model, new VueOptions
+            Adapters.Vue => VueGen.Generate(model, new VueOptions
             {
                 IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
-            "react" => ReactGen.Generate(model, new ReactOptions
+            Adapters.React => ReactGen.Generate(model, new ReactOptions
             {
                 IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
-            "dotnet" => DotNetGen.Generate(model, new DotNetOptions
+            Adapters.DotNet => DotNetGen.Generate(model, new DotNetOptions
             {
                 IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,

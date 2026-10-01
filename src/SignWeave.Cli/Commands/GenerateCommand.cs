@@ -17,7 +17,10 @@ namespace SignWeave.Cli.Commands;
 
 internal static class GenerateCommand
 {
-    private static readonly string[] SupportedTargets = ["typescript", "dotnet", "vue", "react"];
+    private const string DefaultOut = "./generated";
+
+    /// <summary>One consumer to generate: its name, its adapter, its config block and where it goes.</summary>
+    private sealed record Job(string Name, string Adapter, TargetConfig? Block, string OutDir);
 
     public static async Task<int> RunAsync(CliOptions options, TextWriter stdout, TextWriter stderr)
     {
@@ -30,12 +33,6 @@ internal static class GenerateCommand
         if (!File.Exists(options.Project))
         {
             stderr.WriteLine($"error: project file not found: {options.Project}");
-            return 1;
-        }
-
-        if (!SupportedTargets.Contains(options.Target, StringComparer.Ordinal))
-        {
-            stderr.WriteLine($"error: target '{options.Target}' is not supported. Supported targets: {string.Join(", ", SupportedTargets)}.");
             return 1;
         }
 
@@ -55,62 +52,41 @@ internal static class GenerateCommand
                 config = ConfigLoader.Load(options.Config);
             }
 
-            var extraction = await SymbolExtractor.ExtractFromProjectAsync(options.Project, new ExtractionOptions
+            var jobs = PlanJobs(options, config, stderr);
+            if (jobs is null)
+                return 1;
+
+            // One project load for every consumer (ADR 0022).
+            var extractions = await SymbolExtractor.ExtractFromProjectAsync(options.Project, jobs.Select(job => new ExtractionOptions
             {
                 IrVersion = "0.1.0",
                 GeneratorVersion = version,
                 SourceProjectName = sourceName,
-                Target = options.Target,
+                Target = job.Name,
                 Config = config,
-            });
+            }).ToList());
 
-            if (!ApplyWarningPolicy(options, extraction.Diagnostics, stdout, stderr))
+            // The consumers share the config and source warnings; report each warning once and gate
+            // them together, so a failing gate writes nothing for any consumer.
+            var diagnostics = extractions.SelectMany(e => e.Diagnostics).Distinct().ToList();
+            if (!ApplyWarningPolicy(options, diagnostics, stdout, stderr))
                 return 1;
 
-            var dotnetOptions = DotNetTargetOptions.From(config?.FindTarget(options.Target));
-
-            var files = options.Target switch
+            foreach (var (job, extraction) in jobs.Zip(extractions))
             {
-                "typescript" => TsGenerator.Generate(extraction.Model, new TsOptions
+                var files = Generate(job, extraction, sourceName, version);
+
+                Directory.CreateDirectory(job.OutDir);
+                foreach (var (relativePath, contents) in files)
                 {
-                    IrVersion = "0.1.0",
-                    GeneratorVersion = version,
-                    Target = options.Target,
-                }).Select(f => (f.RelativePath, f.Contents)).ToList(),
+                    var fullPath = Path.Combine(job.OutDir, relativePath);
+                    var dir = Path.GetDirectoryName(fullPath);
+                    if (!string.IsNullOrEmpty(dir))
+                        Directory.CreateDirectory(dir);
 
-                "dotnet" => DotNetGenerator.Generate(extraction.Model, new DotNetOptions
-                {
-                    IrVersion = "0.1.0",
-                    GeneratorVersion = version,
-                    RootNamespace = dotnetOptions.RootNamespace ?? $"{sourceName}.Client",
-                    ClientName = dotnetOptions.ClientName,
-                }).Select(f => (f.RelativePath, f.Contents)).ToList(),
-
-                "vue" => VueGen.Generate(extraction.Model, new VueOptions
-                {
-                    IrVersion = "0.1.0",
-                    GeneratorVersion = version,
-                }).Select(f => (f.RelativePath, f.Contents)).ToList(),
-
-                "react" => ReactGen.Generate(extraction.Model, new ReactOptions
-                {
-                    IrVersion = "0.1.0",
-                    GeneratorVersion = version,
-                }).Select(f => (f.RelativePath, f.Contents)).ToList(),
-
-                _ => throw new InvalidOperationException("unreachable — target already validated"),
-            };
-
-            Directory.CreateDirectory(options.Out);
-            foreach (var (relativePath, contents) in files)
-            {
-                var fullPath = Path.Combine(options.Out, relativePath);
-                var dir = Path.GetDirectoryName(fullPath);
-                if (!string.IsNullOrEmpty(dir))
-                    Directory.CreateDirectory(dir);
-
-                await File.WriteAllTextAsync(fullPath, contents);
-                stdout.WriteLine("wrote " + fullPath);
+                    await File.WriteAllTextAsync(fullPath, contents);
+                    stdout.WriteLine("wrote " + fullPath);
+                }
             }
 
             return 0;
@@ -120,6 +96,104 @@ internal static class GenerateCommand
             stderr.WriteLine("error: " + ex.Message);
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Decides which consumers this run generates and where to (ADR 0022). Returns null after
+    /// reporting an error.
+    /// </summary>
+    private static List<Job>? PlanJobs(CliOptions options, SignWeaveConfig? config, TextWriter stderr)
+    {
+        var configDir = options.Config is null ? null : Path.GetDirectoryName(Path.GetFullPath(options.Config));
+        string OutOf(TargetConfig? block) => options.Out
+            ?? (block?.Output is { } output ? Path.GetFullPath(Path.Combine(configDir!, output)) : DefaultOut);
+
+        if (options.Target is { } name)
+        {
+            var block = config?.FindTarget(name);
+            if (block is null && !Adapters.IsKnown(name))
+            {
+                var adapters = string.Join(", ", Adapters.All);
+                stderr.WriteLine(config is null
+                    ? $"error: target '{name}' is not supported. Supported adapters: {adapters}; a consumer name needs --config."
+                    : $"error: target '{name}' is not supported: it is neither a consumer in {options.Config} "
+                      + $"({string.Join(", ", config.Targets.Select(t => t.Name))}) nor an adapter ({adapters}).");
+                return null;
+            }
+            return [new Job(name, block?.ResolvedAdapter ?? name, block, OutOf(block))];
+        }
+
+        if (config is null || config.Targets.Count == 0)
+            return [new Job(Adapters.TypeScript, Adapters.TypeScript, null, options.Out ?? DefaultOut)];
+
+        if (config.Targets.Count == 1)
+        {
+            var only = config.Targets[0];
+            return [new Job(only.Name!, only.ResolvedAdapter!, only, OutOf(only))];
+        }
+
+        // Several consumers: each goes to its own configured output.
+        if (options.Out is not null)
+        {
+            stderr.WriteLine(
+                $"error: --out takes one target, but {options.Config} configures {config.Targets.Count}. "
+                + "Pass --target <name> with --out, or set 'output' per target and omit --out.");
+            return null;
+        }
+
+        var withoutOutput = config.Targets.Where(t => string.IsNullOrWhiteSpace(t.Output)).Select(t => $"'{t.Name}'").ToList();
+        if (withoutOutput.Count > 0)
+        {
+            stderr.WriteLine(
+                $"error: generating every target needs an 'output' per target; {string.Join(", ", withoutOutput)} has none. "
+                + "Set it in the config, or pass --target <name> --out <dir>.");
+            return null;
+        }
+
+        var jobs = config.Targets.Select(t => new Job(t.Name!, t.ResolvedAdapter!, t, OutOf(t))).ToList();
+        var shared = jobs.GroupBy(j => j.OutDir, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+        if (shared is not null)
+        {
+            stderr.WriteLine($"error: targets {string.Join(", ", shared.Select(j => $"'{j.Name}'"))} share the output {shared.Key}; give each its own.");
+            return null;
+        }
+        return jobs;
+    }
+
+    private static List<(string RelativePath, string Contents)> Generate(Job job, ExtractionResult extraction, string sourceName, string version)
+    {
+        var dotnetOptions = DotNetTargetOptions.From(job.Block);
+        return job.Adapter switch
+        {
+            Adapters.TypeScript => TsGenerator.Generate(extraction.Model, new TsOptions
+            {
+                IrVersion = "0.1.0",
+                GeneratorVersion = version,
+                Target = job.Name,
+            }).Select(f => (f.RelativePath, f.Contents)).ToList(),
+
+            Adapters.DotNet => DotNetGenerator.Generate(extraction.Model, new DotNetOptions
+            {
+                IrVersion = "0.1.0",
+                GeneratorVersion = version,
+                RootNamespace = dotnetOptions.RootNamespace ?? $"{sourceName}.Client",
+                ClientName = dotnetOptions.ClientName,
+            }).Select(f => (f.RelativePath, f.Contents)).ToList(),
+
+            Adapters.Vue => VueGen.Generate(extraction.Model, new VueOptions
+            {
+                IrVersion = "0.1.0",
+                GeneratorVersion = version,
+            }).Select(f => (f.RelativePath, f.Contents)).ToList(),
+
+            Adapters.React => ReactGen.Generate(extraction.Model, new ReactOptions
+            {
+                IrVersion = "0.1.0",
+                GeneratorVersion = version,
+            }).Select(f => (f.RelativePath, f.Contents)).ToList(),
+
+            _ => throw new InvalidOperationException($"unreachable: adapter '{job.Adapter}' was validated"),
+        };
     }
 
     /// <summary>

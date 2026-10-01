@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### BREAKING
+- `signweave.yaml`: a target is a consumer of an adapter (ADR 0022). A target whose `name` isn't an adapter id now needs `adapter:`. `adapter` must be an adapter id (`typescript`, `vue`, `react`, `dotnet`), so assembly names such as `SignWeave.Generators.TypeScript` are rejected. A target named after an adapter can't use another adapter. Previously `adapter` was ignored, and a target named e.g. `web` was accepted but could never be generated. (#122)
+- CLI: without `--target`, a `--config` that lists targets generates those consumers instead of `typescript` into `./generated`.
+  - With one target configured, that target is generated, into its `output` or `./generated`.
+  - With several, each is generated into its `output`. A target without `output` is an error, and so is `--out`.
+  - Scripts that relied on the implicit `--target typescript` while the config lists other targets must pass `--target typescript`. (#122)
+- `SignWeave.Build`: the `OutputDir` metadata defaults to empty. The task then writes to the consumer's `output` from `Config`, else `$(MSBuildProjectDirectory)\generated` as before. Targets that read `%(SignWeaveBackend.OutputDir)` without setting it now get an empty value. (#122)
+- `SignWeave.Config` API: `FilterResolver.Resolve` takes an optional `adapter` parameter, which breaks binary compatibility for compiled callers. (#122)
 - All targets: enum wire formats follow System.Text.Json's converter precedence (ADR 0023). Previously these enums were typed as integers while the wire carried strings (TS comparisons were always false, and .NET threw `JsonException`); they are now strings, and fields with a property-level converter change their TypeScript type. (#117)
   - **Type level:** with no converter in the options, an enum's own `[JsonConverter(typeof(JsonStringEnumConverter))]` / `JsonStringEnumConverter<T>` makes it a string enum, and `JsonNumberEnumConverter<T>` makes it numeric. A converter subclass passes its `base(JsonNamingPolicy.X)` policy; if that can't be read, names are taken as written with warning `SW4003`.
   - **Property level:** a `[JsonConverter]` on a property overrides the format at that field. TypeScript types the field as the literal union of the values on the wire; .NET mirrors the attribute.
@@ -19,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SignWeave.Roslyn` API: `ExtractionResult` carries structured `Diagnostics` (`SignWeaveDiagnostic`: code, subject, message); `Warnings` remains as a read-only `subject: message` view. (#124)
 
 ### Added
+- `signweave.yaml`: one config can describe several consumers, also on the same adapter (ADR 0022). (#122)
+  - `name` identifies a consumer, `adapter` picks its generator (default: the name), and `output` is its default output folder relative to the config.
+  - `--target` and the MSBuild `GeneratorTarget` select a consumer; `--out` / `OutputDir` win over `output`.
+  - Without `--target`, the CLI generates every consumer with a single project load and gates their warnings together.
+  - In `[ClientInclude/Exclude/Rename]`, a `Targets` string matches a consumer by name, or every consumer of an adapter by the adapter id. Renames resolve consumer, then adapter, then untargeted.
+- Warning `SW5003`: a `Targets` string names neither a configured consumer nor an adapter, so it matches nothing. Matching is case-sensitive, and near misses get a "did you mean". Previously `Targets = new[] { "TypeScript" }` was silently ignored. (#122)
+- `SignWeave.Roslyn`: `SymbolExtractor.ExtractFromProjectAsync` has an overload that takes several `ExtractionOptions` and loads the project once. (#122)
 - `signweave.yaml`: every key is checked against the config model (ADR 0022). An unknown or misspelled key is warning `SW5001`, naming the key path and the nearest known key ("did you mean 'enumNaming'?"). Previously the loader ignored it silently. The known but ineffective keys `sourceProject` and `targets[].extends` are `SW5002` and will be removed in 1.0.0-beta.1. The quickstart no longer shows the non-existent `rename:` key. (#48)
 - Every warning has a stable code (`SW1xxx` serialization, `SW2xxx` REST, `SW3xxx` hubs, `SW4xxx` types, `SW5xxx` config, `SW9xxx` project loading) and a machine-independent subject, documented in `docs/diagnostics.md` (ADR 0021). The MSBuild task logs the code, so `MSBuildWarningsAsErrors` / `MSBuildWarningsAsMessages` apply per code. (#124)
 - CLI: `--warnings-as-errors` fails the run on any warning (exit 1, nothing written). `--warnings-baseline <file>` accepts the listed warnings (`CODE subject` per line), fails on any other, and reports entries that no longer occur. `--update-warnings-baseline` writes the file. (#124)

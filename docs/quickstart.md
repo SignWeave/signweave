@@ -78,8 +78,8 @@ You can list multiple `<SignWeaveBackend>` items — one client csproj can emit 
 | Metadata | Default | Meaning |
 |---|---|---|
 | `Identity` (the `Include=` path) | — | Path to the backend csproj. Required. |
-| `GeneratorTarget` | `typescript` | One of `typescript`, `dotnet`, `vue`, `react`. |
-| `OutputDir` | `$(MSBuildProjectDirectory)\generated` | Absolute or relative output folder. Will be created. |
+| `GeneratorTarget` | `typescript` | An adapter (`typescript`, `dotnet`, `vue`, `react`), or a consumer `name` from `Config` (see [Consumers](#consumers-name-adapter-output)). |
+| `OutputDir` | (empty) | Absolute or relative output folder. Will be created. Empty: the consumer's `output` from `Config`, else `$(MSBuildProjectDirectory)\generated`. |
 | `Config` | (empty) | Optional path to a `signweave.yaml`. See below. |
 | `RootNamespace` | `<BackendName>.Client` | Only used by the `dotnet` target. Overrides the `rootNamespace` target option (see below). |
 | `ClientName` | `<BackendName>` | Only used by the `dotnet` target. Overrides the `clientName` target option (see below). |
@@ -96,6 +96,41 @@ targets:
 ```
 
 Renaming works through `[ClientRename]` on the type or member; `signweave.yaml` has no rename key yet. Unknown or misspelled keys produce warning `SW5001` (see [diagnostics.md](diagnostics.md)).
+
+### Consumers: `name`, `adapter`, `output`
+
+Each entry under `targets:` is a **consumer**: one generated client with its own surface (ADR 0022).
+
+- `name` identifies the consumer.
+- `adapter` is the generator that builds it: `typescript`, `vue`, `react` or `dotnet`. It defaults to `name`. A name that isn't an adapter id needs `adapter:`, and a consumer named after an adapter must use that adapter.
+- `output` is its default output folder, relative to the `signweave.yaml`.
+
+Several consumers can share an adapter:
+
+```yaml
+targets:
+  - name: web
+    adapter: vue
+    output: ../web/src/api
+    exclude: ["MyCompany.Api.Admin.**"]
+  - name: admin
+    adapter: vue
+    output: ../admin/src/api
+  - name: dotnet            # named after its adapter, so 'adapter' can be left out
+    output: ../MyCompany.Client
+```
+
+- `signweave generate --project … --config signweave.yaml` without `--target` generates every consumer into its `output` and loads the backend once. The warnings of all consumers are checked together, so a failing `--warnings-as-errors` writes nothing. With several consumers each one needs an `output`, and `--out` is rejected.
+- `--target admin` generates only that consumer. `--out` overrides its `output`.
+- `--target vue` without a `vue` consumer in the config generates with the `vue` adapter and no config filters, as without a config.
+- MSBuild: `GeneratorTarget` names the consumer. Without `OutputDir` metadata, its `output` applies.
+
+In `[ClientInclude]`, `[ClientExclude]` and `[ClientRename]`, a `Targets` string matches one consumer by its name, or every consumer of an adapter by the adapter id:
+
+- `Targets = new[] { "admin" }` applies only to `admin`.
+- `Targets = new[] { "vue" }` applies to `web` and `admin`.
+
+For renames, the most specific wins: a rename for the consumer beats a rename for its adapter, which beats an untargeted one. Matching is case-sensitive. A string that matches nothing (`"Admin"`, `"TypeScript"`) is warning `SW5003`.
 
 Rules follow the precedence defined in [ADR 0004](adr/0004-filter-precedence.md):
 

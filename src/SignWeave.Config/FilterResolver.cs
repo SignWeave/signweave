@@ -10,32 +10,39 @@ public static class FilterResolver
     /// <param name="attributes">Attribute facts from the source symbol. Null when the symbol has no SignWeave attributes.</param>
     /// <param name="fullTypeName">The fully-qualified name of the symbol, matched against glob patterns.</param>
     /// <param name="target">The target-config block for the current target. Null when no config was supplied.</param>
-    /// <param name="targetName">The target's short name (e.g. <c>"typescript"</c>, <c>"dotnet"</c>).</param>
+    /// <param name="targetName">The consumer's name (e.g. <c>"admin"</c>), or the adapter id when there is no config.</param>
+    /// <param name="adapter">
+    /// The consumer's adapter (e.g. <c>"vue"</c>). A <c>Targets</c> string matches the consumer name
+    /// or, as a family, its adapter (ADR 0022). Null when it is the same as <paramref name="targetName"/>.
+    /// </param>
     public static FilterDecision Resolve(
         AttributeInfo? attributes,
         string fullTypeName,
         TargetConfig? target,
-        string targetName)
+        string targetName,
+        string? adapter = null)
     {
+        adapter ??= targetName;
+
         // 1. Attribute exclude wins (target-matched OR empty-targets).
-        if (attributes is not null && attributes.HasExclude && AppliesToTarget(attributes.ExcludeTargets, targetName))
+        if (attributes is not null && attributes.HasExclude && AppliesToTarget(attributes.ExcludeTargets, targetName, adapter))
         {
             return new FilterDecision
             {
                 IsIncluded = false,
                 Reason = "Attribute:ClientExclude",
-                RenamedTo = ResolveRename(attributes, targetName),
+                RenamedTo = ResolveRename(attributes, targetName, adapter),
             };
         }
 
         // 2. Attribute include overrides config excludes.
-        if (attributes is not null && attributes.HasInclude && AppliesToTarget(attributes.IncludeTargets, targetName))
+        if (attributes is not null && attributes.HasInclude && AppliesToTarget(attributes.IncludeTargets, targetName, adapter))
         {
             return new FilterDecision
             {
                 IsIncluded = true,
                 Reason = "Attribute:ClientInclude",
-                RenamedTo = ResolveRename(attributes, targetName),
+                RenamedTo = ResolveRename(attributes, targetName, adapter),
             };
         }
 
@@ -50,7 +57,7 @@ public static class FilterResolver
                     {
                         IsIncluded = false,
                         Reason = "Config:Exclude",
-                        RenamedTo = ResolveRename(attributes, targetName),
+                        RenamedTo = ResolveRename(attributes, targetName, adapter),
                     };
                 }
             }
@@ -74,7 +81,7 @@ public static class FilterResolver
                     {
                         IsIncluded = false,
                         Reason = "Config:NotInIncludeSet",
-                        RenamedTo = ResolveRename(attributes, targetName),
+                        RenamedTo = ResolveRename(attributes, targetName, adapter),
                     };
                 }
 
@@ -82,7 +89,7 @@ public static class FilterResolver
                 {
                     IsIncluded = true,
                     Reason = "Config:Include",
-                    RenamedTo = ResolveRename(attributes, targetName),
+                    RenamedTo = ResolveRename(attributes, targetName, adapter),
                 };
             }
         }
@@ -92,11 +99,11 @@ public static class FilterResolver
         {
             IsIncluded = true,
             Reason = "Default",
-            RenamedTo = ResolveRename(attributes, targetName),
+            RenamedTo = ResolveRename(attributes, targetName, adapter),
         };
     }
 
-    private static bool AppliesToTarget(IReadOnlyList<string> attributeTargets, string targetName)
+    private static bool AppliesToTarget(IReadOnlyList<string> attributeTargets, string targetName, string adapter)
     {
         // Empty Targets means "all targets".
         if (attributeTargets.Count == 0)
@@ -104,31 +111,20 @@ public static class FilterResolver
 
         foreach (var t in attributeTargets)
         {
-            if (string.Equals(t, targetName, StringComparison.Ordinal))
+            if (string.Equals(t, targetName, StringComparison.Ordinal) || string.Equals(t, adapter, StringComparison.Ordinal))
                 return true;
         }
         return false;
     }
 
-    private static string? ResolveRename(AttributeInfo? attributes, string targetName)
+    private static string? ResolveRename(AttributeInfo? attributes, string targetName, string adapter)
     {
         if (attributes is null)
             return null;
 
-        // Target-specific rename wins.
-        foreach (var rename in attributes.Renames)
-        {
-            if (rename.Targets.Count > 0 && rename.Targets.Contains(targetName, StringComparer.Ordinal))
-                return rename.NewName;
-        }
-
-        // Fall back to untargeted rename.
-        foreach (var rename in attributes.Renames)
-        {
-            if (rename.Targets.Count == 0)
-                return rename.NewName;
-        }
-
-        return null;
+        // Most specific wins: a rename for this consumer, then for its adapter, then an untargeted one.
+        return attributes.Renames.FirstOrDefault(r => r.Targets.Contains(targetName, StringComparer.Ordinal))?.NewName
+            ?? attributes.Renames.FirstOrDefault(r => r.Targets.Contains(adapter, StringComparer.Ordinal))?.NewName
+            ?? attributes.Renames.FirstOrDefault(r => r.Targets.Count == 0)?.NewName;
     }
 }

@@ -41,6 +41,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor IneffectiveConfigKey =
         new("SW5002", "A signweave.yaml key has no effect");
 
+    public static readonly DiagnosticDescriptor UnknownTargetName =
+        new("SW5003", "A Targets string names no configured consumer and no adapter");
+
     public static readonly DiagnosticDescriptor ProjectLoadFailure =
         new("SW9001", "The project could not be loaded completely");
 
@@ -60,6 +63,7 @@ public static class DiagnosticCatalog
         EnumConverterNamingUnknown,
         UnknownConfigKey,
         IneffectiveConfigKey,
+        UnknownTargetName,
         ProjectLoadFailure,
         ProjectLoadWarning,
     ];
