@@ -132,6 +132,12 @@ public sealed record EnumMember
     /// </summary>
     public required string WireName { get; init; }
 
+    /// <summary>
+    /// The name from <c>[JsonStringEnumMemberName]</c>, if any. It wins over any naming policy
+    /// wherever the member is written as a string (ADR 0023).
+    /// </summary>
+    public string? ExplicitWireName { get; init; }
+
     public string? XmlDoc { get; init; }
 }
 

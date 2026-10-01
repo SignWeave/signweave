@@ -25,4 +25,11 @@ public sealed class PingController : ControllerBase
     /// </summary>
     [HttpDelete("{id}")]
     public IActionResult Forget(string id) => id == "known" ? NoContent() : NotFound();
+
+    /// <summary>
+    /// The same enum value in each wire form the server can produce (see <see cref="EnumWire"/>).
+    /// An <c>ActionResult</c>, so the MVC formatter writes it with the <c>AddJsonOptions</c> settings.
+    /// </summary>
+    [HttpGet("enum-wire")]
+    public ActionResult<EnumWire> EnumWire() => new EnumWire(Shipping.NextDay, Shipping.NextDay, Shipping.NextDay, Shipping.PickUp);
 }

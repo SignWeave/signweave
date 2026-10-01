@@ -24,3 +24,13 @@ test("a bodyless single-response operation throws on a non-2xx status", async ()
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(404);
 });
+
+test("enum values arrive in the wire form the server writes at each field", async () => {
+    // ADR 0023: options converter (camelCase), property-level converters, and an explicit member name.
+    const wire = await createPingClient(backend).enumWire();
+
+    expect(wire.default).toBe("nextDay");
+    expect(wire.asWritten).toBe("NextDay");
+    expect(wire.asNumber).toBe(1);
+    expect(wire.named).toBe("pick-up");
+});

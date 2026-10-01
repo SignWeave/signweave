@@ -207,6 +207,13 @@ internal static class ContractsEmitter
     private static string RenderRecordParameter(FieldShape field, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, bool forwarded)
     {
         var typeExpr = CSharpTypeRenderer.Render(field.Type, typeNames, ownedIds);
+        // A property-level enum converter on the server beats the options; mirror it (ADR 0023).
+        var enumConverter = forwarded ? "" : field.EnumWireFormat switch
+        {
+            StringEnumWireFormat => "[property: global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))] ",
+            IntegerEnumWireFormat => $"[property: global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonNumberEnumConverter<{typeExpr}>))] ",
+            _ => "",
+        };
         if (field.IsNullable)
             typeExpr += "?";
 
@@ -216,9 +223,9 @@ internal static class ContractsEmitter
         // A server-side [JsonPropertyName] fixes the wire name; without the attribute the
         // client's naming policy would rename the member and the value would never bind.
         if (field.WireName is not null && !forwarded)
-            return $"[property: global::System.Text.Json.Serialization.JsonPropertyName({CSharpLiteral.String(field.WireName)})] {typeExpr} {field.Name}";
+            return $"[property: global::System.Text.Json.Serialization.JsonPropertyName({CSharpLiteral.String(field.WireName)})] {enumConverter}{typeExpr} {field.Name}";
 
-        return $"{typeExpr} {field.Name}";
+        return $"{enumConverter}{typeExpr} {field.Name}";
     }
 
     private static void AppendEnum(StringBuilder sb, EnumType enumType, bool stringEnumsEnabled, TypeNameResolver typeNames)
@@ -226,10 +233,10 @@ internal static class ContractsEmitter
         AppendDocComment(sb, enumType.XmlDoc, indent: "");
         ObsoleteRendering.AppendAttribute(sb, enumType.Obsolete, indent: "");
 
-        // Only emit the JsonStringEnumConverter attribute when string-enum serialization is
-        // explicitly enabled for this surface. When false, System.Text.Json serialises the
-        // enum numerically (the framework default), so no attribute is needed.
-        if (stringEnumsEnabled)
+        // The enum's own wire format decides (ADR 0023): a string enum gets the string converter at
+        // type level (an options converter, when the backend registers one, takes precedence and
+        // applies its naming policy); an integer enum needs nothing.
+        if (enumType.WireFormat is StringEnumWireFormat)
             sb.AppendLine("[global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))]");
 
         var name = typeNames.Resolve(enumType.Id);
@@ -239,6 +246,8 @@ internal static class ContractsEmitter
         {
             var member = enumType.Members[i];
             AppendDocComment(sb, member.XmlDoc, indent: "    ");
+            if (EnumMemberNames.For(member, enumType, stringEnumsEnabled) is { } memberName)
+                sb.Append("    [global::System.Text.Json.Serialization.JsonStringEnumMemberName(").Append(CSharpLiteral.String(memberName)).AppendLine(")]");
             sb.Append("    ").Append(member.Name).Append(" = ").Append(member.IntegerValue);
             sb.AppendLine(i < enumType.Members.Count - 1 ? "," : ",");
         }

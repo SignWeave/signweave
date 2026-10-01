@@ -32,6 +32,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor DanglingTypeReference =
         new("SW4002", "A referenced type is not generated; the reference falls back to the any-type");
 
+    public static readonly DiagnosticDescriptor EnumConverterNamingUnknown =
+        new("SW4003", "The naming policy of a custom enum converter could not be read; names are taken as written");
+
     public static readonly DiagnosticDescriptor UnknownConfigKey =
         new("SW5001", "Unknown key in signweave.yaml");
 
@@ -54,6 +57,7 @@ public static class DiagnosticCatalog
         HubCancellationToken,
         ExtensionDataConflict,
         DanglingTypeReference,
+        EnumConverterNamingUnknown,
         UnknownConfigKey,
         IneffectiveConfigKey,
         ProjectLoadFailure,

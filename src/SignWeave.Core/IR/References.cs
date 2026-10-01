@@ -98,5 +98,12 @@ public sealed record FieldShape
     /// <summary>Override for the on-wire property name (from <c>[JsonPropertyName]</c>).</summary>
     public string? WireName { get; init; }
 
+    /// <summary>
+    /// The enum wire format at this use site when a property-level <c>[JsonConverter]</c> sets one,
+    /// which beats both the options and the enum's own format (ADR 0023); null otherwise.
+    /// A property-level string converter always writes member names as written.
+    /// </summary>
+    public EnumWireFormat? EnumWireFormat { get; init; }
+
     public required FilterMetadata Filter { get; init; }
 }

@@ -257,7 +257,7 @@ internal static class JsonOptionsDetector
         return false;
     }
 
-    private static bool TryReadJsonNamingPolicy(ExpressionSyntax expr, out NamingConvention naming)
+    internal static bool TryReadJsonNamingPolicy(ExpressionSyntax expr, out NamingConvention naming)
     {
         if (expr is MemberAccessExpressionSyntax member)
         {

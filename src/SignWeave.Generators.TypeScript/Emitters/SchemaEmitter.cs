@@ -66,6 +66,9 @@ internal static class SchemaEmitter
         var recordsById = model.Types.OfType<RecordType>()
             .ToDictionary(r => r.Id.Value, r => r, StringComparer.Ordinal);
 
+        var enumsById = model.Types.OfType<EnumType>()
+            .ToDictionary(e => e.Id.Value, e => e, StringComparer.Ordinal);
+
         // Plain (non-polymorphic) inheritance has the same problem: RecordType.Fields holds only
         // the record's own members, so the base chain's fields are merged in the same way (#92).
         foreach (var record in recordsById.Values)
@@ -82,7 +85,7 @@ internal static class SchemaEmitter
                     // Base of a polymorphic hierarchy — the UnionType carries the name.
                     break;
                 case RecordType record:
-                    AppendRecord(sb, record, propertyNaming, typeNames, ownedIds, baseOfVariant, recordsById);
+                    AppendRecord(sb, record, propertyNaming, typeNames, ownedIds, baseOfVariant, recordsById, enumsById);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, typeNames);
@@ -107,7 +110,8 @@ internal static class SchemaEmitter
         TypeNameResolver typeNames,
         HashSet<TypeId> ownedIds,
         IReadOnlyDictionary<string, string> baseOfVariant,
-        IReadOnlyDictionary<string, RecordType> recordsById)
+        IReadOnlyDictionary<string, RecordType> recordsById,
+        IReadOnlyDictionary<string, EnumType> enumsById)
     {
         DocComments.Append(sb, record.XmlDoc, record.Obsolete);
 
@@ -133,7 +137,7 @@ internal static class SchemaEmitter
         {
             DocComments.Append(sb, field.XmlDoc, obsolete: null, indent: "    ");
             var nameOut = Naming.FieldName(field, propertyNaming);
-            var typeExpr = TypeRenderer.Render(field.Type, typeNames, ownedIds);
+            var typeExpr = EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds);
             var optionalMark = field.IsRequired ? "" : "?";
             var nullSuffix = field.IsNullable ? " | null" : "";
             sb.Append("    ").Append(nameOut).Append(optionalMark).Append(": ").Append(typeExpr).Append(nullSuffix).AppendLine(";");
@@ -183,6 +187,31 @@ internal static class SchemaEmitter
             : [];
 
         return grandBaseFields.Count > 0 ? grandBaseFields.Concat(baseRecord.Fields).ToList() : baseRecord.Fields;
+    }
+
+    /// <summary>
+    /// The field's type when a property-level converter writes its enum differently from the enum's
+    /// own format (ADR 0023): the values on the wire at this field, as a literal union. Null when the
+    /// field keeps the enum's format.
+    /// </summary>
+    private static string? EnumAtUseSite(FieldShape field, IReadOnlyDictionary<string, EnumType> enumsById)
+    {
+        if (field.EnumWireFormat is not { } format
+            || field.Type is not NamedTypeRef named
+            || !enumsById.TryGetValue(named.Target.Value, out var enumType))
+        {
+            return null;
+        }
+
+        return (format, enumType.WireFormat) switch
+        {
+            (IntegerEnumWireFormat, IntegerEnumWireFormat) => null,
+            (IntegerEnumWireFormat, _) => string.Join(" | ", enumType.Members.Select(m => m.IntegerValue)),
+            // A property-level string converter writes the names as written, explicit names first.
+            (StringEnumWireFormat, StringEnumWireFormat { Naming: NamingConvention.AsWritten }) => null,
+            (StringEnumWireFormat, _) => string.Join(" | ", enumType.Members.Select(m => $"\"{m.ExplicitWireName ?? m.Name}\"")),
+            _ => null,
+        };
     }
 
     private static void AppendEnum(StringBuilder sb, EnumType enumType, TypeNameResolver typeNames)

@@ -38,7 +38,7 @@ internal static class TypeGraphWalker
             switch (current.TypeKind)
             {
                 case TypeKind.Enum:
-                    var enumDef = BuildEnum(current, id, serialization, filter);
+                    var enumDef = BuildEnum(current, id, serialization, filter, warnings);
                     if (enumDef is not null)
                         registry.Register(enumDef);
                     break;
@@ -66,7 +66,7 @@ internal static class TypeGraphWalker
         if (!decision.IsIncluded)
             return;
 
-        var fields = BuildOwnFields(type, registry, queue, seenSymbols, compilation, ownedAssemblies);
+        var fields = BuildOwnFields(type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings);
 
         // Base record reference. A base the client can express as a named type becomes BaseType.
         // A base it can't — excluded for this target, or generic (BaseType carries no type
@@ -103,7 +103,7 @@ internal static class TypeGraphWalker
                 break;
             }
 
-            flattenedLevels.Add(BuildOwnFields(baseRecord, registry, queue, seenSymbols, compilation, ownedAssemblies));
+            flattenedLevels.Add(BuildOwnFields(baseRecord, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings));
             extensionData ??= ExtensionDataMembers(baseRecord).FirstOrDefault();
         }
 
@@ -252,7 +252,8 @@ internal static class TypeGraphWalker
         Queue<INamedTypeSymbol> queue,
         HashSet<string> seenSymbols,
         Compilation compilation,
-        IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
+        ICollection<SignWeaveDiagnostic>? warnings)
     {
         var fields = new List<FieldShape>();
         foreach (var member in type.GetMembers().OfType<IPropertySymbol>())
@@ -266,7 +267,7 @@ internal static class TypeGraphWalker
             if (member.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == JsonExtensionDataAttribute))
                 continue;
 
-            fields.Add(BuildFieldShape(member, type, registry, queue, seenSymbols, compilation, ownedAssemblies));
+            fields.Add(BuildFieldShape(member, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings));
         }
 
         return fields;
@@ -279,7 +280,8 @@ internal static class TypeGraphWalker
         Queue<INamedTypeSymbol> queue,
         HashSet<string> seenSymbols,
         Compilation compilation,
-        IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
+        ICollection<SignWeaveDiagnostic>? warnings)
     {
         var typeRef = TypeRefBuilder.Build(prop.Type, registry);
 
@@ -308,10 +310,26 @@ internal static class TypeGraphWalker
             defaultValue = recordParam.ExplicitDefaultValue;
         }
 
+        // A property-level enum converter beats the options and the enum's own format (ADR 0023).
+        EnumWireFormat? enumFormat = null;
+        if (UnwrapNullable(prop.Type) is { TypeKind: TypeKind.Enum })
+        {
+            enumFormat = EnumConverters.Read(prop, readSubclassNaming: false, out var unreadable);
+            if (unreadable is not null)
+            {
+                warnings?.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.EnumConverterNamingUnknown,
+                    $"{containingType.ToDisplayString()}.{prop.Name}",
+                    $"the property-level converter '{unreadable}' derives from JsonStringEnumConverter; a naming policy at "
+                    + "property level is not supported, so the member names are taken as written."));
+            }
+        }
+
         return new FieldShape
         {
             Name = prop.Name,
             Type = typeRef,
+            EnumWireFormat = enumFormat,
             IsNullable = NullabilityAnalyzer.IsNullable(prop),
             IsRequired = NullabilityAnalyzer.IsRequired(prop, containingType),
             DefaultValue = defaultValue,
@@ -321,18 +339,33 @@ internal static class TypeGraphWalker
         };
     }
 
-    private static EnumType? BuildEnum(INamedTypeSymbol enumSymbol, TypeId id, SerializationContext serialization, FilterContext filter)
+    private static EnumType? BuildEnum(
+        INamedTypeSymbol enumSymbol, TypeId id, SerializationContext serialization, FilterContext filter, ICollection<SignWeaveDiagnostic>? warnings)
     {
         // Apply filter: skip excluded enums entirely.
         var decision = filter.Resolve(enumSymbol);
         if (!decision.IsIncluded)
             return null;
 
-        // Select wire format: string when JsonStringEnumConverter is registered, integer otherwise.
-        // (For SampleBackend both REST and SignalR use the same naming, so REST surface is authoritative for v1.)
-        EnumWireFormat wireFormat = serialization.Rest.StringEnumsEnabled
-            ? new StringEnumWireFormat(serialization.Rest.DefaultEnumNaming)
-            : new IntegerEnumWireFormat();
+        // Wire format (ADR 0023): a converter in the options (or the enumNaming override) wins over a
+        // type-level [JsonConverter]; without either, enums are integers. (REST surface is authoritative.)
+        EnumWireFormat wireFormat;
+        if (serialization.Rest.StringEnumsEnabled)
+        {
+            wireFormat = new StringEnumWireFormat(serialization.Rest.DefaultEnumNaming);
+        }
+        else
+        {
+            wireFormat = EnumConverters.Read(enumSymbol, readSubclassNaming: true, out var unreadable) ?? new IntegerEnumWireFormat();
+            if (unreadable is not null)
+            {
+                warnings?.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.EnumConverterNamingUnknown,
+                    enumSymbol.ToDisplayString(),
+                    $"the converter '{unreadable}' derives from JsonStringEnumConverter, but its naming policy could not be read "
+                    + "(only a parameterless constructor calling base(JsonNamingPolicy.X) is understood); member names are taken as written."));
+            }
+        }
 
         var members = new List<EnumMember>();
         foreach (var member in enumSymbol.GetMembers().OfType<IFieldSymbol>())
@@ -341,14 +374,20 @@ internal static class TypeGraphWalker
                 continue;
 
             var integerValue = member.ConstantValue is null ? 0L : Convert.ToInt64(member.ConstantValue);
-            var wireName = ApplyNamingConvention(member.Name,
-                wireFormat is StringEnumWireFormat str ? str.Naming : NamingConvention.AsWritten);
+            // [JsonStringEnumMemberName] wins over the naming policy wherever the string format applies.
+            var explicitName = member.GetAttributes()
+                .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonStringEnumMemberNameAttribute")
+                ?.ConstructorArguments.FirstOrDefault().Value as string;
+            var wireName = wireFormat is StringEnumWireFormat str
+                ? explicitName ?? ApplyNamingConvention(member.Name, str.Naming)
+                : member.Name;
 
             members.Add(new EnumMember
             {
                 Name = member.Name,
                 IntegerValue = integerValue,
                 WireName = wireName,
+                ExplicitWireName = explicitName,
                 XmlDoc = XmlDocReader.GetSummary(member),
             });
         }
@@ -446,4 +485,7 @@ internal static class TypeGraphWalker
                 && ownedAssemblies.Contains(type.ContainingAssembly);
         return SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly);
     }
+
+    private static ITypeSymbol UnwrapNullable(ITypeSymbol type)
+        => type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;
 }
