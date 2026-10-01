@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-alpha.3] - 2026-10-01
+
 ### BREAKING
 - `signweave.yaml`: a target is a consumer of an adapter (ADR 0022). A target whose `name` isn't an adapter id now needs `adapter:`. `adapter` must be an adapter id (`typescript`, `vue`, `react`, `dotnet`), so assembly names such as `SignWeave.Generators.TypeScript` are rejected. A target named after an adapter can't use another adapter. Previously `adapter` was ignored, and a target named e.g. `web` was accepted but could never be generated. (#122)
 - CLI: without `--target`, a `--config` that lists targets generates those consumers instead of `typescript` into `./generated`.
