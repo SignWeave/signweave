@@ -205,6 +205,16 @@ The generated clients read JSON or text bodies only. An operation whose success 
 
 Load such a resource by its URL instead, e.g. in an `<img src>` or through `HttpClient`. A `byte[]` body is not affected: System.Text.Json writes it as a base64 string. First-class binary responses are tracked in #115.
 
+## Warnings and CI
+
+Every warning has a stable code and names what it's about, e.g. `warning SW2002: Items.GetImage: …`. By default the run still succeeds. In CI, make it strict:
+
+- `--warnings-as-errors`: any warning fails the run, and nothing is written.
+- `--warnings-baseline <file>`: the warnings listed in the file (`CODE subject` per line) are accepted, and any other warning fails. `--update-warnings-baseline` writes the current warnings into it.
+- With `SignWeave.Build`, use MSBuild's `MSBuildWarningsAsErrors` / `MSBuildWarningsAsMessages` with the codes.
+
+All codes are listed in [diagnostics.md](diagnostics.md).
+
 ## Forcing the REST JSON naming policy (escape hatch)
 
 Normally `JsonOptionsDetector` reads your backend's `Program.cs` to infer the REST

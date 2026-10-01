@@ -1,3 +1,4 @@
+using SignWeave.Core.Diagnostics;
 using SignWeave.Core.IR;
 using SignWeave.Roslyn.Extraction;
 using SignWeave.Roslyn.Tests.Fixtures;
@@ -10,7 +11,7 @@ namespace SignWeave.Roslyn.Tests.Extraction;
 /// </summary>
 public sealed class ResponseMergeTests
 {
-    private static (RestOperation Operation, List<string> Warnings) Extract(string returnType)
+    private static (RestOperation Operation, List<SignWeaveDiagnostic> Warnings) Extract(string returnType)
     {
         var compilation = CompilationFixture.Build($$"""
             using Microsoft.AspNetCore.Http.HttpResults;
@@ -27,9 +28,9 @@ public sealed class ResponseMergeTests
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).ToList();
         Assert.True(errors.Count == 0, string.Join("\n", errors));
 
-        var warnings = new List<string>();
+        var warnings = new List<SignWeaveDiagnostic>();
         var controller = Assert.Single(Discovery.Run(compilation).Controllers);
-        var resource = RestExtractor.Extract(controller, new TypeRegistry(), new FilterContext("typescript", null), warnings: warnings)!;
+        var resource = RestExtractor.Extract(controller, new TypeRegistry(), new FilterContext("typescript", null), diagnostics: warnings)!;
         return (Assert.Single(resource.Operations), warnings);
     }
 
@@ -45,8 +46,9 @@ public sealed class ResponseMergeTests
         Assert.Equal([new TypeId("Test.A"), new TypeId("Test.B")], ok.BodyTypes.Select(Target));
         Assert.False(ok.IsBodyOptional);
         var warning = Assert.Single(warnings);
-        Assert.Contains("T.Get", warning);
-        Assert.Contains("200", warning);
+        Assert.Equal("SW2004", warning.Code);
+        Assert.Equal("T.Get", warning.Subject);
+        Assert.Contains("200", warning.Message);
     }
 
     [Theory]

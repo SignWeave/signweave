@@ -132,4 +132,23 @@ public sealed class CliParserTests
         Assert.Empty(parsed.Errors);
         Assert.Equal("react", parsed.Options.Target);
     }
+
+    [Fact]
+    public void Warning_Flags_Are_Parsed()
+    {
+        var parsed = CliParser.Parse(["generate", "--project", "a.csproj", "--warnings-as-errors", "--warnings-baseline", "b.txt", "--update-warnings-baseline"]);
+
+        Assert.Empty(parsed.Errors);
+        Assert.True(parsed.Options.WarningsAsErrors);
+        Assert.Equal("b.txt", parsed.Options.WarningsBaseline);
+        Assert.True(parsed.Options.UpdateWarningsBaseline);
+    }
+
+    [Fact]
+    public void Updating_A_Baseline_Needs_Its_Path()
+    {
+        var parsed = CliParser.Parse(["generate", "--project", "a.csproj", "--update-warnings-baseline"]);
+
+        Assert.Contains(parsed.Errors, e => e.Contains("--warnings-baseline", StringComparison.Ordinal));
+    }
 }

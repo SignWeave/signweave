@@ -1,6 +1,8 @@
 using System.Reflection;
 using SignWeave.Cli.Cli;
+using SignWeave.Cli.Diagnostics;
 using SignWeave.Config;
+using SignWeave.Core.Diagnostics;
 using SignWeave.Roslyn.Extraction;
 using TsGenerator = SignWeave.Generators.TypeScript.TypeScriptGenerator;
 using TsOptions = SignWeave.Generators.TypeScript.GeneratorOptions;
@@ -62,8 +64,8 @@ internal static class GenerateCommand
                 Config = config,
             });
 
-            foreach (var warning in extraction.Warnings)
-                stderr.WriteLine("warning: " + warning);
+            if (!ApplyWarningPolicy(options, extraction.Diagnostics, stdout, stderr))
+                return 1;
 
             var dotnetOptions = DotNetTargetOptions.From(config?.FindTarget(options.Target));
 
@@ -118,6 +120,47 @@ internal static class GenerateCommand
             stderr.WriteLine("error: " + ex.Message);
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Reports the run's warnings and applies <c>--warnings-as-errors</c> / <c>--warnings-baseline</c>
+    /// (ADR 0021). Returns false when the run must fail before anything is written.
+    /// </summary>
+    private static bool ApplyWarningPolicy(
+        CliOptions options, IReadOnlyList<SignWeaveDiagnostic> diagnostics, TextWriter stdout, TextWriter stderr)
+    {
+        if (options.UpdateWarningsBaseline && options.WarningsBaseline is { } target)
+        {
+            File.WriteAllText(target, WarningsBaseline.Format(diagnostics));
+            stdout.WriteLine($"wrote warnings baseline {target} ({diagnostics.Select(d => (d.Code, d.Subject)).Distinct().Count()} entries)");
+        }
+
+        IReadOnlyList<BaselineEntry>? baseline = null;
+        if (options.WarningsBaseline is { } path && !options.UpdateWarningsBaseline)
+        {
+            if (!File.Exists(path))
+            {
+                stderr.WriteLine($"error: warnings baseline not found: {path}");
+                return false;
+            }
+            baseline = WarningsBaseline.Parse(File.ReadAllLines(path));
+        }
+
+        var gate = DiagnosticGate.Evaluate(diagnostics, options.WarningsAsErrors, baseline);
+        foreach (var accepted in gate.Accepted)
+            stderr.WriteLine($"warning {accepted}");
+        foreach (var rejected in gate.Rejected)
+            stderr.WriteLine($"error {rejected}");
+        foreach (var stale in gate.Stale)
+            stderr.WriteLine($"info: warnings baseline entry '{stale.Code} {stale.Subject}' no longer occurs; remove it or run with --update-warnings-baseline.");
+
+        if (!gate.Failed)
+            return true;
+
+        stderr.WriteLine(baseline is null
+            ? $"error: {gate.Rejected.Count} warning(s) treated as errors (--warnings-as-errors); nothing was written."
+            : $"error: {gate.Rejected.Count} warning(s) not in the warnings baseline {options.WarningsBaseline}; nothing was written.");
+        return false;
     }
 
     /// <summary>

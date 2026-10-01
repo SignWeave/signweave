@@ -26,6 +26,9 @@ internal static class CliParser
         var target = "typescript";
         var output = "./generated";
         string? config = null;
+        var warningsAsErrors = false;
+        string? warningsBaseline = null;
+        var updateWarningsBaseline = false;
 
         for (var i = 1; i < args.Length; i++)
         {
@@ -67,6 +70,21 @@ internal static class CliParser
 
                     config = args[++i];
                     break;
+                case "--warnings-as-errors":
+                    warningsAsErrors = true;
+                    break;
+                case "--warnings-baseline":
+                    if (i + 1 >= args.Length)
+                    {
+                        errors.Add("--warnings-baseline requires a value.");
+                        break;
+                    }
+
+                    warningsBaseline = args[++i];
+                    break;
+                case "--update-warnings-baseline":
+                    updateWarningsBaseline = true;
+                    break;
                 default:
                     errors.Add($"unknown argument: '{args[i]}'.");
                     break;
@@ -75,9 +93,20 @@ internal static class CliParser
 
         if (string.IsNullOrEmpty(project))
             errors.Add("--project is required.");
+        if (updateWarningsBaseline && warningsBaseline is null)
+            errors.Add("--update-warnings-baseline requires --warnings-baseline <file>.");
 
         return new ParsedCli(
-            new CliOptions { Project = project, Target = target, Out = output, Config = config },
+            new CliOptions
+            {
+                Project = project,
+                Target = target,
+                Out = output,
+                Config = config,
+                WarningsAsErrors = warningsAsErrors,
+                WarningsBaseline = warningsBaseline,
+                UpdateWarningsBaseline = updateWarningsBaseline,
+            },
             errors);
     }
 }

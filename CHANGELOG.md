@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### BREAKING
+- CLI: warnings are printed as `warning SWxxxx: subject: message` (stable code first) instead of `warning: subject: message`. Scripts that parse the old prefix need updating. (#124)
+- `SignWeave.Roslyn` API: `ExtractionResult` carries structured `Diagnostics` (`SignWeaveDiagnostic`: code, subject, message); `Warnings` remains as a read-only `subject: message` view. (#124)
+
+### Added
+- Every warning has a stable code (`SW1xxx` serialization, `SW2xxx` REST, `SW3xxx` hubs, `SW4xxx` types, `SW5xxx` config, `SW9xxx` project loading) and a machine-independent subject, documented in `docs/diagnostics.md` (ADR 0021). The MSBuild task logs the code, so `MSBuildWarningsAsErrors` / `MSBuildWarningsAsMessages` apply per code. (#124)
+- CLI: `--warnings-as-errors` fails the run on any warning (exit 1, nothing written). `--warnings-baseline <file>` accepts the listed warnings (`CODE subject` per line), fails on any other, and reports entries that no longer occur. `--update-warnings-baseline` writes the file. (#124)
+
 ### Fixed
 - All targets: an action route template starting with `/` or `~/` is absolute, as in ASP.NET Core attribute routing. It now replaces the controller's `[Route]` prefix instead of being appended to it. `[Route("api/v1")]` + `[HttpPut("/orders/{id}/note")]` used to generate `PUT /api/v1/orders/{id}/note` with no warning; it now generates `PUT /orders/{id}/note`. In the IR, an operation path with a leading `/` is absolute. (#123)
 

@@ -7,7 +7,8 @@ internal static class HelpText
         writer.WriteLine("signweave — generate typed clients for ASP.NET REST + SignalR APIs.");
         writer.WriteLine();
         writer.WriteLine("Usage:");
-        writer.WriteLine("    signweave generate --project <csproj> [--target <name>] [--out <dir>]");
+        writer.WriteLine("    signweave generate --project <csproj> [--target <name>] [--out <dir>] [--config <path>]");
+        writer.WriteLine("                       [--warnings-as-errors] [--warnings-baseline <file> [--update-warnings-baseline]]");
         writer.WriteLine();
         writer.WriteLine("Commands:");
         writer.WriteLine("    generate      Extract IR from an ASP.NET project and emit clients.");
@@ -17,6 +18,12 @@ internal static class HelpText
         writer.WriteLine("    --target <name>       Output adapter (typescript|dotnet|vue|react; default: typescript).");
         writer.WriteLine("    --out <dir>           Output directory (default: ./generated).");
         writer.WriteLine("    --config <path>       Optional signweave.yaml config for filter/rename rules.");
+        writer.WriteLine("    --warnings-as-errors  Fail (exit 1, nothing written) on any warning.");
+        writer.WriteLine("    --warnings-baseline <file>");
+        writer.WriteLine("                          Accept the warnings listed in <file> ('CODE subject' per line);");
+        writer.WriteLine("                          any other warning fails the run. See docs/diagnostics.md.");
+        writer.WriteLine("    --update-warnings-baseline");
+        writer.WriteLine("                          Write the current warnings into the baseline file, then generate.");
         writer.WriteLine("    -h, --help            Show this help and exit.");
     }
 }

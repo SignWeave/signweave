@@ -1,3 +1,4 @@
+using SignWeave.Core.Diagnostics;
 using Microsoft.Build.Locator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.MSBuild;
@@ -48,7 +49,7 @@ public static class SymbolExtractor
         // extraction result carries them as warnings.  "Found project reference without a matching
         // metadata reference" appears here when a referenced project hasn't been built yet.
         var workspaceDiagnosticWarnings = workspace.Diagnostics
-            .Select(d => $"[workspace] {d.Kind}: {d.Message}")
+            .Select(d => WorkspaceDiagnostics.From(d.Kind == WorkspaceDiagnosticKind.Failure, d.Message))
             .ToList();
 
         // Phase 2: build the owned-assembly set from the entry compilation's perspective.
@@ -65,7 +66,7 @@ public static class SymbolExtractor
         // Prepend workspace diagnostics so callers see them first.
         if (workspaceDiagnosticWarnings.Count > 0)
         {
-            var merged = workspaceDiagnosticWarnings.Concat(result.Warnings).ToList();
+            var merged = workspaceDiagnosticWarnings.Concat(result.Diagnostics).ToList();
             result = new ExtractionResult(result.Model, merged);
         }
 
@@ -80,7 +81,7 @@ public static class SymbolExtractor
         var (serialization, jsonWarnings) = Analysis.JsonOptionsDetector.Detect(compilation, options.Config?.Serialization);
         // Collect warnings from every extraction phase (JSON detection + hub extraction) into one
         // mutable sink so the ExtractionResult carries them all to the CLI / MSBuild task.
-        var warnings = new List<string>(jsonWarnings);
+        var warnings = new List<SignWeaveDiagnostic>(jsonWarnings);
         var discovery = Discovery.Run(compilation);
 
         var registry = new TypeRegistry();
@@ -250,4 +251,9 @@ public static class SymbolExtractor
     }
 }
 
-public sealed record ExtractionResult(Model Model, IReadOnlyList<string> Warnings);
+/// <summary>The extracted model and the diagnostics reported on the way (ADR 0021).</summary>
+public sealed record ExtractionResult(Model Model, IReadOnlyList<SignWeaveDiagnostic> Diagnostics)
+{
+    /// <summary>The diagnostics as <c>Subject: Message</c> lines, without their codes.</summary>
+    public IReadOnlyList<string> Warnings => Diagnostics.Select(d => d.Text).ToList();
+}

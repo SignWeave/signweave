@@ -69,6 +69,7 @@ public sealed class ResponseAnnotationTests
             """);
 
         var warning = Assert.Single(result.Warnings, w => w.Contains("ProblemHttpResult", StringComparison.Ordinal));
+        Assert.Single(result.Diagnostics, d => d.Code == "SW2001" && d.Subject == "T.Get");
         Assert.Contains("NotFound<ProblemDetails>", warning);
         Assert.Contains("[ProducesResponseType", warning);
     }

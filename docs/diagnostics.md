@@ -1,0 +1,58 @@
+# Diagnostics
+
+SignWeave reports everything that makes a generated client less complete or less exact than the server as a **warning with a stable code** (ADR 0021). The client is still generated. The warning tells you what is missing or approximated, and why.
+
+Codes are grouped by area: `SW1xxx` serialization detection, `SW2xxx` REST operations, `SW3xxx` hubs, `SW4xxx` types, `SW5xxx` configuration, `SW9xxx` project loading. A code keeps its meaning forever; retired codes are not reused.
+
+Each warning has a **subject**: what it is about, without machine-specific paths. Examples are an operation (`Items.GetImage`), a hub method (`ChatHub.GetCount`), a type, a config key (`serialization.rest`) or a project file name (`Lib.csproj`). Code and subject together identify a warning in a [baseline](#warnings-baseline).
+
+## Codes
+
+| Code | Meaning | Typical cause and fix |
+|---|---|---|
+| `SW1001` | No JSON registration detected; property and enum naming fall back to `AsWritten`. | No `AddControllers`/`AddJsonOptions` (REST) or `AddSignalR`/`AddJsonProtocol` (SignalR) was found. Set `serialization.rest.*` / `serialization.signalR.*` in `signweave.yaml` to pin the policy. |
+| `SW2001` | A `ProblemHttpResult` has a status that is only known at runtime, so it is not part of the generated result type. | Return a status-typed result (`NotFound<ProblemDetails>`), or declare the statuses with `[ProducesResponseType<ProblemDetails>(…)]`. |
+| `SW2002` | The operation returns a file and is left out of the client. | Binary responses are not supported yet (#115). Fetch the URL directly. |
+| `SW2004` | One status declares different bodies. TypeScript types the body as their union; .NET falls back to `JsonElement`. | Use one body type per status, or accept the approximation. |
+| `SW3001` | A non-streaming hub method declares a `CancellationToken`; the client omits it and the method is uncallable. | Remove the parameter and use `Context.ConnectionAborted`. |
+| `SW4001` | Conflicting `[JsonExtensionData]` members (several on one type, or on a type and its base). | Keep exactly one extension-data member in the hierarchy. |
+| `SW9001` | The backend project could not be loaded completely. | Fix the build of the backend project; the extraction may be incomplete. |
+| `SW9002` | A project-load warning, e.g. a project reference that hasn't been built. | Usually harmless; build the backend once, or accept it in a baseline. |
+
+## Failing CI on warnings
+
+The CLI prints each warning as `warning SW2002: Items.GetImage: …` and exits 0. Two flags make it strict:
+
+```
+signweave generate … --warnings-as-errors
+signweave generate … --warnings-baseline signweave.warnings-baseline
+```
+
+- `--warnings-as-errors`: any warning fails the run (exit 1). Nothing is written.
+- `--warnings-baseline <file>`: warnings listed in the file are accepted. Any other warning fails the run (exit 1, nothing is written). Entries that no longer occur are reported but don't fail; remove them, or rewrite the file.
+- `--update-warnings-baseline` (together with `--warnings-baseline <file>`): writes the current warnings into the file instead of checking them, then generates as usual.
+
+### Warnings baseline
+
+A text file with one accepted warning per line, `CODE subject`. Blank lines and lines starting with `#` are ignored.
+
+```
+# Accepted warnings for this backend.
+SW2002 Items.GetImage
+SW9002 SignWeave.Attributes.csproj
+```
+
+## MSBuild (`SignWeave.Build`)
+
+The MSBuild task logs the same warnings with their code, so MSBuild's own switches apply to them:
+
+```xml
+<PropertyGroup>
+  <!-- Fail the build on these warnings. -->
+  <MSBuildWarningsAsErrors>$(MSBuildWarningsAsErrors);SW2002;SW2004</MSBuildWarningsAsErrors>
+  <!-- Downgrade accepted ones to messages. -->
+  <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);SW9002</MSBuildWarningsAsMessages>
+</PropertyGroup>
+```
+
+The warnings baseline file is a CLI feature.

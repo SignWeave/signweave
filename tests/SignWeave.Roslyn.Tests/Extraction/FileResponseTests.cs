@@ -58,6 +58,8 @@ public sealed class FileResponseTests
         var warning = Assert.Single(result.Warnings, w => w.StartsWith("T.GetFile:", StringComparison.Ordinal));
         Assert.Contains(fileType, warning);
         Assert.Contains("left out of the generated client", warning);
+        var diagnostic = Assert.Single(result.Diagnostics, d => d.Subject == "T.GetFile");
+        Assert.Equal("SW2002", diagnostic.Code);
     }
 
     [Fact]

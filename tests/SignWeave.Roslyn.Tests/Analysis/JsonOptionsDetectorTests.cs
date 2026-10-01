@@ -33,8 +33,8 @@ public sealed class JsonOptionsDetectorTests
         // Override wins over the AsWritten fallback...
         Assert.Equal(NamingConvention.CamelCase, context.Rest.PropertyNaming);
         // ...and suppresses the REST warning, while SignalR (no override) still warns.
-        Assert.DoesNotContain(warnings, w => w.Contains("REST"));
-        Assert.Contains(warnings, w => w.Contains("SignalR"));
+        Assert.DoesNotContain(warnings, w => w.Subject == "serialization.rest");
+        Assert.Contains(warnings, w => w.Subject == "serialization.signalR");
     }
 
     [Fact]
@@ -137,8 +137,8 @@ public sealed class JsonOptionsDetectorTests
 
         Assert.True(context.Rest.StringEnumsEnabled);
         Assert.Equal(NamingConvention.SnakeCase, context.Rest.DefaultEnumNaming);
-        Assert.DoesNotContain(warnings, w => w.Contains("REST"));
-        Assert.Contains(warnings, w => w.Contains("SignalR"));
+        Assert.DoesNotContain(warnings, w => w.Subject == "serialization.rest");
+        Assert.Contains(warnings, w => w.Subject == "serialization.signalR");
     }
 
     [Fact]
@@ -335,6 +335,7 @@ public sealed class JsonOptionsDetectorTests
         Assert.Equal(NamingConvention.AsWritten, context.SignalR.PropertyNaming);
         Assert.Equal(NamingConvention.AsWritten, context.SignalR.DefaultEnumNaming);
         Assert.Equal(2, warnings.Count);   // One per surface.
+        Assert.All(warnings, w => Assert.Equal("SW1001", w.Code));
     }
 
     [Fact]

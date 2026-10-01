@@ -1,3 +1,4 @@
+using SignWeave.Core.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -25,7 +26,7 @@ internal static class JsonOptionsDetector
     /// string (not numeric) enum emission — pinning a naming policy implies the enum is
     /// meant to be serialized as a string. SignalR detection is unaffected by either override.
     /// </param>
-    public static (SerializationContext Context, IReadOnlyList<string> Warnings) Detect(
+    public static (SerializationContext Context, IReadOnlyList<SignWeaveDiagnostic> Warnings) Detect(
         Compilation compilation,
         SerializationOverride? overrides = null)
     {
@@ -61,7 +62,7 @@ internal static class JsonOptionsDetector
             }
         }
 
-        var warnings = new List<string>();
+        var warnings = new List<SignWeaveDiagnostic>();
         var restContext = BuildJsonContext(
             rest,
             "REST (AddJsonOptions)",
@@ -290,7 +291,7 @@ internal static class JsonOptionsDetector
     private static JsonContext BuildJsonContext(
         SurfaceFindings findings,
         string surfaceLabel,
-        List<string> warnings,
+        List<SignWeaveDiagnostic> warnings,
         NamingConvention? propertyNamingOverride,
         NamingConvention? enumNamingOverride)
     {
@@ -298,10 +299,12 @@ internal static class JsonOptionsDetector
         // suppresses the fallback warning, since the user has pinned the policy.
         if (propertyNamingOverride is null && enumNamingOverride is null && !findings.RegistrationFound)
         {
-            warnings.Add(
+            var configKey = $"serialization.{(surfaceLabel.StartsWith("REST", StringComparison.Ordinal) ? "rest" : "signalR")}";
+            warnings.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.NoJsonRegistration,
+                configKey,
                 $"No JSON registration detected for {surfaceLabel}. Falling back to AsWritten policy "
-                + $"for property and enum naming. Set serialization.{(surfaceLabel.StartsWith("REST") ? "rest" : "signalR")}.* "
-                + "in signweave.yaml to override.");
+                + $"for property and enum naming. Set {configKey}.* in signweave.yaml to override."));
         }
 
         return new JsonContext

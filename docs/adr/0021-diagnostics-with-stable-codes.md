@@ -1,0 +1,36 @@
+# ADR 0021: Diagnostics with stable codes, warnings as errors, and a warnings baseline
+
+Date: 2026-10-01
+Status: Accepted
+
+## Context
+
+SignWeave reports everything that makes a client less complete than the server as a warning. Before this ADR they were free-text strings: the CLI printed them and exited 0, and the MSBuild task logged them without a code. A CI step could therefore fail only on hard errors (#124). Warnings that mean a broken or incomplete client passed silently. Examples: a dropped file operation, a `ProblemHttpResult` with a runtime status, a skipped form-bound action, a type outside the include set.
+
+Failing on *all* warnings is too blunt for a real backend: some warnings are known and accepted. Accepting some of them needs a stable way to name a warning.
+
+## Decision
+
+1. **Every diagnostic has a stable code.**
+   - Format: `SW` plus four digits, grouped by area: `SW1xxx` serialization detection, `SW2xxx` REST operations, `SW3xxx` hubs, `SW4xxx` types, `SW5xxx` configuration, `SW9xxx` project loading.
+   - All codes live in one catalog (`DiagnosticCatalog`, in `SignWeave.Core`, shared by CLI and MSBuild) and are documented in `docs/diagnostics.md`. A test checks that.
+   - A code keeps its meaning; retired codes are not reused.
+2. **Every diagnostic has a subject** that is stable across machines: an operation (`Items.GetImage`), a hub method, a type, a config key, or a project *file name*, never a path. `(code, subject)` identifies a warning.
+3. **The extraction result carries structured diagnostics** (`ExtractionResult.Diagnostics`). `Warnings` stays as a `Subject: Message` view.
+4. **CLI output:** `warning SW2002: Items.GetImage: …` on stderr; still exit 0 by default.
+5. **`--warnings-as-errors`:** any warning fails the run with exit 1, and nothing is written.
+6. **`--warnings-baseline <file>`:** one `CODE subject` per line, `#` comments.
+   - Listed warnings are accepted. Any other warning fails the run (exit 1, nothing written), so the baseline is itself the strict mode.
+   - Entries that no longer occur are reported but don't fail.
+   - `--update-warnings-baseline` writes the current warnings into the file instead of checking them.
+7. **MSBuild** logs every diagnostic with its code. MSBuild's own `MSBuildWarningsAsErrors` / `MSBuildWarningsAsMessages` then apply per code. The baseline file is a CLI feature for now.
+8. **One strictness mechanism.** Configuration problems (unknown or ineffective `signweave.yaml` keys, unknown `Targets` strings) are warnings with `SW5xxx` codes, not a separate strict-config switch. "Strict" means `--warnings-as-errors` or a baseline.
+9. **Unsupported shapes are left out, with a warning.** An operation the clients can't call correctly is omitted rather than generated wrong, and an `SW2xxx` warning names it. Examples are a file response (`SW2002`) or a form-bound action (`SW2003`). A missing method is safer than one that returns 200 and silently does the wrong thing.
+10. **Hanging type references compile.** A reference to a type that has no definition is reported (`SW4002`), naming the referencing member, the missing type and the filter decision behind it. Typical causes are a type outside the include set or a framework type. The reference falls back to TS `unknown` / .NET `JsonElement` so the client still compiles.
+
+## Consequences
+
+- **CI can fail on degraded clients** without failing on known, accepted warnings, and the accepted ones are listed in the repository next to the backend.
+- **Breaking (CLI output):** warnings are printed as `warning SWxxxx: subject: message` instead of `warning: subject: message`. Scripts that parse the old prefix need updating.
+- **Breaking (`SignWeave.Roslyn` API):** `ExtractionResult` is `(Model, IReadOnlyList<SignWeaveDiagnostic> Diagnostics)`; `Warnings` remains as a read-only view of strings.
+- **New warnings need a code.** Adding a diagnostic means a catalog entry and a line in `docs/diagnostics.md`.

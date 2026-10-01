@@ -1,3 +1,4 @@
+using SignWeave.Core.Diagnostics;
 using Microsoft.CodeAnalysis;
 using SignWeave.Core.IR;
 using SignWeave.Roslyn.Analysis;
@@ -17,7 +18,7 @@ internal static class TypeGraphWalker
         Compilation compilation,
         FilterContext filter,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies = null,
-        ICollection<string>? warnings = null)
+        ICollection<SignWeaveDiagnostic>? warnings = null)
     {
         var queue = new Queue<INamedTypeSymbol>();
         var seenSymbols = new HashSet<string>(StringComparer.Ordinal);
@@ -58,7 +59,7 @@ internal static class TypeGraphWalker
         Compilation compilation,
         FilterContext filter,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
-        ICollection<string>? warnings)
+        ICollection<SignWeaveDiagnostic>? warnings)
     {
         // Apply filter: skip excluded types entirely.
         var decision = filter.Resolve(type);
@@ -199,7 +200,7 @@ internal static class TypeGraphWalker
         INamedTypeSymbol type,
         IPropertySymbol? extensionData,
         INamedTypeSymbol? namedBase,
-        ICollection<string>? warnings)
+        ICollection<SignWeaveDiagnostic>? warnings)
     {
         if (extensionData is null)
             return null;
@@ -207,19 +208,23 @@ internal static class TypeGraphWalker
         var extras = ExtensionDataMembers(type).Skip(1).ToList();
         if (extras.Count > 0)
         {
-            warnings?.Add(
-                $"{type.ToDisplayString()}: more than one [JsonExtensionData] member ({string.Join(", ", ExtensionDataMembers(type).Select(p => p.Name))}); "
-                + $"System.Text.Json rejects this at runtime. The client uses '{extensionData.Name}'.");
+            warnings?.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.ExtensionDataConflict,
+                type.ToDisplayString(),
+                $"more than one [JsonExtensionData] member ({string.Join(", ", ExtensionDataMembers(type).Select(p => p.Name))}); "
+                + $"System.Text.Json rejects this at runtime. The client uses '{extensionData.Name}'."));
         }
 
         for (var current = namedBase; current is not null; current = current.BaseType)
         {
             if (ExtensionDataMembers(current).FirstOrDefault() is { } inherited)
             {
-                warnings?.Add(
-                    $"{type.ToDisplayString()}.{extensionData.Name}: [JsonExtensionData] is also declared by the base member "
+                warnings?.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.ExtensionDataConflict,
+                    $"{type.ToDisplayString()}.{extensionData.Name}",
+                    $"[JsonExtensionData] is also declared by the base member "
                     + $"'{inherited.ContainingType.ToDisplayString()}.{inherited.Name}'. System.Text.Json rejects extension data "
-                    + "on both a type and its base at runtime; the client keeps only the base's member.");
+                    + "on both a type and its base at runtime; the client keeps only the base's member."));
                 return null;
             }
         }

@@ -1,0 +1,134 @@
+using System.Diagnostics;
+using SignWeave.Cli.Cli;
+using SignWeave.Cli.Commands;
+using Xunit;
+
+namespace SignWeave.Cli.Tests.EndToEnd;
+
+/// <summary>
+/// ADR 0021 end to end: warnings carry their code, --warnings-as-errors fails the run before
+/// anything is written, and a warnings baseline accepts listed warnings and reports stale ones.
+/// The backend is a throwaway project whose ProblemHttpResult always reports SW2001.
+/// </summary>
+public sealed class GenerateWarningsTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "signweave-warnings-" + Guid.NewGuid());
+
+    public void Dispose()
+    {
+        try
+        { Directory.Delete(_root, recursive: true); }
+        catch { /* best effort */ }
+    }
+
+    [Fact]
+    public async Task Warnings_Are_Printed_With_Code_And_Subject()
+    {
+        var (exit, _, stderr) = await GenerateAsync(new CliOptions { Out = OutDir() });
+
+        Assert.Equal(0, exit);
+        Assert.Contains("warning SW2001: T.Get: ", stderr);
+        Assert.True(Directory.Exists(OutDir()));
+    }
+
+    [Fact]
+    public async Task Warnings_As_Errors_Fails_Before_Writing_Anything()
+    {
+        var (exit, _, stderr) = await GenerateAsync(new CliOptions { Out = OutDir(), WarningsAsErrors = true });
+
+        Assert.Equal(1, exit);
+        Assert.Contains("error SW2001: T.Get: ", stderr);
+        Assert.False(Directory.Exists(OutDir()), "nothing may be written when warnings fail the run");
+    }
+
+    [Fact]
+    public async Task Baseline_Round_Trip_Accepts_Known_Warnings_And_Reports_Stale_Entries()
+    {
+        var baseline = Path.Combine(_root, "signweave.warnings-baseline");
+
+        var (updateExit, _, _) = await GenerateAsync(new CliOptions { Out = OutDir(), WarningsBaseline = baseline, UpdateWarningsBaseline = true });
+        Assert.Equal(0, updateExit);
+        Assert.Contains("SW2001 T.Get", File.ReadAllLines(baseline));
+
+        File.AppendAllLines(baseline, ["SW2002 T.Gone"]);
+        var (exit, _, stderr) = await GenerateAsync(new CliOptions { Out = OutDir(), WarningsBaseline = baseline, WarningsAsErrors = true });
+
+        Assert.Equal(0, exit);
+        Assert.Contains("warning SW2001: T.Get: ", stderr);
+        Assert.Contains("SW2002 T.Gone", stderr);
+        Assert.Contains("no longer occurs", stderr);
+    }
+
+    [Fact]
+    public async Task Baseline_Rejects_A_Warning_It_Does_Not_List()
+    {
+        var baseline = Path.Combine(_root, "signweave.warnings-baseline");
+        Directory.CreateDirectory(_root);
+        File.WriteAllLines(baseline, ["# nothing accepted"]);
+
+        var (exit, _, stderr) = await GenerateAsync(new CliOptions { Out = OutDir(), WarningsBaseline = baseline });
+
+        Assert.Equal(1, exit);
+        Assert.Contains("error SW2001: T.Get: ", stderr);
+    }
+
+    private string OutDir() => Path.Combine(_root, "out");
+
+    private async Task<(int Exit, string Stdout, string Stderr)> GenerateAsync(CliOptions options)
+    {
+        var project = await CreateBackendAsync();
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exit = await GenerateCommand.RunAsync(options with { Project = project, Target = "typescript" }, stdout, stderr);
+        return (exit, stdout.ToString(), stderr.ToString());
+    }
+
+    private async Task<string> CreateBackendAsync()
+    {
+        var dir = Path.Combine(_root, "Backend");
+        var csproj = Path.Combine(dir, "Backend.csproj");
+        if (File.Exists(csproj))
+            return csproj;
+
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(csproj, """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <Nullable>enable</Nullable>
+                <ImplicitUsings>enable</ImplicitUsings>
+              </PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(dir, "Program.cs"), """
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers();
+            builder.Services.AddSignalR();
+            var app = builder.Build();
+            app.MapControllers();
+            app.Run();
+
+            [ApiController, Route("t")]
+            public sealed class TController : ControllerBase
+            {
+                [HttpGet] public Results<Ok<int>, ProblemHttpResult> Get() => TypedResults.Ok(1);
+            }
+            """);
+
+        var restore = Process.Start(new ProcessStartInfo("dotnet", $"restore \"{csproj}\" --nologo")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        })!;
+        // Read both streams concurrently so a full stderr pipe can't block the child.
+        var errors = restore.StandardError.ReadToEndAsync();
+        var output = await restore.StandardOutput.ReadToEndAsync();
+        await restore.WaitForExitAsync();
+        Assert.True(restore.ExitCode == 0, "dotnet restore failed:\n" + output + await errors);
+        return csproj;
+    }
+}

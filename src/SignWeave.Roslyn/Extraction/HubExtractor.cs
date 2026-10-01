@@ -1,3 +1,4 @@
+using SignWeave.Core.Diagnostics;
 using Microsoft.CodeAnalysis;
 using SignWeave.Core.IR;
 using SignWeave.Roslyn.Analysis;
@@ -12,7 +13,7 @@ namespace SignWeave.Roslyn.Extraction;
 internal static class HubExtractor
 {
     public static HubContract? Extract(
-        HubDiscovery discovery, TypeRegistry registry, FilterContext filter, ICollection<string>? warnings = null)
+        HubDiscovery discovery, TypeRegistry registry, FilterContext filter, ICollection<SignWeaveDiagnostic>? warnings = null)
     {
         // Apply filter: skip excluded hubs entirely.
         var decision = filter.Resolve(discovery.HubClass);
@@ -47,7 +48,7 @@ internal static class HubExtractor
 
     private static IReadOnlyList<HubMethod> ExtractServerMethods(
         INamedTypeSymbol hub, TypeRegistry registry, FilterContext filter, FilterDecision classDecision,
-        ICollection<string>? warnings)
+        ICollection<SignWeaveDiagnostic>? warnings)
     {
         var methods = new List<HubMethod>();
         foreach (var member in hub.GetMembers().OfType<IMethodSymbol>())
@@ -120,7 +121,7 @@ internal static class HubExtractor
 
     private static HubMethod? BuildHubMethod(
         IMethodSymbol method, TypeRegistry registry, FilterContext filter, FilterDecision classDecision,
-        bool forceVoidReturn = false, ICollection<string>? warnings = null)
+        bool forceVoidReturn = false, ICollection<SignWeaveDiagnostic>? warnings = null)
     {
         // Apply the method-level filter: a [ClientExclude] on this hub method (or an inherited
         // class-level exclude) skips it entirely — mirroring how an excluded hub returns null.
@@ -180,15 +181,15 @@ internal static class HubExtractor
         };
     }
 
-    private static string BuildCancellationTokenDiagnostic(IMethodSymbol method)
+    private static SignWeaveDiagnostic BuildCancellationTokenDiagnostic(IMethodSymbol method)
     {
         var hubName = method.ContainingType.Name;
-        return $"Hub method '{hubName}.{method.Name}' declares a CancellationToken parameter but is a "
+        return new SignWeaveDiagnostic(DiagnosticCatalog.HubCancellationToken, $"{hubName}.{method.Name}", $"Hub method '{hubName}.{method.Name}' declares a CancellationToken parameter but is a "
              + "request/response (non-streaming) method. SignalR only injects a CancellationToken for "
              + "streaming hub methods; for a non-streaming method it treats the parameter as a client wire "
              + "argument, so the generated client omits it and the server expects one more argument than the "
              + "client sends — the method is uncallable. Remove the CancellationToken parameter and use "
-             + "Context.ConnectionAborted inside the method instead.";
+             + "Context.ConnectionAborted inside the method instead.");
     }
 
     /// <summary>

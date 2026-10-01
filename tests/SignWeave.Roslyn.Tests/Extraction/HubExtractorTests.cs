@@ -285,6 +285,8 @@ public sealed class HubExtractorTests
             """);
 
         var warning = Assert.Single(result.Warnings, w => w.Contains("GetCount", StringComparison.Ordinal));
+        var diagnostic = Assert.Single(result.Diagnostics, d => d.Code == "SW3001");
+        Assert.Equal("ChatHub.GetCount", diagnostic.Subject);
         Assert.Contains("CancellationToken", warning, StringComparison.Ordinal);
         Assert.Contains("ConnectionAborted", warning, StringComparison.Ordinal);
 

@@ -71,10 +71,7 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
                 Config = config,
             }).GetAwaiter().GetResult();
 
-            foreach (var warning in extraction.Warnings)
-            {
-                Log.LogWarning("SignWeave: {0}", warning);
-            }
+            LogDiagnostics(extraction.Diagnostics);
 
             var (rootNamespace, clientName) = DotNetNames.Resolve(
                 RootNamespace, ClientName, DotNetTargetOptions.From(config?.FindTarget(Target)));
@@ -119,6 +116,28 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
         {
             Log.LogErrorFromException(ex, showStackTrace: true, showDetail: true, file: BackendProject);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Logs each diagnostic as an MSBuild warning carrying its code (ADR 0021), so
+    /// <c>MSBuildWarningsAsErrors</c> and <c>MSBuildWarningsAsMessages</c> apply to it.
+    /// </summary>
+    internal void LogDiagnostics(IEnumerable<SignWeave.Core.Diagnostics.SignWeaveDiagnostic> diagnostics)
+    {
+        foreach (var diagnostic in diagnostics)
+        {
+            Log.LogWarning(
+                subcategory: "SignWeave",
+                warningCode: diagnostic.Code,
+                helpKeyword: null,
+                file: BackendProject,
+                lineNumber: 0,
+                columnNumber: 0,
+                endLineNumber: 0,
+                endColumnNumber: 0,
+                message: "{0}",
+                diagnostic.Text);
         }
     }
 }

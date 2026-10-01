@@ -1,3 +1,5 @@
+using SignWeave.Core.Diagnostics;
+using SignWeaveDescriptor = SignWeave.Core.Diagnostics.DiagnosticDescriptor;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using SignWeave.Core.IR;
@@ -40,7 +42,7 @@ internal static class RestExtractor
         TypeRegistry registry,
         FilterContext filter,
         bool lowercaseUrls = false,
-        ICollection<string>? warnings = null)
+        ICollection<SignWeaveDiagnostic>? diagnostics = null)
     {
         // Apply filter: skip excluded controllers entirely.
         var decision = filter.Resolve(controller);
@@ -71,7 +73,7 @@ internal static class RestExtractor
 
             var operationLabel = $"{name}.{member.Name}";
             var operation = TryBuildOperation(member, controller, registry, controllerSegment, lowercaseUrls, filter, decision,
-                warn: warnings is null ? null : message => warnings.Add($"{operationLabel}: {message}"));
+                report: diagnostics is null ? null : (descriptor, message) => diagnostics.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
             if (operation is not null)
                 operations.Add(operation);
         }
@@ -95,8 +97,10 @@ internal static class RestExtractor
         bool lowercaseUrls,
         FilterContext filter,
         FilterDecision classDecision,
-        Action<string>? warn)
+        Action<SignWeaveDescriptor, string>? report)
     {
+        // ResponseMerger and BuildResponses only ever report merged bodies (SW2004).
+        Action<string>? warn = report is null ? null : message => report(DiagnosticCatalog.ResponseBodiesMerged, message);
         RestMethod? httpMethod = null;
         string path = string.Empty;
 
@@ -137,7 +141,8 @@ internal static class RestExtractor
         // of its parameter or body types are registered, instead of emitting a type like FileResult.
         if (FileResponses.Find(method, controller) is { } fileType)
         {
-            warn?.Invoke(
+            report?.Invoke(
+                DiagnosticCatalog.FileResponseOmitted,
                 $"returns a file ({fileType}); binary responses are not supported yet, so the operation is "
                 + "left out of the generated client. Fetch its URL directly.");
             return null;
@@ -217,7 +222,8 @@ internal static class RestExtractor
 
         if (ReturnsProblemHttpResult(method.ReturnType) && !annotatedStatuses.Any(s => s >= 400))
         {
-            warn?.Invoke(
+            report?.Invoke(
+                DiagnosticCatalog.ProblemHttpResultStatus,
                 "ProblemHttpResult (TypedResults.Problem) has a status code that is only known at runtime, "
                 + "so it is not part of the generated result type and its responses arrive in the catch-all arm. "
                 + "For a fixed status, return a status-typed result such as NotFound<ProblemDetails> or Conflict<ProblemDetails>; "

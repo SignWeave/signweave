@@ -161,6 +161,7 @@ public sealed class WellKnownTypesTests
         Assert.Empty(sub.Fields);
         var warning = Assert.Single(result.Warnings, w => w.Contains("JsonExtensionData", StringComparison.Ordinal));
         Assert.Contains("MyApp.Api.ChattyProblem.More", warning);
+        Assert.Contains(result.Diagnostics, d => d.Code == "SW4001" && d.Subject.StartsWith("MyApp.Api.ChattyProblem", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -172,6 +173,7 @@ public sealed class WellKnownTypesTests
         var warning = Assert.Single(result.Warnings, w => w.Contains("ProblemHttpResult", StringComparison.Ordinal));
         Assert.Contains("Items.Get", warning);
         Assert.Contains("NotFound<ProblemDetails>", warning);
+        Assert.Contains(result.Diagnostics, d => d.Code == "SW2001" && d.Subject == "Items.Get");
     }
 
     [Fact]

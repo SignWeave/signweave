@@ -1,0 +1,42 @@
+using SignWeave.Core.Diagnostics;
+
+namespace SignWeave.Cli.Diagnostics;
+
+/// <summary>
+/// The outcome of checking a run's warnings: <see cref="Accepted"/> ones are reported as warnings,
+/// <see cref="Rejected"/> ones fail the run, <see cref="Stale"/> baseline entries are reported only.
+/// </summary>
+internal sealed record GateResult(
+    IReadOnlyList<SignWeaveDiagnostic> Accepted,
+    IReadOnlyList<SignWeaveDiagnostic> Rejected,
+    IReadOnlyList<BaselineEntry> Stale)
+{
+    public bool Failed => Rejected.Count > 0;
+}
+
+/// <summary>Applies <c>--warnings-as-errors</c> and <c>--warnings-baseline</c> (ADR 0021).</summary>
+internal static class DiagnosticGate
+{
+    /// <summary>
+    /// With a baseline, warnings it lists are accepted and every other warning is rejected — the
+    /// baseline is itself the strict mode. Without one, <paramref name="warningsAsErrors"/> rejects
+    /// every warning; otherwise all are accepted.
+    /// </summary>
+    public static GateResult Evaluate(
+        IReadOnlyList<SignWeaveDiagnostic> diagnostics,
+        bool warningsAsErrors,
+        IReadOnlyList<BaselineEntry>? baseline)
+    {
+        if (baseline is not null)
+        {
+            var accepted = diagnostics.Where(d => baseline.Any(e => WarningsBaseline.Matches(e, d))).ToList();
+            var rejected = diagnostics.Where(d => !baseline.Any(e => WarningsBaseline.Matches(e, d))).ToList();
+            var stale = baseline.Where(e => !diagnostics.Any(d => WarningsBaseline.Matches(e, d))).Distinct().ToList();
+            return new GateResult(accepted, rejected, stale);
+        }
+
+        return warningsAsErrors
+            ? new GateResult([], diagnostics, [])
+            : new GateResult(diagnostics, [], []);
+    }
+}

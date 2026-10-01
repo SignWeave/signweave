@@ -8,8 +8,9 @@ A Vue 3 frontend implementing five screens (Restaurants → Details → Checkout
 - **Node 20+** — for the Vite dev server
 - **SignWeave CLI** (installed globally):
   ```bash
-  dotnet tool install -g SignWeave.Cli
+  dotnet tool install -g SignWeave.Cli --prerelease
   ```
+  The `gen-client` script generates strictly (`--warnings-as-errors` with the accepted warnings in `../../SampleBackend/signweave.warnings-baseline`, see `docs/diagnostics.md`), which needs SignWeave 1.0.0-alpha.3 or later.
 
 > **Inside the SignWeave repo?** If you do not have the global tool installed you can substitute the `signweave generate` invocation with `dotnet run --project ../../../src/SignWeave.Cli -- generate ...`. See the `gen-client` script in `package.json` for the exact arguments.
 
