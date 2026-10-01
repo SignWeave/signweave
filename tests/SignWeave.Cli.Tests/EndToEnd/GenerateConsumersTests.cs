@@ -48,6 +48,24 @@ public sealed class GenerateConsumersTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Later_Run_Removes_The_Files_It_No_Longer_Generates()
+    {
+        // #125, ADR 0024: the first run's manifest lets the second delete the dropped Users client.
+        var (firstExit, _, firstErr) = await GenerateAsync(new CliOptions { Config = WriteConfig(TwoVueConsumers), Target = "admin" });
+        Assert.True(firstExit == 0, firstErr);
+        var users = Path.Combine(_root, "clients", "admin", "composables", "useUsersClient.ts");
+        Assert.True(File.Exists(users));
+
+        var narrowed = TwoVueConsumers.Replace("    output: clients/admin", "    output: clients/admin\n    exclude: [\"Backend.Admin.**\"]", StringComparison.Ordinal);
+        var (exit, stdout, stderr) = await GenerateAsync(new CliOptions { Config = WriteConfig(narrowed), Target = "admin" });
+
+        Assert.True(exit == 0, stderr);
+        Assert.False(File.Exists(users));
+        Assert.Contains("deleted " + users, stdout);
+        Assert.True(File.Exists(Path.Combine(_root, "clients", "admin", "composables", "useItemsClient.ts")));
+    }
+
+    [Fact]
     public async Task Target_Selects_One_Consumer_And_Its_Output()
     {
         var (exit, _, stderr) = await GenerateAsync(new CliOptions { Config = WriteConfig(TwoVueConsumers), Target = "admin" });

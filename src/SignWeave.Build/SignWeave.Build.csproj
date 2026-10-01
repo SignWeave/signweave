@@ -28,6 +28,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Output folder + manifest handling, shared with the other front end (ADR 0024). -->
+    <Compile Include="..\Shared\GeneratedOutput.cs" Link="Output\GeneratedOutput.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="build\SignWeave.Build.props" Pack="true" PackagePath="build/" />
     <None Include="build\SignWeave.Build.targets" Pack="true" PackagePath="build/" />
   </ItemGroup>

@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.Build.Framework;
 using SignWeave.Config;
+using SignWeave.Output;
 using SignWeave.Roslyn.Extraction;
 
 namespace SignWeave.Build;
@@ -115,25 +116,15 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
                 ClientName = clientName,
             });
 
-            Directory.CreateDirectory(outputDir);
-            foreach (var (relativePath, contents) in files)
-            {
-                var fullPath = Path.Combine(outputDir, relativePath);
-                var dir = Path.GetDirectoryName(fullPath);
-                if (!string.IsNullOrEmpty(dir))
-                {
-                    Directory.CreateDirectory(dir);
-                }
-
-                // Idempotent: skip if existing content matches.
-                if (File.Exists(fullPath) && File.ReadAllText(fullPath) == contents)
-                {
-                    continue;
-                }
-
-                File.WriteAllText(fullPath, contents);
-                Log.LogMessage(MessageImportance.Normal, "SignWeave wrote {0}", fullPath);
-            }
+            // Idempotent: unchanged files and an unchanged manifest are not rewritten. Files the
+            // previous run generated but this one doesn't are deleted (ADR 0024).
+            var result = GeneratedOutput.Write(outputDir, files, skipUnchanged: true);
+            foreach (var path in result.Written)
+                Log.LogMessage(MessageImportance.Normal, "SignWeave wrote {0}", path);
+            foreach (var path in result.Deleted)
+                Log.LogMessage(MessageImportance.Normal, "SignWeave deleted {0}", path);
+            foreach (var (path, error) in result.NotDeleted)
+                Log.LogMessage(MessageImportance.High, "SignWeave could not delete stale file {0}: {1} The next build tries again.", path, error);
 
             return !Log.HasLoggedErrors;
         }

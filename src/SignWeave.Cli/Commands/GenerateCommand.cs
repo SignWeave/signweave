@@ -3,6 +3,7 @@ using SignWeave.Cli.Cli;
 using SignWeave.Cli.Diagnostics;
 using SignWeave.Config;
 using SignWeave.Core.Diagnostics;
+using SignWeave.Output;
 using SignWeave.Roslyn.Extraction;
 using TsGenerator = SignWeave.Generators.TypeScript.TypeScriptGenerator;
 using TsOptions = SignWeave.Generators.TypeScript.GeneratorOptions;
@@ -74,19 +75,15 @@ internal static class GenerateCommand
 
             foreach (var (job, extraction) in jobs.Zip(extractions))
             {
-                var files = Generate(job, extraction, sourceName, version);
-
-                Directory.CreateDirectory(job.OutDir);
-                foreach (var (relativePath, contents) in files)
-                {
-                    var fullPath = Path.Combine(job.OutDir, relativePath);
-                    var dir = Path.GetDirectoryName(fullPath);
-                    if (!string.IsNullOrEmpty(dir))
-                        Directory.CreateDirectory(dir);
-
-                    await File.WriteAllTextAsync(fullPath, contents);
-                    stdout.WriteLine("wrote " + fullPath);
-                }
+                // Writes the files and the output manifest, and deletes what the previous run
+                // generated but this one doesn't (ADR 0024).
+                var result = GeneratedOutput.Write(job.OutDir, Generate(job, extraction, sourceName, version), skipUnchanged: false);
+                foreach (var path in result.Written)
+                    stdout.WriteLine("wrote " + path);
+                foreach (var path in result.Deleted)
+                    stdout.WriteLine("deleted " + path);
+                foreach (var (path, error) in result.NotDeleted)
+                    stderr.WriteLine($"info: could not delete stale file {path}: {error} The next run tries again.");
             }
 
             return 0;

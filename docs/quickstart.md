@@ -276,6 +276,15 @@ JSON registration detected" fallback warning for the REST surface. Leaving a key
 keeps detection unchanged for it. Scope is REST only — `serialization.signalR.*` is
 parsed and validated but not yet applied to generated output.
 
+## Stale files and `.signweave-manifest.json`
+
+Every run writes `.signweave-manifest.json` into the output folder. It lists the files the run generated. The next run deletes the files that the previous manifest lists but that it no longer generates, for example the composable of a controller you excluded, or `hub-client.ts` after the last hub is gone. It also deletes directories that such a deletion leaves empty. The CLI prints `deleted <path>`; MSBuild logs it.
+
+- Files the manifest doesn't list are never touched, so hand-written files can live next to generated ones.
+- The first run into a folder without a manifest deletes nothing. Files left over from an earlier version stay until you delete them once.
+- If a stale file can't be deleted (e.g. it is locked), the run reports it and keeps it in the manifest, so the next run tries again.
+- Commit the manifest if you commit the generated files.
+
 ## Targets at a glance
 
 | Target | Output | Runtime deps |

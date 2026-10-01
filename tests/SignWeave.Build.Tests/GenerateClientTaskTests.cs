@@ -221,6 +221,30 @@ public sealed class GenerateClientTaskTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_outputDir, "out")));
     }
 
+    [Fact]
+    public void A_Later_Run_Removes_The_Files_It_No_Longer_Generates()
+    {
+        // #125, ADR 0024: the manifest of the first run lets the second delete what it dropped.
+        var outDir = Path.Combine(_outputDir, "vue");
+        var first = new FakeBuildEngine();
+        Assert.True(new GenerateClientTask { BuildEngine = first, BackendProject = LocateSampleBackendCsproj(), Target = "vue", OutputDir = outDir }.Execute(),
+            string.Join("\n", first.Errors.Select(e => e.Message)));
+        Assert.True(File.Exists(Path.Combine(outDir, "composables", "useOrderTrackingHub.ts")));
+        Assert.True(File.Exists(Path.Combine(outDir, ".signweave-manifest.json")));
+        File.WriteAllText(Path.Combine(outDir, "composables", "useMine.ts"), "// hand-written");
+
+        var configPath = WriteConfig("targets:\n  - name: vue\n    exclude: [\"SampleBackend.Tracking.OrderTrackingHub\"]\n");
+        var second = new FakeBuildEngine();
+        Assert.True(new GenerateClientTask { BuildEngine = second, BackendProject = LocateSampleBackendCsproj(), Target = "vue", OutputDir = outDir, Config = configPath }.Execute(),
+            string.Join("\n", second.Errors.Select(e => e.Message)));
+
+        Assert.False(File.Exists(Path.Combine(outDir, "hub-client.ts")));
+        Assert.False(File.Exists(Path.Combine(outDir, "composables", "useOrderTrackingHub.ts")));
+        Assert.True(File.Exists(Path.Combine(outDir, "composables", "useMine.ts")));
+        Assert.True(File.Exists(Path.Combine(outDir, "rest-client.ts")));
+        Assert.Contains(second.Messages, m => m.Message!.Contains("deleted") && m.Message.Contains("hub-client.ts"));
+    }
+
     private string WriteConfig(string yaml)
     {
         Directory.CreateDirectory(_outputDir);

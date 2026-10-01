@@ -22,4 +22,9 @@
     <ProjectReference Include="..\SignWeave.Generators.Vue\SignWeave.Generators.Vue.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Output folder + manifest handling, shared with the other front end (ADR 0024). -->
+    <Compile Include="..\Shared\GeneratedOutput.cs" Link="Output\GeneratedOutput.cs" />
+  </ItemGroup>
+
 </Project>
