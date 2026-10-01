@@ -17,6 +17,7 @@ Each warning has a **subject**: what it is about, without machine-specific paths
 | `SW2004` | One status declares different bodies. TypeScript types the body as their union; .NET falls back to `JsonElement`. | Use one body type per status, or accept the approximation. |
 | `SW3001` | A non-streaming hub method declares a `CancellationToken`; the client omits it and the method is uncallable. | Remove the parameter and use `Context.ConnectionAborted`. |
 | `SW4001` | Conflicting `[JsonExtensionData]` members (several on one type, or on a type and its base). | Keep exactly one extension-data member in the hierarchy. |
+| `SW4002` | A referenced type is not generated, so the reference falls back to the any-type: TypeScript `unknown`, .NET `object` (System.Text.Json reads a `JsonElement` into it). The message names the referencing member, the missing type, and why it is missing. | A type outside the `include` set (widen the set or exclude the member), or a framework/package type that has no client counterpart (change the contract type). `JsonElement`/`JsonNode` are always the any-type and never warn. |
 | `SW9001` | The backend project could not be loaded completely. | Fix the build of the backend project; the extraction may be incomplete. |
 | `SW9002` | A project-load warning, e.g. a project reference that hasn't been built. | Usually harmless; build the backend once, or accept it in a baseline. |
 

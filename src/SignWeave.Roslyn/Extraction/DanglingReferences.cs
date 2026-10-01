@@ -1,0 +1,100 @@
+using SignWeave.Core.Diagnostics;
+using SignWeave.Core.IR;
+
+namespace SignWeave.Roslyn.Extraction;
+
+/// <summary>
+/// The last extraction pass (#45, ADR 0021): every reference to a type that has no definition in
+/// the model — a type outside the include set, or a framework/package type (ADR 0014) — is
+/// reported as SW4002 and replaced with the any-type (TypeScript <c>unknown</c>, .NET <c>object</c>),
+/// so no emitter ever renders a name that isn't defined.
+/// </summary>
+internal static class DanglingReferences
+{
+    private static readonly PrimitiveRef Any = new(PrimitiveKind.Object);
+
+    /// <param name="model">The extracted model.</param>
+    /// <param name="whyMissing">Explains why a referenced type has no definition.</param>
+    /// <param name="diagnostics">Receives one SW4002 per referencing member and missing type.</param>
+    public static Model Repair(Model model, Func<TypeId, string> whyMissing, ICollection<SignWeaveDiagnostic> diagnostics)
+    {
+        var defined = model.Types.Select(t => t.Id.Value).ToHashSet(StringComparer.Ordinal);
+        var pass = new Pass(defined, whyMissing, diagnostics);
+
+        return model with
+        {
+            Types = model.Types.Select(pass.Type).ToList(),
+            Rest = model.Rest.Select(resource => resource with
+            {
+                Operations = resource.Operations.Select(op => pass.Operation(resource, op)).ToList(),
+            }).ToList(),
+            Hubs = model.Hubs.Select(hub => hub with
+            {
+                ServerMethods = hub.ServerMethods.Select(m => pass.HubMethod(hub, m)).ToList(),
+                ReceiverMethods = hub.ReceiverMethods.Select(m => pass.HubMethod(hub, m)).ToList(),
+            }).ToList(),
+        };
+    }
+
+    private sealed class Pass(HashSet<string> defined, Func<TypeId, string> whyMissing, ICollection<SignWeaveDiagnostic> diagnostics)
+    {
+        private readonly HashSet<(string Subject, string Target)> _reported = [];
+
+        public TypeDefinition Type(TypeDefinition type) => type switch
+        {
+            RecordType record => record with
+            {
+                Fields = record.Fields.Select(f => f with { Type = Map(f.Type, $"{record.Id.Value}.{f.Name}") }).ToList(),
+                AdditionalProperties = record.AdditionalProperties is { } extra
+                    ? extra with { ValueType = Map(extra.ValueType, $"{record.Id.Value}.{extra.MemberName}") }
+                    : null,
+            },
+            AliasType alias => alias with { Target = Map(alias.Target, alias.Id.Value) },
+            _ => type,
+        };
+
+        public RestOperation Operation(RestResource resource, RestOperation op)
+        {
+            var subject = $"{resource.Name}.{op.Name}";
+            return op with
+            {
+                Parameters = op.Parameters.Select(p => p with { Type = Map(p.Type, subject) }).ToList(),
+                Body = op.Body is { } body ? body with { Type = Map(body.Type, subject) } : null,
+                Responses = op.Responses.Select(r => r with { BodyTypes = r.BodyTypes.Select(b => Map(b, subject)).ToList() }).ToList(),
+            };
+        }
+
+        public HubMethod HubMethod(HubContract hub, HubMethod method)
+        {
+            var subject = $"{hub.Name}.{method.Name}";
+            return method with
+            {
+                Parameters = method.Parameters.Select(p => p with { Type = Map(p.Type, subject) }).ToList(),
+                ReturnType = method.ReturnType is { } returnType ? Map(returnType, subject) : null,
+            };
+        }
+
+        private TypeRef Map(TypeRef type, string subject) => type switch
+        {
+            NamedTypeRef named when !defined.Contains(named.Target.Value) => Report(named.Target, subject),
+            NamedTypeRef named => named with { TypeArguments = named.TypeArguments.Select(a => Map(a, subject)).ToList() },
+            ListTypeRef list => list with { Element = Map(list.Element, subject) },
+            ArrayTypeRef array => array with { Element = Map(array.Element, subject) },
+            MapTypeRef map => map with { Key = Map(map.Key, subject), Value = Map(map.Value, subject) },
+            _ => type,
+        };
+
+        private PrimitiveRef Report(TypeId target, string subject)
+        {
+            if (_reported.Add((subject, target.Value)))
+            {
+                diagnostics.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.DanglingTypeReference,
+                    subject,
+                    $"references '{target.Value}', which is not generated ({whyMissing(target)}); "
+                    + "the reference falls back to 'unknown' (TypeScript) / 'object' (.NET)."));
+            }
+            return Any;
+        }
+    }
+}

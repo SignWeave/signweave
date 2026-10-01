@@ -133,7 +133,26 @@ public static class SymbolExtractor
             Serialization = serialization,
         };
 
+        // Last pass: no reference may point at a type without a definition (#45, ADR 0021).
+        model = DanglingReferences.Repair(
+            model, id => WhyMissing(id, registry, filter, compilation, ownedAssemblies), warnings);
+
         return new ExtractionResult(model, warnings);
+    }
+
+    private static string WhyMissing(
+        TypeId id, TypeRegistry registry, FilterContext filter, Compilation compilation, IReadOnlySet<IAssemblySymbol>? ownedAssemblies)
+    {
+        if (registry.SymbolFor(id) is not { } symbol)
+            return "no definition was extracted";
+
+        var owned = ownedAssemblies?.Contains(symbol.ContainingAssembly)
+            ?? SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, compilation.Assembly);
+        if (!owned)
+            return "a framework or package type outside the source projects (ADR 0014)";
+
+        var decision = filter.Resolve(symbol);
+        return decision.IsIncluded ? "no definition was extracted" : $"excluded by {decision.Reason}";
     }
 
     private static IEnumerable<INamedTypeSymbol> CollectSeedTypes(DiscoveryResult discovery)

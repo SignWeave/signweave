@@ -106,6 +106,10 @@ internal static class TypeRefBuilder
             "System.DateOnly" => PrimitiveKind.DateOnly,
             "System.TimeOnly" => PrimitiveKind.TimeOnly,
             "System.TimeSpan" => PrimitiveKind.TimeSpan,
+            // Any JSON value: the client side has no better type for it than its own "any" (#45).
+            "System.Text.Json.JsonElement" or "System.Text.Json.JsonDocument"
+                or "System.Text.Json.Nodes.JsonNode" or "System.Text.Json.Nodes.JsonObject"
+                or "System.Text.Json.Nodes.JsonArray" or "System.Text.Json.Nodes.JsonValue" => PrimitiveKind.Object,
             _ => null,
         };
     }

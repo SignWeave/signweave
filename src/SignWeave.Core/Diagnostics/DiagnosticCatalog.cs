@@ -29,6 +29,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor ExtensionDataConflict =
         new("SW4001", "Conflicting [JsonExtensionData] members");
 
+    public static readonly DiagnosticDescriptor DanglingTypeReference =
+        new("SW4002", "A referenced type is not generated; the reference falls back to the any-type");
+
     public static readonly DiagnosticDescriptor ProjectLoadFailure =
         new("SW9001", "The project could not be loaded completely");
 
@@ -44,6 +47,7 @@ public static class DiagnosticCatalog
         ResponseBodiesMerged,
         HubCancellationToken,
         ExtensionDataConflict,
+        DanglingTypeReference,
         ProjectLoadFailure,
         ProjectLoadWarning,
     ];

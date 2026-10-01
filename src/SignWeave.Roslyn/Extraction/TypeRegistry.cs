@@ -11,6 +11,7 @@ internal sealed class TypeRegistry
 {
     private readonly Dictionary<string, TypeId> _idsByDisplayName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TypeDefinition> _definitionsById = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, INamedTypeSymbol> _symbolsById = new(StringComparer.Ordinal);
 
     private static readonly SymbolDisplayFormat FullyQualifiedFormat = new(
         globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
@@ -28,8 +29,12 @@ internal sealed class TypeRegistry
 
         var id = new TypeId(display);
         _idsByDisplayName[display] = id;
+        _symbolsById[id.Value] = openSymbol;
         return id;
     }
+
+    /// <summary>The (open) symbol an id was created for, so a missing definition can be explained.</summary>
+    public INamedTypeSymbol? SymbolFor(TypeId id) => _symbolsById.GetValueOrDefault(id.Value);
 
     public bool IsDefined(TypeId id) => _definitionsById.ContainsKey(id.Value);
 

@@ -26,7 +26,7 @@ Failing on *all* warnings is too blunt for a real backend: some warnings are kno
 7. **MSBuild** logs every diagnostic with its code. MSBuild's own `MSBuildWarningsAsErrors` / `MSBuildWarningsAsMessages` then apply per code. The baseline file is a CLI feature for now.
 8. **One strictness mechanism.** Configuration problems (unknown or ineffective `signweave.yaml` keys, unknown `Targets` strings) are warnings with `SW5xxx` codes, not a separate strict-config switch. "Strict" means `--warnings-as-errors` or a baseline.
 9. **Unsupported shapes are left out, with a warning.** An operation the clients can't call correctly is omitted rather than generated wrong, and an `SW2xxx` warning names it. Examples are a file response (`SW2002`) or a form-bound action (`SW2003`). A missing method is safer than one that returns 200 and silently does the wrong thing.
-10. **Hanging type references compile.** A reference to a type that has no definition is reported (`SW4002`), naming the referencing member, the missing type and the filter decision behind it. Typical causes are a type outside the include set or a framework type. The reference falls back to TS `unknown` / .NET `JsonElement` so the client still compiles.
+10. **Hanging type references compile.** A reference to a type that has no definition is reported (`SW4002`), naming the referencing member, the missing type and the filter decision behind it. Typical causes are a type outside the include set or a framework type. The reference falls back to the IR's any-type (TS `unknown`, .NET `object`, which System.Text.Json fills with a `JsonElement`) so the client still compiles. `JsonElement` and `System.Text.Json.Nodes` types *are* the any-type and never warn.
 
 ## Consequences
 
