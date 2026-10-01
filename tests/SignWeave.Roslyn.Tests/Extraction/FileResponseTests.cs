@@ -1,12 +1,13 @@
+using SignWeave.Core.IR;
 using SignWeave.Roslyn.Extraction;
 using SignWeave.Roslyn.Tests.Fixtures;
 
 namespace SignWeave.Roslyn.Tests.Extraction;
 
 /// <summary>
-/// The clients read JSON or text bodies only, so an operation whose success response is a file
-/// (TypedResults.File/Stream, an MVC FileResult, a returned Stream) is left out of the client with
-/// a warning instead of emitting a body type the client can neither compile nor parse.
+/// #115, ADR 0026: an action that answers with a file (TypedResults.File/Stream, an MVC
+/// FileResult, a returned Stream) has a binary response arm (<see cref="BinaryRef"/>) with the
+/// content type its annotations declare.
 /// </summary>
 public sealed class FileResponseTests
 {
@@ -38,28 +39,51 @@ public sealed class FileResponseTests
         });
     }
 
+    private static RestOperation GetFile(ExtractionResult result)
+        => result.Model.Rest.Single().Operations.Single(o => o.Name == "GetFile");
+
     [Theory]
-    [InlineData("[HttpGet(\"f\")] public Task<Results<FileContentHttpResult, NotFound>> GetFile() => default!;", "FileContentHttpResult")]
-    [InlineData("[HttpGet(\"f\"), ProducesResponseType(typeof(FileResult), StatusCodes.Status200OK, \"image/png\"), ProducesResponseType(StatusCodes.Status404NotFound)] public Task<Results<FileContentHttpResult, NotFound>> GetFile() => default!;", "FileContentHttpResult")]
-    [InlineData("[HttpGet(\"f\")] public FileStreamHttpResult GetFile() => default!;", "FileStreamHttpResult")]
-    [InlineData("[HttpGet(\"f\")] public Results<PhysicalFileHttpResult, NotFound> GetFile() => default!;", "PhysicalFileHttpResult")]
-    [InlineData("[HttpGet(\"f\")] public PushStreamHttpResult GetFile() => default!;", "PushStreamHttpResult")]
-    [InlineData("[HttpGet(\"f\"), ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)] public IActionResult GetFile() => default!;", "FileContentResult")]
-    [InlineData("[HttpGet(\"f\")] public FileResult GetFile() => default!;", "FileResult")]
-    [InlineData("[HttpGet(\"f\")] public ActionResult<FileStreamResult> GetFile() => default!;", "FileStreamResult")]
-    [InlineData("[HttpGet(\"f\")] public Task<Stream> GetFile() => default!;", "Stream")]
-    public void Operation_Returning_A_File_Is_Left_Out_With_A_Warning(string action, string fileType)
+    [InlineData("[HttpGet(\"f\")] public Task<Results<FileContentHttpResult, NotFound>> GetFile() => default!;", new[] { 200, 404 })]
+    [InlineData("[HttpGet(\"f\")] public FileStreamHttpResult GetFile() => default!;", new[] { 200 })]
+    [InlineData("[HttpGet(\"f\")] public Results<PhysicalFileHttpResult, NotFound> GetFile() => default!;", new[] { 200, 404 })]
+    [InlineData("[HttpGet(\"f\")] public Results<VirtualFileHttpResult, NotFound> GetFile() => default!;", new[] { 200, 404 })]
+    [InlineData("[HttpGet(\"f\")] public PushStreamHttpResult GetFile() => default!;", new[] { 200 })]
+    [InlineData("[HttpGet(\"f\"), ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)] public IActionResult GetFile() => default!;", new[] { 200 })]
+    [InlineData("[HttpGet(\"f\")] public FileResult GetFile() => default!;", new[] { 200 })]
+    [InlineData("[HttpGet(\"f\")] public PhysicalFileResult GetFile() => default!;", new[] { 200 })]
+    [InlineData("[HttpGet(\"f\")] public ActionResult<FileStreamResult> GetFile() => default!;", new[] { 200 })]
+    [InlineData("[HttpGet(\"f\")] public Task<Stream> GetFile() => default!;", new[] { 200 })]
+    public void A_File_Response_Is_A_Binary_Arm(string action, int[] statuses)
     {
         var result = Extract(action);
 
-        var operations = result.Model.Rest.Single().Operations;
-        Assert.Equal(["GetDto"], operations.Select(o => o.Name));
+        var operation = GetFile(result);
+        Assert.Equal(statuses, operation.Responses.Select(r => r.StatusCode));
+        var ok = operation.Responses.Single(r => r.StatusCode == 200);
+        Assert.IsType<BinaryRef>(Assert.Single(ok.BodyTypes));
+        Assert.Equal("application/octet-stream", ok.ContentType);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Subject == "T.GetFile");
+    }
 
-        var warning = Assert.Single(result.Warnings, w => w.StartsWith("T.GetFile:", StringComparison.Ordinal));
-        Assert.Contains(fileType, warning);
-        Assert.Contains("left out of the generated client", warning);
-        var diagnostic = Assert.Single(result.Diagnostics, d => d.Subject == "T.GetFile");
-        Assert.Equal("SW2002", diagnostic.Code);
+    [Fact]
+    public void An_Annotation_Names_The_Content_Type()
+    {
+        var operation = GetFile(Extract("""
+            [HttpGet("f"), ProducesResponseType(typeof(FileResult), StatusCodes.Status200OK, "image/png"), ProducesResponseType(StatusCodes.Status404NotFound)]
+            public Task<Results<FileContentHttpResult, NotFound>> GetFile() => default!;
+            """));
+
+        var ok = operation.Responses.Single(r => r.StatusCode == 200);
+        Assert.IsType<BinaryRef>(Assert.Single(ok.BodyTypes));
+        Assert.Equal("image/png", ok.ContentType);
+    }
+
+    [Fact]
+    public void Produces_Names_The_Content_Type()
+    {
+        var operation = GetFile(Extract("""[HttpGet("f"), Produces("text/csv")] public FileContentResult GetFile() => default!;"""));
+
+        Assert.Equal("text/csv", operation.Responses.Single().ContentType);
     }
 
     [Fact]
@@ -68,18 +92,46 @@ public sealed class FileResponseTests
         var result = Extract("""
             [HttpGet("f"), ProducesResponseType(typeof(FileResult), StatusCodes.Status200OK, "image/png")]
             public Task<Results<FileContentHttpResult, NotFound>> GetFile() => default!;
+            [HttpGet("s")] public Stream GetStream() => default!;
             """);
 
-        Assert.DoesNotContain(result.Model.Types, t => t.Id.Value.Contains("File", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Model.Types, t => t.Id.Value.Contains("File", StringComparison.Ordinal) || t.Id.Value.Contains("Stream", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW4002");
+    }
+
+    [Theory]
+    [InlineData("dotnet", "FileResponse")]
+    [InlineData("typescript", "Blob")]
+    public void The_Download_Type_Name_Is_Reserved_Once_The_Client_Has_Downloads(string target, string name)
+    {
+        var source = $$"""
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            public sealed record {{name}}(string Url);
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpGet("meta")] public Ok<{{name}}> Meta() => default!;
+                {{"{{FILE}}"}}
+            }
+            """;
+        ExtractionResult Run(string file) => SymbolExtractor.ExtractFromCompilation(
+            CompilationFixture.Build(source.Replace("{{FILE}}", file, StringComparison.Ordinal)),
+            new ExtractionOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test", Target = target });
+
+        Assert.NotNull(Run(string.Empty));
+        var ex = Assert.Throws<ExtractionException>(() => Run("""[HttpGet("f")] public FileContentHttpResult GetFile() => default!;"""));
+        Assert.Contains($"'{name}'", ex.Message);
     }
 
     [Fact]
-    public void Byte_Array_Body_Stays_A_Json_Operation()
+    public void A_Byte_Array_Body_Stays_Json()
     {
         // System.Text.Json writes byte[] as a base64 string, so it is an ordinary JSON body.
         var result = Extract("""[HttpGet("b")] public Ok<byte[]> GetBytes() => default!;""");
 
-        Assert.Contains(result.Model.Rest.Single().Operations, o => o.Name == "GetBytes");
-        Assert.DoesNotContain(result.Warnings, w => w.StartsWith("T.GetBytes:", StringComparison.Ordinal));
+        var ok = result.Model.Rest.Single().Operations.Single(o => o.Name == "GetBytes").Responses.Single();
+        Assert.IsNotType<BinaryRef>(Assert.Single(ok.BodyTypes));
+        Assert.Equal("application/json", ok.ContentType);
     }
 }

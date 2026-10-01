@@ -92,6 +92,7 @@ public sealed class GeneratedDotNetClientFixture
             var name = Path.GetFileName(path);
             if (name.StartsWith("System.", StringComparison.Ordinal)
                 || name.StartsWith("Microsoft.AspNetCore.", StringComparison.Ordinal)
+                || name == "Microsoft.Net.Http.Headers.dll" // EntityTagHeaderValue, an optional TypedResults.File parameter
                 || name.StartsWith("Microsoft.Extensions.", StringComparison.Ordinal)
                 || name is "mscorlib.dll" or "netstandard.dll" or "Microsoft.CSharp.dll")
             {

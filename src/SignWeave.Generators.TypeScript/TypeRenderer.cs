@@ -27,6 +27,7 @@ internal static class TypeRenderer
         ArrayTypeRef arr => RenderElement(arr.Element, arr.ElementNullable, typeNames, ownedTypes) + "[]",
         ListTypeRef list => RenderElement(list.Element, list.ElementNullable, typeNames, ownedTypes) + "[]",
         MapTypeRef map => $"{{ [key: string]: {RenderElement(map.Value, map.ValueNullable, typeNames, ownedTypes)} }}",
+        BinaryRef => "Blob",
         _ => "unknown",
     };
 

@@ -19,6 +19,13 @@ public sealed record NamedTypeRef : TypeRef
 public sealed record PrimitiveRef(PrimitiveKind Kind) : TypeRef;
 
 /// <summary>
+/// A binary body: a file the server answers with, or a file a form uploads (ADR 0026). It stands
+/// only in body positions (response arms, form file fields), never for a DTO property. A
+/// <c>byte[]</c> is not binary: System.Text.Json writes it as a base64 string.
+/// </summary>
+public sealed record BinaryRef : TypeRef;
+
+/// <summary>
 /// Reference to a generic type parameter from the enclosing declaration
 /// (e.g. <c>T</c> inside <c>Page&lt;T&gt;</c>).
 /// </summary>

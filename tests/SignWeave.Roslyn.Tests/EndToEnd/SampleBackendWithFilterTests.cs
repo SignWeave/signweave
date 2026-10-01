@@ -91,8 +91,8 @@ public sealed class SampleBackendWithFilterTests
         // so once the hub is excluded, DriverLocation isn't reachable through any seed path).
         Assert.DoesNotContain(model.Types, t => t.Name == "DriverLocation");
 
-        // REST resources untouched (Items was added in C5, Ping added for P0a cross-project fixture).
-        Assert.Equal(4, model.Rest.Count);
+        // REST resources untouched: Orders, Restaurants, Items, Ping, Files.
+        Assert.Equal(5, model.Rest.Count);
         Assert.Contains(model.Rest, r => r.Name == "Orders");
         Assert.Contains(model.Rest, r => r.Name == "Restaurants");
         Assert.Contains(model.Rest, r => r.Name == "Items");
@@ -109,9 +109,9 @@ public sealed class SampleBackendWithFilterTests
     {
         var model = ExtractWithConfig(config: null);
 
-        // Items controller was added in C5, Ping added for P0a; total REST count is now 4.
+        // Five controllers: Orders, Restaurants, Items, Ping, Files.
         Assert.Single(model.Hubs);
-        Assert.Equal(4, model.Rest.Count);
+        Assert.Equal(5, model.Rest.Count);
         Assert.Contains(model.Types, t => t.Name == "DriverLocation");
     }
 

@@ -44,6 +44,9 @@ internal static class NameCollisionValidator
 
         /// <summary>Types named directly in a hub server method's parameters/return or a receiver's parameters.</summary>
         HubSignatures,
+
+        /// <summary>Types named in REST signatures, once some REST operation has a binary body (ADR 0026).</summary>
+        RestSignaturesWithBinaryBodies,
     }
 
     private sealed record ReservedName(string Name, string Description, ReservedScope Scope);
@@ -62,6 +65,7 @@ internal static class NameCollisionValidator
         new("HttpAdapter", "the generator-owned 'HttpAdapter' imported into rest-client.ts", ReservedScope.RestSignatures),
         new("HubConnection", "'HubConnection' imported into hub-client.ts from @microsoft/signalr", ReservedScope.HubSignatures),
         new("Unsubscribe", "the generator-owned 'Unsubscribe' declared in hub-client.ts", ReservedScope.HubSignatures),
+        new("Blob", "the global 'Blob' that rest-client.ts returns for file downloads", ReservedScope.RestSignaturesWithBinaryBodies),
     ];
 
     /// <summary>
@@ -83,6 +87,7 @@ internal static class NameCollisionValidator
     [
         new("DateOnly", "the generator-owned global using alias 'DateOnly' in Internal/GlobalUsings.cs", ReservedScope.Everywhere),
         new("TimeOnly", "the generator-owned global using alias 'TimeOnly' in Internal/GlobalUsings.cs", ReservedScope.Everywhere),
+        new("FileResponse", "the generator-owned 'FileResponse' that REST clients return for file downloads", ReservedScope.RestSignaturesWithBinaryBodies),
         .. new[]
         {
             "HubConnection", "HubConnectionBuilder", "HubConnectionBuilderExtensions",
@@ -156,7 +161,9 @@ internal static class NameCollisionValidator
                 : (type.Name, arity);
         }
 
-        var restReferenced = CollectReferencedIds(rest.SelectMany(r => r.Resource.Operations).SelectMany(RestSignatureTypes));
+        var restSignatures = rest.SelectMany(r => r.Resource.Operations).SelectMany(RestSignatureTypes).ToList();
+        var restReferenced = CollectReferencedIds(restSignatures);
+        var binaryBodies = restSignatures.Any(t => t is BinaryRef);
         var hubReferenced = CollectReferencedIds(hubs.SelectMany(h => HubSignatureTypes(h.Hub)));
         var reserved = ReservedNamesFor(family);
 
@@ -169,7 +176,7 @@ internal static class NameCollisionValidator
             // coexist with them, in TypeScript it cannot (same key rule as above).
             var clash = (family != TargetFamily.DotNet || arity == 0)
                 && reserved.TryGetValue(name, out var reservedName)
-                && sources.Any(s => InScope(reservedName.Scope, s, restReferenced, hubReferenced))
+                && sources.Any(s => InScope(reservedName.Scope, s, restReferenced, hubReferenced, binaryBodies))
                 ? reservedName
                 : null;
 
@@ -251,10 +258,12 @@ internal static class NameCollisionValidator
         return byName;
     }
 
-    private static bool InScope(ReservedScope scope, string sourceName, HashSet<string> restReferenced, HashSet<string> hubReferenced)
+    private static bool InScope(
+        ReservedScope scope, string sourceName, HashSet<string> restReferenced, HashSet<string> hubReferenced, bool binaryBodies)
         => scope switch
         {
             ReservedScope.RestSignatures => restReferenced.Contains(sourceName),
+            ReservedScope.RestSignaturesWithBinaryBodies => binaryBodies && restReferenced.Contains(sourceName),
             ReservedScope.HubSignatures => hubReferenced.Contains(sourceName),
             _ => true,
         };

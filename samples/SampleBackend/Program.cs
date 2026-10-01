@@ -26,7 +26,9 @@ builder.Services.AddCors(o => o.AddPolicy("SamplesCors", p => p
         "http://localhost:3000")
     .AllowAnyHeader()
     .AllowAnyMethod()
-    .AllowCredentials()));
+    .AllowCredentials()
+    // Lets a browser frontend read the file name of a download (ADR 0026).
+    .WithExposedHeaders("Content-Disposition")));
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IRestaurantStore>(_ => new InMemoryRestaurantStore(SeedData.Restaurants));

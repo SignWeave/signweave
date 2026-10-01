@@ -132,7 +132,7 @@ public sealed class RestClientEmitterTests
 
         Assert.Contains("forget(id: string): Promise<void>;", client);
         Assert.Contains(
-            "if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, response.body);\n            return;",
+            "if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());\n            return;",
             client.Replace("\r\n", "\n"));
         Assert.DoesNotContain("void response;", client);
         // A model whose only operation is void still needs the ApiError import.
@@ -390,9 +390,9 @@ public sealed class RestClientEmitterTests
         Assert.Contains("{ status: 200; body: ItemDto; unexpected?: false } | { status: 404; unexpected?: false } | { status: number; body: string; unexpected: true }", client);
         // Factory body has switch
         Assert.Contains("switch (response.status)", client);
-        Assert.Contains("case 200: return { status: 200, body: JSON.parse(response.body) as ItemDto };", client);
+        Assert.Contains("case 200: return { status: 200, body: JSON.parse(await response.text()) as ItemDto };", client);
         Assert.Contains("case 404: return { status: 404 };", client);
-        Assert.Contains("default: return { status: response.status, body: response.body, unexpected: true };", client);
+        Assert.Contains("default: return { status: response.status, body: await response.text(), unexpected: true };", client);
     }
 
     // ADR 0017 — merged arms: optional bodies and several bodies per status.
@@ -428,7 +428,7 @@ public sealed class RestClientEmitterTests
 
         Assert.Contains("{ status: 404; body?: ProblemDetails; unexpected?: false }", client);
         Assert.Contains(
-            "case 404: return response.body ? { status: 404, body: JSON.parse(response.body) as ProblemDetails } : { status: 404 };",
+            "case 404: { const __text = await response.text(); return __text ? { status: 404, body: JSON.parse(__text) as ProblemDetails } : { status: 404 }; }",
             client);
         Assert.Contains("import type { ItemDto, ProblemDetails } from \"./schema\";", client);
     }
@@ -441,7 +441,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 404 });
 
         Assert.Contains("{ status: 200; body: A | B; unexpected?: false }", client);
-        Assert.Contains("case 200: return { status: 200, body: JSON.parse(response.body) as A | B };", client);
+        Assert.Contains("case 200: return { status: 200, body: JSON.parse(await response.text()) as A | B };", client);
         Assert.Contains("import type { A, B } from \"./schema\";", client);
     }
 
@@ -451,7 +451,9 @@ public sealed class RestClientEmitterTests
         var client = EmitClient(new RestResponse { StatusCode = 200, BodyTypes = [Named("ItemDto")], IsBodyOptional = true });
 
         Assert.Contains("get(): Promise<ItemDto | undefined>;", client);
-        Assert.Contains("if (!response.body) return undefined;", client);
+        Assert.Contains("const __text = await response.text();", client);
+        Assert.Contains("if (!__text) return undefined;", client);
+        Assert.Contains("return JSON.parse(__text) as ItemDto;", client);
     }
 
     [Fact]
@@ -483,9 +485,9 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         // Guard is emitted before the parse, throwing the typed error on any non-2xx.
-        Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, response.body);", client);
+        Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());", client);
         // Success path still parses; the return type is unchanged.
-        Assert.Contains("return JSON.parse(response.body) as Verification[];", client);
+        Assert.Contains("return JSON.parse(await response.text()) as Verification[];", client);
         // The typed error is imported from the runtime (value import, not type-only).
         Assert.Contains("import { ApiError } from \"./runtime/http-adapter\";", client);
     }
@@ -499,6 +501,21 @@ public sealed class RestClientEmitterTests
         Assert.Contains("export class ApiError extends Error {", runtime);
         Assert.Contains("public readonly status: number", runtime);
         Assert.Contains("public readonly body: string", runtime);
+    }
+
+    [Fact]
+    public void Runtime_Response_Is_A_Lazy_Subset_Of_The_Fetch_Response()
+    {
+        // ADR 0026: a fetch-based adapter can return the fetch Response as it is.
+        var runtime = RestClientEmitter.Emit(BuildModel(), DefaultOptions).First(f => f.RelativePath == "runtime/http-adapter.ts").Contents;
+
+        Assert.Contains("readonly status: number;", runtime);
+        Assert.Contains("readonly headers: { get(name: string): string | null };", runtime);
+        Assert.Contains("text(): Promise<string>;", runtime);
+        Assert.Contains("blob(): Promise<Blob>;", runtime);
+        Assert.Contains("body?: string | FormData;", runtime);
+        Assert.Contains("export async function readFile(response: HttpResponse): Promise<Blob>", runtime);
+        Assert.DoesNotContain("status: number;\n    body: string;", runtime.Replace("\r\n", "\n"));
     }
 
     [Fact]

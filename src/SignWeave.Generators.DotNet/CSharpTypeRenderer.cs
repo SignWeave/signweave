@@ -27,6 +27,7 @@ internal static class CSharpTypeRenderer
         ArrayTypeRef arr => RenderArray(arr, typeNames, ownedTypes),
         ListTypeRef list => RenderList(list, typeNames, ownedTypes),
         MapTypeRef map => RenderMap(map, typeNames, ownedTypes),
+        BinaryRef => "FileResponse",
         _ => "object",
     };
 

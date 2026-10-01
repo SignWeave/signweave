@@ -15,22 +15,25 @@ internal static class ResponseAnnotations
     private const string ProducesResponseType = "Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute";
     private const string ProducesResponseTypeOfT = "Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute<T>";
     private const string ProducesErrorResponseType = "Microsoft.AspNetCore.Mvc.ProducesErrorResponseTypeAttribute";
+    private const string Produces = "Microsoft.AspNetCore.Mvc.ProducesAttribute";
     private const string ApiController = "Microsoft.AspNetCore.Mvc.ApiControllerAttribute";
     private static readonly TypeId ProblemDetailsId = new("Microsoft.AspNetCore.Mvc.ProblemDetails");
 
-    private sealed record Annotation(int StatusCode, ITypeSymbol? Type, bool ExplicitlyVoid);
+    private sealed record Annotation(int StatusCode, ITypeSymbol? Type, bool ExplicitlyVoid, string? ContentType);
 
     /// <summary>
     /// The annotated arms of <paramref name="action"/>; for a status declared on both the action
     /// and the controller, the action wins. An untyped annotation takes the declared success
     /// body — every body the return type's success arm carries — for a success status, and the
-    /// default error type for an error status (ApiExplorer rules).
+    /// default error type for an error status (ApiExplorer rules). A file type is a binary arm
+    /// with the annotation's content type, else <c>binaryContentType</c> (ADR 0026).
     /// </summary>
     public static IReadOnlyList<RestResponse> Read(
         IMethodSymbol action,
         INamedTypeSymbol controller,
         RestResponse? declaredSuccess,
-        TypeRegistry registry)
+        TypeRegistry registry,
+        string binaryContentType)
     {
         var annotations = new Dictionary<int, Annotation>();
         foreach (var annotation in Annotations(action).Concat(ClassChain(controller).SelectMany(Annotations)))
@@ -44,12 +47,19 @@ internal static class ResponseAnnotations
             .Select(a => a switch
             {
                 { ExplicitlyVoid: true } => new RestResponse { StatusCode = a.StatusCode },
+                { Type: { } type } when FileResponses.IsFile(type) => new RestResponse
+                {
+                    StatusCode = a.StatusCode,
+                    Type = new BinaryRef(),
+                    ContentType = a.ContentType ?? binaryContentType,
+                },
                 { Type: { } type } => new RestResponse { StatusCode = a.StatusCode, Type = TypeRefBuilder.Build(type, registry) },
                 { StatusCode: >= 200 and < 300 } => new RestResponse
                 {
                     StatusCode = a.StatusCode,
                     BodyTypes = declaredSuccess?.BodyTypes ?? [],
                     IsBodyOptional = declaredSuccess?.IsBodyOptional ?? false,
+                    ContentType = declaredSuccess?.ContentType,
                 },
                 { StatusCode: >= 400 } => new RestResponse { StatusCode = a.StatusCode, Type = defaultError },
                 _ => new RestResponse { StatusCode = a.StatusCode },
@@ -63,6 +73,16 @@ internal static class ResponseAnnotations
             .Where(a => a.StatusCode is >= 200 and < 300 && a.Type is not null)
             .Select(a => a.Type!);
 
+    /// <summary>
+    /// The first content type of <c>[Produces]</c> on the action or its controller chain, or null.
+    /// </summary>
+    public static string? ProducedContentType(IMethodSymbol action, INamedTypeSymbol controller)
+        => new ISymbol[] { action }.Concat(ClassChain(controller))
+            .SelectMany(s => s.GetAttributes())
+            .Where(a => a.AttributeClass?.ToDisplayString() == Produces)
+            .Select(a => a.ConstructorArguments.FirstOrDefault(c => c.Kind != TypedConstantKind.Array && c.Value is string).Value as string)
+            .FirstOrDefault(c => !string.IsNullOrEmpty(c));
+
     /// <summary>The types the annotations name, so the type-graph walker can emit them.</summary>
     public static IEnumerable<ITypeSymbol> ReferencedTypes(IMethodSymbol action, INamedTypeSymbol controller)
     {
@@ -70,7 +90,7 @@ internal static class ResponseAnnotations
         var symbols = new ISymbol[] { action }.Concat(ClassChain(controller)).Append(controller.ContainingAssembly);
         foreach (var attribute in symbols.SelectMany(s => s.GetAttributes()))
         {
-            if (ProducedType(attribute) is { } produced)
+            if (ProducedType(attribute) is { } produced && !FileResponses.IsFile(produced))
                 yield return produced;
             if (attribute.AttributeClass?.ToDisplayString() == ProducesErrorResponseType
                 && attribute.ConstructorArguments is [{ Value: ITypeSymbol errorType }])
@@ -97,7 +117,10 @@ internal static class ResponseAnnotations
 
             var type = ProducedType(attribute);
             var explicitlyVoid = type?.SpecialType == SpecialType.System_Void;
-            yield return new Annotation(statusCode, explicitlyVoid ? null : type, explicitlyVoid);
+            // The content type is the string argument after the status: (Type, int, string, params string[]).
+            var contentType = attribute.ConstructorArguments
+                .FirstOrDefault(a => a.Kind != TypedConstantKind.Array && a.Value is string).Value as string;
+            yield return new Annotation(statusCode, explicitlyVoid ? null : type, explicitlyVoid, contentType);
         }
     }
 

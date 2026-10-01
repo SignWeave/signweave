@@ -145,17 +145,6 @@ internal static class RestExtractor
 
         // Binary responses have no generated counterpart yet: leave the operation out, before any
         // of its parameter or body types are registered, instead of emitting a type like FileResult.
-        if (FileResponses.Find(method, controller) is { } fileType)
-        {
-            report?.Invoke(
-                DiagnosticCatalog.FileResponseOmitted,
-                $"returns a file ({fileType}); binary responses are not supported yet, so the operation is "
-                + "left out of the generated client. Fetch its URL directly.");
-            return null;
-        }
-
-        // Form-bound actions can't be called by the JSON clients yet: leave them out (#61) rather than
-        // emitting a method that drops the file or moves form fields into the query string.
         if (FormBinding.Find(method) is { Count: > 0 } formParameters)
         {
             report?.Invoke(
@@ -227,9 +216,11 @@ internal static class RestExtractor
         // Handler arms, where response annotations (ADR 0019) replace the arm of a status they
         // declare — as in MVC's ApiExplorer — then the arms the auth middleware adds (ADR 0018),
         // all merged by status (ADR 0017).
-        var handlerArms = BuildResponses(method.ReturnType, registry, warn);
+        // A file has no content type in its type; [Produces] can name one (ADR 0026).
+        var binaryContentType = ResponseAnnotations.ProducedContentType(method, controller) ?? BinaryContentType;
+        var handlerArms = BuildResponses(method.ReturnType, registry, warn, binaryContentType);
         var annotatedArms = ResponseAnnotations.Read(
-            method, controller, handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry);
+            method, controller, handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry, binaryContentType);
         var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
         var responses = ResponseMerger.MergeByStatus(
             handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode))
@@ -261,7 +252,10 @@ internal static class RestExtractor
         };
     }
 
-    private static IReadOnlyList<RestResponse> BuildResponses(ITypeSymbol returnType, TypeRegistry registry, Action<string>? warn)
+    private const string BinaryContentType = "application/octet-stream";
+
+    private static IReadOnlyList<RestResponse> BuildResponses(
+        ITypeSymbol returnType, TypeRegistry registry, Action<string>? warn, string binaryContentType)
     {
         var unwrapped = UnwrapTaskLike(returnType);
 
@@ -283,7 +277,7 @@ internal static class RestExtractor
             var responses = ResponseMerger.MergeByStatus(
                 named.TypeArguments
                     .OfType<INamedTypeSymbol>()
-                    .Select(t => MapHttpResult(t, registry, warn))
+                    .Select(t => MapHttpResult(t, registry, warn, binaryContentType))
                     .Where(r => r is not null)
                     .Select(r => r!),
                 warn);
@@ -295,11 +289,17 @@ internal static class RestExtractor
         // Bare HttpResults type (Ok<T>, NotFound, etc.)
         if (named.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults")
         {
-            var mapped = MapHttpResult(named, registry, warn);
+            var mapped = MapHttpResult(named, registry, warn, binaryContentType);
             return mapped is not null
                 ? [mapped]
                 : [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];
         }
+
+        // A file (an MVC FileResult, a Stream), also as ActionResult<T>'s T → 200/binary (ADR 0026).
+        var value = named.OriginalDefinition.ToDisplayString() == "Microsoft.AspNetCore.Mvc.ActionResult<TValue>"
+            && named.TypeArguments.Length == 1 ? named.TypeArguments[0] : named;
+        if (FileResponses.IsFile(value))
+            return [new RestResponse { StatusCode = 200, Type = new BinaryRef(), ContentType = binaryContentType }];
 
         // ActionResult<T> → 200/T.
         if (named.OriginalDefinition.ToDisplayString() == "Microsoft.AspNetCore.Mvc.ActionResult<TValue>"
@@ -339,7 +339,7 @@ internal static class RestExtractor
 
     // Returns the mapped RestResponse for a bare HttpResults type (Ok, NotFound, etc.)
     // Returns null for unrecognised non-HttpResults types.
-    private static RestResponse? MapHttpResult(INamedTypeSymbol named, TypeRegistry registry, Action<string>? warn)
+    private static RestResponse? MapHttpResult(INamedTypeSymbol named, TypeRegistry registry, Action<string>? warn, string binaryContentType)
     {
         if (named.ContainingNamespace?.ToDisplayString() != "Microsoft.AspNetCore.Http.HttpResults")
             return null;
@@ -380,6 +380,9 @@ internal static class RestExtractor
             // StatusCodeHttpResult has no static status (e.g. TypedResults.StatusCode(429)); drop it.
             // File/redirect/auth result types are dropped too — the Unexpected arm handles them at runtime.
             "StatusCodeHttpResult" => null,
+            // TypedResults.File/Stream: a binary 200 arm (ADR 0026).
+            "FileContentHttpResult" or "FileStreamHttpResult" or "PhysicalFileHttpResult" or "VirtualFileHttpResult" or "PushStreamHttpResult"
+                => new RestResponse { StatusCode = 200, Type = new BinaryRef(), ContentType = binaryContentType },
             _ => null, // unrecognised IResult — drop rather than emit status:0
         };
     }

@@ -171,10 +171,16 @@ internal static class RestClientEmitter
             sb.AppendLine("        var url = path;");
         }
 
+        // A file is streamed: the response is handed over once its headers are in (ADR 0026).
+        var completion = HasBinary(op) ? ", global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead" : "";
         switch (op.Method)
         {
             case RestMethod.Get:
-                sb.AppendLine("        var response = await _http.GetAsync(url, ct).ConfigureAwait(false);");
+                sb.Append("        var response = await _http.GetAsync(url").Append(completion).AppendLine(", ct).ConfigureAwait(false);");
+                break;
+            case RestMethod.Delete when completion.Length > 0:
+                sb.AppendLine("        var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Delete, url);");
+                sb.Append("        var response = await _http.SendAsync(request").Append(completion).AppendLine(", ct).ConfigureAwait(false);");
                 break;
             case RestMethod.Delete:
                 sb.AppendLine("        var response = await _http.DeleteAsync(url, ct).ConfigureAwait(false);");
@@ -190,12 +196,12 @@ internal static class RestClientEmitter
                 sb.AppendLine(");");
                 sb.AppendLine("        content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue(\"application/json\");");
                 sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(").Append(BuildHttpMethodExpression(op.Method)).AppendLine(", url) { Content = content };");
-                sb.AppendLine("        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);");
+                sb.Append("        var response = await _http.SendAsync(request").Append(completion).AppendLine(", ct).ConfigureAwait(false);");
                 break;
             case RestMethod.Head:
             case RestMethod.Options:
                 sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(").Append(BuildHttpMethodExpression(op.Method)).AppendLine(", url);");
-                sb.AppendLine("        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);");
+                sb.Append("        var response = await _http.SendAsync(request").Append(completion).AppendLine(", ct).ConfigureAwait(false);");
                 break;
         }
 
@@ -205,10 +211,16 @@ internal static class RestClientEmitter
             // The local is named __body (matching the __seg_* convention for emitter-internal locals)
             // so it never collides with a request-body parameter named `body` (CS0136/CS0841).
             var unionName = BuildUnionTypeName(resource, op);
+            // A file arm takes the response before anything reads the body as text (ADR 0026).
+            foreach (var resp in op.Responses.Where(IsBinary))
+            {
+                sb.Append("        if ((int)response.StatusCode == ").Append(resp.StatusCode).Append(") return new ").Append(unionName).Append('.')
+                  .Append(StatusCodeToCaseName(resp.StatusCode)).AppendLine("(await FileResponse.ReadAsync(response).ConfigureAwait(false));");
+            }
             sb.AppendLine("        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);");
             sb.AppendLine("        return (int)response.StatusCode switch");
             sb.AppendLine("        {");
-            foreach (var resp in op.Responses)
+            foreach (var resp in op.Responses.Where(r => !IsBinary(r)))
             {
                 var caseName = StatusCodeToCaseName(resp.StatusCode);
                 sb.Append("            ").Append(resp.StatusCode).Append(" => new ").Append(unionName).Append('.').Append(caseName).Append('(');
@@ -235,6 +247,11 @@ internal static class RestClientEmitter
             if (returnType == "global::System.Threading.Tasks.Task")
             {
                 // Void return — nothing more to do.
+            }
+            else if (IsBinary(op.Responses[0]))
+            {
+                // A file: the caller streams and disposes it (ADR 0026).
+                sb.AppendLine("        return await FileResponse.ReadAsync(response).ConfigureAwait(false);");
             }
             else if (op.Responses[0].IsBodyOptional)
             {
@@ -453,9 +470,15 @@ internal static class RestClientEmitter
     /// back to <c>JsonElement</c>; the extractor has already warned about them.
     /// </summary>
     private static string BodyTypeExpression(RestResponse response, TypeNameResolver typeNames)
-        => response.BodyTypes.Count == 1
-            ? CSharpTypeRenderer.Render(response.BodyTypes[0], typeNames)
-            : "global::System.Text.Json.JsonElement";
+        => IsBinary(response) ? "FileResponse"
+            : response.BodyTypes.Count == 1
+                ? CSharpTypeRenderer.Render(response.BodyTypes[0], typeNames)
+                : "global::System.Text.Json.JsonElement";
+
+    /// <summary>A file arm (ADR 0026); a status that merged a file with other bodies is read as a file too.</summary>
+    private static bool IsBinary(RestResponse response) => response.BodyTypes.Any(t => t is BinaryRef);
+
+    private static bool HasBinary(RestOperation op) => op.Responses.Any(IsBinary);
 
     /// <summary>
     /// True when the body renders as a C# value type in the generated client: the primitives

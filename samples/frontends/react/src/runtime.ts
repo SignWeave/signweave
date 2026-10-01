@@ -7,20 +7,19 @@ export const fetchAdapter: HttpAdapter = {
         if (req.query) {
             const params = new URLSearchParams();
             for (const [k, v] of Object.entries(req.query)) {
-                if (v !== undefined) params.set(k, v);
+                if (v === undefined) continue;
+                // A collection is sent as repeated keys (?tag=a&tag=b).
+                for (const value of typeof v === "string" ? [v] : v) params.append(k, value);
             }
             const qs = params.toString();
             if (qs) url = `${url}?${qs}`;
         }
 
-        const response = await fetch(url, {
+        // The fetch Response is the HttpResponse the client reads (ADR 0026).
+        return fetch(url, {
             method: req.method,
             ...(req.headers !== undefined ? { headers: req.headers } : {}),
             ...(req.body !== undefined ? { body: req.body } : {}),
         });
-
-        const body = await response.text();
-
-        return { status: response.status, body };
     },
 };

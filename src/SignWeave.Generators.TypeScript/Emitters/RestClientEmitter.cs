@@ -29,7 +29,7 @@ internal static class RestClientEmitter
         so["ir_version"] = options.IrVersion;
         so["body"] = body;
         so["schema_import"] = BuildSchemaImport(model, typeNames);
-        so["needs_api_error"] = ModelNeedsApiError(model);
+        so["runtime_import"] = BuildRuntimeImport(model);
         ctx.PushGlobal(so);
 
         return new EmittedFile("rest-client.ts", template.Render(ctx));
@@ -182,7 +182,7 @@ internal static class RestClientEmitter
             {
                 // A bodyless single response still has to be a success (#50): the adapter returns
                 // non-2xx responses as data (ADR 0013), so the method must check the status itself.
-                sb.AppendLine("            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, response.body);");
+                sb.AppendLine("            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());");
                 sb.AppendLine("            return;");
             }
             else
@@ -190,11 +190,23 @@ internal static class RestClientEmitter
                 // Bare-return form (single success status). Guard against a non-2xx BEFORE parsing:
                 // otherwise a wrong-shape error body is silently mis-typed or throws a raw SyntaxError.
                 // The return type is unchanged — only the error path differs.
-                sb.AppendLine("            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, response.body);");
+                sb.AppendLine("            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());");
                 var single = op.Responses[0];
-                if (single.IsBodyOptional)
-                    sb.AppendLine("            if (!response.body) return undefined;");
-                sb.Append("            return JSON.parse(response.body) as ").Append(BodyTypeExpression(single, typeNames)).AppendLine(";");
+                if (IsBinary(single))
+                {
+                    // A file (ADR 0026): a Blob, or a File named by Content-Disposition.
+                    sb.AppendLine("            return readFile(response);");
+                }
+                else if (single.IsBodyOptional)
+                {
+                    sb.AppendLine("            const __text = await response.text();");
+                    sb.AppendLine("            if (!__text) return undefined;");
+                    sb.Append("            return JSON.parse(__text) as ").Append(BodyTypeExpression(single, typeNames)).AppendLine(";");
+                }
+                else
+                {
+                    sb.Append("            return JSON.parse(await response.text()) as ").Append(BodyTypeExpression(single, typeNames)).AppendLine(";");
+                }
             }
         }
     }
@@ -207,29 +219,42 @@ internal static class RestClientEmitter
     private static bool ModelNeedsApiError(Model model)
         => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2));
 
+    /// <summary>The runtime values the client calls: ApiError (single-response operations) and readFile (file arms).</summary>
+    private static string BuildRuntimeImport(Model model)
+    {
+        var names = new List<string>();
+        if (ModelNeedsApiError(model))
+            names.Add("ApiError");
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
+            names.Add("readFile");
+        return names.Count == 0 ? "" : "import { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
+    }
+
+    /// <summary>A file arm (ADR 0026); a status that merged a file with other bodies is read as a file too.</summary>
+    private static bool IsBinary(RestResponse response) => response.BodyTypes.Any(t => t is BinaryRef);
+
     private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames)
     {
+        // Each arm reads the body at most once, with the reader it needs (ADR 0026).
         sb.AppendLine("            switch (response.status) {");
         foreach (var resp in op.Responses)
-        {
-            sb.Append("                case ").Append(resp.StatusCode).Append(": return ");
-            if (resp.BodyTypes.Count == 0)
-            {
-                sb.Append("{ status: ").Append(resp.StatusCode).AppendLine(" };");
-                continue;
-            }
-
-            // An optional body (ADR 0017) is parsed only when the response actually has one.
-            if (resp.IsBodyOptional)
-                sb.Append("response.body ? ");
-            sb.Append("{ status: ").Append(resp.StatusCode)
-              .Append(", body: JSON.parse(response.body) as ").Append(BodyTypeExpression(resp, typeNames)).Append(" }");
-            if (resp.IsBodyOptional)
-                sb.Append(" : { status: ").Append(resp.StatusCode).Append(" }");
-            sb.AppendLine(";");
-        }
-        sb.AppendLine("                default: return { status: response.status, body: response.body, unexpected: true };");
+            sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, typeNames)).AppendLine();
+        sb.AppendLine("                default: return { status: response.status, body: await response.text(), unexpected: true };");
         sb.AppendLine("            }");
+    }
+
+    private static string ArmStatement(RestResponse resp, TypeNameResolver typeNames)
+    {
+        var status = resp.StatusCode;
+        if (resp.BodyTypes.Count == 0)
+            return $"return {{ status: {status} }};";
+        if (IsBinary(resp))
+            return $"return {{ status: {status}, body: await readFile(response) }};";
+        var type = BodyTypeExpression(resp, typeNames);
+        // An optional body (ADR 0017) is parsed only when the response actually has one.
+        return resp.IsBodyOptional
+            ? $"{{ const __text = await response.text(); return __text ? {{ status: {status}, body: JSON.parse(__text) as {type} }} : {{ status: {status} }}; }}"
+            : $"return {{ status: {status}, body: JSON.parse(await response.text()) as {type} }};";
     }
 
     private static string QueryValueExpression(RestParameter p)
@@ -327,7 +352,7 @@ internal static class RestClientEmitter
 
     /// <summary>The body's type; several merged bodies (ADR 0017) become a union.</summary>
     private static string BodyTypeExpression(RestResponse response, TypeNameResolver typeNames)
-        => string.Join(" | ", response.BodyTypes.Select(t => TypeRenderer.Render(t, typeNames)));
+        => IsBinary(response) ? "Blob" : string.Join(" | ", response.BodyTypes.Select(t => TypeRenderer.Render(t, typeNames)));
 
     private static string BuildUnionReturnType(RestOperation op, TypeNameResolver typeNames)
     {

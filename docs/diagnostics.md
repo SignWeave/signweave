@@ -13,7 +13,6 @@ Each warning has a **subject**: what it is about, without machine-specific paths
 | `SW1001` | No JSON registration detected; property and enum naming fall back to `AsWritten`. | No `AddControllers`/`AddJsonOptions` (REST) or `AddSignalR`/`AddJsonProtocol` (SignalR) was found. Set `serialization.rest.*` / `serialization.signalR.*` in `signweave.yaml` to pin the policy. |
 | `SW1002` | Controller actions that return `IResult` (`TypedResults.*`, `Results<…>`) write their responses with the HTTP JSON options (`ConfigureHttpJsonOptions`), and those lead to other property names or another enum format than `AddJsonOptions`, which the client is typed with. The message lists the affected operations (those with a response body). | Configure both from one helper: `AddJsonOptions(o => Configure(o.JsonSerializerOptions))` and `ConfigureHttpJsonOptions(o => Configure(o.SerializerOptions))` (ADR 0025). |
 | `SW2001` | A `ProblemHttpResult` has a status that is only known at runtime, so it is not part of the generated result type. | Return a status-typed result (`NotFound<ProblemDetails>`), or declare the statuses with `[ProducesResponseType<ProblemDetails>(…)]`. |
-| `SW2002` | The operation returns a file and is left out of the client. | Binary responses are not supported yet (#115). Fetch the URL directly. |
 | `SW2003` | The operation binds form data (`IFormFile`, `IFormFileCollection`, `IFormCollection`, a collection of `IFormFile`, `[FromForm]`, or a DTO with `IFormFile` members) and is left out of the client. | Form and multipart requests are not supported yet (#61). Post the form directly, or accept a JSON body. |
 | `SW2004` | One status declares different bodies. TypeScript types the body as their union; .NET falls back to `JsonElement`. | Use one body type per status, or accept the approximation. |
 | `SW3001` | A non-streaming hub method declares a `CancellationToken`; the client omits it and the method is uncallable. | Remove the parameter and use `Context.ConnectionAborted`. |
@@ -25,6 +24,12 @@ Each warning has a **subject**: what it is about, without machine-specific paths
 | `SW5003` | A `Targets` string in `[ClientInclude]`, `[ClientExclude]` or `[ClientRename]` names neither a configured consumer (`targets[].name`) nor an adapter (`typescript`, `vue`, `react`, `dotnet`), so it matches nothing. Matching is case-sensitive; near misses get a "did you mean". The subject is the attributed type or member. | Fix the string, or add the consumer to `signweave.yaml`. |
 | `SW9001` | The backend project could not be loaded completely. | Fix the build of the backend project; the extraction may be incomplete. |
 | `SW9002` | A project-load warning, e.g. a project reference that hasn't been built. | Usually harmless; build the backend once, or accept it in a baseline. |
+
+### Retired codes
+
+| Code | Meaning | Retired in |
+|---|---|---|
+| `SW2002` | The operation returned a file and was left out of the client. | 1.0.0-alpha.4: file responses are binary arms (ADR 0026). |
 
 ## Failing CI on warnings
 

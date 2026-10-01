@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { createFetchAdapter } from "../src/runtime";
-import { createItemsClient, createPingClient } from "../src/generated/rest-client";
+import { createFilesClient, createItemsClient, createPingClient } from "../src/generated/rest-client";
 import { ApiError } from "../src/generated/runtime/http-adapter";
 
 // Calls the generated client from the test runner (Node) straight against the backend, so the
@@ -42,4 +42,26 @@ test("an IResult action writes its response with the same JSON settings as the c
 
     expect(result.status).toBe(200);
     expect(result.status === 200 && result.body.category).toBe("electronics");
+});
+
+test("a file download arrives as a File with its name and content type", async () => {
+    // FileContentResult and a TypedResults.File arm are read with blob() (ADR 0026).
+    const files = createFilesClient(backend);
+
+    const report = await files.report();
+    expect(report.type).toBe("text/csv");
+    expect(report instanceof File ? report.name : undefined).toBe("report.csv");
+    expect(await report.text()).toBe("id,name\n1,Demo\n");
+
+    const logo = await files.image("logo");
+    expect(logo.status).toBe(200);
+    if (logo.status === 200 && !logo.unexpected) {
+        expect(logo.body.type).toBe("image/png");
+        expect(logo.body instanceof File ? logo.body.name : undefined).toBe("logo.png");
+        expect(logo.body.size).toBeGreaterThan(0);
+    }
+
+    const missing = await files.image("nope");
+    expect(missing.status).toBe(404);
+    expect(missing.status === 404 && !missing.unexpected && missing.body.title).toBe("No such image");
 });

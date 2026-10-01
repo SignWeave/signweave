@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### BREAKING
+- `typescript`, `vue`, `react` targets: the `HttpAdapter` contract reads bodies lazily (ADR 0026).
+  - `HttpResponse` is now `{ status, headers.get(name), text(), blob() }`, a structural subset of the fetch API's `Response`. A fetch-based adapter returns the `fetch(...)` response as it is.
+  - Adapters that built `{ status, body }` no longer compile; return the response instead (see the quickstart section "The TypeScript `HttpAdapter`").
+  - `HttpRequest.body` is `string | FormData`. A `FormData` body must be passed on without a `Content-Type` header.
+  - The generated client reads each body once: `text()` for JSON, `blob()` for files. (#115)
+
+### Added
+- All targets: file downloads (ADR 0026). Actions that answer with a file are generated again instead of being left out with `SW2002`, which is retired. That covers `TypedResults.File`/`Stream`, an MVC `FileResult`, a returned `Stream`, also as a `Results<…>` or `ActionResult<T>` arm or an annotated type. (#115)
+  - TypeScript returns a `Blob`, which is a `File` named by `Content-Disposition` when the response has one. A cross-origin frontend can read the name only if the backend exposes the header (`WithExposedHeaders("Content-Disposition")`).
+  - .NET returns a `FileResponse` (`Content` stream, `ContentType`, `FileName`, `Length`). The response is read as soon as its headers arrive, and the caller disposes it. A file arm in a multi-status union is `Ok(FileResponse Value)`.
+  - Content types come from `[ProducesResponseType(…, "image/png")]` or `[Produces]`; the default is `application/octet-stream`.
+  - Once a client has downloads, `Blob` (TypeScript) and `FileResponse` (.NET) are reserved names in REST signatures (#54).
+
+### Fixed
+- `typescript`, `vue`, `react` targets: `runtime/http-adapter.ts` compiles under TypeScript's `erasableSyntaxOnly`, which current Vite templates enable. `ApiError` declared its fields as constructor parameter properties (TS1294).
+
 ## [1.0.0-alpha.3] - 2026-10-01
 
 ### BREAKING

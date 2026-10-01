@@ -4,8 +4,8 @@
 
 {{ end -}}
 import type { HttpAdapter } from "./runtime/http-adapter";
-{{- if needs_api_error }}
-import { ApiError } from "./runtime/http-adapter";
+{{- if runtime_import != "" }}
+{{ runtime_import }}
 {{- end }}
 {{- if schema_import != "" }}
 {{ schema_import }}

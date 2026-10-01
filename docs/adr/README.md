@@ -60,5 +60,6 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0023 — Enum wire formats follow System.Text.Json's converter precedence](0023-enum-wire-formats.md)
 - [ADR 0024 — Generated output contains only what has content, and stale files are removed](0024-generated-output-lifecycle.md)
 - [ADR 0025 — Controllers' two JSON option sets are compared, not modelled](0025-http-json-options-check.md)
+- [ADR 0026 — Binary bodies: file downloads and multipart uploads](0026-binary-bodies.md)
 
 Note: [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under the number 0001 as well. It keeps that number so existing links stay valid.

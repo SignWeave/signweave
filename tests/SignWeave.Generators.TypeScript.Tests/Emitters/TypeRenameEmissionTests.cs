@@ -49,7 +49,7 @@ public sealed class TypeRenameEmissionTests
         Assert.Contains("import type { BItem, BPage, BShape } from \"./schema\";", client);
         Assert.Contains("get(): Promise<BPage<BItem>>;", client);
         Assert.Contains("put(body: BShape): Promise<void>;", client);
-        Assert.Contains("return JSON.parse(response.body) as BPage<BItem>;", client);
+        Assert.Contains("return JSON.parse(await response.text()) as BPage<BItem>;", client);
     }
 
     [Fact]

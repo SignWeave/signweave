@@ -4,7 +4,7 @@ namespace SignWeave.Core.Diagnostics;
 /// Every diagnostic SignWeave reports, with its stable code (ADR 0021). Codes are grouped by area:
 /// SW1xxx serialization detection, SW2xxx REST operations, SW3xxx hubs, SW4xxx types,
 /// SW5xxx configuration, SW9xxx project loading. A code is never reused for a different meaning;
-/// each one is documented in <c>docs/diagnostics.md</c>.
+/// each one is documented in <c>docs/diagnostics.md</c>. Retired: SW2002 (file responses, ADR 0026).
 /// </summary>
 public static class DiagnosticCatalog
 {
@@ -16,9 +16,6 @@ public static class DiagnosticCatalog
 
     public static readonly DiagnosticDescriptor ProblemHttpResultStatus =
         new("SW2001", "ProblemHttpResult has a runtime status and is not part of the result type");
-
-    public static readonly DiagnosticDescriptor FileResponseOmitted =
-        new("SW2002", "Operation returns a file and is left out of the client");
 
     public static readonly DiagnosticDescriptor FormBoundOmitted =
         new("SW2003", "Operation binds form data and is left out of the client");
@@ -58,7 +55,6 @@ public static class DiagnosticCatalog
         NoJsonRegistration,
         HttpJsonOptionsDiffer,
         ProblemHttpResultStatus,
-        FileResponseOmitted,
         FormBoundOmitted,
         ResponseBodiesMerged,
         HubCancellationToken,

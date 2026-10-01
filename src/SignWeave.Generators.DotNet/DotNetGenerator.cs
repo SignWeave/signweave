@@ -15,8 +15,8 @@ public static class DotNetGenerator
 {
     public static IReadOnlyList<EmittedFile> Generate(Model model, GeneratorOptions options)
     {
-        return new[]
-        {
+        EmittedFile[] files =
+        [
             CsprojEmitter.Emit(model, options),
             DirectoryBuildPropsEmitter.Emit(model, options),
             NuGetConfigEmitter.Emit(model, options),
@@ -30,6 +30,8 @@ public static class DotNetGenerator
             DiExtensionsEmitter.Emit(model, options),
             PolyfillsEmitter.Emit(model, options),
             ReadmeEmitter.Emit(model, options),
-        };
+        ];
+        // Only a client with downloads gets FileResponse (ADR 0024, ADR 0026).
+        return FileResponseEmitter.IsNeeded(model) ? [.. files, FileResponseEmitter.Emit(options)] : files;
     }
 }

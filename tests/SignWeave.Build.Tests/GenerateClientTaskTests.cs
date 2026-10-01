@@ -283,12 +283,12 @@ public sealed class GenerateClientTaskTests : IDisposable
         var task = new GenerateClientTask { BuildEngine = engine, BackendProject = "Backend.csproj", Target = "typescript", OutputDir = _outputDir };
 
         task.LogDiagnostics([new SignWeave.Core.Diagnostics.SignWeaveDiagnostic(
-            SignWeave.Core.Diagnostics.DiagnosticCatalog.FileResponseOmitted, "Items.GetImage", "returns a file …")]);
+            SignWeave.Core.Diagnostics.DiagnosticCatalog.ProblemHttpResultStatus, "Items.Create", "ProblemHttpResult has a runtime status …")]);
 
         var warning = Assert.Single(engine.Warnings);
-        Assert.Equal("SW2002", warning.Code);
+        Assert.Equal("SW2001", warning.Code);
         Assert.Equal("SignWeave", warning.Subcategory);
-        Assert.Equal("Items.GetImage: returns a file …", warning.Message);
+        Assert.Equal("Items.Create: ProblemHttpResult has a runtime status …", warning.Message);
         Assert.Equal("Backend.csproj", warning.File);
     }
 

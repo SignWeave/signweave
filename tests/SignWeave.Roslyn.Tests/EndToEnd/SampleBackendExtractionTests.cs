@@ -78,8 +78,8 @@ public sealed class SampleBackendExtractionTests
         var result = ExtractSampleBackend();
         var rest = result.Model.Rest;
 
-        // SampleBackend now has four controllers: Orders, Restaurants, Items, Ping (Ping added for P0a cross-project fixture).
-        Assert.Equal(4, rest.Count);
+        // SampleBackend has five controllers: Orders, Restaurants, Items, Ping (cross-project fixture), Files (downloads, ADR 0026).
+        Assert.Equal(5, rest.Count);
 
         var orders = Assert.Single(rest, r => r.Name == "Orders");
         Assert.Equal("orders", orders.RoutePrefix);

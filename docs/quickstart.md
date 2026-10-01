@@ -157,8 +157,8 @@ The check runs per target after filters and renames, so an excluded type is neve
 
 - TypeScript (`typescript`, `vue`, `react`) can't overload by generic arity, so `Page` and `Page<T>` collide. The `dotnet` target allows both.
 - Names that the generator imports next to your types are reserved:
-  - TypeScript: `ApiError` and `HttpAdapter` for types used in REST signatures, and `HubConnection` and `Unsubscribe` for types used in hub signatures.
-  - `dotnet`: `DateOnly` and `TimeOnly`, and the `Microsoft.AspNetCore.SignalR.Client` type names for types used in hub signatures.
+  - TypeScript: `ApiError` and `HttpAdapter` for types used in REST signatures (plus `Blob` once the client has file downloads), and `HubConnection` and `Unsubscribe` for types used in hub signatures.
+  - `dotnet`: `DateOnly` and `TimeOnly`, `FileResponse` for types used in REST signatures once the client has file downloads, and the `Microsoft.AspNetCore.SignalR.Client` type names for types used in hub signatures.
 
 ## Target options (`options:`)
 
@@ -230,15 +230,61 @@ public IActionResult Delete(Guid id) => ...;
 - **Untyped annotations:** a success status takes the declared return type. An error status takes `[ProducesErrorResponseType]`, otherwise `ProblemDetails` under `[ApiController]`.
 - **Not read:** `[ProducesDefaultResponseType]` and API conventions.
 
-## File responses
+## The TypeScript `HttpAdapter`
 
-The generated clients read JSON or text bodies only. An operation whose success response is a file is **left out of the generated client**, and generation prints a warning naming it. That covers:
-- `TypedResults.File` or `Stream` (`File*HttpResult`, `PushStreamHttpResult`);
-- an MVC `FileResult` or one of its subclasses;
+The TypeScript clients send every request through an `HttpAdapter` you pass in. Its response is a structural subset of the fetch API's `Response` (`status`, `headers.get()`, `text()`, `blob()`), so an adapter built on `fetch` returns the response as it is (ADR 0026):
+
+```ts
+import type { HttpAdapter } from "./generated/runtime/http-adapter";
+
+export function createFetchAdapter(baseUrl: string): HttpAdapter {
+    return {
+        request(req) {
+            const params = new URLSearchParams();
+            for (const [key, value] of Object.entries(req.query ?? {})) {
+                if (value === undefined) continue;
+                for (const item of typeof value === "string" ? [value] : value) params.append(key, item);
+            }
+            const query = params.toString();
+            return fetch(`${baseUrl}${req.path}${query ? `?${query}` : ""}`, {
+                method: req.method,
+                headers: req.headers,
+                body: req.body,
+            });
+        },
+    };
+}
+```
+
+The client reads each body exactly once, with `text()` for JSON and `blob()` for files. An adapter that wraps another HTTP library must provide the same four members. A `FormData` request body must be passed on without a `Content-Type` header; the platform adds one with the multipart boundary.
+
+## File downloads
+
+An operation that answers with a file has a binary response:
+- `TypedResults.File` or `Stream` (`File*HttpResult`, `PushStreamHttpResult`), also as a `Results<…>` arm;
+- an MVC `FileResult` or one of its subclasses, also as `ActionResult<T>`;
 - a returned `Stream`;
-- `[ProducesResponseType(typeof(FileResult), …)]`.
+- `[ProducesResponseType(typeof(FileResult), 200, "image/png")]` on an `IActionResult`.
 
-Load such a resource by its URL instead, e.g. in an `<img src>` or through `HttpClient`. A `byte[]` body is not affected: System.Text.Json writes it as a base64 string. First-class binary responses are tracked in #115.
+| Target | Type | Notes |
+|---|---|---|
+| TypeScript, Vue, React | `Blob` | A `File` with the server's file name when the response has `Content-Disposition`. The content type is `blob.type`. In a multi-status union the arm is `{ status: 200; body: Blob }`. |
+| .NET | `FileResponse` | `Content` (a `Stream`), `ContentType`, `FileName`, `Length`. The response is read as soon as its headers arrive, and the `FileResponse` owns it: **dispose it**. In a union the arm is `Ok(FileResponse Value)`. |
+
+```ts
+const report = await files.report();               // Blob (a File named "report.csv")
+const url = URL.createObjectURL(report);
+```
+
+```csharp
+await using var report = await client.Rest.Files.ReportAsync();
+await using var target = File.Create(report.FileName ?? "report.csv");
+await report.Content.CopyToAsync(target);
+```
+
+Content types come from `[ProducesResponseType(…, "image/png")]` or `[Produces("text/csv")]`; otherwise a file is `application/octet-stream`. A `byte[]` body stays JSON: System.Text.Json writes it as a base64 string.
+
+**Cross-origin frontends** can read the file name only if the backend exposes the header: `policy.WithExposedHeaders("Content-Disposition")`. Without it, the download is still a `Blob`, just without a name.
 
 ## Warnings and CI
 

@@ -12,12 +12,46 @@ export interface HttpRequest {
     path: string;
     query?: Record<string, string | readonly string[] | undefined>;
     headers?: Record<string, string>;
-    body?: string;
+    /** A JSON string, or the FormData of a form upload; for FormData the adapter must not set Content-Type. */
+    body?: string | FormData;
 }
 
+/**
+ * The response as the generated client reads it: a structural subset of the fetch API's Response,
+ * so an adapter built on fetch can return the response as it is. The client reads each body once,
+ * with text() or blob().
+ */
 export interface HttpResponse {
-    status: number;
-    body: string;
+    readonly status: number;
+    readonly headers: { get(name: string): string | null };
+    text(): Promise<string>;
+    blob(): Promise<Blob>;
+}
+
+/**
+ * Reads a file response as a Blob. When Content-Disposition names the file (and the platform has
+ * File), the Blob is a File that carries the name; blob.type is the content type.
+ */
+export async function readFile(response: HttpResponse): Promise<Blob> {
+    const blob = await response.blob();
+    const name = fileName(response.headers.get("Content-Disposition"));
+    return name !== undefined && typeof File !== "undefined" ? new File([blob], name, { type: blob.type }) : blob;
+}
+
+function fileName(disposition: string | null): string | undefined {
+    if (!disposition) return undefined;
+    // RFC 6266: filename* (RFC 5987, percent-encoded) wins over filename.
+    const encoded = /filename\*\s*=\s*[^']*'[^']*'([^;]+)/i.exec(disposition)?.[1];
+    if (encoded !== undefined) {
+        try {
+            return decodeURIComponent(encoded.trim());
+        } catch {
+            // A malformed encoding falls back to the plain filename.
+        }
+    }
+    const plain = /filename\s*=\s*(?:"([^"]*)"|([^;]+))/i.exec(disposition);
+    const name = (plain?.[1] ?? plain?.[2] ?? "").trim();
+    return name.length > 0 ? name : undefined;
 }
 
 /**
@@ -25,11 +59,15 @@ export interface HttpResponse {
  * so callers get a typed failure instead of a mis-parsed body or a raw SyntaxError.
  */
 export class ApiError extends Error {
-    constructor(
-        public readonly status: number,
-        public readonly body: string,
-    ) {
+    // Plain fields rather than constructor parameter properties, so the file also compiles
+    // under TypeScript's erasableSyntaxOnly.
+    public readonly status: number;
+    public readonly body: string;
+
+    constructor(status: number, body: string) {
         super(`HTTP ${status}`);
         this.name = "ApiError";
+        this.status = status;
+        this.body = body;
     }
 }
