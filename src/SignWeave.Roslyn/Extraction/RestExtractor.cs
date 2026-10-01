@@ -148,6 +148,17 @@ internal static class RestExtractor
             return null;
         }
 
+        // Form-bound actions can't be called by the JSON clients yet: leave them out (#61) rather than
+        // emitting a method that drops the file or moves form fields into the query string.
+        if (FormBinding.Find(method) is { Count: > 0 } formParameters)
+        {
+            report?.Invoke(
+                DiagnosticCatalog.FormBoundOmitted,
+                $"binds form data ({string.Join(", ", formParameters)}); form and multipart requests are not "
+                + "supported yet, so the operation is left out of the generated client.");
+            return null;
+        }
+
         var routeParamNames = ExtractRouteParamNames(path);
 
         var parameters = new List<RestParameter>();

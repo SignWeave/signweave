@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI: `--warnings-as-errors` fails the run on any warning (exit 1, nothing written). `--warnings-baseline <file>` accepts the listed warnings (`CODE subject` per line), fails on any other, and reports entries that no longer occur. `--update-warnings-baseline` writes the file. (#124)
 
 ### Fixed
+- All targets: an action that binds form data is left out of the generated client with warning `SW2003`, which names the form-bound parameters. Form data means an `IFormFile`, `IFormFileCollection` or `IFormCollection` parameter, a collection of `IFormFile`, a `[FromForm]` parameter, or a DTO with `IFormFile` members. Previously the file parameters were silently stripped, `[FromForm]` fields moved to the query string, and DTOs were sent as JSON. The methods compiled (or failed on a dangling `IFormFile`), but returned 400/415, or 200 with no file received. Types used only by such an action are no longer emitted. Real form and multipart support follows later. (#61)
 - All targets: an action route template starting with `/` or `~/` is absolute, as in ASP.NET Core attribute routing. It now replaces the controller's `[Route]` prefix instead of being appended to it. `[Route("api/v1")]` + `[HttpPut("/orders/{id}/note")]` used to generate `PUT /api/v1/orders/{id}/note` with no warning; it now generates `PUT /orders/{id}/note`. In the IR, an operation path with a leading `/` is absolute. (#123)
 
 ## [1.0.0-alpha.2] - 2026-09-29

@@ -147,6 +147,11 @@ public static class SymbolExtractor
                 if (method.MethodKind != MethodKind.Ordinary)
                     continue;
 
+                // An action that is left out of the client (a file response, form binding) must not
+                // seed its types either — a form DTO would otherwise be emitted with an IFormFile field.
+                if (FileResponses.Find(method, controller) is not null || FormBinding.Find(method).Count > 0)
+                    continue;
+
                 foreach (var param in method.Parameters)
                     foreach (var n in CollectNamedTypes(param.Type))
                         if (seen.Add(n))

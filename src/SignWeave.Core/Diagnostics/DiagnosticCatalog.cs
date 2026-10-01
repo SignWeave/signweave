@@ -17,6 +17,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor FileResponseOmitted =
         new("SW2002", "Operation returns a file and is left out of the client");
 
+    public static readonly DiagnosticDescriptor FormBoundOmitted =
+        new("SW2003", "Operation binds form data and is left out of the client");
+
     public static readonly DiagnosticDescriptor ResponseBodiesMerged =
         new("SW2004", "A status declares different bodies");
 
@@ -37,6 +40,7 @@ public static class DiagnosticCatalog
         NoJsonRegistration,
         ProblemHttpResultStatus,
         FileResponseOmitted,
+        FormBoundOmitted,
         ResponseBodiesMerged,
         HubCancellationToken,
         ExtensionDataConflict,
