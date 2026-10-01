@@ -552,6 +552,49 @@ public sealed class RestExtractorTests
         return RestExtractor.Extract(controller, new TypeRegistry(), new FilterContext(target, null));
     }
 
+    // #123: an action template starting with "/" or "~/" is absolute in ASP.NET Core attribute
+    // routing — it replaces the controller's [Route] prefix instead of being appended to it.
+    [Theory]
+    [InlineData("[Route(\"api/v1\")]", "/orders/{id}/note", "/orders/{id}/note")]
+    [InlineData("[Route(\"api/v1\")]", "~/orders/{id}/note", "/orders/{id}/note")]
+    [InlineData("[Route(\"api/v1\")]", "orders/{id}/note", "orders/{id}/note")]
+    [InlineData("", "/orders/{id}/note", "/orders/{id}/note")]
+    [InlineData("[Route(\"api/v1\")]", "~/", "/")]
+    public void Absolute_Action_Templates_Are_Kept_Absolute(string controllerRoute, string template, string expectedPath)
+    {
+        var resource = ExtractFirst($$"""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            {{controllerRoute}}
+            public sealed class OrdersController : ControllerBase
+            {
+                [HttpPut("{{template}}")] public IActionResult SetNote(string id) => NoContent();
+            }
+            """);
+
+        var op = Assert.Single(resource.Operations);
+        Assert.Equal(expectedPath, op.Path);
+        if (expectedPath.Contains("{id}", StringComparison.Ordinal))
+            Assert.Equal(RestParameterLocation.Path, Assert.Single(op.Parameters).Location);
+    }
+
+    [Fact]
+    public void Absolute_Action_Template_Is_Lowercased_Like_Any_Literal_Segment()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController, Route("Api/[controller]")]
+            public sealed class OrdersController : ControllerBase
+            {
+                [HttpGet("~/Orders/{OrderId}/Note")] public IActionResult GetNote(string orderId) => NoContent();
+            }
+            """, lowercaseUrls: true);
+
+        Assert.Equal("/orders/{OrderId}/note", Assert.Single(resource.Operations).Path);
+    }
+
     private static RestResource ExtractFirst(string source, bool lowercaseUrls = false)
     {
         var compilation = CompilationFixture.Build(source);

@@ -112,7 +112,11 @@ internal static class RestExtractor
                 if (attr.ConstructorArguments.Length > 0
                     && attr.ConstructorArguments[0].Value is string templateArg)
                 {
-                    path = ResolveRouteTokens(templateArg, controllerSegment, lowercaseUrls);
+                    // A template starting with "/" or "~/" is absolute: it replaces the controller's
+                    // [Route] prefix (MVC attribute routing). Keep the leading "/" as the marker the
+                    // emitters honour; "~/" means the same as "/".
+                    var template = templateArg.StartsWith("~/", StringComparison.Ordinal) ? templateArg[1..] : templateArg;
+                    path = ResolveRouteTokens(template, controllerSegment, lowercaseUrls);
                 }
                 break;
             }

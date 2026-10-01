@@ -106,6 +106,45 @@ public sealed class RestClientEmitterTests
     }
 
     [Fact]
+    public void Absolute_Operation_Path_Replaces_The_Resource_Prefix()
+    {
+        // #123: an IR path starting with "/" is absolute (ASP.NET attribute routing).
+        var resource = new RestResource
+        {
+            Name = "Orders",
+            RoutePrefix = "api/v1",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "SetNote",
+                    Method = RestMethod.Put,
+                    Path = "/orders/{id}/note",
+                    Parameters = [new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Path, IsRequired = true }],
+                    Responses = [new RestResponse { StatusCode = 204 }],
+                    Filter = FilterMetadata.Empty,
+                },
+                new RestOperation
+                {
+                    Name = "List",
+                    Method = RestMethod.Get,
+                    Path = "orders",
+                    Parameters = [],
+                    Responses = [new RestResponse { StatusCode = 204 }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        Assert.Contains("path: `/orders/${id}/note`", client);
+        Assert.DoesNotContain("api/v1/orders/${", client);
+        Assert.Contains("path: `/api/v1/orders`", client);
+    }
+
+    [Fact]
     public void Emits_Body_Parameter_For_Post_Operations()
     {
         var resource = new RestResource

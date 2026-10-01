@@ -21,7 +21,11 @@ public sealed record RestOperation
 
     public required RestMethod Method { get; init; }
 
-    /// <summary>Relative path after the resource prefix, e.g. <c>"history/{roomId}"</c>.</summary>
+    /// <summary>
+    /// Path relative to the resource prefix, e.g. <c>"history/{roomId}"</c> — or, when it starts with
+    /// <c>/</c>, an absolute path that replaces the prefix (an action template starting with
+    /// <c>/</c> or <c>~/</c> in ASP.NET attribute routing), e.g. <c>"/orders/{id}/note"</c>.
+    /// </summary>
     public required string Path { get; init; }
 
     public required IReadOnlyList<RestParameter> Parameters { get; init; }

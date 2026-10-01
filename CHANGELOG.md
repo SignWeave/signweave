@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- All targets: an action route template starting with `/` or `~/` is absolute, as in ASP.NET Core attribute routing. It now replaces the controller's `[Route]` prefix instead of being appended to it. `[Route("api/v1")]` + `[HttpPut("/orders/{id}/note")]` used to generate `PUT /api/v1/orders/{id}/note` with no warning; it now generates `PUT /orders/{id}/note`. In the IR, an operation path with a leading `/` is absolute. (#123)
+
 ## [1.0.0-alpha.2] - 2026-09-29
 
 ### BREAKING

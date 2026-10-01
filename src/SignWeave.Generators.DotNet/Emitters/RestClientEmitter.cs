@@ -525,7 +525,8 @@ internal static class RestClientEmitter
 
     private static string Combine(string prefix, string path)
     {
-        var p = prefix.Trim('/');
+        // An operation path starting with "/" is absolute and replaces the prefix (IR RestOperation.Path).
+        var p = path.StartsWith('/') ? string.Empty : prefix.Trim('/');
         var s = path.Trim('/');
         if (string.IsNullOrEmpty(p))
             return s;

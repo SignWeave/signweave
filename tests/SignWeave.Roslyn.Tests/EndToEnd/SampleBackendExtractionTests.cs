@@ -95,6 +95,12 @@ public sealed class SampleBackendExtractionTests
         Assert.Contains(restaurants.Operations, o => o.Name == "List" && o.Method == RestMethod.Get);
         Assert.Contains(restaurants.Operations, o => o.Name == "Get" && o.Method == RestMethod.Get);
 
+        // An absolute action template keeps its leading "/" so the clients skip the "ping" prefix (#123).
+        var ping = Assert.Single(rest, r => r.Name == "Ping");
+        Assert.Equal("ping", ping.RoutePrefix);
+        Assert.Contains(ping.Operations, o => o.Name == "Ping" && o.Path == string.Empty);
+        Assert.Contains(ping.Operations, o => o.Name == "PingRoot" && o.Path == "/ping-root");
+
         var items = Assert.Single(rest, r => r.Name == "Items");
         Assert.Equal("items", items.RoutePrefix);
         Assert.Equal(2, items.Operations.Count);
