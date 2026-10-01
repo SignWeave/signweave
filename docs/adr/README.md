@@ -56,6 +56,7 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0019 — Read response annotations with MVC ApiExplorer semantics](0019-response-annotations.md)
 - [ADR 0020 — The TypeScript catch-all arm carries an `unexpected` flag](0020-ts-catch-all-unexpected-flag.md)
 - [ADR 0021 — Diagnostics with stable codes, warnings as errors, and a warnings baseline](0021-diagnostics-with-stable-codes.md)
+- [ADR 0022 — Config targets are consumers of an adapter, and every key is checked](0022-config-consumers-and-key-validation.md)
 - [ADR 0024 — Generated output contains only what has content, and stale files are removed](0024-generated-output-lifecycle.md)
 
 Note: [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under the number 0001 as well. It keeps that number so existing links stay valid.

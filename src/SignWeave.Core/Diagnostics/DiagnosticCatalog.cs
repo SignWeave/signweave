@@ -32,6 +32,12 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor DanglingTypeReference =
         new("SW4002", "A referenced type is not generated; the reference falls back to the any-type");
 
+    public static readonly DiagnosticDescriptor UnknownConfigKey =
+        new("SW5001", "Unknown key in signweave.yaml");
+
+    public static readonly DiagnosticDescriptor IneffectiveConfigKey =
+        new("SW5002", "A signweave.yaml key has no effect");
+
     public static readonly DiagnosticDescriptor ProjectLoadFailure =
         new("SW9001", "The project could not be loaded completely");
 
@@ -48,6 +54,8 @@ public static class DiagnosticCatalog
         HubCancellationToken,
         ExtensionDataConflict,
         DanglingTypeReference,
+        UnknownConfigKey,
+        IneffectiveConfigKey,
         ProjectLoadFailure,
         ProjectLoadWarning,
     ];

@@ -43,7 +43,7 @@ public static class ConfigLoader
             ValidateTargets(config);
             ValidateSerialization(config);
 
-            return config;
+            return config with { Diagnostics = ConfigKeyValidator.Check(yaml) };
         }
         catch (ConfigException)
         {

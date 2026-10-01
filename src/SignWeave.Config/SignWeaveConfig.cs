@@ -1,3 +1,6 @@
+using SignWeave.Core.Diagnostics;
+using YamlDotNet.Serialization;
+
 namespace SignWeave.Config;
 
 /// <summary>
@@ -17,6 +20,13 @@ public sealed record SignWeaveConfig
     /// without running the server.
     /// </summary>
     public RouteOptions? RouteOptions { get; init; }
+
+    /// <summary>
+    /// Warnings about the file itself — unknown (SW5001) or ineffective (SW5002) keys — reported
+    /// together with the extraction's diagnostics (ADR 0021, ADR 0022).
+    /// </summary>
+    [YamlIgnore]
+    public IReadOnlyList<SignWeaveDiagnostic> Diagnostics { get; init; } = [];
 
     /// <summary>Returns the target whose <c>name</c> matches exactly, or <c>null</c>.</summary>
     public TargetConfig? FindTarget(string name)

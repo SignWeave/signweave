@@ -264,4 +264,26 @@ public sealed class ExtractionWithConfigTests
         Assert.True(decision.IsIncluded);
         Assert.Equal("Default", decision.Reason);
     }
+    [Fact]
+    public void Config_File_Warnings_Are_Reported_With_The_Extraction_Diagnostics()
+    {
+        // ADR 0022: SW5xxx from the config reach the same stream as every other warning (ADR 0021).
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController, Route("t")] public sealed class TController : ControllerBase { [HttpGet] public ActionResult<int> Get() => 1; }
+            """);
+        var config = ConfigLoader.Parse("serialization:\n  rest:\n    enumNamng: camelCase\n");
+
+        var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "Test",
+            Target = "typescript",
+            Config = config,
+        });
+
+        Assert.Contains(result.Diagnostics, d => d.Code == "SW5001" && d.Subject == "serialization.rest.enumNamng");
+    }
 }

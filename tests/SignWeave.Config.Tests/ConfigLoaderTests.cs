@@ -186,15 +186,82 @@ public sealed class ConfigLoaderTests
     }
 
     [Fact]
-    public void Parse_Ignores_Unknown_Properties()
+    public void Parse_Reports_Unknown_And_Ineffective_Keys_Instead_Of_Ignoring_Them()
     {
+        // #48, ADR 0022: unknown keys are SW5001 and ineffective keys SW5002 — warnings, not errors,
+        // so --warnings-as-errors or a baseline decide how strict a run is (ADR 0021).
         const string yaml = """
             sourceProject: Api.csproj
             thisDoesNotExistYet: some-value
             """;
 
         var cfg = ConfigLoader.Parse(yaml);
+
         Assert.Equal("Api.csproj", cfg.SourceProject);
+        Assert.Contains(cfg.Diagnostics, d => d.Code == "SW5001" && d.Subject == "thisDoesNotExistYet");
+        Assert.Contains(cfg.Diagnostics, d => d.Code == "SW5002" && d.Subject == "sourceProject");
+    }
+
+    [Fact]
+    public void Misspelled_Nested_Key_Gets_A_Did_You_Mean()
+    {
+        const string yaml = """
+            serialization:
+              rest:
+                enumNamng: camelCase
+            """;
+
+        var warning = Assert.Single(ConfigLoader.Parse(yaml).Diagnostics);
+        Assert.Equal("SW5001", warning.Code);
+        Assert.Equal("serialization.rest.enumNamng", warning.Subject);
+        Assert.Contains("'enumNaming'", warning.Message);
+    }
+
+    [Fact]
+    public void Target_Keys_Are_Checked_Per_Target_And_Named_By_The_Target()
+    {
+        const string yaml = """
+            targets:
+              - name: web
+                adapter: vue
+                exclud:
+                  - "MyCompany.Internal.**"
+                extends: typescript
+              - include:
+                  - "MyCompany.**"
+                name: mod
+                Exclude: []
+            """;
+
+        var diagnostics = ConfigLoader.Parse(yaml).Diagnostics;
+
+        Assert.Contains(diagnostics, d => d.Code == "SW5001" && d.Subject == "targets[web].exclud" && d.Message.Contains("'exclude'"));
+        Assert.Contains(diagnostics, d => d.Code == "SW5002" && d.Subject == "targets[web].extends");
+        Assert.Contains(diagnostics, d => d.Code == "SW5001" && d.Subject == "targets[mod].Exclude" && d.Message.Contains("'exclude'"));
+        Assert.Equal(3, diagnostics.Count);
+    }
+
+    [Fact]
+    public void A_Valid_Config_Has_No_Diagnostics()
+    {
+        const string yaml = """
+            serialization:
+              rest:
+                propertyNaming: camelCase
+                enumNaming: camelCase
+            routeOptions:
+              lowercaseUrls: true
+            targets:
+              - name: dotnet
+                adapter: dotnet
+                output: ../clients/dotnet
+                include: ["MyCompany.**"]
+                exclude: []
+                options:
+                  rootNamespace: MyCompany.Client
+            """;
+
+        Assert.Empty(ConfigLoader.Parse(yaml).Diagnostics);
     }
 
     [Fact]

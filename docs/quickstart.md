@@ -93,9 +93,9 @@ targets:
   - name: typescript
     exclude:
       - "MyCompany.Internal.**"
-    rename:
-      "MyCompany.Contracts.OrderDto": "Order"
 ```
+
+Renaming works through `[ClientRename]` on the type or member; `signweave.yaml` has no rename key yet. Unknown or misspelled keys produce warning `SW5001` (see [diagnostics.md](diagnostics.md)).
 
 Rules follow the precedence defined in [ADR 0004](adr/0004-filter-precedence.md):
 

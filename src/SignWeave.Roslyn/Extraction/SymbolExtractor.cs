@@ -81,7 +81,9 @@ public static class SymbolExtractor
         var (serialization, jsonWarnings) = Analysis.JsonOptionsDetector.Detect(compilation, options.Config?.Serialization);
         // Collect warnings from every extraction phase (JSON detection + hub extraction) into one
         // mutable sink so the ExtractionResult carries them all to the CLI / MSBuild task.
-        var warnings = new List<SignWeaveDiagnostic>(jsonWarnings);
+        // Config-file warnings first (SW5xxx, ADR 0022), then everything extraction finds.
+        var warnings = new List<SignWeaveDiagnostic>(options.Config?.Diagnostics ?? []);
+        warnings.AddRange(jsonWarnings);
         var discovery = Discovery.Run(compilation);
 
         var registry = new TypeRegistry();
