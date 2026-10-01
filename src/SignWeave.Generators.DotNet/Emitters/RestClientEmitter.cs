@@ -37,6 +37,8 @@ internal static class RestClientEmitter
             // Emit union records for any multi-status operations BEFORE the interface
             foreach (var op in resource.Operations.Where(o => o.Responses.Count >= 2))
                 AppendUnionRecord(sb, resource, op, typeNames);
+            foreach (var op in resource.Operations.Where(o => o.Form is { IsRaw: false }))
+                AppendFormRecord(sb, resource, op, typeNames);
             AppendInterface(sb, resource, typeNames);
             AppendClass(sb, resource, model, typeNames);
         }
@@ -52,7 +54,7 @@ internal static class RestClientEmitter
             DocComment.Append(sb, op.XmlDoc, indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
             sb.Append("    ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(op.Name).Append("Async(");
-            sb.Append(BuildParameterList(op, typeNames));
+            sb.Append(BuildParameterList(op, typeNames, resource));
             sb.AppendLine(");");
         }
         sb.AppendLine("}").AppendLine();
@@ -118,7 +120,7 @@ internal static class RestClientEmitter
         // concrete client class (not just the interface) also get CS0618/CS0619.
         ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
         sb.Append("    public async ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(op.Name).Append("Async(");
-        sb.Append(BuildParameterList(op, typeNames));
+        sb.Append(BuildParameterList(op, typeNames, resource));
         sb.AppendLine(")");
         sb.AppendLine("    {");
 
@@ -184,6 +186,11 @@ internal static class RestClientEmitter
                 break;
             case RestMethod.Delete:
                 sb.AppendLine("        var response = await _http.DeleteAsync(url, ct).ConfigureAwait(false);");
+                break;
+            case RestMethod.Post or RestMethod.Put or RestMethod.Patch when op.Form is not null:
+                AppendFormContent(sb, op.Form);
+                sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(").Append(BuildHttpMethodExpression(op.Method)).AppendLine(", url) { Content = content };");
+                sb.Append("        var response = await _http.SendAsync(request").Append(completion).AppendLine(", ct).ConfigureAwait(false);");
                 break;
             case RestMethod.Post:
             case RestMethod.Put:
@@ -437,6 +444,83 @@ internal static class RestClientEmitter
         _ => $"Status{statusCode}",
     };
 
+    private static readonly Regex NonIdentifierChars = new("[^A-Za-z0-9]+", RegexOptions.Compiled);
+
+    private static string FormRecordName(RestResource resource, RestOperation op) => resource.Name + op.Name + "Form";
+
+    /// <summary>
+    /// The form of an operation (ADR 0026): one positional member per form key, required ones first,
+    /// optional ones defaulting to null. Files are <c>FileUpload</c>.
+    /// </summary>
+    private static void AppendFormRecord(StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames)
+    {
+        var fields = op.Form!.Fields;
+        var members = fields.Where(IsMandatory).Concat(fields.Where(f => !IsMandatory(f)))
+            .Select(f => FormFieldType(f, typeNames) + " " + FormMemberName(f.Name) + (IsMandatory(f) ? "" : " = null"));
+        sb.Append("/// <summary>The multipart form of <c>").Append(resource.Name).Append('.').Append(op.Name).AppendLine("</c>.</summary>");
+        sb.Append("public sealed record ").Append(FormRecordName(resource, op)).Append('(').Append(string.Join(", ", members)).AppendLine(");");
+        sb.AppendLine();
+    }
+
+    private static bool IsMandatory(RestFormField field) => field.IsRequired && !field.IsNullable;
+
+    private static string FormFieldType(RestFormField field, TypeNameResolver typeNames)
+    {
+        var type = field.Type switch
+        {
+            BinaryRef => "FileUpload",
+            ArrayTypeRef { Element: BinaryRef } => "global::System.Collections.Generic.IReadOnlyList<FileUpload>",
+            _ => CSharpTypeRenderer.Render(field.Type, typeNames),
+        };
+        return IsMandatory(field) || type.EndsWith('?') ? type : type + "?";
+    }
+
+    /// <summary>A form key as a C# member name: <c>file</c> → <c>File</c>, <c>x-trace</c> → <c>XTrace</c>.</summary>
+    private static string FormMemberName(string key)
+    {
+        var parts = NonIdentifierChars.Split(key).Where(p => p.Length > 0);
+        var name = string.Concat(parts.Select(p => char.ToUpperInvariant(p[0]) + p[1..]));
+        return name.Length == 0 || char.IsDigit(name[0]) ? "_" + name : name;
+    }
+
+    /// <summary>Builds the multipart content: one part per form key, in declaration order; a raw form as given.</summary>
+    private static void AppendFormContent(StringBuilder sb, RestForm form)
+    {
+        if (form.IsRaw)
+        {
+            sb.AppendLine("        var content = form;");
+            return;
+        }
+
+        sb.AppendLine("        var content = new global::System.Net.Http.MultipartFormDataContent();");
+        foreach (var field in form.Fields)
+        {
+            var key = "\"" + field.Name + "\"";
+            var value = "form." + FormMemberName(field.Name);
+            var text = "new global::System.Net.Http.StringContent(FormValues.Format({0}))";
+            switch (field.Type)
+            {
+                case BinaryRef:
+                    sb.Append("        ").Append(value).Append(IsMandatory(field) ? "" : "?").Append(".AddTo(content, ").Append(key).AppendLine(");");
+                    break;
+                case ArrayTypeRef { Element: BinaryRef }:
+                    sb.Append("        if (").Append(value).Append(" is not null) foreach (var __item in ").Append(value)
+                      .Append(") __item.AddTo(content, ").Append(key).AppendLine(");");
+                    break;
+                case ArrayTypeRef or ListTypeRef:
+                    sb.Append("        if (").Append(value).Append(" is not null) foreach (var __item in ").Append(value)
+                      .Append(") if (__item is not null) content.Add(").Append(string.Format(text, "__item")).Append(", ").Append(key).AppendLine(");");
+                    break;
+                default:
+                    sb.Append("        ");
+                    if (!IsMandatory(field))
+                        sb.Append("if (").Append(value).Append(" is not null) ");
+                    sb.Append("content.Add(").Append(string.Format(text, value)).Append(", ").Append(key).AppendLine(");");
+                    break;
+            }
+        }
+    }
+
     private static void AppendUnionRecord(StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames)
     {
         var unionName = BuildUnionTypeName(resource, op);
@@ -497,7 +581,7 @@ internal static class RestClientEmitter
     private static string BodyValueType(RestResponse response, TypeNameResolver typeNames)
         => BodyTypeExpression(response, typeNames) + (response.IsBodyOptional ? "?" : "");
 
-    private static string BuildParameterList(RestOperation op, TypeNameResolver typeNames)
+    private static string BuildParameterList(RestOperation op, TypeNameResolver typeNames, RestResource resource)
     {
         // Required parameters MUST precede optional ones, otherwise C# rejects the
         // signature (CS1737: optional parameters must appear after all required parameters).
@@ -517,9 +601,13 @@ internal static class RestClientEmitter
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames));
 
-        // Body, if any — always required.
+        // Body or form, if any — always required.
         if (op.Body is not null)
             parts.Add(CSharpTypeRenderer.Render(op.Body.Type, typeNames) + " body");
+        else if (op.Form is { IsRaw: true })
+            parts.Add("global::System.Net.Http.MultipartFormDataContent form");
+        else if (op.Form is not null)
+            parts.Add(FormRecordName(resource, op) + " form");
 
         // Optional query params last (preserve declaration order), before the CancellationToken.
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))

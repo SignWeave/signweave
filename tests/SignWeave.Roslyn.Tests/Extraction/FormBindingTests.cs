@@ -1,13 +1,13 @@
+using SignWeave.Core.IR;
 using SignWeave.Roslyn.Extraction;
 using SignWeave.Roslyn.Tests.Fixtures;
 
 namespace SignWeave.Roslyn.Tests.Extraction;
 
 /// <summary>
-/// #61 (step 1), ADR 0021: an action that binds form data (IFormFile, IFormFileCollection,
-/// IFormCollection, a collection of IFormFile, [FromForm], or a DTO with IFormFile members) can't be
-/// called by a JSON client, so it is left out with SW2003 instead of generating a method that sends
-/// no file.
+/// #132, ADR 0026: an action that binds form data (IFormFile, IFormFileCollection, a collection of
+/// IFormFile, [FromForm], a DTO with IFormFile members, IFormCollection) has a multipart form body
+/// with one field per form value.
 /// </summary>
 public sealed class FormBindingTests
 {
@@ -18,9 +18,13 @@ public sealed class FormBindingTests
             using Microsoft.AspNetCore.Http;
             using Microsoft.AspNetCore.Mvc;
             namespace Test;
+            public enum Kind { Report, Photo }
             public sealed record Dto(int X);
+            public sealed record Address(string Street);
             public sealed record UploadForm(string Title, IFormFile Attachment);
-            public sealed record ManyForm(string Title, List<IFormFile> Attachments);
+            public sealed record ManyForm(string Title, List<IFormFile> Attachments, List<string>? Tags);
+            public sealed record KindForm(Kind Kind, IFormFile File);
+            public sealed class NamedForm { [FromForm(Name = "doc")] public IFormFile? Document { get; set; } public Address? Address { get; set; } }
             [ApiController, Route("files")] public sealed class FilesController : ControllerBase
             {
                 [HttpGet("dto")] public ActionResult<Dto> Get() => default!;
@@ -39,44 +43,86 @@ public sealed class FormBindingTests
         });
     }
 
-    [Theory]
-    [InlineData("[HttpPost(\"u\")] public int Upload(IFormFile file, [FromForm] string name) => 1;", "'file': IFormFile", "'name': [FromForm]")]
-    [InlineData("[HttpPost(\"u\")] public int Upload(IFormFileCollection files) => 1;", "'files': IFormFileCollection", null)]
-    [InlineData("[HttpPost(\"u\")] public int Upload(IFormCollection form) => 1;", "'form': IFormCollection", null)]
-    [InlineData("[HttpPost(\"u\")] public int Upload(List<IFormFile> files) => 1;", "'files': List<IFormFile>", null)]
-    [InlineData("[HttpPost(\"u\")] public int Upload(IFormFile[] files) => 1;", "'files': IFormFile[]", null)]
-    [InlineData("[HttpPost(\"u\")] public int Upload([FromForm] UploadForm form) => 1;", "'form': [FromForm]", null)]
-    [InlineData("[HttpPost(\"u\")] public int Upload(UploadForm form) => 1;", "'form': UploadForm with IFormFile members", null)]
-    [InlineData("[HttpPost(\"u\")] public int Upload(ManyForm form) => 1;", "'form': ManyForm with IFormFile members", null)]
-    [InlineData("[HttpPost(\"u\")] public int Upload([FromForm] string name, [FromQuery] int page) => 1;", "'name': [FromForm]", null)]
-    public void Form_Bound_Action_Is_Left_Out_With_A_Warning_Naming_Its_Parameters(string action, string expected, string? alsoExpected)
-    {
-        var result = Extract(action);
+    private static RestOperation Upload(ExtractionResult result) => result.Model.Rest.Single().Operations.Single(o => o.Name == "Upload");
 
-        Assert.Equal(["Get"], result.Model.Rest.Single().Operations.Select(o => o.Name));
-        var warning = Assert.Single(result.Diagnostics, d => d.Subject == "Files.Upload");
-        Assert.Equal("SW2003", warning.Code);
-        Assert.Contains(expected, warning.Message);
-        if (alsoExpected is not null)
-            Assert.Contains(alsoExpected, warning.Message);
-        Assert.Contains("left out of the generated client", warning.Message);
+    private static string Describe(RestFormField field) => field.Type switch
+    {
+        BinaryRef => $"{field.Name}:file",
+        ArrayTypeRef { Element: BinaryRef } => $"{field.Name}:files",
+        PrimitiveRef p => $"{field.Name}:{p.Kind}",
+        ListTypeRef { Element: PrimitiveRef p } => $"{field.Name}:{p.Kind}[]",
+        NamedTypeRef n => $"{field.Name}:{n.Target.Value}",
+        _ => $"{field.Name}:?",
+    } + (field.IsRequired ? "!" : "?");
+
+    [Theory]
+    [InlineData("[HttpPost(\"u\")] public int Upload(IFormFile file, [FromForm] string name) => 1;", "file:file! name:String!")]
+    [InlineData("[HttpPost(\"u\")] public int Upload(IFormFile? file) => 1;", "file:file?")]
+    [InlineData("[HttpPost(\"u\")] public int Upload(IFormFileCollection files) => 1;", "files:files?")]
+    [InlineData("[HttpPost(\"u\")] public int Upload(List<IFormFile> files) => 1;", "files:files?")]
+    [InlineData("[HttpPost(\"u\")] public int Upload(IFormFile[] files) => 1;", "files:files?")]
+    [InlineData("[HttpPost(\"u\")] public int Upload([FromForm] UploadForm form) => 1;", "title:String! attachment:file!")]
+    [InlineData("[HttpPost(\"u\")] public int Upload(UploadForm form) => 1;", "title:String! attachment:file!")]
+    [InlineData("[HttpPost(\"u\")] public int Upload(ManyForm form) => 1;", "title:String! attachments:files? tags:String[]?")]
+    [InlineData("[HttpPost(\"u\")] public int Upload([FromForm(Name = \"doc\")] IFormFile file) => 1;", "doc:file!")]
+    [InlineData("[HttpPost(\"u\")] public int Upload(KindForm form) => 1;", "kind:Test.Kind! file:file!")]
+    public void A_Form_Bound_Action_Has_A_Form_Body(string action, string fields)
+    {
+        var operation = Upload(Extract(action));
+
+        Assert.NotNull(operation.Form);
+        Assert.False(operation.Form!.IsRaw);
+        Assert.Equal(fields, string.Join(" ", operation.Form.Fields.Select(Describe)));
+        Assert.Null(operation.Body);
+        Assert.Empty(operation.Parameters);
     }
 
     [Fact]
-    public void Form_Dto_Used_Only_By_A_Skipped_Action_Is_Not_Emitted()
+    public void Form_Values_And_Query_Values_Stay_Apart()
     {
-        // Seeding the type graph from a skipped action would emit UploadForm with a dangling IFormFile field.
-        var result = Extract("""[HttpPost("u")] public int Upload([FromForm] UploadForm form) => 1;""");
+        var operation = Upload(Extract("""[HttpPost("u/{id}")] public int Upload(int id, [FromForm] string name, [FromQuery] int page) => 1;"""));
 
-        Assert.DoesNotContain(result.Model.Types, t => t.Id.Value == "Test.UploadForm");
+        Assert.Equal(["name"], operation.Form!.Fields.Select(f => f.Name));
+        Assert.Equal(["id:Path", "page:Query"], operation.Parameters.Select(p => $"{p.Name}:{p.Location}"));
+    }
+
+    [Fact]
+    public void A_Whole_Form_Is_A_Raw_Form()
+    {
+        var operation = Upload(Extract("""[HttpPost("u")] public int Upload(IFormCollection form) => 1;"""));
+
+        Assert.True(operation.Form!.IsRaw);
+        Assert.Empty(operation.Form.Fields);
+    }
+
+    [Fact]
+    public void A_Nested_Complex_Member_Is_Left_Out_Of_The_Form_With_A_Warning()
+    {
+        var result = Extract("""[HttpPost("u")] public int Upload([FromForm] NamedForm form) => 1;""");
+
+        Assert.Equal("doc:file?", string.Join(" ", Upload(result).Form!.Fields.Select(Describe)));
+        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2005");
+        Assert.Equal("Files.Upload", warning.Subject);
+        Assert.Contains("'Address'", warning.Message);
+    }
+
+    [Fact]
+    public void Form_Dtos_Are_Not_Emitted_But_The_Types_Of_Their_Values_Are()
+    {
+        var result = Extract("""[HttpPost("u")] public int Upload([FromForm] KindForm form) => 1;""");
+
+        Assert.DoesNotContain(result.Model.Types, t => t.Id.Value == "Test.KindForm");
+        Assert.Contains(result.Model.Types, t => t.Id.Value == "Test.Kind");
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code is "SW2003" or "SW4002");
     }
 
     [Fact]
     public void Ordinary_Json_Actions_Are_Unaffected()
     {
-        var result = Extract("""[HttpPost("j")] public int Create([FromBody] Dto dto, [FromQuery] string? tag) => 1;""");
+        var operation = Extract("""[HttpPost("j")] public int Create([FromBody] Dto dto, [FromQuery] string? tag) => 1;""")
+            .Model.Rest.Single().Operations.Single(o => o.Name == "Create");
 
-        Assert.Contains(result.Model.Rest.Single().Operations, o => o.Name == "Create");
-        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2003");
+        Assert.Null(operation.Form);
+        Assert.NotNull(operation.Body);
     }
 }

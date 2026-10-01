@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Adapters that built `{ status, body }` no longer compile; return the response instead (see the quickstart section "The TypeScript `HttpAdapter`").
   - `HttpRequest.body` is `string | FormData`. A `FormData` body must be passed on without a `Content-Type` header.
   - The generated client reads each body once: `text()` for JSON, `blob()` for files. (#115)
+- All targets: only an explicit list of parameters is server-only (ADR 0026). The list is `CancellationToken`, `HttpContext`, `HttpRequest`, `HttpResponse`, `ClaimsPrincipal`, `HubCallerContext`, `[FromServices]` and `[FromKeyedServices]`. Previously every parameter of a `Microsoft.AspNetCore.*` type vanished silently; any other such parameter now appears in the client, as the any-type with `SW4002` when it has no client counterpart. (#132)
 
 ### Added
 - All targets: file downloads (ADR 0026). Actions that answer with a file are generated again instead of being left out with `SW2002`, which is retired. That covers `TypedResults.File`/`Stream`, an MVC `FileResult`, a returned `Stream`, also as a `Results<…>` or `ActionResult<T>` arm or an annotated type. (#115)
@@ -20,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - .NET returns a `FileResponse` (`Content` stream, `ContentType`, `FileName`, `Length`). The response is read as soon as its headers arrive, and the caller disposes it. A file arm in a multi-status union is `Ok(FileResponse Value)`.
   - Content types come from `[ProducesResponseType(…, "image/png")]` or `[Produces]`; the default is `application/octet-stream`.
   - Once a client has downloads, `Blob` (TypeScript) and `FileResponse` (.NET) are reserved names in REST signatures (#54).
+- All targets: form uploads (ADR 0026). Actions that bind form data are generated again instead of being left out with `SW2003`, which is retired. They send `multipart/form-data`. That covers `IFormFile`, `IFormFileCollection` or a collection of `IFormFile`, `[FromForm]` values, a DTO under `[FromForm]` or with `IFormFile` members, and `IFormCollection`. (#132)
+  - The client method takes one `form` argument: in TypeScript an object with one member per form key (files as `Blob`/`File`), in .NET a generated `<Resource><Action>Form` record (files as `FileUpload`).
+  - The whole form (`IFormCollection`) is a `FormData` or a `MultipartFormDataContent`.
+  - A DTO member that is an object or a collection of objects is left out of the form with the new warning `SW2005`.
+  - `FormData` (TypeScript) and `FileUpload` (.NET) are reserved names in REST signatures of a client with forms.
 
 ### Fixed
 - `typescript`, `vue`, `react` targets: `runtime/http-adapter.ts` compiles under TypeScript's `erasableSyntaxOnly`, which current Vite templates enable. `ApiError` declared its fields as constructor parameter properties (TS1294).

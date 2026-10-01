@@ -65,3 +65,17 @@ test("a file download arrives as a File with its name and content type", async (
     expect(missing.status).toBe(404);
     expect(missing.status === 404 && !missing.unexpected && missing.body.title).toBe("No such image");
 });
+
+test("a form upload sends files and values as multipart/form-data", async () => {
+    // IFormFile + [FromForm], IFormFileCollection and a [FromForm] DTO (ADR 0026).
+    const files = createFilesClient(backend);
+
+    const single = await files.upload({ file: new File(["hello"], "a.txt", { type: "text/plain" }), title: "Greeting" });
+    expect(single).toMatchObject({ fileName: "a.txt", contentType: "text/plain", length: 5, text: "hello", title: "Greeting" });
+
+    const many = await files.uploadMany({ files: [new File(["one"], "1.txt"), new File(["two"], "2.txt")] });
+    expect(many.map((r) => r.fileName)).toEqual(["1.txt", "2.txt"]);
+
+    const document = await files.uploadDocument({ title: "Report", attachment: new File(["x"], "r.pdf"), tags: ["a", "b"] });
+    expect(document).toMatchObject({ fileName: "r.pdf", title: "Report", tags: ["a", "b"] });
+});

@@ -13,8 +13,8 @@ Each warning has a **subject**: what it is about, without machine-specific paths
 | `SW1001` | No JSON registration detected; property and enum naming fall back to `AsWritten`. | No `AddControllers`/`AddJsonOptions` (REST) or `AddSignalR`/`AddJsonProtocol` (SignalR) was found. Set `serialization.rest.*` / `serialization.signalR.*` in `signweave.yaml` to pin the policy. |
 | `SW1002` | Controller actions that return `IResult` (`TypedResults.*`, `Results<…>`) write their responses with the HTTP JSON options (`ConfigureHttpJsonOptions`), and those lead to other property names or another enum format than `AddJsonOptions`, which the client is typed with. The message lists the affected operations (those with a response body). | Configure both from one helper: `AddJsonOptions(o => Configure(o.JsonSerializerOptions))` and `ConfigureHttpJsonOptions(o => Configure(o.SerializerOptions))` (ADR 0025). |
 | `SW2001` | A `ProblemHttpResult` has a status that is only known at runtime, so it is not part of the generated result type. | Return a status-typed result (`NotFound<ProblemDetails>`), or declare the statuses with `[ProducesResponseType<ProblemDetails>(…)]`. |
-| `SW2003` | The operation binds form data (`IFormFile`, `IFormFileCollection`, `IFormCollection`, a collection of `IFormFile`, `[FromForm]`, or a DTO with `IFormFile` members) and is left out of the client. | Form and multipart requests are not supported yet (#61). Post the form directly, or accept a JSON body. |
 | `SW2004` | One status declares different bodies. TypeScript types the body as their union; .NET falls back to `JsonElement`. | Use one body type per status, or accept the approximation. |
+| `SW2005` | A member of a form DTO is an object or a collection of objects. A flat multipart form can't carry it, so it is left out of the form; the subject is the operation, the message names the member. | Send its values as separate form fields (scalars, files or collections of them), or accept JSON for that data. |
 | `SW3001` | A non-streaming hub method declares a `CancellationToken`; the client omits it and the method is uncallable. | Remove the parameter and use `Context.ConnectionAborted`. |
 | `SW4001` | Conflicting `[JsonExtensionData]` members (several on one type, or on a type and its base). | Keep exactly one extension-data member in the hierarchy. |
 | `SW4002` | A referenced type is not generated, so the reference falls back to the any-type: TypeScript `unknown`, .NET `object` (System.Text.Json reads a `JsonElement` into it). The message names the referencing member, the missing type, and why it is missing. | A type outside the `include` set (widen the set or exclude the member), or a framework/package type that has no client counterpart (change the contract type). `JsonElement`/`JsonNode` are always the any-type and never warn. |
@@ -30,6 +30,7 @@ Each warning has a **subject**: what it is about, without machine-specific paths
 | Code | Meaning | Retired in |
 |---|---|---|
 | `SW2002` | The operation returned a file and was left out of the client. | 1.0.0-alpha.4: file responses are binary arms (ADR 0026). |
+| `SW2003` | The operation bound form data and was left out of the client. | 1.0.0-alpha.4: form-bound actions send `multipart/form-data` (ADR 0026). |
 
 ## Failing CI on warnings
 

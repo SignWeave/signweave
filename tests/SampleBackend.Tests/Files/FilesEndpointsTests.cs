@@ -37,4 +37,43 @@ public sealed class FilesEndpointsTests : IClassFixture<ApiFactoryFixture>
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Contains("No such image", await missing.Content.ReadAsStringAsync());
     }
+
+    [Fact]
+    public async Task Upload_Echoes_The_File_And_The_Form_Value()
+    {
+        using var client = _factory.CreateClient();
+        using var form = new MultipartFormDataContent
+        {
+            { new ByteArrayContent("hello"u8.ToArray()) { Headers = { ContentType = new("text/plain") } }, "file", "a.txt" },
+            { new StringContent("Greeting"), "title" },
+        };
+
+        using var response = await client.PostAsync("/files/uploads", form);
+
+        response.EnsureSuccessStatusCode();
+        var receipt = await response.Content.ReadAsStringAsync();
+        Assert.Contains("\"fileName\":\"a.txt\"", receipt);
+        Assert.Contains("\"text\":\"hello\"", receipt);
+        Assert.Contains("\"title\":\"Greeting\"", receipt);
+    }
+
+    [Fact]
+    public async Task A_Document_Form_Binds_Its_Members()
+    {
+        using var client = _factory.CreateClient();
+        using var form = new MultipartFormDataContent
+        {
+            { new StringContent("Report"), "title" },
+            { new ByteArrayContent("x"u8.ToArray()), "attachment", "r.pdf" },
+            { new StringContent("a"), "tags" },
+            { new StringContent("b"), "tags" },
+        };
+
+        using var response = await client.PostAsync("/files/documents", form);
+
+        response.EnsureSuccessStatusCode();
+        var receipt = await response.Content.ReadAsStringAsync();
+        Assert.Contains("\"title\":\"Report\"", receipt);
+        Assert.Contains("\"tags\":[\"a\",\"b\"]", receipt);
+    }
 }

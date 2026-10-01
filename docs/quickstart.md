@@ -157,8 +157,8 @@ The check runs per target after filters and renames, so an excluded type is neve
 
 - TypeScript (`typescript`, `vue`, `react`) can't overload by generic arity, so `Page` and `Page<T>` collide. The `dotnet` target allows both.
 - Names that the generator imports next to your types are reserved:
-  - TypeScript: `ApiError` and `HttpAdapter` for types used in REST signatures (plus `Blob` once the client has file downloads), and `HubConnection` and `Unsubscribe` for types used in hub signatures.
-  - `dotnet`: `DateOnly` and `TimeOnly`, `FileResponse` for types used in REST signatures once the client has file downloads, and the `Microsoft.AspNetCore.SignalR.Client` type names for types used in hub signatures.
+  - TypeScript: `ApiError` and `HttpAdapter` for types used in REST signatures (plus `Blob` and `FormData` once the client has files or forms), and `HubConnection` and `Unsubscribe` for types used in hub signatures.
+  - `dotnet`: `DateOnly` and `TimeOnly`, `FileResponse` and `FileUpload` for types used in REST signatures once the client has files or forms, and the `Microsoft.AspNetCore.SignalR.Client` type names for types used in hub signatures.
 
 ## Target options (`options:`)
 
@@ -285,6 +285,35 @@ await report.Content.CopyToAsync(target);
 Content types come from `[ProducesResponseType(…, "image/png")]` or `[Produces("text/csv")]`; otherwise a file is `application/octet-stream`. A `byte[]` body stays JSON: System.Text.Json writes it as a base64 string.
 
 **Cross-origin frontends** can read the file name only if the backend exposes the header: `policy.WithExposedHeaders("Content-Disposition")`. Without it, the download is still a `Blob`, just without a name.
+
+## File uploads
+
+An action that binds form data sends `multipart/form-data`, always, with or without files:
+- `IFormFile` (one file);
+- `IFormFileCollection` or a collection of `IFormFile` (several files);
+- `[FromForm]` values;
+- a DTO under `[FromForm]` or with `IFormFile` members, whose members become the form fields;
+- `IFormCollection` (the whole form).
+
+The client method takes one `form` argument in the place of a body:
+
+| Target | Form | Files |
+|---|---|---|
+| TypeScript, Vue, React | An object with one member per form key, e.g. `{ file: Blob; title?: string \| null; tags?: string[] }`. The whole form (`IFormCollection`) is a `FormData`. | `Blob`; a `File` keeps its name. Several files are `Blob[]`. |
+| .NET | A generated record `<Resource><Action>Form`, with required members first and optional ones defaulting to `null`. The whole form is a `MultipartFormDataContent`. | `FileUpload(Stream Content, string FileName, string? ContentType = null)`; several files are `IReadOnlyList<FileUpload>`. The caller owns the stream. |
+
+```ts
+await files.upload({ file: input.files[0], title: "Holiday" });
+```
+
+```csharp
+await using var stream = File.OpenRead("photo.png");
+await client.Rest.Files.UploadAsync(new FilesUploadForm(new FileUpload(stream, "photo.png", "image/png"), Title: "Holiday"));
+```
+
+- **Field names** are what MVC binds: an explicit `[FromForm(Name = …)]`, else the parameter name, else the camel-cased member name of a DTO. MVC matches form keys case-insensitively, and a DTO binds without a prefix.
+- **Values** are sent as text: numbers and dates invariantly (dates as ISO 8601), enums by number from .NET and as typed from TypeScript. MVC binds an enum by name or number, but not by a `[JsonStringEnumMemberName]`.
+- **A member that is an object or a collection of objects** can't travel in a flat form. It is left out with warning `SW2005`.
 
 ## Warnings and CI
 

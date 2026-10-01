@@ -29,6 +29,8 @@ The pipeline only knew JSON bodies. The TypeScript `HttpAdapter` carried `string
 5. **Uploads take one form object** (#132).
    - TypeScript gets a `form` parameter with an inline type. Files are `Blob` (a `File` keeps its name), several files are `Blob[]`, and the fields of a `[FromForm]` DTO are flattened with MVC's field names.
    - .NET gets a generated `<Resource><Action>Form` record, with `FileUpload(Stream Content, string FileName, string? ContentType)` for files.
+   - An action that binds the whole form (`IFormCollection`) takes the form as is: a `FormData` in TypeScript, a `MultipartFormDataContent` in .NET.
+   - A DTO member that is an object or a collection of objects can't travel in a flat form (MVC would need `a.b` and `a[0].b` keys). It is left out of the form with warning `SW2005`.
 6. **Forms are always `multipart/form-data`,** with or without files. MVC binds `[FromForm]` from both encodings, so one code path is enough. Raw binary request bodies (`[FromBody] Stream`) stay out of scope: they need a custom input formatter on the server.
 7. **Server-only parameters are an explicit list:** `HttpContext`, `HttpRequest`, `HttpResponse`, `ClaimsPrincipal`, `CancellationToken`, `[FromServices]`/`[FromKeyedServices]` parameters, and the form types modelled above. Any other framework type is an ordinary parameter. Without a client counterpart, it becomes the any-type with `SW4002` (ADR 0021).
 8. **`SW2002` and `SW2003` are retired.** File and form actions are generated again, and the codes are never reused.

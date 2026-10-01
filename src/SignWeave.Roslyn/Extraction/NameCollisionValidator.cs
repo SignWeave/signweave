@@ -45,7 +45,7 @@ internal static class NameCollisionValidator
         /// <summary>Types named directly in a hub server method's parameters/return or a receiver's parameters.</summary>
         HubSignatures,
 
-        /// <summary>Types named in REST signatures, once some REST operation has a binary body (ADR 0026).</summary>
+        /// <summary>Types named in REST signatures, once some REST operation has a binary body or a form (ADR 0026).</summary>
         RestSignaturesWithBinaryBodies,
     }
 
@@ -65,7 +65,8 @@ internal static class NameCollisionValidator
         new("HttpAdapter", "the generator-owned 'HttpAdapter' imported into rest-client.ts", ReservedScope.RestSignatures),
         new("HubConnection", "'HubConnection' imported into hub-client.ts from @microsoft/signalr", ReservedScope.HubSignatures),
         new("Unsubscribe", "the generator-owned 'Unsubscribe' declared in hub-client.ts", ReservedScope.HubSignatures),
-        new("Blob", "the global 'Blob' that rest-client.ts returns for file downloads", ReservedScope.RestSignaturesWithBinaryBodies),
+        new("Blob", "the global 'Blob' that rest-client.ts uses for files", ReservedScope.RestSignaturesWithBinaryBodies),
+        new("FormData", "the global 'FormData' that rest-client.ts builds for form uploads", ReservedScope.RestSignaturesWithBinaryBodies),
     ];
 
     /// <summary>
@@ -88,6 +89,7 @@ internal static class NameCollisionValidator
         new("DateOnly", "the generator-owned global using alias 'DateOnly' in Internal/GlobalUsings.cs", ReservedScope.Everywhere),
         new("TimeOnly", "the generator-owned global using alias 'TimeOnly' in Internal/GlobalUsings.cs", ReservedScope.Everywhere),
         new("FileResponse", "the generator-owned 'FileResponse' that REST clients return for file downloads", ReservedScope.RestSignaturesWithBinaryBodies),
+        new("FileUpload", "the generator-owned 'FileUpload' that REST clients take for form uploads", ReservedScope.RestSignaturesWithBinaryBodies),
         .. new[]
         {
             "HubConnection", "HubConnectionBuilder", "HubConnectionBuilderExtensions",
@@ -163,7 +165,7 @@ internal static class NameCollisionValidator
 
         var restSignatures = rest.SelectMany(r => r.Resource.Operations).SelectMany(RestSignatureTypes).ToList();
         var restReferenced = CollectReferencedIds(restSignatures);
-        var binaryBodies = restSignatures.Any(t => t is BinaryRef);
+        var binaryBodies = restSignatures.Any(t => t is BinaryRef) || rest.Any(r => r.Resource.Operations.Any(op => op.Form is not null));
         var hubReferenced = CollectReferencedIds(hubs.SelectMany(h => HubSignatureTypes(h.Hub)));
         var reserved = ReservedNamesFor(family);
 
@@ -274,6 +276,8 @@ internal static class NameCollisionValidator
             yield return p.Type;
         if (op.Body is not null)
             yield return op.Body.Type;
+        foreach (var field in op.Form?.Fields ?? [])
+            yield return field.Type;
         foreach (var body in op.Responses.SelectMany(r => r.BodyTypes))
             yield return body;
     }

@@ -46,6 +46,8 @@ internal static class RestClientEmitter
                     CollectNamedTypes(p.Type, typeNames, names);
                 if (op.Body is not null)
                     CollectNamedTypes(op.Body.Type, typeNames, names);
+                foreach (var field in op.Form?.Fields ?? [])
+                    CollectNamedTypes(field.Type, typeNames, names);
                 foreach (var body in op.Responses.SelectMany(r => r.BodyTypes))
                     CollectNamedTypes(body, typeNames, names);
             }
@@ -146,6 +148,9 @@ internal static class RestClientEmitter
         var fullPath = "/" + Combine(resource.RoutePrefix, op.Path);
         var pathExpr = "`" + ReplacePathParams(fullPath, pathParams) + "`";
 
+        if (op.Form is { IsRaw: false } form)
+            AppendFormData(sb, form);
+
         sb.Append("            const response = await adapter.request({");
         sb.AppendLine();
         sb.Append("                method: \"").Append(op.Method.ToString().ToUpperInvariant()).AppendLine("\",");
@@ -167,6 +172,11 @@ internal static class RestClientEmitter
         {
             sb.AppendLine("                headers: { \"Content-Type\": \"" + op.Body.ContentType + "\" },");
             sb.AppendLine("                body: JSON.stringify(body),");
+        }
+        else if (op.Form is not null)
+        {
+            // No Content-Type: the platform sets multipart/form-data with its boundary (ADR 0026).
+            sb.AppendLine(op.Form.IsRaw ? "                body: form," : "                body: __form,");
         }
 
         sb.AppendLine("            });");
@@ -320,9 +330,11 @@ internal static class RestClientEmitter
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames));
 
-        // Body, if any — always required.
+        // Body or form, if any — always required.
         if (op.Body is not null)
             parts.Add("body: " + TypeRenderer.Render(op.Body.Type, typeNames));
+        else if (op.Form is not null)
+            parts.Add("form: " + FormType(op.Form, typeNames));
 
         // Optional query params LAST (preserve declaration order).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
@@ -330,6 +342,51 @@ internal static class RestClientEmitter
 
         return string.Join(", ", parts);
     }
+
+    /// <summary>The form parameter's type: an object with one member per form key, or FormData for a whole form.</summary>
+    private static string FormType(RestForm form, TypeNameResolver typeNames)
+    {
+        if (form.IsRaw)
+            return "FormData";
+        var members = form.Fields.Select(f =>
+            Key(f.Name) + (f.IsRequired ? ": " : "?: ") + TypeRenderer.Render(f.Type, typeNames) + (f.IsNullable ? " | null" : ""));
+        return "{ " + string.Join("; ", members) + " }";
+    }
+
+    private static void AppendFormData(StringBuilder sb, RestForm form)
+    {
+        sb.AppendLine("            const __form = new FormData();");
+        foreach (var field in form.Fields)
+        {
+            var key = "\"" + field.Name + "\"";
+            var value = "form" + Access(field.Name);
+            switch (field.Type)
+            {
+                case ArrayTypeRef { Element: BinaryRef }:
+                    sb.Append("            for (const __value of ").Append(value).Append(" ?? []) __form.append(").Append(key).AppendLine(", __value);");
+                    break;
+                case ArrayTypeRef or ListTypeRef:
+                    sb.Append("            for (const __value of ").Append(value).Append(" ?? []) __form.append(").Append(key).AppendLine(", String(__value));");
+                    break;
+                default:
+                    // A file goes in as is (a File keeps its name); any other value as its string form.
+                    var item = field.Type is BinaryRef ? value : "String(" + value + ")";
+                    if (!field.IsRequired || field.IsNullable)
+                        sb.Append("            if (").Append(value).Append(" != null) ");
+                    else
+                        sb.Append("            ");
+                    sb.Append("__form.append(").Append(key).Append(", ").Append(item).AppendLine(");");
+                    break;
+            }
+        }
+    }
+
+    private static bool IsIdentifier(string name)
+        => name.Length > 0 && (char.IsLetter(name[0]) || name[0] is '_' or '$') && name.All(c => char.IsLetterOrDigit(c) || c is '_' or '$');
+
+    private static string Key(string name) => IsIdentifier(name) ? name : "\"" + name + "\"";
+
+    private static string Access(string name) => IsIdentifier(name) ? "." + name : "[\"" + name + "\"]";
 
     private static string BuildParameterDecl(RestParameter p, TypeNameResolver typeNames)
     {

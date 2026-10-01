@@ -143,15 +143,14 @@ internal static class RestExtractor
         if (!operationDecision.IsIncluded)
             return null;
 
-        // Binary responses have no generated counterpart yet: leave the operation out, before any
-        // of its parameter or body types are registered, instead of emitting a type like FileResult.
-        if (FormBinding.Find(method) is { Count: > 0 } formParameters)
+        // A form-bound action sends multipart/form-data (#132, ADR 0026).
+        var form = FormFields.Read(method);
+        foreach (var member in form?.Omitted ?? [])
         {
             report?.Invoke(
-                DiagnosticCatalog.FormBoundOmitted,
-                $"binds form data ({string.Join(", ", formParameters)}); form and multipart requests are not "
-                + "supported yet, so the operation is left out of the generated client.");
-            return null;
+                DiagnosticCatalog.FormFieldOmitted,
+                $"'{member}' is an object or a collection of objects, which a flat form can't carry, so it is left out of the form. "
+                + "Send its values as separate form fields, or post JSON.");
         }
 
         var routeParamNames = ExtractRouteParamNames(path);
@@ -161,7 +160,7 @@ internal static class RestExtractor
 
         foreach (var param in method.Parameters)
         {
-            if (ServerOnlyFilter.IsServerOnly(param))
+            if (form?.Parameters.Contains(param) == true || ServerOnlyFilter.IsServerOnly(param))
                 continue;
 
             // [FromBody]?
@@ -245,6 +244,22 @@ internal static class RestExtractor
             Path = path,
             Parameters = parameters,
             Body = body,
+            Form = form is null ? null : new RestForm
+            {
+                IsRaw = form.IsRaw,
+                Fields = form.Fields.Select(f => new RestFormField
+                {
+                    Name = f.Name,
+                    Type = f.Kind switch
+                    {
+                        FormFieldKind.File => new BinaryRef(),
+                        FormFieldKind.Files => new ArrayTypeRef { Element = new BinaryRef() },
+                        _ => TypeRefBuilder.Build(f.Type, registry),
+                    },
+                    IsRequired = f.IsRequired,
+                    IsNullable = f.IsNullable,
+                }).ToList(),
+            },
             Responses = responses,
             XmlDoc = XmlDocReader.GetSummary(method),
             Obsolete = ObsoleteReader.Read(method),

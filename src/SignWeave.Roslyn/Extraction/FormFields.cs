@@ -1,0 +1,168 @@
+using Microsoft.CodeAnalysis;
+using SignWeave.Roslyn.Analysis;
+
+namespace SignWeave.Roslyn.Extraction;
+
+internal enum FormFieldKind
+{
+    File,
+    Files,
+    Value,
+}
+
+/// <summary>One form value as the server binds it.</summary>
+internal sealed record FormField(string Name, FormFieldKind Kind, ITypeSymbol Type, bool IsRequired, bool IsNullable);
+
+/// <summary>
+/// The form an action binds: its fields, whether it takes the whole form (<c>IFormCollection</c>),
+/// the parameters that are bound from the form, and the members left out because a flat form can't
+/// carry them.
+/// </summary>
+internal sealed record FormShape(
+    IReadOnlyList<FormField> Fields,
+    bool IsRaw,
+    IReadOnlySet<IParameterSymbol> Parameters,
+    IReadOnlyList<string> Omitted);
+
+/// <summary>
+/// Reads the multipart form an action binds (#132, ADR 0026): <c>IFormFile</c>, a collection of it or
+/// <c>IFormFileCollection</c>, <c>IFormCollection</c>, <c>[FromForm]</c> values, and a DTO with
+/// <c>IFormFile</c> members or under <c>[FromForm]</c>, whose members become fields. Field names are
+/// what MVC binds: an explicit <c>Name</c>, else the parameter name, else the camel-cased property
+/// name (form keys bind case-insensitively, and a DTO binds without a prefix).
+/// </summary>
+internal static class FormFields
+{
+    private const string HttpNamespace = "Microsoft.AspNetCore.Http";
+    private const string FromFormAttribute = "Microsoft.AspNetCore.Mvc.FromFormAttribute";
+
+    private static readonly HashSet<string> NameAttributes =
+    [
+        FromFormAttribute,
+        "Microsoft.AspNetCore.Mvc.ModelBinderAttribute",
+        "Microsoft.AspNetCore.Mvc.BindPropertyAttribute",
+    ];
+
+    private static readonly HashSet<string> ScalarStructs =
+    [
+        "System.Guid", "System.DateTimeOffset", "System.TimeSpan", "System.DateOnly", "System.TimeOnly", "System.Uri",
+    ];
+
+    /// <summary>The form <paramref name="action"/> binds, or null when it binds none.</summary>
+    public static FormShape? Read(IMethodSymbol action)
+    {
+        var fields = new List<FormField>();
+        var parameters = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
+        var omitted = new List<string>();
+        var raw = false;
+
+        foreach (var parameter in action.Parameters)
+        {
+            if (IsHttpType(parameter.Type, "IFormCollection"))
+            {
+                raw = true;
+                parameters.Add(parameter);
+                continue;
+            }
+
+            if (FileKind(parameter.Type) is { } fileKind)
+            {
+                parameters.Add(parameter);
+                var nullable = NullabilityAnalyzer.IsNullable(parameter);
+                fields.Add(new FormField(
+                    NameOf(parameter, parameter.Name), fileKind, parameter.Type,
+                    fileKind == FormFieldKind.File && !nullable && !parameter.HasExplicitDefaultValue, nullable));
+                continue;
+            }
+
+            var fromForm = parameter.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == FromFormAttribute);
+            if (!fromForm && !HasFormFileMembers(parameter.Type))
+                continue;
+
+            parameters.Add(parameter);
+            if (IsComplex(parameter.Type))
+            {
+                Flatten((INamedTypeSymbol)parameter.Type, fields, omitted);
+            }
+            else
+            {
+                var nullable = NullabilityAnalyzer.IsNullable(parameter);
+                fields.Add(new FormField(
+                    NameOf(parameter, parameter.Name), FormFieldKind.Value, parameter.Type,
+                    !nullable && !parameter.HasExplicitDefaultValue && !IsCollection(parameter.Type), nullable));
+            }
+        }
+
+        return parameters.Count == 0 ? null : new FormShape(fields, raw, parameters, omitted);
+    }
+
+    private static void Flatten(INamedTypeSymbol dto, List<FormField> fields, List<string> omitted)
+    {
+        var chain = new List<INamedTypeSymbol>();
+        for (var current = dto; current is { SpecialType: not SpecialType.System_Object }; current = current.BaseType)
+            chain.Insert(0, current);
+
+        foreach (var property in chain.SelectMany(t => t.GetMembers().OfType<IPropertySymbol>()))
+        {
+            if (property.IsStatic || property.IsIndexer || property.DeclaredAccessibility != Accessibility.Public || property.GetMethod is null)
+                continue;
+
+            var name = NameOf(property, char.ToLowerInvariant(property.Name[0]) + property.Name[1..]);
+            var nullable = NullabilityAnalyzer.IsNullable(property);
+            var required = NullabilityAnalyzer.IsRequired(property, dto) && !nullable;
+            if (FileKind(property.Type) is { } fileKind)
+                fields.Add(new FormField(name, fileKind, property.Type, fileKind == FormFieldKind.File && required, nullable));
+            else if (IsComplex(property.Type) || (IsCollection(property.Type) && IsComplex(ElementOf(property.Type)!)))
+                omitted.Add(property.Name);
+            else
+                fields.Add(new FormField(name, FormFieldKind.Value, property.Type, required && !IsCollection(property.Type), nullable));
+        }
+    }
+
+    /// <summary>The explicit form key from <c>[FromForm(Name = …)]</c> and the like, else <paramref name="fallback"/>.</summary>
+    private static string NameOf(ISymbol symbol, string fallback)
+        => symbol.GetAttributes()
+            .Where(a => a.AttributeClass is { } c && NameAttributes.Contains(c.ToDisplayString()))
+            .Select(a => a.NamedArguments.FirstOrDefault(n => n.Key == "Name").Value.Value as string)
+            .FirstOrDefault(n => !string.IsNullOrEmpty(n))
+            ?? fallback;
+
+    private static FormFieldKind? FileKind(ITypeSymbol type)
+    {
+        if (IsHttpType(type, "IFormFile"))
+            return FormFieldKind.File;
+        if (IsHttpType(type, "IFormFileCollection") || (ElementOf(type) is { } element && IsHttpType(element, "IFormFile")))
+            return FormFieldKind.Files;
+        return null;
+    }
+
+    private static bool IsHttpType(ITypeSymbol type, string name)
+        => type.ContainingNamespace?.ToDisplayString() == HttpNamespace && type.Name == name;
+
+    private static bool HasFormFileMembers(ITypeSymbol type)
+        => IsComplex(type)
+           && ((INamedTypeSymbol)type).GetMembers().OfType<IPropertySymbol>().Any(p => !p.IsStatic && FileKind(p.Type) is not null)
+           || (type.BaseType is { } baseType && IsComplex(baseType) && HasFormFileMembers(baseType));
+
+    private static bool IsCollection(ITypeSymbol type) => ElementOf(type) is not null;
+
+    private static ITypeSymbol? ElementOf(ITypeSymbol type) => type switch
+    {
+        IArrayTypeSymbol array => array.ElementType,
+        INamedTypeSymbol { SpecialType: SpecialType.System_String } => null,
+        INamedTypeSymbol named => named.AllInterfaces.Prepend(named)
+            .FirstOrDefault(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)?.TypeArguments[0],
+        _ => null,
+    };
+
+    /// <summary>A type whose value is not one form value: a class, record or struct with members.</summary>
+    private static bool IsComplex(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+            type = nullable.TypeArguments[0];
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct, SpecialType: SpecialType.None } named
+            && !ScalarStructs.Contains(named.ToDisplayString())
+            && !IsCollection(named)
+            && FileKind(named) is null;
+    }
+}

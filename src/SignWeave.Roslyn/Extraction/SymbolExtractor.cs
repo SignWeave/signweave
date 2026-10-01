@@ -184,13 +184,13 @@ public static class SymbolExtractor
                 if (method.MethodKind != MethodKind.Ordinary)
                     continue;
 
-                // A form-bound action is left out of the client and must not seed its types either:
-                // a form DTO would otherwise be emitted with an IFormFile field.
-                if (FormBinding.Find(method).Count > 0)
-                    continue;
-
-                foreach (var param in method.Parameters)
-                    foreach (var n in CollectNamedTypes(param.Type))
+                // A form DTO is never emitted (its members become form fields, ADR 0026); the types of
+                // its values are, e.g. an enum field.
+                var form = FormFields.Read(method);
+                var seeds = method.Parameters.Where(p => form?.Parameters.Contains(p) != true).Select(p => p.Type)
+                    .Concat(form?.Fields.Where(f => f.Kind == FormFieldKind.Value).Select(f => f.Type) ?? []);
+                foreach (var seed in seeds)
+                    foreach (var n in CollectNamedTypes(seed))
                         if (seen.Add(n))
                             yield return n;
 

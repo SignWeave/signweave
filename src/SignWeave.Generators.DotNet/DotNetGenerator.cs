@@ -31,7 +31,11 @@ public static class DotNetGenerator
             PolyfillsEmitter.Emit(model, options),
             ReadmeEmitter.Emit(model, options),
         ];
-        // Only a client with downloads gets FileResponse (ADR 0024, ADR 0026).
-        return FileResponseEmitter.IsNeeded(model) ? [.. files, FileResponseEmitter.Emit(options)] : files;
+        // Only a client with downloads gets FileResponse, only one with forms Forms.cs (ADR 0024, ADR 0026).
+        if (FileResponseEmitter.IsNeeded(model))
+            files = [.. files, FileResponseEmitter.Emit(options)];
+        if (FormsEmitter.IsNeeded(model))
+            files = [.. files, FormsEmitter.Emit(options)];
+        return files;
     }
 }

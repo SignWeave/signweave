@@ -32,6 +32,9 @@ public sealed record RestOperation
 
     public RestBody? Body { get; init; }
 
+    /// <summary>A <c>multipart/form-data</c> body (ADR 0026); set instead of <see cref="Body"/>.</summary>
+    public RestForm? Form { get; init; }
+
     public required IReadOnlyList<RestResponse> Responses { get; init; }
 
     public string? XmlDoc { get; init; }
@@ -85,6 +88,35 @@ public sealed record RestBody
     public required TypeRef Type { get; init; }
 
     public required string ContentType { get; init; }
+}
+
+/// <summary>
+/// A <c>multipart/form-data</c> request body (ADR 0026): one field per form value, in declaration
+/// order, or a whole form the caller builds (<see cref="IsRaw"/>).
+/// </summary>
+public sealed record RestForm
+{
+    public IReadOnlyList<RestFormField> Fields { get; init; } = [];
+
+    /// <summary>The action binds the whole form (<c>IFormCollection</c>), so the client takes a form as is.</summary>
+    public bool IsRaw { get; init; }
+}
+
+public sealed record RestFormField
+{
+    /// <summary>The form key the server binds, e.g. <c>file</c> or <c>title</c>.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>
+    /// <see cref="BinaryRef"/> for a file, an <see cref="ArrayTypeRef"/> of it for several files,
+    /// otherwise a scalar or a collection of scalars.
+    /// </summary>
+    public required TypeRef Type { get; init; }
+
+    public bool IsRequired { get; init; }
+
+    /// <summary>Orthogonal to <see cref="IsRequired"/>, as on <see cref="FieldShape.IsNullable"/>.</summary>
+    public bool IsNullable { get; init; }
 }
 
 /// <summary>
