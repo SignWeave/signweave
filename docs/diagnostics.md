@@ -22,8 +22,8 @@ Each warning has a **subject**: what it is about, without machine-specific paths
 | `SW5001` | Unknown key in `signweave.yaml`; it has no effect. The subject is the key path (`serialization.rest.enumNamng`, `targets[web].exclud`), and near misses get a "did you mean". | Fix the typo, or remove the key. Keys are case-sensitive camelCase. |
 | `SW5002` | A known key that has no effect: `sourceProject` (the backend comes from `--project` / the `SignWeaveBackend` item) and `targets[].extends`. Both are removed in 1.0.0-beta.1. | Delete the key. |
 | `SW5003` | A `Targets` string in `[ClientInclude]`, `[ClientExclude]` or `[ClientRename]` names neither a configured consumer (`targets[].name`) nor an adapter (`typescript`, `vue`, `react`, `dotnet`), so it matches nothing. Matching is case-sensitive; near misses get a "did you mean". The subject is the attributed type or member. | Fix the string, or add the consumer to `signweave.yaml`. |
-| `SW9001` | The backend project could not be loaded completely. | Fix the build of the backend project; the extraction may be incomplete. |
-| `SW9002` | A project-load warning, e.g. a project reference that hasn't been built. | Usually harmless; build the backend once, or accept it in a baseline. |
+| `SW9001` | The backend project, or a project it references, could not be loaded completely: its design-time build has an MSBuild error, or the project could not be opened. | Fix what the message names, typically a missing `dotnet restore` or SDK; the extraction may be incomplete. See [Project loading](#project-loading-sw9xxx). |
+| `SW9002` | A project-load warning: a project reference that could not be matched to a compiled output, or a referenced assembly that doesn't exist. | Usually harmless; build the backend once. For a multi-targeted library without a reference assembly, set `<ProduceReferenceAssembly>true</ProduceReferenceAssembly>` in it, or accept the warning in a baseline. |
 
 ### Retired codes
 
@@ -31,6 +31,15 @@ Each warning has a **subject**: what it is about, without machine-specific paths
 |---|---|---|
 | `SW2002` | The operation returned a file and was left out of the client. | 1.0.0-alpha.4: file responses are binary arms (ADR 0026). |
 | `SW2003` | The operation bound form data and was left out of the client. | 1.0.0-alpha.4: form-bound actions send `multipart/form-data` (ADR 0026). |
+
+## Project loading (`SW9xxx`)
+
+SignWeave loads the backend with Roslyn's MSBuildWorkspace, and `SW9xxx` reports what went wrong there. Two things MSBuildWorkspace reports are not load problems, and SignWeave leaves them out:
+
+- **Build warnings.** MSBuildWorkspace reports every MSBuild log entry of a project as a failure, in the same words for a warning and an error. NuGet audit findings (`NU190x`), `NU1510`, `NU1702` and other build warnings would all look like `SW9001`. For a project with such an entry SignWeave runs its design-time build once more (`dotnet msbuild`, about a second per project) and reports `SW9001` only when that build has an error. Build warnings belong to your build output; SignWeave does not repeat them.
+- **References to a library without a reference assembly.** A `netstandard2.0`, `netstandard2.1` or .NET Framework library produces no reference assembly, and MSBuildWorkspace warns about every project reference to one although it resolves the reference correctly. That warning is not reported. It stays for a multi-targeted library, where the target MSBuildWorkspace picks can be the wrong one.
+
+A [baseline](#warnings-baseline) can therefore keep `SW9xxx` out entirely: what remains means the extraction may be incomplete.
 
 ## Failing CI on warnings
 
@@ -51,8 +60,8 @@ A text file with one accepted warning per line, `CODE subject`. Blank lines and 
 
 ```
 # Accepted warnings for this backend.
-SW2002 Items.GetImage
-SW9002 SignWeave.Attributes.csproj
+SW2001 Items.Get
+SW2004 Orders.Cancel
 ```
 
 ## MSBuild (`SignWeave.Build`)

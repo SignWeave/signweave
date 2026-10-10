@@ -20,6 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `runtime/http-adapter.ts` gains the helper `tryReadJson`. An `HttpAdapter` has to report the response's real `Content-Type` through `headers.get`, or `null`.
   - 2xx arms and single-response operations are unchanged: a 2xx response that isn't the declared JSON still throws. The .NET target is unchanged.
 
+### Fixed
+- CLI and MSBuild: `SW9001` is reported only when a project's design-time build has an MSBuild error, or the project can't be opened. Previously every MSBuild *warning* of a loaded project was reported as `SW9001` as well, such as a NuGet audit finding (`NU190x`), `NU1510` or `NU1702`: MSBuildWorkspace reports warnings and errors in the same words. A run gated by `--warnings-as-errors` or a baseline then failed for a reason that had nothing to do with the client. (#150)
+  - To tell the two apart, SignWeave runs the design-time build of such a project once more with `dotnet msbuild`. That takes about a second per project, and only when MSBuildWorkspace reported something for it.
+  - Build warnings get no SignWeave code and are not reported at all; they are in your build output.
+  - A baseline entry `SW9001 <project>` that stood for a build warning no longer occurs. The CLI names it as stale; remove it.
+- CLI and MSBuild: no `SW9002` for a project reference to a library without a reference assembly (`netstandard2.0`, `netstandard2.1`, .NET Framework, or `ProduceReferenceAssembly=false`). The reference was always loaded correctly, and the warning appeared whether or not the library was built. (#149)
+  - The workaround `<ProduceReferenceAssembly>true</ProduceReferenceAssembly>` in such a library is no longer needed.
+  - A baseline entry `SW9002 <library>.csproj` for such a library no longer occurs; remove it.
+  - The warning stays for a multi-targeted library without a reference assembly, where the loaded target can be the wrong one.
+
 ## [1.0.0-alpha.4] - 2026-10-01
 
 ### BREAKING

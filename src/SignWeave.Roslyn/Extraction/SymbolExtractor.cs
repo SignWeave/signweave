@@ -55,12 +55,10 @@ public static class SymbolExtractor
             if (await p.GetCompilationAsync(cancellationToken) is { } rc)
                 ownedIdentities.Add(rc.Assembly.Identity);
 
-        // Collect workspace diagnostics so callers can surface them (e.g. the CLI) and so the
-        // extraction result carries them as warnings.  "Found project reference without a matching
-        // metadata reference" appears here when a referenced project hasn't been built yet.
-        var workspaceDiagnosticWarnings = workspace.Diagnostics
-            .Select(d => WorkspaceDiagnostics.From(d.Kind == WorkspaceDiagnosticKind.Failure, d.Message))
-            .ToList();
+        // Collect the load problems the workspace reported (SW9001/SW9002), so callers can surface
+        // them (e.g. the CLI) and the extraction result carries them as warnings.
+        var workspaceDiagnosticWarnings = await WorkspaceDiagnostics.CollectAsync(
+            workspace.Diagnostics, workspace.CurrentSolution, DesignTimeBuild.IsCleanAsync, cancellationToken);
 
         // Phase 2: build the owned-assembly set from the entry compilation's perspective.
         // Walking compilation.References resolves PEAssemblySymbols as seen by the entry

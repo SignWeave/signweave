@@ -1,7 +1,4 @@
 # Accepted warnings when generating clients from SampleBackend (docs/diagnostics.md).
 # Any other warning fails the samples' client generation (npm run gen-client).
 #
-# SW9002: the workspace loads these project references from source when they have not been
-# built yet. Harmless; which of them appear depends on what was built before.
-SW9002 SampleBackend.Models.csproj
-SW9002 SignWeave.Attributes.csproj
+# None at the moment.
