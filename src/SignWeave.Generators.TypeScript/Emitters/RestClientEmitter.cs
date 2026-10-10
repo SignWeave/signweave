@@ -229,7 +229,10 @@ internal static class RestClientEmitter
     private static bool ModelNeedsApiError(Model model)
         => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2));
 
-    /// <summary>The runtime values the client calls: ApiError (single-response operations) and readFile (file arms).</summary>
+    /// <summary>
+    /// The runtime values the client calls: ApiError (single-response operations), readFile (file
+    /// arms) and tryReadJson (error arms with a JSON body).
+    /// </summary>
     private static string BuildRuntimeImport(Model model)
     {
         var names = new List<string>();
@@ -237,11 +240,20 @@ internal static class RestClientEmitter
             names.Add("ApiError");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
             names.Add("readFile");
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(IsLenientErrorArm))))
+            names.Add("tryReadJson");
         return names.Count == 0 ? "" : "import { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
     }
 
     /// <summary>A file arm (ADR 0026); a status that merged a file with other bodies is read as a file too.</summary>
     private static bool IsBinary(RestResponse response) => response.BodyTypes.Any(t => t is BinaryRef);
+
+    /// <summary>
+    /// A declared non-2xx arm with a JSON body (ADR 0027). Something in front of the backend can
+    /// answer the same status without that JSON, so the body is optional and read without throwing.
+    /// </summary>
+    private static bool IsLenientErrorArm(RestResponse response)
+        => response.StatusCode is < 200 or >= 300 && response.BodyTypes.Count > 0 && !IsBinary(response);
 
     private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames)
     {
@@ -261,6 +273,9 @@ internal static class RestClientEmitter
         if (IsBinary(resp))
             return $"return {{ status: {status}, body: await readFile(response) }};";
         var type = BodyTypeExpression(resp, typeNames);
+        // An error arm (ADR 0027) has a body only when the response carries the declared JSON (#151).
+        if (IsLenientErrorArm(resp))
+            return $"{{ const __body = await tryReadJson<{type}>(response); return __body === undefined ? {{ status: {status} }} : {{ status: {status}, body: __body }}; }}";
         // An optional body (ADR 0017) is parsed only when the response actually has one.
         return resp.IsBodyOptional
             ? $"{{ const __text = await response.text(); return __text ? {{ status: {status}, body: JSON.parse(__text) as {type} }} : {{ status: {status} }}; }}"
@@ -420,7 +435,7 @@ internal static class RestClientEmitter
             if (resp.BodyTypes.Count == 0)
                 parts.Add($"{{ status: {resp.StatusCode}; unexpected?: false }}");
             else
-                parts.Add($"{{ status: {resp.StatusCode}; body{(resp.IsBodyOptional ? "?" : "")}: {BodyTypeExpression(resp, typeNames)}; unexpected?: false }}");
+                parts.Add($"{{ status: {resp.StatusCode}; body{(resp.IsBodyOptional || IsLenientErrorArm(resp) ? "?" : "")}: {BodyTypeExpression(resp, typeNames)}; unexpected?: false }}");
         }
         // Catch-all (ADR 0020): its `status: number` overlaps every declared status, so checking
         // `status` alone can't narrow the union. The `unexpected` flag can: after

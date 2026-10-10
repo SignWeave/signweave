@@ -65,10 +65,10 @@ public sealed class BinaryResponseEmitterTests
     {
         var client = Emit(File, new RestResponse { StatusCode = 404, Type = new NamedTypeRef { Target = new TypeId("Test.Problem") } });
 
-        Assert.Contains("{ status: 200; body: Blob; unexpected?: false } | { status: 404; body: Problem; unexpected?: false }", client);
+        Assert.Contains("{ status: 200; body: Blob; unexpected?: false } | { status: 404; body?: Problem; unexpected?: false }", client);
         Assert.Contains("case 200: return { status: 200, body: await readFile(response) };", client);
-        Assert.Contains("case 404: return { status: 404, body: JSON.parse(await response.text()) as Problem };", client);
-        Assert.Contains("import { readFile } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("case 404: { const __body = await tryReadJson<Problem>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }", client);
+        Assert.Contains("import { readFile, tryReadJson } from \"./runtime/http-adapter\";", client);
         Assert.Contains("import type { Problem } from \"./schema\";", client);
     }
 

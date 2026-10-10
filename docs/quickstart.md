@@ -210,6 +210,18 @@ public Results<Created<ItemDto>, ValidationProblem, Conflict<ProblemDetails>> Cr
 - **Your own subclasses:** a type like `class OutOfStockProblem : ProblemDetails` inherits the standard members in the client.
 - **`ProblemHttpResult`** (`TypedResults.Problem(...)`): its status code is only known at runtime, so it can't be part of the typed result. Prefer status-typed results such as `NotFound<ProblemDetails>` whenever the status is fixed. Otherwise declare the statuses with `[ProducesResponseType<ProblemDetails>(404)]` (see below). Without either, generation warns, and those responses arrive in the catch-all arm.
 
+In TypeScript the body of an error arm is optional (ADR 0027), because a proxy or CDN in front of the backend can answer the same status with plain text, HTML or nothing:
+
+```ts
+const r = await items.get(id);
+if (!r.unexpected && r.status === 404) {
+    // r.body is missing when the 404 isn't the backend's.
+    showMessage(r.body?.title ?? "Not found");
+}
+```
+
+The client parses an error body only when the response's `Content-Type` is JSON (`application/json`, `application/problem+json`, …) or absent, and it never throws for a declared error status. 2xx arms keep their required body.
+
 ## Response annotations (`[ProducesResponseType]`)
 
 When the return type can't describe a response, SignWeave reads the same annotations as MVC's ApiExplorer (and therefore your OpenAPI document). Typical cases are a `ProblemHttpResult`, or an untyped `IActionResult`.
@@ -256,7 +268,7 @@ export function createFetchAdapter(baseUrl: string): HttpAdapter {
 }
 ```
 
-The client reads each body exactly once, with `text()` for JSON and `blob()` for files. An adapter that wraps another HTTP library must provide the same four members. A `FormData` request body must be passed on without a `Content-Type` header; the platform adds one with the multipart boundary.
+The client reads each body exactly once, with `text()` for JSON and `blob()` for files. An adapter that wraps another HTTP library must provide the same four members. `headers.get("Content-Type")` decides whether an error body is parsed (ADR 0027), so it has to report the response's real content type, or `null`. A `FormData` request body must be passed on without a `Content-Type` header; the platform adds one with the multipart boundary.
 
 ## File downloads
 

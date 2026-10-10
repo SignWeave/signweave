@@ -458,14 +458,80 @@ public sealed class RestClientEmitterTests
     public void Optional_Body_Arm_Is_Typed_Optional_And_Parsed_Only_When_Present()
     {
         var client = EmitClient(
+            new RestResponse { StatusCode = 200, BodyTypes = [Named("ItemDto")], IsBodyOptional = true },
+            new RestResponse { StatusCode = 404 });
+
+        Assert.Contains("{ status: 200; body?: ItemDto; unexpected?: false }", client);
+        Assert.Contains(
+            "case 200: { const __text = await response.text(); return __text ? { status: 200, body: JSON.parse(__text) as ItemDto } : { status: 200 }; }",
+            client);
+        Assert.Contains("import type { ItemDto } from \"./schema\";", client);
+    }
+
+    // ADR 0027 — declared error arms never throw on a body that isn't the declared JSON.
+
+    [Fact]
+    public void Declared_Error_Arm_Reads_Its_Body_Leniently_And_Types_It_Optional()
+    {
+        // #151: a proxy or CDN may answer a declared status with text, HTML or nothing.
+        // `JSON.parse` then threw a SyntaxError and the caller never saw the status.
+        var client = EmitClient(
             new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
-            new RestResponse { StatusCode = 404, BodyTypes = [Named("ProblemDetails")], IsBodyOptional = true });
+            new RestResponse { StatusCode = 404, Type = Named("ProblemDetails") });
 
         Assert.Contains("{ status: 404; body?: ProblemDetails; unexpected?: false }", client);
         Assert.Contains(
-            "case 404: { const __text = await response.text(); return __text ? { status: 404, body: JSON.parse(__text) as ProblemDetails } : { status: 404 }; }",
+            "case 404: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }",
             client);
-        Assert.Contains("import type { ItemDto, ProblemDetails } from \"./schema\";", client);
+        Assert.Contains("import { tryReadJson } from \"./runtime/http-adapter\";", client);
+    }
+
+    [Fact]
+    public void Success_Arm_Next_To_An_Error_Arm_Keeps_Its_Required_Body()
+    {
+        var client = EmitClient(
+            new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
+            new RestResponse { StatusCode = 404, Type = Named("ProblemDetails") });
+
+        Assert.Contains("{ status: 200; body: ItemDto; unexpected?: false }", client);
+        Assert.Contains("case 200: return { status: 200, body: JSON.parse(await response.text()) as ItemDto };", client);
+    }
+
+    [Fact]
+    public void Error_Arm_With_An_Optional_Or_Merged_Body_Is_Read_Leniently_Too()
+    {
+        var client = EmitClient(
+            new RestResponse { StatusCode = 204 },
+            new RestResponse { StatusCode = 403, BodyTypes = [Named("ProblemDetails")], IsBodyOptional = true },
+            new RestResponse { StatusCode = 409, BodyTypes = [Named("A"), Named("B")] });
+
+        Assert.Contains("{ status: 403; body?: ProblemDetails; unexpected?: false }", client);
+        Assert.Contains("case 403: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 403 } : { status: 403, body: __body }; }", client);
+        Assert.Contains("{ status: 409; body?: A | B; unexpected?: false }", client);
+        Assert.Contains("case 409: { const __body = await tryReadJson<A | B>(response); return __body === undefined ? { status: 409 } : { status: 409, body: __body }; }", client);
+    }
+
+    [Fact]
+    public void Client_Without_Error_Bodies_Does_Not_Import_TryReadJson()
+    {
+        var client = EmitClient(
+            new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
+            new RestResponse { StatusCode = 404 });
+
+        Assert.DoesNotContain("tryReadJson", client);
+    }
+
+    [Fact]
+    public void Runtime_Adapter_Defines_TryReadJson_That_Never_Throws()
+    {
+        var runtime = RestClientEmitter.Emit(BuildModel(), DefaultOptions).First(f => f.RelativePath == "runtime/http-adapter.ts").Contents;
+
+        Assert.Contains("export async function tryReadJson<T>(response: HttpResponse): Promise<T | undefined> {", runtime);
+        // The content type decides whether the body is parsed at all.
+        Assert.Contains("response.headers.get(\"Content-Type\")", runtime);
+        // Malformed JSON is no body, not an exception.
+        Assert.Contains("} catch {", runtime);
+        Assert.Contains("return undefined;", runtime);
     }
 
     [Fact]

@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { createFetchAdapter } from "../src/runtime";
 import { createFilesClient, createItemsClient, createPingClient } from "../src/generated/rest-client";
-import { ApiError } from "../src/generated/runtime/http-adapter";
+import { ApiError, type HttpAdapter } from "../src/generated/runtime/http-adapter";
 
 // Calls the generated client from the test runner (Node) straight against the backend, so the
 // assertion is about the request the client builds, not about the UI.
@@ -63,7 +63,36 @@ test("a file download arrives as a File with its name and content type", async (
 
     const missing = await files.image("nope");
     expect(missing.status).toBe(404);
-    expect(missing.status === 404 && !missing.unexpected && missing.body.title).toBe("No such image");
+    expect(missing.status === 404 && !missing.unexpected && missing.body?.title).toBe("No such image");
+});
+
+test("a declared error status without the declared JSON keeps its status and has no body", async () => {
+    // A proxy or CDN in front of the backend answers a declared 404 with text or HTML. The client
+    // used to throw a SyntaxError there, so the caller never saw the status (#151, ADR 0027).
+    const answering = (body: string, contentType: string): HttpAdapter => ({
+        request: async () => new Response(body, { status: 404, headers: { "Content-Type": contentType } }),
+    });
+    const id = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+
+    expect(await createItemsClient(answering("404 page not found", "text/plain; charset=utf-8")).get(id)).toEqual({ status: 404 });
+    expect(await createItemsClient(answering("<html>Not found</html>", "text/html")).get(id)).toEqual({ status: 404 });
+    expect(await createItemsClient(answering("", "application/problem+json")).get(id)).toEqual({ status: 404 });
+    expect(await createItemsClient(answering('{"title":"Gone"}', "application/problem+json")).get(id))
+        .toEqual({ status: 404, body: { title: "Gone" } });
+});
+
+test("a path parameter is percent-encoded", async () => {
+    // Unencoded, "../../me" would reach another route and "x?y=1" would add a query string (#152).
+    let path = "";
+    const capturing: HttpAdapter = {
+        request: async (req) => {
+            path = req.path;
+            return new Response(null, { status: 204 });
+        },
+    };
+
+    await createPingClient(capturing).forget("../../me?x=1#y %");
+    expect(path).toBe("/ping/..%2F..%2Fme%3Fx%3D1%23y%20%25");
 });
 
 test("a form upload sends files and values as multipart/form-data", async () => {

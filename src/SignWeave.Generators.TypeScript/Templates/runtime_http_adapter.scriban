@@ -55,6 +55,24 @@ function fileName(disposition: string | null): string | undefined {
 }
 
 /**
+ * Reads the JSON body of an error response the operation declares. A proxy or CDN in front of the
+ * backend can answer the same status with plain text, HTML or nothing, so this never throws: it
+ * returns undefined for an empty body, a Content-Type that isn't JSON, or malformed JSON. A
+ * response without a Content-Type is parsed if it can be.
+ */
+export async function tryReadJson<T>(response: HttpResponse): Promise<T | undefined> {
+    const contentType = response.headers.get("Content-Type");
+    if (contentType && !/^[^;]*[/+]json\s*(;|$)/i.test(contentType)) return undefined;
+    const text = await response.text();
+    if (!text) return undefined;
+    try {
+        return JSON.parse(text) as T;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
  * Thrown by generated bare-return client methods when the response status is not 2xx,
  * so callers get a typed failure instead of a mis-parsed body or a raw SyntaxError.
  */

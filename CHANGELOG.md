@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - GUIDs, numbers and plain ids give the same URL as before.
   - Callers that encoded a value themselves must stop, or it is encoded twice.
   - The .NET target already encoded path parameters with `Uri.EscapeDataString`; its output is unchanged.
+- `typescript`, `vue`, `react` targets: the body of a declared error arm is optional, and reading it never throws (ADR 0027). (#151)
+  - A multi-status arm with a status outside 2xx changes from `{ status: 404; body: ProblemDetails }` to `{ status: 404; body?: ProblemDetails }`. Code that read `r.body.title` no longer compiles under `strictNullChecks`; use `r.body?.title`.
+  - Previously the client parsed every such body with `JSON.parse`. When a proxy or CDN answered the status with plain text, HTML or nothing, that threw a `SyntaxError` and the caller never saw the status.
+  - The body is now parsed only when the response's `Content-Type` is JSON (`application/json` or a `+json` type) or absent. It is left out when the content type is something else, the body is empty, or it isn't valid JSON.
+  - `runtime/http-adapter.ts` gains the helper `tryReadJson`. An `HttpAdapter` has to report the response's real `Content-Type` through `headers.get`, or `null`.
+  - 2xx arms and single-response operations are unchanged: a 2xx response that isn't the declared JSON still throws. The .NET target is unchanged.
 
 ## [1.0.0-alpha.4] - 2026-10-01
 
