@@ -102,7 +102,42 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         Assert.Contains("get(id: string): Promise<RestaurantDetails>;", client);
-        Assert.Contains("path: `/restaurants/${id}`", client);
+        Assert.Contains("path: `/restaurants/${encodeURIComponent(String(id))}`", client);
+    }
+
+    [Fact]
+    public void Path_Parameters_Are_Percent_Encoded()
+    {
+        // #152: a raw `${id}` let a value such as "../../me" or "x?y=1" reach another route or
+        // add a query string. Every path parameter is encoded, whatever its type.
+        var resource = new RestResource
+        {
+            Name = "Orders",
+            RoutePrefix = "orders",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "GetLine",
+                    Method = RestMethod.Get,
+                    Path = "{orderId}/lines/{line:int}",
+                    Parameters =
+                    [
+                        new RestParameter { Name = "orderId", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Path, IsRequired = true },
+                        new RestParameter { Name = "line", Type = new PrimitiveRef(PrimitiveKind.Int32), Location = RestParameterLocation.Path, IsRequired = true },
+                    ],
+                    Responses = [new RestResponse { StatusCode = 204 }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        Assert.Contains("path: `/orders/${encodeURIComponent(String(orderId))}/lines/${encodeURIComponent(String(line))}`", client);
+        Assert.DoesNotContain("${orderId}", client);
+        Assert.DoesNotContain("${line}", client);
     }
 
     [Fact]
@@ -173,7 +208,7 @@ public sealed class RestClientEmitterTests
 
         var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("path: `/orders/${id}/note`", client);
+        Assert.Contains("path: `/orders/${encodeURIComponent(String(id))}/note`", client);
         Assert.DoesNotContain("api/v1/orders/${", client);
         Assert.Contains("path: `/api/v1/orders`", client);
     }

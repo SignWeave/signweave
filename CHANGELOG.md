@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### BREAKING
+- `typescript`, `vue`, `react` targets (bug fix with a behavior change): path parameters are percent-encoded with `encodeURIComponent`. (#152)
+  - Previously a value was inserted as it was: `../../me` reached another route, `x?y=1` added a query string, and a `%` or a space broke the request.
+  - GUIDs, numbers and plain ids give the same URL as before.
+  - Callers that encoded a value themselves must stop, or it is encoded twice.
+  - The .NET target already encoded path parameters with `Uri.EscapeDataString`; its output is unchanged.
+
 ## [1.0.0-alpha.4] - 2026-10-01
 
 ### BREAKING

@@ -287,7 +287,8 @@ internal static class RestClientEmitter
 
     private static string ReplacePathParams(string path, IReadOnlyList<RestParameter> pathParams)
     {
-        // Replace `{name}` (with optional `:constraint`) in the path with `${name}`.
+        // Replace `{name}` (with optional `:constraint`) in the path with the encoded value (#152):
+        // unencoded, a value such as "../../me" or "x?y=1" would reach another route or add a query.
         var result = path;
         foreach (var p in pathParams)
         {
@@ -295,7 +296,7 @@ internal static class RestClientEmitter
             result = System.Text.RegularExpressions.Regex.Replace(
                 result,
                 @"\{" + System.Text.RegularExpressions.Regex.Escape(p.Name) + @"(:[^}]+)?\}",
-                "${" + p.Name + "}");
+                _ => "${encodeURIComponent(String(" + p.Name + "))}");
         }
         return result;
     }
