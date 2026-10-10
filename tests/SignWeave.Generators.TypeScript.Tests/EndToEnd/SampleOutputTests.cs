@@ -23,4 +23,10 @@ public sealed class SampleOutputTests
         // Same input, same bytes on every OS (#161): no file may carry the platform's line ending.
         Assert.All(Generate(Sample.Named(backend)), file => Assert.DoesNotContain("\r", file.Contents, StringComparison.Ordinal));
     }
+
+    [TypeScriptTheory]
+    [InlineData("SampleBackend")]
+    [InlineData("SampleAuthBackend")]
+    public void The_Output_Type_Checks(string backend)
+        => TypeScriptCheck.AssertTypeChecks(Generate(Sample.Named(backend)).Select(file => (file.RelativePath, file.Contents)));
 }

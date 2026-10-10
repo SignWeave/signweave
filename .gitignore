@@ -64,6 +64,9 @@ release/
 samples/frontends/blazor/generated/
 samples/frontends/*/src/generated/
 
+# Generated TypeScript the tests hand to tsc (tests/Shared/TypeScriptCheck.cs)
+tests/TypeScriptCheck/.work/
+
 # Node / Playwright artefacts in sample frontends
 samples/frontends/**/node_modules/
 samples/frontends/**/dist/

@@ -60,6 +60,7 @@ The repo uses [xunit](https://xunit.net/). Conventions:
 - End-to-end tests live under `tests/<Project>.Tests/EndToEnd/` and drive the real pipeline against `samples/SampleBackend`.
 - Test fixtures live under `tests/<Project>.Tests/Fixtures/`.
 - Every new feature ships with at least one test. Non-trivial bug fixes add a regression test.
+- Some tests type-check generated TypeScript with `tsc`. They need Node.js and one `npm ci` in `tests/TypeScriptCheck`. Without it they are skipped locally; on CI they fail.
 
 Run a single test project during development:
 

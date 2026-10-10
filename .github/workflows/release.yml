@@ -30,6 +30,18 @@ jobs:
         with:
           global-json-file: global.json
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tests/TypeScriptCheck/package-lock.json
+
+      # TypeScript and the packages generated clients import. Some tests type-check generated
+      # TypeScript with them; on CI those tests fail without it instead of being skipped.
+      - name: Install the TypeScript toolchain of the tests
+        working-directory: tests/TypeScriptCheck
+        run: npm ci --ignore-scripts
+
       - name: Restore
         run: dotnet restore
 
