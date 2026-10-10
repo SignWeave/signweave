@@ -49,7 +49,7 @@ Breaking changes: `feat!:` / `fix!:` prefix or a `BREAKING CHANGE:` footer.
 2. Keep changes focused — one PR, one logical change. Prefer multiple small PRs over one sprawling one.
 3. Add or update tests where behavior changes.
 4. Link to the issue or ADR when relevant.
-5. PRs merge to `main` via `--no-ff` so phase and feature boundaries remain visible in the history.
+5. PRs are rebase-merged into `main`: every commit lands on `main` as it is, so each one should stand on its own, with a Conventional Commit title. The feature branch is deleted after the merge.
 6. Never force-push `main`. Force-pushing your own feature branch before merge is fine if you rebased.
 
 ## Tests
