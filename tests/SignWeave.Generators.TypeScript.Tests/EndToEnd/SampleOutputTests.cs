@@ -29,4 +29,10 @@ public sealed class SampleOutputTests
     [InlineData("SampleAuthBackend")]
     public void The_Output_Type_Checks(string backend)
         => TypeScriptCheck.AssertTypeChecks(Generate(Sample.Named(backend)).Select(file => (file.RelativePath, file.Contents)));
+
+    [Theory]
+    [InlineData("SampleBackend")]
+    [InlineData("SampleAuthBackend")]
+    public Task The_Output_Matches_Its_Snapshots(string backend)
+        => Snapshots.MatchFilesAsync(backend, Generate(Sample.Named(backend)).Select(file => (file.RelativePath, file.Contents)));
 }

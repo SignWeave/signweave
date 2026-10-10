@@ -1,0 +1,356 @@
+﻿{
+  Header: {
+    IrVersion: 0.1.0,
+    GeneratorVersion: 0.1.0-test,
+    SourceProjectName: SampleAuthBackend,
+    ExtractedAt: DateTimeOffset_1
+  },
+  Types: [
+    {
+      $type: RecordType,
+      Id: SampleAuthBackend.Auth.LoginRequest,
+      Name: LoginRequest,
+      Namespace: SampleAuthBackend.Auth,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Username,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Password,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleAuthBackend.Auth.LoginResponse,
+      Name: LoginResponse,
+      Namespace: SampleAuthBackend.Auth,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Token,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: ExpiresAt,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: DateTimeOffset
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleAuthBackend.Notifications.Notification,
+      Name: Notification,
+      Namespace: SampleAuthBackend.Notifications,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Id,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Guid
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Title,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Body,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: CreatedAt,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: DateTimeOffset
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    }
+  ],
+  Hubs: [
+    {
+      Name: Notifications,
+      RoutePath: /hubs/notifications,
+      ServerMethods: [
+        {
+          Name: ListInitial,
+          ReturnType: {
+            $type: ListTypeRef,
+            Element: {
+              $type: NamedTypeRef,
+              Target: SampleAuthBackend.Notifications.Notification
+            },
+            ElementNullable: false,
+            Shape: ReadOnlyList
+          },
+          IsStreaming: false,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        }
+      ],
+      ReceiverMethods: [
+        {
+          Name: NotificationReceived,
+          Parameters: [
+            {
+              Name: notification,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleAuthBackend.Notifications.Notification
+              },
+              IsNullable: false,
+              IsRequired: true
+            }
+          ],
+          IsStreaming: false,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        }
+      ],
+      ReceiverInterface: {
+        $type: NamedTypeRef,
+        Target: SampleAuthBackend.Notifications.INotificationsClient
+      },
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      }
+    }
+  ],
+  Rest: [
+    {
+      Name: Auth,
+      RoutePrefix: auth,
+      Operations: [
+        {
+          Name: Expire,
+          Method: Post,
+          Path: expire,
+          Responses: [
+            {
+              StatusCode: 200,
+              IsBodyOptional: false
+            },
+            {
+              StatusCode: 401,
+              IsBodyOptional: false
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: Login,
+          Method: Post,
+          Path: login,
+          Body: {
+            Type: {
+              $type: NamedTypeRef,
+              Target: SampleAuthBackend.Auth.LoginRequest
+            },
+            ContentType: application/json
+          },
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleAuthBackend.Auth.LoginResponse
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleAuthBackend.Auth.LoginResponse
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        }
+      ],
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      }
+    },
+    {
+      Name: Notifications,
+      RoutePrefix: notifications,
+      Operations: [
+        {
+          Name: List,
+          Path: ,
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: ListTypeRef,
+                  Element: {
+                    $type: NamedTypeRef,
+                    Target: SampleAuthBackend.Notifications.Notification
+                  },
+                  ElementNullable: false,
+                  Shape: ReadOnlyList
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: ListTypeRef,
+                Element: {
+                  $type: NamedTypeRef,
+                  Target: SampleAuthBackend.Notifications.Notification
+                },
+                ElementNullable: false,
+                Shape: ReadOnlyList
+              },
+              ContentType: application/json
+            },
+            {
+              StatusCode: 401,
+              IsBodyOptional: false
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        }
+      ],
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      }
+    }
+  ],
+  Serialization: {
+    Rest: {
+      PropertyNaming: CamelCase,
+      DefaultEnumNaming: CamelCase,
+      IgnoreNullValues: false,
+      IgnoreReadOnlyProperties: false,
+      StringEnumsEnabled: true
+    },
+    SignalR: {
+      PropertyNaming: CamelCase,
+      DefaultEnumNaming: CamelCase,
+      IgnoreNullValues: false,
+      IgnoreReadOnlyProperties: false,
+      StringEnumsEnabled: true
+    }
+  }
+}

@@ -30,7 +30,6 @@
     <ProjectReference Include="..\..\samples\SampleBackend\SampleBackend.csproj" />
     <!-- Built for its sources: the tests compile them in memory (tests/Shared/Sample.cs). -->
     <ProjectReference Include="..\..\samples\SampleAuthBackend\SampleAuthBackend.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\SignWeave.Roslyn.Tests\SignWeave.Roslyn.Tests.csproj" />
   </ItemGroup>
 
   <ItemGroup>

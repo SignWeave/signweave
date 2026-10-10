@@ -1,0 +1,2558 @@
+﻿{
+  Header: {
+    IrVersion: 0.1.0,
+    GeneratorVersion: 0.1.0-test,
+    SourceProjectName: SampleBackend,
+    ExtractedAt: DateTimeOffset_1
+  },
+  Types: [
+    {
+      $type: RecordType,
+      Id: Microsoft.AspNetCore.Http.HttpValidationProblemDetails,
+      Name: HttpValidationProblemDetails,
+      Namespace: Microsoft.AspNetCore.Http,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: WellKnown:HttpValidationProblemDetails
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Errors,
+          Type: {
+            $type: MapTypeRef,
+            Key: {
+              $type: PrimitiveRef,
+              Kind: String
+            },
+            Value: {
+              $type: ArrayTypeRef,
+              Element: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              ElementNullable: false
+            },
+            ValueNullable: false
+          },
+          IsNullable: false,
+          IsRequired: true,
+          WireName: errors,
+          Filter: {}
+        }
+      ],
+      BaseType: Microsoft.AspNetCore.Mvc.ProblemDetails,
+      SourceKind: Class
+    },
+    {
+      $type: RecordType,
+      Id: Microsoft.AspNetCore.Mvc.ProblemDetails,
+      Name: ProblemDetails,
+      Namespace: Microsoft.AspNetCore.Mvc,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: WellKnown:ProblemDetails
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Type,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: false,
+          WireName: type,
+          Filter: {}
+        },
+        {
+          Name: Title,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: false,
+          WireName: title,
+          Filter: {}
+        },
+        {
+          Name: Status,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Int32
+          },
+          IsNullable: true,
+          IsRequired: false,
+          WireName: status,
+          Filter: {}
+        },
+        {
+          Name: Detail,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: false,
+          WireName: detail,
+          Filter: {}
+        },
+        {
+          Name: Instance,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: false,
+          WireName: instance,
+          Filter: {}
+        }
+      ],
+      AdditionalProperties: {
+        ValueType: {
+          $type: PrimitiveRef,
+          Kind: Object
+        },
+        MemberName: Extensions
+      },
+      SourceKind: Class
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Common.Address,
+      Name: Address,
+      Namespace: SampleBackend.Common,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Line1,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Line2,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: City,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: PostalCode,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Country,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Common.Page<T>,
+      Name: Page,
+      Namespace: SampleBackend.Common,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Items,
+          Type: {
+            $type: ListTypeRef,
+            Element: {
+              $type: TypeParameterRef,
+              Name: T
+            },
+            ElementNullable: false,
+            Shape: ReadOnlyList
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: NextCursor,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      TypeParameters: [
+        {
+          Name: T
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Files.UploadReceipt,
+      Name: UploadReceipt,
+      Namespace: SampleBackend.Files,
+      XmlDoc: What an upload received.,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: FileName,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: ContentType,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Length,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Int64
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Text,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Title,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Tags,
+          Type: {
+            $type: ListTypeRef,
+            Element: {
+              $type: PrimitiveRef,
+              Kind: String
+            },
+            ElementNullable: false,
+            Shape: ReadOnlyList
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: EnumType,
+      Id: SampleBackend.Items.ItemCategory,
+      Name: ItemCategory,
+      Namespace: SampleBackend.Items,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      WireFormat: {
+        $type: StringEnumWireFormat,
+        Naming: CamelCase
+      },
+      Members: [
+        {
+          Name: Electronics,
+          WireName: electronics
+        },
+        {
+          Name: Books,
+          IntegerValue: 1,
+          WireName: books
+        },
+        {
+          Name: Clothing,
+          IntegerValue: 2,
+          WireName: clothing
+        }
+      ]
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Items.ItemDto,
+      Name: ItemDto,
+      Namespace: SampleBackend.Items,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Id,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Guid
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Name,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Category,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Items.ItemCategory
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Models.CrossProjectPing,
+      Name: CrossProjectPing,
+      Namespace: SampleBackend.Models,
+      XmlDoc: A simple ping DTO that lives in a separate assembly.,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Note,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Orders.CancelOrderRequest,
+      Name: CancelOrderRequest,
+      Namespace: SampleBackend.Orders,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Reason,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Orders.CardPayment,
+      Name: CardPayment,
+      Namespace: SampleBackend.Orders,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Brand,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Last4,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      BaseType: SampleBackend.Orders.PaymentMethod,
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Orders.CashPayment,
+      Name: CashPayment,
+      Namespace: SampleBackend.Orders,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      BaseType: SampleBackend.Orders.PaymentMethod,
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Orders.Order,
+      Name: Order,
+      Namespace: SampleBackend.Orders,
+      XmlDoc: A customer order through its lifecycle.,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Id,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Guid
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: RestaurantId,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Guid
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Items,
+          Type: {
+            $type: ListTypeRef,
+            Element: {
+              $type: NamedTypeRef,
+              Target: SampleBackend.Orders.OrderItem
+            },
+            ElementNullable: false,
+            Shape: ReadOnlyList
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: DeliveryAddress,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Common.Address
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Payment,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Orders.PaymentMethod
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Status,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Orders.OrderStatus
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: PlacedAt,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: DateTimeOffset
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: DeliveredAt,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: DateTimeOffset
+          },
+          IsNullable: true,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: TotalCents,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Int32
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Orders.OrderItem,
+      Name: OrderItem,
+      Namespace: SampleBackend.Orders,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: MenuItemId,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Guid
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: NameSnapshot,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Quantity,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Int32
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: UnitPriceCents,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Int32
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Orders.OrderItemDraft,
+      Name: OrderItemDraft,
+      Namespace: SampleBackend.Orders,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: MenuItemId,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Guid
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Quantity,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Int32
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: EnumType,
+      Id: SampleBackend.Orders.OrderStatus,
+      Name: OrderStatus,
+      Namespace: SampleBackend.Orders,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      WireFormat: {
+        $type: StringEnumWireFormat,
+        Naming: CamelCase
+      },
+      Members: [
+        {
+          Name: Placed,
+          WireName: placed
+        },
+        {
+          Name: Accepted,
+          IntegerValue: 1,
+          WireName: accepted
+        },
+        {
+          Name: Preparing,
+          IntegerValue: 2,
+          WireName: preparing
+        },
+        {
+          Name: OutForDelivery,
+          IntegerValue: 3,
+          WireName: outForDelivery
+        },
+        {
+          Name: Delivered,
+          IntegerValue: 4,
+          WireName: delivered
+        },
+        {
+          Name: Cancelled,
+          IntegerValue: 5,
+          WireName: cancelled
+        }
+      ]
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Orders.PaymentMethod,
+      Name: PaymentMethod,
+      Namespace: SampleBackend.Orders,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      SourceKind: Record
+    },
+    {
+      $type: UnionType,
+      Id: SampleBackend.Orders.PaymentMethod:union,
+      Name: PaymentMethod,
+      Namespace: SampleBackend.Orders,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Discriminator: {
+        PropertyName: type,
+        Mapping: {
+          card: SampleBackend.Orders.CardPayment,
+          cash: SampleBackend.Orders.CashPayment,
+          wallet: SampleBackend.Orders.WalletPayment
+        }
+      },
+      Variants: [
+        {
+          Target: SampleBackend.Orders.CardPayment,
+          Discriminator: card
+        },
+        {
+          Target: SampleBackend.Orders.CashPayment,
+          Discriminator: cash
+        },
+        {
+          Target: SampleBackend.Orders.WalletPayment,
+          Discriminator: wallet
+        }
+      ]
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Orders.PlaceOrderRequest,
+      Name: PlaceOrderRequest,
+      Namespace: SampleBackend.Orders,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: RestaurantId,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Guid
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Items,
+          Type: {
+            $type: ListTypeRef,
+            Element: {
+              $type: NamedTypeRef,
+              Target: SampleBackend.Orders.OrderItemDraft
+            },
+            ElementNullable: false,
+            Shape: ReadOnlyList
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: DeliveryAddress,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Common.Address
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Payment,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Orders.PaymentMethod
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Orders.WalletPayment,
+      Name: WalletPayment,
+      Namespace: SampleBackend.Orders,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Provider,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      BaseType: SampleBackend.Orders.PaymentMethod,
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Ping.EnumWire,
+      Name: EnumWire,
+      Namespace: SampleBackend.Ping,
+      XmlDoc: One enum, four wire forms (ADR 0023). The backend registers a camelCase string-enum converter in its options, so Default is "nextDay"; a property-level converter beats the options (AsWritten is "NextDay", AsNumber is 1); and an explicit member name beats the naming policy (Named is "pick-up").,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Default,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Ping.Shipping
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: AsWritten,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Ping.Shipping
+          },
+          IsNullable: false,
+          IsRequired: true,
+          EnumWireFormat: {
+            $type: StringEnumWireFormat,
+            Naming: AsWritten
+          },
+          Filter: {}
+        },
+        {
+          Name: AsNumber,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Ping.Shipping
+          },
+          IsNullable: false,
+          IsRequired: true,
+          EnumWireFormat: {
+            $type: IntegerEnumWireFormat
+          },
+          Filter: {}
+        },
+        {
+          Name: Named,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Ping.Shipping
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: EnumType,
+      Id: SampleBackend.Ping.Shipping,
+      Name: Shipping,
+      Namespace: SampleBackend.Ping,
+      XmlDoc: A delivery option. PickUp carries an explicit wire name.,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      WireFormat: {
+        $type: StringEnumWireFormat,
+        Naming: CamelCase
+      },
+      Members: [
+        {
+          Name: Standard,
+          WireName: standard
+        },
+        {
+          Name: NextDay,
+          IntegerValue: 1,
+          WireName: nextDay
+        },
+        {
+          Name: PickUp,
+          IntegerValue: 2,
+          WireName: pick-up,
+          ExplicitWireName: pick-up
+        }
+      ]
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Restaurants.MenuItem,
+      Name: MenuItem,
+      Namespace: SampleBackend.Restaurants,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Id,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Guid
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Name,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Description,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: PriceCents,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Int32
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: IsAvailable,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Boolean
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Restaurants.RestaurantDetails,
+      Name: RestaurantDetails,
+      Namespace: SampleBackend.Restaurants,
+      XmlDoc: A restaurant with its full menu.,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Id,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Guid
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Name,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Address,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Common.Address
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: MenuItems,
+          Type: {
+            $type: ListTypeRef,
+            Element: {
+              $type: NamedTypeRef,
+              Target: SampleBackend.Restaurants.MenuItem
+            },
+            ElementNullable: false,
+            Shape: ReadOnlyList
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Restaurants.RestaurantSummary,
+      Name: RestaurantSummary,
+      Namespace: SampleBackend.Restaurants,
+      XmlDoc: A restaurant entry as it appears in listings.,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Id,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Guid
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Name,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Address,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Common.Address
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Tracking.DriverLocation,
+      Name: DriverLocation,
+      Namespace: SampleBackend.Tracking,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Lat,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Double
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Lng,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Double
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: RecordedAt,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: DateTimeOffset
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Tracking.DriverPosition,
+      Name: DriverPosition,
+      Namespace: SampleBackend.Tracking,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Latitude,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Double
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Longitude,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Double
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: HeadingDegrees,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Double
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: SpeedKmh,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Double
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: CapturedAt,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: DateTimeOffset
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    },
+    {
+      $type: RecordType,
+      Id: SampleBackend.Tracking.OrderTrackingSnapshot,
+      Name: OrderTrackingSnapshot,
+      Namespace: SampleBackend.Tracking,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: OrderId,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Guid
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Status,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Orders.OrderStatus
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: PlacedAt,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: DateTimeOffset
+          },
+          IsNullable: false,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: EstimatedDeliveryAt,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: DateTimeOffset
+          },
+          IsNullable: true,
+          IsRequired: true,
+          Filter: {}
+        },
+        {
+          Name: Driver,
+          Type: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Tracking.DriverPosition
+          },
+          IsNullable: true,
+          IsRequired: true,
+          Filter: {}
+        }
+      ],
+      SourceKind: Record
+    }
+  ],
+  Hubs: [
+    {
+      Name: OrderTracking,
+      RoutePath: /hubs/order-tracking,
+      ServerMethods: [
+        {
+          Name: GetSnapshot,
+          Parameters: [
+            {
+              Name: orderId,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              IsNullable: false,
+              IsRequired: true
+            }
+          ],
+          ReturnType: {
+            $type: NamedTypeRef,
+            Target: SampleBackend.Tracking.OrderTrackingSnapshot
+          },
+          IsStreaming: false,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: SubscribeToOrder,
+          Parameters: [
+            {
+              Name: orderId,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              IsNullable: false,
+              IsRequired: true
+            }
+          ],
+          IsStreaming: false,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: UnsubscribeFromOrder,
+          Parameters: [
+            {
+              Name: orderId,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              IsNullable: false,
+              IsRequired: true
+            }
+          ],
+          IsStreaming: false,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        }
+      ],
+      ReceiverMethods: [
+        {
+          Name: DriverLocationUpdated,
+          Parameters: [
+            {
+              Name: orderId,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              IsNullable: false,
+              IsRequired: true
+            },
+            {
+              Name: location,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Tracking.DriverLocation
+              },
+              IsNullable: false,
+              IsRequired: true
+            }
+          ],
+          IsStreaming: false,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: OrderCancelled,
+          Parameters: [
+            {
+              Name: orderId,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              IsNullable: false,
+              IsRequired: true
+            },
+            {
+              Name: reason,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              IsNullable: false,
+              IsRequired: true
+            },
+            {
+              Name: at,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: DateTimeOffset
+              },
+              IsNullable: false,
+              IsRequired: true
+            }
+          ],
+          IsStreaming: false,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: OrderStatusChanged,
+          Parameters: [
+            {
+              Name: orderId,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              IsNullable: false,
+              IsRequired: true
+            },
+            {
+              Name: newStatus,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Orders.OrderStatus
+              },
+              IsNullable: false,
+              IsRequired: true
+            },
+            {
+              Name: at,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: DateTimeOffset
+              },
+              IsNullable: false,
+              IsRequired: true
+            }
+          ],
+          IsStreaming: false,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        }
+      ],
+      ReceiverInterface: {
+        $type: NamedTypeRef,
+        Target: SampleBackend.Tracking.IOrderTrackingClient
+      },
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      }
+    }
+  ],
+  Rest: [
+    {
+      Name: Files,
+      RoutePrefix: files,
+      Operations: [
+        {
+          Name: Image,
+          Path: images/{name},
+          Parameters: [
+            {
+              Name: name,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              IsRequired: true,
+              IsNullable: false
+            }
+          ],
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: BinaryRef
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: BinaryRef
+              },
+              ContentType: image/png
+            },
+            {
+              StatusCode: 404,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: Microsoft.AspNetCore.Mvc.ProblemDetails
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: Microsoft.AspNetCore.Mvc.ProblemDetails
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: Report,
+          Path: report,
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: BinaryRef
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: BinaryRef
+              },
+              ContentType: text/csv
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: Upload,
+          Method: Post,
+          Path: uploads,
+          Form: {
+            Fields: [
+              {
+                Name: file,
+                Type: {
+                  $type: BinaryRef
+                },
+                IsRequired: true,
+                IsNullable: false
+              },
+              {
+                Name: title,
+                Type: {
+                  $type: PrimitiveRef,
+                  Kind: String
+                },
+                IsRequired: false,
+                IsNullable: true
+              }
+            ],
+            IsRaw: false
+          },
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Files.UploadReceipt
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Files.UploadReceipt
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: UploadDocument,
+          Method: Post,
+          Path: documents,
+          Form: {
+            Fields: [
+              {
+                Name: title,
+                Type: {
+                  $type: PrimitiveRef,
+                  Kind: String
+                },
+                IsRequired: false,
+                IsNullable: false
+              },
+              {
+                Name: attachment,
+                Type: {
+                  $type: BinaryRef
+                },
+                IsRequired: true,
+                IsNullable: false
+              },
+              {
+                Name: tags,
+                Type: {
+                  $type: ListTypeRef,
+                  Element: {
+                    $type: PrimitiveRef,
+                    Kind: String
+                  },
+                  ElementNullable: false,
+                  Shape: List
+                },
+                IsRequired: false,
+                IsNullable: false
+              }
+            ],
+            IsRaw: false
+          },
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Files.UploadReceipt
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Files.UploadReceipt
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: UploadMany,
+          Method: Post,
+          Path: uploads/batch,
+          Form: {
+            Fields: [
+              {
+                Name: files,
+                Type: {
+                  $type: ArrayTypeRef,
+                  Element: {
+                    $type: BinaryRef
+                  },
+                  ElementNullable: false
+                },
+                IsRequired: false,
+                IsNullable: false
+              }
+            ],
+            IsRaw: false
+          },
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: ArrayTypeRef,
+                  Element: {
+                    $type: NamedTypeRef,
+                    Target: SampleBackend.Files.UploadReceipt
+                  },
+                  ElementNullable: false
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: ArrayTypeRef,
+                Element: {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Files.UploadReceipt
+                },
+                ElementNullable: false
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        }
+      ],
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      }
+    },
+    {
+      Name: Items,
+      RoutePrefix: items,
+      Operations: [
+        {
+          Name: Create,
+          Method: Post,
+          Path: ,
+          Body: {
+            Type: {
+              $type: NamedTypeRef,
+              Target: SampleBackend.Items.ItemDto
+            },
+            ContentType: application/json
+          },
+          Responses: [
+            {
+              StatusCode: 201,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Items.ItemDto
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Items.ItemDto
+              },
+              ContentType: application/json
+            },
+            {
+              StatusCode: 400,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: Microsoft.AspNetCore.Http.HttpValidationProblemDetails
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: Microsoft.AspNetCore.Http.HttpValidationProblemDetails
+              },
+              ContentType: application/problem+json
+            },
+            {
+              StatusCode: 409,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: Microsoft.AspNetCore.Mvc.ProblemDetails
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: Microsoft.AspNetCore.Mvc.ProblemDetails
+              },
+              ContentType: application/json
+            }
+          ],
+          XmlDoc: Demonstrates the ProblemDetails error bodies (RFC 9457) in the generated clients: a validation failure (400, HttpValidationProblemDetails) and a conflict (409, ProblemDetails).,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: Get,
+          Path: {id:guid},
+          Parameters: [
+            {
+              Name: id,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: Guid
+              },
+              IsRequired: true,
+              IsNullable: false
+            }
+          ],
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Items.ItemDto
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Items.ItemDto
+              },
+              ContentType: application/json
+            },
+            {
+              StatusCode: 400,
+              BodyTypes: [
+                {
+                  $type: PrimitiveRef,
+                  Kind: String
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              ContentType: application/json
+            },
+            {
+              StatusCode: 404,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: Microsoft.AspNetCore.Mvc.ProblemDetails
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: Microsoft.AspNetCore.Mvc.ProblemDetails
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        }
+      ],
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      }
+    },
+    {
+      Name: Orders,
+      RoutePrefix: orders,
+      Operations: [
+        {
+          Name: Cancel,
+          Method: Post,
+          Path: {id:guid}/cancel,
+          Parameters: [
+            {
+              Name: id,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: Guid
+              },
+              IsRequired: true,
+              IsNullable: false
+            }
+          ],
+          Body: {
+            Type: {
+              $type: NamedTypeRef,
+              Target: SampleBackend.Orders.CancelOrderRequest
+            },
+            ContentType: application/json
+          },
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Orders.Order
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Orders.Order
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: Get,
+          Path: {id:guid},
+          Parameters: [
+            {
+              Name: id,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: Guid
+              },
+              IsRequired: true,
+              IsNullable: false
+            }
+          ],
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Orders.Order
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Orders.Order
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: List,
+          Path: ,
+          Parameters: [
+            {
+              Name: pageSize,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: Int32
+              },
+              Location: Query,
+              IsRequired: false,
+              IsNullable: false,
+              DefaultValue: 20
+            },
+            {
+              Name: cursor,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              Location: Query,
+              IsRequired: false,
+              IsNullable: true
+            }
+          ],
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Common.Page<T>,
+                  TypeArguments: [
+                    {
+                      $type: NamedTypeRef,
+                      Target: SampleBackend.Orders.Order
+                    }
+                  ]
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Common.Page<T>,
+                TypeArguments: [
+                  {
+                    $type: NamedTypeRef,
+                    Target: SampleBackend.Orders.Order
+                  }
+                ]
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: Place,
+          Method: Post,
+          Path: ,
+          Body: {
+            Type: {
+              $type: NamedTypeRef,
+              Target: SampleBackend.Orders.PlaceOrderRequest
+            },
+            ContentType: application/json
+          },
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Orders.Order
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Orders.Order
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        }
+      ],
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      }
+    },
+    {
+      Name: Ping,
+      RoutePrefix: ping,
+      Operations: [
+        {
+          Name: Echo,
+          Path: echo/{*rest},
+          Parameters: [
+            {
+              Name: rest,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              IsRequired: true,
+              IsNullable: false
+            }
+          ],
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Models.CrossProjectPing
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Models.CrossProjectPing
+              },
+              ContentType: application/json
+            }
+          ],
+          XmlDoc: A catch-all placeholder: echoes the rest of the path. The client keeps the / between its segments and encodes each segment.,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: EnumWire,
+          Path: enum-wire,
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Ping.EnumWire
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Ping.EnumWire
+              },
+              ContentType: application/json
+            }
+          ],
+          XmlDoc: The same enum value in each wire form the server can produce (see `PingController.EnumWire`). An ActionResult, so the MVC formatter writes it with the AddJsonOptions settings.,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: Forget,
+          Method: Delete,
+          Path: {id},
+          Parameters: [
+            {
+              Name: id,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              IsRequired: true,
+              IsNullable: false
+            }
+          ],
+          Responses: [
+            {
+              StatusCode: 200,
+              IsBodyOptional: false
+            }
+          ],
+          XmlDoc: A bodyless single-response action: 204 for known, 404 otherwise. The generated TypeScript method must throw on the 404 rather than return as if it succeeded.,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: Maybe,
+          Path: maybe/{id?},
+          Parameters: [
+            {
+              Name: id,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              IsRequired: false,
+              IsNullable: true
+            }
+          ],
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Models.CrossProjectPing
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Models.CrossProjectPing
+              },
+              ContentType: application/json
+            }
+          ],
+          XmlDoc: An optional placeholder: echoes its value, or none when the client leaves the segment out.,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: Ping,
+          Path: ,
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Models.CrossProjectPing
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Models.CrossProjectPing
+              },
+              ContentType: application/json
+            }
+          ],
+          XmlDoc: Returns a cross-project DTO to verify owned-assembly extraction.,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: PingRoot,
+          Path: /ping-root,
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Models.CrossProjectPing
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Models.CrossProjectPing
+              },
+              ContentType: application/json
+            }
+          ],
+          XmlDoc: An absolute action route: the leading / replaces the controller's ping prefix, so this is served at /ping-root, not /ping/ping-root.,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        }
+      ],
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      }
+    },
+    {
+      Name: Restaurants,
+      RoutePrefix: restaurants,
+      Operations: [
+        {
+          Name: Get,
+          Path: {id:guid},
+          Parameters: [
+            {
+              Name: id,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: Guid
+              },
+              IsRequired: true,
+              IsNullable: false
+            }
+          ],
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Restaurants.RestaurantDetails
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Restaurants.RestaurantDetails
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: List,
+          Path: ,
+          Parameters: [
+            {
+              Name: pageSize,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: Int32
+              },
+              Location: Query,
+              IsRequired: false,
+              IsNullable: false,
+              DefaultValue: 20
+            },
+            {
+              Name: cursor,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              Location: Query,
+              IsRequired: false,
+              IsNullable: true
+            }
+          ],
+          Responses: [
+            {
+              StatusCode: 200,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: SampleBackend.Common.Page<T>,
+                  TypeArguments: [
+                    {
+                      $type: NamedTypeRef,
+                      Target: SampleBackend.Restaurants.RestaurantSummary
+                    }
+                  ]
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: SampleBackend.Common.Page<T>,
+                TypeArguments: [
+                  {
+                    $type: NamedTypeRef,
+                    Target: SampleBackend.Restaurants.RestaurantSummary
+                  }
+                ]
+              },
+              ContentType: application/json
+            }
+          ],
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        }
+      ],
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: Default
+          }
+        }
+      }
+    }
+  ],
+  Serialization: {
+    Rest: {
+      PropertyNaming: CamelCase,
+      DefaultEnumNaming: CamelCase,
+      IgnoreNullValues: false,
+      IgnoreReadOnlyProperties: false,
+      StringEnumsEnabled: true
+    },
+    SignalR: {
+      PropertyNaming: CamelCase,
+      DefaultEnumNaming: CamelCase,
+      IgnoreNullValues: false,
+      IgnoreReadOnlyProperties: false,
+      StringEnumsEnabled: true
+    }
+  }
+}

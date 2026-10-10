@@ -25,4 +25,10 @@ public sealed class SampleOutputTests
         // Same input, same bytes on every OS (#161): no file may carry the platform's line ending.
         Assert.All(Generate(Sample.Named(backend)), file => Assert.DoesNotContain("\r", file.Contents, StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData("SampleBackend")]
+    [InlineData("SampleAuthBackend")]
+    public Task The_Output_Matches_Its_Snapshots(string backend)
+        => Snapshots.MatchFilesAsync(backend, Generate(Sample.Named(backend)).Select(file => (file.RelativePath, file.Contents)));
 }

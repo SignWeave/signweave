@@ -22,6 +22,8 @@ dist/
 
 # Test results
 TestResults/
+# Verify: what a test produced where it differs from its committed .verified. snapshot
+*.received.*
 *.coverage
 *.coveragexml
 coverage/

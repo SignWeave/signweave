@@ -1,0 +1,7 @@
+﻿<Project>
+  <PropertyGroup>
+    <!-- Isolate the generated client from properties inherited from the consumer's repo.
+         Only opt out of inheritances that would block a standalone build of this csproj. -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

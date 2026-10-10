@@ -60,6 +60,7 @@ The repo uses [xunit](https://xunit.net/). Conventions:
 - End-to-end tests live under `tests/<Project>.Tests/EndToEnd/` and drive the real pipeline against `samples/SampleBackend`.
 - Test fixtures live under `tests/<Project>.Tests/Fixtures/`.
 - Every new feature ships with at least one test. Non-trivial bug fixes add a regression test.
+- The whole generated output for the sample backends, and the model extracted from them, are kept as snapshot files under `tests/<Project>.Tests/Snapshots/` ([Verify](https://github.com/VerifyTests/Verify)). When a change alters the output on purpose, run the tests with the environment variable `SIGNWEAVE_UPDATE_SNAPSHOTS=1` and commit the changed `.verified.` files. Their diff is the review of the output change.
 - Some tests type-check generated TypeScript with `tsc`. They need Node.js and one `npm ci` in `tests/TypeScriptCheck`. Without it they are skipped locally; on CI they fail.
 
 Run a single test project during development:

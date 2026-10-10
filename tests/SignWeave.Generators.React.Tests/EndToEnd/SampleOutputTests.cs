@@ -31,4 +31,31 @@ public sealed class SampleOutputTests
     [InlineData("SampleAuthBackend")]
     public void The_Output_Type_Checks(string backend)
         => TypeScriptCheck.AssertTypeChecks(Generate(Sample.Named(backend)).Select(file => (file.RelativePath, file.Contents)));
+
+    [Theory]
+    [InlineData("SampleBackend")]
+    [InlineData("SampleAuthBackend")]
+    public Task The_Hooks_Match_Their_Snapshots(string backend)
+        => Snapshots.MatchFilesAsync(backend, Generate(Sample.Named(backend)).Where(IsHook).Select(file => (file.RelativePath, file.Contents)));
+
+    [Theory]
+    [InlineData("SampleBackend")]
+    [InlineData("SampleAuthBackend")]
+    public void The_Other_Files_Are_Those_Of_The_TypeScript_Target(string backend)
+    {
+        // Their snapshots live with the TypeScript generator's tests. Here it is enough that
+        // the react target passes them on byte for byte.
+        var sample = Sample.Named(backend);
+        var typescript = TypeScript.TypeScriptGenerator.Generate(sample.Extract("typescript"), new TypeScript.GeneratorOptions
+        {
+            IrVersion = Sample.IrVersion,
+            GeneratorVersion = Sample.GeneratorVersion,
+        });
+
+        Assert.Equal(
+            typescript.Select(file => (file.RelativePath, file.Contents)),
+            Generate(sample).Where(file => !IsHook(file)).Select(file => (file.RelativePath, file.Contents)));
+    }
+
+    private static bool IsHook(TsFile file) => file.RelativePath.StartsWith("hooks/", StringComparison.Ordinal);
 }

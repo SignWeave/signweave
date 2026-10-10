@@ -50,3 +50,13 @@ jobs:
 
       - name: Test
         run: dotnet test --no-build --configuration Release --verbosity normal
+
+      # What a snapshot test produced where it differs from its committed .verified. file.
+      - name: Upload differing snapshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: received-snapshots-${{ matrix.os }}
+          path: tests/**/*.received.*
+          if-no-files-found: ignore
+          retention-days: 7

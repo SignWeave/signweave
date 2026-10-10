@@ -13,6 +13,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Verify.Xunit" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -26,6 +27,11 @@
     <ProjectReference Include="..\..\samples\SampleBackend\SampleBackend.csproj" />
     <!-- Built for its sources: the tests compile them in memory (tests/Shared/Sample.cs). -->
     <ProjectReference Include="..\..\samples\SampleAuthBackend\SampleAuthBackend.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Verify.Xunit makes Xunit a global using; the files of this project import it themselves. -->
+    <Using Remove="Xunit" />
   </ItemGroup>
 
   <ItemGroup>
