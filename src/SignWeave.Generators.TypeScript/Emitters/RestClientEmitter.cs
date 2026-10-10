@@ -125,34 +125,42 @@ internal static class RestClientEmitter
     private static void AppendFactory(StringBuilder sb, RestResource resource, TypeNameResolver typeNames)
     {
         sb.Append("export function create").Append(resource.Name)
-          .Append("Client(adapter: HttpAdapter): ").Append(resource.Name).AppendLine("Client {")
-          .AppendLine("    return {");
+          .Append("Client(adapter: HttpAdapter): ").Append(resource.Name).AppendLine("Client {");
+
+        // A method parameter named "adapter" hides the factory's; such a method reaches it
+        // under a second name (#162).
+        var adapterAlias = RestMethodNames.AdapterAlias(resource);
+        if (adapterAlias is not null)
+            sb.Append("    const ").Append(adapterAlias).Append(" = ").Append(RestMethodNames.FactoryAdapter).AppendLine(";");
+        sb.AppendLine("    return {");
 
         foreach (var op in resource.Operations)
         {
+            var names = new RestMethodNames(op, RestMethodNames.HidesAdapter(op) ? adapterAlias! : RestMethodNames.FactoryAdapter);
             sb.Append("        async ").Append(LowerFirst(op.Name)).Append('(');
             sb.Append(BuildParameterList(op, typeNames));
             sb.Append("): Promise<").Append(BuildReturnType(op, typeNames)).AppendLine("> {");
-            AppendOperationBody(sb, resource, op, typeNames);
+            AppendOperationBody(sb, resource, op, typeNames, names);
             sb.AppendLine("        },");
         }
 
         sb.AppendLine("    };").AppendLine("}").AppendLine();
     }
 
-    private static void AppendOperationBody(StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames)
+    private static void AppendOperationBody(StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, RestMethodNames names)
     {
         var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
         var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
 
         // Build path with substitution.
         var fullPath = "/" + Combine(resource.RoutePrefix, op.Path);
-        var pathExpr = BuildPathExpression(fullPath, pathParams);
+        var pathExpr = BuildPathExpression(fullPath, pathParams, names);
 
         if (op.Form is { IsRaw: false } form)
-            AppendFormData(sb, form);
+            AppendFormData(sb, form, names);
 
-        sb.Append("            const response = await adapter.request({");
+        var response = names.Response;
+        sb.Append("            const ").Append(response).Append(" = await ").Append(names.Adapter).Append(".request({");
         sb.AppendLine();
         sb.Append("                method: \"").Append(op.Method.ToString().ToUpperInvariant()).AppendLine("\",");
         sb.Append("                path: ").Append(pathExpr).AppendLine(",");
@@ -162,8 +170,8 @@ internal static class RestClientEmitter
             sb.AppendLine("                query: {");
             foreach (var q in queryParams)
             {
-                sb.Append("                    ").Append(q.Name).Append(": ");
-                sb.Append(QueryValueExpression(q));
+                sb.Append("                    ").Append(Key(q.Name)).Append(": ");
+                sb.Append(QueryValueExpression(q, names.Parameter(q)));
                 sb.AppendLine(",");
             }
             sb.AppendLine("                },");
@@ -172,19 +180,19 @@ internal static class RestClientEmitter
         if (op.Body is not null)
         {
             sb.AppendLine("                headers: { \"Content-Type\": \"" + op.Body.ContentType + "\" },");
-            sb.AppendLine("                body: JSON.stringify(body),");
+            sb.Append("                body: JSON.stringify(").Append(names.Body).AppendLine("),");
         }
         else if (op.Form is not null)
         {
             // No Content-Type: the platform sets multipart/form-data with its boundary (ADR 0026).
-            sb.AppendLine(op.Form.IsRaw ? "                body: form," : "                body: __form,");
+            sb.Append("                body: ").Append(op.Form.IsRaw ? names.Form : names.FormData).AppendLine(",");
         }
 
         sb.AppendLine("            });");
 
         if (op.Responses.Count >= 2)
         {
-            AppendMultiStatusSwitch(sb, op, typeNames);
+            AppendMultiStatusSwitch(sb, op, typeNames, names);
         }
         else
         {
@@ -193,7 +201,7 @@ internal static class RestClientEmitter
             {
                 // A bodyless single response still has to be a success (#50): the adapter returns
                 // non-2xx responses as data (ADR 0013), so the method must check the status itself.
-                sb.AppendLine("            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());");
+                sb.AppendLine($"            if ({response}.status < 200 || {response}.status >= 300) throw new ApiError({response}.status, await {response}.text());");
                 sb.AppendLine("            return;");
             }
             else
@@ -201,22 +209,22 @@ internal static class RestClientEmitter
                 // Bare-return form (single success status). Guard against a non-2xx BEFORE parsing:
                 // otherwise a wrong-shape error body is silently mis-typed or throws a raw SyntaxError.
                 // The return type is unchanged — only the error path differs.
-                sb.AppendLine("            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());");
+                sb.AppendLine($"            if ({response}.status < 200 || {response}.status >= 300) throw new ApiError({response}.status, await {response}.text());");
                 var single = op.Responses[0];
                 if (IsBinary(single))
                 {
                     // A file (ADR 0026): a Blob, or a File named by Content-Disposition.
-                    sb.AppendLine("            return readFile(response);");
+                    sb.AppendLine($"            return readFile({response});");
                 }
                 else if (single.IsBodyOptional)
                 {
-                    sb.AppendLine("            const __text = await response.text();");
-                    sb.AppendLine("            if (!__text) return undefined;");
-                    sb.Append("            return JSON.parse(__text) as ").Append(BodyTypeExpression(single, typeNames)).AppendLine(";");
+                    sb.AppendLine($"            const {names.Text} = await {response}.text();");
+                    sb.AppendLine($"            if (!{names.Text}) return undefined;");
+                    sb.AppendLine($"            return JSON.parse({names.Text}) as {BodyTypeExpression(single, typeNames)};");
                 }
                 else
                 {
-                    sb.Append("            return JSON.parse(await response.text()) as ").Append(BodyTypeExpression(single, typeNames)).AppendLine(";");
+                    sb.AppendLine($"            return JSON.parse(await {response}.text()) as {BodyTypeExpression(single, typeNames)};");
                 }
             }
         }
@@ -256,34 +264,36 @@ internal static class RestClientEmitter
     private static bool IsLenientErrorArm(RestResponse response)
         => response.StatusCode is < 200 or >= 300 && response.BodyTypes.Count > 0 && !IsBinary(response);
 
-    private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames)
+    private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames, RestMethodNames names)
     {
+        var response = names.Response;
         // Each arm reads the body at most once, with the reader it needs (ADR 0026).
-        sb.AppendLine("            switch (response.status) {");
+        sb.AppendLine($"            switch ({response}.status) {{");
         foreach (var resp in op.Responses)
-            sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, typeNames)).AppendLine();
-        sb.AppendLine("                default: return { status: response.status, body: await response.text(), unexpected: true };");
+            sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, typeNames, names)).AppendLine();
+        sb.AppendLine($"                default: return {{ status: {response}.status, body: await {response}.text(), unexpected: true }};");
         sb.AppendLine("            }");
     }
 
-    private static string ArmStatement(RestResponse resp, TypeNameResolver typeNames)
+    private static string ArmStatement(RestResponse resp, TypeNameResolver typeNames, RestMethodNames names)
     {
+        var (response, text, body) = (names.Response, names.Text, names.ErrorBody);
         var status = resp.StatusCode;
         if (resp.BodyTypes.Count == 0)
             return $"return {{ status: {status} }};";
         if (IsBinary(resp))
-            return $"return {{ status: {status}, body: await readFile(response) }};";
+            return $"return {{ status: {status}, body: await readFile({response}) }};";
         var type = BodyTypeExpression(resp, typeNames);
         // An error arm (ADR 0027) has a body only when the response carries the declared JSON (#151).
         if (IsLenientErrorArm(resp))
-            return $"{{ const __body = await tryReadJson<{type}>(response); return __body === undefined ? {{ status: {status} }} : {{ status: {status}, body: __body }}; }}";
+            return $"{{ const {body} = await tryReadJson<{type}>({response}); return {body} === undefined ? {{ status: {status} }} : {{ status: {status}, body: {body} }}; }}";
         // An optional body (ADR 0017) is parsed only when the response actually has one.
         return resp.IsBodyOptional
-            ? $"{{ const __text = await response.text(); return __text ? {{ status: {status}, body: JSON.parse(__text) as {type} }} : {{ status: {status} }}; }}"
-            : $"return {{ status: {status}, body: JSON.parse(await response.text()) as {type} }};";
+            ? $"{{ const {text} = await {response}.text(); return {text} ? {{ status: {status}, body: JSON.parse({text}) as {type} }} : {{ status: {status} }}; }}"
+            : $"return {{ status: {status}, body: JSON.parse(await {response}.text()) as {type} }};";
     }
 
-    private static string QueryValueExpression(RestParameter p)
+    private static string QueryValueExpression(RestParameter p, string name)
     {
         // Guard EVERY scalar query param uniformly against null AND undefined before String()-ing.
         // A non-nullable optional (`?:`) param that is undefined at runtime must drop out of the
@@ -297,8 +307,8 @@ internal static class RestClientEmitter
         // String(array) would comma-join (?kind=a,b), which ASP.NET Core's default collection
         // binding does NOT split — the server would bind null. Null/undefined drops the key.
         if (p.Type is ListTypeRef or ArrayTypeRef)
-            return $"{p.Name} == null ? undefined : {p.Name}.map((v) => String(v))";
-        return $"{p.Name} == null ? undefined : String({p.Name})";
+            return $"{name} == null ? undefined : {name}.map((v) => String(v))";
+        return $"{name} == null ? undefined : String({name})";
     }
 
     /// <summary>
@@ -313,7 +323,7 @@ internal static class RestClientEmitter
     /// </list>
     /// A placeholder without a path parameter stays as written.
     /// </summary>
-    private static string BuildPathExpression(string path, IReadOnlyList<RestParameter> pathParams)
+    private static string BuildPathExpression(string path, IReadOnlyList<RestParameter> pathParams, RestMethodNames names)
     {
         var sb = new StringBuilder("`");
         foreach (var part in RouteTemplate.Parse(path))
@@ -325,9 +335,10 @@ internal static class RestClientEmitter
                 continue;
             }
 
+            var name = names.Parameter(p);
             var value = part.IsCatchAll
-                ? $"String({p.Name}).split(\"/\").map(encodeURIComponent).join(\"/\")"
-                : $"encodeURIComponent(String({p.Name}))";
+                ? $"String({name}).split(\"/\").map(encodeURIComponent).join(\"/\")"
+                : $"encodeURIComponent(String({name}))";
             if (!CanBeLeftOut(part, p))
             {
                 sb.Append("${").Append(value).Append('}');
@@ -337,7 +348,7 @@ internal static class RestClientEmitter
             var slash = sb[^1] == '/';
             if (slash)
                 sb.Length--;
-            sb.Append("${").Append(p.Name).Append(" == null ? \"\" : ").Append(slash ? "\"/\" + " : "").Append(value).Append('}');
+            sb.Append("${").Append(name).Append(" == null ? \"\" : ").Append(slash ? "\"/\" + " : "").Append(value).Append('}');
         }
         return sb.Append('`').ToString();
     }
@@ -371,26 +382,28 @@ internal static class RestClientEmitter
         // maps params by name, so this reordering does not affect path substitution, the query
         // object, or JSON.stringify(body).
         var parts = new List<string>();
+        // The interface and the factory method both get their names from here, so they agree (#162).
+        var names = new RestMethodNames(op);
 
         // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && x.IsRequired))
-            parts.Add(BuildParameterDecl(p, typeNames));
+            parts.Add(BuildParameterDecl(p, typeNames, names));
 
         // Required query params (preserve declaration order).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && x.IsRequired))
-            parts.Add(BuildParameterDecl(p, typeNames));
+            parts.Add(BuildParameterDecl(p, typeNames, names));
 
         // Body or form, if any — always required.
         if (op.Body is not null)
-            parts.Add("body: " + TypeRenderer.Render(op.Body.Type, typeNames));
+            parts.Add(names.Body + ": " + TypeRenderer.Render(op.Body.Type, typeNames));
         else if (op.Form is not null)
-            parts.Add("form: " + FormType(op.Form, typeNames));
+            parts.Add(names.Form + ": " + FormType(op.Form, typeNames));
 
         // Optional path params, then optional query params LAST (preserve declaration order).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && !x.IsRequired))
-            parts.Add(BuildParameterDecl(p, typeNames));
+            parts.Add(BuildParameterDecl(p, typeNames, names));
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
-            parts.Add(BuildParameterDecl(p, typeNames));
+            parts.Add(BuildParameterDecl(p, typeNames, names));
 
         return string.Join(", ", parts);
     }
@@ -405,20 +418,21 @@ internal static class RestClientEmitter
         return "{ " + string.Join("; ", members) + " }";
     }
 
-    private static void AppendFormData(StringBuilder sb, RestForm form)
+    private static void AppendFormData(StringBuilder sb, RestForm form, RestMethodNames names)
     {
-        sb.AppendLine("            const __form = new FormData();");
+        var (data, each) = (names.FormData, names.FormValue);
+        sb.AppendLine($"            const {data} = new FormData();");
         foreach (var field in form.Fields)
         {
             var key = "\"" + field.Name + "\"";
-            var value = "form" + Access(field.Name);
+            var value = names.Form + Access(field.Name);
             switch (field.Type)
             {
                 case ArrayTypeRef { Element: BinaryRef }:
-                    sb.Append("            for (const __value of ").Append(value).Append(" ?? []) __form.append(").Append(key).AppendLine(", __value);");
+                    sb.AppendLine($"            for (const {each} of {value} ?? []) {data}.append({key}, {each});");
                     break;
                 case ArrayTypeRef or ListTypeRef:
-                    sb.Append("            for (const __value of ").Append(value).Append(" ?? []) __form.append(").Append(key).AppendLine(", String(__value));");
+                    sb.AppendLine($"            for (const {each} of {value} ?? []) {data}.append({key}, String({each}));");
                     break;
                 default:
                     // A file goes in as is (a File keeps its name); any other value as its string form.
@@ -427,7 +441,7 @@ internal static class RestClientEmitter
                         sb.Append("            if (").Append(value).Append(" != null) ");
                     else
                         sb.Append("            ");
-                    sb.Append("__form.append(").Append(key).Append(", ").Append(item).AppendLine(");");
+                    sb.AppendLine($"{data}.append({key}, {item});");
                     break;
             }
         }
@@ -440,12 +454,12 @@ internal static class RestClientEmitter
 
     private static string Access(string name) => IsIdentifier(name) ? "." + name : "[\"" + name + "\"]";
 
-    private static string BuildParameterDecl(RestParameter p, TypeNameResolver typeNames)
+    private static string BuildParameterDecl(RestParameter p, TypeNameResolver typeNames, RestMethodNames names)
     {
         var typeExpr = TypeRenderer.Render(p.Type, typeNames);
         var nullSuffix = p.IsNullable ? " | null" : "";
         var optional = p.IsRequired ? "" : "?";
-        return $"{p.Name}{optional}: {typeExpr}{nullSuffix}";
+        return $"{names.Parameter(p)}{optional}: {typeExpr}{nullSuffix}";
     }
 
     private static string BuildReturnType(RestOperation op, TypeNameResolver typeNames)

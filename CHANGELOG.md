@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - A `TimeOnly` keeps its seconds and their fractions.
     - A `byte[]` query parameter is one Base64 value, which model binding reads. Before, it was one pair per byte, which it does not.
   - A client that compiled before is generated as before, apart from these values.
+- `typescript`, `vue`, `react` targets: the REST client compiles for every parameter name. (#162)
+  - A parameter named `response`, `body` or `form` no longer collides with the method's own name; that one steps aside (`__response`). A parameter named `adapter` no longer hides the adapter.
+  - A parameter that TypeScript reserves (`delete`, `function`, `default`, `class`, …) gets a trailing underscore in the signature (`delete_`). So does one named like a global or an import the method calls (`String`, `JSON`, `FormData`, `undefined`, `ApiError`, …), which it would hide. The query key and the path stay as they were, and callers pass arguments by position.
 - `vue`, `react` targets: the hub composable and the hub hook compile under TypeScript's `exactOptionalPropertyTypes`. They passed `accessTokenFactory: options.accessTokenFactory` to SignalR, which is an explicit `undefined` when the option is not set (TS2769). The option is now left out. (#51)
 - All targets: generated files have LF line endings on every operating system. On Windows a file mixed CRLF (written by the emitters) with LF (from the templates), so the same backend gave different bytes on Windows and on Linux. On Windows the files that contained CRLF change once. (#161)
 

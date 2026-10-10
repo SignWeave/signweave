@@ -1,0 +1,128 @@
+using SignWeave.Generators.TypeScript.Tests.Fixtures;
+using SignWeave.Roslyn.Extraction;
+using SignWeave.Tests.Shared;
+
+namespace SignWeave.Generators.TypeScript.Tests.Emitters;
+
+/// <summary>
+/// #162: the REST client compiles whatever an action's parameters are called. A method declares
+/// names of its own (<c>response</c>, the request body, the adapter it closes over), and a
+/// parameter may be a word TypeScript reserves.
+/// </summary>
+public sealed class RestClientNameTests
+{
+    private static readonly Lazy<IReadOnlyList<EmittedFile>> Files = new(Generate);
+
+    private static IReadOnlyList<EmittedFile> Generate()
+    {
+        var compilation = SourceCompilation.Build("""
+            using Microsoft.AspNetCore.Http;
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace MyApp;
+
+            public sealed record ItemDto(int Id);
+
+            [ApiController, Route("things")]
+            public sealed class ThingsController : ControllerBase
+            {
+                [HttpGet("a/{response}")] public ActionResult<ItemDto> ByResponse(string response) => default!;
+                [HttpGet("b/{adapter}")] public ActionResult<ItemDto> ByAdapter(string adapter, [FromQuery] string response) => default!;
+                [HttpGet("c/{id}")] public ActionResult<ItemDto> Plain(string id) => default!;
+                [HttpPost("d")] public ActionResult<ItemDto> WithBody([FromQuery] string body, [FromQuery] string form, [FromBody] ItemDto dto) => default!;
+                [HttpPost("e")] public ActionResult<ItemDto> WithForm(IFormFile file, [FromQuery] string form, [FromQuery] string __form, [FromQuery] string __value) => default!;
+                [HttpGet("f")] public Results<Ok<ItemDto>, NotFound<ProblemDetails>> Multi([FromQuery] string response, [FromQuery] string __body, [FromQuery] string __text) => default!;
+                [HttpGet("g")] public FileContentHttpResult Download([FromQuery] string readFile, [FromQuery] string response) => default!;
+                [HttpDelete("h")] public IActionResult Remove([FromQuery] string ApiError) => default!;
+
+                [HttpGet("i/{delete}")]
+                public ActionResult<ItemDto> Reserved(
+                    string delete, [FromQuery] string function, [FromQuery] string @default, [FromQuery] string @class,
+                    [FromQuery] string export, [FromQuery] string import, [FromQuery] string @new, [FromQuery] string @in,
+                    [FromQuery] string var, [FromQuery] string let, [FromQuery] string yield, [FromQuery] string await,
+                    [FromQuery] string arguments, [FromQuery] string eval, [FromQuery] string @enum, [FromQuery] string @typeof,
+                    [FromQuery] string with, [FromQuery] string debugger, [FromQuery] string @static, [FromQuery] string package)
+                    => default!;
+
+                [HttpGet("j")] public ActionResult<ItemDto> Globals([FromQuery] string String, [FromQuery] string JSON, [FromQuery] string undefined) => default!;
+                [HttpGet("k")] public ActionResult<ItemDto> ByHeader([FromHeader] string adapter, [FromHeader] string response, [FromQuery] string q) => default!;
+            }
+            """);
+        var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "MyApp",
+            Target = "typescript",
+        }).Model;
+        return TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+    }
+
+    private static string Client => Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
+
+    [TypeScriptFact]
+    public void The_Client_Type_Checks_For_Every_Parameter_Name()
+        => TypeScriptCheck.AssertTypeChecks(Files.Value.Select(file => (file.RelativePath, file.Contents)));
+
+    [Fact]
+    public void The_Methods_Own_Response_Steps_Aside_For_A_Parameter_Named_Response()
+    {
+        Assert.Contains("async byResponse(response: string): Promise<ItemDto> {", Client);
+        Assert.Contains("const __response = await adapter.request({", Client);
+        Assert.Contains("path: `/things/a/${encodeURIComponent(String(response))}`,", Client);
+    }
+
+    [Fact]
+    public void A_Parameter_Named_Adapter_Does_Not_Hide_The_Adapter()
+    {
+        // The factory keeps its adapter under a second name for the one method that hides it.
+        Assert.Contains("const __adapter = adapter;", Client);
+        Assert.Contains("async byAdapter(adapter: string, response: string): Promise<ItemDto> {", Client);
+        Assert.Contains("const __response = await __adapter.request({", Client);
+    }
+
+    [Fact]
+    public void A_Method_Without_Such_A_Parameter_Is_Generated_As_Before()
+    {
+        var plain = Method("plain");
+
+        Assert.Contains("const response = await adapter.request({", plain);
+        Assert.DoesNotContain("__", plain);
+    }
+
+    [Fact]
+    public void Nothing_Steps_Aside_For_A_Header_Parameter()
+    {
+        // A header parameter is not a parameter of the generated method, so its name is free.
+        var byHeader = Method("byHeader");
+
+        Assert.StartsWith("async byHeader(q: string): Promise<ItemDto> {", byHeader);
+        Assert.Contains("const response = await adapter.request({", byHeader);
+        Assert.DoesNotContain("__", byHeader);
+    }
+
+    /// <summary>The text of one method of the factory.</summary>
+    private static string Method(string name)
+    {
+        var method = Client[Client.IndexOf($"async {name}(", StringComparison.Ordinal)..];
+        return method[..method.IndexOf("        },", StringComparison.Ordinal)];
+    }
+
+    [Fact]
+    public void The_Request_Body_Steps_Aside_For_A_Parameter_Named_Body()
+    {
+        Assert.Contains("async withBody(body: string, form: string, __body: ItemDto): Promise<ItemDto> {", Client);
+        Assert.Contains("body: JSON.stringify(__body),", Client);
+        Assert.Contains("body: body == null ? undefined : String(body),", Client);
+    }
+
+    [Fact]
+    public void A_Reserved_Word_Is_Renamed_In_The_Signature_And_Kept_As_The_Query_Key()
+    {
+        Assert.Contains("async reserved(delete_: string, function_: string, default_: string, class_: string,", Client);
+        Assert.Contains("path: `/things/i/${encodeURIComponent(String(delete_))}`,", Client);
+        Assert.Contains("function: function_ == null ? undefined : String(function_),", Client);
+        Assert.Contains("default: default_ == null ? undefined : String(default_),", Client);
+    }
+}
