@@ -43,6 +43,9 @@
   </PropertyGroup>
 
   <Target Name="PackTaskBinaries" BeforeTargets="_GetPackageFiles">
+    <!-- Start from an empty folder: Publish does not delete what an earlier dependency graph
+         left behind, and everything in here is packed. -->
+    <RemoveDir Directories="$(_SignWeavePublishDir)" />
     <MSBuild Projects="$(MSBuildProjectFullPath)"
              Targets="Publish"
              Properties="Configuration=$(Configuration);PublishDir=$(_SignWeavePublishDir);SelfContained=false;PublishSingleFile=false" />

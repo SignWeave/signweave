@@ -36,8 +36,9 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release
 
-      # Pack before testing: some SignWeave.Build tests pack that project in place with a
-      # test version, which overwrites the Release output a later `pack --no-build` would ship.
+      # Pack before testing: the packages then hold what the build step produced, whatever a
+      # test does to the output folders afterwards. (The SignWeave.Build tests used to pack
+      # that project in place with a test version; they pack into a temp folder now.)
       - name: Pack
         run: dotnet pack SignWeave.slnx --no-build --configuration Release --output artifacts
 

@@ -95,7 +95,7 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
 3. Tag the merge commit and push the tag: `git tag -a v1.0.0-alpha.5 -m "v1.0.0-alpha.5" && git push origin v1.0.0-alpha.5`.
 4. [`.github/workflows/release.yml`](.github/workflows/release.yml) then runs against the tagged commit:
    - builds and packs it, and checks that every package and every SignWeave assembly inside carries the tag's version;
-   - runs the tests, after packing because some tests re-pack `SignWeave.Build` in place with a test version;
+   - runs the tests, after packing, so no test can change what is shipped;
    - runs the privacy scan;
    - publishes the packages to nuget.org;
    - creates the GitHub release, with that version's CHANGELOG section as notes and the packages attached.
