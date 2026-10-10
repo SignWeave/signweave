@@ -102,7 +102,7 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         Assert.Contains("get(id: string): Promise<RestaurantDetails>;", client);
-        Assert.Contains("path: `/restaurants/${encodeURIComponent(String(id))}`", client);
+        Assert.Contains("path: `/restaurants/${pathSegment(\"id\", id)}`", client);
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class RestClientEmitterTests
 
         var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("path: `/orders/${encodeURIComponent(String(orderId))}/lines/${encodeURIComponent(String(line))}`", client);
+        Assert.Contains("path: `/orders/${pathSegment(\"orderId\", orderId)}/lines/${pathSegment(\"line\", line)}`", client);
         Assert.DoesNotContain("${orderId}", client);
         Assert.DoesNotContain("${line}", client);
     }
@@ -177,7 +177,7 @@ public sealed class RestClientEmitterTests
         // The value is the rest of the path: its "/" separate segments and must stay.
         var client = EmitThings(path, PathParam("path"));
 
-        Assert.Contains("path: `/things/files/${String(path).split(\"/\").map(encodeURIComponent).join(\"/\")}`", client);
+        Assert.Contains("path: `/things/files/${pathRest(\"path\", path)}`", client);
         Assert.DoesNotContain("query:", client);
     }
 
@@ -190,7 +190,7 @@ public sealed class RestClientEmitterTests
         var client = EmitThings(path, PathParam("id", required: false, nullable: true));
 
         Assert.Contains("get(id?: string | null): Promise<void>;", client);
-        Assert.Contains("path: `/things/opt${id == null ? \"\" : \"/\" + encodeURIComponent(String(id))}`", client);
+        Assert.Contains("path: `/things/opt${hasPathValue(id) ? \"/\" + pathSegment(\"id\", id) : \"\"}`", client);
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public sealed class RestClientEmitterTests
         var client = EmitThings("files/{**path}", PathParam("path", required: false, nullable: true));
 
         Assert.Contains(
-            "path: `/things/files${path == null ? \"\" : \"/\" + String(path).split(\"/\").map(encodeURIComponent).join(\"/\")}`",
+            "path: `/things/files${hasPathValue(path) ? \"/\" + pathRest(\"path\", path) : \"\"}`",
             client);
     }
 
@@ -209,7 +209,7 @@ public sealed class RestClientEmitterTests
         var client = EmitThings("def/{page:int=1}", PathParam("page", PrimitiveKind.Int32));
 
         Assert.Contains("get(page: number): Promise<void>;", client);
-        Assert.Contains("path: `/things/def/${encodeURIComponent(String(page))}`", client);
+        Assert.Contains("path: `/things/def/${pathSegment(\"page\", page)}`", client);
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class RestClientEmitterTests
     {
         var client = EmitThings("{OrderId}/note", PathParam("orderId"));
 
-        Assert.Contains("path: `/things/${encodeURIComponent(String(orderId))}/note`", client);
+        Assert.Contains("path: `/things/${pathSegment(\"orderId\", orderId)}/note`", client);
     }
 
     [Fact]
@@ -272,7 +272,7 @@ public sealed class RestClientEmitterTests
             client.Replace("\r\n", "\n"));
         Assert.DoesNotContain("void response;", client);
         // A model whose only operation is void still needs the ApiError import.
-        Assert.Contains("import { ApiError } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { ApiError, pathSegment } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public sealed class RestClientEmitterTests
 
         var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("path: `/orders/${encodeURIComponent(String(id))}/note`", client);
+        Assert.Contains("path: `/orders/${pathSegment(\"id\", id)}/note`", client);
         Assert.DoesNotContain("api/v1/orders/${", client);
         Assert.Contains("path: `/api/v1/orders`", client);
     }

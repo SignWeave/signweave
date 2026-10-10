@@ -154,7 +154,7 @@ internal static class RestClientEmitter
 
         // Build path with substitution.
         var fullPath = "/" + Combine(resource.RoutePrefix, op.Path);
-        var pathExpr = BuildPathExpression(fullPath, pathParams, names);
+        var pathExpr = BuildPathExpression(fullPath, pathParams, names, new HashSet<string>());
 
         if (op.Form is { IsRaw: false } form)
             AppendFormData(sb, form, names);
@@ -239,19 +239,35 @@ internal static class RestClientEmitter
         => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2));
 
     /// <summary>
-    /// The runtime values the client calls: ApiError (single-response operations), readFile (file
-    /// arms) and tryReadJson (error arms with a JSON body).
+    /// The runtime values the client calls: ApiError (single-response operations), the path
+    /// helpers (path values), readFile (file arms) and tryReadJson (error arms with a JSON body).
     /// </summary>
     private static string BuildRuntimeImport(Model model)
     {
         var names = new List<string>();
         if (ModelNeedsApiError(model))
             names.Add("ApiError");
+        names.AddRange(PathHelpers(model));
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
             names.Add("readFile");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(IsLenientErrorArm))))
             names.Add("tryReadJson");
         return names.Count == 0 ? "" : "import { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
+    }
+
+    /// <summary>The runtime helpers the path expressions of the model call (ADR 0030), in the order of the import.</summary>
+    private static IEnumerable<string> PathHelpers(Model model)
+    {
+        var helpers = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var resource in model.Rest)
+        {
+            foreach (var op in resource.Operations)
+            {
+                var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
+                BuildPathExpression("/" + Combine(resource.RoutePrefix, op.Path), pathParams, new RestMethodNames(op), helpers);
+            }
+        }
+        return helpers;
     }
 
     /// <summary>A file arm (ADR 0026); a status that merged a file with other bodies is read as a file too.</summary>
@@ -318,28 +334,36 @@ internal static class RestClientEmitter
     ///   another route or add a query.</item>
     ///   <item>A catch-all value is the rest of the path, so each segment is encoded and the "/"
     ///   between them stay (#153).</item>
-    ///   <item>A segment the server can do without is left out, with the "/" before it, when the
-    ///   caller passes no value (#153).</item>
+    ///   <item>A segment the route matches without is left out, with the "/" before it, when the
+    ///   caller passes no value (#153). That is only possible at the end of the path, so it is
+    ///   left out only when every later segment is left out too (ADR 0030).</item>
     /// </list>
-    /// A placeholder without a path parameter stays as written.
+    /// A placeholder without a path parameter stays as written. Each runtime helper the
+    /// expression calls is added to <paramref name="helpers"/>, for the import.
     /// </summary>
-    private static string BuildPathExpression(string path, IReadOnlyList<RestParameter> pathParams, RestMethodNames names)
+    private static string BuildPathExpression(string path, IReadOnlyList<RestParameter> pathParams, RestMethodNames names, ISet<string> helpers)
     {
+        var parts = RouteTemplate.Parse(path);
+        RestParameter? ParameterOf(RoutePart part) => pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.Name));
+        var slots = RouteTemplate.Slots(parts, part => ParameterOf(part) is not null, part => MayHaveNoValue(part, ParameterOf(part)!));
+
         var sb = new StringBuilder("`");
-        foreach (var part in RouteTemplate.Parse(path))
+        for (var i = 0; i < parts.Count; i++)
         {
-            var p = pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.Name));
-            if (p is null)
+            if (slots[i] is not { } slot)
             {
-                sb.Append(part.Text);
+                sb.Append(parts[i].Text);
                 continue;
             }
 
-            var name = names.Parameter(p);
-            var value = part.IsCatchAll
-                ? $"String({name}).split(\"/\").map(encodeURIComponent).join(\"/\")"
-                : $"encodeURIComponent(String({name}))";
-            if (!CanBeLeftOut(part, p))
+            // The runtime helpers encode the value and refuse one that can never be a route
+            // value (ADR 0030). They get the parameter's name as the backend has it. Alone in
+            // its segment a value could be a dot segment; next to other text it cannot.
+            var p = ParameterOf(slot.Part)!;
+            var helper = slot.Part.IsCatchAll ? "pathRest" : slot.CanBeDotSegment ? "pathSegment" : "pathPart";
+            helpers.Add(helper);
+            var value = $"{helper}(\"{p.Name}\", {names.Parameter(p)}{(slot.Part.IsCatchAll && slot.StartsPath ? ", true" : "")})";
+            if (!slot.CanBeLeftOut)
             {
                 sb.Append("${").Append(value).Append('}');
                 continue;
@@ -348,16 +372,20 @@ internal static class RestClientEmitter
             var slash = sb[^1] == '/';
             if (slash)
                 sb.Length--;
-            sb.Append("${").Append(name).Append(" == null ? \"\" : ").Append(slash ? "\"/\" + " : "").Append(value).Append('}');
+            // A value for a later segment needs one here; then the helper refuses the missing one.
+            helpers.Add("hasPathValue");
+            var hasValue = string.Join(" || ", slot.Later.Select(later => ParameterOf(later)!).Prepend(p).Select(x => $"hasPathValue({names.Parameter(x)})"));
+            sb.Append("${").Append(hasValue).Append(" ? ").Append(slash ? "\"/\" + " : "").Append(value).Append(" : \"\"}");
         }
         return sb.Append('`').ToString();
     }
 
     /// <summary>
     /// True for an optional, default-valued or catch-all placeholder whose parameter the caller
-    /// may leave empty: the route matches without that segment.
+    /// may leave empty. Whether the segment can be left out then depends on where it stands
+    /// (<see cref="RouteSlot.CanBeLeftOut"/>).
     /// </summary>
-    private static bool CanBeLeftOut(RoutePart part, RestParameter p)
+    private static bool MayHaveNoValue(RoutePart part, RestParameter p)
         => (part.IsOptional || part.HasDefault || part.IsCatchAll) && (p.IsNullable || !p.IsRequired);
 
     private static string Combine(string prefix, string path)

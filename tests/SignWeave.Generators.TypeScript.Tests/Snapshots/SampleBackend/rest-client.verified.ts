@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { HttpAdapter } from "./runtime/http-adapter";
-import { ApiError, readFile, tryReadJson } from "./runtime/http-adapter";
+import { ApiError, hasPathValue, pathRest, pathSegment, readFile, tryReadJson } from "./runtime/http-adapter";
 import type { CancelOrderRequest, CrossProjectPing, EnumWire, HttpValidationProblemDetails, ItemDto, Order, Page, PlaceOrderRequest, ProblemDetails, RestaurantDetails, RestaurantSummary, UploadReceipt } from "./schema";
 
 export interface FilesClient {
@@ -18,7 +18,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
         async image(name: string): Promise<{ status: 200; body: Blob; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; unexpected: true }> {
             const response = await adapter.request({
                 method: "GET",
-                path: `/files/images/${encodeURIComponent(String(name))}`,
+                path: `/files/images/${pathSegment("name", name)}`,
             });
             switch (response.status) {
                 case 200: return { status: 200, body: await readFile(response) };
@@ -98,7 +98,7 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClient {
         async get(id: string): Promise<{ status: 200; body: ItemDto; unexpected?: false } | { status: 400; body?: string; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; unexpected: true }> {
             const response = await adapter.request({
                 method: "GET",
-                path: `/items/${encodeURIComponent(String(id))}`,
+                path: `/items/${pathSegment("id", id)}`,
             });
             switch (response.status) {
                 case 200: return { status: 200, body: JSON.parse(await response.text()) as ItemDto };
@@ -122,7 +122,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
         async cancel(id: string, body: CancelOrderRequest): Promise<Order> {
             const response = await adapter.request({
                 method: "POST",
-                path: `/orders/${encodeURIComponent(String(id))}/cancel`,
+                path: `/orders/${pathSegment("id", id)}/cancel`,
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body),
             });
@@ -132,7 +132,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
         async get(id: string): Promise<Order> {
             const response = await adapter.request({
                 method: "GET",
-                path: `/orders/${encodeURIComponent(String(id))}`,
+                path: `/orders/${pathSegment("id", id)}`,
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
             return JSON.parse(await response.text()) as Order;
@@ -182,7 +182,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
         async echo(rest: string): Promise<CrossProjectPing> {
             const response = await adapter.request({
                 method: "GET",
-                path: `/ping/echo/${String(rest).split("/").map(encodeURIComponent).join("/")}`,
+                path: `/ping/echo/${pathRest("rest", rest)}`,
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
             return JSON.parse(await response.text()) as CrossProjectPing;
@@ -198,7 +198,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
         async forget(id: string): Promise<void> {
             const response = await adapter.request({
                 method: "DELETE",
-                path: `/ping/${encodeURIComponent(String(id))}`,
+                path: `/ping/${pathSegment("id", id)}`,
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
             return;
@@ -206,7 +206,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
         async maybe(id?: string | null): Promise<CrossProjectPing> {
             const response = await adapter.request({
                 method: "GET",
-                path: `/ping/maybe${id == null ? "" : "/" + encodeURIComponent(String(id))}`,
+                path: `/ping/maybe${hasPathValue(id) ? "/" + pathSegment("id", id) : ""}`,
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
             return JSON.parse(await response.text()) as CrossProjectPing;
@@ -240,7 +240,7 @@ export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient
         async get(id: string): Promise<RestaurantDetails> {
             const response = await adapter.request({
                 method: "GET",
-                path: `/restaurants/${encodeURIComponent(String(id))}`,
+                path: `/restaurants/${pathSegment("id", id)}`,
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
             return JSON.parse(await response.text()) as RestaurantDetails;

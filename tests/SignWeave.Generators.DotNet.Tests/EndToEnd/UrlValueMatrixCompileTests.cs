@@ -83,6 +83,10 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
             SourceKind = RecordSourceKind.Record,
             Fields = [new FieldShape { Name = "Id", Type = new PrimitiveRef(PrimitiveKind.Int32), IsRequired = true, Filter = FilterMetadata.Empty }],
         };
+        // Contracts named like the checks on path values a client class declares itself (ADR 0030).
+        var namedLikeChecks = new[] { "PathSegment", "PathPart", "PathRest" }
+            .Select(name => thing with { Id = new TypeId("Test." + name), Name = name })
+            .ToList();
 
         // Every primitive, an enum, and a record (which no binder reads, but which must compile).
         TypeRef[] types =
@@ -119,12 +123,12 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
         return new Model
         {
             Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "UrlValues" },
-            Types = [kind, thing],
+            Types = [kind, thing, .. namedLikeChecks],
             Hubs = [],
             Rest =
             [
                 new RestResource { Name = "Matrix", RoutePrefix = "matrix", Operations = operations, Filter = FilterMetadata.Empty },
-                new RestResource { Name = "Names", RoutePrefix = "names", Operations = NameOperations(thing.Id), Filter = FilterMetadata.Empty },
+                new RestResource { Name = "Names", RoutePrefix = "names", Operations = NameOperations(thing.Id, namedLikeChecks.Select(type => type.Id)), Filter = FilterMetadata.Empty },
             ],
             Serialization = new SerializationContext
             {
@@ -140,7 +144,7 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
     /// a request body, and both kinds of form. Each has a catch-all and a query collection too,
     /// for the names those bring.
     /// </summary>
-    private static List<RestOperation> NameOperations(TypeId thing)
+    private static List<RestOperation> NameOperations(TypeId thing, IEnumerable<TypeId> namedLikeChecks)
     {
         // The fields, the parameters the method adds, its locals, the names it falls back to
         // when one of those is taken, and two keywords.
@@ -148,10 +152,14 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
         [
             "_http", "_json", "body", "form", "ct", "path", "query", "url", "request", "response", "content", "stream",
             "__body", "__form", "__ct", "__item", "__s", "__seg_rest", "event", "class",
+            // The client class's own checks on path values (ADR 0030).
+            "PathSegment", "PathPart", "PathRest",
         ];
         var text = new PrimitiveRef(PrimitiveKind.String);
         RestParameter[] parameters =
         [
+            new() { Name = "id", Type = text, Location = RestParameterLocation.Path, IsRequired = true },
+            new() { Name = "part", Type = text, Location = RestParameterLocation.Path, IsRequired = true },
             new() { Name = "rest", Type = text, Location = RestParameterLocation.Path, IsRequired = true },
             .. names.Select(name => new RestParameter { Name = name, Type = text, Location = RestParameterLocation.Query, IsRequired = true }),
             new() { Name = "list", Type = new ListTypeRef { Element = text, Shape = CollectionShape.ReadOnlyList }, Location = RestParameterLocation.Query, IsRequired = true },
@@ -173,7 +181,7 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
         {
             Name = name,
             Method = method,
-            Path = name + "/{*rest}",
+            Path = name + "/{id}/v{part}/{*rest}",
             Parameters = parameters,
             Responses = responses,
             Filter = FilterMetadata.Empty,
@@ -186,6 +194,8 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
             Named("WithBody", RestMethod.Post, several) with { Body = new RestBody { Type = body, ContentType = "application/json" } },
             Named("WithForm", RestMethod.Post, one) with { Form = form },
             Named("WithRawForm", RestMethod.Post, one) with { Form = new RestForm { IsRaw = true } },
+            // A contract of a check's name next to the check, in one class.
+            .. namedLikeChecks.Select((type, index) => Named("Returns" + index, RestMethod.Get, [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = type } }])),
         ];
     }
 

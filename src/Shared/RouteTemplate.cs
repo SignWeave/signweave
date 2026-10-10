@@ -9,6 +9,27 @@ namespace SignWeave.Routing;
 internal sealed record RoutePart(string Text, string? ParameterName = null, bool IsCatchAll = false, bool IsOptional = false, bool HasDefault = false);
 
 /// <summary>
+/// Where a placeholder that takes a path value stands in the path, which decides what its value
+/// may be (ADR 0030). The REST emitters share it, so every client refuses the same values.
+/// </summary>
+/// <param name="Part">The placeholder.</param>
+/// <param name="CanBeDotSegment">
+/// The value can be a whole path segment "." or "..": the placeholder is alone in its segment,
+/// or with dots only.
+/// </param>
+/// <param name="StartsPath">Nothing but "/" stands before the placeholder.</param>
+/// <param name="CanBeLeftOut">
+/// The route matches without this segment: the caller may pass no value, and nothing that is
+/// always sent comes after it. ASP.NET Core matches an optional or default-valued segment that
+/// is missing only at the end of the path.
+/// </param>
+/// <param name="Later">
+/// The placeholders after this one, when it can be left out. All of them can be left out too,
+/// and this one only together with them: a value for a later one needs a value here.
+/// </param>
+internal sealed record RouteSlot(RoutePart Part, bool CanBeDotSegment, bool StartsPath, bool CanBeLeftOut, IReadOnlyList<RoutePart> Later);
+
+/// <summary>
 /// Reads the placeholders of an ASP.NET Core route template (#153): <c>{name}</c>, constraints
 /// (<c>{id:int:min(1)}</c>), optional (<c>{id?}</c>), default-valued (<c>{page=1}</c>) and
 /// catch-all (<c>{*path}</c>, <c>{**path}</c>). The extractor and the REST emitters share it, so
@@ -51,6 +72,71 @@ internal static class RouteTemplate
         if (literal.Length > 0)
             parts.Add(new RoutePart(literal.ToString()));
         return parts;
+    }
+
+    /// <summary>
+    /// The slot of every part of a parsed template, in the same order; null for a part that takes
+    /// no path value.
+    /// </summary>
+    /// <param name="parts">The parsed template.</param>
+    /// <param name="takesValue">Whether a placeholder is filled by a path parameter. One that is not stays as written.</param>
+    /// <param name="mayHaveNoValue">
+    /// Whether the caller may pass no value for a placeholder: its kind is optional, default-valued
+    /// or catch-all, and its parameter admits null.
+    /// </param>
+    public static IReadOnlyList<RouteSlot?> Slots(IReadOnlyList<RoutePart> parts, Func<RoutePart, bool> takesValue, Func<RoutePart, bool> mayHaveNoValue)
+    {
+        bool IsSlot(RoutePart part) => part.ParameterName is not null && takesValue(part);
+        bool IsAlwaysSent(RoutePart part) => IsSlot(part) ? !mayHaveNoValue(part) : part.Text.Any(c => c != '/');
+
+        var slots = new RouteSlot?[parts.Count];
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (!IsSlot(parts[i]))
+                continue;
+
+            var canBeLeftOut = mayHaveNoValue(parts[i]) && !parts.Skip(i + 1).Any(IsAlwaysSent);
+            slots[i] = new RouteSlot(
+                parts[i],
+                CanBeDotSegment: RestOfSegment(parts, i) is { } rest && rest.All(c => c == '.'),
+                StartsPath: parts.Take(i).All(part => part.ParameterName is null && part.Text.All(c => c == '/')),
+                canBeLeftOut,
+                Later: canBeLeftOut ? parts.Skip(i + 1).Where(IsSlot).ToList() : []);
+        }
+        return slots;
+    }
+
+    /// <summary>
+    /// The text that shares a path segment with the placeholder at <paramref name="index"/>, or
+    /// null when another placeholder is in the segment as well.
+    /// </summary>
+    private static string? RestOfSegment(IReadOnlyList<RoutePart> parts, int index)
+    {
+        var before = string.Empty;
+        if (index > 0)
+        {
+            if (parts[index - 1].ParameterName is not null)
+                return null;
+            before = parts[index - 1].Text;
+            before = before[(before.LastIndexOf('/') + 1)..];
+            // Without a "/" the literal belongs to the segment whole, and so does what is before it.
+            if (before.Length == parts[index - 1].Text.Length && index > 1)
+                return null;
+        }
+
+        var after = string.Empty;
+        if (index + 1 < parts.Count)
+        {
+            if (parts[index + 1].ParameterName is not null)
+                return null;
+            after = parts[index + 1].Text;
+            var slash = after.IndexOf('/');
+            if (slash < 0 && index + 2 < parts.Count)
+                return null;
+            after = slash < 0 ? after : after[..slash];
+        }
+
+        return before + after;
     }
 
     /// <summary>

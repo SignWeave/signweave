@@ -53,6 +53,55 @@ function fileName(disposition: string | null): string | undefined {
 }
 
 /**
+ * Whether a path value is there: not null, not undefined and not the empty string. A segment the
+ * route matches without is left out when it has no value.
+ */
+export function hasPathValue(value: unknown): boolean {
+    return value != null && String(value) !== "";
+}
+
+/**
+ * A path value that is a whole segment, percent-encoded. Throws a RangeError for a value that can
+ * never be a route value: none at all, or a dot segment ("." or ".."). A URL does not send a dot
+ * segment, it resolves it as "this level" or "one level up", so the request would reach another route.
+ */
+export function pathSegment(name: string, value: unknown): string {
+    const text = value == null ? "" : String(value);
+    if (text === "" || text === "." || text === "..")
+        throw new RangeError(`The path value '${name}' must not be ${text === "" ? "empty" : `"${text}"`}.`);
+    return encodeURIComponent(text);
+}
+
+/**
+ * A path value that is part of a segment, percent-encoded. Throws a RangeError for no value. With
+ * the text around it, it is never a dot segment.
+ */
+export function pathPart(name: string, value: unknown): string {
+    const text = value == null ? "" : String(value);
+    if (text === "") throw new RangeError(`The path value '${name}' must not be empty.`);
+    return encodeURIComponent(text);
+}
+
+/**
+ * The value of a catch-all placeholder, which is the rest of the path: its "/" stay and each
+ * segment is percent-encoded. It may be empty, but none of its segments may be "." or "..". Where
+ * it starts the path it must not start with "/" either: that would name another root, or another host.
+ */
+export function pathRest(name: string, value: unknown, startsPath = false): string {
+    const text = value == null ? "" : String(value);
+    if (startsPath && text.startsWith("/"))
+        throw new RangeError(`The path value '${name}' starts the path and must not start with "/".`);
+    return text
+        .split("/")
+        .map((segment) => {
+            if (segment === "." || segment === "..")
+                throw new RangeError(`The path value '${name}' must not contain the segment "${segment}".`);
+            return encodeURIComponent(segment);
+        })
+        .join("/");
+}
+
+/**
  * Reads the JSON body of an error response the operation declares. A proxy or CDN in front of the
  * backend can answer the same status with plain text, HTML or nothing, so this never throws: it
  * returns undefined for an empty body, a Content-Type that isn't JSON, or malformed JSON. A

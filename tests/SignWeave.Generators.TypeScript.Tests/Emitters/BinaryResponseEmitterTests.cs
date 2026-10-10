@@ -56,7 +56,7 @@ public sealed class BinaryResponseEmitterTests
         Assert.Contains("download(name: string): Promise<Blob>;", client);
         Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());", client);
         Assert.Contains("return readFile(response);", client);
-        Assert.Contains("import { ApiError, readFile } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { ApiError, pathSegment, readFile } from \"./runtime/http-adapter\";", client);
         Assert.DoesNotContain("JSON.parse", client);
     }
 
@@ -68,7 +68,7 @@ public sealed class BinaryResponseEmitterTests
         Assert.Contains("{ status: 200; body: Blob; unexpected?: false } | { status: 404; body?: Problem; unexpected?: false }", client);
         Assert.Contains("case 200: return { status: 200, body: await readFile(response) };", client);
         Assert.Contains("case 404: { const __body = await tryReadJson<Problem>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }", client);
-        Assert.Contains("import { readFile, tryReadJson } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { pathSegment, readFile, tryReadJson } from \"./runtime/http-adapter\";", client);
         Assert.Contains("import type { Problem } from \"./schema\";", client);
     }
 

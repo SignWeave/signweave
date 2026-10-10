@@ -196,8 +196,12 @@ A `{placeholder}` in an action's template, or in the controller's `[Route]` pref
 | `pages/{page=1}` with `int page` | `page(2)` | `/pages/2` |
 
 - **Catch-all:** the value is the rest of the path, so the `/` between its segments stay and each segment is encoded.
-- **Optional and default-valued segments:** the segment is left out when the caller passes no value. That needs a parameter the caller *can* leave out (nullable, or with a default value); a non-nullable one is always sent.
+- **Optional and default-valued segments:** the segment is left out when the caller passes no value. That needs a parameter the caller *can* leave out (nullable, or with a default value); a non-nullable one is always sent. ASP.NET Core matches a missing segment only at the end of the path, so a segment that something follows needs a value (`mid/{x?}/tail`), and of several optional segments at the end an earlier one needs a value when a later one has one.
 - **Order:** parameters without a default come first, so an optional route parameter follows the required ones and the body.
+- **Refused values:** a value that can never be a route value is refused before the request, because the request would reach another route (ADR 0030). TypeScript throws a `RangeError`, .NET an `ArgumentException`.
+  - No value (`null`, `undefined`, empty) for a segment the route needs.
+  - `.` or `..` as a whole segment, also as one segment of a catch-all value: a URL resolves them instead of sending them. As part of a segment they are sent (`v{version}` with `..` is `v..`).
+  - A leading `/` in a catch-all value that starts the path (`{**rest}` without a prefix): it would name another root, or another host.
 
 ## 401 and 403 from `[Authorize]`
 

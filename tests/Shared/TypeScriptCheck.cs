@@ -29,6 +29,42 @@ internal static class TypeScriptCheck
 
     /// <summary>Fails with the compiler's output unless the files type-check together.</summary>
     public static void AssertTypeChecks(IEnumerable<(string RelativePath, string Contents)> files)
+        => InWorkFolder(files, """{ "extends": "../../tsconfig.base.json", "include": ["**/*.ts"] }""", Compile);
+
+    /// <summary>
+    /// Compiles the files, runs one of them with Node and returns what it printed. For what a
+    /// type check cannot show, such as the request a generated client makes.
+    /// </summary>
+    /// <param name="files">The generated files and the script.</param>
+    /// <param name="script">The script's path among the files, e.g. <c>main.ts</c>.</param>
+    public static string Run(IEnumerable<(string RelativePath, string Contents)> files, string script)
+    {
+        // Compiled to CommonJS, where a relative import needs no file extension, as the
+        // generated code writes it for a bundler.
+        const string Config = """
+            {
+              "extends": "../../tsconfig.base.json",
+              "compilerOptions": { "noEmit": false, "outDir": "out", "module": "Node16", "moduleResolution": "Node16", "verbatimModuleSyntax": false },
+              "include": ["**/*.ts"]
+            }
+            """;
+        return InWorkFolder(files, Config, work =>
+        {
+            Compile(work);
+            var (exitCode, output) = Node(work, Path.Combine("out", Path.ChangeExtension(script, ".js")));
+            Xunit.Assert.True(exitCode == 0, $"node {script} failed (exit code {exitCode}):\n{output}");
+            return output;
+        });
+    }
+
+    private static void InWorkFolder(IEnumerable<(string RelativePath, string Contents)> files, string config, Action<string> action)
+        => InWorkFolder(files, config, work =>
+        {
+            action(work);
+            return 0;
+        });
+
+    private static T InWorkFolder<T>(IEnumerable<(string RelativePath, string Contents)> files, string config, Func<string, T> action)
     {
         Xunit.Assert.True(File.Exists(Compiler), $"{Compiler} is missing; run `npm ci` in tests/TypeScriptCheck.");
 
@@ -43,12 +79,9 @@ internal static class TypeScriptCheck
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, contents);
             }
-            File.WriteAllText(
-                Path.Combine(work, "tsconfig.json"),
-                """{ "extends": "../../tsconfig.base.json", "include": ["**/*.ts"] }""");
+            File.WriteAllText(Path.Combine(work, "tsconfig.json"), config);
 
-            var (exitCode, output) = Run(work);
-            Xunit.Assert.True(exitCode == 0, $"tsc reported errors (exit code {exitCode}):\n{output}");
+            return action(work);
         }
         finally
         {
@@ -63,7 +96,13 @@ internal static class TypeScriptCheck
         }
     }
 
-    private static (int ExitCode, string Output) Run(string work)
+    private static void Compile(string work)
+    {
+        var (exitCode, output) = Node(work, Compiler, "--project", work, "--pretty", "false");
+        Xunit.Assert.True(exitCode == 0, $"tsc reported errors (exit code {exitCode}):\n{output}");
+    }
+
+    private static (int ExitCode, string Output) Node(string work, params string[] arguments)
     {
         var start = new ProcessStartInfo("node")
         {
@@ -73,22 +112,19 @@ internal static class TypeScriptCheck
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        start.ArgumentList.Add(Compiler);
-        start.ArgumentList.Add("--project");
-        start.ArgumentList.Add(work);
-        start.ArgumentList.Add("--pretty");
-        start.ArgumentList.Add("false");
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Failed to start node.");
-        // tsc writes its diagnostics to stdout. Both streams are read while it runs, so a full
-        // pipe cannot block it.
+        // tsc writes its diagnostics to stdout. Both streams are read while the process runs, so
+        // a full pipe cannot block it.
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
 
         if (!process.WaitForExit(Timeout))
         {
             process.Kill(entireProcessTree: true);
-            Xunit.Assert.Fail($"tsc did not finish within {Timeout.TotalMinutes} minutes.");
+            Xunit.Assert.Fail($"node {arguments[0]} did not finish within {Timeout.TotalMinutes} minutes.");
         }
 
         return (process.ExitCode, (stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult()).Trim());

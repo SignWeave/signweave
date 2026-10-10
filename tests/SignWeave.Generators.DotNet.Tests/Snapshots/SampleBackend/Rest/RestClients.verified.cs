@@ -43,7 +43,7 @@ public sealed class FilesClient : IFilesClient
 
     public async global::System.Threading.Tasks.Task<FilesImageResult> ImageAsync(string name, global::System.Threading.CancellationToken ct = default)
     {
-        var __seg_name = global::System.Uri.EscapeDataString(name);
+        var __seg_name = global::System.Uri.EscapeDataString(PathSegment(name, "name"));
         var path = $"files/images/{__seg_name}";
         var url = path;
         var response = await _http.GetAsync(url, global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
@@ -142,6 +142,20 @@ public sealed class FilesClient : IFilesClient
         {
             return default;
         }
+    }
+
+    /// <summary>
+    /// A path value that is a whole segment. Refuses a value that can never be a route value:
+    /// none at all, and "." or "..", which a URL resolves as "this level" and "one level up"
+    /// instead of sending them, so that the request would reach another route.
+    /// </summary>
+    private static string PathSegment(string? text, string parameterName)
+    {
+        if (string.IsNullOrEmpty(text))
+            throw new global::System.ArgumentException("A path value must not be empty.", parameterName);
+        if (text == "." || text == "..")
+            throw new global::System.ArgumentException("A path value must not be \"" + text + "\": a URL resolves it instead of sending it.", parameterName);
+        return text!;
     }
 
 }
@@ -367,7 +381,7 @@ public sealed class PingClient : IPingClient
 
     public async global::System.Threading.Tasks.Task<CrossProjectPing> EchoAsync(string rest, global::System.Threading.CancellationToken ct = default)
     {
-        var __seg_rest = string.Join("/", global::System.Linq.Enumerable.Select(rest.Split('/'), __s => global::System.Uri.EscapeDataString(__s)));
+        var __seg_rest = string.Join("/", global::System.Linq.Enumerable.Select(PathRest(rest, "rest").Split('/'), __s => global::System.Uri.EscapeDataString(__s)));
         var path = $"ping/echo/{__seg_rest}";
         var url = path;
         var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
@@ -390,7 +404,7 @@ public sealed class PingClient : IPingClient
 
     public async global::System.Threading.Tasks.Task ForgetAsync(string id, global::System.Threading.CancellationToken ct = default)
     {
-        var __seg_id = global::System.Uri.EscapeDataString(id);
+        var __seg_id = global::System.Uri.EscapeDataString(PathSegment(id, "id"));
         var path = $"ping/{__seg_id}";
         var url = path;
         var response = await _http.DeleteAsync(url, ct).ConfigureAwait(false);
@@ -399,7 +413,7 @@ public sealed class PingClient : IPingClient
 
     public async global::System.Threading.Tasks.Task<CrossProjectPing> MaybeAsync(string? id = null, global::System.Threading.CancellationToken ct = default)
     {
-        var __seg_id = id is null ? string.Empty : "/" + global::System.Uri.EscapeDataString(id);
+        var __seg_id = string.IsNullOrEmpty(id) ? string.Empty : "/" + global::System.Uri.EscapeDataString(PathSegment(id, "id"));
         var path = $"ping/maybe{__seg_id}";
         var url = path;
         var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
@@ -439,6 +453,39 @@ public sealed class PingClient : IPingClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
+    }
+
+    /// <summary>
+    /// A path value that is a whole segment. Refuses a value that can never be a route value:
+    /// none at all, and "." or "..", which a URL resolves as "this level" and "one level up"
+    /// instead of sending them, so that the request would reach another route.
+    /// </summary>
+    private static string PathSegment(string? text, string parameterName)
+    {
+        if (string.IsNullOrEmpty(text))
+            throw new global::System.ArgumentException("A path value must not be empty.", parameterName);
+        if (text == "." || text == "..")
+            throw new global::System.ArgumentException("A path value must not be \"" + text + "\": a URL resolves it instead of sending it.", parameterName);
+        return text!;
+    }
+
+    /// <summary>
+    /// A catch-all value, which is the rest of the path. It may be empty, but none of its
+    /// segments may be "." or "..". Where it starts the path it must not start with "/"
+    /// either: that would name another root, or another host.
+    /// </summary>
+    private static string PathRest(string? text, string parameterName, bool startsPath = false)
+    {
+        if (text is null)
+            throw new global::System.ArgumentNullException(parameterName);
+        if (startsPath && text.StartsWith("/", global::System.StringComparison.Ordinal))
+            throw new global::System.ArgumentException("A path value that starts the path must not start with \"/\".", parameterName);
+        foreach (var segment in text.Split('/'))
+        {
+            if (segment == "." || segment == "..")
+                throw new global::System.ArgumentException("A path value must not contain the segment \"" + segment + "\": a URL resolves it instead of sending it.", parameterName);
+        }
+        return text;
     }
 
 }

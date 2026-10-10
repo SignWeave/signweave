@@ -17,7 +17,9 @@ internal sealed class RestMethodNames
     private readonly HashSet<string> _taken;
     private readonly Dictionary<string, string> _segments = new(StringComparer.Ordinal);
 
-    public RestMethodNames(RestOperation op)
+    /// <param name="op">The operation the method is generated for.</param>
+    /// <param name="className">The client class the method is a member of.</param>
+    public RestMethodNames(RestOperation op, string className)
     {
         // Only the parameters of the generated method: a header or a cookie parameter is not one.
         _taken = new HashSet<string>(
@@ -27,6 +29,12 @@ internal sealed class RestMethodNames
         // A field needs no other name: a parameter that hides it is bypassed with "this.".
         Http = _taken.Contains("_http") ? "this._http" : "_http";
         Json = _taken.Contains("_json") ? "this._json" : "_json";
+
+        // Nor does a static method of the class: it is reached through the class.
+        string Static(string method) => _taken.Contains(method) ? className + "." + method : method;
+        PathSegment = Static(PathSegmentMethod);
+        PathPart = Static(PathPartMethod);
+        PathRest = Static(PathRestMethod);
 
         // The parameters first: they are in the signature, so they get the plainer names.
         Body = Take("body");
@@ -45,8 +53,20 @@ internal sealed class RestMethodNames
         SegmentPart = Take("__s");
     }
 
+    /// <summary>The names of the client class's checks on path values (ADR 0030).</summary>
+    public const string PathSegmentMethod = "PathSegment", PathPartMethod = "PathPart", PathRestMethod = "PathRest";
+
     /// <summary>The <c>HttpClient</c> field.</summary>
     public string Http { get; }
+
+    /// <summary>The check of a path value that is a whole segment.</summary>
+    public string PathSegment { get; }
+
+    /// <summary>The check of a path value that is part of a segment.</summary>
+    public string PathPart { get; }
+
+    /// <summary>The check of a catch-all value.</summary>
+    public string PathRest { get; }
 
     /// <summary>The <c>JsonSerializerOptions</c> field.</summary>
     public string Json { get; }

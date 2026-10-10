@@ -66,7 +66,7 @@ internal static class RestClientEmitter
         var useDefaultsHelper = propertyPolicyExpr != "null"
             || model.Serialization.Rest.StringEnumsEnabled;
 
-        sb.Append("public sealed class ").Append(resource.Name).Append("Client : I").Append(resource.Name).AppendLine("Client");
+        sb.Append("public sealed class ").Append(ClassName(resource)).Append(" : I").Append(resource.Name).AppendLine("Client");
         sb.AppendLine("{");
         sb.AppendLine("    private readonly global::System.Net.Http.HttpClient _http;");
         sb.AppendLine("    private readonly global::System.Text.Json.JsonSerializerOptions _json;");
@@ -81,9 +81,11 @@ internal static class RestClientEmitter
         sb.AppendLine("    }");
         sb.AppendLine();
 
+        // The checks on path values the methods call; the class declares them at its end.
+        var pathChecks = new HashSet<string>(StringComparer.Ordinal);
         foreach (var op in resource.Operations)
         {
-            AppendMethodBody(sb, resource, op, model, typeNames);
+            AppendMethodBody(sb, resource, op, model, typeNames, pathChecks);
         }
 
         if (useDefaultsHelper)
@@ -104,8 +106,12 @@ internal static class RestClientEmitter
         if (HasLenientErrorArm(resource))
             AppendTryReadJson(sb);
 
+        AppendPathChecks(sb, pathChecks);
+
         sb.AppendLine("}").AppendLine();
     }
+
+    private static string ClassName(RestResource resource) => resource.Name + "Client";
 
     /// <summary>The reader of a declared error body (ADR 0027), emitted into each client class that has one.</summary>
     private static void AppendTryReadJson(StringBuilder sb)
@@ -147,7 +153,8 @@ internal static class RestClientEmitter
         _ => "null", // PascalCase / AsWritten → .NET default (no policy applied)
     };
 
-    private static void AppendMethodBody(StringBuilder sb, RestResource resource, RestOperation op, Model model, TypeNameResolver typeNames)
+    private static void AppendMethodBody(
+        StringBuilder sb, RestResource resource, RestOperation op, Model model, TypeNameResolver typeNames, ISet<string> pathChecks)
     {
         // The implementation carries [Obsolete] too, so call sites typed as the
         // concrete client class (not just the interface) also get CS0618/CS0619.
@@ -159,14 +166,14 @@ internal static class RestClientEmitter
 
         // Every name the method declares itself comes from here, so that it steps aside for an
         // action parameter of the same name (#159).
-        var names = new RestMethodNames(op);
+        var names = new RestMethodNames(op, ClassName(resource));
         var (http, json, ct) = (names.Http, names.Json, names.CancellationToken);
         var (url, request, response, content) = (names.Url, names.Request, names.Response, names.Content);
 
         var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
         var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
 
-        AppendPath(sb, names, Combine(resource.RoutePrefix, op.Path), pathParams, model);
+        AppendPath(sb, names, Combine(resource.RoutePrefix, op.Path), pathParams, model, pathChecks);
 
         if (queryParams.Count > 0)
         {
@@ -304,39 +311,39 @@ internal static class RestClientEmitter
     /// <list type="bullet">
     ///   <item>A catch-all value is the rest of the path: each segment is escaped and the "/"
     ///   between them stay (#153).</item>
-    ///   <item>A segment the server can do without is left out, with the "/" before it, when the
-    ///   caller passes no value (#153).</item>
+    ///   <item>A segment the route matches without is left out, with the "/" before it, when the
+    ///   caller passes no value (#153). That is only possible at the end of the path, so it is
+    ///   left out only when every later segment is left out too (ADR 0030).</item>
     /// </list>
     /// A placeholder without a path parameter stays as written.
     /// </summary>
-    private static void AppendPath(StringBuilder sb, RestMethodNames names, string fullPath, IReadOnlyList<RestParameter> pathParams, Model model)
+    private static void AppendPath(
+        StringBuilder sb, RestMethodNames names, string fullPath, IReadOnlyList<RestParameter> pathParams, Model model, ISet<string> pathChecks)
     {
+        var parts = RouteTemplate.Parse(fullPath);
+        RestParameter? ParameterOf(RoutePart part) => pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.Name));
+        var slots = RouteTemplate.Slots(parts, part => ParameterOf(part) is not null, part => MayHaveNoValue(part, ParameterOf(part)!));
+
         var path = new StringBuilder();
         var interpolated = false;
-        foreach (var part in RouteTemplate.Parse(fullPath))
+        for (var i = 0; i < parts.Count; i++)
         {
-            var p = pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.Name));
-            if (p is null)
+            if (slots[i] is not { } slot)
             {
-                path.Append(EscapeForInterpolatedStringLiteral(part.Text));
+                path.Append(EscapeForInterpolatedStringLiteral(parts[i].Text));
                 continue;
             }
 
-            var parameter = CSharpIdentifier.Escape(p.Name);
-            // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
-            var nullable = p.IsNullable || !p.IsRequired;
-            var value = BuildSegmentExpression(names, nullable ? UrlValue.Unwrap(parameter, p.Type, model) : parameter, p.Type, part.IsCatchAll, model);
-            if (CanBeLeftOut(part, p))
+            var p = ParameterOf(slot.Part)!;
+            var value = BuildSegmentExpression(names, slot, p, model, pathChecks);
+            if (slot.CanBeLeftOut)
             {
                 var slash = path.Length > 0 && path[^1] == '/';
                 if (slash)
                     path.Length--;
-                value = $"{parameter} is null ? string.Empty : {(slash ? "\"/\" + " : "")}{value}";
-            }
-            else if (nullable)
-            {
-                // The route needs the segment, although the signature admits null.
-                value = $"{parameter} is null ? throw new global::System.ArgumentNullException(nameof({parameter})) : {value}";
+                // A value for a later segment needs one here; then the expression refuses null.
+                var noValue = string.Join(" && ", slot.Later.Select(later => ParameterOf(later)!).Prepend(p).Select(HasNoValue));
+                value = $"{noValue} ? string.Empty : {(slash ? "\"/\" + " : "")}{value}";
             }
 
             var segment = names.Segment(p);
@@ -355,21 +362,136 @@ internal static class RestClientEmitter
     }
 
     /// <summary>
-    /// True for an optional, default-valued or catch-all placeholder whose parameter the caller
-    /// may leave empty: the route matches without that segment.
+    /// True for an optional, default-valued or catch-all placeholder whose parameter admits
+    /// null: the caller may pass no value for it. Whether the segment can be left out then
+    /// depends on where it stands (<see cref="RouteSlot.CanBeLeftOut"/>).
     /// </summary>
-    private static bool CanBeLeftOut(RoutePart part, RestParameter p)
+    private static bool MayHaveNoValue(RoutePart part, RestParameter p)
         => (part.IsOptional || part.HasDefault || part.IsCatchAll) && (p.IsNullable || !p.IsRequired);
 
-    /// <summary>The escaped segment for a value that is not null (ADR 0029 for its text).</summary>
-    private static string BuildSegmentExpression(RestMethodNames names, string value, TypeRef type, bool isCatchAll, Model model)
+    /// <summary>The test for "no value": null, and for a string the empty string too.</summary>
+    private static string HasNoValue(RestParameter p)
+    {
+        var parameter = CSharpIdentifier.Escape(p.Name);
+        return p.Type is PrimitiveRef { Kind: PrimitiveKind.String } ? $"string.IsNullOrEmpty({parameter})" : $"{parameter} is null";
+    }
+
+    /// <summary>
+    /// The escaped segment for a path parameter: its text (ADR 0029), checked where it could be
+    /// a value that is never a route value (ADR 0030). For a segment that can be left out, the
+    /// expression is for the case that it is not. Each check it calls is added to
+    /// <paramref name="pathChecks"/>, for the class to declare.
+    /// </summary>
+    private static string BuildSegmentExpression(RestMethodNames names, RouteSlot slot, RestParameter p, Model model, ISet<string> pathChecks)
     {
         const string Escape = "global::System.Uri.EscapeDataString";
-        var text = UrlValue.Text(value, type, model);
-        // A catch-all value is the rest of the path, so its "/" stay and each segment is escaped.
-        return isCatchAll
-            ? $"string.Join(\"/\", global::System.Linq.Enumerable.Select({text}.Split('/'), {names.SegmentPart} => {Escape}({names.SegmentPart})))"
-            : $"{Escape}({text})";
+        var parameter = CSharpIdentifier.Escape(p.Name);
+        // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
+        var nullable = p.IsNullable || !p.IsRequired;
+        var text = UrlValue.Text(nullable ? UrlValue.Unwrap(parameter, p.Type, model) : parameter, p.Type, model);
+        var name = "\"" + p.Name + "\"";
+
+        if (slot.Part.IsCatchAll)
+        {
+            // The rest of the path: its "/" stay and each segment is escaped (#153).
+            var rest = text;
+            if (UrlValue.CanBeAnyText(p.Type, model))
+            {
+                pathChecks.Add(RestMethodNames.PathRestMethod);
+                rest = $"{names.PathRest}({text}, {name}{(slot.StartsPath ? ", startsPath: true" : "")})";
+            }
+            return $"string.Join(\"/\", global::System.Linq.Enumerable.Select({rest}.Split('/'), {names.SegmentPart} => {Escape}({names.SegmentPart})))";
+        }
+
+        // Alone in its segment a value could be a dot segment. Next to other text it cannot,
+        // and only must not be empty.
+        var (method, check) = slot.CanBeDotSegment
+            ? (RestMethodNames.PathSegmentMethod, names.PathSegment)
+            : (RestMethodNames.PathPartMethod, names.PathPart);
+
+        // Null where the route needs a value, although the signature admits it: the segment
+        // cannot be left out, or only together with later ones. Null is refused like an empty value.
+        if (nullable && !(slot.CanBeLeftOut && slot.Later.Count == 0))
+        {
+            pathChecks.Add(method);
+            var orNull = text == parameter ? parameter : $"{parameter} is null ? null : {text}";
+            return $"{Escape}({check}({orNull}, {name}))";
+        }
+
+        if (!UrlValue.CanBeAnyText(p.Type, model))
+            return $"{Escape}({text})";
+
+        pathChecks.Add(method);
+        return $"{Escape}({check}({text}, {name}))";
+    }
+
+    /// <summary>
+    /// The checks on path values (ADR 0030) a client class calls, as private members of it: a
+    /// type of their own could have the name of a contract.
+    /// </summary>
+    private static void AppendPathChecks(StringBuilder sb, ISet<string> pathChecks)
+    {
+        if (pathChecks.Contains(RestMethodNames.PathSegmentMethod))
+        {
+            sb.AppendLine("""
+                    /// <summary>
+                    /// A path value that is a whole segment. Refuses a value that can never be a route value:
+                    /// none at all, and "." or "..", which a URL resolves as "this level" and "one level up"
+                    /// instead of sending them, so that the request would reach another route.
+                    /// </summary>
+                    private static string PathSegment(string? text, string parameterName)
+                    {
+                        if (string.IsNullOrEmpty(text))
+                            throw new global::System.ArgumentException("A path value must not be empty.", parameterName);
+                        if (text == "." || text == "..")
+                            throw new global::System.ArgumentException("A path value must not be \"" + text + "\": a URL resolves it instead of sending it.", parameterName);
+                        return text!;
+                    }
+
+                """);
+        }
+
+        if (pathChecks.Contains(RestMethodNames.PathPartMethod))
+        {
+            sb.AppendLine("""
+                    /// <summary>
+                    /// A path value that is part of a segment. It must not be empty; with the text around it
+                    /// it is never "." or "..".
+                    /// </summary>
+                    private static string PathPart(string? text, string parameterName)
+                    {
+                        if (string.IsNullOrEmpty(text))
+                            throw new global::System.ArgumentException("A path value must not be empty.", parameterName);
+                        return text!;
+                    }
+
+                """);
+        }
+
+        if (pathChecks.Contains(RestMethodNames.PathRestMethod))
+        {
+            sb.AppendLine("""
+                    /// <summary>
+                    /// A catch-all value, which is the rest of the path. It may be empty, but none of its
+                    /// segments may be "." or "..". Where it starts the path it must not start with "/"
+                    /// either: that would name another root, or another host.
+                    /// </summary>
+                    private static string PathRest(string? text, string parameterName, bool startsPath = false)
+                    {
+                        if (text is null)
+                            throw new global::System.ArgumentNullException(parameterName);
+                        if (startsPath && text.StartsWith("/", global::System.StringComparison.Ordinal))
+                            throw new global::System.ArgumentException("A path value that starts the path must not start with \"/\".", parameterName);
+                        foreach (var segment in text.Split('/'))
+                        {
+                            if (segment == "." || segment == "..")
+                                throw new global::System.ArgumentException("A path value must not contain the segment \"" + segment + "\": a URL resolves it instead of sending it.", parameterName);
+                        }
+                        return text;
+                    }
+
+                """);
+        }
     }
 
     /// <summary>
@@ -599,7 +721,7 @@ internal static class RestClientEmitter
         // ordering (TS1016).
         var parts = new List<string>();
         // The names of the parameters the method adds itself; they step aside for the action's (#159).
-        var names = new RestMethodNames(op);
+        var names = new RestMethodNames(op, ClassName(resource));
 
         // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && x.IsRequired))

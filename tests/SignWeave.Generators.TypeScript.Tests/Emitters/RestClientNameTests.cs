@@ -70,7 +70,7 @@ public sealed class RestClientNameTests
     {
         Assert.Contains("async byResponse(response: string): Promise<ItemDto> {", Client);
         Assert.Contains("const __response = await adapter.request({", Client);
-        Assert.Contains("path: `/things/a/${encodeURIComponent(String(response))}`,", Client);
+        Assert.Contains("path: `/things/a/${pathSegment(\"response\", response)}`,", Client);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class RestClientNameTests
     public void A_Reserved_Word_Is_Renamed_In_The_Signature_And_Kept_As_The_Query_Key()
     {
         Assert.Contains("async reserved(delete_: string, function_: string, default_: string, class_: string,", Client);
-        Assert.Contains("path: `/things/i/${encodeURIComponent(String(delete_))}`,", Client);
+        Assert.Contains("path: `/things/i/${pathSegment(\"delete\", delete_)}`,", Client);
         Assert.Contains("function: function_ == null ? undefined : String(function_),", Client);
         Assert.Contains("default: default_ == null ? undefined : String(default_),", Client);
     }

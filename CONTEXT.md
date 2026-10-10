@@ -18,6 +18,28 @@ _Avoid_: generator (when meaning the per-language unit), plugin
 An adapter-specific setting on a target, such as the .NET client's root namespace.
 _Avoid_: adapter setting, flag
 
+### Routes
+
+**Route placeholder**:
+A `{…}` part of a route template that takes its value from the request path.
+_Avoid_: route token (those are `[controller]` and `[action]`), route variable
+
+**Catch-all placeholder**:
+A route placeholder that takes the rest of the path, slashes included.
+_Avoid_: catch-all on its own (there is also the catch-all arm), wildcard
+
+**Path parameter**:
+An operation parameter whose value fills a route placeholder.
+_Avoid_: route parameter, URL parameter
+
+**Path value**:
+What a caller passes for a path parameter, before it is encoded.
+_Avoid_: route value (that is what the server reads after routing and decoding)
+
+**Dot segment**:
+A path segment that is exactly `.` or `..`. A URL parser resolves it instead of sending it.
+_Avoid_: relative segment, traversal
+
 ### Responses
 
 **Response arm**:

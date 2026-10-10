@@ -69,6 +69,19 @@ internal static class UrlValue
         => type is PrimitiveRef { Kind: PrimitiveKind.Bytes }
             or ArrayTypeRef { Element: PrimitiveRef { Kind: PrimitiveKind.Byte }, ElementNullable: false };
 
+    /// <summary>
+    /// Whether the text of a value of this type can be anything, including nothing at all or a
+    /// dot segment (ADR 0030). The text of a number, a Guid, a date or an enum member cannot.
+    /// </summary>
+    public static bool CanBeAnyText(TypeRef type, Model model) => type switch
+    {
+        // The Base64 text of no bytes is empty.
+        _ when IsBytes(type) => true,
+        PrimitiveRef { Kind: var kind } => kind is PrimitiveKind.String or PrimitiveKind.Uri or PrimitiveKind.Object,
+        NamedTypeRef named => !IsEnum(named, model),
+        _ => true,
+    };
+
     public static bool IsEnum(NamedTypeRef named, Model model)
         => model.Types.Any(t => t.Id == named.Target && t is EnumType);
 

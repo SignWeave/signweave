@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### BREAKING
+- All targets (bug fix with a behavior change): a path value that can never be a route value is refused before the request (ADR 0030). (#160)
+  - A value of exactly `.` or `..` was resolved by the URL parser instead of being sent, and an empty value left an empty segment: `get("..")` requested the parent route, `delete(".")` and `delete("")` the collection route.
+  - Refused are `.` and `..` as a whole segment, also as one segment of a catch-all value, and no value at all (`null`, `undefined`, empty) for a segment the route needs.
+  - **A segment can be left out only at the end of the path.** Without a value for `x`, `mid/{x?}/tail` requested `mid/tail` and `def/{x=1}/tail` requested `def/tail`, which are other routes. `x` now needs a value, and of several optional segments at the end an earlier one needs a value when a later one has one.
+  - **A catch-all value that starts the path** (`{**rest}` without a prefix) must not start with `/`. `/x` left the path of the base address, and `//host/x` named another host, which then got the request with its headers.
+  - TypeScript throws a `RangeError`, .NET an `ArgumentException` that names the parameter. Nothing is sent.
+  - For an optional segment an empty string now leaves the segment out, like `null`: `/things/opt` instead of `/things/opt/`.
+  - `typescript`, `vue`, `react`: `runtime/http-adapter.ts` gains `pathSegment`, `pathPart`, `pathRest` and `hasPathValue`, which every path value goes through. A hand-written `HttpAdapter` is not affected.
+  - `dotnet`: the text of a `Guid`, a number, a date or an enum cannot be such a value and is written as before. Every other value is checked (`string`, `Uri`, `byte[]`, `object`, a type without a known text), and so is `null` for a segment the route needs, whatever its type.
+
 ### Fixed
 - `dotnet` target: the REST client compiles for every parameter name and every parameter type (ADR 0029). (#159, #32)
   - **Names:** a parameter named like something a generated method declares itself no longer collides with it (CS0136, CS0841, CS0100). That covers `query`, `url`, `request`, `response`, `content`, `stream`, `ct`, `body` and `form`: the generated name steps aside (`__query`, `__ct`), as `path` has done since 1.0.0-alpha.5. A parameter that is a C# keyword is written with an `@`.

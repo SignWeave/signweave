@@ -82,7 +82,11 @@ public sealed class RestClientUrlValueTests
             Operation("ByQuery", "b", Query("value", type)),
             Operation("ByList", "c", Query("value", new ListTypeRef { Element = type, Shape = CollectionShape.ReadOnlyList })));
 
-        Assert.Contains($"var __seg_value = {Escape}({string.Format(text, "value")});", contents);
+        // In the path, a text that could be empty or a dot segment is checked first (ADR 0030).
+        var segment = kind is PrimitiveKind.String or PrimitiveKind.Uri or PrimitiveKind.Bytes or PrimitiveKind.Object
+            ? $"PathSegment({string.Format(text, "value")}, \"value\")"
+            : string.Format(text, "value");
+        Assert.Contains($"var __seg_value = {Escape}({segment});", contents);
         Assert.Contains($"query.Add(\"value=\" + {Escape}({string.Format(text, "value")}));", contents);
         Assert.Contains($"query.Add(\"value=\" + {Escape}({string.Format(text, "__item")}));", contents);
     }
@@ -152,7 +156,7 @@ public sealed class RestClientUrlValueTests
         var contents = Emit(Operation("Find", "find/{class}", Path("class", new PrimitiveRef(PrimitiveKind.String)), Query("event", new PrimitiveRef(PrimitiveKind.Int32))));
 
         Assert.Contains("FindAsync(string @class, int @event, global::System.Threading.CancellationToken ct = default)", contents);
-        Assert.Contains($"var __seg_class = {Escape}(@class);", contents);
+        Assert.Contains($"var __seg_class = {Escape}(PathSegment(@class, \"class\"));", contents);
         Assert.Contains($"query.Add(\"event=\" + {Escape}(@event.ToString({Invariant})));", contents);
     }
 
@@ -180,14 +184,16 @@ public sealed class RestClientUrlValueTests
     }
 
     [Fact]
-    public void Null_For_A_Segment_The_Route_Needs_Throws()
+    public void Null_For_A_Segment_The_Route_Needs_Is_Refused()
     {
-        // The signature admits null for a nullable parameter, but the route does not match without the segment.
+        // The signature admits null for a nullable parameter, but the route does not match
+        // without the segment. Null is refused like an empty value (ADR 0030), also for a type
+        // whose text is never empty.
         var id = new RestParameter { Name = "id", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Path, IsRequired = true, IsNullable = true };
         var owner = new RestParameter { Name = "owner", Type = new PrimitiveRef(PrimitiveKind.Guid), Location = RestParameterLocation.Path, IsRequired = true, IsNullable = true };
         var contents = Emit(Operation("Get", "{owner}/{id}", owner, id));
 
-        Assert.Contains($"var __seg_id = id is null ? throw new global::System.ArgumentNullException(nameof(id)) : {Escape}(id);", contents);
-        Assert.Contains($"var __seg_owner = owner is null ? throw new global::System.ArgumentNullException(nameof(owner)) : {Escape}(owner.Value.ToString());", contents);
+        Assert.Contains($"var __seg_id = {Escape}(PathSegment(id, \"id\"));", contents);
+        Assert.Contains($"var __seg_owner = {Escape}(PathSegment(owner is null ? null : owner.Value.ToString(), \"owner\"));", contents);
     }
 }
