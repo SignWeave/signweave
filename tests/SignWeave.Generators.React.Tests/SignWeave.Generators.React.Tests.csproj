@@ -24,6 +24,13 @@
     <ProjectReference Include="..\..\src\SignWeave.Generators.React\SignWeave.Generators.React.csproj" />
     <ProjectReference Include="..\..\src\SignWeave.Roslyn\SignWeave.Roslyn.csproj" />
     <ProjectReference Include="..\..\samples\SampleBackend\SampleBackend.csproj" />
+    <!-- Built for its sources: the tests compile them in memory (tests/Shared/Sample.cs). -->
+    <ProjectReference Include="..\..\samples\SampleAuthBackend\SampleAuthBackend.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Helpers shared by the generator test projects. -->
+    <Compile Include="..\Shared\**\*.cs" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

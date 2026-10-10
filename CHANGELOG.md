@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- All targets: generated files have LF line endings on every operating system. On Windows a file mixed CRLF (written by the emitters) with LF (from the templates), so the same backend gave different bytes on Windows and on Linux. On Windows the files that contained CRLF change once. (#161)
+
 ## [1.0.0-alpha.5] - 2026-10-10
 
 ### BREAKING
