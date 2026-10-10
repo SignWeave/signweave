@@ -39,6 +39,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The backend of UrlValueRoundTripTests: compiled into the tests to be hosted, and
+         embedded so the client is generated from the same source. -->
+    <EmbeddedResource Include="Integration\UrlValueEcho.cs" LogicalName="UrlValueEcho.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Helpers shared by the generator test projects. -->
     <Compile Include="..\Shared\**\*.cs" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

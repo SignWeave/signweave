@@ -1,0 +1,85 @@
+using SignWeave.Core.IR;
+
+namespace SignWeave.Generators.DotNet.Emitters;
+
+/// <summary>
+/// How a value is written into a URL (ADR 0029): one table for a path segment, a query value
+/// and an element of a query collection, in the form ASP.NET Core model binding reads back.
+/// </summary>
+/// <remarks>
+/// Each expression has to compile for netstandard2.0 as well, where <c>DateOnly</c> and
+/// <c>TimeOnly</c> are aliases of <c>DateTime</c> and <c>TimeSpan</c>.
+/// </remarks>
+internal static class UrlValue
+{
+    private const string Invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
+
+    /// <summary>
+    /// A string expression for <paramref name="value"/>, which is not null where the expression
+    /// runs. For a nullable value type, pass the underlying value (see <see cref="Unwrap"/>).
+    /// </summary>
+    public static string Text(string value, TypeRef type, Model model) => type switch
+    {
+        // Model binding reads a byte[] from one Base64 string, not from a value per byte.
+        _ when IsBytes(type) => $"global::System.Convert.ToBase64String({value})",
+        PrimitiveRef { Kind: var kind } => kind switch
+        {
+            PrimitiveKind.String => value,
+            // Guid.ToString() is culture-invariant and has no IFormatProvider overload.
+            PrimitiveKind.Guid => $"{value}.ToString()",
+            // Round-trip format: every tick, and the Z or the offset.
+            PrimitiveKind.DateTime or PrimitiveKind.DateTimeOffset => $"{value}.ToString(\"O\", {Invariant})",
+            PrimitiveKind.DateOnly => $"{value}.ToString(\"yyyy-MM-dd\", {Invariant})",
+            // TimeOnly and TimeSpan share no format string, but both have Ticks. As a TimeSpan a
+            // time of day is hh:mm:ss[.fffffff]; a TimeSpan outside a day (netstandard2.0) keeps
+            // its text and the server refuses it, where a DateTime would have wrapped it around.
+            PrimitiveKind.TimeOnly => $"global::System.TimeSpan.FromTicks({value}.Ticks).ToString(\"c\", {Invariant})",
+            PrimitiveKind.TimeSpan => $"{value}.ToString(\"c\", {Invariant})",
+            PrimitiveKind.Uri => $"{value}.OriginalString",
+            PrimitiveKind.Object => Any(value),
+            // bool and the numbers.
+            _ => $"{value}.ToString({Invariant})",
+        },
+        // By name: the generated enum keeps the server's member names, and binding reads them.
+        NamedTypeRef named when IsEnum(named, model) => $"{value}.ToString()",
+        _ => Any(value),
+    };
+
+    /// <summary>
+    /// <see cref="Text"/> for a value that can be null where the expression runs: the empty
+    /// string for null.
+    /// </summary>
+    public static string TextOrEmpty(string value, TypeRef type, Model model)
+    {
+        var text = Text(Unwrap(value, type, model), type, model);
+        if (text == value)
+            return $"{value} ?? string.Empty";
+        return text == Any(value) ? text : $"{value} is null ? string.Empty : {text}";
+    }
+
+    /// <summary>The value of a nullable expression that is known not to be null.</summary>
+    public static string Unwrap(string value, TypeRef type, Model model)
+        => IsValueType(type, model) ? value + ".Value" : value;
+
+    /// <summary>
+    /// A <c>byte[]</c>, which the extractor describes as an array of bytes. In a URL it is one
+    /// value, unlike every other array.
+    /// </summary>
+    public static bool IsBytes(TypeRef type)
+        => type is PrimitiveRef { Kind: PrimitiveKind.Bytes }
+            or ArrayTypeRef { Element: PrimitiveRef { Kind: PrimitiveKind.Byte }, ElementNullable: false };
+
+    public static bool IsEnum(NamedTypeRef named, Model model)
+        => model.Types.Any(t => t.Id == named.Target && t is EnumType);
+
+    /// <summary>Whether the type is a C# value type in the generated client, so that its nullable form is <c>Nullable&lt;T&gt;</c>.</summary>
+    private static bool IsValueType(TypeRef type, Model model) => type switch
+    {
+        PrimitiveRef { Kind: var kind } => kind is not (PrimitiveKind.String or PrimitiveKind.Uri or PrimitiveKind.Bytes or PrimitiveKind.Object),
+        NamedTypeRef named => IsEnum(named, model),
+        _ => false,
+    };
+
+    /// <summary>Compiles for every type and for null, which is what makes it the fallback.</summary>
+    private static string Any(string value) => $"(global::System.Convert.ToString({value}, {Invariant}) ?? string.Empty)";
+}

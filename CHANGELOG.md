@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `dotnet` target: the REST client compiles for every parameter name and every parameter type (ADR 0029). (#159, #32)
+  - **Names:** a parameter named like something a generated method declares itself no longer collides with it (CS0136, CS0841, CS0100). That covers `query`, `url`, `request`, `response`, `content`, `stream`, `ct`, `body` and `form`: the generated name steps aside (`__query`, `__ct`), as `path` has done since 1.0.0-alpha.5. A parameter that is a C# keyword is written with an `@`.
+  - **Types:** a `Guid` in the query, a required enum or other value type in the path or the query, and `Uri`, `TimeSpan`, `byte[]` and `object` parameters generated code that did not compile.
+  - **One table** now gives a value's text for a path segment, a query value and an element of a query collection. On the wire that changes four things:
+    - `DateTime` and `DateTimeOffset` are sent in the round-trip format, e.g. `2026-10-10T12:30:15.1234567Z`. Before, fractions of a second were lost, and a `DateTime` lost its UTC marker.
+    - A `DateOnly` is sent as `2026-10-10`. Before, it was `10/10/2026`, which as a path value matched no route because of its `/`.
+    - A `TimeOnly` keeps its seconds and their fractions.
+    - A `byte[]` query parameter is one Base64 value, which model binding reads. Before, it was one pair per byte, which it does not.
+  - A client that compiled before is generated as before, apart from these values.
 - `vue`, `react` targets: the hub composable and the hub hook compile under TypeScript's `exactOptionalPropertyTypes`. They passed `accessTokenFactory: options.accessTokenFactory` to SignalR, which is an explicit `undefined` when the option is not set (TS2769). The option is now left out. (#51)
 - All targets: generated files have LF line endings on every operating system. On Windows a file mixed CRLF (written by the emitters) with LF (from the templates), so the same backend gave different bytes on Windows and on Linux. On Windows the files that contained CRLF change once. (#161)
 

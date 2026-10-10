@@ -1,0 +1,109 @@
+using SignWeave.Core.IR;
+
+namespace SignWeave.Generators.DotNet.Emitters;
+
+/// <summary>
+/// The names a generated REST method introduces next to the action's own parameters: the
+/// parameters it adds (request body, form, cancellation token) and its locals.
+/// </summary>
+/// <remarks>
+/// Each has a preferred name and steps aside for an action parameter of that name
+/// (<c>query</c> becomes <c>__query</c>), which would otherwise be declared twice (CS0100,
+/// CS0136) or used before its declaration (CS0841). A method without such a parameter is
+/// generated exactly as before (#159).
+/// </remarks>
+internal sealed class RestMethodNames
+{
+    private readonly HashSet<string> _taken;
+    private readonly Dictionary<string, string> _segments = new(StringComparer.Ordinal);
+
+    public RestMethodNames(RestOperation op)
+    {
+        // Only the parameters of the generated method: a header or a cookie parameter is not one.
+        _taken = new HashSet<string>(
+            op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query).Select(p => p.Name),
+            StringComparer.Ordinal);
+
+        // A field needs no other name: a parameter that hides it is bypassed with "this.".
+        Http = _taken.Contains("_http") ? "this._http" : "_http";
+        Json = _taken.Contains("_json") ? "this._json" : "_json";
+
+        // The parameters first: they are in the signature, so they get the plainer names.
+        Body = Take("body");
+        Form = Take("form");
+        CancellationToken = Take("ct");
+
+        Path = Take("path");
+        Query = Take("query");
+        Url = Take("url");
+        Request = Take("request");
+        Response = Take("response");
+        Content = Take("content");
+        Stream = Take("stream");
+        ResponseText = Take("__body");
+        Item = Take("__item");
+        SegmentPart = Take("__s");
+    }
+
+    /// <summary>The <c>HttpClient</c> field.</summary>
+    public string Http { get; }
+
+    /// <summary>The <c>JsonSerializerOptions</c> field.</summary>
+    public string Json { get; }
+
+    /// <summary>The request body parameter.</summary>
+    public string Body { get; }
+
+    /// <summary>The form parameter.</summary>
+    public string Form { get; }
+
+    public string CancellationToken { get; }
+
+    /// <summary>The request path, without the query.</summary>
+    public string Path { get; }
+
+    /// <summary>The list of <c>name=value</c> pairs.</summary>
+    public string Query { get; }
+
+    /// <summary>The path with the query.</summary>
+    public string Url { get; }
+
+    public string Request { get; }
+
+    public string Response { get; }
+
+    /// <summary>The request content.</summary>
+    public string Content { get; }
+
+    /// <summary>The response body as a stream.</summary>
+    public string Stream { get; }
+
+    /// <summary>The response body as text.</summary>
+    public string ResponseText { get; }
+
+    /// <summary>The loop variable over a collection.</summary>
+    public string Item { get; }
+
+    /// <summary>The lambda parameter over the segments of a catch-all value.</summary>
+    public string SegmentPart { get; }
+
+    /// <summary>The local that holds a path parameter's encoded segment.</summary>
+    public string Segment(RestParameter parameter)
+    {
+        if (!_segments.TryGetValue(parameter.Name, out var name))
+            _segments[parameter.Name] = name = Take("__seg_" + parameter.Name);
+        return name;
+    }
+
+    private string Take(string preferred)
+    {
+        var name = preferred;
+        if (!_taken.Add(name))
+        {
+            name = preferred.StartsWith('_') ? "_" + preferred : "__" + preferred;
+            while (!_taken.Add(name))
+                name = "_" + name;
+        }
+        return name;
+    }
+}

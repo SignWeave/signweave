@@ -1,0 +1,54 @@
+# ADR 0029: A value is written into a URL in one way, the way model binding reads it
+
+Date: 2026-10-10
+Status: Accepted
+
+## Context
+
+The .NET REST emitter formatted a value for the URL in three places: for a path segment, for a query value and for an element of a query collection. Each had its own rule per type, and each got some types wrong (#32, #159):
+
+- **Did not compile:** a `Guid` in the query (`ToString(IFormatProvider)` does not exist), a required enum or any other value type in the path or the query (`?.` on a value type), and `Uri`, `TimeSpan`, `byte[]` and `object` parameters.
+- **Compiled, but lost information:** `DateTime` and `DateTimeOffset` were written in the invariant culture's general format, without fractions of a second, and a `DateTime` without its UTC marker. A `TimeOnly` lost its seconds.
+- **One per place:** the same defect was repaired for collections (#28) while the single-value paths kept it.
+
+ASP.NET Core reads route and query values with model binding, not with the JSON options. What a client writes has to be what the binder for the parameter's type parses.
+
+## Decision
+
+1. **One table.** `UrlValue` gives the text of a value. A path segment, a query value and an element of a query collection all use it, and percent-encode the text afterwards.
+
+   | Type | Text |
+   |---|---|
+   | `string` | as it is |
+   | `bool`, numbers | `ToString(InvariantCulture)` |
+   | `Guid` | `ToString()`, the `D` format |
+   | enum | the member name |
+   | `DateTime`, `DateTimeOffset` | round-trip format `O` |
+   | `DateOnly` | `yyyy-MM-dd` |
+   | `TimeOnly` | `hh:mm:ss[.fffffff]`, the time of day as a `TimeSpan` in format `c` |
+   | `TimeSpan` | constant format `c` |
+   | `Uri` | `OriginalString` |
+   | `byte[]` | Base64, as one value |
+   | anything else | `Convert.ToString(value, InvariantCulture)` |
+
+2. **An enum is written by its member name,** not by its number and not by its JSON wire name.
+   - Model binding reads the member name, ignoring case, and the number. It does not know the JSON naming policy or `[JsonStringEnumMemberName]`.
+   - A name passes a route constraint such as `:alpha` and reads better in a log than a number.
+   - Query collections already sent the name, and the generated enum keeps the server's member names.
+   - A value without a member name is written as its number, which binding reads too. That is the case for a combination of flags: the generated enum has no `[Flags]`.
+3. **A `byte[]` is one value.** The model describes it as an array of bytes, but model binding reads it from one Base64 string. Every other collection is one `name=value` pair per element.
+4. **Every expression compiles on every target framework.** On netstandard2.0 `DateOnly` and `TimeOnly` are aliases of `DateTime` and `TimeSpan` (ADR 0005), so a `TimeOnly` is formatted through its ticks, which both types have. A `TimeSpan` that is not a time of day (negative, or a day and more) keeps its text, and the server refuses it.
+5. **The last row compiles for every type.** A type the table does not know is written as well as `Convert.ToString` can; it never breaks the build of the client.
+
+## Consequences
+
+- **The client compiles for every parameter type.** A test generates one operation for every kind of value in every position and with every nullability, and builds the client for netstandard2.0 and net10.0.
+- **The texts are checked against a server.** A test hosts a controller, generates a client from its source and compares the value each action binds with the value that was passed.
+- **Changed on the wire:**
+  - `DateTime` and `DateTimeOffset` in a path or a query carry every tick and the `Z` or the offset, e.g. `2026-10-10T12:30:15.1234567Z`. A local `DateTime` carries its offset, and the server reads the same instant as UTC.
+  - A `DateOnly` is `2026-10-10` instead of `10/10/2026`, which as a path value matched no route because of its `/`.
+  - A `TimeOnly` keeps its seconds and fractions.
+  - A `byte[]` query parameter is one Base64 value instead of one pair per byte.
+- **Form fields are not part of this.** `FormValues` writes an enum by its number, which form binding reads as well.
+- **The TypeScript clients do not follow yet.** They send an enum by its JSON wire name (#163).
+- **A Base64 value or a URI with a `/` cannot be a plain path segment:** ASP.NET Core does not decode `%2F` in a route value (ADR 0028).

@@ -63,5 +63,6 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0026 — Binary bodies: file downloads and multipart uploads](0026-binary-bodies.md)
 - [ADR 0027 — Declared error arms read their body without throwing](0027-lenient-error-bodies.md)
 - [ADR 0028 — Route placeholders are read in one place: catch-all, optional and default-valued segments](0028-route-placeholders.md)
+- [ADR 0029 — A value is written into a URL in one way, the way model binding reads it](0029-url-values.md)
 
 Note: [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under the number 0001 as well. It keeps that number so existing links stay valid.

@@ -157,97 +157,82 @@ internal static class RestClientEmitter
         sb.AppendLine(")");
         sb.AppendLine("    {");
 
+        // Every name the method declares itself comes from here, so that it steps aside for an
+        // action parameter of the same name (#159).
+        var names = new RestMethodNames(op);
+        var (http, json, ct) = (names.Http, names.Json, names.CancellationToken);
+        var (url, request, response, content) = (names.Url, names.Request, names.Response, names.Content);
+
         var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
         var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
 
-        var fullPath = Combine(resource.RoutePrefix, op.Path);
-        // The emitter's own local steps aside for a parameter of the same name (CS0136), which
-        // is what the parameter of a catch-all is usually called.
-        var path = op.Parameters.Any(p => p.Name == "path") ? "__path" : "path";
-        AppendPath(sb, path, fullPath, pathParams);
+        AppendPath(sb, names, Combine(resource.RoutePrefix, op.Path), pathParams, model);
 
         if (queryParams.Count > 0)
         {
-            sb.AppendLine("        var query = new global::System.Collections.Generic.List<string>();");
+            sb.AppendLine($"        var {names.Query} = new global::System.Collections.Generic.List<string>();");
             foreach (var q in queryParams)
-            {
-                if (q.Type is ListTypeRef or ArrayTypeRef)
-                {
-                    AppendCollectionQueryPairs(sb, q, model);
-                    continue;
-                }
-
-                var encode = BuildQueryEncodeExpression(q);
-                if (q.IsNullable || !q.IsRequired)
-                {
-                    sb.Append("        if (").Append(q.Name).AppendLine(" is not null)");
-                    sb.Append("            query.Add(\"").Append(q.Name).Append("=\" + ").Append(encode).AppendLine(");");
-                }
-                else
-                {
-                    sb.Append("        query.Add(\"").Append(q.Name).Append("=\" + ").Append(encode).AppendLine(");");
-                }
-            }
-            sb.Append("        var url = query.Count > 0 ? ").Append(path).Append(" + \"?\" + string.Join(\"&\", query) : ").Append(path).AppendLine(";");
+                AppendQueryPairs(sb, names, q, model);
+            sb.AppendLine($"        var {url} = {names.Query}.Count > 0 ? {names.Path} + \"?\" + string.Join(\"&\", {names.Query}) : {names.Path};");
         }
         else
         {
-            sb.Append("        var url = ").Append(path).AppendLine(";");
+            sb.AppendLine($"        var {url} = {names.Path};");
         }
 
         // A file is streamed: the response is handed over once its headers are in (ADR 0026).
         var completion = HasBinary(op) ? ", global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead" : "";
+        var send = $"        var {response} = await {http}.SendAsync({request}{completion}, {ct}).ConfigureAwait(false);";
         switch (op.Method)
         {
             case RestMethod.Get:
-                sb.Append("        var response = await _http.GetAsync(url").Append(completion).AppendLine(", ct).ConfigureAwait(false);");
+                sb.AppendLine($"        var {response} = await {http}.GetAsync({url}{completion}, {ct}).ConfigureAwait(false);");
                 break;
             case RestMethod.Delete when completion.Length > 0:
-                sb.AppendLine("        var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Delete, url);");
-                sb.Append("        var response = await _http.SendAsync(request").Append(completion).AppendLine(", ct).ConfigureAwait(false);");
+                sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Delete, {url});");
+                sb.AppendLine(send);
                 break;
             case RestMethod.Delete:
-                sb.AppendLine("        var response = await _http.DeleteAsync(url, ct).ConfigureAwait(false);");
+                sb.AppendLine($"        var {response} = await {http}.DeleteAsync({url}, {ct}).ConfigureAwait(false);");
                 break;
             case RestMethod.Post or RestMethod.Put or RestMethod.Patch when op.Form is not null:
-                AppendFormContent(sb, op.Form);
-                sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(").Append(BuildHttpMethodExpression(op.Method)).AppendLine(", url) { Content = content };");
-                sb.Append("        var response = await _http.SendAsync(request").Append(completion).AppendLine(", ct).ConfigureAwait(false);");
+                AppendFormContent(sb, names, op.Form);
+                sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url}) {{ Content = {content} }};");
+                sb.AppendLine(send);
                 break;
             case RestMethod.Post:
             case RestMethod.Put:
             case RestMethod.Patch:
-                sb.Append("        var content = new global::System.Net.Http.ByteArrayContent(");
-                if (op.Body is not null)
-                    sb.Append("global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, _json)");
-                else
-                    sb.Append("global::System.Array.Empty<byte>()");
-                sb.AppendLine(");");
-                sb.AppendLine("        content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue(\"application/json\");");
-                sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(").Append(BuildHttpMethodExpression(op.Method)).AppendLine(", url) { Content = content };");
-                sb.Append("        var response = await _http.SendAsync(request").Append(completion).AppendLine(", ct).ConfigureAwait(false);");
+                var bytes = op.Body is not null
+                    ? $"global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes({names.Body}, {json})"
+                    : "global::System.Array.Empty<byte>()";
+                sb.AppendLine($"        var {content} = new global::System.Net.Http.ByteArrayContent({bytes});");
+                sb.AppendLine($"        {content}.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue(\"application/json\");");
+                sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url}) {{ Content = {content} }};");
+                sb.AppendLine(send);
                 break;
             case RestMethod.Head:
             case RestMethod.Options:
-                sb.Append("        var request = new global::System.Net.Http.HttpRequestMessage(").Append(BuildHttpMethodExpression(op.Method)).AppendLine(", url);");
-                sb.Append("        var response = await _http.SendAsync(request").Append(completion).AppendLine(", ct).ConfigureAwait(false);");
+                sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url});");
+                sb.AppendLine(send);
                 break;
         }
 
+        // The local for the response text is named __body, so it never collides with a
+        // request-body parameter named `body` (CS0136/CS0841).
+        var text = names.ResponseText;
         if (op.Responses.Count >= 2)
         {
             // Multi-status: read body first, then switch on status code. No EnsureSuccessStatusCode.
-            // The local is named __body (matching the __seg_* convention for emitter-internal locals)
-            // so it never collides with a request-body parameter named `body` (CS0136/CS0841).
             var unionName = BuildUnionTypeName(resource, op);
             // A file arm takes the response before anything reads the body as text (ADR 0026).
             foreach (var resp in op.Responses.Where(IsBinary))
             {
-                sb.Append("        if ((int)response.StatusCode == ").Append(resp.StatusCode).Append(") return new ").Append(unionName).Append('.')
-                  .Append(StatusCodeToCaseName(resp.StatusCode)).AppendLine("(await FileResponse.ReadAsync(response).ConfigureAwait(false));");
+                sb.AppendLine($"        if ((int){response}.StatusCode == {resp.StatusCode}) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}"
+                    + $"(await FileResponse.ReadAsync({response}).ConfigureAwait(false));");
             }
-            sb.AppendLine("        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);");
-            sb.AppendLine("        return (int)response.StatusCode switch");
+            sb.AppendLine($"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
+            sb.AppendLine($"        return (int){response}.StatusCode switch");
             sb.AppendLine("        {");
             foreach (var resp in op.Responses.Where(r => !IsBinary(r)))
             {
@@ -257,26 +242,26 @@ internal static class RestClientEmitter
                 {
                     // An error arm (ADR 0027) has a value only when the response carries the declared JSON (#154).
                     sb.Append("TryReadJson<").Append(BodyTypeExpression(resp, typeNames)).Append(IsValueTypeBody(resp, model) ? "?" : "")
-                      .Append(">(response, __body, _json)");
+                      .Append($">({response}, {text}, {json})");
                 }
                 else if (resp.BodyTypes.Count > 0)
                 {
                     // An optional body (ADR 0017) is deserialized only when the response has one.
                     if (resp.IsBodyOptional)
-                        sb.Append("string.IsNullOrEmpty(__body) ? null : ");
-                    sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(BodyTypeExpression(resp, typeNames)).Append(">(__body, _json)");
+                        sb.Append($"string.IsNullOrEmpty({text}) ? null : ");
+                    sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(BodyTypeExpression(resp, typeNames)).Append($">({text}, {json})");
                     if (!resp.IsBodyOptional)
                         sb.Append('!');
                 }
                 sb.AppendLine("),");
             }
-            sb.Append("            _ => new ").Append(unionName).AppendLine(".Unexpected((int)response.StatusCode, __body),");
+            sb.AppendLine($"            _ => new {unionName}.Unexpected((int){response}.StatusCode, {text}),");
             sb.AppendLine("        };");
         }
         else
         {
             // Single-status: keep original EnsureSuccessStatusCode + deserialization shape.
-            sb.AppendLine("        response.EnsureSuccessStatusCode();");
+            sb.AppendLine($"        {response}.EnsureSuccessStatusCode();");
 
             var returnType = BuildReturnType(op, typeNames, resource);
             if (returnType == "global::System.Threading.Tasks.Task")
@@ -286,14 +271,14 @@ internal static class RestClientEmitter
             else if (IsBinary(op.Responses[0]))
             {
                 // A file: the caller streams and disposes it (ADR 0026).
-                sb.AppendLine("        return await FileResponse.ReadAsync(response).ConfigureAwait(false);");
+                sb.AppendLine($"        return await FileResponse.ReadAsync({response}).ConfigureAwait(false);");
             }
             else if (op.Responses[0].IsBodyOptional)
             {
                 // Optional body (ADR 0017): an empty response yields null instead of throwing.
-                sb.AppendLine("        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);");
-                sb.Append("        return string.IsNullOrEmpty(__body) ? null : global::System.Text.Json.JsonSerializer.Deserialize<")
-                  .Append(BodyTypeExpression(op.Responses[0], typeNames)).AppendLine(">(__body, _json);");
+                sb.AppendLine($"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
+                sb.AppendLine($"        return string.IsNullOrEmpty({text}) ? null : global::System.Text.Json.JsonSerializer.Deserialize<"
+                    + $"{BodyTypeExpression(op.Responses[0], typeNames)}>({text}, {json});");
             }
             else
             {
@@ -302,9 +287,8 @@ internal static class RestClientEmitter
                 var innerType = returnType["global::System.Threading.Tasks.Task<".Length..^1];
                 if (IsValueTypeBody(op.Responses[0], model))
                     innerType += "?";
-                sb.AppendLine("        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);");
-                sb.Append("        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<").Append(innerType)
-                  .AppendLine(">(stream, _json, ct).ConfigureAwait(false)");
+                sb.AppendLine($"        var {names.Stream} = await {response}.Content.ReadAsStreamAsync().ConfigureAwait(false);");
+                sb.AppendLine($"        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<{innerType}>({names.Stream}, {json}, {ct}).ConfigureAwait(false)");
                 sb.AppendLine("            ?? throw new global::System.InvalidOperationException(\"Server returned null body.\");");
             }
         }
@@ -325,7 +309,7 @@ internal static class RestClientEmitter
     /// </list>
     /// A placeholder without a path parameter stays as written.
     /// </summary>
-    private static void AppendPath(StringBuilder sb, string local, string fullPath, IReadOnlyList<RestParameter> pathParams)
+    private static void AppendPath(StringBuilder sb, RestMethodNames names, string fullPath, IReadOnlyList<RestParameter> pathParams, Model model)
     {
         var path = new StringBuilder();
         var interpolated = false;
@@ -338,22 +322,31 @@ internal static class RestClientEmitter
                 continue;
             }
 
-            var value = BuildPathEncodeExpression(p, part.IsCatchAll);
+            var parameter = CSharpIdentifier.Escape(p.Name);
+            // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
+            var nullable = p.IsNullable || !p.IsRequired;
+            var value = BuildSegmentExpression(names, nullable ? UrlValue.Unwrap(parameter, p.Type, model) : parameter, p.Type, part.IsCatchAll, model);
             if (CanBeLeftOut(part, p))
             {
                 var slash = path.Length > 0 && path[^1] == '/';
                 if (slash)
                     path.Length--;
-                value = $"{p.Name} is null ? string.Empty : {(slash ? "\"/\" + " : "")}{value}";
+                value = $"{parameter} is null ? string.Empty : {(slash ? "\"/\" + " : "")}{value}";
+            }
+            else if (nullable)
+            {
+                // The route needs the segment, although the signature admits null.
+                value = $"{parameter} is null ? throw new global::System.ArgumentNullException(nameof({parameter})) : {value}";
             }
 
-            sb.Append("        var __seg_").Append(p.Name).Append(" = ").Append(value).AppendLine(";");
-            path.Append("{__seg_").Append(p.Name).Append('}');
+            var segment = names.Segment(p);
+            sb.Append("        var ").Append(segment).Append(" = ").Append(value).AppendLine(";");
+            path.Append('{').Append(segment).Append('}');
             interpolated = true;
         }
 
         // Without a hole the path is a plain literal, so its braces are not doubled.
-        sb.Append("        var ").Append(local).Append(" = ");
+        sb.Append("        var ").Append(names.Path).Append(" = ");
         if (interpolated)
             sb.Append("$\"").Append(path).Append('"');
         else
@@ -368,105 +361,55 @@ internal static class RestClientEmitter
     private static bool CanBeLeftOut(RoutePart part, RestParameter p)
         => (part.IsOptional || part.HasDefault || part.IsCatchAll) && (p.IsNullable || !p.IsRequired);
 
-    private static string BuildPathEncodeExpression(RestParameter p, bool isCatchAll)
+    /// <summary>The escaped segment for a value that is not null (ADR 0029 for its text).</summary>
+    private static string BuildSegmentExpression(RestMethodNames names, string value, TypeRef type, bool isCatchAll, Model model)
     {
         const string Escape = "global::System.Uri.EscapeDataString";
-        var isString = p.Type is PrimitiveRef { Kind: PrimitiveKind.String };
-        if (isCatchAll && isString)
-            return $"string.Join(\"/\", global::System.Linq.Enumerable.Select({p.Name}.Split('/'), __s => {Escape}(__s)))";
-
-        // A parameter typed nullable in the signature (T?) has no ToString(IFormatProvider);
-        // Convert.ToString formats every type with the invariant culture.
-        if (!isString && (p.IsNullable || !p.IsRequired))
-            return $"{Escape}(global::System.Convert.ToString({p.Name}, global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)";
-
-        // Note: Guid.ToString() is culture-invariant, so no CultureInfo needed.
-        return p.Type switch
-        {
-            PrimitiveRef prim when prim.Kind == PrimitiveKind.String
-                => $"{Escape}({p.Name})",
-            PrimitiveRef prim when prim.Kind == PrimitiveKind.Guid
-                => $"{Escape}({p.Name}.ToString())",
-            PrimitiveRef
-                => $"{Escape}({p.Name}.ToString(global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)",
-            _ => $"{Escape}({p.Name}?.ToString() ?? string.Empty)",
-        };
+        var text = UrlValue.Text(value, type, model);
+        // A catch-all value is the rest of the path, so its "/" stay and each segment is escaped.
+        return isCatchAll
+            ? $"string.Join(\"/\", global::System.Linq.Enumerable.Select({text}.Split('/'), {names.SegmentPart} => {Escape}({names.SegmentPart})))"
+            : $"{Escape}({text})";
     }
 
-    private static void AppendCollectionQueryPairs(StringBuilder sb, RestParameter q, Model model)
+    /// <summary>
+    /// Adds a query parameter's <c>name=value</c> pair, or one pair per element for a collection.
+    /// A parameter that is null adds nothing.
+    /// </summary>
+    private static void AppendQueryPairs(StringBuilder sb, RestMethodNames names, RestParameter q, Model model)
     {
-        // Collection query params encode as one repeated key=value pair per element
-        // (?k=a&k=b) — ASP.NET Core's default collection binding expects repeated keys
-        // and does NOT split comma-joined values. The previous fallback called
-        // ToString() on the collection itself, emitting the CLR type name.
-        // A null (guarded) or empty collection contributes no pairs.
+        const string Escape = "global::System.Uri.EscapeDataString";
+        var parameter = CSharpIdentifier.Escape(q.Name);
+        // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
+        var nullable = q.IsNullable || !q.IsRequired;
+        var indent = nullable ? "            " : "        ";
+        if (nullable)
+            sb.AppendLine($"        if ({parameter} is not null)");
+
+        var add = $"{names.Query}.Add(\"{q.Name}=\" + {Escape}";
         var (element, elementNullable) = q.Type switch
         {
+            _ when UrlValue.IsBytes(q.Type) => (null, false),
             ListTypeRef list => (list.Element, list.ElementNullable),
-            ArrayTypeRef arr => (arr.Element, arr.ElementNullable),
-            _ => throw new InvalidOperationException($"Not a collection-typed parameter: {q.Name}"),
+            ArrayTypeRef array => (array.Element, array.ElementNullable),
+            _ => (null, false),
         };
-        var encode = BuildQueryElementEncodeExpression(element, elementNullable, model);
-
-        if (q.IsNullable || !q.IsRequired)
+        if (element is null)
         {
-            sb.Append("        if (").Append(q.Name).AppendLine(" is not null)");
-            sb.Append("            foreach (var __item in ").Append(q.Name).AppendLine(")");
-            sb.Append("                query.Add(\"").Append(q.Name).Append("=\" + ").Append(encode).AppendLine(");");
+            var value = nullable ? UrlValue.Unwrap(parameter, q.Type, model) : parameter;
+            sb.AppendLine($"{indent}{add}({UrlValue.Text(value, q.Type, model)}));");
+            return;
         }
-        else
-        {
-            sb.Append("        foreach (var __item in ").Append(q.Name).AppendLine(")");
-            sb.Append("            query.Add(\"").Append(q.Name).Append("=\" + ").Append(encode).AppendLine(");");
-        }
+
+        // One repeated key=value pair per element (?k=a&k=b): ASP.NET Core's collection binding
+        // expects repeated keys and does not split comma-joined values. An empty collection
+        // adds no pair; a null element adds an empty value.
+        var text = elementNullable ? UrlValue.TextOrEmpty(names.Item, element, model) : UrlValue.Text(names.Item, element, model);
+        sb.AppendLine($"{indent}foreach (var {names.Item} in {parameter})");
+        sb.AppendLine($"{indent}    {add}({text}));");
     }
 
-    private static string BuildQueryElementEncodeExpression(TypeRef element, bool elementNullable, Model model)
-    {
-        // Mirrors BuildQueryEncodeExpression, applied to the loop variable __item.
-        // Enum elements use ToString() — the same casing the single-value fallback path
-        // uses; ASP.NET Core binds enum names case-insensitively. Enums are non-nullable
-        // value types, so the reference-type fallback (`?.`) would not compile for them.
-        return element switch
-        {
-            PrimitiveRef prim when prim.Kind == PrimitiveKind.String
-                => elementNullable
-                    ? "global::System.Uri.EscapeDataString(__item ?? string.Empty)"
-                    : "global::System.Uri.EscapeDataString(__item)",
-            PrimitiveRef prim when prim.Kind == PrimitiveKind.Guid
-                => elementNullable
-                    ? "global::System.Uri.EscapeDataString(__item?.ToString() ?? string.Empty)"
-                    : "global::System.Uri.EscapeDataString(__item.ToString())",
-            PrimitiveRef when elementNullable
-                => "global::System.Uri.EscapeDataString(__item?.ToString(global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)",
-            PrimitiveRef
-                => "global::System.Uri.EscapeDataString(__item.ToString(global::System.Globalization.CultureInfo.InvariantCulture))",
-            NamedTypeRef named when IsEnumType(named, model) && !elementNullable
-                => "global::System.Uri.EscapeDataString(__item.ToString())",
-            _ => "global::System.Uri.EscapeDataString(__item?.ToString() ?? string.Empty)",
-        };
-    }
-
-    private static bool IsEnumType(NamedTypeRef named, Model model)
-        => model.Types.Any(t => t.Id == named.Target && t is EnumType);
-
-    private static string BuildQueryEncodeExpression(RestParameter p)
-    {
-        // When the param is optional or explicitly nullable, the C# type is nullable (e.g. int?).
-        // After the outer `is not null` guard the value is still typed as int?, so we use .Value
-        // to call the IFormatProvider overload.
-        var isNullableInSignature = p.IsNullable || !p.IsRequired;
-        return p.Type switch
-        {
-            PrimitiveRef prim when prim.Kind == PrimitiveKind.String
-                => $"global::System.Uri.EscapeDataString({p.Name})",
-            PrimitiveRef when isNullableInSignature
-                => $"global::System.Uri.EscapeDataString({p.Name}.Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture))",
-            PrimitiveRef
-                => $"global::System.Uri.EscapeDataString({p.Name}.ToString(global::System.Globalization.CultureInfo.InvariantCulture))",
-            _ => $"global::System.Uri.EscapeDataString({p.Name}?.ToString() ?? string.Empty)",
-        };
-    }
+    private static bool IsEnumType(NamedTypeRef named, Model model) => UrlValue.IsEnum(named, model);
 
     private static string BuildHttpMethodExpression(RestMethod method) => method switch
     {
@@ -535,38 +478,37 @@ internal static class RestClientEmitter
     }
 
     /// <summary>Builds the multipart content: one part per form key, in declaration order; a raw form as given.</summary>
-    private static void AppendFormContent(StringBuilder sb, RestForm form)
+    private static void AppendFormContent(StringBuilder sb, RestMethodNames names, RestForm form)
     {
+        var (content, item) = (names.Content, names.Item);
         if (form.IsRaw)
         {
-            sb.AppendLine("        var content = form;");
+            sb.AppendLine($"        var {content} = {names.Form};");
             return;
         }
 
-        sb.AppendLine("        var content = new global::System.Net.Http.MultipartFormDataContent();");
+        sb.AppendLine($"        var {content} = new global::System.Net.Http.MultipartFormDataContent();");
         foreach (var field in form.Fields)
         {
             var key = "\"" + field.Name + "\"";
-            var value = "form." + FormMemberName(field.Name);
+            var value = names.Form + "." + FormMemberName(field.Name);
             var text = "new global::System.Net.Http.StringContent(FormValues.Format({0}))";
             switch (field.Type)
             {
                 case BinaryRef:
-                    sb.Append("        ").Append(value).Append(IsMandatory(field) ? "" : "?").Append(".AddTo(content, ").Append(key).AppendLine(");");
+                    sb.AppendLine($"        {value}{(IsMandatory(field) ? "" : "?")}.AddTo({content}, {key});");
                     break;
                 case ArrayTypeRef { Element: BinaryRef }:
-                    sb.Append("        if (").Append(value).Append(" is not null) foreach (var __item in ").Append(value)
-                      .Append(") __item.AddTo(content, ").Append(key).AppendLine(");");
+                    sb.AppendLine($"        if ({value} is not null) foreach (var {item} in {value}) {item}.AddTo({content}, {key});");
                     break;
                 case ArrayTypeRef or ListTypeRef:
-                    sb.Append("        if (").Append(value).Append(" is not null) foreach (var __item in ").Append(value)
-                      .Append(") if (__item is not null) content.Add(").Append(string.Format(text, "__item")).Append(", ").Append(key).AppendLine(");");
+                    sb.AppendLine($"        if ({value} is not null) foreach (var {item} in {value}) if ({item} is not null) {content}.Add({string.Format(text, item)}, {key});");
                     break;
                 default:
                     sb.Append("        ");
                     if (!IsMandatory(field))
                         sb.Append("if (").Append(value).Append(" is not null) ");
-                    sb.Append("content.Add(").Append(string.Format(text, value)).Append(", ").Append(key).AppendLine(");");
+                    sb.AppendLine($"{content}.Add({string.Format(text, value)}, {key});");
                     break;
             }
         }
@@ -656,6 +598,8 @@ internal static class RestClientEmitter
         // substitution, the query list, or body serialization. Mirrors the TypeScript emitter's
         // ordering (TS1016).
         var parts = new List<string>();
+        // The names of the parameters the method adds itself; they step aside for the action's (#159).
+        var names = new RestMethodNames(op);
 
         // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && x.IsRequired))
@@ -667,11 +611,11 @@ internal static class RestClientEmitter
 
         // Body or form, if any — always required.
         if (op.Body is not null)
-            parts.Add(CSharpTypeRenderer.Render(op.Body.Type, typeNames) + " body");
+            parts.Add(CSharpTypeRenderer.Render(op.Body.Type, typeNames) + " " + names.Body);
         else if (op.Form is { IsRaw: true })
-            parts.Add("global::System.Net.Http.MultipartFormDataContent form");
+            parts.Add("global::System.Net.Http.MultipartFormDataContent " + names.Form);
         else if (op.Form is not null)
-            parts.Add(FormRecordName(resource, op) + " form");
+            parts.Add(FormRecordName(resource, op) + " " + names.Form);
 
         // Optional path params, then optional query params (preserve declaration order), before the CancellationToken.
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && !x.IsRequired))
@@ -679,7 +623,7 @@ internal static class RestClientEmitter
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames));
 
-        parts.Add("global::System.Threading.CancellationToken ct = default");
+        parts.Add($"global::System.Threading.CancellationToken {names.CancellationToken} = default");
 
         return string.Join(", ", parts);
     }
@@ -692,7 +636,7 @@ internal static class RestClientEmitter
         if (p.IsNullable || !p.IsRequired)
             typeExpr += "?";
 
-        var decl = $"{typeExpr} {p.Name}";
+        var decl = $"{typeExpr} {CSharpIdentifier.Escape(p.Name)}";
 
         if (!p.IsRequired)
             decl += " = null";
