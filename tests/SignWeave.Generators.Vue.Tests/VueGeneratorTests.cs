@@ -145,6 +145,17 @@ public sealed class VueGeneratorTests
     }
 
     [Fact]
+    public void Hub_Composable_Leaves_An_Absent_AccessTokenFactory_Out()
+    {
+        // `{ accessTokenFactory: options.accessTokenFactory }` passes undefined explicitly, which
+        // exactOptionalPropertyTypes rejects for SignalR's connection options (TS2769).
+        var files = VueGenerator.Generate(BuildMinimalModel(), DefaultOptions);
+        var composable = files.First(f => f.RelativePath == "composables/useOrderHub.ts").Contents;
+
+        Assert.Contains("options.accessTokenFactory ? { accessTokenFactory: options.accessTokenFactory } : {},", composable);
+    }
+
+    [Fact]
     public void A_Rest_Only_Model_Emits_No_Hub_Client_And_No_SignalR_Import()
     {
         // #71, ADR 0024 decision 2.

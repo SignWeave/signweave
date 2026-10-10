@@ -20,9 +20,11 @@ export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
     const connectionRef = useRef<HubConnection | null>(null);
 
     useEffect(() => {
-        const connection = new HubConnectionBuilder().withUrl(options.url, {
-            accessTokenFactory: options.accessTokenFactory,
-        }).build();
+{{~ # An absent accessTokenFactory is left out, not passed as undefined: exactOptionalPropertyTypes rejects that. ~}}
+        const connection = new HubConnectionBuilder().withUrl(
+            options.url,
+            options.accessTokenFactory ? { accessTokenFactory: options.accessTokenFactory } : {},
+        ).build();
         connectionRef.current = connection;
 
         connection.onreconnecting(() => setState(HubConnectionState.Reconnecting));

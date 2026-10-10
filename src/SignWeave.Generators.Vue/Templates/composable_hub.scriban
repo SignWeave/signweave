@@ -18,9 +18,11 @@ export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
     const error: ShallowRef<Error | null> = shallowRef(null);
     const client: ShallowRef<{{ hub_name }}HubClient | null> = shallowRef(null);
 
-    const builder = new HubConnectionBuilder().withUrl(options.url, {
-        accessTokenFactory: options.accessTokenFactory,
-    }).withAutomaticReconnect();
+{{~ # An absent accessTokenFactory is left out, not passed as undefined: exactOptionalPropertyTypes rejects that. ~}}
+    const builder = new HubConnectionBuilder().withUrl(
+        options.url,
+        options.accessTokenFactory ? { accessTokenFactory: options.accessTokenFactory } : {},
+    ).withAutomaticReconnect();
     const connection: HubConnection = builder.build();
 
     connection.onreconnecting(() => { state.value = HubConnectionState.Reconnecting; });
