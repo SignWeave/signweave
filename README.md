@@ -2,12 +2,11 @@
 
 > **Typed REST and SignalR clients, generated from your ASP.NET source — one type graph, many targets.**
 
-[![NuGet](https://img.shields.io/nuget/vpre/SignWeave.Cli.svg)](https://www.nuget.org/packages/SignWeave.Cli)
 [![CI](https://github.com/SignWeave/signweave/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SignWeave/signweave/actions/workflows/ci.yml)
 [![Samples E2E](https://github.com/SignWeave/signweave/actions/workflows/samples-e2e.yml/badge.svg?branch=main)](https://github.com/SignWeave/signweave/actions/workflows/samples-e2e.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **Status: alpha — `v1.0.0-alpha.6` published on NuGet.** Pre-release: the API surface and generator output may still change in incompatible ways before `1.0.0` (see the BREAKING section of the [CHANGELOG](CHANGELOG.md)). Bug reports and feedback welcome.
+> **Status: alpha — `v1.0.0-alpha.6`.** The packages are in this repository's GitHub Packages registry, not on nuget.org; see [Getting the packages](docs/quickstart.md#getting-the-packages). Pre-release: the API surface and generator output may still change in incompatible ways before `1.0.0` (see the BREAKING section of the [CHANGELOG](CHANGELOG.md)). Bug reports and feedback welcome.
 
 ---
 
@@ -53,12 +52,12 @@ Single source of truth, one typed output per target, explicit opt-in and opt-out
 
 ## Installation
 
-SignWeave ships in two forms. Use whichever fits your workflow:
+SignWeave ships in two forms. Use whichever fits your workflow. Both come from this repository's GitHub Packages registry: add the package source once, as [Getting the packages](docs/quickstart.md#getting-the-packages) describes.
 
 ### As a dotnet tool (CLI)
 
 ```bash
-dotnet tool install -g SignWeave.Cli
+dotnet tool install -g SignWeave.Cli --version 1.0.0-alpha.6
 signweave generate --project path/to/Backend.csproj --target typescript --out ./src/generated
 ```
 

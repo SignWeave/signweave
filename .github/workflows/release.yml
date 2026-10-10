@@ -1,9 +1,14 @@
 name: Release
 
 # Pushing a v* tag builds, tests and packs that commit, scans the packages, publishes
-# them to nuget.org via Trusted Publishing (no stored API key) and creates the GitHub
-# release. A manual run (workflow_dispatch) is a dry run: everything up to and
-# including the privacy scan, nothing is published.
+# them to this repository's GitHub Packages registry and creates the GitHub release.
+# A manual run (workflow_dispatch) is a dry run: everything up to and including the
+# privacy scan, nothing is published.
+#
+# nuget.org is switched off while the project is in alpha: a package there cannot be
+# deleted, one in GitHub Packages can. Setting the repository variable
+# PUBLISH_TO_NUGET_ORG to "true" runs the job that publishes there as well, via
+# Trusted Publishing (no stored API key).
 on:
   push:
     tags: ['v*']
@@ -76,19 +81,61 @@ jobs:
           PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}
         run: python3 .github/scripts/privacy-scan.py artifacts
 
+      # Kept for a week only: artifacts share the account's storage quota with the packages
+      # in GitHub Packages, and a release's packages are attached to its GitHub release.
       - uses: actions/upload-artifact@v4
         with:
           name: release
           path: artifacts/
           if-no-files-found: error
+          retention-days: 7
 
   publish:
-    name: Publish to nuget.org and GitHub
+    name: Publish to GitHub Packages and GitHub
     needs: pack
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write   # create the GitHub release
+      packages: write   # push to the GitHub Packages registry
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: artifacts
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # The packages are private by default. They are linked to this repository through
+      # their RepositoryUrl and inherit its access permissions.
+      - name: Push to GitHub Packages
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ github.token }}" --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" --skip-duplicate
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            # Re-run after a partial failure: refresh the assets of the existing release.
+            gh release upload "$tag" artifacts/*.nupkg --clobber
+          else
+            prerelease=()
+            [[ "$tag" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$tag" artifacts/*.nupkg --verify-tag --title "$tag" --notes-file artifacts/release-notes.md "${prerelease[@]}"
+          fi
+
+  # Switched off unless the repository variable PUBLISH_TO_NUGET_ORG is "true". A job of its
+  # own, so that only it can get the OIDC token nuget.org's Trusted Publishing accepts.
+  publish-nuget-org:
+    name: Publish to nuget.org
+    needs: pack
+    if: github.ref_type == 'tag' && vars.PUBLISH_TO_NUGET_ORG == 'true'
+    runs-on: ubuntu-latest
+    permissions:
       id-token: write   # OIDC token for NuGet Trusted Publishing
     steps:
       - uses: actions/download-artifact@v4
@@ -108,18 +155,3 @@ jobs:
 
       - name: Push to nuget.org
         run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
-
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          tag="$GITHUB_REF_NAME"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            # Re-run after a partial failure: refresh the assets of the existing release.
-            gh release upload "$tag" artifacts/*.nupkg --clobber
-          else
-            prerelease=()
-            [[ "$tag" == *-* ]] && prerelease=(--prerelease)
-            gh release create "$tag" artifacts/*.nupkg --verify-tag --title "$tag" --notes-file artifacts/release-notes.md "${prerelease[@]}"
-          fi

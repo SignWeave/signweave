@@ -75,3 +75,6 @@ samples/frontends/**/dist/
 samples/frontends/**/playwright-report/
 samples/frontends/**/test-results/
 samples/frontends/**/.vite/
+
+# The CLI packed from this checkout for the samples (see samples/frontends/*/README.md).
+local-feed/

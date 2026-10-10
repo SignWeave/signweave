@@ -8,9 +8,55 @@ This guide walks you through generating a typed client against a real ASP.NET ba
 - **.NET 9 SDK** (only if you build the SignWeave repo itself — the solution uses `.slnx` which needs 9.0.x or later).
 - An ASP.NET project to generate against. The examples below use `samples/SampleBackend` from the SignWeave repo; any ASP.NET project with controllers and/or `Hub<TClient>` classes will work.
 
+## Getting the packages
+
+While SignWeave is in alpha, its packages are published to the GitHub Packages registry of the `SignWeave/signweave` repository, not to nuget.org. The packages are private: you need read access to the repository, and NuGet needs a token even to install.
+
+1. Create a personal access token (classic) with the `read:packages` scope.
+2. Add the source once per machine, from a directory **outside a SignWeave checkout**:
+
+   ```bash
+   dotnet nuget add source "https://nuget.pkg.github.com/SignWeave/index.json" --name signweave --username YOUR_GITHUB_USER --password YOUR_TOKEN
+   ```
+
+   On Linux and macOS add `--store-password-in-clear-text`: NuGet cannot encrypt the password there.
+
+**Inside a SignWeave checkout** the repository's own `NuGet.config` replaces every other source with nuget.org. A `dotnet tool install` run there does not see the source you added, and `dotnet nuget add source` would write into that tracked file. Install the tool from another directory, or run the CLI from source with `dotnet run --project src/SignWeave.Cli -- generate …`.
+
+For a repository that others build, put the source into its `NuGet.config` instead, with the credentials taken from the environment. Map the packages to their sources, so that NuGet asks GitHub Packages for SignWeave only and nuget.org for everything else; without the mapping it asks every source for every package, and a failed login to one of them fails the restore.
+
+```xml
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+    <add key="signweave" value="https://nuget.pkg.github.com/SignWeave/index.json" />
+  </packageSources>
+  <packageSourceMapping>
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+    <packageSource key="signweave">
+      <package pattern="SignWeave.*" />
+    </packageSource>
+  </packageSourceMapping>
+  <packageSourceCredentials>
+    <signweave>
+      <add key="Username" value="%SIGNWEAVE_PACKAGES_USER%" />
+      <add key="ClearTextPassword" value="%SIGNWEAVE_PACKAGES_TOKEN%" />
+    </signweave>
+  </packageSourceCredentials>
+</configuration>
+```
+
+- **Both variables have to be set** wherever such a repository is restored. An unset one is sent as its literal text, and the restore fails with 401.
+- **GitHub Actions in another repository:** store a token as a secret and pass it in those two variables. Within the organization the workflow's own `GITHUB_TOKEN` works too, once that repository was given access in each package's settings ("Manage Actions access") and the job has `permissions: packages: read`.
+- **What needs the registry:** the CLI, a project that references `SignWeave.Build`, and a backend that references `SignWeave.Attributes`, on every restore. A generated client references no SignWeave package, so a project that only has a checked-in client builds without access.
+- **Versions up to 1.0.0-alpha.5** were published to nuget.org and are still there. Without the source, `dotnet tool install --prerelease` finds those and installs 1.0.0-alpha.5 without an error; name the version to get a later one.
+
 ## Option A — CLI (dotnet tool)
 
-Install the tool globally:
+Install the tool globally, from a directory outside a SignWeave checkout (see above):
 
 ```bash
 dotnet tool install -g SignWeave.Cli --version 1.0.0-alpha.6

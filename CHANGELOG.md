@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **A method that takes a stream** stays as it was: generated, with the stream parameter untyped (`unknown`, `object`), for a caller who passes a `signalR.Subject` or an `IAsyncEnumerable<T>`. Its warning is now `SW3003` instead of `SW4002`.
   - Which types are streams follows SignalR's own rule. Typed streaming comes later (#80).
 
+### Changed
+- Packages are published to the GitHub Packages registry of the `SignWeave/signweave` repository instead of nuget.org while the project is in alpha: a version there can be withdrawn, one on nuget.org cannot. Installing needs the package source and a token; see "Getting the packages" in `docs/quickstart.md`.
+
 ### Fixed
 - All targets: an `IAsyncEnumerable<T>` is a list wherever a contract has one, such as the result of a REST action or a member of a DTO: `T[]` in TypeScript, `IEnumerable<T>` in .NET. ASP.NET Core writes it as a JSON array. Before, it was the any-type (`unknown`, `object`) with warning `SW4002`. (#59)
 - `dotnet` target: the REST client compiles for every parameter name and every parameter type (ADR 0029). (#159, #32)
