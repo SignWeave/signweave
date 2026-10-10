@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -66,7 +67,13 @@ public sealed class GeneratedHubInvocationTests
         => new HubConnectionBuilder()
             .WithUrl(
                 new Uri(server.BaseAddress, "hubs/order-tracking"),
-                o => o.HttpMessageHandlerFactory = _ => server.CreateHandler())
+                o =>
+                {
+                    o.HttpMessageHandlerFactory = _ => server.CreateHandler();
+                    // Long polling keeps every request inside the test server. A WebSocket attempt
+                    // bypasses the handler and reaches whatever listens on port 80 (#114).
+                    o.Transports = HttpTransportType.LongPolling;
+                })
             .AddJsonProtocol(o =>
             {
                 o.PayloadSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;

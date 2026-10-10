@@ -12,13 +12,7 @@ public sealed class OrderTrackingHubSubscribeTests : IClassFixture<ApiFactoryFix
     [Fact]
     public async Task Client_Can_Connect_And_Subscribe_To_Order()
     {
-        var server = _factory.Server;
-
-        await using var connection = new HubConnectionBuilder()
-            .WithUrl(
-                new Uri(server.BaseAddress, "hubs/order-tracking"),
-                o => o.HttpMessageHandlerFactory = _ => server.CreateHandler())
-            .Build();
+        await using var connection = _factory.CreateHubConnection();
 
         await connection.StartAsync();
         await connection.InvokeAsync("SubscribeToOrder", Guid.NewGuid().ToString());

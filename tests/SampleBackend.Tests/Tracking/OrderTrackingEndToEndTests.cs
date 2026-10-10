@@ -23,18 +23,7 @@ public sealed class OrderTrackingEndToEndTests : IClassFixture<LiveSimulatorApiF
     [Fact(Timeout = 30_000)]
     public async Task Placing_An_Order_Pushes_OrderStatusChanged_To_Subscribers()
     {
-        var server = _factory.Server;
-
-        await using var connection = new HubConnectionBuilder()
-            .WithUrl(
-                new Uri(server.BaseAddress, "hubs/order-tracking"),
-                o => o.HttpMessageHandlerFactory = _ => server.CreateHandler())
-            .AddJsonProtocol(o =>
-            {
-                o.PayloadSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-                o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
-            })
-            .Build();
+        await using var connection = _factory.CreateHubConnection(WithSampleJson);
 
         var received = new TaskCompletionSource<OrderStatus>();
         connection.On<string, OrderStatus, DateTimeOffset>("OrderStatusChanged",
@@ -50,25 +39,16 @@ public sealed class OrderTrackingEndToEndTests : IClassFixture<LiveSimulatorApiF
 
         await connection.InvokeAsync("SubscribeToOrder", placed!.Id.ToString());
 
-        var status = await received.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        // The simulator accepts the order once its step delay has passed on the fixture's clock.
+        // Nothing moved before this point, so the first push is the one to Accepted.
+        var status = await _factory.AdvanceClockUntilAsync(received.Task, TimeSpan.FromSeconds(20));
         Assert.Equal(OrderStatus.Accepted, status);
     }
 
     [Fact(Timeout = 30_000)]
     public async Task Cancelling_An_Order_Pushes_OrderCancelled_To_Subscribers()
     {
-        var server = _factory.Server;
-
-        await using var connection = new HubConnectionBuilder()
-            .WithUrl(
-                new Uri(server.BaseAddress, "hubs/order-tracking"),
-                o => o.HttpMessageHandlerFactory = _ => server.CreateHandler())
-            .AddJsonProtocol(o =>
-            {
-                o.PayloadSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-                o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
-            })
-            .Build();
+        await using var connection = _factory.CreateHubConnection(WithSampleJson);
 
         var received = new TaskCompletionSource<string>();
         connection.On<string, string, DateTimeOffset>("OrderCancelled",
@@ -93,6 +73,13 @@ public sealed class OrderTrackingEndToEndTests : IClassFixture<LiveSimulatorApiF
         var reason = await received.Task.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Equal("changed mind", reason);
     }
+
+    private static void WithSampleJson(IHubConnectionBuilder builder)
+        => builder.AddJsonProtocol(o =>
+        {
+            o.PayloadSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+            o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+        });
 
     private static JsonSerializerOptions CreateJson()
     {
