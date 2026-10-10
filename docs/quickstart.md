@@ -13,7 +13,7 @@ This guide walks you through generating a typed client against a real ASP.NET ba
 Install the tool globally:
 
 ```bash
-dotnet tool install -g SignWeave.Cli --version 1.0.0-alpha.5
+dotnet tool install -g SignWeave.Cli --version 1.0.0-alpha.6
 ```
 
 Generate a TypeScript client:
@@ -51,7 +51,7 @@ Create a new csproj next to your backend — call it whatever you like (e.g. `Ba
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SignWeave.Build" Version="1.0.0-alpha.5" />
+    <PackageReference Include="SignWeave.Build" Version="1.0.0-alpha.6" />
   </ItemGroup>
 
   <ItemGroup>

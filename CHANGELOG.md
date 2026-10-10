@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-alpha.6] - 2026-10-11
+
 ### BREAKING
 - All targets (bug fix with a behavior change): a path value that can never be a route value is refused before the request (ADR 0030). (#160)
   - A value of exactly `.` or `..` was resolved by the URL parser instead of being sent, and an empty value left an empty segment: `get("..")` requested the parent route, `delete(".")` and `delete("")` the collection route.
