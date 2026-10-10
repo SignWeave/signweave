@@ -101,7 +101,41 @@ internal static class RestClientEmitter
             sb.AppendLine();
         }
 
+        if (HasLenientErrorArm(resource))
+            AppendTryReadJson(sb);
+
         sb.AppendLine("}").AppendLine();
+    }
+
+    /// <summary>The reader of a declared error body (ADR 0027), emitted into each client class that has one.</summary>
+    private static void AppendTryReadJson(StringBuilder sb)
+    {
+        sb.AppendLine("""
+                /// <summary>
+                /// Reads the JSON body of an error response the operation declares. A proxy or CDN in front
+                /// of the backend can answer the same status with plain text, HTML or nothing, so this never
+                /// throws: it returns null for an empty body, a content type that isn't JSON, or malformed
+                /// JSON. A response without a content type is parsed if it can be.
+                /// </summary>
+                private static T? TryReadJson<T>(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
+                {
+                    var mediaType = response.Content.Headers.ContentType?.MediaType;
+                    var isJson = mediaType is null
+                        || mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                        || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase);
+                    if (!isJson || body.Length == 0)
+                        return default;
+                    try
+                    {
+                        return global::System.Text.Json.JsonSerializer.Deserialize<T>(body, json);
+                    }
+                    catch (global::System.Text.Json.JsonException)
+                    {
+                        return default;
+                    }
+                }
+
+            """);
     }
 
     private static string BuildJsonPolicyExpr(NamingConvention naming) => naming switch
@@ -219,7 +253,13 @@ internal static class RestClientEmitter
             {
                 var caseName = StatusCodeToCaseName(resp.StatusCode);
                 sb.Append("            ").Append(resp.StatusCode).Append(" => new ").Append(unionName).Append('.').Append(caseName).Append('(');
-                if (resp.BodyTypes.Count > 0)
+                if (IsLenientErrorArm(resp))
+                {
+                    // An error arm (ADR 0027) has a value only when the response carries the declared JSON (#154).
+                    sb.Append("TryReadJson<").Append(BodyTypeExpression(resp, typeNames)).Append(IsValueTypeBody(resp, model) ? "?" : "")
+                      .Append(">(response, __body, _json)");
+                }
+                else if (resp.BodyTypes.Count > 0)
                 {
                     // An optional body (ADR 0017) is deserialized only when the response has one.
                     if (resp.IsBodyOptional)
@@ -542,7 +582,9 @@ internal static class RestClientEmitter
             var caseName = StatusCodeToCaseName(resp.StatusCode);
             if (resp.BodyTypes.Count > 0)
                 sb.Append("    public sealed record ").Append(caseName).Append('(')
-                  .Append(BodyValueType(resp, typeNames)).Append(" Value) : ").Append(unionName).AppendLine(";");
+                  // An error arm's value is nullable as well (ADR 0027): the response may not carry the JSON.
+                  .Append(BodyTypeExpression(resp, typeNames)).Append(resp.IsBodyOptional || IsLenientErrorArm(resp) ? "?" : "")
+                  .Append(" Value) : ").Append(unionName).AppendLine(";");
             else
                 sb.Append("    public sealed record ").Append(caseName).Append(" : ").Append(unionName).AppendLine(";");
         }
@@ -572,6 +614,16 @@ internal static class RestClientEmitter
 
     /// <summary>A file arm (ADR 0026); a status that merged a file with other bodies is read as a file too.</summary>
     private static bool IsBinary(RestResponse response) => response.BodyTypes.Any(t => t is BinaryRef);
+
+    /// <summary>
+    /// A declared non-2xx arm with a JSON body (ADR 0027). Something in front of the backend can
+    /// answer the same status without that JSON, so the value is nullable and read without throwing.
+    /// </summary>
+    private static bool IsLenientErrorArm(RestResponse response)
+        => response.StatusCode is < 200 or >= 300 && response.BodyTypes.Count > 0 && !IsBinary(response);
+
+    private static bool HasLenientErrorArm(RestResource resource)
+        => resource.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(IsLenientErrorArm));
 
     private static bool HasBinary(RestOperation op) => op.Responses.Any(IsBinary);
 

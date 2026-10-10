@@ -226,7 +226,7 @@ public Results<Created<ItemDto>, ValidationProblem, Conflict<ProblemDetails>> Cr
 - **Your own subclasses:** a type like `class OutOfStockProblem : ProblemDetails` inherits the standard members in the client.
 - **`ProblemHttpResult`** (`TypedResults.Problem(...)`): its status code is only known at runtime, so it can't be part of the typed result. Prefer status-typed results such as `NotFound<ProblemDetails>` whenever the status is fixed. Otherwise declare the statuses with `[ProducesResponseType<ProblemDetails>(404)]` (see below). Without either, generation warns, and those responses arrive in the catch-all arm.
 
-In TypeScript the body of an error arm is optional (ADR 0027), because a proxy or CDN in front of the backend can answer the same status with plain text, HTML or nothing:
+The body of an error arm is optional (ADR 0027), because a proxy or CDN in front of the backend can answer the same status with plain text, HTML or nothing:
 
 ```ts
 const r = await items.get(id);
@@ -236,7 +236,15 @@ if (!r.unexpected && r.status === 404) {
 }
 ```
 
-The client parses an error body only when the response's `Content-Type` is JSON (`application/json`, `application/problem+json`, …) or absent, and it never throws for a declared error status. 2xx arms keep their required body.
+```csharp
+if (await items.GetAsync(id) is ItemsGetResult.NotFound notFound)
+{
+    // notFound.Value is null when the 404 isn't the backend's.
+    ShowMessage(notFound.Value?.Title ?? "Not found");
+}
+```
+
+The clients parse an error body only when the response's content type is JSON (`application/json`, `application/problem+json`, …) or absent, and they never throw for a declared error status. 2xx arms keep their required body.
 
 ## Response annotations (`[ProducesResponseType]`)
 

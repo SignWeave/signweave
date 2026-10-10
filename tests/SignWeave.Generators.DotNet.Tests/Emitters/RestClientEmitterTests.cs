@@ -294,13 +294,62 @@ public sealed class RestClientEmitterTests
     public void Optional_Body_Case_Is_Nullable_And_Deserialized_Only_When_Present()
     {
         var contents = EmitItemsGet(
+            new RestResponse { StatusCode = 200, BodyTypes = [Named("ItemDto")], IsBodyOptional = true },
+            new RestResponse { StatusCode = 404 });
+
+        Assert.Contains("public sealed record Ok(ItemDto? Value) : ItemsGetResult;", contents);
+        Assert.Contains(
+            "200 => new ItemsGetResult.Ok(string.IsNullOrEmpty(__body) ? null : global::System.Text.Json.JsonSerializer.Deserialize<ItemDto>(__body, _json)),",
+            contents);
+    }
+
+    // ADR 0027 — declared error arms never throw on a body that isn't the declared JSON (#154).
+
+    [Fact]
+    public void Declared_Error_Case_Is_Nullable_And_Read_Without_Throwing()
+    {
+        var contents = EmitItemsGet(
             new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
-            new RestResponse { StatusCode = 404, BodyTypes = [Named("ProblemDetails")], IsBodyOptional = true });
+            new RestResponse { StatusCode = 404, Type = Named("ProblemDetails") });
 
         Assert.Contains("public sealed record NotFound(ProblemDetails? Value) : ItemsGetResult;", contents);
-        Assert.Contains(
-            "404 => new ItemsGetResult.NotFound(string.IsNullOrEmpty(__body) ? null : global::System.Text.Json.JsonSerializer.Deserialize<ProblemDetails>(__body, _json)),",
-            contents);
+        Assert.Contains("404 => new ItemsGetResult.NotFound(TryReadJson<ProblemDetails>(response, __body, _json)),", contents);
+        Assert.Contains("private static T? TryReadJson<T>(", contents);
+    }
+
+    [Fact]
+    public void Success_Case_Next_To_An_Error_Case_Keeps_Its_Required_Value()
+    {
+        var contents = EmitItemsGet(
+            new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
+            new RestResponse { StatusCode = 404, Type = Named("ProblemDetails") });
+
+        Assert.Contains("public sealed record Ok(ItemDto Value) : ItemsGetResult;", contents);
+        Assert.Contains("200 => new ItemsGetResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<ItemDto>(__body, _json)!),", contents);
+    }
+
+    [Fact]
+    public void Declared_Error_Case_With_A_Value_Type_Or_Merged_Body_Is_Read_As_Nullable()
+    {
+        var contents = EmitItemsGet(
+            new RestResponse { StatusCode = 204 },
+            new RestResponse { StatusCode = 400, Type = new PrimitiveRef(PrimitiveKind.Int32) },
+            new RestResponse { StatusCode = 409, BodyTypes = [Named("A"), Named("B")] });
+
+        Assert.Contains("public sealed record BadRequest(int? Value) : ItemsGetResult;", contents);
+        Assert.Contains("400 => new ItemsGetResult.BadRequest(TryReadJson<int?>(response, __body, _json)),", contents);
+        Assert.Contains("public sealed record Conflict(global::System.Text.Json.JsonElement? Value) : ItemsGetResult;", contents);
+        Assert.Contains("409 => new ItemsGetResult.Conflict(TryReadJson<global::System.Text.Json.JsonElement?>(response, __body, _json)),", contents);
+    }
+
+    [Fact]
+    public void Client_Without_Error_Bodies_Has_No_TryReadJson_Helper()
+    {
+        var contents = EmitItemsGet(
+            new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
+            new RestResponse { StatusCode = 404 });
+
+        Assert.DoesNotContain("TryReadJson", contents);
     }
 
     [Fact]
