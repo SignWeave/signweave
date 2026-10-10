@@ -20,4 +20,9 @@
     <EmbeddedResource Include="Templates\*.scriban" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Route template placeholders, shared with the extractor and the TypeScript emitter so all three read them alike (#153). -->
+    <Compile Include="..\Shared\RouteTemplate.cs" Link="Routing\RouteTemplate.cs" />
+  </ItemGroup>
+
 </Project>

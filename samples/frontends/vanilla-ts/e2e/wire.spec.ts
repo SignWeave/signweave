@@ -95,6 +95,16 @@ test("a path parameter is percent-encoded", async () => {
     expect(path).toBe("/ping/..%2F..%2Fme%3Fx%3D1%23y%20%25");
 });
 
+test("catch-all and optional route segments reach the server as the caller passed them", async () => {
+    // [HttpGet("echo/{*rest}")] and [HttpGet("maybe/{id?}")] (#153). The catch-all keeps the "/"
+    // between its segments and encodes each one; an optional segment is left out without a value.
+    const ping = createPingClient(backend);
+
+    expect((await ping.echo("docs/2026/a b?c.txt")).note).toBe("docs/2026/a b?c.txt");
+    expect((await ping.maybe()).note).toBe("none");
+    expect((await ping.maybe("x y")).note).toBe("x y");
+});
+
 test("a form upload sends files and values as multipart/form-data", async () => {
     // IFormFile + [FromForm], IFormFileCollection and a [FromForm] DTO (ADR 0026).
     const files = createFilesClient(backend);

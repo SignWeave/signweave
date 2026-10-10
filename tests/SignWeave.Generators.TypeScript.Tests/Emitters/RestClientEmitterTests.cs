@@ -140,6 +140,107 @@ public sealed class RestClientEmitterTests
         Assert.DoesNotContain("${line}", client);
     }
 
+    // #153 — placeholders beyond {name}: catch-all, optional and default-valued segments.
+
+    private static RestParameter PathParam(string name, PrimitiveKind kind = PrimitiveKind.String, bool required = true, bool nullable = false)
+        => new() { Name = name, Type = new PrimitiveRef(kind), Location = RestParameterLocation.Path, IsRequired = required, IsNullable = nullable };
+
+    private static string EmitThings(string path, params RestParameter[] parameters)
+    {
+        var resource = new RestResource
+        {
+            Name = "Things",
+            RoutePrefix = "things",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "Get",
+                    Method = RestMethod.Get,
+                    Path = path,
+                    Parameters = parameters,
+                    Responses = [new RestResponse { StatusCode = 204 }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+        return RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
+    }
+
+    [Theory]
+    [InlineData("files/{*path}")]
+    [InlineData("files/{**path}")]
+    [InlineData("files/{*path:minlength(1)}")]
+    public void A_Catch_All_Parameter_Is_Encoded_Segment_By_Segment(string path)
+    {
+        // The value is the rest of the path: its "/" separate segments and must stay.
+        var client = EmitThings(path, PathParam("path"));
+
+        Assert.Contains("path: `/things/files/${String(path).split(\"/\").map(encodeURIComponent).join(\"/\")}`", client);
+        Assert.DoesNotContain("query:", client);
+    }
+
+    [Theory]
+    [InlineData("opt/{id?}")]
+    [InlineData("opt/{id:guid?}")]
+    [InlineData("opt/{id=none}")]
+    public void An_Optional_Segment_Is_Left_Out_Without_A_Value(string path)
+    {
+        var client = EmitThings(path, PathParam("id", required: false, nullable: true));
+
+        Assert.Contains("get(id?: string | null): Promise<void>;", client);
+        Assert.Contains("path: `/things/opt${id == null ? \"\" : \"/\" + encodeURIComponent(String(id))}`", client);
+    }
+
+    [Fact]
+    public void An_Optional_Catch_All_Is_Left_Out_Without_A_Value()
+    {
+        var client = EmitThings("files/{**path}", PathParam("path", required: false, nullable: true));
+
+        Assert.Contains(
+            "path: `/things/files${path == null ? \"\" : \"/\" + String(path).split(\"/\").map(encodeURIComponent).join(\"/\")}`",
+            client);
+    }
+
+    [Fact]
+    public void A_Default_Valued_Segment_Of_A_Required_Parameter_Is_Always_Sent()
+    {
+        var client = EmitThings("def/{page:int=1}", PathParam("page", PrimitiveKind.Int32));
+
+        Assert.Contains("get(page: number): Promise<void>;", client);
+        Assert.Contains("path: `/things/def/${encodeURIComponent(String(page))}`", client);
+    }
+
+    [Fact]
+    public void An_Optional_Path_Parameter_Follows_The_Required_Parameters()
+    {
+        // TS1016: a required parameter cannot follow an optional one.
+        var client = EmitThings(
+            "search/{term?}",
+            PathParam("term", required: false, nullable: true),
+            new RestParameter { Name = "limit", Type = new PrimitiveRef(PrimitiveKind.Int32), Location = RestParameterLocation.Query, IsRequired = true },
+            new RestParameter { Name = "cursor", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Query, IsRequired = false });
+
+        Assert.Contains("get(limit: number, term?: string | null, cursor?: string): Promise<void>;", client);
+    }
+
+    [Fact]
+    public void A_Placeholder_Matches_Its_Parameter_Whatever_The_Case()
+    {
+        var client = EmitThings("{OrderId}/note", PathParam("orderId"));
+
+        Assert.Contains("path: `/things/${encodeURIComponent(String(orderId))}/note`", client);
+    }
+
+    [Fact]
+    public void A_Placeholder_Without_A_Path_Parameter_Stays_As_Written()
+    {
+        var client = EmitThings("v{version:apiVersion}/list");
+
+        Assert.Contains("path: `/things/v{version:apiVersion}/list`", client);
+    }
+
     [Fact]
     public void Single_Response_Void_Operation_Throws_On_Non_2xx()
     {

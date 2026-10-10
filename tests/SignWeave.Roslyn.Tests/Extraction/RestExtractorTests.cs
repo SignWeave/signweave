@@ -595,6 +595,75 @@ public sealed class RestExtractorTests
         Assert.Equal("/orders/{OrderId}/note", Assert.Single(resource.Operations).Path);
     }
 
+    // #153: a placeholder is more than {name} and {name:constraint}. The parameter behind a
+    // catch-all, optional or default-valued placeholder used to fall through to the query.
+    [Theory]
+    [InlineData("files/{*path}", "string path")]
+    [InlineData("files/{**path}", "string path")]
+    [InlineData("files/{*path:minlength(1)}", "string path")]
+    [InlineData("opt/{id?}", "string? id = null")]
+    [InlineData("opt/{id:int?}", "int? id = null")]
+    [InlineData("def/{page=1}", "int page")]
+    [InlineData("def/{page:int=1}", "int page")]
+    public void A_Catch_All_Optional_Or_Default_Valued_Placeholder_Is_A_Path_Parameter(string template, string parameter)
+    {
+        var resource = ExtractFirst($$"""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            [Route("things")]
+            public sealed class ThingsController : ControllerBase
+            {
+                [HttpGet("{{template}}")] public ActionResult<string> Get({{parameter}}) => "";
+            }
+            """);
+
+        var p = Assert.Single(Assert.Single(resource.Operations).Parameters);
+        Assert.Equal(RestParameterLocation.Path, p.Location);
+    }
+
+    [Theory]
+    // The controller's [Route] prefix has placeholders too …
+    [InlineData("{id}", RestParameterLocation.Path)]
+    // … unless the action's template is absolute and replaces the prefix (#123).
+    [InlineData("/items/{id}", RestParameterLocation.Query)]
+    public void A_Placeholder_In_The_Controller_Prefix_Is_A_Path_Parameter(string actionTemplate, RestParameterLocation expected)
+    {
+        var resource = ExtractFirst($$"""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            [Route("tenants/{tenantId}/items")]
+            public sealed class ItemsController : ControllerBase
+            {
+                [HttpGet("{{actionTemplate}}")] public ActionResult<string> Get(System.Guid tenantId, string id) => "";
+            }
+            """);
+
+        var parameters = Assert.Single(resource.Operations).Parameters;
+        Assert.Equal(expected, parameters.Single(p => p.Name == "tenantId").Location);
+        Assert.Equal(RestParameterLocation.Path, parameters.Single(p => p.Name == "id").Location);
+    }
+
+    [Fact]
+    public void A_Placeholder_Matches_Its_Parameter_Whatever_The_Case()
+    {
+        // ASP.NET Core matches route values to parameters case-insensitively.
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            [ApiController]
+            [Route("orders")]
+            public sealed class OrdersController : ControllerBase
+            {
+                [HttpGet("{OrderId}")] public ActionResult<string> Get(string orderId) => "";
+            }
+            """);
+
+        var p = Assert.Single(Assert.Single(resource.Operations).Parameters);
+        Assert.Equal(RestParameterLocation.Path, p.Location);
+    }
+
     private static RestResource ExtractFirst(string source, bool lowercaseUrls = false)
     {
         var compilation = CompilationFixture.Build(source);

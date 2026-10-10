@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using SignWeave.Core.IR;
 using SignWeave.Roslyn.Analysis;
+using SignWeave.Routing;
 
 namespace SignWeave.Roslyn.Extraction;
 
@@ -19,8 +20,6 @@ internal static class RestExtractor
     private const string FromRouteAttributeFullName = "Microsoft.AspNetCore.Mvc.FromRouteAttribute";
     private const string FromQueryAttributeFullName = "Microsoft.AspNetCore.Mvc.FromQueryAttribute";
     private const string FromHeaderAttributeFullName = "Microsoft.AspNetCore.Mvc.FromHeaderAttribute";
-
-    private static readonly Regex RouteParamRegex = new(@"\{([^:?\}]+)", RegexOptions.Compiled);
 
     // Matches either a complete {param:constraint} placeholder or a run of literal characters.
     // Used by ResolveRouteTokens to lowercase literal segments without touching placeholder names.
@@ -73,7 +72,7 @@ internal static class RestExtractor
                 continue;
 
             var operationLabel = $"{name}.{member.Name}";
-            var operation = TryBuildOperation(member, controller, registry, controllerSegment, lowercaseUrls, filter, decision,
+            var operation = TryBuildOperation(member, controller, registry, controllerSegment, routePrefix, lowercaseUrls, filter, decision,
                 report: diagnostics is null ? null : (descriptor, message) => diagnostics.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
             if (operation is not null)
             {
@@ -100,6 +99,7 @@ internal static class RestExtractor
         INamedTypeSymbol controller,
         TypeRegistry registry,
         string controllerSegment,
+        string routePrefix,
         bool lowercaseUrls,
         FilterContext filter,
         FilterDecision classDecision,
@@ -153,7 +153,8 @@ internal static class RestExtractor
                 + "Send its values as separate form fields, or post JSON.");
         }
 
-        var routeParamNames = ExtractRouteParamNames(path);
+        // The controller's prefix has placeholders too, unless an absolute template replaces it.
+        var routeParamNames = ExtractRouteParamNames(path.StartsWith('/') ? path : routePrefix + "/" + path);
 
         var parameters = new List<RestParameter>();
         RestBody? body = null;
@@ -489,13 +490,16 @@ internal static class RestExtractor
                 : m.Value.ToLowerInvariant());    // literal text — lowercase
     }
 
+    /// <summary>
+    /// The names of the template's placeholders, whatever their form: plain, constrained,
+    /// optional, default-valued or catch-all (#153). ASP.NET Core matches them to parameters
+    /// without regard to case.
+    /// </summary>
     private static IReadOnlySet<string> ExtractRouteParamNames(string path)
-    {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (Match match in RouteParamRegex.Matches(path))
-            names.Add(match.Groups[1].Value);
-        return names;
-    }
+        => RouteTemplate.Parse(path)
+            .Where(part => part.ParameterName is not null)
+            .Select(part => part.ParameterName!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private static string? ReadStringAttribute(ISymbol symbol, string attributeFullName)
     {

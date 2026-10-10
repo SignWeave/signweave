@@ -183,6 +183,22 @@ generation with an error. With MSBuild, the `RootNamespace`/`ClientName` metadat
 `SignWeaveBackend` item wins over these options, because it lives in the consuming project
 while `signweave.yaml` is shared by every consumer.
 
+## Route parameters
+
+A `{placeholder}` in an action's template, or in the controller's `[Route]` prefix, becomes a parameter of the client method. Names match as in ASP.NET Core, without regard to case. Every value is percent-encoded.
+
+| Template | Client call | Request path |
+|---|---|---|
+| `orders/{id}`, `orders/{id:guid}` | `get("a b/c")` | `/orders/a%20b%2Fc` |
+| `files/{*path}`, `files/{**path}` | `file("docs/a b.txt")` | `/files/docs/a%20b.txt` |
+| `drafts/{id?}` with `string? id = null` | `draft()` | `/drafts` |
+| | `draft("x")` | `/drafts/x` |
+| `pages/{page=1}` with `int page` | `page(2)` | `/pages/2` |
+
+- **Catch-all:** the value is the rest of the path, so the `/` between its segments stay and each segment is encoded.
+- **Optional and default-valued segments:** the segment is left out when the caller passes no value. That needs a parameter the caller *can* leave out (nullable, or with a default value); a non-nullable one is always sent.
+- **Order:** parameters without a default come first, so an optional route parameter follows the required ones and the body.
+
 ## 401 and 403 from `[Authorize]`
 
 The authentication/authorization middleware answers before your action runs, so its 401 and 403 aren't in the action's `Results<…>`. SignWeave derives them from the same metadata ASP.NET evaluates: `[Authorize]` and subclasses of `AuthorizeAttribute` on the action, the controller and its base classes.

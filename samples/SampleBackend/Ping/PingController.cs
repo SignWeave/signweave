@@ -27,6 +27,19 @@ public sealed class PingController : ControllerBase
     public IActionResult Forget(string id) => id == "known" ? NoContent() : NotFound();
 
     /// <summary>
+    /// A catch-all placeholder: echoes the rest of the path. The client keeps the <c>/</c> between
+    /// its segments and encodes each segment.
+    /// </summary>
+    [HttpGet("echo/{*rest}")]
+    public Ok<CrossProjectPing> Echo(string rest) => TypedResults.Ok(new CrossProjectPing(rest));
+
+    /// <summary>
+    /// An optional placeholder: echoes its value, or <c>none</c> when the client leaves the segment out.
+    /// </summary>
+    [HttpGet("maybe/{id?}")]
+    public Ok<CrossProjectPing> Maybe(string? id = null) => TypedResults.Ok(new CrossProjectPing(id ?? "none"));
+
+    /// <summary>
     /// The same enum value in each wire form the server can produce (see <see cref="EnumWire"/>).
     /// An <c>ActionResult</c>, so the MVC formatter writes it with the <c>AddJsonOptions</c> settings.
     /// </summary>

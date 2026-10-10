@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The body is now parsed only when the response's `Content-Type` is JSON (`application/json` or a `+json` type) or absent. It is left out when the content type is something else, the body is empty, or it isn't valid JSON.
   - `runtime/http-adapter.ts` gains the helper `tryReadJson`. An `HttpAdapter` has to report the response's real `Content-Type` through `headers.get`, or `null`.
   - 2xx arms and single-response operations are unchanged: a 2xx response that isn't the declared JSON still throws. The .NET target is unchanged.
+- All targets (bug fix with a behavior change): route placeholders are read in one place and understood in every form (ADR 0028). Affected operations change their signature or their URL; until now they could not reach their action. (#153)
+  - **Catch-all** (`{*path}`, `{**path}`): the parameter is a path parameter again. Its value is sent as the rest of the path: each segment is percent-encoded and the `/` between them stay, so `docs/a b.txt` becomes `docs/a%20b.txt`. Previously the placeholder stayed in the path as written, and the value went into the query.
+  - **Optional** (`{id?}`) and **default-valued** (`{page=1}`): the segment is left out when the caller passes no value, and sent encoded otherwise. A parameter the caller cannot leave out (not nullable, no default value) is always sent. Previously the placeholder stayed in the path as written; an optional value was dropped, and the .NET client did not compile.
+  - **Controller prefix:** a placeholder in the controller's `[Route]` is a path parameter. Previously it stayed in the path as written, and the parameter went into the query.
+  - **Case:** a placeholder matches its parameter without regard to case, as in ASP.NET Core (`{OrderId}` and `orderId`). Previously such a parameter went into the query.
+  - **Order:** an optional route parameter follows the required parameters and the body in the client method's signature.
+  - `.NET`: the method's own `path` local is named `__path` when a parameter is called `path`; otherwise the generated code is the same as before for `{name}` and `{name:constraint}`.
 
 ### Fixed
 - CLI and MSBuild: `SW9001` is reported only when a project's design-time build has an MSBuild error, or the project can't be opened. Previously every MSBuild *warning* of a loaded project was reported as `SW9001` as well, such as a NuGet audit finding (`NU190x`), `NU1510` or `NU1702`: MSBuildWorkspace reports warnings and errors in the same words. A run gated by `--warnings-as-errors` or a baseline then failed for a reason that had nothing to do with the client. (#150)

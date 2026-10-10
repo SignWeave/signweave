@@ -2,6 +2,7 @@ using System.Text;
 using Scriban;
 using Scriban.Runtime;
 using SignWeave.Core.IR;
+using SignWeave.Routing;
 
 namespace SignWeave.Generators.TypeScript.Emitters;
 
@@ -146,7 +147,7 @@ internal static class RestClientEmitter
 
         // Build path with substitution.
         var fullPath = "/" + Combine(resource.RoutePrefix, op.Path);
-        var pathExpr = "`" + ReplacePathParams(fullPath, pathParams) + "`";
+        var pathExpr = BuildPathExpression(fullPath, pathParams);
 
         if (op.Form is { IsRaw: false } form)
             AppendFormData(sb, form);
@@ -300,21 +301,53 @@ internal static class RestClientEmitter
         return $"{p.Name} == null ? undefined : String({p.Name})";
     }
 
-    private static string ReplacePathParams(string path, IReadOnlyList<RestParameter> pathParams)
+    /// <summary>
+    /// The request path as a template literal, each placeholder replaced by its parameter's value.
+    /// <list type="bullet">
+    ///   <item>A value is percent-encoded (#152): unencoded, "../../me" or "x?y=1" would reach
+    ///   another route or add a query.</item>
+    ///   <item>A catch-all value is the rest of the path, so each segment is encoded and the "/"
+    ///   between them stay (#153).</item>
+    ///   <item>A segment the server can do without is left out, with the "/" before it, when the
+    ///   caller passes no value (#153).</item>
+    /// </list>
+    /// A placeholder without a path parameter stays as written.
+    /// </summary>
+    private static string BuildPathExpression(string path, IReadOnlyList<RestParameter> pathParams)
     {
-        // Replace `{name}` (with optional `:constraint`) in the path with the encoded value (#152):
-        // unencoded, a value such as "../../me" or "x?y=1" would reach another route or add a query.
-        var result = path;
-        foreach (var p in pathParams)
+        var sb = new StringBuilder("`");
+        foreach (var part in RouteTemplate.Parse(path))
         {
-            // Naive: find `{name` followed by either `}` or `:...}`.
-            result = System.Text.RegularExpressions.Regex.Replace(
-                result,
-                @"\{" + System.Text.RegularExpressions.Regex.Escape(p.Name) + @"(:[^}]+)?\}",
-                _ => "${encodeURIComponent(String(" + p.Name + "))}");
+            var p = pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.Name));
+            if (p is null)
+            {
+                sb.Append(part.Text);
+                continue;
+            }
+
+            var value = part.IsCatchAll
+                ? $"String({p.Name}).split(\"/\").map(encodeURIComponent).join(\"/\")"
+                : $"encodeURIComponent(String({p.Name}))";
+            if (!CanBeLeftOut(part, p))
+            {
+                sb.Append("${").Append(value).Append('}');
+                continue;
+            }
+
+            var slash = sb[^1] == '/';
+            if (slash)
+                sb.Length--;
+            sb.Append("${").Append(p.Name).Append(" == null ? \"\" : ").Append(slash ? "\"/\" + " : "").Append(value).Append('}');
         }
-        return result;
+        return sb.Append('`').ToString();
     }
+
+    /// <summary>
+    /// True for an optional, default-valued or catch-all placeholder whose parameter the caller
+    /// may leave empty: the route matches without that segment.
+    /// </summary>
+    private static bool CanBeLeftOut(RoutePart part, RestParameter p)
+        => (part.IsOptional || part.HasDefault || part.IsCatchAll) && (p.IsNullable || !p.IsRequired);
 
     private static string Combine(string prefix, string path)
     {
@@ -333,13 +366,14 @@ internal static class RestClientEmitter
         // Required parameters MUST precede optional ones, otherwise TypeScript rejects the
         // signature (TS1016: "A required parameter cannot follow an optional parameter").
         // The body is always required, so it — like required path/query params — has to come
-        // before any optional query param. Emission order: path (always required) → required
-        // query → body → optional query LAST. The method body maps params by name, so this
-        // reordering does not affect path substitution, the query object, or JSON.stringify(body).
+        // before any optional param. Emission order: required path → required query → body →
+        // optional path (an optional route segment, #153) → optional query LAST. The method body
+        // maps params by name, so this reordering does not affect path substitution, the query
+        // object, or JSON.stringify(body).
         var parts = new List<string>();
 
         // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
-        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path))
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames));
 
         // Required query params (preserve declaration order).
@@ -352,7 +386,9 @@ internal static class RestClientEmitter
         else if (op.Form is not null)
             parts.Add("form: " + FormType(op.Form, typeNames));
 
-        // Optional query params LAST (preserve declaration order).
+        // Optional path params, then optional query params LAST (preserve declaration order).
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && !x.IsRequired))
+            parts.Add(BuildParameterDecl(p, typeNames));
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames));
 

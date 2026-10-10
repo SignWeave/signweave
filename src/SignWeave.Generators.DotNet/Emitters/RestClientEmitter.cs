@@ -3,13 +3,12 @@ using System.Text.RegularExpressions;
 using Scriban;
 using Scriban.Runtime;
 using SignWeave.Core.IR;
+using SignWeave.Routing;
 
 namespace SignWeave.Generators.DotNet.Emitters;
 
 internal static class RestClientEmitter
 {
-    private static readonly Regex RouteParamRegex = new(@"\{([^:?\}]+)(?::[^}]+)?\}", RegexOptions.Compiled);
-
     public static EmittedFile Emit(Model model, GeneratorOptions options)
     {
         var body = BuildBody(model);
@@ -128,21 +127,10 @@ internal static class RestClientEmitter
         var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
 
         var fullPath = Combine(resource.RoutePrefix, op.Path);
-
-        // Emit one local variable per path segment so that the global:: qualifier
-        // never lands inside a $"..." interpolation hole (which is invalid when
-        // targeting netstandard2.0, even with LangVersion=12).
-        var segVarNames = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var p in pathParams)
-        {
-            var segVarName = "__seg_" + p.Name;
-            segVarNames[p.Name] = segVarName;
-            var encodeExpr = BuildPathEncodeExpression(p);
-            sb.Append("        var ").Append(segVarName).Append(" = ").Append(encodeExpr).AppendLine(";");
-        }
-
-        var pathExpr = BuildPathExpression(fullPath, pathParams, segVarNames);
-        sb.Append("        var path = ").Append(pathExpr).AppendLine(";");
+        // The emitter's own local steps aside for a parameter of the same name (CS0136), which
+        // is what the parameter of a catch-all is usually called.
+        var path = op.Parameters.Any(p => p.Name == "path") ? "__path" : "path";
+        AppendPath(sb, path, fullPath, pathParams);
 
         if (queryParams.Count > 0)
         {
@@ -166,11 +154,11 @@ internal static class RestClientEmitter
                     sb.Append("        query.Add(\"").Append(q.Name).Append("=\" + ").Append(encode).AppendLine(");");
                 }
             }
-            sb.AppendLine("        var url = query.Count > 0 ? path + \"?\" + string.Join(\"&\", query) : path;");
+            sb.Append("        var url = query.Count > 0 ? ").Append(path).Append(" + \"?\" + string.Join(\"&\", query) : ").Append(path).AppendLine(";");
         }
         else
         {
-            sb.AppendLine("        var url = path;");
+            sb.Append("        var url = ").Append(path).AppendLine(";");
         }
 
         // A file is streamed: the response is handed over once its headers are in (ADR 0026).
@@ -285,60 +273,83 @@ internal static class RestClientEmitter
         sb.AppendLine();
     }
 
-    private static string BuildPathExpression(string fullPath, IReadOnlyList<RestParameter> pathParams, IReadOnlyDictionary<string, string>? segVarNames = null)
+    /// <summary>
+    /// Emits <c>var path = …;</c>, with one local per placeholder that has a path parameter. The
+    /// locals keep the <c>global::</c> qualifier out of the <c>$"..."</c> holes, where it is
+    /// invalid when targeting netstandard2.0 (even with LangVersion=12).
+    /// <list type="bullet">
+    ///   <item>A catch-all value is the rest of the path: each segment is escaped and the "/"
+    ///   between them stay (#153).</item>
+    ///   <item>A segment the server can do without is left out, with the "/" before it, when the
+    ///   caller passes no value (#153).</item>
+    /// </list>
+    /// A placeholder without a path parameter stays as written.
+    /// </summary>
+    private static void AppendPath(StringBuilder sb, string local, string fullPath, IReadOnlyList<RestParameter> pathParams)
     {
-        if (pathParams.Count == 0)
-            return "\"" + EscapeForStringLiteral(fullPath) + "\"";
-
-        // Build an interpolated string.  Use the pre-declared local variable names (segVarNames)
-        // so that global:: qualifiers do NOT appear inside $"..." holes — which is invalid
-        // when targeting netstandard2.0 even with LangVersion=12.
-        var sb = new StringBuilder();
-        sb.Append("$\"");
-        var remaining = fullPath;
-
-        foreach (Match match in RouteParamRegex.Matches(fullPath))
+        var path = new StringBuilder();
+        var interpolated = false;
+        foreach (var part in RouteTemplate.Parse(fullPath))
         {
-            var before = remaining[..remaining.IndexOf(match.Value, StringComparison.Ordinal)];
-            sb.Append(EscapeForInterpolatedStringLiteral(before));
-
-            var paramName = match.Groups[1].Value;
-            // If the caller pre-declared a local for this segment, reference that local.
-            // Otherwise fall back to the raw encode expression (only in the no-segVarNames path used by tests).
-            string valueExpr;
-            if (segVarNames is not null && segVarNames.TryGetValue(paramName, out var segVar))
+            var p = pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.Name));
+            if (p is null)
             {
-                valueExpr = segVar;
-            }
-            else
-            {
-                var param = pathParams.FirstOrDefault(p => p.Name == paramName);
-                valueExpr = param is null ? paramName : BuildPathEncodeExpression(param);
+                path.Append(EscapeForInterpolatedStringLiteral(part.Text));
+                continue;
             }
 
-            sb.Append('{').Append(valueExpr).Append('}');
+            var value = BuildPathEncodeExpression(p, part.IsCatchAll);
+            if (CanBeLeftOut(part, p))
+            {
+                var slash = path.Length > 0 && path[^1] == '/';
+                if (slash)
+                    path.Length--;
+                value = $"{p.Name} is null ? string.Empty : {(slash ? "\"/\" + " : "")}{value}";
+            }
 
-            remaining = remaining[(remaining.IndexOf(match.Value, StringComparison.Ordinal) + match.Value.Length)..];
+            sb.Append("        var __seg_").Append(p.Name).Append(" = ").Append(value).AppendLine(";");
+            path.Append("{__seg_").Append(p.Name).Append('}');
+            interpolated = true;
         }
 
-        sb.Append(EscapeForInterpolatedStringLiteral(remaining));
-        sb.Append('"');
-        return sb.ToString();
+        // Without a hole the path is a plain literal, so its braces are not doubled.
+        sb.Append("        var ").Append(local).Append(" = ");
+        if (interpolated)
+            sb.Append("$\"").Append(path).Append('"');
+        else
+            sb.Append('"').Append(EscapeForStringLiteral(fullPath)).Append('"');
+        sb.AppendLine(";");
     }
 
-    private static string BuildPathEncodeExpression(RestParameter p)
+    /// <summary>
+    /// True for an optional, default-valued or catch-all placeholder whose parameter the caller
+    /// may leave empty: the route matches without that segment.
+    /// </summary>
+    private static bool CanBeLeftOut(RoutePart part, RestParameter p)
+        => (part.IsOptional || part.HasDefault || part.IsCatchAll) && (p.IsNullable || !p.IsRequired);
+
+    private static string BuildPathEncodeExpression(RestParameter p, bool isCatchAll)
     {
-        // Path params are required; no nullability concern. Just escape.
+        const string Escape = "global::System.Uri.EscapeDataString";
+        var isString = p.Type is PrimitiveRef { Kind: PrimitiveKind.String };
+        if (isCatchAll && isString)
+            return $"string.Join(\"/\", global::System.Linq.Enumerable.Select({p.Name}.Split('/'), __s => {Escape}(__s)))";
+
+        // A parameter typed nullable in the signature (T?) has no ToString(IFormatProvider);
+        // Convert.ToString formats every type with the invariant culture.
+        if (!isString && (p.IsNullable || !p.IsRequired))
+            return $"{Escape}(global::System.Convert.ToString({p.Name}, global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)";
+
         // Note: Guid.ToString() is culture-invariant, so no CultureInfo needed.
         return p.Type switch
         {
             PrimitiveRef prim when prim.Kind == PrimitiveKind.String
-                => $"global::System.Uri.EscapeDataString({p.Name})",
+                => $"{Escape}({p.Name})",
             PrimitiveRef prim when prim.Kind == PrimitiveKind.Guid
-                => $"global::System.Uri.EscapeDataString({p.Name}.ToString())",
+                => $"{Escape}({p.Name}.ToString())",
             PrimitiveRef
-                => $"global::System.Uri.EscapeDataString({p.Name}.ToString(global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)",
-            _ => $"global::System.Uri.EscapeDataString({p.Name}?.ToString() ?? string.Empty)",
+                => $"{Escape}({p.Name}.ToString(global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)",
+            _ => $"{Escape}({p.Name}?.ToString() ?? string.Empty)",
         };
     }
 
@@ -585,16 +596,17 @@ internal static class RestClientEmitter
     {
         // Required parameters MUST precede optional ones, otherwise C# rejects the
         // signature (CS1737: optional parameters must appear after all required parameters).
-        // Optional query params are emitted with `= null` defaults, and the body is always
+        // Optional params are emitted with `= null` defaults, and the body is always
         // required, so it — like required path/query params — has to come before any
-        // optional query param. Emission order: path (always required) → required query →
-        // body → optional query → ct = default LAST. The method body references params by
-        // name, so this reordering does not affect path substitution, the query list, or
-        // body serialization. Mirrors the TypeScript emitter's ordering (TS1016).
+        // optional param. Emission order: required path → required query → body → optional
+        // path (an optional route segment, #153) → optional query → ct = default LAST. The
+        // method body references params by name, so this reordering does not affect path
+        // substitution, the query list, or body serialization. Mirrors the TypeScript emitter's
+        // ordering (TS1016).
         var parts = new List<string>();
 
         // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
-        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path))
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames));
 
         // Required query params (preserve declaration order).
@@ -609,7 +621,9 @@ internal static class RestClientEmitter
         else if (op.Form is not null)
             parts.Add(FormRecordName(resource, op) + " form");
 
-        // Optional query params last (preserve declaration order), before the CancellationToken.
+        // Optional path params, then optional query params (preserve declaration order), before the CancellationToken.
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && !x.IsRequired))
+            parts.Add(BuildParameterDecl(p, typeNames));
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames));
 
