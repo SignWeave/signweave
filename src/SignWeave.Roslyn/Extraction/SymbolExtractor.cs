@@ -213,14 +213,10 @@ public static class SymbolExtractor
                 if (!SymbolEqualityComparer.Default.Equals(method.ContainingType, hub.HubClass))
                     continue;
 
-                foreach (var param in method.Parameters)
-                    foreach (var n in CollectNamedTypes(param.Type))
+                foreach (var type in HubExtractor.SignatureTypes(method))
+                    foreach (var n in CollectNamedTypes(type))
                         if (seen.Add(n))
                             yield return n;
-
-                foreach (var n in CollectNamedTypes(method.ReturnType))
-                    if (seen.Add(n))
-                        yield return n;
             }
 
             if (hub.ReceiverInterface is not null)

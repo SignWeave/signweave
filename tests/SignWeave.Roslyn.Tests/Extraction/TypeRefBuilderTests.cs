@@ -66,6 +66,8 @@ public sealed class TypeRefBuilderTests
     [InlineData("System.Collections.Generic.ISet<int>", CollectionShape.Set)]
     [InlineData("System.Collections.Generic.IEnumerable<int>", CollectionShape.Enumerable)]
     [InlineData("System.Collections.Generic.ICollection<int>", CollectionShape.Enumerable)]
+    // #59: a JSON array on the wire, like the others.
+    [InlineData("System.Collections.Generic.IAsyncEnumerable<int>", CollectionShape.Enumerable)]
     public void Maps_List_Like_Collections_With_Correct_Shape(string csharpType, CollectionShape expected)
     {
         var typeRef = ResolveType($"{csharpType} Value");

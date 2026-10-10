@@ -23,8 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Names without a run of capitals (`Id`, `OrderId`, `CreatedAt`) are unchanged.
   - `dotnet` target: only the wire name the client writes out for an enum member changes, in the same way. Property names were already right, because the client applies the policy at run time.
   - The algorithms come from dotnet/runtime. Their license is in `THIRD-PARTY-NOTICES.md`, which every package now contains.
+- All targets (bug fix with a behavior change): a hub method that returns a stream is left out of the client, with the new warning `SW3002`. (#65)
+  - A hub method that returns a stream (`IAsyncEnumerable<T>`, `ChannelReader<T>`) was generated like a method that returns one value, with the stream as the any-type and warning `SW4002`. It could not be called that way: the server answered `The client attempted to invoke the streaming 'Counter' method with a non-streaming invocation`.
+  - The method is no longer generated; the hub's other methods are. Call it on a SignalR connection (`connection.stream(...)`, `StreamAsync<T>`); the quickstart has an example. The Vue composable, the React hook and the .NET façade do not hand out their connection, so with those it takes a connection of your own.
+  - **A method that takes a stream** stays as it was: generated, with the stream parameter untyped (`unknown`, `object`), for a caller who passes a `signalR.Subject` or an `IAsyncEnumerable<T>`. Its warning is now `SW3003` instead of `SW4002`.
+  - Which types are streams follows SignalR's own rule. Typed streaming comes later (#80).
 
 ### Fixed
+- All targets: an `IAsyncEnumerable<T>` is a list wherever a contract has one, such as the result of a REST action or a member of a DTO: `T[]` in TypeScript, `IEnumerable<T>` in .NET. ASP.NET Core writes it as a JSON array. Before, it was the any-type (`unknown`, `object`) with warning `SW4002`. (#59)
 - `dotnet` target: the REST client compiles for every parameter name and every parameter type (ADR 0029). (#159, #32)
   - **Names:** a parameter named like something a generated method declares itself no longer collides with it (CS0136, CS0841, CS0100). That covers `query`, `url`, `request`, `response`, `content`, `stream`, `ct`, `body` and `form`: the generated name steps aside (`__query`, `__ct`), as `path` has done since 1.0.0-alpha.5. A parameter that is a C# keyword is written with an `@`.
   - **Types:** a `Guid` in the query, a required enum or other value type in the path or the query, and `Uri`, `TimeSpan`, `byte[]` and `object` parameters generated code that did not compile.

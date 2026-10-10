@@ -31,9 +31,9 @@ public sealed class HubExtractorTests
         Assert.Equal(2, contract.ReceiverMethods.Count);
         Assert.NotNull(contract.ReceiverInterface);
 
-        // Server methods — alphabetical. (CancellationToken stripping is covered by the
-        // dedicated streaming test below; a CancellationToken on a non-streaming method is now
-        // an invalid, diagnostic-raising pattern rather than a happy-path stripping example.)
+        // Server methods — alphabetical. (A CancellationToken on a non-streaming method is an
+        // invalid, diagnostic-raising pattern, covered below; streaming methods are covered by
+        // StreamingHubMethodTests.)
         Assert.Equal("SubscribeToOrder", contract.ServerMethods[0].Name);
         Assert.Single(contract.ServerMethods[0].Parameters);
         Assert.Equal("UnsubscribeFromOrder", contract.ServerMethods[1].Name);
@@ -295,32 +295,6 @@ public sealed class HubExtractorTests
         var hub = Assert.Single(result.Model.Hubs);
         var method = Assert.Single(hub.ServerMethods, m => m.Name == "GetCount");
         Assert.Single(method.Parameters);
-        Assert.False(method.IsStreaming);
-    }
-
-    [Fact]
-    public void Streaming_Hub_Method_With_CancellationToken_Does_Not_Emit_Diagnostic_And_Still_Strips_It()
-    {
-        // A server-streaming method (IAsyncEnumerable<T>) IS injected a CancellationToken by
-        // SignalR, so stripping it is correct and no diagnostic must be raised.
-        var result = Extract("""
-            using Microsoft.AspNetCore.SignalR;
-            using System.Collections.Generic;
-            using System.Threading;
-            namespace Test;
-            public sealed class ChatHub : Hub
-            {
-                public IAsyncEnumerable<int> Stream(string room, CancellationToken ct)
-                    => throw new System.NotImplementedException();
-            }
-            """);
-
-        Assert.DoesNotContain(result.Warnings, w => w.Contains("CancellationToken", StringComparison.Ordinal));
-
-        var hub = Assert.Single(result.Model.Hubs);
-        var method = Assert.Single(hub.ServerMethods, m => m.Name == "Stream");
-        Assert.Single(method.Parameters); // ct stripped, room kept
-        Assert.True(method.IsStreaming);
     }
 
     [Fact]

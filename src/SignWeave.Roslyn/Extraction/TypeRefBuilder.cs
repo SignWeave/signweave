@@ -137,6 +137,10 @@ internal static class TypeRefBuilder
     {
         "System.Collections.Generic.IEnumerable<T>",
         "System.Collections.Generic.ICollection<T>",
+        // On the wire a JSON array like the others: ASP.NET Core writes the items one by one,
+        // and a client reads them all (#59). A hub method that streams is not built from this;
+        // it is left out before its types are looked at (#65).
+        "System.Collections.Generic.IAsyncEnumerable<T>",
     };
 
     private static readonly HashSet<string> MapShapes = new(StringComparer.Ordinal)

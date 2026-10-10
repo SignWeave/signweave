@@ -42,8 +42,8 @@ internal static class ServerOnlyFilter
 
     /// <summary>
     /// True when the parameter is a <see cref="System.Threading.CancellationToken"/>.
-    /// Used to distinguish the (correct) streaming-method stripping from the (invalid)
-    /// non-streaming case, which warrants a build-time diagnostic (issue #22).
+    /// On a hub method that does not return a stream it is not injected by SignalR, which
+    /// warrants a build-time diagnostic (issue #22).
     /// </summary>
     public static bool IsCancellationToken(IParameterSymbol param)
         => param.Type.OriginalDefinition.ToDisplayString() == CancellationTokenFullName;

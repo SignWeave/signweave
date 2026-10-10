@@ -1,7 +1,5 @@
 using System.Reflection;
 using Microsoft.AspNetCore.SignalR.Client;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using SignWeave.Generators.DotNet.Tests.Fixtures;
 using SignWeave.Roslyn.Extraction;
 
@@ -52,63 +50,7 @@ public sealed class GeneratedDotNetClientFixture
         // 2. Compile every emitted C# file against the live runtime + SignalR client
         //    assemblies, so the generated OrderTrackingHubClient(HubConnection) ctor binds
         //    to the exact HubConnection type the test constructs at runtime.
-        var trees = files
-            .Where(f => f.RelativePath.EndsWith(".cs", StringComparison.Ordinal))
-            .Select(f => CSharpSyntaxTree.ParseText(
-                f.Contents, new CSharpParseOptions(LanguageVersion.CSharp12), f.RelativePath))
-            .ToList();
-
-        var csharp = CSharpCompilation.Create(
-            "SampleBackend.Client.Generated." + Guid.NewGuid().ToString("N"),
-            trees,
-            BuildReferences(),
-            new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary,
-                nullableContextOptions: NullableContextOptions.Enable,
-                optimizationLevel: OptimizationLevel.Release));
-
-        using var peStream = new MemoryStream();
-        var result = csharp.Emit(peStream);
-        if (!result.Success)
-        {
-            var errors = result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error);
-            throw new InvalidOperationException(
-                "Freshly generated .NET client failed to compile in-process:\n"
-                + string.Join("\n", errors));
-        }
-
-        return Assembly.Load(peStream.ToArray());
-    }
-
-    private static IReadOnlyList<MetadataReference> BuildReferences()
-    {
-        var refs = new List<MetadataReference>();
-
-        var tpa = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")
-            ?? throw new InvalidOperationException("TRUSTED_PLATFORM_ASSEMBLIES not set; net8.0+ required.");
-
-        foreach (var path in tpa.Split(Path.PathSeparator))
-        {
-            var name = Path.GetFileName(path);
-            if (name.StartsWith("System.", StringComparison.Ordinal)
-                || name.StartsWith("Microsoft.AspNetCore.", StringComparison.Ordinal)
-                || name == "Microsoft.Net.Http.Headers.dll" // EntityTagHeaderValue, an optional TypedResults.File parameter
-                || name.StartsWith("Microsoft.Extensions.", StringComparison.Ordinal)
-                || name is "mscorlib.dll" or "netstandard.dll" or "Microsoft.CSharp.dll")
-            {
-                refs.Add(MetadataReference.CreateFromFile(path));
-            }
-        }
-
-        // Guarantee the SignalR client assembly the test itself uses is referenced, so the
-        // generated HubConnection type is identical to the runtime one.
-        refs.Add(MetadataReference.CreateFromFile(typeof(HubConnection).Assembly.Location));
-
-        return refs
-            .Cast<PortableExecutableReference>()
-            .GroupBy(r => r.FilePath, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (MetadataReference)g.First())
-            .ToList();
+        return GeneratedCodeCompiler.CompileWholeClient(files);
     }
 }
 

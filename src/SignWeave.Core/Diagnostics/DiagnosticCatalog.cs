@@ -24,7 +24,13 @@ public static class DiagnosticCatalog
         new("SW2004", "A status declares different bodies");
 
     public static readonly DiagnosticDescriptor HubCancellationToken =
-        new("SW3001", "CancellationToken on a non-streaming hub method");
+        new("SW3001", "CancellationToken on a hub method that does not return a stream");
+
+    public static readonly DiagnosticDescriptor HubStreamResult =
+        new("SW3002", "A hub method that returns a stream is left out of the client");
+
+    public static readonly DiagnosticDescriptor HubStreamParameter =
+        new("SW3003", "A stream parameter of a hub method is untyped");
 
     public static readonly DiagnosticDescriptor ExtensionDataConflict =
         new("SW4001", "Conflicting [JsonExtensionData] members");
@@ -58,6 +64,8 @@ public static class DiagnosticCatalog
         ResponseBodiesMerged,
         FormFieldOmitted,
         HubCancellationToken,
+        HubStreamResult,
+        HubStreamParameter,
         ExtensionDataConflict,
         DanglingTypeReference,
         EnumConverterNamingUnknown,

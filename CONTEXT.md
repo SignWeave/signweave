@@ -62,6 +62,12 @@ _Avoid_: default arm, fallback arm
 A response arm's body that may be absent on the wire. It is independent of whether the body, when present, may be `null`.
 _Avoid_: nullable body
 
+### Hubs
+
+**Streaming hub method**:
+A hub method whose result, or one of whose parameters, is a stream of items instead of one value.
+_Avoid_: stream method, streaming invocation (that is the call, not the method)
+
 ### Types
 
 **Well-known type**:

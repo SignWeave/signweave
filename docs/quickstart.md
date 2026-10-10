@@ -355,6 +355,20 @@ await client.Rest.Files.UploadAsync(new FilesUploadForm(new FileUpload(stream, "
 - **Values** are sent as text: numbers and dates invariantly (dates as ISO 8601), enums by number from .NET and as typed from TypeScript. MVC binds an enum by name or number, but not by a `[JsonStringEnumMemberName]`.
 - **A member that is an object or a collection of objects** can't travel in a flat form. It is left out with warning `SW2005`.
 
+## Streams
+
+- **A REST action that returns `IAsyncEnumerable<T>`** sends a JSON array, and the client reads it whole: `T[]` in TypeScript, `IEnumerable<T>` in .NET.
+- **A hub method that returns a stream** (`IAsyncEnumerable<T>`, `ChannelReader<T>`) is left out of the generated hub clients, with warning `SW3002`; they cannot call one yet. The hub's other methods are generated. Call it on a SignalR connection, as below. The plain TypeScript and .NET hub clients are built around a connection you already have; the Vue composable, the React hook and the .NET façade keep theirs to themselves, so with those it takes a connection of your own.
+- **A hub method that takes a stream** is generated, with that parameter untyped (`unknown`, `object`) and warning `SW3003`. Pass the SignalR client's stream object: a `signalR.Subject` in TypeScript, an `IAsyncEnumerable<T>` or a `ChannelReader<T>` in .NET.
+
+```ts
+connection.stream<number>("Counter", 3).subscribe({ next: n => console.log(n), complete() {}, error: console.error });
+```
+
+```csharp
+await foreach (var n in connection.StreamAsync<int>("Counter", 3)) Console.WriteLine(n);
+```
+
 ## Warnings and CI
 
 Every warning has a stable code and names what it's about, e.g. `warning SW2002: Items.GetImage: …`. By default the run still succeeds. In CI, make it strict:

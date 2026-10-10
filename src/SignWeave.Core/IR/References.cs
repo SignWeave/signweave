@@ -76,7 +76,7 @@ public enum CollectionShape
     List,           // List<T>, IList<T>
     ReadOnlyList,   // IReadOnlyList<T>, IReadOnlyCollection<T>
     Set,            // HashSet<T>, ISet<T>, IReadOnlySet<T>
-    Enumerable,     // IEnumerable<T>, ICollection<T> without stronger hint
+    Enumerable,     // IEnumerable<T>, ICollection<T>, IAsyncEnumerable<T> without stronger hint
 }
 
 /// <summary>

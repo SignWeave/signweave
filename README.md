@@ -106,7 +106,7 @@ All targets draw from one IR, so changing a DTO on the server surfaces as a comp
 - Angular services (RxJS Observables)
 - Python (pydantic + httpx + signalrcore)
 - Go (net/http + community SignalR client)
-- SignalR streaming (`IAsyncEnumerable<T>`, `ChannelReader<T>`)
+- SignalR streaming (`IAsyncEnumerable<T>`, `ChannelReader<T>`); until then a hub method that returns a stream is left out of the client (warning `SW3002`) and a stream parameter is untyped (`SW3003`)
 - Minimal APIs as an input source
 - Dart (Flutter), Kotlin (Android + KMP), Swift (iOS)
 

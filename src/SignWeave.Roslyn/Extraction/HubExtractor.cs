@@ -129,33 +129,45 @@ internal static class HubExtractor
         if (!methodDecision.IsIncluded)
             return null;
 
-        // SignalR injects a CancellationToken into a hub method ONLY when the method streams
-        // (IAsyncEnumerable<T> / ChannelReader<T>). Detection is purely return-type based.
-        // Receiver-interface methods (forceVoidReturn) are client-side handlers, not server hub
-        // methods, so they are never a server-streaming invocation regardless of return shape.
-        var isStreaming = !forceVoidReturn && IsStreamingHubMethod(method);
+        // A hub method that returns a stream is left out until the clients can call one (#80):
+        // called like a method that returns one value, it fails on the server (#65).
+        // Receiver-interface methods (forceVoidReturn) are client-side handlers; SignalR never
+        // streams those.
+        if (!forceVoidReturn && ResultStreamItem(method) is not null)
+        {
+            warnings?.Add(BuildStreamResultDiagnostic(method));
+            return null;
+        }
 
         var parameters = new List<HubParameter>();
         foreach (var param in method.Parameters)
         {
             if (ServerOnlyFilter.IsServerOnly(param))
             {
-                // A CancellationToken on a non-streaming server hub method is invalid: SignalR
-                // does NOT inject one there — it counts the parameter as a client wire argument.
+                // A CancellationToken on a server hub method that is left in the client is
+                // invalid: SignalR injects one only into a method that returns a stream, and
+                // counts it as a client wire argument everywhere else.
                 // Stripping it (below, by skipping) yields a client that under-sends by one and is
                 // therefore uncallable. This is silent otherwise, so surface a build-time diagnostic.
                 // (Receiver-interface methods — forceVoidReturn — are client-side handlers, not
                 // server hub methods, so the injection rule does not apply to them.)
-                if (!forceVoidReturn && !isStreaming && ServerOnlyFilter.IsCancellationToken(param))
+                if (!forceVoidReturn && ServerOnlyFilter.IsCancellationToken(param))
                     warnings?.Add(BuildCancellationTokenDiagnostic(method));
 
                 continue;
             }
 
+            // A stream parameter stays, as the any-type: the caller passes the SignalR client's
+            // own stream object, which the clients have no type for yet (#80). Typed as a list
+            // it would be sent as an argument, and SignalR counts a stream as none.
+            var isStream = !forceVoidReturn && StreamItem(param.Type, orDerivedChannel: false) is not null;
+            if (isStream)
+                warnings?.Add(BuildStreamParameterDiagnostic(method, param));
+
             parameters.Add(new HubParameter
             {
                 Name = param.Name,
-                Type = TypeRefBuilder.Build(param.Type, registry),
+                Type = isStream ? new PrimitiveRef(PrimitiveKind.Object) : TypeRefBuilder.Build(param.Type, registry),
                 IsNullable = NullabilityAnalyzer.IsNullable(param),
                 IsRequired = NullabilityAnalyzer.IsRequired(param),
             });
@@ -174,7 +186,6 @@ internal static class HubExtractor
             Name = method.Name,
             Parameters = parameters,
             ReturnType = returnRef,
-            IsStreaming = isStreaming,
             XmlDoc = XmlDocReader.GetSummary(method),
             Obsolete = ObsoleteReader.Read(method),
             Filter = filter.ToMetadata(methodDecision),
@@ -184,37 +195,86 @@ internal static class HubExtractor
     private static SignWeaveDiagnostic BuildCancellationTokenDiagnostic(IMethodSymbol method)
     {
         var hubName = method.ContainingType.Name;
-        return new SignWeaveDiagnostic(DiagnosticCatalog.HubCancellationToken, $"{hubName}.{method.Name}", $"Hub method '{hubName}.{method.Name}' declares a CancellationToken parameter but is a "
-             + "request/response (non-streaming) method. SignalR only injects a CancellationToken for "
-             + "streaming hub methods; for a non-streaming method it treats the parameter as a client wire "
+        return new SignWeaveDiagnostic(DiagnosticCatalog.HubCancellationToken, $"{hubName}.{method.Name}", $"Hub method '{hubName}.{method.Name}' declares a CancellationToken parameter but does "
+             + "not return a stream. SignalR injects a CancellationToken only into a hub method that returns a "
+             + "stream; everywhere else it treats the parameter as a client wire "
              + "argument, so the generated client omits it and the server expects one more argument than the "
              + "client sends — the method is uncallable. Remove the CancellationToken parameter and use "
              + "Context.ConnectionAborted inside the method instead.");
     }
 
-    /// <summary>
-    /// A hub method streams when it returns <c>IAsyncEnumerable&lt;T&gt;</c> or
-    /// <c>ChannelReader&lt;T&gt;</c>, optionally wrapped in <c>Task&lt;&gt;</c>/<c>ValueTask&lt;&gt;</c>
-    /// (SignalR accepts e.g. <c>Task&lt;ChannelReader&lt;T&gt;&gt;</c>). Only for these does SignalR
-    /// inject a <see cref="System.Threading.CancellationToken"/>.
-    /// </summary>
-    private static bool IsStreamingHubMethod(IMethodSymbol method)
+    private static SignWeaveDiagnostic BuildStreamResultDiagnostic(IMethodSymbol method)
     {
-        var type = method.ReturnType;
-        if (type is INamedTypeSymbol named)
-        {
-            var open = named.OriginalDefinition.ToDisplayString();
-            if (open is "System.Threading.Tasks.Task<TResult>" or "System.Threading.Tasks.ValueTask<TResult>"
-                && named.TypeArguments.Length == 1)
-            {
-                type = named.TypeArguments[0];
-            }
-        }
-
-        var openName = (type as INamedTypeSymbol)?.OriginalDefinition.ToDisplayString();
-        return openName is "System.Collections.Generic.IAsyncEnumerable<T>"
-                        or "System.Threading.Channels.ChannelReader<T>";
+        var hubName = method.ContainingType.Name;
+        return new SignWeaveDiagnostic(
+            DiagnosticCatalog.HubStreamResult,
+            $"{hubName}.{method.Name}",
+            $"Hub method '{hubName}.{method.Name}' returns a stream. The generated clients cannot call such a method yet, "
+            + "so it is left out of the client. Call it on a SignalR connection: connection.stream(...) in TypeScript, "
+            + "StreamAsync<T> or StreamAsChannelAsync<T> in .NET.");
     }
+
+    private static SignWeaveDiagnostic BuildStreamParameterDiagnostic(IMethodSymbol method, IParameterSymbol parameter)
+    {
+        var hubName = method.ContainingType.Name;
+        return new SignWeaveDiagnostic(
+            DiagnosticCatalog.HubStreamParameter,
+            $"{hubName}.{method.Name}",
+            $"Parameter '{parameter.Name}' of hub method '{hubName}.{method.Name}' is a stream. The generated clients have no "
+            + "type for a stream yet, so the parameter is untyped. Pass the SignalR client's stream object: a signalR.Subject "
+            + "in TypeScript, an IAsyncEnumerable<T> or a ChannelReader<T> in .NET.");
+    }
+
+
+    /// <summary>
+    /// The types of a server method's signature that the type graph starts from. A stream stands
+    /// for its items: the type of the stream itself is no contract, also when it is one of the
+    /// backend's own.
+    /// </summary>
+    internal static IEnumerable<ITypeSymbol> SignatureTypes(IMethodSymbol method)
+    {
+        foreach (var parameter in method.Parameters)
+            yield return StreamItem(parameter.Type, orDerivedChannel: false) ?? parameter.Type;
+        yield return ResultStreamItem(method) ?? method.ReturnType;
+    }
+
+    /// <summary>The type of the items when the method's result is a stream, else null.</summary>
+    private static ITypeSymbol? ResultStreamItem(IMethodSymbol method)
+        => UnwrapTaskLike(method.ReturnType) is { } returned ? StreamItem(returned, orDerivedChannel: true) : null;
+
+    /// <summary>
+    /// The type of a stream's items, or null for a type that is no stream. What a stream is
+    /// follows SignalR's own rule (<c>HubMethodDescriptor</c>, <c>ReflectionHelper.IsStreamingType</c>):
+    /// <list type="bullet">
+    ///   <item>A result, taken out of a <c>Task&lt;&gt;</c>/<c>ValueTask&lt;&gt;</c>, is a stream
+    ///   when its type is or implements <c>IAsyncEnumerable&lt;T&gt;</c>, or is or derives from
+    ///   <c>ChannelReader&lt;T&gt;</c>. Only then does SignalR inject a
+    ///   <see cref="System.Threading.CancellationToken"/>.</item>
+    ///   <item>A parameter is a stream when its type is or implements
+    ///   <c>IAsyncEnumerable&lt;T&gt;</c>, or is <c>ChannelReader&lt;T&gt;</c> itself. SignalR does
+    ///   not count it as a wire argument.</item>
+    /// </list>
+    /// </summary>
+    private static ITypeSymbol? StreamItem(ITypeSymbol type, bool orDerivedChannel)
+    {
+        const string AsyncEnumerable = "System.Collections.Generic.IAsyncEnumerable<T>";
+        const string ChannelReader = "System.Threading.Channels.ChannelReader<T>";
+
+        var enumerable = Open(type, AsyncEnumerable) ?? type.AllInterfaces.Select(i => Open(i, AsyncEnumerable)).FirstOrDefault(i => i is not null);
+        if (enumerable is not null)
+            return enumerable.TypeArguments[0];
+
+        for (var current = type; current is not null; current = orDerivedChannel ? current.BaseType : null)
+        {
+            if (Open(current, ChannelReader) is { } channel)
+                return channel.TypeArguments[0];
+        }
+        return null;
+    }
+
+    /// <summary>The type as a constructed generic of the given open type, or null.</summary>
+    private static INamedTypeSymbol? Open(ITypeSymbol type, string openName)
+        => type is INamedTypeSymbol { IsGenericType: true } named && named.OriginalDefinition.ToDisplayString() == openName ? named : null;
 
     private static ITypeSymbol? UnwrapTaskLike(ITypeSymbol type)
     {
