@@ -2,6 +2,7 @@ using SignWeave.Core.Diagnostics;
 using Microsoft.CodeAnalysis;
 using SignWeave.Core.IR;
 using SignWeave.Roslyn.Analysis;
+using SignWeave.WireNaming;
 
 namespace SignWeave.Roslyn.Extraction;
 
@@ -410,18 +411,8 @@ internal static class TypeGraphWalker
         };
     }
 
-    private static string ApplyNamingConvention(string name, NamingConvention convention) => convention switch
-    {
-        NamingConvention.CamelCase => char.ToLowerInvariant(name[0]) + name[1..],
-        NamingConvention.PascalCase => char.ToUpperInvariant(name[0]) + name[1..],
-        NamingConvention.SnakeCase => string.Concat(name.Select((c, i) =>
-            i > 0 && char.IsUpper(c) ? "_" + char.ToLowerInvariant(c).ToString() : char.ToLowerInvariant(c).ToString())),
-        NamingConvention.KebabCase => string.Concat(name.Select((c, i) =>
-            i > 0 && char.IsUpper(c) ? "-" + char.ToLowerInvariant(c).ToString() : char.ToLowerInvariant(c).ToString())),
-        NamingConvention.ScreamingSnakeCase => string.Concat(name.Select((c, i) =>
-            i > 0 && char.IsUpper(c) ? "_" + char.ToUpperInvariant(c).ToString() : char.ToUpperInvariant(c).ToString())),
-        _ => name,
-    };
+    // The enum member's wire name, exactly as System.Text.Json's naming policy computes it (#126).
+    private static string ApplyNamingConvention(string name, NamingConvention convention) => JsonNaming.Apply(name, convention);
 
     private static void Enqueue(
         INamedTypeSymbol type,

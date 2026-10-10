@@ -1,4 +1,5 @@
 using SignWeave.Core.IR;
+using SignWeave.WireNaming;
 
 namespace SignWeave.Generators.TypeScript;
 
@@ -40,35 +41,8 @@ internal static class Naming
         => field.WireName ?? Apply(field.Name, propertyNaming);
 
     /// <summary>
-    /// Apply a <see cref="NamingConvention"/> to an arbitrary identifier.
+    /// The wire name a naming policy gives a C# name, exactly as System.Text.Json computes it
+    /// (#126): the server writes that name, so the TypeScript type has to have it.
     /// </summary>
-    public static string Apply(string name, NamingConvention convention)
-    {
-        if (string.IsNullOrEmpty(name))
-            return name;
-
-        return convention switch
-        {
-            NamingConvention.AsWritten => name,
-            NamingConvention.CamelCase => char.ToLowerInvariant(name[0]) + name[1..],
-            NamingConvention.PascalCase => char.ToUpperInvariant(name[0]) + name[1..],
-            NamingConvention.SnakeCase => InsertSeparators(name, '_', upper: false),
-            NamingConvention.KebabCase => InsertSeparators(name, '-', upper: false),
-            NamingConvention.ScreamingSnakeCase => InsertSeparators(name, '_', upper: true),
-            _ => name,
-        };
-    }
-
-    private static string InsertSeparators(string name, char separator, bool upper)
-    {
-        var chars = new System.Text.StringBuilder(name.Length * 2);
-        for (var i = 0; i < name.Length; i++)
-        {
-            var c = name[i];
-            if (i > 0 && char.IsUpper(c))
-                chars.Append(separator);
-            chars.Append(upper ? char.ToUpperInvariant(c) : char.ToLowerInvariant(c));
-        }
-        return chars.ToString();
-    }
+    public static string Apply(string name, NamingConvention convention) => JsonNaming.Apply(name, convention);
 }

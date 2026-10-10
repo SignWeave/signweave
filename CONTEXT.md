@@ -68,6 +68,14 @@ _Avoid_: nullable body
 A framework type with a fixed wire contract that every generated client provides, independent of include/exclude rules (e.g. `ProblemDetails`).
 _Avoid_: built-in type, framework type (framework types in general are not emitted)
 
+**Wire name**:
+The name a property or an enum member has in the JSON the server writes. It is the C# name unless a naming policy or an explicit name on the member changes it.
+_Avoid_: JSON name, serialized name
+
+**Naming policy**:
+The rule the backend's serializer uses to turn a C# name into a wire name (as written, camelCase, snake_case, …). Properties and enum members each have their own.
+_Avoid_: naming convention (when meaning the backend's rule), casing
+
 ### Authorization
 
 **Authentication requirement**:

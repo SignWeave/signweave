@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - For an optional segment an empty string now leaves the segment out, like `null`: `/things/opt` instead of `/things/opt/`.
   - `typescript`, `vue`, `react`: `runtime/http-adapter.ts` gains `pathSegment`, `pathPart`, `pathRest` and `hasPathValue`, which every path value goes through. A hand-written `HttpAdapter` is not affected.
   - `dotnet`: the text of a `Guid`, a number, a date or an enum cannot be such a value and is written as before. Every other value is checked (`string`, `Uri`, `byte[]`, `object`, a type without a known text), and so is `null` for a segment the route needs, whatever its type.
+- `typescript`, `vue`, `react` targets (bug fix with a behavior change): a property name and an enum member's wire name are the ones System.Text.Json writes. (#126)
+  - The naming policies were simplified copies: camelCase lowered only the first letter, the separator policies put a separator before every capital. Now they are ports of System.Text.Json's own algorithms, in which a run of capitals is one word.
+  - A name that starts with or contains an acronym changes: under camelCase `IPAddress` is `ipAddress` (was `iPAddress`) and `URLs` is `urLs` (was `uRLs`); under snake_case `HTTPResponse` is `http_response` (was `h_t_t_p_response`). The old names were never on the wire, so code that read them got `undefined`.
+  - Names without a run of capitals (`Id`, `OrderId`, `CreatedAt`) are unchanged.
+  - `dotnet` target: only the wire name the client writes out for an enum member changes, in the same way. Property names were already right, because the client applies the policy at run time.
+  - The algorithms come from dotnet/runtime. Their license is in `THIRD-PARTY-NOTICES.md`, which every package now contains.
 
 ### Fixed
 - `dotnet` target: the REST client compiles for every parameter name and every parameter type (ADR 0029). (#159, #32)
