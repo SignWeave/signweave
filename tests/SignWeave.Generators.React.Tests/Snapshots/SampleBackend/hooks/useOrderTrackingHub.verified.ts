@@ -21,7 +21,7 @@ export function useOrderTrackingHub(options: UseOrderTrackingHubOptions) {
         const connection = new HubConnectionBuilder().withUrl(
             options.url,
             options.accessTokenFactory ? { accessTokenFactory: options.accessTokenFactory } : {},
-        ).build();
+        ).withAutomaticReconnect().build();
         connectionRef.current = connection;
 
         connection.onreconnecting(() => setState(HubConnectionState.Reconnecting));

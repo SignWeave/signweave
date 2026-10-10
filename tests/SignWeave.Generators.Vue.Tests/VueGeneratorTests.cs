@@ -1,4 +1,5 @@
 using SignWeave.Core.IR;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Generators.Vue.Tests;
@@ -115,11 +116,17 @@ public sealed class VueGeneratorTests
         Assert.Contains("export function useOrderHub(options: UseOrderHubOptions)", composable);
         Assert.Contains("onScopeDispose(() => void connection.stop());", composable);
         Assert.Contains("client.value = createOrderHubClient(connection);", composable);
+    }
 
-        // The connection must opt into an automatic-reconnect policy, otherwise the
-        // onreconnecting/onreconnected handlers below never fire and the state ref
-        // can never reach Reconnecting.
-        Assert.Contains(".withAutomaticReconnect();", composable);
+    [Fact]
+    public void Hub_Composable_Builds_Its_Connection_With_Automatic_Reconnect()
+    {
+        // Otherwise the onreconnecting/onreconnected handlers never fire, the state ref can
+        // never reach Reconnecting, and a dropped connection stays closed (#68).
+        var files = VueGenerator.Generate(BuildMinimalModel(), DefaultOptions);
+        var composable = files.First(f => f.RelativePath == "composables/useOrderHub.ts").Contents;
+
+        HubConnectionChain.AssertReconnectsAutomatically(composable);
     }
 
     [Fact]

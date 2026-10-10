@@ -1,4 +1,5 @@
 using SignWeave.Core.IR;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Generators.React.Tests;
@@ -110,6 +111,17 @@ public sealed class ReactGeneratorTests
         Assert.Contains("setClient(createOrderHubClient(connection));", hook);
         Assert.Contains("return () => {", hook);
         Assert.Contains("connection.stop();", hook);
+    }
+
+    [Fact]
+    public void Hub_Hook_Builds_Its_Connection_With_Automatic_Reconnect()
+    {
+        // Otherwise the onreconnecting/onreconnected handlers never fire, the state can never
+        // reach Reconnecting, and a dropped connection stays closed (#68).
+        var files = ReactGenerator.Generate(BuildMinimalModel(), DefaultOptions);
+        var hook = files.First(f => f.RelativePath == "hooks/useOrderHub.ts").Contents;
+
+        HubConnectionChain.AssertReconnectsAutomatically(hook);
     }
 
     [Fact]
