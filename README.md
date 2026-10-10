@@ -6,7 +6,7 @@
 [![CI](https://github.com/SignWeave/signweave/actions/workflows/ci.yml/badge.svg)](https://github.com/SignWeave/signweave/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **Status: alpha — `v1.0.0-alpha.4` published on NuGet.** Pre-release: the API surface and generator output may still change in incompatible ways before `1.0.0` (see the BREAKING section of the [CHANGELOG](CHANGELOG.md)). Bug reports and feedback welcome.
+> **Status: alpha — `v1.0.0-alpha.5` published on NuGet.** Pre-release: the API surface and generator output may still change in incompatible ways before `1.0.0` (see the BREAKING section of the [CHANGELOG](CHANGELOG.md)). Bug reports and feedback welcome.
 
 ---
 
@@ -77,7 +77,7 @@ Create a tiny "client shim" csproj next to your backend:
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="SignWeave.Build" Version="1.0.0-alpha.4" />
+    <PackageReference Include="SignWeave.Build" Version="1.0.0-alpha.5" />
   </ItemGroup>
   <ItemGroup>
     <SignWeaveBackend Include="..\Backend\Backend.csproj">

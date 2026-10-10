@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-alpha.5] - 2026-10-10
+
 ### BREAKING
 - `typescript`, `vue`, `react` targets (bug fix with a behavior change): path parameters are percent-encoded with `encodeURIComponent`. (#152)
   - Previously a value was inserted as it was: `../../me` reached another route, `x?y=1` added a query string, and a `%` or a space broke the request.
