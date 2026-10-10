@@ -30,22 +30,23 @@ Browse to `http://localhost:5176`.
 The generation pipeline runs automatically as part of `dotnet build`:
 
 ```
-Client.csproj  (build-shim)
+client-shim/Client.csproj  (build-shim)
   └── runs SignWeave.Build's GenerateClientTask
       └── extracts the SampleBackend project via Roslyn
       └── routes to the dotnet adapter
       └── writes output into samples/frontends/blazor/generated/
 ```
 
-`Client.csproj` is a source-less project whose sole purpose is to materialise the generated `SampleBackend.Client.csproj`. It depends on `SignWeave.Build` (which depends on the generators), so the entire generator chain is built first.
+`client-shim/Client.csproj` is a source-less project whose sole purpose is to materialise the generated `SampleBackend.Client.csproj`. It depends on `SignWeave.Build` (which depends on the generators), so the entire generator chain is built first. It has a folder of its own because two projects in one folder share `obj/project.assets.json`.
 
-`SampleBackend.Blazor.csproj` references the generated csproj directly. The `InitialTargets="EnsureSignWeaveClientGenerated"` ensures `Client.csproj` runs to materialise `generated/SampleBackend.Client.csproj` if missing on a fresh clone — no manual bootstrap required.
+`SampleBackend.Blazor.csproj` references the generated csproj directly. The `InitialTargets="EnsureSignWeaveClientGenerated"` ensures `client-shim/Client.csproj` runs to materialise `generated/SampleBackend.Client.csproj` if missing on a fresh clone — no manual bootstrap required.
 
 ## Project layout
 
 ```
 blazor/
-├── Client.csproj            Build-shim that runs the SignWeave generator
+├── client-shim/
+│   └── Client.csproj        Build-shim that runs the SignWeave generator
 ├── SampleBackend.Blazor.csproj
 ├── Directory.Build.props    Repo-style overrides relaxed for the sample
 ├── Program.cs               WASM entry-point (WebAssemblyHostBuilder)

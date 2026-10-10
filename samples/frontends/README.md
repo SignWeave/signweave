@@ -4,7 +4,7 @@ Four client apps, one backend. Each implements the same five screens (Restaurant
 
 | Frontend | Target | Generation path |
 |---|---|---|
-| [blazor/](blazor/README.md) | `dotnet` | `Client.csproj` (MSBuild) |
+| [blazor/](blazor/README.md) | `dotnet` | `client-shim/Client.csproj` (MSBuild) |
 | [vanilla-ts/](vanilla-ts/README.md) | `typescript` | `Client.csproj` (MSBuild) |
 | [vue/](vue/README.md) | `vue` | `signweave generate` (CLI) |
 | [react/](react/README.md) | `react` | `signweave generate` (CLI) |

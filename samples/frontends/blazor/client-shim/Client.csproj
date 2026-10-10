@@ -1,4 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- The shim has a folder of its own: two projects in one folder share
+       obj/project.assets.json, and whichever is restored last wins (NETSDK1047). -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
@@ -12,6 +14,9 @@
          repo-level samples/frontends/Directory.Build.props sets this to true
          so in-repo development uses the local source tree instead. -->
     <SignWeaveAsRepoConsumer Condition="'$(SignWeaveAsRepoConsumer)' == ''">false</SignWeaveAsRepoConsumer>
+
+    <!-- The client is written next to the app that references it: blazor/generated/. -->
+    <_OutputDir>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '..', 'generated'))</_OutputDir>
   </PropertyGroup>
 
   <!-- Client.csproj is a build-shim only — exclude all source files in this folder. -->
@@ -25,9 +30,9 @@
   <!-- Backend definition — read by SignWeave.Build's targets file (external path)
        and by the SignWeaveGenerateInRepo target below (in-repo path). -->
   <ItemGroup>
-    <SignWeaveBackend Include="..\..\SampleBackend\SampleBackend.csproj">
+    <SignWeaveBackend Include="..\..\..\SampleBackend\SampleBackend.csproj">
       <GeneratorTarget>dotnet</GeneratorTarget>
-      <OutputDir>$(MSBuildProjectDirectory)\generated</OutputDir>
+      <OutputDir>$(_OutputDir)</OutputDir>
     </SignWeaveBackend>
   </ItemGroup>
 
@@ -47,13 +52,12 @@
        tasks/net8.0/; a ProjectReference can't replicate that layout).
        ──────────────────────────────────────────────────────────────────── -->
   <PropertyGroup Condition="'$(SignWeaveAsRepoConsumer)' == 'true'">
-    <_CliProject>$(MSBuildThisFileDirectory)..\..\..\src\SignWeave.Cli\SignWeave.Cli.csproj</_CliProject>
-    <_BackendProject>$(MSBuildThisFileDirectory)..\..\SampleBackend\SampleBackend.csproj</_BackendProject>
-    <_OutputDir>$(MSBuildProjectDirectory)\generated</_OutputDir>
+    <_CliProject>$(MSBuildThisFileDirectory)..\..\..\..\src\SignWeave.Cli\SignWeave.Cli.csproj</_CliProject>
+    <_BackendProject>$(MSBuildThisFileDirectory)..\..\..\SampleBackend\SampleBackend.csproj</_BackendProject>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(SignWeaveAsRepoConsumer)' == 'true'">
-    <ProjectReference Include="..\..\..\src\SignWeave.Cli\SignWeave.Cli.csproj"
+    <ProjectReference Include="..\..\..\..\src\SignWeave.Cli\SignWeave.Cli.csproj"
                       Private="false"
                       ReferenceOutputAssembly="false" />
   </ItemGroup>

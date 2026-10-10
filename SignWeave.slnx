@@ -15,7 +15,7 @@
     <Project Path="samples/SampleAuthBackend/SampleAuthBackend.csproj" />
     <Project Path="samples/SampleBackend/SampleBackend.csproj" />
     <Project Path="samples/SampleBackend.Models/SampleBackend.Models.csproj" />
-    <Project Path="samples/frontends/blazor/Client.csproj" />
+    <Project Path="samples/frontends/blazor/client-shim/Client.csproj" />
     <Project Path="samples/frontends/blazor/SampleBackend.Blazor.csproj" />
   </Folder>
   <Folder Name="/tests/">

@@ -9,11 +9,13 @@
     <RootNamespace>SampleBackend.Blazor</RootNamespace>
   </PropertyGroup>
 
+  <!-- generated/ and client-shim/ hold projects of their own; their files, obj/ and bin/
+       are not part of this one. -->
   <ItemGroup>
-    <Compile Remove="generated\**" />
-    <Content Remove="generated\**" />
-    <EmbeddedResource Remove="generated\**" />
-    <None Remove="generated\**" />
+    <Compile Remove="generated\**;client-shim\**" />
+    <Content Remove="generated\**;client-shim\**" />
+    <EmbeddedResource Remove="generated\**;client-shim\**" />
+    <None Remove="generated\**;client-shim\**" />
   </ItemGroup>
 
   <ItemGroup>
@@ -23,13 +25,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="Client.csproj" Private="false" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="client-shim\Client.csproj" Private="false" ReferenceOutputAssembly="false" />
     <ProjectReference Include="generated\SampleBackend.Client.csproj" />
   </ItemGroup>
 
   <Target Name="EnsureSignWeaveClientGenerated"
           Condition="!Exists('$(MSBuildProjectDirectory)\generated\SampleBackend.Client.csproj')">
     <Message Text="SignWeave: bootstrapping generated client (first build)..." Importance="high" />
-    <Exec Command="dotnet build &quot;$(MSBuildProjectDirectory)\Client.csproj&quot; --nologo --verbosity quiet" />
+    <Exec Command="dotnet build &quot;$(MSBuildProjectDirectory)\client-shim\Client.csproj&quot; --nologo --verbosity quiet" />
   </Target>
 </Project>
