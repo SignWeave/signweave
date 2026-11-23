@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `SignWeave.Roslyn`, and with it `SignWeave.Cli` and `SignWeave.Build`, depend on `System.Security.Cryptography.Xml` 10.0.15 instead of 10.0.10. Versions up to 10.0.12 of it and of `System.Security.Cryptography.Pkcs`, which it brings in, have known denial-of-service vulnerabilities (GHSA-7hqp-7c5m-4vq6, GHSA-c399-9853-6jmj, GHSA-r955-8q5j-3h83, GHSA-846f-f764-76mx, GHSA-2fmv-rv2c-59x7). `SignWeave.Roslyn` now references `System.Security.Cryptography.Pkcs` 10.0.15 itself, because a project that uses the ASP.NET Core shared framework otherwise got version 8.0.0. The solution could not be restored from source any more, because NuGet reports the vulnerabilities as errors. (#188)
+- Samples and tests: the ASP.NET Core packages are at 10.0.15 instead of 10.0.9 (`Microsoft.AspNetCore.SignalR.Common` up to 10.0.12 has a known denial-of-service vulnerability, GHSA-334f-vvp4-7g6p), and `System.IdentityModel.Tokens.Jwt` is at 8.19.2, which they need. No package changes by this. (#188)
+
 ## [1.0.0-alpha.6] - 2026-10-11
 
 ### BREAKING
