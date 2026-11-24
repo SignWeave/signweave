@@ -273,6 +273,7 @@ A `{placeholder}` in an action's template, or in the controller's `[Route]` pref
 - **Catch-all:** the value is the rest of the path, so the `/` between its segments stay and each segment is encoded.
 - **Optional and default-valued segments:** the segment is left out when the caller passes no value. That needs a parameter the caller *can* leave out (nullable, or with a default value); a non-nullable one is always sent. ASP.NET Core matches a missing segment only at the end of the path, so a segment that something follows needs a value (`mid/{x?}/tail`), and of several optional segments at the end an earlier one needs a value when a later one has one.
 - **Order:** parameters without a default come first, so an optional route parameter follows the required ones and the body.
+- **Enums:** a path or query value is sent by its C# member name (`NextDay`), which is what model binding reads. It does not read the JSON wire name (`next_day`, or a `[JsonStringEnumMemberName]`). In TypeScript you still pass the wire name, as everywhere else; the client looks the member name up (ADR 0029).
 - **Refused values:** a value that can never be a route value is refused before the request, because the request would reach another route (ADR 0030). TypeScript throws a `RangeError`, .NET an `ArgumentException`.
   - No value (`null`, `undefined`, empty) for a segment the route needs.
   - `.` or `..` as a whole segment, also as one segment of a catch-all value: a URL resolves them instead of sending them. As part of a segment they are sent (`v{version}` with `..` is `v..`).
@@ -452,7 +453,7 @@ await client.Rest.Files.UploadAsync(new FilesUploadForm(new FileUpload(stream, "
 ```
 
 - **Field names** are what MVC binds: an explicit `[FromForm(Name = …)]`, else the parameter name, else the camel-cased member name of a DTO. MVC matches form keys case-insensitively, and a DTO binds without a prefix.
-- **Values** are sent as text: numbers and dates invariantly (dates as ISO 8601), enums by number from .NET and as typed from TypeScript. MVC binds an enum by name or number, but not by a `[JsonStringEnumMemberName]`.
+- **Values** are sent as text: numbers and dates invariantly (dates as ISO 8601), enums by number from .NET and by C# member name from TypeScript. MVC binds an enum by its member name or its number, but not by its JSON wire name (a naming policy, `[JsonStringEnumMemberName]`).
 - **A member that is an object or a collection of objects** can't travel in a flat form. It is left out with warning `SW2005`.
 
 ## Streams

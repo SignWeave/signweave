@@ -11,6 +11,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" />
@@ -30,6 +31,14 @@
     <ProjectReference Include="..\..\samples\SampleBackend\SampleBackend.csproj" />
     <!-- Built for its sources: the tests compile them in memory (tests/Shared/Sample.cs). -->
     <ProjectReference Include="..\..\samples\SampleAuthBackend\SampleAuthBackend.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The backends of the round-trip tests (Integration/RecordedRequests.cs). They are source
+         files of the .NET generator's tests: compiled into these tests to be hosted, and embedded
+         so the client is generated from the same source. -->
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\EnumValueEcho.cs" Link="Integration\Backends\EnumValueEcho.cs" />
+    <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\EnumValueEcho.cs" LogicalName="EnumValueEcho.cs" />
   </ItemGroup>
 
   <ItemGroup>

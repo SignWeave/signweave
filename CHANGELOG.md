@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - CLI: `generate --check` tells whether the generated code on disk is up to date, for CI when the generated files are committed. It generates as usual, writes nothing, and exits with 1 when a file would change (`changed`), is not there (`missing`), or is listed in `.signweave-manifest.json` and no longer generated (`stale`); each such file is one line of output. Another tool version and CRLF line endings on disk are differences, and the output says when they are the only ones. The warnings policy applies as in a normal run; `--check` with `--update-warnings-baseline` is refused. See "Is the committed client up to date?" in the quickstart and the amendment of ADR 0024. (#198)
 
+### Fixed
+- `typescript`, `vue`, `react` targets: an enum in a path, a query or a form is sent by its C# member name, as the .NET client sends it in a path and a query (ADR 0029). It was sent by its JSON wire name, which ASP.NET Core's model binding does not read: with snake_case or kebab-case enum naming, or a `[JsonStringEnumMemberName]`, the request was answered with 400, or with 404 for a route with a constraint. You still pass the wire name; `rest-client.ts` now has a lookup to the member name for each enum it writes into a request. An enum the server writes as a number is sent by its member name as well, where it was sent by its number, which model binding reads too. (#163)
+
 ## [1.0.0-alpha.7] - 2026-11-24
 
 ### Added

@@ -50,5 +50,8 @@ ASP.NET Core reads route and query values with model binding, not with the JSON 
   - A `TimeOnly` keeps its seconds and fractions.
   - A `byte[]` query parameter is one Base64 value instead of one pair per byte.
 - **Form fields are not part of this.** `FormValues` writes an enum by its number, which form binding reads as well.
-- **The TypeScript clients do not follow yet.** They send an enum by its JSON wire name (#163).
+- **The TypeScript clients follow for enums** (#163). They sent an enum by its JSON wire name, which model binding does not read once the name differs from the member name by more than case.
+  - TypeScript holds a string enum by its wire name and an integer enum by its number. `rest-client.ts` has a lookup from that value to the member name for each enum it writes into a path, a query or a form, and sends the member name.
+  - A value without an entry is sent as it is: a member whose wire name is its name, and a number without a member, such as a combination of flags.
+  - A form field is written this way too. The .NET client still writes an enum in a form by its number, which form binding reads as well.
 - **A Base64 value or a URI with a `/` cannot be a plain path segment:** ASP.NET Core does not decode `%2F` in a route value (ADR 0028).

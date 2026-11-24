@@ -30,7 +30,7 @@ internal static class RestClientEmitter
         so["ir_version"] = options.IrVersion;
         so["body"] = body;
         so["schema_import"] = BuildSchemaImport(model, typeNames);
-        so["runtime_import"] = BuildRuntimeImport(model);
+        so["runtime_import"] = BuildRuntimeImport(model, typeNames);
         ctx.PushGlobal(so);
 
         return new EmittedFile("rest-client.ts", template.Render(ctx));
@@ -97,14 +97,18 @@ internal static class RestClientEmitter
     private static string BuildBody(Model model, TypeNameResolver typeNames)
     {
         var sb = new StringBuilder();
+        var lookups = new EnumMemberLookups(model, typeNames);
 
         foreach (var resource in model.Rest)
         {
             AppendInterface(sb, resource, typeNames);
-            AppendFactory(sb, resource, typeNames);
+            AppendFactory(sb, resource, typeNames, lookups);
         }
 
-        return sb.ToString();
+        // The lookups the methods above call come first in the file.
+        var declarations = new StringBuilder();
+        lookups.AppendDeclarations(declarations);
+        return declarations.Append(sb).ToString();
     }
 
     private static void AppendInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames)
@@ -122,7 +126,7 @@ internal static class RestClientEmitter
         sb.AppendLine("}").AppendLine();
     }
 
-    private static void AppendFactory(StringBuilder sb, RestResource resource, TypeNameResolver typeNames)
+    private static void AppendFactory(StringBuilder sb, RestResource resource, TypeNameResolver typeNames, EnumMemberLookups lookups)
     {
         sb.Append("export function create").Append(resource.Name)
           .Append("Client(adapter: HttpAdapter): ").Append(resource.Name).AppendLine("Client {");
@@ -140,24 +144,25 @@ internal static class RestClientEmitter
             sb.Append("        async ").Append(LowerFirst(op.Name)).Append('(');
             sb.Append(BuildParameterList(op, typeNames));
             sb.Append("): Promise<").Append(BuildReturnType(op, typeNames)).AppendLine("> {");
-            AppendOperationBody(sb, resource, op, typeNames, names);
+            AppendOperationBody(sb, resource, op, typeNames, names, lookups);
             sb.AppendLine("        },");
         }
 
         sb.AppendLine("    };").AppendLine("}").AppendLine();
     }
 
-    private static void AppendOperationBody(StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, RestMethodNames names)
+    private static void AppendOperationBody(
+        StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, EnumMemberLookups lookups)
     {
         var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
         var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
 
         // Build path with substitution.
         var fullPath = "/" + Combine(resource.RoutePrefix, op.Path);
-        var pathExpr = BuildPathExpression(fullPath, pathParams, names, new HashSet<string>());
+        var pathExpr = BuildPathExpression(fullPath, pathParams, names, new HashSet<string>(), lookups);
 
         if (op.Form is { IsRaw: false } form)
-            AppendFormData(sb, form, names);
+            AppendFormData(sb, form, names, lookups);
 
         var response = names.Response;
         sb.Append("            const ").Append(response).Append(" = await ").Append(names.Adapter).Append(".request({");
@@ -171,7 +176,7 @@ internal static class RestClientEmitter
             foreach (var q in queryParams)
             {
                 sb.Append("                    ").Append(Key(q.Name)).Append(": ");
-                sb.Append(QueryValueExpression(q, names.Parameter(q)));
+                sb.Append(QueryValueExpression(q, names.Parameter(q), lookups));
                 sb.AppendLine(",");
             }
             sb.AppendLine("                },");
@@ -242,12 +247,12 @@ internal static class RestClientEmitter
     /// The runtime values the client calls: ApiError (single-response operations), the path
     /// helpers (path values), readFile (file arms) and tryReadJson (error arms with a JSON body).
     /// </summary>
-    private static string BuildRuntimeImport(Model model)
+    private static string BuildRuntimeImport(Model model, TypeNameResolver typeNames)
     {
         var names = new List<string>();
         if (ModelNeedsApiError(model))
             names.Add("ApiError");
-        names.AddRange(PathHelpers(model));
+        names.AddRange(PathHelpers(model, typeNames));
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
             names.Add("readFile");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(IsLenientErrorArm))))
@@ -256,15 +261,16 @@ internal static class RestClientEmitter
     }
 
     /// <summary>The runtime helpers the path expressions of the model call (ADR 0030), in the order of the import.</summary>
-    private static IEnumerable<string> PathHelpers(Model model)
+    private static IEnumerable<string> PathHelpers(Model model, TypeNameResolver typeNames)
     {
         var helpers = new SortedSet<string>(StringComparer.Ordinal);
+        var lookups = new EnumMemberLookups(model, typeNames);
         foreach (var resource in model.Rest)
         {
             foreach (var op in resource.Operations)
             {
                 var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
-                BuildPathExpression("/" + Combine(resource.RoutePrefix, op.Path), pathParams, new RestMethodNames(op), helpers);
+                BuildPathExpression("/" + Combine(resource.RoutePrefix, op.Path), pathParams, new RestMethodNames(op), helpers, lookups);
             }
         }
         return helpers;
@@ -309,7 +315,7 @@ internal static class RestClientEmitter
             : $"return {{ status: {status}, body: JSON.parse(await {response}.text()) as {type} }};";
     }
 
-    private static string QueryValueExpression(RestParameter p, string name)
+    private static string QueryValueExpression(RestParameter p, string name, EnumMemberLookups lookups)
     {
         // Guard EVERY scalar query param uniformly against null AND undefined before String()-ing.
         // A non-nullable optional (`?:`) param that is undefined at runtime must drop out of the
@@ -322,9 +328,17 @@ internal static class RestClientEmitter
         // ?kind=a&kind=b): the adapter receives a string[] and appends key=value per element.
         // String(array) would comma-join (?kind=a,b), which ASP.NET Core's default collection
         // binding does NOT split — the server would bind null. Null/undefined drops the key.
-        if (p.Type is ListTypeRef or ArrayTypeRef)
-            return $"{name} == null ? undefined : {name}.map((v) => String(v))";
-        return $"{name} == null ? undefined : String({name})";
+        //
+        // An enum is written by its C# member name, which is what model binding reads (#163).
+        var element = p.Type switch
+        {
+            ListTypeRef list => list.Element,
+            ArrayTypeRef array => array.Element,
+            _ => null,
+        };
+        if (element is not null)
+            return $"{name} == null ? undefined : {name}.map((v) => {lookups.Text(element, "v")})";
+        return $"{name} == null ? undefined : {lookups.Text(p.Type, name)}";
     }
 
     /// <summary>
@@ -341,7 +355,8 @@ internal static class RestClientEmitter
     /// A placeholder without a path parameter stays as written. Each runtime helper the
     /// expression calls is added to <paramref name="helpers"/>, for the import.
     /// </summary>
-    private static string BuildPathExpression(string path, IReadOnlyList<RestParameter> pathParams, RestMethodNames names, ISet<string> helpers)
+    private static string BuildPathExpression(
+        string path, IReadOnlyList<RestParameter> pathParams, RestMethodNames names, ISet<string> helpers, EnumMemberLookups lookups)
     {
         var parts = RouteTemplate.Parse(path);
         RestParameter? ParameterOf(RoutePart part) => pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.Name));
@@ -362,7 +377,8 @@ internal static class RestClientEmitter
             var p = ParameterOf(slot.Part)!;
             var helper = slot.Part.IsCatchAll ? "pathRest" : slot.CanBeDotSegment ? "pathSegment" : "pathPart";
             helpers.Add(helper);
-            var value = $"{helper}(\"{p.Name}\", {names.Parameter(p)}{(slot.Part.IsCatchAll && slot.StartsPath ? ", true" : "")})";
+            // An enum is written by its C# member name (#163).
+            var value = $"{helper}(\"{p.Name}\", {lookups.Raw(p.Type, names.Parameter(p))}{(slot.Part.IsCatchAll && slot.StartsPath ? ", true" : "")})";
             if (!slot.CanBeLeftOut)
             {
                 sb.Append("${").Append(value).Append('}');
@@ -446,7 +462,7 @@ internal static class RestClientEmitter
         return "{ " + string.Join("; ", members) + " }";
     }
 
-    private static void AppendFormData(StringBuilder sb, RestForm form, RestMethodNames names)
+    private static void AppendFormData(StringBuilder sb, RestForm form, RestMethodNames names, EnumMemberLookups lookups)
     {
         var (data, each) = (names.FormData, names.FormValue);
         sb.AppendLine($"            const {data} = new FormData();");
@@ -459,12 +475,16 @@ internal static class RestClientEmitter
                 case ArrayTypeRef { Element: BinaryRef }:
                     sb.AppendLine($"            for (const {each} of {value} ?? []) {data}.append({key}, {each});");
                     break;
-                case ArrayTypeRef or ListTypeRef:
-                    sb.AppendLine($"            for (const {each} of {value} ?? []) {data}.append({key}, String({each}));");
+                case ArrayTypeRef { Element: var element }:
+                    sb.AppendLine($"            for (const {each} of {value} ?? []) {data}.append({key}, {lookups.Text(element, each)});");
+                    break;
+                case ListTypeRef { Element: var element }:
+                    sb.AppendLine($"            for (const {each} of {value} ?? []) {data}.append({key}, {lookups.Text(element, each)});");
                     break;
                 default:
-                    // A file goes in as is (a File keeps its name); any other value as its string form.
-                    var item = field.Type is BinaryRef ? value : "String(" + value + ")";
+                    // A file goes in as is (a File keeps its name); any other value as its string
+                    // form, an enum by its C# member name (#163).
+                    var item = field.Type is BinaryRef ? value : lookups.Text(field.Type, value);
                     if (!field.IsRequired || field.IsNullable)
                         sb.Append("            if (").Append(value).Append(" != null) ");
                     else

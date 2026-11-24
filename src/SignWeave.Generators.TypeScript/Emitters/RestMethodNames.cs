@@ -115,7 +115,8 @@ internal sealed class RestMethodNames
 
     private string TakeParameter(string name)
     {
-        var identifier = Unusable.Contains(name) ? name + "_" : name;
+        // A lookup of enum member names is a constant of the module the method reads (#163).
+        var identifier = Unusable.Contains(name) || EnumMemberLookups.IsLookupName(name) ? name + "_" : name;
         while (!_taken.Add(identifier))
             identifier += "_";
         return identifier;
