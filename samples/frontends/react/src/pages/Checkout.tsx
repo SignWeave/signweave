@@ -49,14 +49,18 @@ export default function Checkout() {
         }
         setSubmitting(true);
         try {
-            const order = await ordersClient.place({
+            const result = await ordersClient.place({
                 restaurantId: lastRestaurantId,
                 items: items.map(i => ({ menuItemId: i.menuItemId, quantity: i.quantity })),
                 deliveryAddress: address,
                 payment: buildPayment(),
             });
+            // 400: the backend refused the request; its ValidationProblemDetails names the fields.
+            if (result.unexpected || result.status !== 200) {
+                throw new Error(!result.unexpected && result.body?.title ? result.body.title : `HTTP ${result.status}`);
+            }
             clearCart();
-            navigate(`/orders/${order.id}`);
+            navigate(`/orders/${result.body.id}`);
         } catch (err) {
             setLastError(err as Error);
         } finally {

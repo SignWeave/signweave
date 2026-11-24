@@ -24,6 +24,8 @@ Authentication and authorization middleware answer 401 and 403 before a controll
    - Surfacing *which* requirement guards an operation.
    - 429 from rate limiting.
 
+A second kind of derived arm was added later: the 400 of `[ApiController]`'s automatic model validation (ADR 0035).
+
 ## Consequences
 
 - **Typed 401/403:** authenticated endpoints expose them in every target.

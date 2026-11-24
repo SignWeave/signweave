@@ -26,11 +26,16 @@ internal sealed record GlobalResponse(int StatusCode, ITypeSymbol? Type, bool Ha
 /// What <c>MapControllers().RequireAuthorization(…)</c> requires, of every operation and next
 /// to its own metadata.
 /// </param>
+/// <param name="InvalidModelState">
+/// Which operations of a controller with <c>[ApiController]</c> get the 400 arm of the
+/// framework's automatic model validation, with a <c>ValidationProblemDetails</c> (ADR 0035).
+/// </param>
 internal sealed record AppResponses(
     IReadOnlyList<GlobalResponse> Global,
     bool EmptyErrorsAreProblemDetails = false,
     RequiredAuthorization Fallback = RequiredAuthorization.None,
-    RequiredAuthorization Controllers = RequiredAuthorization.None)
+    RequiredAuthorization Controllers = RequiredAuthorization.None,
+    InvalidModelStateResponse InvalidModelState = InvalidModelStateResponse.None)
 {
     public static AppResponses None { get; } = new([]);
 }
@@ -62,7 +67,12 @@ internal static class AppResponsesDetector
         var authorization = AppAuthorizationDetector.Detect(
             compilation, diagnostics, config?.ResolveFallbackAuthorization(), config?.ResolveControllerAuthorization());
 
-        return new AppResponses(global, emptyErrors, authorization.Fallback, authorization.Controllers);
+        // The key says which operations get the arm, and so that the response is there or not;
+        // without it the source says whether it is there, for the default set of operations.
+        var invalidRequests = config?.ResolveInvalidModelState()
+            ?? (ApiBehaviorDetector.AnswersWithValidationProblem(compilation, diagnostics) ? InvalidModelStateResponse.Validation : InvalidModelStateResponse.None);
+
+        return new AppResponses(global, emptyErrors, authorization.Fallback, authorization.Controllers, invalidRequests);
     }
 
     // ── responses.global ──

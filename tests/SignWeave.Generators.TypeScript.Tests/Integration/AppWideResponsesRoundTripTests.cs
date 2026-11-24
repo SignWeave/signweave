@@ -59,7 +59,7 @@ public sealed class AppWideResponsesRoundTripTests
         await app.StartAsync();
 
         var results = await ReplayedResponses.RoundTripAsync(
-            RecordedRequests.Generate("AppWideResponsesBackend.cs"),
+            RecordedRequests.Generate("AppWideResponsesBackend.cs", validationArm: true),
             Script,
             app,
             [null, Ann, Ann, Ann, Ann, null, Ann, null]);

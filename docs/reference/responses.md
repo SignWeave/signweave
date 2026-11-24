@@ -9,7 +9,7 @@ What a generated REST method returns, and where its response arms come from: the
 An operation's result is built from its response arms: the statuses it declares, each with the body that may come with it.
 
 - **One arm:** the method returns the body itself (`Promise<Order>`, `Task<Order>`), or nothing. A status that is not 2xx throws: an `ApiError` with `status` and `body` in TypeScript, an `HttpRequestException` in .NET.
-- **Several arms:** the method returns a status-discriminated result and does not throw for a status (ADR 0013). That is the case for a `Results<Ok<T>, NotFound>` return type, for an operation behind `[Authorize]` (it has a 401 arm, see below), and for every operation once the backend declares global arms.
+- **Several arms:** the method returns a status-discriminated result and does not throw for a status (ADR 0013). That is the case for a `Results<Ok<T>, NotFound>` return type, for an operation behind `[Authorize]` (it has a 401 arm, see below), for an operation of an `[ApiController]` whose request is validated (it has a 400 arm, see below), and for every operation once the backend declares global arms.
 - **Every other status** arrives in the catch-all arm, with the response's text.
 - A failure that is no response still throws: a network error, an abort.
 
@@ -104,6 +104,47 @@ responses:
   fallbackAuthorization: authenticated     # none | authenticated (401) | policy (401 and 403)
   controllerAuthorization: policy          # what MapControllers().RequireAuthorization(…) requires
 ```
+
+## 400 from model validation
+
+A controller with `[ApiController]` answers a request that model binding refuses itself, before the action runs: status 400 with a `ValidationProblemDetails` that names the fields. SignWeave derives that arm for the operations whose request is validated ([ADR 0035](../adr/0035-model-validation-arm.md)):
+
+<!-- illustration: an excerpt of generated types -->
+```ts
+place(body: PlaceOrderRequest): Promise<
+    | { status: 200; body: Order; unexpected?: false }
+    | { status: 400; body?: ValidationProblemDetails; unexpected?: false }
+    | { status: number; body: string; json?: unknown; unexpected: true }>;
+```
+
+In .NET the result has the case `BadRequest(ValidationProblemDetails? Value)`. `body.errors` (`Value.Errors`) has the messages per field.
+
+- **An operation has the arm when its request is validated.** It reads at least one of:
+  - a body or a form: malformed JSON is refused, whatever attributes the type has;
+  - a query object;
+  - a `string` from the query or a header that may not be null and has no default value: the framework requires it and refuses an empty or blank one;
+  - anything with a validation attribute (`[Range]`, `[StringLength]`, …) or `[BindRequired]`, wherever it is read from.
+- **Not for a value that is only converted from text:** a number, a flag, an enum, a `Guid` or a date in the route or the query, and a `string` of the route. The server answers `GET /orders/abc` for `Get(int id)` with the same 400, but a typed client sends a number there, so a wrong value is a bug of the caller. That 400 is no arm: a method with one arm throws for it, and a result with several arms has it in the catch-all arm. `responses.invalidModelState: all` makes it an arm as well.
+- **Without `[ApiController]`** there is no such response and no arm.
+- **Single-response operations become results,** as with `[Authorize]`: `Promise<Order>` becomes the result above, and the method no longer throws for a status.
+- **Another arm for 400 shares the status:**
+  - an arm of the action without a body (`BadRequest`): one arm, whose `ValidationProblemDetails` body is optional;
+  - an arm of the action with a `ProblemDetails` body (`ValidationProblem`, `BadRequest<ProblemDetails>`, `[ProducesResponseType(400)]`): it stays as declared, since it describes the framework's response as well;
+  - an arm of the action with another body (`BadRequest<string>`, `[ProducesResponseType(typeof(ErrorInfo), 400)]`), or a [global arm](#one-error-body-for-the-whole-api) for 400: the server answers with either, so the body is `ErrorInfo | ValidationProblemDetails` in TypeScript and `JsonElement?` in .NET. No `SW2004` is reported for it.
+- **`SuppressModelStateInvalidFilter = true`** is detected wherever `ApiBehaviorOptions` is configured (`ConfigureApiBehaviorOptions`, `Configure<ApiBehaviorOptions>`, `AddOptions<ApiBehaviorOptions>().Configure`, an `IConfigureOptions<ApiBehaviorOptions>` class; with a lambda or a method group): no arm.
+- **`InvalidModelStateResponseFactory`** replaces the response with one SignWeave cannot read: no arm is derived, and warning `SW2009` asks for the key below. Declare what the factory writes as a [global arm](#one-error-body-for-the-whole-api). The same warning is reported when the options are configured by code that cannot be read.
+- **A bound controller property** (`[FromQuery] public string Tenant { get; set; }` on the controller) is not modelled: the client's methods have no parameter for it, and no arm stands for the 400 it can cause. Warning `SW2022` names each one.
+
+```yaml
+responses:
+  invalidModelState: validation     # validation (default) | all | none; replaces the detection
+```
+
+| Value | Which operations have the arm |
+|---|---|
+| `validation` | Those whose request is validated, as above. The default when the backend keeps the framework's response. |
+| `all` | Every operation the framework can answer with its 400: also those that only convert a value from text, and a required `string` of the route. Not a route value behind a constraint of its own type (`{id:int}` for an `int`), where another text is a 404. |
+| `none` | None: the response is turned off, or a factory of the backend's own writes something else. |
 
 ## Error bodies (`ProblemDetails`)
 
@@ -211,8 +252,7 @@ public static class Startup
 - **401 and 403 are different:** they never add an arm. They give their body to the arm that `[Authorize]` derives (see above), so an anonymous operation has no 401 or 403 arm, and an operation under a plain `[Authorize]` has a typed 401 and no 403.
 - **Error statuses only:** a global arm is declared for 400 to 599. A response type added globally for another status is not applied (warning `SW2009`).
 - **An arm the action declares itself wins:** for a status in its return type (`BadRequest<OwnError>`) or in an annotation on the action or its controller, the global declaration does not apply. Nothing is merged. One exception: an action under `[Authorize]` that answers 401 or 403 itself without a body (`UnauthorizedHttpResult`, `ForbidHttpResult`) shares the arm of the middleware's 401 or 403, which has the global body.
-- **A global 400 claims every 400 of an operation,** also the automatic validation response of `[ApiController]`, which is a `ValidationProblemDetails` and is then read as the global type. If the backend keeps that response, give it the same type (`ApiBehaviorOptions.InvalidModelStateResponseFactory`) or leave 400 out of the global declaration for now (#214).
-- **Without a global 400, the automatic validation response is declared nowhere** (#214): in a result with several arms it arrives in the catch-all arm, and a method with one arm throws for it. An action that declares its own 400 (`ValidationProblem`, `BadRequest<T>`) has the arm.
+- **A global 400 next to the 400 of model validation is one arm with either body:** an operation whose request `[ApiController]` validates ([above](#400-from-model-validation)) answers 400 with the global type or with a `ValidationProblemDetails`. TypeScript types the body as the union, `body?: ErrorInfo | ValidationProblemDetails`; .NET has `JsonElement? Value` there, as for every status with different bodies. No `SW2004` is reported for it. It is the one case in which a global arm is merged. Every other operation, and every operation of a backend that turns the validation response off or replaces it, has the global type alone.
 - **Every operation then returns a status-discriminated result, never a bare value.** An operation that returned `Promise<Order>` / `Task<Order>` and threw on an error status returns a result with a 200 arm and the global arms. A global 401 or 403 alone does not have this effect.
 - **Detected where it is written:** in the options lambda of `AddControllers`, `AddControllersWithViews`, `AddMvc`, `AddMvcOptions` or `Configure<MvcOptions>`, also in a helper method the lambda calls, with a constant status; `Filters.Insert` is read like `Filters.Add`. A filter SignWeave finds but cannot read is warning `SW2009`, for example one built elsewhere, or a subclass of the attribute that takes anything but a type and a status. Not followed, without a warning: a method group (`AddControllers(Configure)`) and a helper of a helper. A condition around the call is not evaluated: the filter counts as added.
 - **A type named `ApiError`** clashes with the TypeScript runtime's own `ApiError` (see [Name collisions](configuration.md#name-collisions)); name it otherwise or use `[ClientRename]`.

@@ -175,6 +175,8 @@ public sealed partial class RecordDefaultsTests
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "dotnet",
+            // Not what these tests are about: the operations keep the result their action declares.
+            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
         }).Model;
         return DotNetGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", RootNamespace = "MyApp.Client", EmitBanner = false });
     }

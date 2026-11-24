@@ -63,7 +63,7 @@ public sealed class ErrorBodiesRoundTripTests
         await app.StartAsync();
 
         var results = await ReplayedResponses.RoundTripAsync(
-            RecordedRequests.Generate("ErrorBodiesBackend.cs"),
+            RecordedRequests.Generate("ErrorBodiesBackend.cs", validationArm: true),
             Script,
             app,
             [null, null, null, null, null, null, Ann, Ann, Admin, null, Ann]);

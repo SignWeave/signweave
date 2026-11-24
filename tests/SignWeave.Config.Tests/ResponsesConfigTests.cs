@@ -93,19 +93,24 @@ public sealed class ResponsesConfigTests
         Assert.Null(unset.ResolveEmptyErrorBody());
         Assert.Null(unset.ResolveFallbackAuthorization());
         Assert.Null(unset.ResolveControllerAuthorization());
+        Assert.Null(unset.ResolveInvalidModelState());
 
         var set = ConfigLoader.Parse("""
             responses:
               emptyErrorBody: problemDetails
               fallbackAuthorization: authenticated
               controllerAuthorization: policy
+              invalidModelState: validation
             """);
         Assert.Equal(EmptyErrorBody.ProblemDetails, set.Responses!.ResolveEmptyErrorBody());
         Assert.Equal(RequiredAuthorization.Authenticated, set.Responses.ResolveFallbackAuthorization());
         Assert.Equal(RequiredAuthorization.Policy, set.Responses.ResolveControllerAuthorization());
+        Assert.Equal(InvalidModelStateResponse.Validation, set.Responses.ResolveInvalidModelState());
         Assert.Empty(set.Diagnostics);
 
-        var none = ConfigLoader.Parse("responses:\n  emptyErrorBody: none\n  fallbackAuthorization: None").Responses!;
+        var none = ConfigLoader.Parse("responses:\n  emptyErrorBody: none\n  fallbackAuthorization: None\n  invalidModelState: none").Responses!;
+        Assert.Equal(InvalidModelStateResponse.None, none.ResolveInvalidModelState());
+        Assert.Equal(InvalidModelStateResponse.All, ConfigLoader.Parse("responses:\n  invalidModelState: all").Responses!.ResolveInvalidModelState());
         Assert.Equal(EmptyErrorBody.None, none.ResolveEmptyErrorBody());
         Assert.Equal(RequiredAuthorization.None, none.ResolveFallbackAuthorization());
     }
@@ -114,6 +119,7 @@ public sealed class ResponsesConfigTests
     [InlineData("emptyErrorBody: text", "responses.emptyErrorBody", "problemDetails, none")]
     [InlineData("fallbackAuthorization: true", "responses.fallbackAuthorization", "none, authenticated, policy")]
     [InlineData("controllerAuthorization: admin", "responses.controllerAuthorization", "none, authenticated, policy")]
+    [InlineData("invalidModelState: validationProblemDetails", "responses.invalidModelState", "validation, all, none")]
     public void An_Unknown_Value_Fails_The_Load(string line, string key, string expected)
     {
         var error = Assert.Throws<ConfigException>(() => ConfigLoader.Parse("responses:\n  " + line));

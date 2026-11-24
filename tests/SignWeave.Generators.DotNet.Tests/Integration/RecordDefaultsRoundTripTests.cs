@@ -253,6 +253,8 @@ public sealed class RecordDefaultsRoundTripTests : IDisposable
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "DefaultsEcho",
             Target = "dotnet",
+            // Not what these tests are about: the operations keep the result their action declares.
+            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
         }).Model;
         return DotNetGenerator.Generate(model, new GeneratorOptions
         {

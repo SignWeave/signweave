@@ -78,6 +78,14 @@ internal static class ReplayedResponses
                 request.Headers.Add(name, value);
             if (recorded[i].Body is { } json)
                 request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+            if (recorded[i].Form.Count > 0)
+            {
+                // The values of a form as text; the recorder cannot carry a file's content.
+                var form = new MultipartFormDataContent();
+                foreach (var (key, value) in recorded[i].Form)
+                    form.Add(new StringContent(value), key);
+                request.Content = form;
+            }
             using var response = await http.SendAsync(request);
             answers.Add(new
             {

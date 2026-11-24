@@ -41,7 +41,7 @@ public sealed class AppWideResponsesEmissionTests
             [ApiController, Route("orders")]
             public sealed class OrdersController : ControllerBase
             {
-                [HttpGet("{id}")] public Results<Ok<Order>, NotFound> Get(int id) => default!;
+                [HttpGet("{id:int}")] public Results<Ok<Order>, NotFound> Get(int id) => default!;
                 [HttpGet("open"), AllowAnonymous] public ActionResult<Order> Open() => default!;
             }
             """);

@@ -35,6 +35,7 @@ responses:
   emptyErrorBody: problemDetails  # problemDetails | none
   fallbackAuthorization: authenticated     # none | authenticated | policy
   controllerAuthorization: policy          # none | authenticated | policy
+  invalidModelState: validation            # validation | all | none
 ```
 
 | Key | What it does | Details |
@@ -49,6 +50,7 @@ responses:
 | `responses.global` | Global arms: a body type and the error statuses it is written for. | [Responses](responses.md#one-error-body-for-the-whole-api) |
 | `responses.emptyErrorBody` | Whether status code pages fill an empty error with `ProblemDetails`. | [Responses](responses.md#empty-errors-filled-by-status-code-pages) |
 | `responses.fallbackAuthorization`, `controllerAuthorization` | What app-wide authorization requires, for the 401 and 403 arms. | [Responses](responses.md#authorization-without-an-attribute) |
+| `responses.invalidModelState` | Which operations of an `[ApiController]` get the 400 arm of automatic model validation: `validation` (those whose request is validated, the default), `all` or `none`. | [Responses](responses.md#400-from-model-validation) |
 
 - **Keys are case-sensitive camelCase.** An unknown key is warning `SW5001`, with a suggestion for a near miss; it has no effect.
 - **A key in `serialization.rest` or `responses` replaces what SignWeave detects** in the backend's source for that setting. Leave it out to keep the detection.

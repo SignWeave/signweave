@@ -167,7 +167,7 @@ public sealed class WellKnownTypesTests
     [Fact]
     public void ProblemHttpResult_Is_Dropped_With_A_Warning_Pointing_To_Status_Typed_Results()
     {
-        var result = Extract("""[HttpGet("{id}")] public Results<Ok<ItemDto>, ProblemHttpResult> Get(int id) => default!;""");
+        var result = Extract("""[HttpGet("{id:int}")] public Results<Ok<ItemDto>, ProblemHttpResult> Get(int id) => default!;""");
 
         Assert.DoesNotContain(result.Model.Rest.Single().Operations.Single().Responses, r => r.StatusCode != 200);
         var warning = Assert.Single(result.Warnings, w => w.Contains("ProblemHttpResult", StringComparison.Ordinal));

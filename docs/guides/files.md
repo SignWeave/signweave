@@ -39,7 +39,11 @@ public sealed class AttachmentsController(AttachmentStore attachments) : Control
 ```ts
 export async function attach(attachments: AttachmentsClient, file: Blob, caption: string): Promise<Attachment> {
     // One `form` argument; the client sends it as multipart/form-data. A File keeps its name.
-    return attachments.upload({ file, caption });
+    const result = await attachments.upload({ file, caption });
+
+    // 400: the backend refused the form; the body names the fields (ValidationProblemDetails).
+    if (result.unexpected || result.status !== 200) throw new Error(`The upload was refused: HTTP ${result.status}`);
+    return result.body;
 }
 ```
 
@@ -63,7 +67,9 @@ public static async Task<Attachment> AttachAsync(INotebookClient client, string 
     await using var content = File.OpenRead(path);          // the caller owns the stream
     var form = new AttachmentsUploadForm(new FileUpload(content, Path.GetFileName(path), "text/plain"), Caption: caption);
 
-    return await client.Rest.Attachments.UploadAsync(form);  // sent as multipart/form-data
+    return await client.Rest.Attachments.UploadAsync(form) is AttachmentsUploadResult.Ok ok    // sent as multipart/form-data
+        ? ok.Value
+        : throw new InvalidOperationException("The upload was refused.");    // 400: the body names the fields
 }
 ```
 

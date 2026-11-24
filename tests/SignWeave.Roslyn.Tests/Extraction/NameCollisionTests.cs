@@ -674,6 +674,6 @@ public sealed class NameCollisionTests
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = target,
-            Config = config,
+            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(config),
         }).Model;
 }

@@ -2,12 +2,12 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { HttpAdapter, RequestOptions } from "./runtime/http-adapter";
-import { ApiError, readUnexpected } from "./runtime/http-adapter";
-import type { LoginRequest, LoginResponse, Notification } from "./schema";
+import { readUnexpected, tryReadJson } from "./runtime/http-adapter";
+import type { LoginRequest, LoginResponse, Notification, ValidationProblemDetails } from "./schema";
 
 export interface AuthClient {
     expire(options?: RequestOptions): Promise<{ status: 200; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
-    login(body: LoginRequest, options?: RequestOptions): Promise<LoginResponse>;
+    login(body: LoginRequest, options?: RequestOptions): Promise<{ status: 200; body: LoginResponse; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
 export function createAuthClient(adapter: HttpAdapter): AuthClient {
@@ -24,7 +24,7 @@ export function createAuthClient(adapter: HttpAdapter): AuthClient {
                 default: return readUnexpected(response);
             }
         },
-        async login(body: LoginRequest, options?: RequestOptions): Promise<LoginResponse> {
+        async login(body: LoginRequest, options?: RequestOptions): Promise<{ status: 200; body: LoginResponse; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 method: "POST",
                 path: `/auth/login`,
@@ -32,8 +32,11 @@ export function createAuthClient(adapter: HttpAdapter): AuthClient {
                 body: JSON.stringify(body),
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as LoginResponse;
+            switch (response.status) {
+                case 200: return { status: 200, body: JSON.parse(await response.text()) as LoginResponse };
+                case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
+                default: return readUnexpected(response);
+            }
         },
     };
 }

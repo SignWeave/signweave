@@ -22,6 +22,9 @@ internal static class WellKnownTypes
     /// <summary>The id of <c>HttpValidationProblemDetails</c>, the body of a <c>ValidationProblem</c> result.</summary>
     public static TypeId HttpValidationProblemDetailsId { get; } = new(HttpValidationProblemDetails);
 
+    /// <summary>The id of MVC's <c>ValidationProblemDetails</c>, the body of <c>[ApiController]</c>'s automatic 400 (ADR 0035).</summary>
+    public static TypeId ValidationProblemDetailsId { get; } = new(ValidationProblemDetails);
+
     private static readonly Dictionary<string, Func<FilterContext, RecordType>> Catalog = new(StringComparer.Ordinal)
     {
         [ProblemDetails] = filter => Define(filter, ProblemDetails, baseType: null,

@@ -21,10 +21,26 @@ public abstract record AuthExpireResult
     }
 }
 
+public abstract record AuthLoginResult
+{
+    public sealed record Ok(LoginResponse Value) : AuthLoginResult;
+    public sealed record BadRequest(ValidationProblemDetails? Value) : AuthLoginResult;
+    public sealed record Unexpected(int Status, string Body) : AuthLoginResult
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+}
+
 public interface IAuthClient
 {
     global::System.Threading.Tasks.Task<AuthExpireResult> ExpireAsync(global::System.Threading.CancellationToken ct = default);
-    global::System.Threading.Tasks.Task<LoginResponse> LoginAsync(LoginRequest body, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<AuthLoginResult> LoginAsync(LoginRequest body, global::System.Threading.CancellationToken ct = default);
 }
 
 public sealed class AuthClient : IAuthClient
@@ -55,7 +71,7 @@ public sealed class AuthClient : IAuthClient
         };
     }
 
-    public async global::System.Threading.Tasks.Task<LoginResponse> LoginAsync(LoginRequest body, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<AuthLoginResult> LoginAsync(LoginRequest body, global::System.Threading.CancellationToken ct = default)
     {
         var path = "auth/login";
         var url = path;
@@ -63,10 +79,13 @@ public sealed class AuthClient : IAuthClient
         content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<LoginResponse>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("Server returned null body.");
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return (int)response.StatusCode switch
+        {
+            200 => new AuthLoginResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<LoginResponse>(__body, _json)!),
+            400 => new AuthLoginResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
+            _ => new AuthLoginResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        };
     }
 
     private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()
@@ -77,6 +96,30 @@ public sealed class AuthClient : IAuthClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
+    }
+
+    /// <summary>
+    /// Reads the JSON body of an error response the operation declares. A proxy or CDN in front
+    /// of the backend can answer the same status with plain text, HTML or nothing, so this never
+    /// throws: it returns null for an empty body, a content type that isn't JSON, or malformed
+    /// JSON. A response without a content type is parsed if it can be.
+    /// </summary>
+    private static T? TryReadJson<T>(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var isJson = mediaType is null
+            || mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+            || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase);
+        if (!isJson || body.Length == 0)
+            return default;
+        try
+        {
+            return global::System.Text.Json.JsonSerializer.Deserialize<T>(body, json);
+        }
+        catch (global::System.Text.Json.JsonException)
+        {
+            return default;
+        }
     }
 
     /// <summary>

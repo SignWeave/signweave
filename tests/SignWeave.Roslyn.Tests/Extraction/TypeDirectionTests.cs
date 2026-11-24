@@ -488,7 +488,7 @@ public sealed class TypeDirectionTests
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "typescript",
-            Config = config is null ? null : SignWeave.Config.ConfigLoader.Parse(config),
+            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(config is null ? null : SignWeave.Config.ConfigLoader.Parse(config)),
         });
     }
 }

@@ -19,8 +19,8 @@ public sealed class AppWideResponseTests
         {
             [HttpGet("plain")] public ActionResult<Order> Plain() => default!;
             [HttpGet("open"), AllowAnonymous] public ActionResult<Order> Open() => default!;
-            [HttpGet("{id}")] public Results<Ok<Order>, NotFound> Get(int id) => default!;
-            [HttpGet("own/{id}")] public Results<Ok<Order>, NotFound<OwnError>> Own(int id) => default!;
+            [HttpGet("{id:int}")] public Results<Ok<Order>, NotFound> Get(int id) => default!;
+            [HttpGet("own/{id:int}")] public Results<Ok<Order>, NotFound<OwnError>> Own(int id) => default!;
             [HttpGet("mine"), Authorize] public ActionResult<Order> Mine() => default!;
             [HttpGet("admin"), Authorize(Roles = "admin")] public ActionResult<Order> Admin() => default!;
             [HttpGet("session"), Authorize] public Results<Ok<Order>, UnauthorizedHttpResult> Session() => default!;

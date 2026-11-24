@@ -35,8 +35,8 @@ public sealed class SampleAuthBackendExtractionTests
         => Assert.Equal([200, 401], Statuses(ExtractSampleAuthBackend(), "Auth", "Expire"));
 
     [Fact]
-    public void Login_Without_Authorization_Metadata_Stays_Single_Response()
-        => Assert.Equal([200], Statuses(ExtractSampleAuthBackend(), "Auth", "Login"));
+    public void Login_Without_Authorization_Metadata_Has_No_401_But_The_400_Of_Its_Body()
+        => Assert.Equal([200, 400], Statuses(ExtractSampleAuthBackend(), "Auth", "Login"));
 
     private static string LocateSampleAuthBackendFolder()
     {

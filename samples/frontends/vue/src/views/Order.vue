@@ -117,10 +117,11 @@ async function cancelOrder(): Promise<void> {
     if (!order.value) return;
     cancelling.value = true;
     try {
-        const updated = await ordersClient.value.cancel(order.value.id, {
+        const result = await ordersClient.value.cancel(order.value.id, {
             reason: cancellationReason.value || "Customer request",
         });
-        order.value = updated;
+        if (result.unexpected || result.status !== 200) throw new Error(`HTTP ${result.status}`);
+        order.value = result.body;
         showCancelInput.value = false;
     } catch (err) {
         lastError.value = `Cancel failed: ${String(err)}`;

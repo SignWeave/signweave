@@ -120,6 +120,7 @@ public static class ConfigLoader
         var warnings = new List<SignWeaveDiagnostic>();
         // Resolved eagerly, so an unknown value fails the load and not the extraction.
         config.Responses?.ResolveEmptyErrorBody();
+        config.Responses?.ResolveInvalidModelState();
         config.Responses?.ResolveFallbackAuthorization();
         config.Responses?.ResolveControllerAuthorization();
 

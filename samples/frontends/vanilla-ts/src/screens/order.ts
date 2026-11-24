@@ -111,8 +111,9 @@ function renderOrder(content: HTMLElement, order: Order): void {
         cancelBtn.addEventListener("click", () => {
             const reason = window.prompt("Reason for cancellation:") ?? "Customer request";
             cancelBtn.disabled = true;
-            ordersClient.cancel(order.id, { reason }).then((updated) => {
-                renderOrder(content, updated);
+            ordersClient.cancel(order.id, { reason }).then((result) => {
+                if (result.unexpected || result.status !== 200) throw new Error(`HTTP ${result.status}`);
+                renderOrder(content, result.body);
             }).catch((err: unknown) => {
                 setError(`Cancel failed: ${String(err)}`);
                 cancelBtn.disabled = false;

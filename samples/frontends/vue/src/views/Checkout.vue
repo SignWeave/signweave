@@ -73,9 +73,13 @@ async function placeOrder(): Promise<void> {
             payment,
         };
 
-        const order = await client.value.place(body);
+        const result = await client.value.place(body);
+        // 400: the backend refused the request; its ValidationProblemDetails names the fields.
+        if (result.unexpected || result.status !== 200) {
+            throw new Error(!result.unexpected && result.body?.title ? result.body.title : `HTTP ${result.status}`);
+        }
         clearCartFn();
-        await router.push(`/orders/${order.id}`);
+        await router.push(`/orders/${result.body.id}`);
     } catch (err) {
         lastError.value = `Order failed: ${String(err)}`;
         placing.value = false;

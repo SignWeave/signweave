@@ -154,6 +154,23 @@
     },
     {
       $type: RecordType,
+      Id: Microsoft.AspNetCore.Mvc.ValidationProblemDetails,
+      Name: ValidationProblemDetails,
+      Namespace: Microsoft.AspNetCore.Mvc,
+      Directions: Received,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: WellKnown:ValidationProblemDetails
+          }
+        }
+      },
+      BaseType: Microsoft.AspNetCore.Http.HttpValidationProblemDetails,
+      SourceKind: Class
+    },
+    {
+      $type: RecordType,
       Id: SampleBackend.Common.Address,
       Name: Address,
       Namespace: SampleBackend.Common,
@@ -2036,6 +2053,21 @@
                 Target: SampleBackend.Files.UploadReceipt
               },
               ContentType: application/json
+            },
+            {
+              StatusCode: 400,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+              },
+              ContentType: application/problem+json
             }
           ],
           Filter: {
@@ -2102,6 +2134,21 @@
                 Target: SampleBackend.Files.UploadReceipt
               },
               ContentType: application/json
+            },
+            {
+              StatusCode: 400,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+              },
+              ContentType: application/problem+json
             }
           ],
           Filter: {
@@ -2157,6 +2204,21 @@
                 ElementNullable: false
               },
               ContentType: application/json
+            },
+            {
+              StatusCode: 400,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+              },
+              ContentType: application/problem+json
             }
           ],
           Filter: {
@@ -2371,6 +2433,21 @@
                 Target: SampleBackend.Orders.Order
               },
               ContentType: application/json
+            },
+            {
+              StatusCode: 400,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+              },
+              ContentType: application/problem+json
             }
           ],
           Filter: {
@@ -2512,6 +2589,21 @@
                 Target: SampleBackend.Orders.Order
               },
               ContentType: application/json
+            },
+            {
+              StatusCode: 400,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+              },
+              ContentType: application/problem+json
             }
           ],
           Filter: {

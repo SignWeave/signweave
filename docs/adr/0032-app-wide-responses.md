@@ -75,7 +75,7 @@ responses:
 ### 4. Precedence: the action's own declaration wins
 
 - **An arm the action declares itself for the same status wins:** through its return type, or through an annotation on the action or on the controller chain.
-- **Nothing is merged,** so a global declaration never gives a status two bodies and never causes `SW2004`.
+- **Nothing is merged,** so a global declaration never gives a status two bodies and never causes `SW2004`. (One exception since: a global 400 next to the validation arm, section 5a.)
 - **The one exception: an empty arm of the action for a status authorization derives too.** `Results<Ok<T>, UnauthorizedHttpResult>` under `[Authorize]` has a 401 of the action and a 401 of the middleware, which is one status on the wire. The middleware's carries the global body, and the action's arm declares no body that could be lost. So the status has the global body, and the action's own empty 401 is read as that arm without a body (every error body is read leniently, ADR 0027). Letting the empty arm win would hide the body of the response that is the common one.
   - An arm of the action **with** a body of its own keeps it (and is optional next to the derived arm, ADR 0017).
   - Where nothing is derived (an anonymous operation), the action's empty arm is all there is.
@@ -90,10 +90,15 @@ In the IR it is the declared body, not an optional one (`IsBodyOptional` is fals
 
 A global arm types its status for the whole operation, whoever writes the response. That matters for 400 under `[ApiController]`: the automatic validation response is a `ValidationProblemDetails`, written by MVC before the action runs, and no action declares it. With a global 400 the client reads that response as the global type, so its members are missing (the body is JSON, so it is not dropped, it is mistyped).
 
-This is not solved here (#214). Until it is, a backend that keeps the automatic validation response has two ways to stay truthful:
+This was not solved here (#214). Until it was, a backend that kept the automatic validation response had two ways to stay truthful: give the validation response the global type, with `ApiBehaviorOptions.InvalidModelStateResponseFactory`, or leave 400 out of the global declaration.
 
-- give the validation response the global type, with `ApiBehaviorOptions.InvalidModelStateResponseFactory`;
-- or leave 400 out of the global declaration.
+**Amendment (#214, ADR 0035): a global 400 is merged with the validation arm.** The automatic validation response is now a derived arm of its own, for the operations whose request is validated. Where a global arm declares 400 as well, the status has two bodies that both occur: the global type, from whatever the declaration stands for, and `ValidationProblemDetails`, from MVC. The arm's body is the union of the two.
+
+- **This is the one place where a global arm is merged** instead of winning or stepping back (section 4). Neither rule fits: letting the global arm win is the mistyping described above, and letting the derived arm win would drop the declared body.
+- **`SW2004` is not reported for the merge.** Nobody declared two bodies by mistake; the combination is made by SignWeave, on purpose.
+- **TypeScript** types it `body?: ErrorInfo | ValidationProblemDetails`; **.NET** has `JsonElement?` there, as for every status with different bodies (ADR 0017).
+- **Not merged** for an operation that does not get the validation arm (ADR 0035 says which do), and not when the backend turns the validation response off or replaces it (`SuppressModelStateInvalidFilter`, `InvalidModelStateResponseFactory`, or `responses.invalidModelState: none`): then the global arm is the whole truth, and a factory that writes the global type is described exactly by it.
+- **An arm the action declares itself for 400 still wins over the global one** (section 4). It is then combined with the validation arm in the same way, by ADR 0035.
 
 ### 6. Types and targets
 
@@ -156,7 +161,7 @@ This is not solved here (#214). Until it is, a backend that keeps the automatic 
 - **With a global arm every operation returns a status-discriminated result, never a bare value.** An operation that returned `Promise<Order>` / `Task<Order>` and threw on an error status now returns a result with a 200 arm and the global arms. This is breaking for a backend that already has such a filter: its operations change shape with the upgrade. A global 401 or 403 alone does not have this effect.
 - **A type named `ApiError` cannot be a body in a TypeScript target** without `[ClientRename]`: the name is the generated runtime's own (#54). The .NET target has no such limit.
 - **Detection has the limits of the JSON options detection** (section 1). `responses.global` is the way out, and `SW2009` reports what was seen but not understood.
-- **A global 400 mistypes the automatic validation response** of `[ApiController]` until #214 (section 5a).
+- **A global 400 mistyped the automatic validation response** of `[ApiController]` until #214; the two are merged since (section 5a, ADR 0035).
 - **Tested against a hosted backend:** `ErrorBodiesRoundTripTests` (.NET and TypeScript) call the generated clients against a backend with an exception middleware and an authorization result handler that write the global type, and `AppWideResponsesRoundTripTests` against one with a fallback policy and status code pages that write ProblemDetails. The TypeScript client's requests are recorded in Node, sent to the hosted backend, and its answers are fed back to the client.
 - **The drift risk of annotations applies** (ADR 0019): a declaration can name a body the middleware does not write.
 - **An operation under a fallback policy or a convention changes from a bare value to a result,** like one under `[Authorize]` (ADR 0018). It is breaking for a backend that has such a setting.

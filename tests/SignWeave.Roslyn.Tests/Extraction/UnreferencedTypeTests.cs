@@ -661,7 +661,7 @@ public sealed class UnreferencedTypeTests
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = target,
-            Config = config is null ? null : ConfigLoader.Parse(config),
+            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(config is null ? null : ConfigLoader.Parse(config)),
         });
     }
 }

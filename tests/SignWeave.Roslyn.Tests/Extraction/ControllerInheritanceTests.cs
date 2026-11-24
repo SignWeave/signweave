@@ -195,7 +195,7 @@ public sealed class ControllerInheritanceTests
 
         var item = new TypeId("Test.Item");
         Assert.Equal(item, Assert.IsType<NamedTypeRef>(resource.Operations[0].Body!.Type).Target);
-        Assert.Equal(item, Assert.IsType<NamedTypeRef>(Assert.Single(resource.Operations[1].Responses).Type).Target);
+        Assert.Equal(item, Assert.IsType<NamedTypeRef>(Assert.Single(resource.Operations[1].Responses, r => r.StatusCode == 200).Type).Target);
     }
 
     [Fact]

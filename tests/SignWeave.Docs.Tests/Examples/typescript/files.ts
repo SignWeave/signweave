@@ -4,7 +4,11 @@ import type { Attachment } from "./generated/schema";
 // docs:begin upload
 export async function attach(attachments: AttachmentsClient, file: Blob, caption: string): Promise<Attachment> {
     // One `form` argument; the client sends it as multipart/form-data. A File keeps its name.
-    return attachments.upload({ file, caption });
+    const result = await attachments.upload({ file, caption });
+
+    // 400: the backend refused the form; the body names the fields (ValidationProblemDetails).
+    if (result.unexpected || result.status !== 200) throw new Error(`The upload was refused: HTTP ${result.status}`);
+    return result.body;
 }
 // docs:end upload
 

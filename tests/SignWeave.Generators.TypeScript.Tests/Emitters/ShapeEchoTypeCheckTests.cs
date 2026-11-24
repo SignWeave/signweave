@@ -45,7 +45,7 @@ public sealed class ShapeEchoTypeCheckTests
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "ShapeEcho",
             Target = "typescript",
-            Config = ConfigLoader.Parse($"serialization:\n  rest:\n    defaultIgnoreCondition: {condition}\n"),
+            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(ConfigLoader.Parse($"serialization:\n  rest:\n    defaultIgnoreCondition: {condition}\n")),
         }).Model;
         return TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
     }

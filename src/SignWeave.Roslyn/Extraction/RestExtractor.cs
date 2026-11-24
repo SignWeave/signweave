@@ -107,6 +107,23 @@ internal static class RestExtractor
 
         operations = operations.OrderBy(o => o.Name, StringComparer.Ordinal).ToList();
 
+        // A property of the controller that is bound from the request is read for every action,
+        // and validated like a parameter. It is not modelled: no method has a parameter for it.
+        // That is said, per property, instead of leaving the caller to find out (#214).
+        if (operations.Count > 0)
+        {
+            foreach (var (property, source) in BoundProperties(controller))
+            {
+                diagnostics?.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.BoundControllerProperty,
+                    $"{name}.{property.Name}",
+                    $"The controller binds its property '{property.Name}' from the request ({source}), for every action. "
+                    + "The client's methods have no parameter for a bound controller property, so a caller cannot send the value; "
+                    + "where the property is required or validated, [ApiController] answers a request without a valid one with 400, and no arm of the operations stands for that. "
+                    + "Read the value as a parameter of the actions that need it."));
+            }
+        }
+
         return new RestResource
         {
             Name = name,
@@ -114,6 +131,46 @@ internal static class RestExtractor
             Operations = operations,
             Filter = filter.ToMetadata(decision),
         };
+    }
+
+    /// <summary>
+    /// The public properties of the controller and its base classes that MVC binds from the
+    /// request: those with an attribute that names a source (<c>[FromQuery]</c>,
+    /// <c>[FromRoute]</c>, <c>[FromHeader]</c>, <c>[FromBody]</c>, <c>[FromForm]</c>) or with
+    /// <c>[BindProperty]</c>, and every settable one of a class under <c>[BindProperties]</c>.
+    /// Sorted by name, each with the attribute that binds it.
+    /// </summary>
+    private static IEnumerable<(IPropertySymbol Property, string Source)> BoundProperties(INamedTypeSymbol controller)
+    {
+        const string BindingSource = "Microsoft.AspNetCore.Mvc.ModelBinding.IBindingSourceMetadata";
+        const string BindProperty = "Microsoft.AspNetCore.Mvc.BindPropertyAttribute";
+        const string BindProperties = "Microsoft.AspNetCore.Mvc.BindPropertiesAttribute";
+
+        var found = new SortedDictionary<string, (IPropertySymbol, string)>(StringComparer.Ordinal);
+        for (var type = controller; type is { SpecialType: not SpecialType.System_Object }; type = type.BaseType)
+        {
+            // The framework's own controller classes have nothing a backend binds.
+            if (type.DeclaringSyntaxReferences.Length == 0)
+                continue;
+
+            var all = type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == BindProperties);
+            foreach (var property in type.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (property is not { DeclaredAccessibility: Accessibility.Public, IsStatic: false } || found.ContainsKey(property.Name))
+                    continue;
+
+                var binding = property.GetAttributes().FirstOrDefault(a => a.AttributeClass is { } attribute
+                    && !ServerOnlyFilter.IsServiceAttribute(attribute)
+                    && (attribute.ToDisplayString() == BindProperty || attribute.AllInterfaces.Any(i => i.ToDisplayString() == BindingSource)));
+                if (binding?.AttributeClass is { } bound)
+                    found[property.Name] = (property, $"[{TrimAttribute(bound.Name)}]");
+                else if (all && property.SetMethod is { DeclaredAccessibility: Accessibility.Public })
+                    found[property.Name] = (property, "[BindProperties] on the class");
+            }
+        }
+        return found.Values;
+
+        static string TrimAttribute(string name) => name.EndsWith("Attribute", StringComparison.Ordinal) ? name[..^"Attribute".Length] : name;
     }
 
     /// <summary>What decides the routes of a controller's actions.</summary>
@@ -414,7 +471,11 @@ internal static class RestExtractor
         // The controller's prefix has placeholders too, unless an absolute template replaces it.
         var routeParamNames = ExtractRouteParamNames(path.StartsWith('/') ? path : routePrefix + "/" + path);
 
+        var routeParts = RouteTemplate.Parse(path.StartsWith('/') ? path : routePrefix + "/" + path);
         var isApiController = IsApiController(controller);
+        // Whether the action reads something whose refusal by model binding is an arm of its
+        // result: [ApiController] answers such a request itself, with 400 (ADR 0035).
+        var canBeRefused = form is not null;
         var parameters = new List<RestParameter>();
         // The query parameters as model binding reads them: their keys, and the objects among them.
         var queryBindings = new List<(int Index, string BinderName, QueryObject? Object)>();
@@ -433,6 +494,7 @@ internal static class RestExtractor
             // [FromBody]?
             if (HasAttribute(param, FromBodyAttributeFullName))
             {
+                canBeRefused = true;
                 bodyParameter = (param, IsInferred: false);
                 body = new RestBody
                 {
@@ -471,6 +533,7 @@ internal static class RestExtractor
                         + "Add [FromRoute] to read the parameter from the route, or take the placeholder out of the template.");
                 }
 
+                canBeRefused = true;
                 bodyParameter ??= (param, IsInferred: true);
                 body ??= new RestBody
                 {
@@ -506,8 +569,16 @@ internal static class RestExtractor
             var isText = ComplexTypes.IsReadFromText(param.Type);
 
             // An object under an explicit [FromQuery] is sent member by member (#29, ADR 0031).
+            var queryObject = location == RestParameterLocation.Query && !isText ? QueryObjects.Read(param, registry) : null;
             if (location == RestParameterLocation.Query)
-                queryBindings.Add((parameters.Count, binderName, isText ? null : QueryObjects.Read(param, registry)));
+                queryBindings.Add((parameters.Count, binderName, queryObject));
+
+            canBeRefused |= ValidationArms.CanBeRefused(
+                param,
+                location.Value,
+                location == RestParameterLocation.Path ? routeParts.FirstOrDefault(part => RouteTemplate.Names(part, binderName)) : null,
+                isQueryObject: queryObject is not null,
+                appResponses.InvalidModelState);
 
             parameters.Add(new RestParameter
             {
@@ -611,6 +682,9 @@ internal static class RestExtractor
             appResponses.Global,
             () => ResponseAnnotations.DefaultErrorBody(method, controller, registry),
             registry);
+        // The automatic 400 of [ApiController] for a request model binding refuses (ADR 0035).
+        if (isApiController && canBeRefused && appResponses.InvalidModelState != SignWeave.Config.InvalidModelStateResponse.None)
+            arms = ValidationArms.Add(arms);
         var responses = ResponseMerger.MergeByStatus(arms, warn);
         // Last, what status code pages write into an error response that is still empty.
         if (appResponses.EmptyErrorsAreProblemDetails)

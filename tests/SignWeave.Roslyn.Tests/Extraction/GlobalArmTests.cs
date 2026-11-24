@@ -17,8 +17,8 @@ public sealed class GlobalArmTests
         [ApiController, Route("orders")]
         public sealed class OrdersController : ControllerBase
         {
-            [HttpGet("{id}")] public ActionResult<Order> Get(int id) => default!;
-            [HttpDelete("{id}"), Authorize(Policy = "admin")] public NoContent Delete(int id) => default!;
+            [HttpGet("{id:int}")] public ActionResult<Order> Get(int id) => default!;
+            [HttpDelete("{id:int}"), Authorize(Policy = "admin")] public NoContent Delete(int id) => default!;
             [HttpGet("mine"), Authorize] public ActionResult<Order[]> Mine() => default!;
             [HttpGet("open"), AllowAnonymous] public ActionResult<Order[]> Open() => default!;
             [HttpPost, ProducesResponseType<OwnError>(400)] public ActionResult<Order> Create(Order order) => default!;
@@ -118,13 +118,15 @@ public sealed class GlobalArmTests
     }
 
     [Fact]
-    public void An_Arm_The_Action_Declares_Itself_Wins_Without_Merging()
+    public void An_Arm_The_Action_Declares_Itself_Wins_Over_The_Global_One()
     {
         var result = Extract(Registration);
 
-        // An annotation on the action, and the return type.
-        Assert.Equal(["200:Order", "400:OwnError", "500:ErrorInfo"], Arms(result, "Create"));
-        Assert.Equal(["200:Order", "400:OwnError", "500:ErrorInfo"], Arms(result, "Replace"));
+        // An annotation on the action, and the return type. The global ErrorInfo is not merged
+        // in; the 400 of [ApiController]'s model validation is, for these actions with a body
+        // (ADR 0035).
+        Assert.Equal(["200:Order", "400:OwnError|ValidationProblemDetails", "500:ErrorInfo"], Arms(result, "Create"));
+        Assert.Equal(["200:Order", "400:OwnError|ValidationProblemDetails", "500:ErrorInfo"], Arms(result, "Replace"));
         Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
     }
 

@@ -459,4 +459,146 @@ internal static class InlineBackends
             [HttpDelete("gone")] public NoContentResult Gone() => NoContent();
         }
         """;
+
+    /// <summary>
+    /// #214: the actions of <see cref="ModelValidation"/>, for a controller with and one without
+    /// <c>[ApiController]</c>. Each has one kind of parameter, to find out which of them the
+    /// framework answers with its automatic 400.
+    /// </summary>
+    public const string ValidatedActions = """
+            // Nothing a request could get wrong.
+            [HttpGet("none")] public string[] None() => ["None"];
+            [HttpGet("token")] public string[] Token(CancellationToken token) => ["Token"];
+            [HttpGet("text")] public string[] Text(string? q) => [$"Text {q ?? "-"}"];
+            [HttpGet("defaulted")] public string[] Defaulted(string q = "x") => [$"Defaulted {q}"];
+            [HttpGet("typed/{id:int}")] public string[] Typed(int id) => [$"Typed {id}"];
+            [HttpGet("texts")] public string[] Texts([FromQuery] string[] tags) => [$"Texts {tags.Length}"];
+
+            // A body.
+            [HttpPost("body")] public string[] Body(Item item) => [$"Body {item.Id}"];
+            [HttpPost("optional-body")] public string[] OptionalBody(Item? item = null) => [$"OptionalBody {item?.Id.ToString() ?? "-"}"];
+
+            // A value the framework converts from text.
+            [HttpGet("number")] public string[] Number(int n) => [$"Number {n}"];
+            [HttpGet("maybe")] public string[] Maybe(int? n) => [$"Maybe {n?.ToString() ?? "-"}"];
+            [HttpGet("flag")] public string[] Flag(bool on) => [$"Flag {on}"];
+            [HttpGet("kind")] public string[] OfKind(Kind kind) => [$"OfKind {kind}"];
+            [HttpGet("at/{id}")] public string[] At(int id) => [$"At {id}"];
+            [HttpGet("key/{id}")] public string[] Key(Guid id) => [$"Key {id}"];
+            [HttpGet("small/{id:int}")] public string[] Small(byte id) => [$"Small {id}"];
+            [HttpGet("numbers")] public string[] Numbers([FromQuery] int[] ids) => [$"Numbers {ids.Length}"];
+            [HttpGet("header")] public string[] Header([FromHeader] int version) => [$"Header {version}"];
+            [HttpGet("parsed")] public string[] Parsed(Even even) => [$"Parsed {even.Value}"];
+
+            // A text that has to be there.
+            [HttpGet("needed")] public string[] Needed(string q) => [$"Needed {q}"];
+            [HttpGet("needed-header")] public string[] NeededHeader([FromHeader] string token) => [$"NeededHeader {token}"];
+            [HttpGet("rest/{**path}")] public string[] Rest(string path) => [$"Rest {path}"];
+            [HttpGet("named/{name}")] public string[] Named(string name) => [$"Named {name}"];
+
+            // A query object.
+            [HttpGet("filter")] public string[] Filtered([FromQuery] Filter filter) => [$"Filtered {filter.Page}"];
+
+            // A form.
+            [HttpPost("upload")] public string[] Upload(IFormFile file) => [$"Upload {file.Length}"];
+
+            // A validation attribute.
+            [HttpGet("ranged")] public string[] Ranged([System.ComponentModel.DataAnnotations.Range(1, 5)] int n) => [$"Ranged {n}"];
+            [HttpGet("short")] public string[] Short([System.ComponentModel.DataAnnotations.StringLength(2)] string? q) => [$"Short {q ?? "-"}"];
+            [HttpGet("short/{name}")] public string[] ShortName([System.ComponentModel.DataAnnotations.MaxLength(2)] string name) => [$"ShortName {name}"];
+            [HttpGet("bound")] public string[] Bound([Microsoft.AspNetCore.Mvc.ModelBinding.BindRequired] int n) => [$"Bound {n}"];
+        """;
+
+    /// <summary>The types of <see cref="ValidatedActions"/>.</summary>
+    public const string ValidatedTypes = """
+        public record Item(int Id);
+
+        public enum Kind
+        {
+            One,
+            Two,
+        }
+
+        public class Filter
+        {
+            public int Page { get; set; }
+        }
+
+        // Read from one text by the backend's own code, which refuses an odd number.
+        public record Even(int Value)
+        {
+            public static bool TryParse(string? text, out Even even)
+            {
+                even = new Even(0);
+                if (!int.TryParse(text, out var value) || value % 2 != 0)
+                    return false;
+                even = new Even(value);
+                return true;
+            }
+        }
+        """;
+
+    /// <summary>#214: what <c>[ApiController]</c> answers with its automatic 400 for.</summary>
+    public const string ModelValidation = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        """ + ValidatedTypes + """
+
+        [ApiController, Route("api")]
+        public class CheckedController : ControllerBase
+        {
+        """ + ValidatedActions + """
+
+            // The action answers 400 itself.
+            [HttpPost("own")] public Microsoft.AspNetCore.Http.HttpResults.Results<Microsoft.AspNetCore.Http.HttpResults.Ok<string[]>, Microsoft.AspNetCore.Http.HttpResults.BadRequest<Item>> Own(Item item)
+                => item.Id == 0 ? TypedResults.BadRequest(item) : TypedResults.Ok(new[] { $"Own {item.Id}" });
+        }
+
+        [Route("plain")]
+        public class UncheckedController : ControllerBase
+        {
+        """ + ValidatedActions + """
+        }
+        """;
+
+    /// <summary>
+    /// Review of #214: one action per feature whose own tests switch the validation arm off (a
+    /// form upload, a query object, URL values, an enum behind a route constraint), for round
+    /// trips with the default configuration.
+    /// </summary>
+    public const string DefaultShapes = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        public enum Colour
+        {
+            Red,
+            Green,
+        }
+
+        public class Paging
+        {
+            public int Page { get; set; } = 1;
+            public string? Text { get; set; }
+        }
+
+        [ApiController, Route("d")]
+        public class MixedController : ControllerBase
+        {
+            // A form: validated, so the result has the 400 arm.
+            [HttpPost("upload")] public string[] Upload(IFormFile file, [FromForm] string? title) => [$"Upload {file.FileName} {file.Length} {title ?? "-"}"];
+
+            // A query object: validated as well.
+            [HttpGet("search")] public string[] Search([FromQuery] Paging paging) => [$"Search {paging.Page} {paging.Text ?? "-"}"];
+
+            // Values that are only converted from text: the method returns its value.
+            [HttpGet("values/{id}/{at}")] public string[] Values(int id, DateOnly at, Guid key, bool flag = false) => [$"Values {id} {at:O} {key} {flag}"];
+            [HttpGet("colour/{colour:alpha}")] public string[] ByColour(Colour colour) => [$"ByColour {colour}"];
+        }
+        """;
 }

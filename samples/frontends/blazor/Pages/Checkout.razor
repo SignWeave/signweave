@@ -208,7 +208,13 @@ else
                 DeliveryAddress: address,
                 Payment: payment);
 
-            var order = await Client.Rest.Orders.PlaceAsync(request);
+            // 400: the backend refused the request; its ValidationProblemDetails names the fields.
+            var order = await Client.Rest.Orders.PlaceAsync(request) switch
+            {
+                SampleBackend.Client.Rest.OrdersPlaceResult.Ok ok => ok.Value,
+                SampleBackend.Client.Rest.OrdersPlaceResult.BadRequest refused => throw new InvalidOperationException(refused.Value?.Title ?? "The order was refused."),
+                var other => throw new InvalidOperationException($"Unexpected answer: {other}"),
+            };
             AppState.ClearCart();
             Nav.NavigateTo($"/orders/{order.Id}");
         }

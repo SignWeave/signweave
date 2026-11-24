@@ -148,8 +148,10 @@ public sealed class GlobalResponseFilterTests
     public void SignWeave_Gives_Every_Operation_The_Global_Arms_And_Types_Only_Derived_401_And_403()
     {
         Assert.Equal(["200:Order", "400:ErrorInfo", "500:ErrorInfo"], Arms("Get"));
-        Assert.Equal(["200:Order", "400:OwnError", "500:ErrorInfo"], Arms("Create"));
-        Assert.Equal(["200:Order", "400:OwnError", "500:ErrorInfo"], Arms("Replace"));
+        // The action's own 400 wins over the global one; with a body to validate it shares the
+        // status with the automatic 400 of [ApiController] (ADR 0035).
+        Assert.Equal(["200:Order", "400:OwnError|ValidationProblemDetails", "500:ErrorInfo"], Arms("Create"));
+        Assert.Equal(["200:Order", "400:OwnError|ValidationProblemDetails", "500:ErrorInfo"], Arms("Replace"));
         Assert.Equal(["204", "400:ErrorInfo", "401:ErrorInfo", "403:ErrorInfo", "500:ErrorInfo"], Arms("Delete"));
         Assert.Equal(["200:[]", "400:ErrorInfo", "401:ErrorInfo", "500:ErrorInfo"], Arms("Mine"));
     }

@@ -340,6 +340,7 @@ public sealed class FieldAccessTests
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "typescript",
+            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
         }).Model.Types.OfType<RecordType>().Single();
 
         Assert.Equal([true, false], subject.Fields.Select(f => f.IsRequired));

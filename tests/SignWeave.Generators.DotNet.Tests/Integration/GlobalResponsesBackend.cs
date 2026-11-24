@@ -37,7 +37,7 @@ public static class Startup
 public sealed class GlobalOrdersController : ControllerBase
 {
     /// <summary>Declares nothing itself.</summary>
-    [HttpGet("{id}")]
+    [HttpGet("{id:int}")]
     public ActionResult<Order> Get(int id) => new Order(id);
 
     /// <summary>Declares 400 itself, with an annotation.</summary>
@@ -50,7 +50,7 @@ public sealed class GlobalOrdersController : ControllerBase
     public Results<Ok<Order>, BadRequest<OwnError>> Replace(int id, Order order) => TypedResults.Ok(order);
 
     /// <summary>Requires a policy: the middleware answers 401 and 403 for it.</summary>
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:int}")]
     [Authorize(Policy = "admin")]
     public NoContent Delete(int id) => TypedResults.NoContent();
 

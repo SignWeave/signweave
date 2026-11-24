@@ -3,14 +3,14 @@
 
 import type { FileResponse, HttpAdapter, RequestOptions } from "./runtime/http-adapter";
 import { ApiError, fileResponse, hasPathValue, pathRest, pathSegment, readUnexpected, tryReadJson } from "./runtime/http-adapter";
-import type { CancelOrderRequest, CrossProjectPing, EnumWire, HttpValidationProblemDetails, ItemDto, Order, Page, PlaceOrderRequest, ProblemDetails, RestaurantDetails, RestaurantSummary, UploadReceipt } from "./schema";
+import type { CancelOrderRequest, CrossProjectPing, EnumWire, HttpValidationProblemDetails, ItemDto, Order, Page, PlaceOrderRequest, ProblemDetails, RestaurantDetails, RestaurantSummary, UploadReceipt, ValidationProblemDetails } from "./schema";
 
 export interface FilesClient {
     image(name: string, options?: RequestOptions): Promise<{ status: 200; body: FileResponse; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
     report(options?: RequestOptions): Promise<FileResponse>;
-    upload(form: { file: Blob; title?: string | null }, options?: RequestOptions): Promise<UploadReceipt>;
-    uploadDocument(form: { title?: string; attachment: Blob; tags?: string[] }, options?: RequestOptions): Promise<UploadReceipt>;
-    uploadMany(form: { files?: Blob[] }, options?: RequestOptions): Promise<UploadReceipt[]>;
+    upload(form: { file: Blob; title?: string | null }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
+    uploadDocument(form: { title?: string; attachment: Blob; tags?: string[] }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
+    uploadMany(form: { files?: Blob[] }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
 export function createFilesClient(adapter: HttpAdapter): FilesClient {
@@ -36,7 +36,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
             return fileResponse(response);
         },
-        async upload(form: { file: Blob; title?: string | null }, options?: RequestOptions): Promise<UploadReceipt> {
+        async upload(form: { file: Blob; title?: string | null }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const __form = new FormData();
             __form.append("file", form.file);
             if (form.title != null) __form.append("title", String(form.title));
@@ -46,10 +46,13 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
                 body: __form,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as UploadReceipt;
+            switch (response.status) {
+                case 200: return { status: 200, body: JSON.parse(await response.text()) as UploadReceipt };
+                case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
+                default: return readUnexpected(response);
+            }
         },
-        async uploadDocument(form: { title?: string; attachment: Blob; tags?: string[] }, options?: RequestOptions): Promise<UploadReceipt> {
+        async uploadDocument(form: { title?: string; attachment: Blob; tags?: string[] }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const __form = new FormData();
             if (form.title != null) __form.append("title", String(form.title));
             __form.append("attachment", form.attachment);
@@ -60,10 +63,13 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
                 body: __form,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as UploadReceipt;
+            switch (response.status) {
+                case 200: return { status: 200, body: JSON.parse(await response.text()) as UploadReceipt };
+                case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
+                default: return readUnexpected(response);
+            }
         },
-        async uploadMany(form: { files?: Blob[] }, options?: RequestOptions): Promise<UploadReceipt[]> {
+        async uploadMany(form: { files?: Blob[] }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const __form = new FormData();
             for (const __value of form.files ?? []) __form.append("files", __value);
             const response = await adapter.request({
@@ -72,8 +78,11 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
                 body: __form,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as UploadReceipt[];
+            switch (response.status) {
+                case 200: return { status: 200, body: JSON.parse(await response.text()) as UploadReceipt[] };
+                case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
+                default: return readUnexpected(response);
+            }
         },
     };
 }
@@ -118,15 +127,15 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClient {
 }
 
 export interface OrdersClient {
-    cancel(id: string, body: CancelOrderRequest, options?: RequestOptions): Promise<Order>;
+    cancel(id: string, body: CancelOrderRequest, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
     get(id: string, options?: RequestOptions): Promise<Order>;
     list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<Order>>;
-    place(body: PlaceOrderRequest, options?: RequestOptions): Promise<Order>;
+    place(body: PlaceOrderRequest, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
 export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
     return {
-        async cancel(id: string, body: CancelOrderRequest, options?: RequestOptions): Promise<Order> {
+        async cancel(id: string, body: CancelOrderRequest, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 method: "POST",
                 path: `/orders/${pathSegment("id", id)}/cancel`,
@@ -134,8 +143,11 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
                 body: JSON.stringify(body),
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as Order;
+            switch (response.status) {
+                case 200: return { status: 200, body: JSON.parse(await response.text()) as Order };
+                case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
+                default: return readUnexpected(response);
+            }
         },
         async get(id: string, options?: RequestOptions): Promise<Order> {
             const response = await adapter.request({
@@ -159,7 +171,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
             return JSON.parse(await response.text()) as Page<Order>;
         },
-        async place(body: PlaceOrderRequest, options?: RequestOptions): Promise<Order> {
+        async place(body: PlaceOrderRequest, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 method: "POST",
                 path: `/orders`,
@@ -167,8 +179,11 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
                 body: JSON.stringify(body),
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as Order;
+            switch (response.status) {
+                case 200: return { status: 200, body: JSON.parse(await response.text()) as Order };
+                case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
+                default: return readUnexpected(response);
+            }
         },
     };
 }

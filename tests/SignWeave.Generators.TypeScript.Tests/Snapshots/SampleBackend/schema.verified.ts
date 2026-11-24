@@ -20,6 +20,16 @@ export interface ProblemDetails {
     [key: string]: unknown;
 }
 
+export interface ValidationProblemDetails {
+    type?: string | null;
+    title?: string | null;
+    status?: number | null;
+    detail?: string | null;
+    instance?: string | null;
+    errors: { [key: string]: string[] };
+    [key: string]: unknown;
+}
+
 export interface Address {
     line1: string;
     line2: string | null;

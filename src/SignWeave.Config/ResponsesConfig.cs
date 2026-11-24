@@ -34,6 +34,20 @@ public sealed record ResponsesConfig
     /// </summary>
     public string? ControllerAuthorization { get; init; }
 
+    /// <summary>
+    /// Which operations of a controller with <c>[ApiController]</c> get the 400 arm of the
+    /// framework's automatic model validation (ADR 0035):
+    /// <c>validation</c> (the default: those that read something that is validated),
+    /// <c>all</c> (every operation the framework can answer that way) or <c>none</c> (the
+    /// response is turned off with <c>SuppressModelStateInvalidFilter</c>, or replaced by an
+    /// <c>InvalidModelStateResponseFactory</c> that writes something else).
+    /// </summary>
+    public string? InvalidModelState { get; init; }
+
+    /// <summary><see cref="InvalidModelState"/> as a value, or null when unset. Throws <see cref="ConfigException"/> for an unknown value.</summary>
+    public InvalidModelStateResponse? ResolveInvalidModelState()
+        => Resolve<InvalidModelStateResponse>(InvalidModelState, "invalidModelState", "validation, all, none");
+
     /// <summary><see cref="EmptyErrorBody"/> as a value, or null when unset. Throws <see cref="ConfigException"/> for an unknown value.</summary>
     public EmptyErrorBody? ResolveEmptyErrorBody()
         => Resolve<EmptyErrorBody>(EmptyErrorBody, "emptyErrorBody", "problemDetails, none");
@@ -76,6 +90,23 @@ public enum EmptyErrorBody
 {
     None,
     ProblemDetails,
+}
+
+/// <summary>Which operations get the 400 arm of <c>[ApiController]</c>'s model validation (<c>responses.invalidModelState</c>).</summary>
+public enum InvalidModelStateResponse
+{
+    /// <summary>None: the response is turned off or replaced, or not known.</summary>
+    None,
+
+    /// <summary>
+    /// Those whose request is validated: a body, a form, a query object, a required text from
+    /// the query or a header, anything with a validation attribute. Not those that only read
+    /// values converted from text, such as a number in the route.
+    /// </summary>
+    Validation,
+
+    /// <summary>Every operation the framework can answer with its automatic 400.</summary>
+    All,
 }
 
 /// <summary>

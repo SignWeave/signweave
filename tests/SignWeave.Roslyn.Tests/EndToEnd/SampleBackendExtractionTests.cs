@@ -224,7 +224,7 @@ public sealed class SampleBackendExtractionTests
         var restaurantsList = Assert.Single(
             result.Model.Rest.Single(r => r.Name == "Restaurants").Operations,
             o => o.Name == "List");
-        var listResp = Assert.Single(restaurantsList.Responses);
+        var listResp = Assert.Single(restaurantsList.Responses, r => r.StatusCode == 200);
         Assert.NotNull(listResp.Type);
         var pageRef = Assert.IsType<NamedTypeRef>(listResp.Type);
         Assert.Single(pageRef.TypeArguments);

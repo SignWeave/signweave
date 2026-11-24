@@ -282,6 +282,8 @@ public sealed class UrlValueRoundTripTests : IClassFixture<UrlValueRoundTripTest
                 GeneratorVersion = "0.1.0-test",
                 SourceProjectName = "UrlValueEcho",
                 Target = "dotnet",
+                // These tests are about what the client sends: the operations keep the result their action declares.
+                Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
             }).Model;
             var files = DotNetGenerator.Generate(model, new GeneratorOptions
             {

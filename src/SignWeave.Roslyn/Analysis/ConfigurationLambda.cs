@@ -22,10 +22,62 @@ internal static class ConfigurationLambda
     /// helpers of one name with conflicting settings in one project are implausible.
     /// </remarks>
     public static IEnumerable<SyntaxNode> Bodies(ExpressionSyntax lambda, SemanticModel semanticModel)
-    {
-        if (LambdaBody(lambda) is not { } body)
-            yield break;
+        => LambdaBody(lambda) is { } body ? WithHelpers(body, semanticModel) : [];
 
+    /// <summary>
+    /// <see cref="Bodies"/>, also for a method group in place of the lambda
+    /// (<c>Configure&lt;T&gt;(Setup.Apply)</c>): the body of the method it names, where that is in
+    /// the source, and the helpers that body calls.
+    /// </summary>
+    public static IEnumerable<SyntaxNode> BodiesOf(ExpressionSyntax configure, SemanticModel semanticModel)
+    {
+        if (LambdaBody(configure) is { } lambdaBody)
+            return WithHelpers(lambdaBody, semanticModel);
+
+        if (configure is not (IdentifierNameSyntax or MemberAccessExpressionSyntax)
+            || semanticModel.GetSymbolInfo(configure).Symbol is not IMethodSymbol method)
+        {
+            return [];
+        }
+
+        return method.DeclaringSyntaxReferences
+            .Select(declaration => CallableBody(declaration.GetSyntax()))
+            .OfType<SyntaxNode>()
+            .SelectMany(body => ModelFor(body, semanticModel.Compilation) is { } model ? WithHelpers(body, model) : [body]);
+    }
+
+    /// <summary>The body of a method, as <see cref="Bodies"/> gives the body of a lambda; null for a method without source.</summary>
+    public static IEnumerable<SyntaxNode> BodiesOf(IMethodSymbol method, Compilation compilation)
+        => method.DeclaringSyntaxReferences
+            .Select(declaration => CallableBody(declaration.GetSyntax()))
+            .OfType<SyntaxNode>()
+            .SelectMany(body => ModelFor(body, compilation) is { } model ? WithHelpers(body, model) : [body]);
+
+    /// <summary>
+    /// The semantic model for a body <see cref="Bodies"/> returned. A helper of a referenced
+    /// project has its syntax in that project's compilation, and a compilation must never be
+    /// asked for a tree it does not own: the model then comes from the compilation that does,
+    /// where it is at hand as a project reference. Null when none has the tree.
+    /// </summary>
+    public static SemanticModel? ModelFor(SyntaxNode node, Compilation compilation)
+    {
+        var seen = new HashSet<Compilation>();
+        var pending = new Queue<Compilation>([compilation]);
+        while (pending.Count > 0)
+        {
+            var current = pending.Dequeue();
+            if (!seen.Add(current))
+                continue;
+            if (current.ContainsSyntaxTree(node.SyntaxTree))
+                return current.GetSemanticModel(node.SyntaxTree);
+            foreach (var reference in current.References.OfType<CompilationReference>())
+                pending.Enqueue(reference.Compilation);
+        }
+        return null;
+    }
+
+    private static IEnumerable<SyntaxNode> WithHelpers(SyntaxNode body, SemanticModel semanticModel)
+    {
         yield return body;
 
         foreach (var nestedInvocation in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())

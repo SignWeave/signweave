@@ -42,6 +42,8 @@ public sealed class FormUploadRoundTripTests
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "dotnet",
+            // These tests are about what the client sends: the operations keep the result their action declares.
+            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
         }).Model;
         return DotNetGenerator.Generate(model, new GeneratorOptions
         {

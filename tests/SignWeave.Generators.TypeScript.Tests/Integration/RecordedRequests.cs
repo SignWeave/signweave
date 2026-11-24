@@ -44,7 +44,7 @@ internal static class RecordedRequests
         """;
 
     /// <summary>Generates the TypeScript client for an embedded backend source.</summary>
-    public static IReadOnlyList<EmittedFile> Generate(string resource)
+    public static IReadOnlyList<EmittedFile> Generate(string resource, bool validationArm = false)
     {
         // The usings an SDK project adds implicitly; the backend's file relies on them.
         const string ImplicitUsings = """
@@ -65,12 +65,21 @@ internal static class RecordedRequests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         Assert.True(errors.Count == 0, "The backend does not compile for extraction:\n" + string.Join("\n", errors));
-        return Generate(compilation);
+        return Generate(compilation, validationArm: validationArm);
     }
 
     /// <summary>Generates the TypeScript client for a backend that is a compilation already, e.g. an <c>InlineBackend</c>'s.</summary>
-    public static IReadOnlyList<EmittedFile> Generate(Compilation compilation, SignWeave.Config.SignWeaveConfig? config = null)
+    /// <param name="compilation">The backend.</param>
+    /// <param name="config">The backend's <c>signweave.yaml</c>.</param>
+    /// <param name="validationArm">
+    /// Whether the operations get the 400 arm of <c>[ApiController]</c>'s model validation
+    /// (ADR 0035). Most backends here are about what a client sends, and their operations keep
+    /// the result their action declares.
+    /// </param>
+    public static IReadOnlyList<EmittedFile> Generate(Compilation compilation, SignWeave.Config.SignWeaveConfig? config = null, bool validationArm = false)
     {
+        if (!validationArm)
+            config = TestConfig.WithoutValidationArm(config);
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
             IrVersion = "0.1.0",

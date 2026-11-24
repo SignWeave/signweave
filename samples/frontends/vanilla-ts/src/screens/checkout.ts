@@ -240,5 +240,10 @@ async function placeOrder(form: HTMLFormElement): Promise<{ id: string }> {
         payment,
     };
 
-    return ordersClient.place(body);
+    const result = await ordersClient.place(body);
+    // 400: the backend refused the request; its ValidationProblemDetails names the fields.
+    if (result.unexpected || result.status !== 200) {
+        throw new Error(!result.unexpected && result.body?.title ? result.body.title : `HTTP ${result.status}`);
+    }
+    return result.body;
 }

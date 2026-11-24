@@ -159,6 +159,8 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
                 GeneratorVersion = "0.1.0-test",
                 SourceProjectName = "BytesEcho",
                 Target = "dotnet",
+                // Not what these tests are about: the operations keep the result their action declares.
+                Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
             }).Model;
             var files = DotNetGenerator.Generate(model, new GeneratorOptions
             {

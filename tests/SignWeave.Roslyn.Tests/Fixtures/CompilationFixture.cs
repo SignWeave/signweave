@@ -84,6 +84,28 @@ internal static class CompilationFixture
             .ToList();
     }
 
+    /// <summary>
+    /// Builds <paramref name="source"/> with <paramref name="librarySource"/> as a referenced
+    /// project: a compilation reference, which is what a project reference is when a backend is
+    /// loaded from its project. The library's methods then have source, in syntax trees that
+    /// belong to another compilation than the entry's.
+    /// </summary>
+    public static CSharpCompilation BuildWithProjectReference(string librarySource, string source, string libraryAssemblyName = "TestLibrary")
+    {
+        var library = Build(librarySource, libraryAssemblyName);
+        var errors = library.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        if (errors.Count > 0)
+            throw new InvalidOperationException("The library does not compile:\n" + string.Join("\n", errors));
+
+        return CSharpCompilation.Create(
+            "TestAssembly",
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12))],
+            [.. SharedReferences, library.ToMetadataReference()],
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable));
+    }
+
     public static (CSharpCompilation Models, CSharpCompilation Entry) BuildWithReference(
         string modelsSource,
         string entrySource,

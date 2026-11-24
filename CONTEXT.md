@@ -69,7 +69,7 @@ A response arm the action declares itself, through its return type or its respon
 _Avoid_: explicit arm, declared response
 
 **Derived arm**:
-A response arm that SignWeave adds from endpoint metadata, for a response the action never returns itself (e.g. a 401 from an authentication requirement).
+A response arm that SignWeave adds from endpoint metadata, for a response the action never returns itself (e.g. a 401 from an authentication requirement, or the 400 of `[ApiController]`'s model validation).
 _Avoid_: injected arm, middleware arm, synthetic arm
 
 **Global arm**:

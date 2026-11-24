@@ -33,6 +33,9 @@ internal static class ServerOnlyFilter
         "Microsoft.Extensions.DependencyInjection.FromKeyedServicesAttribute",
     ];
 
+    /// <summary>Whether the attribute makes the container supply the value: <c>[FromServices]</c>, <c>[FromKeyedServices]</c>.</summary>
+    public static bool IsServiceAttribute(INamedTypeSymbol attribute) => ServiceAttributes.Contains(attribute.ToDisplayString());
+
     /// <summary>
     /// True when the parameter is server-only and must NOT appear in the IR.
     /// </summary>

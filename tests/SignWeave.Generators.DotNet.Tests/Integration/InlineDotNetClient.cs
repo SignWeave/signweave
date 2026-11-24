@@ -33,8 +33,15 @@ internal sealed class InlineDotNetClient
 
     /// <param name="source">The backend.</param>
     /// <param name="config">The <c>signweave.yaml</c> of the backend, for what it has to say itself.</param>
-    public static InlineDotNetClient Generate(string source, SignWeaveConfig? config = null)
+    /// <param name="validationArm">
+    /// Whether the operations get the 400 arm of <c>[ApiController]</c>'s model validation
+    /// (ADR 0035). Most backends here are about what a client sends, and their operations keep
+    /// the result their action declares.
+    /// </param>
+    public static InlineDotNetClient Generate(string source, SignWeaveConfig? config = null, bool validationArm = false)
     {
+        if (!validationArm)
+            config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(config);
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(source), new ExtractionOptions
         {
             IrVersion = "0.1.0",
@@ -50,7 +57,7 @@ internal sealed class InlineDotNetClient
             RootNamespace = "Backend.Client",
             EmitBanner = false,
         });
-        var assembly = GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Internal/GlobalUsings.cs"));
+        var assembly = GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Forms.cs" or "Rest/RestClients.cs" or "Internal/GlobalUsings.cs"));
         return new InlineDotNetClient(assembly, files, extraction.Diagnostics);
     }
 
@@ -68,6 +75,10 @@ internal sealed class InlineDotNetClient
     public object Create(string type, params object?[] arguments)
         => Activator.CreateInstance(_assembly.GetTypes().Single(t => t.Name == type), arguments)!;
 
+    /// <summary>A member of a generated enum.</summary>
+    public object Value(string type, string member)
+        => Enum.Parse(_assembly.GetTypes().Single(t => t.IsEnum && t.Name == type), member);
+
     /// <summary>
     /// Calls a method of a generated client against the backend. Returns the request it sent
     /// and the answer, e.g. <c>GET /things/1 → Things.Get</c>; a method without a result has
@@ -83,6 +94,21 @@ internal sealed class InlineDotNetClient
         await task;
         var result = task.GetType().GetProperty("Result") is { } property && target.ReturnType.IsGenericType ? property.GetValue(task) : null;
         return result is null ? recorder.Sent! : $"{recorder.Sent} → {Describe(result)}";
+    }
+
+    /// <summary>
+    /// Calls a method of a generated client against the backend. Returns the request it sent
+    /// and the value the method returned, for a test that looks into it.
+    /// </summary>
+    public async Task<(string Sent, object? Result)> ResultAsync(InlineBackend backend, string client, string method, params object?[] arguments)
+    {
+        var recorder = new Recorder(backend.CreateHandler());
+        using var http = new HttpClient(recorder) { BaseAddress = new Uri("http://localhost/") };
+        var type = ClientType(client);
+        var target = type.GetMethod(method) ?? throw new MissingMethodException(client, method);
+        var task = (Task)target.Invoke(Activator.CreateInstance(type, http, null), [.. arguments, CancellationToken.None])!;
+        await task;
+        return (recorder.Sent!, target.ReturnType.IsGenericType ? task.GetType().GetProperty("Result")!.GetValue(task) : null);
     }
 
     /// <summary>Calls a method of a generated client with an <see cref="HttpClient"/> of the test's own.</summary>

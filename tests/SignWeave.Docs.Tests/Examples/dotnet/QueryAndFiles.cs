@@ -26,7 +26,9 @@ public static class QueryAndFiles
         await using var content = File.OpenRead(path);          // the caller owns the stream
         var form = new AttachmentsUploadForm(new FileUpload(content, Path.GetFileName(path), "text/plain"), Caption: caption);
 
-        return await client.Rest.Attachments.UploadAsync(form);  // sent as multipart/form-data
+        return await client.Rest.Attachments.UploadAsync(form) is AttachmentsUploadResult.Ok ok    // sent as multipart/form-data
+            ? ok.Value
+            : throw new InvalidOperationException("The upload was refused.");    // 400: the body names the fields
     }
     // docs:end upload
 

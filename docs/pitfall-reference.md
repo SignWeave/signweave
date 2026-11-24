@@ -105,7 +105,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 Shown by: [`AuthDerivedArmsTests`](../tests/SignWeave.Roslyn.Tests/Extraction/AuthDerivedArmsTests.cs), [`ErrorBodiesRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/ErrorBodiesRoundTripTests.cs), and [`AppWideResponsesRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/AppWideResponsesRoundTripTests.cs), which read the 401 and 403 of a hosted backend in their arms. The inbox page of the [`auth-vue`](../samples/frontends/auth-vue/src/pages/Inbox.vue) sample handles the 401 arm in an application; CI does not run that sample yet (#73).
 
-Open: what an action answers is read from its signature and its annotations, not from its code. An untyped `IActionResult` without an annotation is warning `SW2006`. The automatic 400 of `[ApiController]` model validation is not an arm (#214).
+Open: what an action answers is read from its signature and its annotations, not from its code. An untyped `IActionResult` without an annotation is warning `SW2006`. The automatic 400 of `[ApiController]` model validation is an arm of every operation whose request is validated ([ADR 0035](adr/0035-model-validation-arm.md)).
 
 ## 11. Values in a URL are not JSON
 

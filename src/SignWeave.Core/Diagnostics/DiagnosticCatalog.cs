@@ -68,6 +68,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor MemoryTypeNotBound =
         new("SW2020", "A memory type of bytes is read from the route, the query or a form, where model binding cannot read it");
 
+    public static readonly DiagnosticDescriptor BoundControllerProperty =
+        new("SW2022", "A controller property is bound from the request; the client has no parameter for it");
+
     public static readonly DiagnosticDescriptor HubCancellationToken =
         new("SW3001", "CancellationToken on a hub method that does not return a stream");
 
@@ -132,6 +135,7 @@ public static class DiagnosticCatalog
         ActionsNotToldApart,
         OverloadNotReached,
         MemoryTypeNotBound,
+        BoundControllerProperty,
         HubCancellationToken,
         HubStreamResult,
         HubStreamParameter,

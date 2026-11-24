@@ -62,7 +62,7 @@ public sealed class DanglingReferenceTests
     {
         var result = Extract();
 
-        Assert.Equal(new PrimitiveRef(PrimitiveKind.Object), Assert.Single(Operation(result, "Get").Responses).Type);
+        Assert.Equal(new PrimitiveRef(PrimitiveKind.Object), Assert.Single(Operation(result, "Get").Responses, r => r.StatusCode == 200).Type);
         var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW4002" && d.Subject == "Items.Get");
         Assert.Contains("Test.Internal.Secret", warning.Message);
         Assert.Contains("Config:NotInIncludeSet", warning.Message);

@@ -21,6 +21,54 @@ public abstract record FilesImageResult
     }
 }
 
+public abstract record FilesUploadResult
+{
+    public sealed record Ok(UploadReceipt Value) : FilesUploadResult;
+    public sealed record BadRequest(ValidationProblemDetails? Value) : FilesUploadResult;
+    public sealed record Unexpected(int Status, string Body) : FilesUploadResult
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+}
+
+public abstract record FilesUploadDocumentResult
+{
+    public sealed record Ok(UploadReceipt Value) : FilesUploadDocumentResult;
+    public sealed record BadRequest(ValidationProblemDetails? Value) : FilesUploadDocumentResult;
+    public sealed record Unexpected(int Status, string Body) : FilesUploadDocumentResult
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+}
+
+public abstract record FilesUploadManyResult
+{
+    public sealed record Ok(UploadReceipt[] Value) : FilesUploadManyResult;
+    public sealed record BadRequest(ValidationProblemDetails? Value) : FilesUploadManyResult;
+    public sealed record Unexpected(int Status, string Body) : FilesUploadManyResult
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+}
+
 /// <summary>The multipart form of <c>Files.Upload</c>.</summary>
 public sealed record FilesUploadForm(FileUpload File, string? Title = null);
 
@@ -34,9 +82,9 @@ public interface IFilesClient
 {
     global::System.Threading.Tasks.Task<FilesImageResult> ImageAsync(string name, global::System.Threading.CancellationToken ct = default);
     global::System.Threading.Tasks.Task<FileResponse> ReportAsync(global::System.Threading.CancellationToken ct = default);
-    global::System.Threading.Tasks.Task<UploadReceipt> UploadAsync(FilesUploadForm form, global::System.Threading.CancellationToken ct = default);
-    global::System.Threading.Tasks.Task<UploadReceipt> UploadDocumentAsync(FilesUploadDocumentForm form, global::System.Threading.CancellationToken ct = default);
-    global::System.Threading.Tasks.Task<UploadReceipt[]> UploadManyAsync(FilesUploadManyForm form, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<FilesUploadResult> UploadAsync(FilesUploadForm form, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<FilesUploadDocumentResult> UploadDocumentAsync(FilesUploadDocumentForm form, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<FilesUploadManyResult> UploadManyAsync(FilesUploadManyForm form, global::System.Threading.CancellationToken ct = default);
 }
 
 public sealed class FilesClient : IFilesClient
@@ -74,7 +122,7 @@ public sealed class FilesClient : IFilesClient
         return await FileResponse.ReadAsync(response).ConfigureAwait(false);
     }
 
-    public async global::System.Threading.Tasks.Task<UploadReceipt> UploadAsync(FilesUploadForm form, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<FilesUploadResult> UploadAsync(FilesUploadForm form, global::System.Threading.CancellationToken ct = default)
     {
         var path = "files/uploads";
         var url = path;
@@ -83,13 +131,16 @@ public sealed class FilesClient : IFilesClient
         if (form.Title is not null) content.Add(new global::System.Net.Http.StringContent(FormValues.Format(form.Title)), "title");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<UploadReceipt>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("Server returned null body.");
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return (int)response.StatusCode switch
+        {
+            200 => new FilesUploadResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<UploadReceipt>(__body, _json)!),
+            400 => new FilesUploadResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
+            _ => new FilesUploadResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        };
     }
 
-    public async global::System.Threading.Tasks.Task<UploadReceipt> UploadDocumentAsync(FilesUploadDocumentForm form, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<FilesUploadDocumentResult> UploadDocumentAsync(FilesUploadDocumentForm form, global::System.Threading.CancellationToken ct = default)
     {
         var path = "files/documents";
         var url = path;
@@ -99,13 +150,16 @@ public sealed class FilesClient : IFilesClient
         if (form.Tags is not null) foreach (var __item in form.Tags) if (__item is not null) content.Add(new global::System.Net.Http.StringContent(FormValues.Format(__item)), "tags");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<UploadReceipt>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("Server returned null body.");
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return (int)response.StatusCode switch
+        {
+            200 => new FilesUploadDocumentResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<UploadReceipt>(__body, _json)!),
+            400 => new FilesUploadDocumentResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
+            _ => new FilesUploadDocumentResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        };
     }
 
-    public async global::System.Threading.Tasks.Task<UploadReceipt[]> UploadManyAsync(FilesUploadManyForm form, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<FilesUploadManyResult> UploadManyAsync(FilesUploadManyForm form, global::System.Threading.CancellationToken ct = default)
     {
         var path = "files/uploads/batch";
         var url = path;
@@ -113,10 +167,13 @@ public sealed class FilesClient : IFilesClient
         if (form.Files is not null) foreach (var __item in form.Files) __item.AddTo(content, "files");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<UploadReceipt[]>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("Server returned null body.");
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return (int)response.StatusCode switch
+        {
+            200 => new FilesUploadManyResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<UploadReceipt[]>(__body, _json)!),
+            400 => new FilesUploadManyResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
+            _ => new FilesUploadManyResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        };
     }
 
     private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()
@@ -339,12 +396,44 @@ public sealed class ItemsClient : IItemsClient
 
 }
 
+public abstract record OrdersCancelResult
+{
+    public sealed record Ok(Order Value) : OrdersCancelResult;
+    public sealed record BadRequest(ValidationProblemDetails? Value) : OrdersCancelResult;
+    public sealed record Unexpected(int Status, string Body) : OrdersCancelResult
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+}
+
+public abstract record OrdersPlaceResult
+{
+    public sealed record Ok(Order Value) : OrdersPlaceResult;
+    public sealed record BadRequest(ValidationProblemDetails? Value) : OrdersPlaceResult;
+    public sealed record Unexpected(int Status, string Body) : OrdersPlaceResult
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+}
+
 public interface IOrdersClient
 {
-    global::System.Threading.Tasks.Task<Order> CancelAsync(global::System.Guid id, CancelOrderRequest body, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<OrdersCancelResult> CancelAsync(global::System.Guid id, CancelOrderRequest body, global::System.Threading.CancellationToken ct = default);
     global::System.Threading.Tasks.Task<Order> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default);
     global::System.Threading.Tasks.Task<Page<Order>> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default);
-    global::System.Threading.Tasks.Task<Order> PlaceAsync(PlaceOrderRequest body, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<OrdersPlaceResult> PlaceAsync(PlaceOrderRequest body, global::System.Threading.CancellationToken ct = default);
 }
 
 public sealed class OrdersClient : IOrdersClient
@@ -358,7 +447,7 @@ public sealed class OrdersClient : IOrdersClient
         _json = json ?? CreateDefaultJsonOptions();
     }
 
-    public async global::System.Threading.Tasks.Task<Order> CancelAsync(global::System.Guid id, CancelOrderRequest body, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<OrdersCancelResult> CancelAsync(global::System.Guid id, CancelOrderRequest body, global::System.Threading.CancellationToken ct = default)
     {
         var __seg_id = global::System.Uri.EscapeDataString(id.ToString());
         var path = $"orders/{__seg_id}/cancel";
@@ -367,10 +456,13 @@ public sealed class OrdersClient : IOrdersClient
         content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<Order>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("Server returned null body.");
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return (int)response.StatusCode switch
+        {
+            200 => new OrdersCancelResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<Order>(__body, _json)!),
+            400 => new OrdersCancelResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
+            _ => new OrdersCancelResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        };
     }
 
     public async global::System.Threading.Tasks.Task<Order> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default)
@@ -401,7 +493,7 @@ public sealed class OrdersClient : IOrdersClient
             ?? throw new global::System.InvalidOperationException("Server returned null body.");
     }
 
-    public async global::System.Threading.Tasks.Task<Order> PlaceAsync(PlaceOrderRequest body, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<OrdersPlaceResult> PlaceAsync(PlaceOrderRequest body, global::System.Threading.CancellationToken ct = default)
     {
         var path = "orders";
         var url = path;
@@ -409,10 +501,13 @@ public sealed class OrdersClient : IOrdersClient
         content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<Order>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("Server returned null body.");
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return (int)response.StatusCode switch
+        {
+            200 => new OrdersPlaceResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<Order>(__body, _json)!),
+            400 => new OrdersPlaceResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
+            _ => new OrdersPlaceResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        };
     }
 
     private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()
@@ -423,6 +518,54 @@ public sealed class OrdersClient : IOrdersClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
+    }
+
+    /// <summary>
+    /// Reads the JSON body of an error response the operation declares. A proxy or CDN in front
+    /// of the backend can answer the same status with plain text, HTML or nothing, so this never
+    /// throws: it returns null for an empty body, a content type that isn't JSON, or malformed
+    /// JSON. A response without a content type is parsed if it can be.
+    /// </summary>
+    private static T? TryReadJson<T>(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var isJson = mediaType is null
+            || mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+            || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase);
+        if (!isJson || body.Length == 0)
+            return default;
+        try
+        {
+            return global::System.Text.Json.JsonSerializer.Deserialize<T>(body, json);
+        }
+        catch (global::System.Text.Json.JsonException)
+        {
+            return default;
+        }
+    }
+
+    /// <summary>
+    /// Reads the body of a response whose status the operation does not declare as JSON, for
+    /// the catch-all case. It returns null unless the content type is JSON and the body parses;
+    /// a response without a content type is not tried. This never throws.
+    /// </summary>
+    private static global::System.Text.Json.JsonElement? ReadUnexpectedJson(global::System.Net.Http.HttpResponseMessage response, string body)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var isJson = mediaType is not null
+            && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+        if (!isJson)
+            return null;
+        try
+        {
+            using var document = global::System.Text.Json.JsonDocument.Parse(body);
+            return document.RootElement.Clone();
+        }
+        catch (global::System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
 }

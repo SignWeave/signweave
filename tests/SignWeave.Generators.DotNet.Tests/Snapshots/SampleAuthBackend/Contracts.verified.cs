@@ -3,6 +3,16 @@
 
 namespace SampleAuthBackend.Client.Contracts;
 
+public record HttpValidationProblemDetails(string? Type, string? Title, int? Status, string? Detail, string? Instance, [property: global::System.Text.Json.Serialization.JsonPropertyName("errors")] global::System.Collections.Generic.IReadOnlyDictionary<string, string[]> Errors) : ProblemDetails(Type, Title, Status, Detail, Instance);
+
+public record ProblemDetails([property: global::System.Text.Json.Serialization.JsonPropertyName("type")] string? Type, [property: global::System.Text.Json.Serialization.JsonPropertyName("title")] string? Title, [property: global::System.Text.Json.Serialization.JsonPropertyName("status")] int? Status, [property: global::System.Text.Json.Serialization.JsonPropertyName("detail")] string? Detail, [property: global::System.Text.Json.Serialization.JsonPropertyName("instance")] string? Instance)
+{
+    [global::System.Text.Json.Serialization.JsonExtensionData]
+    public global::System.Collections.Generic.Dictionary<string, global::System.Text.Json.JsonElement>? Extensions { get; init; }
+}
+
+public sealed record ValidationProblemDetails(string? Type, string? Title, int? Status, string? Detail, string? Instance, global::System.Collections.Generic.IReadOnlyDictionary<string, string[]> Errors) : HttpValidationProblemDetails(Type, Title, Status, Detail, Instance, Errors);
+
 public sealed record LoginRequest(string Username, string Password);
 
 public sealed record LoginResponse(string Token, global::System.DateTimeOffset ExpiresAt);

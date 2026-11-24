@@ -8,6 +8,169 @@
   Types: [
     {
       $type: RecordType,
+      Id: Microsoft.AspNetCore.Http.HttpValidationProblemDetails,
+      Name: HttpValidationProblemDetails,
+      Namespace: Microsoft.AspNetCore.Http,
+      Directions: None,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: WellKnown:HttpValidationProblemDetails
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Errors,
+          Type: {
+            $type: MapTypeRef,
+            Key: {
+              $type: PrimitiveRef,
+              Kind: String
+            },
+            Value: {
+              $type: ArrayTypeRef,
+              Element: {
+                $type: PrimitiveRef,
+                Kind: String
+              },
+              ElementNullable: false
+            },
+            ValueNullable: false
+          },
+          IsNullable: false,
+          IsRequired: true,
+          IsExplicitlyRequired: false,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
+          MayBeOmittedByServer: false,
+          WireName: errors,
+          Filter: {}
+        }
+      ],
+      BaseType: Microsoft.AspNetCore.Mvc.ProblemDetails,
+      SourceKind: Class
+    },
+    {
+      $type: RecordType,
+      Id: Microsoft.AspNetCore.Mvc.ProblemDetails,
+      Name: ProblemDetails,
+      Namespace: Microsoft.AspNetCore.Mvc,
+      Directions: None,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: WellKnown:ProblemDetails
+          }
+        }
+      },
+      Fields: [
+        {
+          Name: Type,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: false,
+          IsExplicitlyRequired: false,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
+          MayBeOmittedByServer: true,
+          WireName: type,
+          Filter: {}
+        },
+        {
+          Name: Title,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: false,
+          IsExplicitlyRequired: false,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
+          MayBeOmittedByServer: true,
+          WireName: title,
+          Filter: {}
+        },
+        {
+          Name: Status,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: Int32
+          },
+          IsNullable: true,
+          IsRequired: false,
+          IsExplicitlyRequired: false,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
+          MayBeOmittedByServer: true,
+          WireName: status,
+          Filter: {}
+        },
+        {
+          Name: Detail,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: false,
+          IsExplicitlyRequired: false,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
+          MayBeOmittedByServer: true,
+          WireName: detail,
+          Filter: {}
+        },
+        {
+          Name: Instance,
+          Type: {
+            $type: PrimitiveRef,
+            Kind: String
+          },
+          IsNullable: true,
+          IsRequired: false,
+          IsExplicitlyRequired: false,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
+          MayBeOmittedByServer: true,
+          WireName: instance,
+          Filter: {}
+        }
+      ],
+      AdditionalProperties: {
+        ValueType: {
+          $type: PrimitiveRef,
+          Kind: Object
+        },
+        MemberName: Extensions
+      },
+      SourceKind: Class
+    },
+    {
+      $type: RecordType,
+      Id: Microsoft.AspNetCore.Mvc.ValidationProblemDetails,
+      Name: ValidationProblemDetails,
+      Namespace: Microsoft.AspNetCore.Mvc,
+      Directions: Received,
+      Filter: {
+        PerTarget: {
+          typescript: {
+            IsIncluded: true,
+            Reason: WellKnown:ValidationProblemDetails
+          }
+        }
+      },
+      BaseType: Microsoft.AspNetCore.Http.HttpValidationProblemDetails,
+      SourceKind: Class
+    },
+    {
+      $type: RecordType,
       Id: SampleAuthBackend.Auth.LoginRequest,
       Name: LoginRequest,
       Namespace: SampleAuthBackend.Auth,
@@ -293,6 +456,21 @@
                 Target: SampleAuthBackend.Auth.LoginResponse
               },
               ContentType: application/json
+            },
+            {
+              StatusCode: 400,
+              BodyTypes: [
+                {
+                  $type: NamedTypeRef,
+                  Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+                }
+              ],
+              IsBodyOptional: false,
+              Type: {
+                $type: NamedTypeRef,
+                Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
+              },
+              ContentType: application/problem+json
             }
           ],
           Filter: {

@@ -242,7 +242,12 @@ else
         _cancelling = true;
         try
         {
-            _order = await Client.Rest.Orders.CancelAsync(Id, new SampleBackend.Client.Contracts.CancelOrderRequest(_cancelReason));
+            if (await Client.Rest.Orders.CancelAsync(Id, new SampleBackend.Client.Contracts.CancelOrderRequest(_cancelReason))
+                is not SampleBackend.Client.Rest.OrdersCancelResult.Ok { Value: var cancelled })
+            {
+                throw new InvalidOperationException("The order could not be cancelled.");
+            }
+            _order = cancelled;
             _showCancelForm = false;
         }
         catch (Exception ex)
