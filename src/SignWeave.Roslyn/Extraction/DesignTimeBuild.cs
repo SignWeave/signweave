@@ -17,34 +17,35 @@ internal static class DesignTimeBuild
         + "ProvideCommandLineArgs=true;SkipCompilerExecution=true;ContinueOnError=ErrorAndContinue;"
         + "ShouldUnsetParentConfigurationAndPlatform=false";
 
+    // What MSBuildLocator sets in this process when it registers an SDK, for the MSBuild assemblies
+    // loaded here. A child process inherits them.
+    private static readonly string[] LocatorVariables = ["MSBUILD_EXE_PATH", "MSBuildExtensionsPath", "MSBuildSDKsPath"];
+
+    /// <summary>
+    /// Takes the variables of the SDK this process registered out of a child's environment. The
+    /// child is <c>dotnet msbuild</c>, and the SDK it runs is the one <c>dotnet</c> resolves in the
+    /// project's directory, which can be a newer one: MSBuildLocator only registers an SDK up to
+    /// the major version of the runtime the tool runs on. With one SDK's MSBuild and another one's
+    /// paths the build can fail without logging an error (#169).
+    /// </summary>
+    internal static void RemoveLocatorVariables(IDictionary<string, string?> environment)
+    {
+        foreach (var name in LocatorVariables)
+        {
+            // Environment variable names are case-insensitive on Windows only; the dictionary of a
+            // ProcessStartInfo follows the platform.
+            foreach (var key in environment.Keys.Where(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase)).ToList())
+                environment.Remove(key);
+        }
+    }
+
     /// <summary>
     /// True when the build ran and logged no error. False when it logged one, and also when the
     /// build could not be started: an unverified failure stays a failure.
     /// </summary>
     public static async Task<bool> IsCleanAsync(string projectPath, bool multiTargeted, CancellationToken cancellationToken)
     {
-        var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
-        var startInfo = new ProcessStartInfo(string.IsNullOrEmpty(host) ? "dotnet" : host)
-        {
-            // The project's directory, so its global.json selects the SDK.
-            WorkingDirectory = Path.GetDirectoryName(projectPath) ?? string.Empty,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        // A multi-targeted project compiles in its inner builds, one per target framework.
-        string[] targets = multiTargeted ? ["-target:DispatchToInnerBuilds", "-p:InnerTargets=Compile"] : ["-target:Compile"];
-        string[] arguments =
-        [
-            "msbuild", projectPath, "-nologo", "-verbosity:quiet", "-nodeReuse:false",
-            // A response file could add switches (-warnaserror) that MSBuildWorkspace's build does not have.
-            "-noAutoResponse",
-            Properties,
-            .. targets,
-        ];
-        foreach (var argument in arguments)
-            startInfo.ArgumentList.Add(argument);
+        var startInfo = CreateStartInfo(projectPath, multiTargeted);
 
         try
         {
@@ -71,5 +72,34 @@ internal static class DesignTimeBuild
         {
             return false;
         }
+    }
+
+    /// <summary>The <c>dotnet msbuild</c> call of the re-build, with the environment its process gets.</summary>
+    internal static ProcessStartInfo CreateStartInfo(string projectPath, bool multiTargeted)
+    {
+        var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+        var startInfo = new ProcessStartInfo(string.IsNullOrEmpty(host) ? "dotnet" : host)
+        {
+            // The project's directory, so its global.json selects the SDK.
+            WorkingDirectory = Path.GetDirectoryName(projectPath) ?? string.Empty,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        // A multi-targeted project compiles in its inner builds, one per target framework.
+        string[] targets = multiTargeted ? ["-target:DispatchToInnerBuilds", "-p:InnerTargets=Compile"] : ["-target:Compile"];
+        string[] arguments =
+        [
+            "msbuild", projectPath, "-nologo", "-verbosity:quiet", "-nodeReuse:false",
+            // A response file could add switches (-warnaserror) that MSBuildWorkspace's build does not have.
+            "-noAutoResponse",
+            Properties,
+            .. targets,
+        ];
+        foreach (var argument in arguments)
+            startInfo.ArgumentList.Add(argument);
+        RemoveLocatorVariables(startInfo.Environment);
+        return startInfo;
     }
 }
