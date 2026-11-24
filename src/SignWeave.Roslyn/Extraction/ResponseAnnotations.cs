@@ -84,7 +84,7 @@ internal static class ResponseAnnotations
     /// </summary>
     public static string? ProducedContentType(IMethodSymbol action, INamedTypeSymbol controller)
         => new ISymbol[] { action }.Concat(ClassChain(controller))
-            .SelectMany(s => s.GetAttributes())
+            .SelectMany(s => InheritedAttributes.Of(s))
             .Where(a => a.AttributeClass?.ToDisplayString() == Produces)
             .Select(a => a.ConstructorArguments.FirstOrDefault(c => c.Kind != TypedConstantKind.Array && c.Value is string).Value as string)
             .FirstOrDefault(c => !string.IsNullOrEmpty(c));
@@ -94,7 +94,7 @@ internal static class ResponseAnnotations
     {
         // Same holders as DefaultErrorBody, including an assembly-level [ProducesErrorResponseType].
         var symbols = new ISymbol[] { action }.Concat(ClassChain(controller)).Append(controller.ContainingAssembly);
-        foreach (var attribute in symbols.SelectMany(s => s.GetAttributes()))
+        foreach (var attribute in symbols.SelectMany(s => InheritedAttributes.Of(s)))
         {
             if (ProducedType(attribute) is { } produced && !FileResponses.IsFile(produced))
                 yield return produced;
@@ -108,7 +108,7 @@ internal static class ResponseAnnotations
 
     private static IEnumerable<Annotation> Annotations(ISymbol symbol)
     {
-        foreach (var attribute in symbol.GetAttributes())
+        foreach (var attribute in InheritedAttributes.Of(symbol))
         {
             var name = attribute.AttributeClass?.OriginalDefinition.ToDisplayString();
             if (name is not (ProducesResponseType or ProducesResponseTypeOfT))
@@ -151,7 +151,7 @@ internal static class ResponseAnnotations
     public static TypeRef? DefaultErrorBody(IMethodSymbol action, INamedTypeSymbol controller, TypeRegistry registry)
     {
         var holders = new ISymbol[] { action }.Concat(ClassChain(controller)).Append(controller.ContainingAssembly);
-        foreach (var attribute in holders.SelectMany(h => h.GetAttributes()))
+        foreach (var attribute in holders.SelectMany(h => InheritedAttributes.Of(h)))
         {
             if (attribute.AttributeClass?.ToDisplayString() == ProducesErrorResponseType
                 && attribute.ConstructorArguments is [{ Value: ITypeSymbol errorType }])

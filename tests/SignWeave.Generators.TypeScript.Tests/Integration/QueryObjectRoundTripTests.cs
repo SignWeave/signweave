@@ -113,7 +113,10 @@ public sealed class QueryObjectRoundTripTests
         await using var app = await RecordedRequests.HostAsync(Startup.Configure);
         var http = app.GetTestClient();
 
-        Assert.Equal(QueryObjectCases.All.Select(c => c.Label + ": GET " + c.Url), QueryObjectCases.All.Zip(requests, (c, r) => c.Label + ": " + r.Method + " " + r.Url));
+        // The shipped adapter writes a space in the query as "+", the cases as "%20": the same value.
+        Assert.Equal(
+            QueryObjectCases.All.Select(c => c.Label + ": GET " + c.Url),
+            QueryObjectCases.All.Zip(requests, (c, r) => c.Label + ": " + r.Method + " " + r.Url.Replace("+", "%20")));
         Assert.Equal(QueryObjectCases.All.Count, requests.Count);
         foreach (var (expected, request) in QueryObjectCases.All.Zip(requests))
             Assert.Equal(expected.Echo, await request.SendAsync(http));

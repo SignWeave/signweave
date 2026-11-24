@@ -75,7 +75,7 @@ internal static class FormFields
                 continue;
             }
 
-            var fromForm = parameter.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == FromFormAttribute);
+            var fromForm = InheritedAttributes.Of(parameter).Any(a => a.AttributeClass?.ToDisplayString() == FromFormAttribute);
             if (!fromForm && !HasFormFileMembers(parameter.Type))
                 continue;
 
@@ -129,7 +129,7 @@ internal static class FormFields
 
     /// <summary>The explicit form key from <c>[FromForm(Name = …)]</c> and the like, else <paramref name="fallback"/>.</summary>
     private static string NameOf(ISymbol symbol, string fallback)
-        => symbol.GetAttributes()
+        => InheritedAttributes.Of(symbol)
             .Where(a => a.AttributeClass is { } c && NameAttributes.Contains(c.ToDisplayString()))
             .Select(a => a.NamedArguments.FirstOrDefault(n => n.Key == "Name").Value.Value as string)
             .FirstOrDefault(n => !string.IsNullOrEmpty(n))

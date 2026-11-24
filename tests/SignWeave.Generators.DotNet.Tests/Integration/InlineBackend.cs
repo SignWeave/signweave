@@ -1,0 +1,170 @@
+using System.Reflection;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Extensions.DependencyInjection;
+
+// Xunit's types are written out: one of the projects this file is linked into has the namespace
+// as a global using, where a using directive here would be flagged as unnecessary.
+namespace SignWeave.Tests.Backends;
+
+/// <summary>
+/// A backend written as a string in a test: compiled in memory, hosted by a real ASP.NET Core
+/// (TestServer), and handed to the extractor as the very compilation that is hosted. A test first
+/// pins what the framework does with the source and then holds a generated client to it.
+/// </summary>
+/// <remarks>
+/// Each backend is an assembly of its own, so one that the framework refuses to start, or whose
+/// routes are ambiguous, does not disturb the backends of other tests. The source files that are
+/// compiled into the test assembly itself (<c>*Echo.cs</c>) are all hosted together.
+/// </remarks>
+internal sealed class InlineBackend : IAsyncDisposable
+{
+    // The usings an SDK project adds implicitly.
+    private const string ImplicitUsings = """
+        global using System;
+        global using System.Collections.Generic;
+        global using System.Linq;
+        global using System.Threading;
+        global using System.Threading.Tasks;
+        """;
+
+    private static readonly Lazy<IReadOnlyList<MetadataReference>> References = new(() =>
+        ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Where(path => Path.GetFileName(path) is var name
+                && (name.StartsWith("System.", StringComparison.Ordinal)
+                    || name.StartsWith("Microsoft.AspNetCore.", StringComparison.Ordinal)
+                    || name.StartsWith("Microsoft.Extensions.", StringComparison.Ordinal)
+                    || name is "mscorlib.dll" or "netstandard.dll" or "Microsoft.CSharp.dll" or "Microsoft.Net.Http.Headers.dll"))
+            .Append(typeof(SignWeave.ClientRenameAttribute).Assembly.Location)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+            .ToList());
+
+    private readonly WebApplication _app;
+
+    private InlineBackend(WebApplication app)
+    {
+        _app = app;
+        Http = app.GetTestClient();
+    }
+
+    /// <summary>A client of the hosted backend.</summary>
+    public HttpClient Http { get; }
+
+    /// <summary>A handler that sends to the hosted backend, for a generated client's own <see cref="HttpClient"/>.</summary>
+    public HttpMessageHandler CreateHandler() => _app.GetTestServer().CreateHandler();
+
+    /// <summary>
+    /// What ApiExplorer says about the backend's actions, the framework's own description of
+    /// its routes: one line per route, sorted, e.g. <c>GET api/items/{id}</c>, with
+    /// <paramref name="detail"/> behind it. An action that answers every HTTP method has <c>ANY</c>.
+    /// </summary>
+    public string[] Describe(Func<Microsoft.AspNetCore.Mvc.ApiExplorer.ApiDescription, string>? detail = null)
+        => _app.Services.GetRequiredService<Microsoft.AspNetCore.Mvc.ApiExplorer.IApiDescriptionGroupCollectionProvider>()
+            .ApiDescriptionGroups.Items.SelectMany(group => group.Items)
+            .Select(d => $"{d.HttpMethod ?? "ANY"} {d.RelativePath}{(detail is null ? "" : " " + detail(d))}".TrimEnd())
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+    /// <summary>Where the framework reads each parameter from, e.g. <c>id:Path item:Body</c>.</summary>
+    public static string Sources(Microsoft.AspNetCore.Mvc.ApiExplorer.ApiDescription description)
+        => string.Join(" ", description.ParameterDescriptions.Select(p => $"{p.Name}:{p.Source.Id}"));
+
+    /// <summary>The statuses the action declares, e.g. <c>200,404</c>.</summary>
+    public static string Statuses(Microsoft.AspNetCore.Mvc.ApiExplorer.ApiDescription description)
+        => string.Join(",", description.SupportedResponseTypes.Select(r => r.StatusCode).Order());
+
+    /// <summary>
+    /// The authorization metadata of each action's endpoint, e.g. <c>Things.Get: authorize</c>,
+    /// <c>anonymous</c> or <c>none</c>; sorted.
+    /// </summary>
+    public string[] Authorization()
+        => _app.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .Select(endpoint => (
+                Action: endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>(),
+                Authorize: endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>() is not null,
+                Anonymous: endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() is not null))
+            .Where(e => e.Action is not null)
+            .Select(e => $"{e.Action!.ControllerName}.{e.Action.ActionName}: {(e.Anonymous ? "anonymous" : e.Authorize ? "authorize" : "none")}")
+            .Distinct()
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+    /// <summary>The source as a compilation, for the extractor. It fails the test when the source has errors.</summary>
+    public static CSharpCompilation Compile(string source)
+    {
+        var parse = new CSharpParseOptions(LanguageVersion.CSharp12);
+        var compilation = CSharpCompilation.Create(
+            "InlineBackend" + Guid.NewGuid().ToString("N"),
+            [CSharpSyntaxTree.ParseText(source, parse), CSharpSyntaxTree.ParseText(ImplicitUsings, parse)],
+            References.Value,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        Xunit.Assert.True(errors.Count == 0, "The backend does not compile:\n" + string.Join("\n", errors));
+        return compilation;
+    }
+
+    /// <summary>
+    /// Hosts the controllers of the source. The framework reads the routes with the first
+    /// request, so a backend it refuses fails there, not here.
+    /// </summary>
+    /// <param name="source">The backend.</param>
+    /// <param name="configure">Changes the services after <c>AddControllers</c>, e.g. the MVC or the route options.</param>
+    public static async Task<InlineBackend> HostAsync(string source, Action<IServiceCollection>? configure = null)
+    {
+        using var image = new MemoryStream();
+        var emitted = Compile(source).Emit(image);
+        Xunit.Assert.True(emitted.Success, "The backend could not be emitted:\n" + string.Join("\n", emitted.Diagnostics));
+        var assembly = Assembly.Load(image.ToArray());
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddControllers().ConfigureApplicationPartManager(parts =>
+        {
+            parts.ApplicationParts.Clear();
+            parts.ApplicationParts.Add(new AssemblyPart(assembly));
+        });
+        configure?.Invoke(builder.Services);
+
+        var app = builder.Build();
+        app.MapControllers();
+        await app.StartAsync();
+        return new InlineBackend(app);
+    }
+
+    /// <summary>
+    /// The status and the body the backend answers a request with, e.g. <c>200 Things.Get</c>;
+    /// the status alone for an error, and the exception's type name when the application throws.
+    /// </summary>
+    public async Task<string> SendAsync(string method, string url, string? json = null)
+    {
+        using var request = new HttpRequestMessage(new HttpMethod(method), url);
+        if (json is not null)
+            request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        try
+        {
+            using var response = await Http.SendAsync(request);
+            var body = await response.Content.ReadAsStringAsync();
+            // An error's body is a ProblemDetails document: the status says it all.
+            return response.IsSuccessStatusCode ? $"{(int)response.StatusCode} {body}" : ((int)response.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The test server hands an exception of the application to the caller: an ambiguous
+            // match, or a route the framework refuses when it reads the controllers.
+            return e.GetType().Name;
+        }
+    }
+
+    /// <summary><see cref="SendAsync"/> for a GET.</summary>
+    public Task<string> GetAsync(string url) => SendAsync("GET", url);
+
+    public async ValueTask DisposeAsync()
+    {
+        Http.Dispose();
+        await _app.DisposeAsync();
+    }
+}

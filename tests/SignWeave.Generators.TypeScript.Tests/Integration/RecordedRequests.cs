@@ -13,28 +13,34 @@ namespace SignWeave.Generators.TypeScript.Tests.Integration;
 
 /// <summary>
 /// Takes a generated TypeScript client to a real ASP.NET Core model binder. A script calls the
-/// client in Node with an adapter that prints each request instead of sending it, and the test
-/// sends what was printed to a backend hosted in memory. The backend is a source file of the .NET
-/// generator's tests, compiled into this assembly and embedded, so the client is generated from
-/// the very source that is hosted.
+/// client in Node through the HTTP adapter SignWeave ships, with a <c>fetch</c> that prints each
+/// request instead of sending it, and the test sends what was printed to a backend hosted in
+/// memory. The backend is a source file of the .NET generator's tests, compiled into this
+/// assembly and embedded, so the client is generated from the very source that is hosted.
 /// </summary>
 internal static class RecordedRequests
 {
     /// <summary>
-    /// <c>recorder.ts</c>: an adapter that prints one JSON line per request and answers every
-    /// call with an empty JSON array.
+    /// <c>recorder.ts</c>: the shipped adapter over a <c>fetch</c> that prints one JSON line per
+    /// request and answers every call with an empty JSON array. The request is built as the
+    /// platform builds it (<c>new Request</c>), so what the platform refuses fails here too: a
+    /// body on GET, a header it does not allow. The URL is the one the platform would request.
     /// </summary>
     public const string Recorder = """
-        import type { HttpAdapter } from "./runtime/http-adapter";
+        import { createHttpAdapter } from "./runtime/http-client";
 
-        export const adapter: HttpAdapter = {
-            async request(input) {
-                const form: [string, string][] = [];
-                if (input.body instanceof FormData) input.body.forEach((value, key) => form.push([key, String(value)]));
-                console.log(JSON.stringify({ method: input.method, path: input.path, query: input.query ?? {}, form }));
-                return { status: 200, headers: { get: () => "application/json" }, text: async () => "[]", blob: async () => new Blob() };
-            },
+        globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+            const request = new Request(input, init);
+            const url = new URL(request.url);
+            const form: [string, string][] = [];
+            const sent = init?.body;
+            if (sent instanceof FormData) sent.forEach((value, key) => form.push([key, String(value)]));
+            const body = typeof sent === "string" ? sent : null;
+            console.log(JSON.stringify({ method: request.method, url: url.pathname + url.search, form, body }));
+            return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
         };
+
+        export const adapter = createHttpAdapter({ baseUrl: "http://localhost" });
         """;
 
     /// <summary>Generates the TypeScript client for an embedded backend source.</summary>
@@ -59,7 +65,12 @@ internal static class RecordedRequests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         Assert.True(errors.Count == 0, "The backend does not compile for extraction:\n" + string.Join("\n", errors));
+        return Generate(compilation);
+    }
 
+    /// <summary>Generates the TypeScript client for a backend that is a compilation already, e.g. an <c>InlineBackend</c>'s.</summary>
+    public static IReadOnlyList<EmittedFile> Generate(Compilation compilation)
+    {
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
             IrVersion = "0.1.0",
@@ -99,33 +110,19 @@ internal static class RecordedRequests
     }
 }
 
-/// <summary>A request as a generated TypeScript client hands it to its adapter.</summary>
-internal sealed record RecordedRequest(
-    string Method, string Path, IReadOnlyList<KeyValuePair<string, string>> Query, IReadOnlyList<KeyValuePair<string, string>> Form)
+/// <summary>A request as the shipped HTTP adapter hands it to <c>fetch</c>.</summary>
+/// <param name="Method">The HTTP method.</param>
+/// <param name="Url">The path with the query, as the platform would request it.</param>
+/// <param name="Form">The values of a multipart form.</param>
+/// <param name="Body">The JSON body as the client wrote it; null for a request without one.</param>
+internal sealed record RecordedRequest(string Method, string Url, IReadOnlyList<KeyValuePair<string, string>> Form, string? Body = null)
 {
-    /// <summary>
-    /// The path with the query, written the way the quickstart's adapter writes it: one
-    /// <c>key=value</c> pair per value, both percent-encoded.
-    /// </summary>
-    public string Url => Query.Count == 0
-        ? Path
-        : Path + "?" + string.Join("&", Query.Select(pair => Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
-
     public static RecordedRequest Parse(string line)
     {
         using var json = JsonDocument.Parse(line);
         var root = json.RootElement;
-        var query = new List<KeyValuePair<string, string>>();
-        foreach (var property in root.GetProperty("query").EnumerateObject())
-        {
-            // A string is one value, an array one value per element.
-            if (property.Value.ValueKind == JsonValueKind.Array)
-                query.AddRange(property.Value.EnumerateArray().Select(value => KeyValuePair.Create(property.Name, value.GetString()!)));
-            else
-                query.Add(KeyValuePair.Create(property.Name, property.Value.GetString()!));
-        }
         var form = root.GetProperty("form").EnumerateArray().Select(pair => KeyValuePair.Create(pair[0].GetString()!, pair[1].GetString()!)).ToList();
-        return new RecordedRequest(root.GetProperty("method").GetString()!, root.GetProperty("path").GetString()!, query, form);
+        return new RecordedRequest(root.GetProperty("method").GetString()!, root.GetProperty("url").GetString()!, form, root.GetProperty("body").GetString());
     }
 
     /// <summary>Sends the request and returns the strings the action answers.</summary>

@@ -38,7 +38,7 @@ internal static class ServerOnlyFilter
     /// </summary>
     public static bool IsServerOnly(IParameterSymbol param)
         => ServerOnlyTypes.Contains(param.Type.OriginalDefinition.ToDisplayString())
-           || param.GetAttributes().Any(a => a.AttributeClass is { } c && ServiceAttributes.Contains(c.ToDisplayString()));
+           || InheritedAttributes.Of(param).Any(a => a.AttributeClass is { } c && ServiceAttributes.Contains(c.ToDisplayString()));
 
     /// <summary>
     /// True when the parameter is a <see cref="System.Threading.CancellationToken"/>.

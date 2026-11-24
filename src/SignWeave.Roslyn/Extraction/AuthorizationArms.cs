@@ -46,7 +46,7 @@ internal static class AuthorizationArms
         RequiredAuthorization fallback = RequiredAuthorization.None,
         RequiredAuthorization controllers = RequiredAuthorization.None)
     {
-        var attributes = action.GetAttributes()
+        var attributes = InheritedAttributes.Of(action)
             .Concat(ClassChain(controller).SelectMany(c => c.GetAttributes()))
             .ToList();
 

@@ -74,7 +74,7 @@ internal static class QueryObjects
     /// </summary>
     public static QueryObject? Read(IParameterSymbol parameter, TypeRegistry registry)
     {
-        if (!parameter.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == FromQueryAttribute)
+        if (!InheritedAttributes.Of(parameter).Any(a => a.AttributeClass?.ToDisplayString() == FromQueryAttribute)
             || ObjectType(parameter.Type, registry) is not { } type)
         {
             return null;
@@ -396,7 +396,7 @@ internal static class QueryObjects
     /// prefix of its members' keys.
     /// </summary>
     public static string? ExplicitName(ISymbol symbol)
-        => symbol.GetAttributes()
+        => InheritedAttributes.Of(symbol)
             .Where(a => a.AttributeClass is { } c && NameAttributes.Contains(c.ToDisplayString()))
             .Select(a => a.NamedArguments.FirstOrDefault(n => n.Key == "Name").Value.Value as string)
             .FirstOrDefault(n => !string.IsNullOrEmpty(n));

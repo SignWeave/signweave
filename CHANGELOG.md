@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- All targets: a client has what its controller inherits. The extractor read only the members and the attributes of the controller class itself, so an action declared on a base controller was missing from the client, and a `[Route]` on a base class was left out of every path. It now reads them as MVC does. (#47)
+  - **Actions:** every public action of a base class is a method of the client of each controller derived from it, also from a generic base class (`CrudController<T>`), whose parameters and results then have the type argument. An overridden action is there once. Not an action, as in MVC: a method with `[NonAction]` or an override of one, a generic method, a static one.
+  - **Routes:** a controller has the `[Route]` of the nearest class that declares one, from the controller up; it replaces those of the classes below and is not combined with them. An override without a route attribute (`[HttpGet]`, …) has those of the method that declared the action first; with one, its own replace them.
+  - **Several `[Route]`s on one class:** MVC serves the actions under each; the client uses the first.
+  - **A generic controller class is no controller** and gets no client, as MVC cannot create it. `class CrudController<T> : ControllerBase` used to get a `CrudClient` whose methods no route answers; its actions are now in the clients of the controllers derived from it.
+  - **An override has the attributes of the action it overrides,** and its parameters those of the parameters there, as the framework reads them: `[FromQuery]`, `[FromRoute(Name = …)]` and the other source attributes, response annotations, `[Authorize]` and `[AllowAnonymous]`. For `virtual Query([FromQuery] Filter f)` and an override `Query(Filter f)` both clients sent a body the server never read. An attribute that is declared as not inherited, such as `[Obsolete]`, stays with the method that has it.
+
 ## [1.0.0-beta.1] - 2026-11-24
 
 ### Changed

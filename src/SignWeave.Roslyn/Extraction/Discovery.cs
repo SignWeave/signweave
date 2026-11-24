@@ -91,6 +91,14 @@ internal static class Discovery
         if (type.IsAbstract || type.TypeKind != TypeKind.Class)
             return false;
 
+        // A generic class is no controller, as in MVC, which cannot create it: its actions are
+        // those of the controllers derived from it (#47).
+        for (var t = type; t is not null; t = t.ContainingType)
+        {
+            if (t.IsGenericType)
+                return false;
+        }
+
         // [ApiController] attribute (anywhere in inheritance chain).
         for (var t = (INamedTypeSymbol?)type; t is not null; t = t.BaseType)
         {

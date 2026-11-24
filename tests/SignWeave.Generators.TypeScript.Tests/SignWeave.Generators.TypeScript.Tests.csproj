@@ -54,6 +54,9 @@
     <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\GlobalResponsesBackend.cs" LogicalName="GlobalResponsesBackend.cs" />
     <!-- Read only, not hosted: the awkward types of ADR 0033 (ShapeEchoTypeCheckTests). -->
     <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\ShapeEcho.cs" LogicalName="ShapeEcho.cs" />
+    <!-- Backends written as strings, compiled and hosted per test (InlineBackend). -->
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\InlineBackend.cs" Link="Integration\Backends\InlineBackend.cs" />
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\InlineBackends.cs" Link="Integration\Backends\InlineBackends.cs" />
     <!-- The requests both clients are held to; not part of the backend, so not embedded. -->
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectCases.cs" Link="Integration\Backends\QueryObjectCases.cs" />
   </ItemGroup>

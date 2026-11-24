@@ -206,7 +206,11 @@ public static class SymbolExtractor
 
         foreach (var controller in discovery.Controllers)
         {
-            foreach (var method in controller.GetMembers().OfType<IMethodSymbol>())
+            // The controller's own methods, and the actions it has from its base classes (#47).
+            var methods = controller.GetMembers().OfType<IMethodSymbol>()
+                .Concat(ControllerActions.Methods(controller))
+                .Distinct<IMethodSymbol>(SymbolEqualityComparer.Default);
+            foreach (var method in methods)
             {
                 if (method.MethodKind != MethodKind.Ordinary)
                     continue;

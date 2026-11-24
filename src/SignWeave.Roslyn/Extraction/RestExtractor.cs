@@ -14,8 +14,6 @@ namespace SignWeave.Roslyn.Extraction;
 /// </summary>
 internal static class RestExtractor
 {
-    private const string RouteAttributeFullName = "Microsoft.AspNetCore.Mvc.RouteAttribute";
-    private const string NonActionAttributeFullName = "Microsoft.AspNetCore.Mvc.NonActionAttribute";
     private const string FromBodyAttributeFullName = "Microsoft.AspNetCore.Mvc.FromBodyAttribute";
     private const string FromRouteAttributeFullName = "Microsoft.AspNetCore.Mvc.FromRouteAttribute";
     private const string FromQueryAttributeFullName = "Microsoft.AspNetCore.Mvc.FromQueryAttribute";
@@ -60,19 +58,13 @@ internal static class RestExtractor
         // If [ClientRename] is set, use it for the client name; otherwise fall back to the segment.
         var name = decision.RenamedTo ?? controllerSegment;
 
-        var rawPrefix = ReadStringAttribute(controller, RouteAttributeFullName) ?? string.Empty;
+        // The [Route] of the nearest class that has one, and the actions of every class (#47).
+        var rawPrefix = ControllerActions.RoutePrefix(controller) ?? string.Empty;
         var routePrefix = ResolveRouteTokens(rawPrefix, controllerSegment, lowercaseUrls);
 
         var operations = new List<RestOperation>();
-        foreach (var member in controller.GetMembers().OfType<IMethodSymbol>())
+        foreach (var member in ControllerActions.Methods(controller))
         {
-            if (member.MethodKind != MethodKind.Ordinary)
-                continue;
-            if (member.IsStatic || member.DeclaredAccessibility != Accessibility.Public)
-                continue;
-            if (HasAttribute(member, NonActionAttributeFullName))
-                continue;
-
             var operationLabel = $"{name}.{member.Name}";
             var built = TryBuildOperation(member, controller, registry, controllerSegment, routePrefix, lowercaseUrls, filter, decision, appResponses,
                 report: diagnostics is null ? null : (descriptor, message) => diagnostics.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
@@ -118,7 +110,8 @@ internal static class RestExtractor
         RestMethod? httpMethod = null;
         string path = string.Empty;
 
-        foreach (var attr in method.GetAttributes())
+        // An override without a route attribute of its own has those of the method it overrides (#47).
+        foreach (var attr in ControllerActions.RouteSource(method).GetAttributes())
         {
             var attrName = attr.AttributeClass?.ToDisplayString();
             if (attrName is null)
@@ -740,24 +733,10 @@ internal static class RestExtractor
             .Select(part => part.ParameterName!)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    private static string? ReadStringAttribute(ISymbol symbol, string attributeFullName)
-    {
-        foreach (var attr in symbol.GetAttributes())
-        {
-            if (attr.AttributeClass?.ToDisplayString() != attributeFullName)
-                continue;
-            if (attr.ConstructorArguments.Length > 0
-                && attr.ConstructorArguments[0].Value is string s)
-            {
-                return s;
-            }
-        }
-        return null;
-    }
-
     private static bool HasAttribute(ISymbol symbol, string fullName)
     {
-        foreach (var attr in symbol.GetAttributes())
+        // A parameter of an override has the attributes of the parameter it overrides (#47).
+        foreach (var attr in InheritedAttributes.Of(symbol))
         {
             if (attr.AttributeClass?.ToDisplayString() == fullName)
                 return true;

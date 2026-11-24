@@ -4,6 +4,17 @@
 
 How an action's route and its parameters become the path and the query of a request. The rule behind all of it: a value is written into a URL the way ASP.NET Core's model binding reads it, which is not the way the JSON serializer writes it ([ADR 0029](../adr/0029-url-values.md)).
 
+## Controllers and actions
+
+A client has one method per action of a controller, with the route ASP.NET Core serves the action at. The extractor reads both the way MVC's application model does.
+
+### What a controller inherits
+
+- **Actions of a base class** are methods of the client of every controller derived from it, also from a generic base class (`CrudController<T>`), whose parameters and results then have the type argument. An overridden action is there once.
+- **Not an action,** as in MVC: a method with `[NonAction]` or an override of one, a generic method, a static one. A generic controller class is no controller and has no client; its actions are in the clients of the controllers derived from it.
+- **The controller's route** is the `[Route]` of the nearest class that declares one, from the controller up. It replaces those of the classes below it and is not combined with them. Of several `[Route]`s on that class, under each of which MVC serves the actions, the client uses the first.
+- **An override** has the attributes of the action it overrides, and its parameters those of the parameters there: `[FromQuery]`, `[FromRoute(Name = …)]`, response annotations, `[Authorize]`, `[AllowAnonymous]`. An attribute that is declared as not inherited (`[Obsolete]`) stays with the method that has it. Without a route attribute of its own, an override has the route of the method that declared the action first; with one, its own replaces it.
+
 ## Path parameters
 
 A route placeholder (`{id}`) in an action's template, or in the controller's `[Route]` prefix, becomes a parameter of the client method. Names match as in ASP.NET Core, without regard to case. Every value is percent-encoded.
@@ -30,7 +41,7 @@ A route placeholder (`{id}`) in an action's template, or in the controller's `[R
   - `.` or `..` as a whole segment, also as one segment of a catch-all value: a URL resolves them instead of sending them. As part of a segment they are sent (`v{version}` with `..` is `v..`).
   - A leading `/` in a catch-all value that starts the path (`{**rest}` without a prefix): it would name another root, or another host.
 
-**Not covered yet:** the route tokens `[action]` and `[area]` are written into the path as they are (#57); actions and `[Route]` of a base controller are not read (#47); an optional placeholder behind a dot (`{name}.{ext?}`) keeps the dot without a value, and a placeholder the route cannot do without (`mid/{x?}/tail`) is still an optional parameter of the method (#177).
+**Not covered yet:** the route tokens `[action]` and `[area]` are written into the path as they are (#57); an optional placeholder behind a dot (`{name}.{ext?}`) keeps the dot without a value, and a placeholder the route cannot do without (`mid/{x?}/tail`) is still an optional parameter of the method (#177).
 
 ## Lower-case paths (`routeOptions.lowercaseUrls`)
 
