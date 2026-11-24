@@ -674,4 +674,50 @@ internal static class InlineBackends
             [HttpGet("colour/{colour:alpha}")] public string[] ByColour(Colour colour) => [$"ByColour {colour}"];
         }
         """;
+
+    /// <summary>#234: an enum of every underlying type, with the largest and smallest members each can have.</summary>
+    public const string WideEnums = """
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        // The registration the extractor reads the JSON options from: the framework's defaults.
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddControllers();
+        }
+
+        public enum Tiny : byte { None = 0, Max = 255 }
+        public enum Signed : sbyte { Min = -128, Max = 127 }
+        public enum Small : short { Min = -32768, Max = 32767 }
+        public enum Word : ushort { None = 0, Max = 65535 }
+        public enum Plain { Min = -2147483648, Max = 2147483647 }
+        public enum Wide : uint { None = 0, Max = 4294967295 }
+        public enum Big : long { Min = -9223372036854775808, Zero = 0, Safe = 9007199254740991, Odd = 9007199254740993, Max = 9223372036854775807 }
+        public enum Huge : ulong { None = 0, Middle = 9223372036854775808, Max = 18446744073709551615 }
+        // A long whose members are all numbers JavaScript has exactly.
+        public enum Exact : long { Lowest = -9007199254740991, Zero = 0, Highest = 9007199254740991 }
+        // Written as a string: every member has its name in every client.
+        [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+        public enum Named : long { Low = 1, Top = 9223372036854775807 }
+        // Powers of two are numbers a double has exactly, however large.
+        [Flags] public enum Bits : long { None = 0, Low = 1, Hi = 1L << 60 }
+        public enum Power : long { Small = 1L << 53, Large = 1L << 60 }
+        public record More(Bits Bits, Power Power, [property: System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonNumberEnumConverter<Named>))] Named AsNumber);
+
+        public record Sizes(Tiny Tiny, Signed Signed, Small Small, Word Word, Plain Plain, Wide Wide, Big Big, Huge Huge, Exact Exact, Huge Fallback = Huge.Max);
+
+        [ApiController, Route("api/sizes")]
+        public class SizesController : ControllerBase
+        {
+            [HttpGet("max")] public Sizes Max() => new(Tiny.Max, Signed.Max, Small.Max, Word.Max, Plain.Max, Wide.Max, Big.Max, Huge.Max, Exact.Highest);
+            [HttpGet("min")] public Sizes Min() => new(Tiny.None, Signed.Min, Small.Min, Word.None, Plain.Min, Wide.None, Big.Min, Huge.Middle, Exact.Lowest, Huge.None);
+            [HttpPost] public Sizes Echo(Sizes sizes) => sizes;
+            [HttpGet("huge/{huge}")] public string[] ByHuge(Huge huge) => [$"ByHuge {huge}"];
+            [HttpGet("big")] public string[] ByBig([FromQuery] Big big) => [$"ByBig {big}"];
+            [HttpGet("named/{named:long}")] public string[] ByNamed(Named named) => [$"ByNamed {named}"];
+            [HttpPost("more")] public More More(More more) => more;
+        }
+        """;
 }

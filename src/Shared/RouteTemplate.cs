@@ -54,7 +54,7 @@ internal static class RouteConstraints
     /// some name does not, <see cref="RouteValueForm.Name"/> when every name passes and some
     /// number does not, else <see cref="RouteValueForm.Either"/>.
     /// </summary>
-    public static RouteValueForm EnumForm(RoutePart part, IReadOnlyCollection<(string Name, long Number)> members)
+    public static RouteValueForm EnumForm(RoutePart part, IReadOnlyCollection<(string Name, Int128 Number)> members)
     {
         if (part.Constraints is not { Count: > 0 } constraints || members.Count == 0)
             return RouteValueForm.Either;

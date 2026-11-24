@@ -262,7 +262,9 @@ internal static class SchemaEmitter
         return (format, enumType.WireFormat) switch
         {
             (IntegerEnumWireFormat, IntegerEnumWireFormat) => null,
-            (IntegerEnumWireFormat, _) => string.Join(" | ", enumType.Members.Select(m => m.IntegerValue)),
+            // A number JavaScript does not have is no literal (#234).
+            (IntegerEnumWireFormat, _) when enumType.Members.Any(m => !EnumType.IsExactDouble(enumType.NumberOf(m))) => "number",
+            (IntegerEnumWireFormat, _) => string.Join(" | ", enumType.Members.Select(m => enumType.NumberOf(m).ToString(System.Globalization.CultureInfo.InvariantCulture))),
             // A property-level string converter writes the names as written, explicit names first.
             (StringEnumWireFormat, StringEnumWireFormat { Naming: NamingConvention.AsWritten }) => null,
             (StringEnumWireFormat, _) => string.Join(" | ", enumType.Members.Select(m => TsSyntax.Quoted(m.ExplicitWireName ?? m.Name))),
@@ -288,17 +290,32 @@ internal static class SchemaEmitter
                 // write `Priority.Low` as with an enum, and nothing in it needs more than erasing
                 // the types, which a `const enum` does (erasableSyntaxOnly, isolatedModules).
                 sb.Append("export const ").Append(name).AppendLine(" = {");
+                var exact = true;
                 foreach (var member in enumType.Members)
                 {
+                    var number = enumType.NumberOf(member);
+                    var text = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    if (!EnumType.IsExactDouble(number))
+                    {
+                        // No double is this number: the literal would be a neighbour, and so is
+                        // what JSON.parse makes of the server's (#234, SW4006). A number a
+                        // double has stays, however large: 2^60 is read as 2^60.
+                        exact = false;
+                        sb.Append("    // ").Append(member.Name).Append(" = ").Append(text).AppendLine(": JavaScript has no such number, left out (SW4006).");
+                        continue;
+                    }
+
                     DocComments.Append(sb, member.XmlDoc, obsolete: null, indent: "    ");
-                    sb.Append("    ").Append(TsSyntax.Key(member.Name)).Append(": ")
-                      .Append(member.IntegerValue.ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine(",");
+                    sb.Append("    ").Append(TsSyntax.Key(member.Name)).Append(": ").Append(text).AppendLine(",");
                 }
+                if (enumType.IsFlags && enumType.Members.Any(m => !EnumType.IsSafeInteger(enumType.NumberOf(m))))
+                    sb.AppendLine("    // A combination of flags beyond 2^53 loses precision in JavaScript (SW4006).");
                 sb.AppendLine("} as const;");
                 DocComments.Append(sb, enumType.XmlDoc, enumType.Obsolete);
-                // A combination of flags is the number of no member, so a flags enum is any number.
+                // A combination of flags is the number of no member, so a flags enum is any number;
+                // and so is an enum with a member that was left out, whose rounded number arrives.
                 sb.Append("export type ").Append(name).Append(" = ")
-                  .Append(enumType.IsFlags ? "number" : $"(typeof {name})[keyof typeof {name}]").AppendLine(";").AppendLine();
+                  .Append(enumType.IsFlags || !exact ? "number" : $"(typeof {name})[keyof typeof {name}]").AppendLine(";").AppendLine();
                 break;
         }
     }

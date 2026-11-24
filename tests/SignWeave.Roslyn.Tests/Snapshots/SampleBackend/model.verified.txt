@@ -455,7 +455,8 @@
           WireName: clothing
         }
       ],
-      IsFlags: false
+      IsFlags: false,
+      UnderlyingType: Int32
     },
     {
       $type: RecordType,
@@ -965,7 +966,8 @@
           WireName: cancelled
         }
       ],
-      IsFlags: false
+      IsFlags: false,
+      UnderlyingType: Int32
     },
     {
       $type: RecordType,
@@ -1250,7 +1252,8 @@
           ExplicitWireName: pick-up
         }
       ],
-      IsFlags: false
+      IsFlags: false,
+      UnderlyingType: Int32
     },
     {
       $type: RecordType,

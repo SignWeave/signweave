@@ -26,6 +26,7 @@ internal static class TypeGraphWalker
     {
         var queue = new Queue<INamedTypeSymbol>();
         var seenSymbols = new HashSet<string>(StringComparer.Ordinal);
+        var defined = new List<TypeId>();
 
         foreach (var seed in seedTypes)
             Enqueue(seed, queue, seenSymbols, compilation, ownedAssemblies);
@@ -62,7 +63,13 @@ internal static class TypeGraphWalker
                 foreach (var diagnostic in own)
                     warnings!.Add(diagnostic);
             }
+
+            defined.Add(id);
         }
+
+        // Once every enum of this walk has its format.
+        if (warnings is not null)
+            ReportWideEnumsWrittenAsNumbers(defined, registry, warnings);
     }
 
     private static void BuildRecordAndUnion(
@@ -549,7 +556,13 @@ internal static class TypeGraphWalker
             if (member.IsImplicitlyDeclared)
                 continue;
 
-            var integerValue = member.ConstantValue is null ? 0L : Convert.ToInt64(member.ConstantValue);
+            // A ulong above long.MaxValue keeps its bits (EnumType.NumberOf reads them back).
+            var integerValue = member.ConstantValue switch
+            {
+                null => 0L,
+                ulong unsigned => unchecked((long)unsigned),
+                var constant => Convert.ToInt64(constant, System.Globalization.CultureInfo.InvariantCulture),
+            };
             // [JsonStringEnumMemberName] wins over the naming policy wherever the string format applies.
             var explicitName = member.GetAttributes()
                 .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonStringEnumMemberNameAttribute")
@@ -570,7 +583,7 @@ internal static class TypeGraphWalker
 
         var emittedName = decision.RenamedTo ?? enumSymbol.Name;
 
-        return new EnumType
+        var enumType = new EnumType
         {
             Id = id,
             Name = emittedName,
@@ -584,7 +597,62 @@ internal static class TypeGraphWalker
             WireFormat = wireFormat,
             Members = members,
             IsFlags = enumSymbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute"),
+            UnderlyingType = enumSymbol.EnumUnderlyingType?.SpecialType switch
+            {
+                SpecialType.System_SByte => EnumUnderlyingType.SByte,
+                SpecialType.System_Byte => EnumUnderlyingType.Byte,
+                SpecialType.System_Int16 => EnumUnderlyingType.Int16,
+                SpecialType.System_UInt16 => EnumUnderlyingType.UInt16,
+                SpecialType.System_UInt32 => EnumUnderlyingType.UInt32,
+                SpecialType.System_Int64 => EnumUnderlyingType.Int64,
+                SpecialType.System_UInt64 => EnumUnderlyingType.UInt64,
+                _ => EnumUnderlyingType.Int32,
+            },
         };
+
+        // The server writes an integer enum as a JSON number with all its digits. A client that
+        // holds numbers as doubles does not have every integer beyond 2^53 - 1 (#234).
+        if (wireFormat is IntegerEnumWireFormat && enumType.DoublePrecisionLoss() is { } loss)
+        {
+            warnings?.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.EnumMemberNotSafeInteger,
+                enumSymbol.ToDisplayString(),
+                WideEnumMessage("the server writes the enum as a JSON number", loss)));
+        }
+
+        return enumType;
+    }
+
+    private static string WideEnumMessage(string what, string loss)
+        => $"{what}, and JavaScript holds numbers as doubles, which have every integer up to 2^53 - 1 only. {loss} "
+           + "The dotnet client is exact. Write the enum as a string (JsonStringEnumConverter) to have every member in every client.";
+
+    /// <summary>
+    /// A string enum that a property writes as a number (a property-level
+    /// <c>JsonNumberEnumConverter</c>) is a number at that property, with the loss of one (#234).
+    /// The enum itself reports nothing: its names are exact.
+    /// </summary>
+    private static void ReportWideEnumsWrittenAsNumbers(IEnumerable<TypeId> defined, TypeRegistry registry, ICollection<SignWeaveDiagnostic> warnings)
+    {
+        foreach (var record in defined.Select(registry.DefinitionFor).OfType<RecordType>())
+        {
+            foreach (var field in record.Fields)
+            {
+                if (field is not { EnumWireFormat: IntegerEnumWireFormat, Type: NamedTypeRef named }
+                    || registry.DefinitionFor(named.Target) is not EnumType { WireFormat: StringEnumWireFormat } enumType
+                    || enumType.DoublePrecisionLoss() is not { } loss)
+                {
+                    continue;
+                }
+
+                var diagnostic = new SignWeaveDiagnostic(
+                    DiagnosticCatalog.EnumMemberNotSafeInteger,
+                    $"{record.Id.Value}.{field.Name}",
+                    WideEnumMessage($"the property's converter writes the enum {enumType.Name} as a JSON number", loss));
+                registry.NoteDiagnostics(record.Id, [diagnostic]);
+                warnings.Add(diagnostic);
+            }
+        }
     }
 
     // The enum member's wire name, exactly as System.Text.Json's naming policy computes it (#126).

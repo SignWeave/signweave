@@ -293,7 +293,20 @@ internal static class ContractsEmitter
             sb.AppendLine("[global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))]");
 
         var name = typeNames.Resolve(enumType.Id);
-        sb.Append("public enum ").Append(name).AppendLine();
+        // int is what an enum is without a base; any other underlying type is declared, so
+        // every member fits and the serializer reads the numbers the server writes (#234).
+        var underlying = enumType.UnderlyingType switch
+        {
+            EnumUnderlyingType.SByte => " : sbyte",
+            EnumUnderlyingType.Byte => " : byte",
+            EnumUnderlyingType.Int16 => " : short",
+            EnumUnderlyingType.UInt16 => " : ushort",
+            EnumUnderlyingType.UInt32 => " : uint",
+            EnumUnderlyingType.Int64 => " : long",
+            EnumUnderlyingType.UInt64 => " : ulong",
+            _ => "",
+        };
+        sb.Append("public enum ").Append(name).Append(underlying).AppendLine();
         sb.AppendLine("{");
         for (var i = 0; i < enumType.Members.Count; i++)
         {
@@ -301,7 +314,7 @@ internal static class ContractsEmitter
             DocComment.Append(sb, member.XmlDoc, indent: "    ");
             if (EnumMemberNames.For(member, enumType, stringEnumsEnabled) is { } memberName)
                 sb.Append("    [global::System.Text.Json.Serialization.JsonStringEnumMemberName(").Append(CSharpLiteral.String(memberName)).AppendLine(")]");
-            sb.Append("    ").Append(member.Name).Append(" = ").Append(member.IntegerValue);
+            sb.Append("    ").Append(member.Name).Append(" = ").Append(enumType.NumberOf(member).ToString(System.Globalization.CultureInfo.InvariantCulture));
             sb.AppendLine(i < enumType.Members.Count - 1 ? "," : ",");
         }
         sb.AppendLine("}").AppendLine();

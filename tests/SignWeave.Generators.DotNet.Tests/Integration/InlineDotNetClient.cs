@@ -111,6 +111,13 @@ internal sealed class InlineDotNetClient
         return (recorder.Sent!, target.ReturnType.IsGenericType ? task.GetType().GetProperty("Result")!.GetValue(task) : null);
     }
 
+    /// <summary>A generated type, e.g. an enum.</summary>
+    public Type Type(string name) => _assembly.GetTypes().Single(t => t.Name == name);
+
+    /// <summary>Calls a method of a generated client against the backend and returns its result as it is.</summary>
+    public async Task<object?> ValueAsync(InlineBackend backend, string client, string method, params object?[] arguments)
+        => (await ResultAsync(backend, client, method, arguments)).Result;
+
     /// <summary>Calls a method of a generated client with an <see cref="HttpClient"/> of the test's own.</summary>
     public async Task SendAsync(HttpClient http, string client, string method, params object?[] arguments)
     {

@@ -84,8 +84,10 @@ internal static class UrlValue
     };
 
     /// <summary>The names and numbers of the enum's members, or null when the type is no enum of the model.</summary>
-    public static IReadOnlyCollection<(string Name, long Number)>? EnumMembers(NamedTypeRef named, Model model)
-        => model.Types.OfType<EnumType>().FirstOrDefault(t => t.Id == named.Target)?.Members.Select(m => (m.Name, m.IntegerValue)).ToList();
+    public static IReadOnlyCollection<(string Name, Int128 Number)>? EnumMembers(NamedTypeRef named, Model model)
+        => model.Types.OfType<EnumType>().FirstOrDefault(t => t.Id == named.Target) is { } enumType
+            ? enumType.Members.Select(m => (m.Name, enumType.NumberOf(m))).ToList()
+            : null;
 
     public static bool IsEnum(NamedTypeRef named, Model model)
         => model.Types.Any(t => t.Id == named.Target && t is EnumType);

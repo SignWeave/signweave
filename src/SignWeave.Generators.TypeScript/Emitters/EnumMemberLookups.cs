@@ -65,7 +65,7 @@ internal sealed class EnumMemberLookups
         if (type is not NamedTypeRef named || !_enums.TryGetValue(named.Target, out var enumType))
             return value;
 
-        var form = RouteConstraints.EnumForm(placeholder, enumType.Members.Select(m => (m.Name, m.IntegerValue)).ToList());
+        var form = RouteConstraints.EnumForm(placeholder, enumType.Members.Select(m => (m.Name, enumType.NumberOf(m))).ToList());
         var lookup = form switch
         {
             RouteValueForm.Number => Numbers(type),
@@ -99,9 +99,14 @@ internal sealed class EnumMemberLookups
         if (type is not NamedTypeRef named || !_enums.TryGetValue(named.Target, out var enumType))
             return null;
 
+        // Beyond the safe integers JavaScript does not write every digit of a number, or does
+        // not have the number at all: such a member's number is here as its digits (#234).
+        var exact = enumType.Members.All(m => EnumType.IsSafeInteger(enumType.NumberOf(m)));
         return Declare(
-            enumType, NumbersSuffix, "number", "numbers", "for a route whose constraint only a number satisfies",
-            Entries(enumType, _ => true, m => m.IntegerValue.ToString(CultureInfo.InvariantCulture)));
+            enumType, NumbersSuffix, exact ? "number" : "number | string", "numbers", "for a route whose constraint only a number satisfies",
+            Entries(enumType, _ => true, m => enumType.NumberOf(m) is var number && EnumType.IsSafeInteger(number)
+                ? number.ToString(CultureInfo.InvariantCulture)
+                : JsonSerializer.Serialize(number.ToString(CultureInfo.InvariantCulture))));
     }
 
     /// <summary>
@@ -112,9 +117,11 @@ internal sealed class EnumMemberLookups
     private string? NamesByNumber(EnumType enumType)
     {
         var entries = new List<string>();
-        var numbers = new HashSet<long>();
-        foreach (var member in enumType.Members.Where(m => numbers.Add(m.IntegerValue)))
-            entries.Add($"[{member.IntegerValue.ToString(CultureInfo.InvariantCulture)}, {JsonSerializer.Serialize(member.Name)}]");
+        var numbers = new HashSet<Int128>();
+        // A member whose number JavaScript does not have has no key here: the number a caller
+        // holds for it is a neighbour's (#234, SW4006).
+        foreach (var member in enumType.Members.Where(m => EnumType.IsExactDouble(enumType.NumberOf(m)) && numbers.Add(enumType.NumberOf(m))))
+            entries.Add($"[{enumType.NumberOf(member).ToString(CultureInfo.InvariantCulture)}, {JsonSerializer.Serialize(member.Name)}]");
         entries.AddRange(Entries(enumType, _ => false, m => JsonSerializer.Serialize(m.Name)));
 
         return Declare(enumType, "Number" + NamesSuffix, "string", "names", "by number, for a route whose constraints only a name passes", entries);

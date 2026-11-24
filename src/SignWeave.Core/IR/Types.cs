@@ -87,6 +87,92 @@ public sealed record EnumType : TypeDefinition
     /// has to admit any number here (#211).
     /// </summary>
     public bool IsFlags { get; init; }
+
+    /// <summary>
+    /// The integral type the enum is declared with (<c>enum Size : long</c>); <c>int</c> without
+    /// one. It decides which numbers a member can have, and an adapter whose language has
+    /// underlying types declares it (#234).
+    /// </summary>
+    public EnumUnderlyingType UnderlyingType { get; init; } = EnumUnderlyingType.Int32;
+
+    /// <summary>
+    /// The member's number. <see cref="EnumMember.IntegerValue"/> holds it in 64 bits, so for a
+    /// <c>ulong</c> enum a number above <see cref="long.MaxValue"/> is negative there; this is
+    /// the number the server writes.
+    /// </summary>
+    public Int128 NumberOf(EnumMember member)
+        => UnderlyingType == EnumUnderlyingType.UInt64 ? unchecked((ulong)member.IntegerValue) : member.IntegerValue;
+
+    /// <summary>
+    /// Whether a double has the number exactly and alone (<c>Number.isSafeInteger</c>): up to
+    /// 2^53 - 1 in both directions. Beyond that a double has only some integers, and a client
+    /// that holds numbers as doubles neither reads nor writes every one of them.
+    /// </summary>
+    public static bool IsSafeInteger(Int128 number) => number >= -MaxSafeInteger && number <= MaxSafeInteger;
+
+    /// <summary>
+    /// Whether the number is one a double has: every safe integer, and beyond them the
+    /// multiples of a power of two (2^60, but not 2^60 + 1). A JSON number that is none is read
+    /// as its neighbour.
+    /// </summary>
+    public static bool IsExactDouble(Int128 number) => (Int128)(double)number == number;
+
+    /// <summary>
+    /// The integer JavaScript writes for a number it holds (<c>String</c>,
+    /// <c>JSON.stringify</c>): the shortest digits that name the double, 17 at most, and zeros
+    /// behind them. For 2^60, which a double has exactly, that is 1152921504606847000.
+    /// </summary>
+    public static Int128 WrittenByJavaScript(Int128 number)
+        => Int128.Parse(
+            ((double)number).ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// What a client that holds numbers as doubles loses of an enum the server writes as a
+    /// number (#234), in sentences for a warning; null when it loses nothing.
+    /// </summary>
+    public string? DoublePrecisionLoss()
+    {
+        static string Text(Int128 number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        static string List(IReadOnlyList<string> names) => names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
+
+        var missing = Members.Where(m => !IsExactDouble(NumberOf(m))).Select(m => $"{m.Name} ({Text(NumberOf(m))})").ToList();
+        var rewritten = Members
+            .Where(m => NumberOf(m) is var number && IsExactDouble(number) && WrittenByJavaScript(number) != number)
+            .Select(m => $"{m.Name} ({Text(NumberOf(m))}) is read exactly, but JavaScript writes it as {Text(WrittenByJavaScript(NumberOf(m)))}, so a value that is sent is another number")
+            .ToList();
+        var flags = IsFlags && Members.Any(m => !IsSafeInteger(NumberOf(m)));
+
+        var sentences = new List<string>();
+        if (missing.Count > 0)
+        {
+            sentences.Add(
+                $"{List(missing)} {(missing.Count == 1 ? "is a number" : "are numbers")} JavaScript does not have: in typescript, vue and react the enum's object leaves "
+                + $"{(missing.Count == 1 ? "it" : "them")} out and the enum is typed number, and such a value is read and sent as a neighbouring number.");
+        }
+
+        sentences.AddRange(rewritten.Select(r => r + "."));
+        if (flags)
+            sentences.Add("The enum has [Flags], and a combination of flags beyond 2^53 loses precision.");
+
+        return sentences.Count == 0 ? null : string.Join(" ", sentences);
+    }
+
+    private const long MaxSafeInteger = 9007199254740991;
+}
+
+/// <summary>The integral types an enum can be declared with.</summary>
+public enum EnumUnderlyingType
+{
+    SByte,
+    Byte,
+    Int16,
+    UInt16,
+    Int32,
+    UInt32,
+    Int64,
+    UInt64,
 }
 
 /// <summary>A discriminated union (polymorphic hierarchy with a tag property).</summary>
@@ -158,7 +244,10 @@ public sealed record EnumMember
 {
     public required string Name { get; init; }
 
-    /// <summary>Integer value for integer-wire enums.</summary>
+    /// <summary>
+    /// The member's number, in 64 bits. For an enum whose underlying type is <c>ulong</c> these
+    /// are the bits of the unsigned number: read it through <see cref="EnumType.NumberOf"/>.
+    /// </summary>
     public long IntegerValue { get; init; }
 
     /// <summary>

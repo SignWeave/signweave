@@ -77,7 +77,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | `[JsonPropertyName]`, `[JsonIgnore]` with its conditions, `[JsonRequired]`, `[JsonInclude]` | Yes | Yes | Yes | Yes | |
 | Property names that are not identifiers | Yes | Yes | Yes | Yes | A wire name such as `x-id`, or one a kebab-case policy produces, is a quoted key in TypeScript (`item["x-id"]`) and a `[JsonPropertyName]` in .NET. |
 | String enums with the converter's naming policy and `[JsonStringEnumMemberName]` | Yes | Yes | Yes | Yes | Per property, per type and from the options, in System.Text.Json's order. |
-| Numeric enums | Yes | Yes | Yes | Yes | TypeScript: a const object with the member names and a type of their numbers (`Priority.Low`), which is erasable syntax. A `[Flags]` enum is typed `number`. |
+| Numeric enums | Yes | Yes | Yes | Yes | TypeScript: a const object with the member names and a type of their numbers (`Priority.Low`), which is erasable syntax. A `[Flags]` enum is typed `number`. The underlying type (`byte` to `ulong`) is kept in .NET; in TypeScript a member whose number no double is is left out and the enum typed `number`, and warning `SW4006` says what an enum with members beyond 2^53 - 1 loses. |
 | Polymorphism (`[JsonPolymorphic]`, `[JsonDerivedType]`) | Partial | Partial | Partial | Partial | A discriminated union with string discriminators. A variant that is itself polymorphic gives an unsound union (#67). |
 | `ProblemDetails` and its subclasses | Yes | Yes | Yes | Yes | Well-known types, generated whatever the filters say. |
 | `DateOnly`, `TimeOnly` | Yes | Yes | Yes | Partial | `string` in TypeScript. .NET: aliases of `DateTime` and `TimeSpan` on `netstandard2.0`, with another default wire format there. |

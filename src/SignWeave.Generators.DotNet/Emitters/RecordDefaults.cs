@@ -90,9 +90,10 @@ internal static class RecordDefaults
             case NamedTypeRef named when model.Types.OfType<EnumType>().FirstOrDefault(e => e.Id == named.Target) is { } enumType:
                 if (constant is not IConvertible value || constant is string or bool)
                     return null;
-                var number = value.ToInt64(CultureInfo.InvariantCulture);
+                // The constant has the enum's underlying type; a ulong above long.MaxValue is no long.
+                Int128 number = constant is ulong unsigned ? unsigned : value.ToInt64(CultureInfo.InvariantCulture);
                 var name = typeNames.Resolve(enumType.Id);
-                return enumType.Members.FirstOrDefault(m => m.IntegerValue == number) is { } member
+                return enumType.Members.FirstOrDefault(m => enumType.NumberOf(m) == number) is { } member
                     ? $"{name}.{CSharpIdentifier.Escape(member.Name)}"
                     : $"({name}){number.ToString(CultureInfo.InvariantCulture)}";
 

@@ -98,6 +98,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor AttributeWithoutEffect =
         new("SW4005", "A SignWeave attribute stands where it has no effect");
 
+    public static readonly DiagnosticDescriptor EnumMemberNotSafeInteger =
+        new("SW4006", "An integer enum has a member beyond the integers JavaScript has exactly");
+
     public static readonly DiagnosticDescriptor UnknownConfigKey =
         new("SW5001", "Unknown key in signweave.yaml");
 
@@ -148,6 +151,7 @@ public static class DiagnosticCatalog
         EnumConverterNamingUnknown,
         PropertyRenameNotApplied,
         AttributeWithoutEffect,
+        EnumMemberNotSafeInteger,
         UnknownConfigKey,
         IneffectiveConfigKey,
         UnknownTargetName,
