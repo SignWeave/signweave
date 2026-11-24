@@ -80,9 +80,101 @@ internal static class ControllerActions
         return null;
     }
 
-    /// <summary>The template a route attribute is constructed with; null when it has none.</summary>
+    /// <summary>One route of an action: a template of its own, and the HTTP method it is for.</summary>
+    /// <param name="Method">The HTTP method in upper case; null when the route answers every method.</param>
+    /// <param name="Template">The action's template as written; empty when it has none and the controller's is its route.</param>
+    public sealed record ActionRoute(string? Method, string Template);
+
+    /// <summary>
+    /// The routes of an action, in the order of its attributes (#227): what attribute routing
+    /// makes of <c>[Route]</c> and the HTTP method attributes together.
+    /// <list type="bullet">
+    ///   <item>Every attribute with a template is a route. An HTTP method attribute with a
+    ///   template (<c>[HttpGet("a")]</c>, <c>[AcceptVerbs("GET", Route = "a")]</c>) is a route
+    ///   for its own methods.</item>
+    ///   <item>A <c>[Route]</c> is a route for the methods of the HTTP method attributes
+    ///   without a template (<c>[HttpGet, Route("a")]</c>), and for every method when there is
+    ///   none.</item>
+    ///   <item>Without any template the action has the controller's route, for the methods of
+    ///   its HTTP method attributes.</item>
+    /// </list>
+    /// </summary>
+    public static IReadOnlyList<ActionRoute> Routes(IMethodSymbol action)
+    {
+        var providers = RouteSource(action).GetAttributes()
+            .Where(IsRouteTemplate)
+            .Select(a => (Template: Template(a), Methods: HttpMethods(a)))
+            .ToList();
+        // The methods of the attributes that name no template apply to the routes that name no method.
+        var shared = providers.Where(p => p.Template is null).SelectMany(p => p.Methods ?? []).Distinct(StringComparer.Ordinal).ToList();
+        var templated = providers.Where(p => p.Template is not null).ToList();
+
+        IEnumerable<ActionRoute> For(string template, IReadOnlyList<string> methods)
+            => methods.Count == 0 ? [new ActionRoute(null, template)] : methods.Select(method => new ActionRoute(method, template));
+
+        var routes = templated.Count == 0
+            ? For(string.Empty, shared)
+            : templated.SelectMany(p => For(p.Template!, p.Methods ?? shared));
+        return routes.Distinct().ToList();
+    }
+
+    /// <summary>
+    /// The template of a route attribute; null when it names none: the constructor's string of
+    /// <c>[Route]</c> and <c>[HttpGet]</c> and the like, the <c>Route</c> of <c>[AcceptVerbs]</c>.
+    /// </summary>
     public static string? Template(AttributeData attribute)
-        => attribute.ConstructorArguments.Length > 0 && attribute.ConstructorArguments[0].Value is string template ? template : null;
+    {
+        if (IsOrDerivesFrom(attribute.AttributeClass, AcceptVerbsAttribute))
+            return attribute.NamedArguments.FirstOrDefault(n => n.Key == "Route").Value.Value as string;
+        return attribute.ConstructorArguments.Length > 0 && attribute.ConstructorArguments[0].Value is string template ? template : null;
+    }
+
+    /// <summary>
+    /// The HTTP methods of an HTTP method attribute, in upper case; null for an attribute that
+    /// is none, such as <c>[Route]</c>.
+    /// </summary>
+    private static IReadOnlyList<string>? HttpMethods(AttributeData attribute)
+    {
+        if (IsOrDerivesFrom(attribute.AttributeClass, AcceptVerbsAttribute))
+        {
+            // AcceptVerbs(string method) or AcceptVerbs(params string[] methods).
+            return attribute.ConstructorArguments
+                .SelectMany(argument => argument.Kind == TypedConstantKind.Array ? argument.Values.Select(v => v.Value) : [argument.Value])
+                .OfType<string>()
+                .Select(method => method.ToUpperInvariant())
+                .ToList();
+        }
+
+        for (var type = attribute.AttributeClass; type is not null; type = type.BaseType)
+        {
+            if (HttpMethodAttributes.TryGetValue(type.ToDisplayString(), out var method))
+                return [method];
+        }
+        return null;
+    }
+
+    private static bool IsOrDerivesFrom(INamedTypeSymbol? type, string name)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.ToDisplayString() == name)
+                return true;
+        }
+        return false;
+    }
+
+    private const string AcceptVerbsAttribute = "Microsoft.AspNetCore.Mvc.AcceptVerbsAttribute";
+
+    private static readonly Dictionary<string, string> HttpMethodAttributes = new(StringComparer.Ordinal)
+    {
+        ["Microsoft.AspNetCore.Mvc.HttpGetAttribute"] = "GET",
+        ["Microsoft.AspNetCore.Mvc.HttpPostAttribute"] = "POST",
+        ["Microsoft.AspNetCore.Mvc.HttpPutAttribute"] = "PUT",
+        ["Microsoft.AspNetCore.Mvc.HttpPatchAttribute"] = "PATCH",
+        ["Microsoft.AspNetCore.Mvc.HttpDeleteAttribute"] = "DELETE",
+        ["Microsoft.AspNetCore.Mvc.HttpHeadAttribute"] = "HEAD",
+        ["Microsoft.AspNetCore.Mvc.HttpOptionsAttribute"] = "OPTIONS",
+    };
 
     /// <summary><c>[NonAction]</c> is inherited: on the method, or on one it overrides.</summary>
     private static bool IsNonAction(IMethodSymbol method)

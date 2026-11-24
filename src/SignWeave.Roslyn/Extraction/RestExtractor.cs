@@ -23,17 +23,6 @@ internal static class RestExtractor
     // Used by ResolveRouteTokens to lowercase literal segments without touching placeholder names.
     private static readonly Regex RouteSegmentRegex = new(@"(\{[^}]+\})|([^{]+)", RegexOptions.Compiled);
 
-    private static readonly Dictionary<string, RestMethod> HttpMethodAttributes = new(StringComparer.Ordinal)
-    {
-        ["Microsoft.AspNetCore.Mvc.HttpGetAttribute"] = RestMethod.Get,
-        ["Microsoft.AspNetCore.Mvc.HttpPostAttribute"] = RestMethod.Post,
-        ["Microsoft.AspNetCore.Mvc.HttpPutAttribute"] = RestMethod.Put,
-        ["Microsoft.AspNetCore.Mvc.HttpPatchAttribute"] = RestMethod.Patch,
-        ["Microsoft.AspNetCore.Mvc.HttpDeleteAttribute"] = RestMethod.Delete,
-        ["Microsoft.AspNetCore.Mvc.HttpHeadAttribute"] = RestMethod.Head,
-        ["Microsoft.AspNetCore.Mvc.HttpOptionsAttribute"] = RestMethod.Options,
-    };
-
     public static RestResource? Extract(
         INamedTypeSymbol controller,
         TypeRegistry registry,
@@ -89,6 +78,10 @@ internal static class RestExtractor
         };
     }
 
+    /// <summary>The whole route template of an operation: the controller's prefix and its own path, or its absolute path alone.</summary>
+    private static string FullRoute(string routePrefix, string path)
+        => string.Join("/", new[] { path.StartsWith('/') ? string.Empty : routePrefix.Trim('/'), path.Trim('/') }.Where(part => part.Length > 0));
+
     /// <summary>
     /// The operation of an action, or null when the method is none or is excluded.
     /// <c>WritesBody</c> says whether an arm the action declares itself has a body.
@@ -107,33 +100,18 @@ internal static class RestExtractor
     {
         // ResponseMerger and BuildResponses only ever report merged bodies (SW2004).
         Action<string>? warn = report is null ? null : message => report(DiagnosticCatalog.ResponseBodiesMerged, message);
-        RestMethod? httpMethod = null;
-        string path = string.Empty;
-
+        // The action's routes: what its [Route] and HTTP method attributes make together (#227).
         // An override without a route attribute of its own has those of the method it overrides (#47).
-        foreach (var attr in ControllerActions.RouteSource(method).GetAttributes())
-        {
-            var attrName = attr.AttributeClass?.ToDisplayString();
-            if (attrName is null)
-                continue;
+        // A template starting with "/" or "~/" is absolute: it replaces the controller's [Route]
+        // prefix. The leading "/" stays as the marker the emitters honour; "~/" means the same.
+        var routes = ControllerActions.Routes(method)
+            .Select(r => r with { Template = r.Template.StartsWith("~/", StringComparison.Ordinal) ? r.Template[1..] : r.Template })
+            .ToList();
 
-            if (HttpMethodAttributes.TryGetValue(attrName, out var matched))
-            {
-                httpMethod = matched;
-                if (attr.ConstructorArguments.Length > 0
-                    && attr.ConstructorArguments[0].Value is string templateArg)
-                {
-                    // A template starting with "/" or "~/" is absolute: it replaces the controller's
-                    // [Route] prefix (MVC attribute routing). Keep the leading "/" as the marker the
-                    // emitters honour; "~/" means the same as "/".
-                    var template = templateArg.StartsWith("~/", StringComparison.Ordinal) ? templateArg[1..] : templateArg;
-                    path = ResolveRouteTokens(template, controllerSegment, lowercaseUrls);
-                }
-                break;
-            }
-        }
-
-        if (httpMethod is null)
+        // Conventional routing is not read: without a template on the action or the controller
+        // and without an HTTP method attribute the method is none of the client's, as before.
+        var hasAttributeRoute = routePrefix.Length > 0 || routes.Any(r => r.Template.Length > 0);
+        if (routes.All(r => r.Method is null) && !hasAttributeRoute)
             return null;
 
         // Apply the method-level filter: a [ClientExclude] on this action (or an inherited
@@ -143,6 +121,34 @@ internal static class RestExtractor
         var operationDecision = filter.ResolveMember(method, classDecision);
         if (!operationDecision.IsIncluded)
             return null;
+
+        string Shown(ControllerActions.ActionRoute r)
+            => $"{r.Method ?? "any method"} /{FullRoute(routePrefix, ResolveRouteTokens(r.Template, controllerSegment, lowercaseUrls))}";
+
+        // One client method per action, for its first route (ADR 0028): the one a client can
+        // send, with an HTTP method the client knows.
+        var known = routes.Where(r => r.Method is not null && Enum.TryParse<RestMethod>(r.Method, ignoreCase: true, out _)).ToList();
+        if (known.Count == 0)
+        {
+            report?.Invoke(
+                DiagnosticCatalog.ActionWithoutHttpMethod,
+                routes.All(r => r.Method is null)
+                    ? $"The action has no HTTP method attribute, so it answers every HTTP method at /{FullRoute(routePrefix, ResolveRouteTokens(routes[0].Template, controllerSegment, lowercaseUrls))} "
+                      + "and nothing says which one a client is to send. It is left out of the client. Add [HttpGet], [HttpPost] or the attribute of the method it is for."
+                    : $"The action answers {string.Join(", ", routes.Select(Shown))}: no HTTP method a generated client sends. It is left out of the client.");
+            return null;
+        }
+
+        var route = known[0];
+        var httpMethod = (RestMethod?)Enum.Parse<RestMethod>(route.Method!, ignoreCase: true);
+        var path = ResolveRouteTokens(route.Template, controllerSegment, lowercaseUrls);
+        if (routes.Count > 1)
+        {
+            report?.Invoke(
+                DiagnosticCatalog.FurtherRoutes,
+                $"The action has {routes.Count} routes. The client method is for the first, {Shown(route)}; "
+                + $"it does not call {string.Join(", ", routes.Where(r => r != route).Select(Shown))}.");
+        }
 
         // A form-bound action sends multipart/form-data (#132, ADR 0026).
         var form = FormFields.Read(method);

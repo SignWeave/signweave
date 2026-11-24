@@ -18,6 +18,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | A typed client per controller | Yes | Yes | Yes | Yes | Controllers with attribute routing. `create<Controller>Client(adapter)`; in .NET `client.Rest.<Controller>`. |
 | A wrapper per controller for the framework | n/a | Yes | Yes | n/a | `use<Controller>Client`. Can be switched off with `restWrappers: false`. |
 | Actions and routes of a base controller | Yes | Yes | Yes | Yes | Also from a generic base class. An override has the attributes of the action it overrides. [Details](reference/routes-and-url-values.md#what-a-controller-inherits). |
+| `[Route]` on an action, `[AcceptVerbs]`, several routes for one action | Yes | Yes | Yes | Yes | One client method per action, for its first route; the others are named by `SW2014`. An action without an HTTP method attribute is left out (`SW2015`). [Details](reference/routes-and-url-values.md#an-actions-route). |
 | Overloaded actions | Partial | Partial | Partial | Partial | Two actions of one name give duplicate members that do not compile (#58). |
 | Minimal APIs (`MapGet`, …) | No | No | No | No | Skipped without a warning (#60). |
 | Route tokens | Partial | Partial | Partial | Partial | `[controller]` is resolved, also with `routeOptions.lowercaseUrls`. `[action]` and `[area]` are written as they are (#57). |

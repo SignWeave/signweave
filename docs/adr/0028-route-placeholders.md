@@ -30,3 +30,25 @@ The clients compiled (or, for `{id?}` in .NET, did not) and sent requests that c
 - **Breaking for operations that were broken:** their parameter moves from the query to the path, and an optional route parameter moves behind the required ones. A parameter that matched its placeholder only by case, or sat in the controller's prefix, moves from the query to the path too.
 - **A value with a `/` in a plain `{name}` segment is sent as `%2F`.** ASP.NET Core does not decode `%2F` in a route value, so such an action receives `%2F`; a catch-all is the template for values with slashes.
 - **.NET:** the generated method's own `path` local is named `__path` when a parameter is called `path`.
+
+## Addendum (2026-11-24): an action's route, and an action with several
+
+Only the first HTTP method attribute of an action was read, and its template was the action's whole route (#227). A `[Route]` on the action was ignored, so `[HttpGet, Route("first")]` and `[HttpGet, Route("second")]` were both read as the controller's route. `ActionRouteRoundTripTests` pins what attribute routing does, with ApiExplorer as the witness.
+
+| Attributes on the action | Routes |
+|---|---|
+| `[HttpGet, Route("a")]` | `GET a` |
+| `[HttpPost, Route("a"), Route("b")]` | `POST a`, `POST b` |
+| `[HttpGet("a"), HttpGet("b")]` | `GET a`, `GET b` |
+| `[HttpGet, HttpPost, Route("a")]` | `GET a`, `POST a` |
+| `[HttpGet("a"), HttpPost("b")]` | `GET a`, `POST b` |
+| `[HttpGet("a"), Route("b")]` | `GET a`, every method `b` |
+| `[AcceptVerbs("PUT", "PATCH", Route = "a")]` | `PUT a`, `PATCH a` |
+| `[AcceptVerbs("DELETE"), Route("a")]` | `DELETE a` |
+| `[Route("a")]` | every method `a` |
+| none | every method, at the controller's route |
+| a template that starts with `/` or `~/` | replaces the controller's route |
+
+1. **The extractor reads an action's routes as attribute routing builds them:** every attribute with a template is a route; a `[Route]` takes the HTTP methods of the attributes that have no template; without any template the controller's route is the action's.
+2. **An action has one client method, for its first route:** the first in the order of the attributes that has an HTTP method a client sends. The other routes reach the same action, which is usually what an alias is for; a method per route would double the client's surface for it. `SW2014` names the route the method is for and the ones it does not call. The IR is unchanged: one `RestOperation` per action.
+3. **An action without an HTTP method is left out, with `SW2015`.** The framework answers every method there, and nothing says which one a client should send. That holds only for an action that attribute routing reaches, through a template of its own or the controller's; conventional routing is not read, as before.

@@ -72,6 +72,41 @@ internal static class InlineBackends
         }
         """;
 
+    /// <summary>#227: the routes of an action with <c>[Route]</c>, several route attributes, or no HTTP method.</summary>
+    public const string ActionRoutes = """
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        [ApiController, Route("api/r")]
+        public class RoutesController : ControllerBase
+        {
+            // [Route] gives the template, the attribute without one the HTTP method.
+            [HttpGet, Route("first")] public string[] First() => ["First"];
+            [HttpGet, Route("second")] public string[] Second() => ["Second"];
+            [HttpGet, Route("item/{id}")] public string[] Item(int id) => [$"Item {id}"];
+
+            // Absolute templates replace the controller's.
+            [HttpGet, Route("/abs")] public string[] Absolute() => ["Absolute"];
+            [HttpGet, Route("~/tilde")] public string[] Tilde() => ["Tilde"];
+
+            // Several routes.
+            [HttpPost, Route("one"), Route("two")] public string[] Twice() => ["Twice"];
+            [HttpGet("a"), HttpGet("b")] public string[] Both() => ["Both"];
+            [HttpGet("tpl"), Route("extra")] public string[] Templated() => ["Templated"];
+
+            // Several HTTP methods.
+            [HttpGet, HttpPost, Route("verbs")] public string[] Verbs() => ["Verbs"];
+            [HttpGet("g"), HttpPost("p")] public string[] Split() => ["Split"];
+            [AcceptVerbs("PUT", "PATCH", Route = "accept")] public string[] Accept() => ["Accept"];
+            [AcceptVerbs("DELETE"), Route("accepted")] public string[] Accepted() => ["Accepted"];
+
+            // No HTTP method.
+            [Route("plain")] public string[] NoVerb() => ["NoVerb"];
+            public string[] Bare() => ["Bare"];
+        }
+        """;
+
     /// <summary>#47: the attributes an override has from the action it overrides.</summary>
     public const string InheritedAttributes = """
         using Microsoft.AspNetCore.Authorization;

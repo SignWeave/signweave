@@ -15,6 +15,26 @@ A client has one method per action of a controller, with the route ASP.NET Core 
 - **The controller's route** is the `[Route]` of the nearest class that declares one, from the controller up. It replaces those of the classes below it and is not combined with them. Of several `[Route]`s on that class, under each of which MVC serves the actions, the client uses the first.
 - **An override** has the attributes of the action it overrides, and its parameters those of the parameters there: `[FromQuery]`, `[FromRoute(Name = …)]`, response annotations, `[Authorize]`, `[AllowAnonymous]`. An attribute that is declared as not inherited (`[Obsolete]`) stays with the method that has it. Without a route attribute of its own, an override has the route of the method that declared the action first; with one, its own replaces it.
 
+### An action's route
+
+An action's route is what attribute routing makes of its `[Route]` and its HTTP method attributes together ([ADR 0028](../adr/0028-route-placeholders.md)).
+
+| Attributes on the action | Routes in ASP.NET Core | The client method requests |
+|---|---|---|
+| `[HttpGet("a")]` | `GET a` | `GET a` |
+| `[HttpGet, Route("a")]` | `GET a` | `GET a` |
+| `[HttpPost, Route("a"), Route("b")]` | `POST a`, `POST b` | `POST a` |
+| `[HttpGet("a"), HttpGet("b")]` | `GET a`, `GET b` | `GET a` |
+| `[HttpGet, HttpPost, Route("a")]` | `GET a`, `POST a` | `GET a` |
+| `[AcceptVerbs("PUT", "PATCH", Route = "a")]` | `PUT a`, `PATCH a` | `PUT a` |
+| `[HttpGet("a"), Route("b")]` | `GET a`, every method at `b` | `GET a` |
+| `[Route("a")]`, or no attribute | every method | nothing: left out |
+
+- **`[Route]` gives the template,** and the HTTP method attributes without a template of their own give the method. A template that starts with `/` or `~/` replaces the controller's route.
+- **Several routes, one method:** an action has one client method, for its first route in the order of the attributes that has an HTTP method. The other routes reach the same action. Warning `SW2014` names the routes the client does not call.
+- **No HTTP method:** ASP.NET Core answers every method for such an action, and nothing says which one a client is to send. The action is left out, with warning `SW2015`. Add `[HttpGet]`, `[HttpPost]` or the attribute of the method it is for; mark a public method that is no action `[NonAction]`.
+- **Conventional routing** (`MapControllerRoute`) is not read: an action that no attribute route reaches is not part of a client, without a warning.
+
 ## Path parameters
 
 A route placeholder (`{id}`) in an action's template, or in the controller's `[Route]` prefix, becomes a parameter of the client method. Names match as in ASP.NET Core, without regard to case. Every value is percent-encoded.
