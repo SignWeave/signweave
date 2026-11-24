@@ -49,7 +49,7 @@
        In-repo dev path: invoke the local CLI via dotnet run. Avoids the Roslyn
        assembly-loading issue that affects in-process MSBuild tasks when their
        transitive closure isn't bundled (the published NuGet bundles them in
-       tasks/net8.0/; a ProjectReference can't replicate that layout).
+       tasks/net10.0/; a ProjectReference can't replicate that layout).
        ──────────────────────────────────────────────────────────────────── -->
   <PropertyGroup Condition="'$(SignWeaveAsRepoConsumer)' == 'true'">
     <_CliProject>$(MSBuildThisFileDirectory)..\..\..\..\src\SignWeave.Cli\SignWeave.Cli.csproj</_CliProject>

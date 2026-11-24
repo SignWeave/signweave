@@ -1,7 +1,7 @@
 # ADR 0019: Read response annotations with MVC ApiExplorer semantics
 
 Date: 2026-09-26
-Status: Proposed
+Status: Accepted
 
 Amends ADR 0013.
 

@@ -1,7 +1,7 @@
 # ADR 0013: Multi-status REST responses as discriminated results
 
 Date: 2026-06-29
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -24,6 +24,16 @@ Rejected alternatives: a generic `OneOf<…>` type (structural arity limit, undi
 - **Breaking change** to generated REST output for multi-status operations (return type changes). Acceptable at alpha; surfaced via `feat!:`.
 - Generator method bodies and the sample/runtime adapters change (non-2xx no longer throws). Sample runtimes must be updated.
 - No IR structural change; `Responses` already modelled this. The mapping table must be maintained as new `HttpResults` types appear.
+
+## Later decisions
+
+The shape decided here was refined by later records; where they differ, they hold:
+
+- Arms of one status are merged instead of the first one winning (ADR 0017).
+- An operation with one handler arm becomes a discriminated result too when another arm is added to it: a 401 or 403 derived from authorization metadata (ADR 0018), or a global arm (ADR 0032).
+- The TypeScript catch-all arm is `{ status: number; body: string; json?: unknown; unexpected: true }`, and the declared arms have `unexpected?: false`, so that `status` narrows (ADR 0020). The .NET `Unexpected` case has a `Json` property as well.
+- The body of a declared error arm is optional and read without throwing (ADR 0027).
+- Response annotations (`[ProducesResponseType]`) are a second source of arms (ADR 0019).
 
 ## Amendment (#213): an action without a result answers 200
 

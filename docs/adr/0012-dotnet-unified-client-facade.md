@@ -1,7 +1,7 @@
-# ADR 0012 — .NET adapter emits a unified-client façade
+# ADR 0012: The .NET adapter emits a unified-client façade
 
-## Status
-Accepted.
+Date: 2026-04-25
+Status: Accepted
 
 ## Context
 The .NET adapter today emits one `<Resource>Client` per REST controller and one `<Hub>HubClient` per SignalR hub, and consumers wire them up themselves. This pushes three responsibilities onto consumers:

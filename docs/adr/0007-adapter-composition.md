@@ -13,6 +13,8 @@ Two approaches: (a) each adapter emits a fully standalone client and its own cop
 
 A shared `ExtendsAdapter` mechanism lets a framework adapter declare a base (`typescript`) and contribute only its own files. The Vue and React adapters consume the TS-adapter output and emit composables/hooks alongside it; they do not redefine the underlying types or low-level clients.
 
+Note (state of 1.0.0-alpha.9): the composition is built into the generators. The Vue and React generators call the TypeScript generator and add their files to its output; there is no `ExtendsAdapter` mechanism an adapter declares, and the `targets[].extends` key of `signweave.yaml` has no effect (warning `SW5002`).
+
 ## Consequences
 
 - Easier: shared types and low-level clients live in one place — bug fixes propagate without per-framework edits; consumers of multiple frameworks share one set of types; adapter authors can stay focused on the framework idioms.

@@ -1,7 +1,7 @@
 # ADR 0018: Derive 401/403 response arms from authorization metadata
 
 Date: 2026-09-26
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -29,4 +29,4 @@ Authentication and authorization middleware answer 401 and 403 before a controll
 - **Typed 401/403:** authenticated endpoints expose them in every target.
 - **Breaking change:** single-response `[Authorize]` operations change from a bare return type to a status union, and callers must handle the statuses. Samples that relied on exceptions for 401 must be migrated.
 - **Global requirements are invisible:** apps that require authentication only through a fallback policy get no derived arms until #53.
-- **Bodies are not modelled:** a 401/403 that carries a body anyway (e.g. `UseStatusCodePages` with `AddProblemDetails`) is described as bodyless; see #53.
+- **Bodies are not modelled:** a 401/403 that carries a body anyway (e.g. `UseStatusCodePages` with `AddProblemDetails`) is described as bodyless; see #53. (ADR 0032 has since added that body: with status code pages that write ProblemDetails, an error arm without a body gets an optional `ProblemDetails` body.)

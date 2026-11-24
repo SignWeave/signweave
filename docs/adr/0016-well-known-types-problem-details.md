@@ -1,7 +1,7 @@
 # ADR 0016: ProblemDetails as well-known types; records gain additional properties
 
 Date: 2026-09-26
-Status: Proposed
+Status: Accepted
 
 Amends ADR 0014.
 

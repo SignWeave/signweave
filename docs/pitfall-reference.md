@@ -1,168 +1,126 @@
-# Findings: openapi-typescript vs TypedSignalR.Client.TypeScript
+# Pitfall reference
 
-Zwei TS-Code-Generation-Wege gegen ein ASP.NET-10-Backend, das identische DTOs über REST und SignalR bedient. Alles direkt aus dem Spike reproduzierbar — siehe `frontend/demo.ts`.
+A typed client is only worth its types if they describe what is on the wire. This page lists the places where a client for an ASP.NET backend typically gets that wrong, and says for each one what SignWeave does about it today: the decision record behind it, a test or sample that shows it, and what is still open.
 
-## TL;DR
+Two causes are behind most of the entries:
 
-**TypedSignalR.Client.TypeScript kann `openapi-typescript` nicht ablösen** — weder für Full-Stack noch für reine SignalR-Kopplung ohne Pitfalls. Es hat eigene Stärken (typed Hub-Proxies, typed Receiver), aber Einschränkungen bei Polymorphismus, Nullable-Semantik und nicht-trivialen Typen. Der beste Weg ist eine **Kombination** mit bewusster Arbeitsteilung.
+- **The wire format is decided by the serializer's configuration, not by the C# declaration.** A naming policy, a converter or an ignore condition in `Program.cs` changes the JSON without changing a type.
+- **REST and SignalR are described by different things.** An OpenAPI document describes HTTP operations. A hub is not one, so a type that only a hub uses is in the document only if the backend adds it there, and a description of a hub says nothing about the REST surface.
 
-## Konkrete Funde, live reproduziert
+SignWeave reads the C# source and the serializer configuration with Roslyn, and builds one model for both surfaces ([ADR 0003](adr/0003-csharp-source-only-input.md)).
 
-### 🔴 1. `DateOnly` / `TimeOnly` → Generator crasht hart
+## 1. `null` is not `undefined`
 
-```
-System.InvalidOperationException: System.DateOnly is not supported.
-```
+**On the wire.** `record Player(string Name, string? Nickname)` is written as `{"name":"Ann","nickname":null}`: the key is there, its value is `null`. A client type `nickname?: string` says the key may be absent. `p.nickname === undefined` is then never true, and a caller cannot pass `null` where the server accepts it.
 
-OpenAPI emittiert sie sauber als `string`. TypedSignalR/Tapper bricht die Transpilation komplett ab, kein Output entsteht. Als .NET-6+-Datetime-Typen kommen sie oft vor — blockierend für ein Team, das diese nutzt.
+**SignWeave.** Whether a value may be `null` and whether a key may be absent are two flags on every field and parameter ([ADR 0002](adr/0002-nullability-optionality-orthogonal.md)). `string? Nickname` is `nickname: string | null` in what a client receives. A response field is optional only where the server can leave its key out (an ignore condition), and a request field where the server reads a payload without it ([ADR 0033](adr/0033-request-and-response-shapes.md)).
 
-### 🔴 2. Polymorphismus geht verloren
+- Parameters of hub methods keep their nullability: `string? cursor` is `cursor: string | null`.
+- Elements keep theirs: `List<string?>` is `(string | null)[]`.
+- Shown by: [`NullabilityAnalyzerTests`](../tests/SignWeave.Roslyn.Tests/Analysis/NullabilityAnalyzerTests.cs), [`TypeRefBuilderTests`](../tests/SignWeave.Roslyn.Tests/Extraction/TypeRefBuilderTests.cs), [`ResponseOptionalityTests`](../tests/SignWeave.Generators.TypeScript.Tests/Emitters/ResponseOptionalityTests.cs).
 
-C#:
-```csharp
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
-[JsonDerivedType(typeof(TextContent), "text")]
-[JsonDerivedType(typeof(ImageContent), "image")]
-public abstract record RichContent;
-```
+## 2. Enum values are written with the converter's naming policy
 
-**OpenAPI-Output** (korrekt mit Discriminator):
-```ts
-RichContent: components["schemas"]["RichContentTextContent"] | components["schemas"]["RichContentImageContent"];
-RichContentTextContent: { $type?: "text"; body: string; };
-RichContentImageContent: { $type?: "image"; url: string; width: number; ... };
-```
-→ Narrowing via `if (msg.$type === "text") msg.body` funktioniert.
+**On the wire.** With `JsonStringEnumConverter(JsonNamingPolicy.CamelCase)` the member `MessageKind.Text` is written as `"text"`. A client type built from the C# member names (`"Text" | "Image"`) compiles, and `message.kind === "Text"` is false for every message. Nothing fails; the code just takes the wrong branch.
 
-**TypedSignalR-Output** (Discriminator weg):
-```ts
-export type RichContent = {}  // leer!
-export type TextContent = { body: string } & RichContent
-export type ImageContent = { url: string; ... } & RichContent
-```
-→ `ChatMessage.content: RichContent` ist effektiv `{}`. Kein Narrowing möglich. Zur Laufzeit weißt du nicht, ob's Text oder Bild ist — ohne manuellen Cast. **Type-Safety komplett verloren** bei polymorphen Payloads.
+**SignWeave.** The model keeps the wire name of every enum member. It follows the precedence System.Text.Json itself uses: a converter on the property, a converter on the enum type, the converter registered in `AddJsonOptions`, and `[JsonStringEnumMemberName]` on a member ([ADR 0009](adr/0009-enum-naming-from-programcs.md), [ADR 0023](adr/0023-enum-wire-formats.md)). The TypeScript union has the wire names, and the enums of the .NET client carry the converter and the member names that write them.
 
-### 🔴 3. Enum-Casing ignoriert `JsonNamingPolicy`
+- In a URL the same enum is written differently: model binding reads the C# member name or the number, not the JSON name. The clients write that form there ([ADR 0029](adr/0029-url-values.md)).
+- Shown by: [`EnumWireNamingTests`](../tests/SignWeave.Roslyn.Tests/Extraction/EnumWireNamingTests.cs), [`EnumWireRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/EnumWireRoundTripTests.cs), and the sample type [`EnumWire`](../samples/SampleBackend/Ping/EnumWire.cs), which has one enum in four wire forms and is read in a browser by [`wire.spec.ts`](../samples/frontends/vanilla-ts/e2e/wire.spec.ts).
+- Open: only `CamelCase`, `SnakeCaseLower`, `KebabCaseLower` and `SnakeCaseUpper` are recognised as naming policies; another policy is mapped wrongly without a warning (#164). A converter class of your own is understood only in one shape (warning `SW4003`).
 
-Backend:
-```csharp
-[JsonConverter(typeof(JsonStringEnumConverter))]
-public enum MessageKind { Text, Image, System }
+## 3. An enum without a string converter is a number
 
-// Program.cs
-.AddJsonOptions(o => o.Converters.Add(
-    new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
-```
+**On the wire.** Without a `JsonStringEnumConverter`, System.Text.Json writes `PlayerStatus.Online` as `1`. A client type with the member names as strings does not match that.
 
-**Wire-JSON:** `{"kind": "text"}`  ← camelCase
+**SignWeave.** Where no string converter applies, the enum is numeric in the model ([ADR 0015](adr/0015-json-detector-framework-defaults.md)). TypeScript gets an enum with the numbers (`Online = 1`), .NET a plain `enum`.
 
-**Beide Generatoren emittieren PascalCase:**
-```ts
-// OpenAPI:     MessageKind: "Text" | "Image" | "System"
-// TypedSignalR: type MessageKind = "Text" | "Image" | "System"
-```
+- Shown by: [`EnumConverterTests`](../tests/SignWeave.Roslyn.Tests/Extraction/EnumConverterTests.cs), and the `asNumber` field of the sample type [`EnumWire`](../samples/SampleBackend/Ping/EnumWire.cs).
+- Open: the TypeScript enum is a `const enum`, which does not compile under `erasableSyntaxOnly` or `isolatedModules` (#211).
 
-→ Dein TS-Check erlaubt `message.kind === "Text"`, aber zur Laufzeit ist `message.kind === "text"` — **immer `false`**. Schlimmster Kind Pitfall: kein Fehler im Typecheck, stilles Falschverhalten. (Das ist nicht TypedSignalRs Schuld, sondern wie der OpenAPI-Generator in ASP.NET die Namenspolicy für Enum-Converter ignoriert — und TypedSignalR liest nur die C#-Namen.)
+## 4. A polymorphic type needs its discriminator
 
-### 🟡 4. Integer-Enum (ohne String-Converter): beide Generatoren falsch, verschieden falsch
+**On the wire.** `[JsonPolymorphic]` with `[JsonDerivedType(typeof(TextContent), "text")]` adds a discriminator property to the JSON: `{"$type":"text","body":"hi"}`. A client type without that property cannot tell the variants apart, and what a client sends without it is refused or read as the base type.
 
-```csharp
-public enum PlayerStatus { Offline, Online, Away }
-```
+**SignWeave.** A polymorphic base is a union in the model, with the discriminator's property name and each variant's value. TypeScript gets a discriminated union (`({ $type: "text" } & TextContent) | …`) that narrows on the discriminator. The .NET client gets the same `[JsonPolymorphic]` and `[JsonDerivedType]` attributes. This holds for REST bodies and hub payloads alike.
 
-- **OpenAPI:** `"type": "integer"` → TS: `PlayerStatus: number` — alle Info weg
-- **TypedSignalR:** `type PlayerStatus = "Offline" | "Online" | "Away"` — hübsch, aber Wire ist `0|1|2`!
+- A hierarchy whose discriminator property names differ fails generation ([ADR 0010](adr/0010-polymorphism-discriminator-uniformity.md)).
+- Shown by: [`PolymorphismAnalyzerTests`](../tests/SignWeave.Roslyn.Tests/Analysis/PolymorphismAnalyzerTests.cs), and the sample type [`PaymentMethod`](../samples/SampleBackend/Orders/PaymentMethod.cs), which every sample frontend sends when it places an order.
+- Open: a variant that is itself polymorphic gives a union that is not sound (#67).
 
-→ Team muss sich entscheiden: **immer `JsonStringEnumConverter` forcieren**, dann liegt nur noch Fund #3 an.
+## 5. Types that only a hub uses
 
-### 🟡 5. Nullable-Semantik divergiert: `null` vs `undefined`
+**On the wire.** A type that appears only in a hub method or a hub event is sent like any other. A description of the HTTP operations, such as an OpenAPI document, does not name it unless the backend adds the type there by hand, so a client built from that description alone has no type for it.
 
-C#-Record: `public record Player(..., string? Nickname, int? Rank)` — `nickname` ist im `required[]` der OpenAPI-Spec, weil der C#-Compiler es als vorhanden erwartet (nur ihr Wert kann `null` sein).
+**SignWeave.** Controllers and hubs are read into the same model. A type is generated when a generated operation, hub method or other generated type references it, whichever surface that is, and it is generated once.
 
-- **OpenAPI:** `nickname: null | string` (explizites `null`)
-- **TypedSignalR:** `nickname?: string` (optional, = `string | undefined`)
+- Shown by: [`HubExtractorTests`](../tests/SignWeave.Roslyn.Tests/Extraction/HubExtractorTests.cs), and the sample types `OrderTrackingSnapshot` and `DriverLocation` in [`samples/SampleBackend/Tracking`](../samples/SampleBackend/Tracking), which no controller uses.
+- Open: hub payloads are typed with the naming policy of the REST serializer. A backend that configures `AddJsonProtocol` differently from `AddJsonOptions` gets hub types with the wrong names (#62). Configure both alike.
 
-**Wire sendet:** `{"nickname": null}` (Key vorhanden, Wert null).
+## 6. Hub methods and events are strings
 
-→ TypedSignalR-Seite: TS glaubt `undefined`, Runtime hat `null`. `if (p.nickname === undefined)` ist `false`. `p.nickname ?? 'foo'` funktioniert zufällig (beide nullish), aber `p.nickname !== undefined` ist irreführend.
+**On the wire.** A SignalR client calls `connection.invoke("SubscribeToOrder", id)` and listens with `connection.on("OrderStatusChanged", handler)`. The names and the argument lists are strings and loose values. Renaming a hub method, or adding a parameter to an event, breaks the client at run time.
 
-### 🟡 6. Nullable in Hub-Argumenten wird erased
+**SignWeave.** Each hub gets a typed client: one method per hub method, and one `on…` method per method of the hub's receiver interface (`Hub<TClient>`, or `[HubReceiver]` on a plain `Hub`, [ADR 0008](adr/0008-signalr-hub-tclient-required.md)). A change in the hub is a compile error in the client.
 
-C#: `Task<Page<ChatMessage>> GetHistory(Guid roomId, int pageSize, string? cursor)`
+- Shown by: [`HubClientEmitterTests`](../tests/SignWeave.Generators.TypeScript.Tests/Emitters/HubClientEmitterTests.cs), [`GeneratedHubInvocationTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/GeneratedHubInvocationTests.cs), and the order page of every sample frontend.
+- Open: a hub method that returns a stream is left out (warning `SW3002`), and a stream parameter is untyped (`SW3003`, #80). `[HubMethodName]` is not read (#174). Methods of a base hub and events of a base receiver interface are not generated (#69). `[HubSendEvent]` is not read (#63).
 
-TypedSignalR: `getHistory(roomId: string, pageSize: number, cursor: string): Promise<...>`
+## 7. Generic types
 
-→ Der Nullable-Marker am `cursor`-Parameter verschwindet. Client kann `null` nicht übergeben ohne Cast, obwohl der Server ihn so erwartet. Kleines Ärgernis, aber inkonsistent.
+**On the wire.** `Page<Order>` and `Page<Restaurant>` are the same shape with another item type. A description without generics has to describe each closed type on its own, and a client built from it has two unrelated types where the backend has one.
 
-### 🟡 7. `List<string?>` → `string[]`: Null-Entries erased
+**SignWeave.** A generic type stays generic: `Page<T>` is one TypeScript interface and one .NET record, and an operation returns `Page<Order>`.
 
-Eine Liste mit nullable-Elementen wird in TypedSignalR zu `string[]`. OpenAPI hätte `(string | null)[]` — also korrekt.
+- Shown by: [`TypeGraphWalkerTests`](../tests/SignWeave.Roslyn.Tests/Extraction/TypeGraphWalkerTests.cs), and the sample type [`Page<T>`](../samples/SampleBackend/Common/Page.cs).
+- TypeScript cannot have `Page` and `Page<T>` side by side; that is a name collision, which generation reports.
 
-### 🔴 8. SignalR-only Typen fehlen in OpenAPI komplett
+## 8. `DateOnly` and `TimeOnly`
 
-`TagSet` wird von keinem REST-Controller referenziert, nur intern von SignalR. **Ist nicht in der OpenAPI-Spec.** openapi-typescript kennt den Typ gar nicht.
+**On the wire.** System.Text.Json writes `DateOnly` as `"2026-05-01"` and `TimeOnly` as `"13:45:00"`. Both types do not exist before .NET 6, so a .NET client for `netstandard2.0` has no type for them.
 
-→ TypedSignalR emittiert alle mit `[TranspilationSource]` markierten Typen. Aber `[TranspilationSource]` musst du auf jeden Typ setzen → analoger Boilerplate, nur C#-seitig.
+**SignWeave.** In TypeScript both are `string`. The .NET client uses `DateOnly` and `TimeOnly` on `net8.0` and `net10.0`, and aliases them to `DateTime` and `TimeSpan` on `netstandard2.0` ([ADR 0005](adr/0005-dotnet-multitarget-csproj.md), [ADR 0006](adr/0006-emit-polyfills-as-source.md)).
 
-### 🟠 9. `.NET 10 OpenAPI` emittiert `int32` als `["integer", "string"]`
+- Shown by: [`DateOnlyTimeOnlyCompileTests`](../tests/SignWeave.Generators.DotNet.Tests/EndToEnd/DateOnlyTimeOnlyCompileTests.cs), which builds a generated client for all three target frameworks.
+- Open: on `netstandard2.0` the aliased `DateTime` is written with a time part. The README of a generated .NET client says how to change that.
 
-Konsequenz: openapi-typescript macht `score: number | string`. Das ist ein Quirk der 10.0 OpenAPI-Emission (Schutz vor JS-Number-Precision bei >53-Bit?) und wirkt sich negativ auf Ergonomie aus. TypedSignalR bleibt sauber bei `number`.
+## 9. Two JSON option sets in one backend
 
-### 🟢 10. Was TypedSignalR *gut* macht
+**On the wire.** A controller action that returns `IResult` (`TypedResults.Ok(…)`, `Results<…>`) writes its response with the HTTP JSON options (`ConfigureHttpJsonOptions`). Request bodies and `ActionResult<T>` responses use `AddJsonOptions`. A backend that configures only one of them answers some operations in camelCase with string enums and others not.
 
-- **Typed Hub-Proxy**: `hub.send(message)` statt `connection.invoke("Send", message)`. Refactor-sicher, Rename benennt um.
-- **Typed Receiver**: `register(connection, { onMessage: (m) => ... })` statt `connection.on("OnMessage", fn)`. Renamed Event → Compile-Error.
-- **Return-Values typisiert**: `const history: Page<ChatMessage> = await hub.getHistory(...)`.
-- **Generic-Types erhalten**: `Page<T>` bleibt generisch (OpenAPI muss es konkretisieren: `PageOfChatMessage`).
+**SignWeave.** The client is typed with `AddJsonOptions`. The two option sets are compared, and when they lead to other property names, another enum format or another ignore condition, generation reports warning `SW1002` with the operations it affects ([ADR 0025](adr/0025-http-json-options-check.md)).
 
-### 🟢 11. Was openapi-typescript *gut* macht
+- Shown by: [`HttpJsonOptionsTests`](../tests/SignWeave.Roslyn.Tests/Extraction/HttpJsonOptionsTests.cs). The sample backend configures both from one helper ([`Program.cs`](../samples/SampleBackend/Program.cs)).
 
-- **REST-Endpoints als Paths** (mit Request-Bodies, Query-Parameters, Responses).
-- **Discriminated Unions** funktionieren.
-- **Nullable = explicit null**, nicht undefined-mapping.
-- **Format-Annotationen** (`/** Format: uuid */`, `/** Format: date-time */`) — nützlich für Runtime-Validation-Layers.
+## 10. Responses that are not in the return type
 
-## Verdict: Kann TypedSignalR openapi-typescript ablösen?
+**On the wire.** `Task<Order> Get(Guid id)` under `[Authorize]` answers 401 without the action running. A reverse proxy in front of the backend answers 404 with a plain-text page. A middleware turns an exception into a 500 with the application's error type. None of this is in the action's signature, and a client that expects JSON of type `Order` fails while parsing.
 
-**Nein**, aus drei Gründen:
-1. Keine REST-Endpoints (kein Äquivalent zu `paths` / `operations`).
-2. Polymorphismus kaputt → sobald du Discriminated Unions nutzt, verlierst du Type-Safety.
-3. `DateOnly`/`TimeOnly` blockieren die Generator-Ausführung.
+**SignWeave.** An operation's result has a response arm per status it can be shown to answer with, and a catch-all arm for the rest:
 
-## Empfohlener Workflow
+- the statuses of `Results<…>` and of `[ProducesResponseType]` ([ADR 0013](adr/0013-multistatus-rest-responses.md), [ADR 0019](adr/0019-response-annotations.md));
+- 401 and 403 from authorization metadata ([ADR 0018](adr/0018-authorization-derived-response-arms.md));
+- statuses and bodies the backend declares once for the whole API ([ADR 0032](adr/0032-app-wide-responses.md));
+- the body of an error arm is read only if it is JSON, so a proxy's answer keeps its status and has no body ([ADR 0027](adr/0027-lenient-error-bodies.md)).
 
-**Beide nebeneinander, mit klaren Grenzen:**
+Shown by: [`AuthDerivedArmsTests`](../tests/SignWeave.Roslyn.Tests/Extraction/AuthDerivedArmsTests.cs), [`ErrorBodiesRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/ErrorBodiesRoundTripTests.cs), and [`AppWideResponsesRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/AppWideResponsesRoundTripTests.cs), which read the 401 and 403 of a hosted backend in their arms. The inbox page of the [`auth-vue`](../samples/frontends/auth-vue/src/pages/Inbox.vue) sample handles the 401 arm in an application; CI does not run that sample yet (#73).
 
-| Aspekt | Wer macht's |
-|---|---|
-| REST-Client + Route-Types | `openapi-typescript` |
-| DTO-Types (geteilt REST+SignalR) | `openapi-typescript` (Quelle of truth) |
-| SignalR Hub-Proxy + typed `invoke` | `TypedSignalR.Client.TypeScript` |
-| SignalR typed `on`-Handler | `TypedSignalR.Client.TypeScript` |
+Open: what an action answers is read from its signature and its annotations, not from its code. An untyped `IActionResult` without an annotation is warning `SW2006`. The automatic 400 of `[ApiController]` model validation is not an arm (#214).
 
-**Um Duplikat-Types aus TypedSignalR zu vermeiden:** TypedSignalR hat ein Flag `--attribute true`, das nur explizit attributierte Typen emittiert. Attributiere dann **nur Hub/Receiver-Interfaces**, keine Datentypen — und im Hub-Client importierst du die DTOs aus dem openapi-typescript-Output. Im aktuellen Stand (1.17.0) ist dieser Attribute-Mode aber nicht perfekt — die Generator-Output-Dateien referenzieren `import { X } from '../SpikeBackend.Contracts'` hart. Du bräuchtest ein Post-Processing-Script, das die Imports umschreibt auf `import type { components } from '../generated-openapi/schema'` und `components['schemas']['X']` nutzt.
+## 11. Values in a URL are not JSON
 
-## Sofort machbare Qualitäts-Mitigations
+**On the wire.** Model binding reads a path or query value by other rules than the JSON serializer: an enum by its C# member name, a number and a date in the invariant culture, a `[FromQuery]` object member by member under the property names. A client that writes the JSON form into the URL (`?order=descending` for a camelCase enum, `?filter={…}`) sends values the server does not read.
 
-1. **`JsonStringEnumConverter` mit expliziter Naming Policy für BEIDE Seiten:**
-   ```csharp
-   .AddJsonOptions(o => o.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
-   .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(
-       new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
-   ```
-   → Aber: Post-Processing-Script nötig, das die OpenAPI-Spec-Enum-Werte von PascalCase auf camelCase mappt. Sonst bleibt Pitfall #3. Alternativ: ein Transformer in ASP.NET der beim Schema-Export die Namenspolicy anwendet.
+**SignWeave.** A value is written into a URL the way model binding reads it ([ADR 0029](adr/0029-url-values.md)), a query object is sent member by member under the keys model binding uses ([ADR 0031](adr/0031-query-objects.md)), and a path value that could never reach its route, such as `..`, is refused before the request ([ADR 0030](adr/0030-refused-path-values.md)).
 
-2. **Alle DTO-Nullables konsequent:** Entweder `string?` (nullable) oder `string` + Default `""`. Keine Mischung. Dann ist die `null`/`undefined`-Divergenz vorhersehbar.
+- Shown by: [`UrlValueRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/UrlValueRoundTripTests.cs) and [`QueryObjectRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/QueryObjectRoundTripTests.cs), which send generated requests to a real model binder.
+- Open: `byte[]` is `number[]` in TypeScript, although System.Text.Json writes it as a Base64 string, and a plain `byte[]` query or path parameter is sent as one value per byte (#171).
 
-3. **Kein `DateOnly`/`TimeOnly`** in Hub-Payloads. `DateTimeOffset` als Standard.
+## 12. What a client sends is not what it receives
 
-4. **Polymorphie** nur in REST-Responses verwenden, nicht in SignalR-Events. Oder bei SignalR manuell tagged-unions modellieren (`interface TextEvent { type: "text"; body: string; }` explizit).
+**On the wire.** The serializer writes a computed property (`public string Display => …`) and never reads it. A client type with one shape for both directions makes the caller invent a value for it.
 
-5. **Compat-Tests** wie in `frontend/demo.ts`, als Build-Gate in der CI — eine Handvoll Zeilen, fängt stille Drifts vor dem Merge.
+**SignWeave.** A type has a request shape and a response shape ([ADR 0033](adr/0033-request-and-response-shapes.md)). Where they differ and the type is used in both directions, the TypeScript family generates `Customer` (received) and `CustomerInput` (sent). The .NET client has one record per type.
 
-## Output-Struktur im Spike
-
-- `backend/backend.json` — OpenAPI-Spec, von MSBuild emittiert
-- `frontend/generated-openapi/schema.ts` — von `openapi-typescript` erzeugt
-- `frontend/generated-signalr/` — von `tsrts` erzeugt (Types + Hub-Proxy)
-- `frontend/demo.ts` — demonstriert die Konflikte live; `npm run typecheck` ist grün mit `@ts-expect-error`-Markern an den konkreten Bruchstellen
+- Shown by: [`TypeDirectionTests`](../tests/SignWeave.Roslyn.Tests/Extraction/TypeDirectionTests.cs), [`RequestResponseShapeTests`](../tests/SignWeave.Generators.TypeScript.Tests/Emitters/RequestResponseShapeTests.cs) and [`ShapeConsistencyTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/ShapeConsistencyTests.cs).
+- Open: a .NET record has no default values for its members, so a caller passes a value also for a member the backend initialises (#223).

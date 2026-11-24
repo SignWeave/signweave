@@ -4,7 +4,7 @@
 
 **SignWeave** is a source-driven, multi-target client-library generator for ASP.NET APIs (REST + SignalR). It reads C# source directly via Roslyn and emits typed client code for multiple languages and frameworks from a single intermediate representation (IR).
 
-The project exists because every existing tool in this space solves only part of the problem — see `docs/pitfall-reference.md` for the empirical audit that motivates the design.
+The project exists because a client for an ASP.NET API has to match what is on the wire for REST and SignalR alike — see `docs/pitfall-reference.md` for the pitfalls and how SignWeave handles each.
 
 ## Status
 
@@ -43,7 +43,7 @@ Every project under `src/` is a NuGet package:
 
 ## Build and test
 
-Requires the .NET SDK that `global.json` pins (10.0.x). Run `dotnet` from the repo root, where `global.json` and `SignWeave.slnx` are.
+Requires the .NET SDK that `global.json` pins (10.0.202, or a later 10.0 feature band). Run `dotnet` from the repo root, where `global.json` and `SignWeave.slnx` are.
 
 ```bash
 dotnet build

@@ -25,19 +25,24 @@ dotnet run --project samples/frontends/blazor/SampleBackend.Blazor.csproj
 
 Browse to `http://localhost:5176`.
 
+If the build fails with `NETSDK1047` (the implicit restore leaves out the `browser-wasm` runtime), restore and build explicitly first, as [`e2e/start-blazor.sh`](e2e/start-blazor.sh) does: `dotnet restore samples/frontends/blazor/SampleBackend.Blazor.csproj --runtime browser-wasm --force`, then `dotnet build … --no-restore` and `dotnet run … --no-build`.
+
 ## How the generated client is wired in
 
 The generation pipeline runs automatically as part of `dotnet build`:
 
 ```
 client-shim/Client.csproj  (build-shim)
-  └── runs SignWeave.Build's GenerateClientTask
+  └── runs the SignWeave generator
       └── extracts the SampleBackend project via Roslyn
-      └── routes to the dotnet adapter
+      └── generates with the dotnet adapter
       └── writes output into samples/frontends/blazor/generated/
 ```
 
-`client-shim/Client.csproj` is a source-less project whose sole purpose is to materialise the generated `SampleBackend.Client.csproj`. It depends on `SignWeave.Build` (which depends on the generators), so the entire generator chain is built first. It has a folder of its own because two projects in one folder share `obj/project.assets.json`.
+`client-shim/Client.csproj` is a source-less project whose sole purpose is to materialise the generated `SampleBackend.Client.csproj`. It has a folder of its own because two projects in one folder share `obj/project.assets.json`. It has two modes:
+
+- **Outside this repository** it references the `SignWeave.Build` package, whose `GenerateClientTask` generates inside the build.
+- **Inside this repository** `samples/frontends/Directory.Build.props` sets `SignWeaveAsRepoConsumer` to `true`, and the shim runs the CLI from source with an MSBuild `Exec` (`dotnet run --project src/SignWeave.Cli -- generate …`). The CLI project is built first.
 
 `SampleBackend.Blazor.csproj` references the generated csproj directly. The `InitialTargets="EnsureSignWeaveClientGenerated"` ensures `client-shim/Client.csproj` runs to materialise `generated/SampleBackend.Client.csproj` if missing on a fresh clone — no manual bootstrap required.
 
@@ -74,4 +79,4 @@ blazor/
 
 This sample originally used Blazor Server (same process as the backend). That setup hit `Microsoft.NET.Sdk.Web`'s reference-pruning pipeline, which incorrectly assumes any `Microsoft.AspNetCore.*` namespace lives in the shared framework — and so stripped `Microsoft.AspNetCore.SignalR.Client` and its six transitive deps from both compile and runtime. Working around it took ~80 lines of `<Reference HintPath="…">` hacks.
 
-WASM uses `Microsoft.NET.Sdk.BlazorWebAssembly`, which has no such pruning. The csproj is now ~35 lines and reads cleanly. The architecture also mirrors the other three SPA frontends (Vue/React/Vanilla TS) — all four are SPA clients against the same backend, exercising real CORS and the same generator output paths.
+WASM uses `Microsoft.NET.Sdk.BlazorWebAssembly`, which has no such pruning. The architecture also mirrors the other three SPA frontends (Vue/React/Vanilla TS): all four are SPA clients against the same backend. The Blazor app calls the backend cross-origin (`http://localhost:5080`, allowed by the backend's CORS policy); the three Vite frontends go through the dev server's proxy and are same-origin.

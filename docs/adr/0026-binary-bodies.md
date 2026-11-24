@@ -3,6 +3,8 @@
 Date: 2026-10-01
 Status: Accepted
 
+Amends ADR 0021 (decision 9: file and form actions are generated, and `SW2002` and `SW2003` are retired). Decision 3 (downloads in TypeScript) is amended by ADR 0034.
+
 ## Context
 
 The pipeline only knew JSON bodies. The TypeScript `HttpAdapter` carried `string` bodies, and both emitters parsed every body as JSON.

@@ -1,7 +1,7 @@
 # ADR 0017: Merge response arms that share a status code
 
 Date: 2026-09-26
-Status: Proposed
+Status: Accepted
 
 Amends ADR 0013.
 

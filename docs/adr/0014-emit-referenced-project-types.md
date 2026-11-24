@@ -1,11 +1,11 @@
 # ADR 0014: Emit types from referenced source projects
 
 Date: 2026-06-29
-Status: Proposed
+Status: Accepted
 
 ## Context
 
-`TypeGraphWalker.IsInSourceCompilation` decides which types become `TypeDefinition`s by checking `type.ContainingAssembly == compilation.Assembly` — the single entry project. Real backends frequently keep DTOs (and SignalR receiver-event payloads) in a separate, referenced project (the first real consumer does). Those types are then dropped, leaving dangling `NamedTypeRef`s in both REST and SignalR output. This concerns which types enter the IR, so it is ADR-worthy (extends ADR-0003, "C# source-only input").
+`TypeGraphWalker.IsInSourceCompilation` decides which types become `TypeDefinition`s by checking `type.ContainingAssembly == compilation.Assembly` — the single entry project. Real backends frequently keep DTOs (and SignalR receiver-event payloads) in a separate, referenced project. Those types are then dropped, leaving dangling `NamedTypeRef`s in both REST and SignalR output. This concerns which types enter the IR, so it is ADR-worthy (extends ADR-0003, "C# source-only input").
 
 `MSBuildWorkspace.OpenProjectAsync` already loads referenced **projects** into `workspace.CurrentSolution` as source-backed Roslyn projects — their symbols are fully resolved and carry `DeclaringSyntaxReferences`. They are simply in a different `IAssemblySymbol`. Framework/NuGet references arrive as metadata only and are *not* workspace projects.
 

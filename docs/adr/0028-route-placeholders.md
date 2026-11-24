@@ -1,7 +1,7 @@
 # ADR 0028: Route placeholders are read in one place: catch-all, optional and default-valued segments
 
 Date: 2026-10-10
-Status: Proposed
+Status: Accepted
 
 ## Context
 

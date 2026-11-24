@@ -4,9 +4,9 @@ This guide walks you through generating a typed client against a real ASP.NET ba
 
 ## Prerequisites
 
-- **.NET 10 SDK** (the backend project targets `net10.0`).
-- **.NET 9 SDK** (only if you build the SignWeave repo itself — the solution uses `.slnx` which needs 9.0.x or later).
-- An ASP.NET project to generate against. The examples below use `samples/SampleBackend` from the SignWeave repo; any ASP.NET project with controllers and/or `Hub<TClient>` classes will work.
+- **.NET 10 SDK.** The CLI and the MSBuild task run on .NET 10. Building the SignWeave repository itself needs the SDK its `global.json` pins (10.0.2xx or a later 10.0 feature band).
+- **Node.js 18 or later** for the adapter SignWeave ships with the TypeScript clients, if you run them outside a browser.
+- An ASP.NET Core project to generate against. The examples below use `samples/SampleBackend` from the SignWeave repo; any project with controllers or hubs will work.
 
 ## Getting the packages
 
@@ -142,7 +142,7 @@ targets:
       - "MyCompany.Internal.**"
 ```
 
-Renaming works through `[ClientRename]` on the type or member; `signweave.yaml` has no rename key yet. Unknown or misspelled keys produce warning `SW5001` (see [diagnostics.md](diagnostics.md)).
+Renaming works through `[ClientRename]` on a type, a controller or a hub; `signweave.yaml` has no rename key yet (#85). On a property, an action or a hub method the attribute has no effect yet (#56). Unknown or misspelled keys produce warning `SW5001` (see [diagnostics.md](diagnostics.md)).
 
 ### Leaving out single controllers and hubs
 
@@ -295,9 +295,151 @@ Options are validated when the config loads: an unknown key, an empty value, a v
 mapping, an invalid name, a `restWrappers` that is not `true` or `false`, or options on a
 target whose adapter takes none (`typescript`) fail generation with an error.
 
+## What a REST method returns
+
+An operation's result is built from its response arms: the statuses it declares, each with the body that may come with it.
+
+- **One arm:** the method returns the body itself (`Promise<Order>`, `Task<Order>`), or nothing. A status that is not 2xx throws: an `ApiError` with `status` and `body` in TypeScript, an `HttpRequestException` in .NET.
+- **Several arms:** the method returns a status-discriminated result and does not throw for a status (ADR 0013). That is the case for a `Results<Ok<T>, NotFound>` return type, for an operation behind `[Authorize]` (it has a 401 arm, see below), and for every operation once the backend declares global arms.
+- **Every other status** arrives in the catch-all arm, with the response's text.
+- A failure that is no response still throws: a network error, an abort.
+
+```csharp
+[HttpGet("{id}")]
+public Results<Ok<ItemDto>, NotFound<ProblemDetails>> Get(Guid id) => ...;
+```
+
+```ts
+const r = await items.get(id);
+if (r.unexpected) {
+    // The catch-all arm: a status the operation does not declare. r.body is the text.
+    throw new Error(`HTTP ${r.status}`);
+}
+if (r.status === 404) {
+    showMessage(r.body?.title ?? "Not found");      // ProblemDetails, optional (see "Error bodies")
+    return;
+}
+show(r.body);                                       // ItemDto: only the 200 arm is left
+```
+
+Check `unexpected` first: the catch-all arm has `status: number`, which overlaps every declared status, so `status` narrows only once that arm is ruled out (ADR 0020).
+
+```csharp
+switch (await client.Rest.Items.GetAsync(id))
+{
+    case ItemsGetResult.Ok ok:
+        Show(ok.Value);
+        break;
+    case ItemsGetResult.NotFound notFound:
+        ShowMessage(notFound.Value?.Title ?? "Not found");
+        break;
+    case ItemsGetResult.Unexpected unexpected:
+        throw new InvalidOperationException($"HTTP {unexpected.Status}: {unexpected.Body}");
+}
+```
+
+In .NET the result is an abstract record `<Resource><Action>Result` with one nested record per status, named after the status (`Ok`, `Created`, `Accepted`, `NoContent`, `BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `UnprocessableEntity`, `InternalServerError`, and `Status418` for any other), and `Unexpected(int Status, string Body)`.
+
+## The .NET client: one façade
+
+The `dotnet` adapter generates a class library. `<Name>Client` is its way in (ADR 0012); `<Name>` is the backend project's name, or the `clientName` target option.
+
+```csharp
+using SampleBackend.Client.Extensions;
+
+builder.Services.AddSampleBackendClient(options =>
+{
+    options.BaseAddress = new Uri("https://api.example.com/");
+    options.AccessTokenProvider = ct => tokenStore.GetTokenAsync(ct);   // optional
+});
+```
+
+`Add<Name>Client` registers the façade as a singleton, as `<Name>Client` and as `I<Name>Client`. Without dependency injection, create it with its options and dispose it: `await using var client = new SampleBackendClient(new SampleBackendClientOptions { BaseAddress = … });`.
+
+```csharp
+public sealed class OrderPage(ISampleBackendClient client)
+{
+    public Task<Order> LoadAsync(Guid id) => client.Rest.Orders.GetAsync(id);
+}
+```
+
+- **`client.Rest.<Controller>`** is the REST client of one controller, **`client.Hubs.<Hub>`** the client of one hub. Both are created on first use.
+- The façade owns one `HttpClient` and one connection per hub. Disposing it stops the connections.
+
+| Option (`<Name>ClientOptions`) | What it does |
+|---|---|
+| `BaseAddress` | The backend's address. Required. Write it with a trailing `/` when it has a path (`https://example.com/api/`): REST paths are appended as relative URLs. |
+| `AccessTokenProvider` | `Func<CancellationToken, Task<string?>>`: the bearer token, or `null` for none. It is asked for every REST request that has no `Authorization` header yet, and by a hub connection when it connects. |
+| `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the property naming policy and the enum format SignWeave read from the backend. |
+| `ConfigureHttpClient` | Changes the `HttpClient` after it is created: a timeout, default headers such as an API key. |
+| `ConfigureAllHubs` | Changes the `IHubConnectionBuilder` of every hub. |
+| `<Hub>Hub.AutoReconnect` | `true` by default: that hub's connection uses SignalR's `WithAutomaticReconnect()`. |
+| `<Hub>Hub.Configure` | Changes the `IHubConnectionBuilder` of that hub. It runs before `ConfigureAllHubs`. |
+
+- **Cookies and API keys** have no option of their own; set them in `ConfigureHttpClient` and in a hub's `Configure`.
+- **The message handler is fixed:** the façade creates its `HttpClient` on an `HttpClientHandler` itself. `IHttpClientFactory` and handlers of your own cannot be plugged in yet (#89). The per-controller clients (`new OrdersClient(httpClient)`) are public and take any `HttpClient`.
+- **A hub's URL** is the base address plus the path of the hub's `MapHub<T>("…")` call. It cannot be changed per hub yet (#79).
+- Every method takes a `CancellationToken` as its last parameter.
+
+## Hub clients
+
+A hub gets a typed client: one method per hub method, and one `on…` method per method of the hub's receiver interface (`Hub<TClient>`, or `[HubReceiver(typeof(…))]` on a plain `Hub`).
+
+**TypeScript.** `create<Hub>HubClient(connection)` wraps a SignalR `HubConnection` that you build and start. An `on…` method returns a function that ends the subscription.
+
+```ts
+import { HubConnectionBuilder } from "@microsoft/signalr";
+import { createOrderTrackingHubClient } from "./generated/hub-client";
+
+const connection = new HubConnectionBuilder()
+    .withUrl("/hubs/order-tracking", { accessTokenFactory: () => session.token })
+    .withAutomaticReconnect()
+    .build();
+const tracking = createOrderTrackingHubClient(connection);
+
+const unsubscribe = tracking.onOrderStatusChanged((orderId, status, at) => show(orderId, status, at));
+await connection.start();
+await tracking.subscribeToOrder(orderId);
+```
+
+**Vue and React.** `use<Hub>Hub(options)` builds the connection, with SignalR's automatic reconnect, and stops it when the component's scope ends.
+
+| Option | Meaning |
+|---|---|
+| `url` | The hub's URL, as you would pass it to `withUrl`. |
+| `accessTokenFactory` | Passed to SignalR, which calls it when it connects: return the bearer token. |
+| `autoConnect` | `false`: do not connect at once. Default `true`. |
+
+- **Vue** returns `{ state, error, client, start, stop }`. `client` is a `ShallowRef` that is `null` until the connection is started, so attach handlers in a `watch` on it.
+- **React** returns `{ state, error, client }`. `client` is `null` until the connection is started. The connection is rebuilt when `options.url` changes. With `autoConnect: false` the hook has no way to start the connection yet (#166).
+
+```ts
+const { client, state } = useOrderTrackingHub({ url: "/hubs/order-tracking", accessTokenFactory: () => session.token });
+
+watch(client, (hub, _previous, onCleanup) => {
+    if (!hub) return;
+    onCleanup(hub.onOrderStatusChanged((orderId, status) => show(orderId, status)));
+    void hub.subscribeToOrder(orderId);
+});
+```
+
+**.NET.** `client.Hubs.<Hub>` connects by itself: the first call of a hub method starts the connection. Subscribe before that. An `On…` method returns an `IDisposable` that ends the subscription.
+
+```csharp
+var hub = client.Hubs.OrderTracking;
+using var subscription = hub.OnOrderStatusChanged((orderId, status, at) => Show(orderId, status, at));
+await hub.SubscribeToOrderAsync(orderId);          // connects, then invokes
+```
+
+- `StartAsync`, `StopAsync` and `RestartAsync` control the connection; `State` and `ConnectionId` describe it.
+- `OnReconnecting`, `OnReconnected` and `OnClosed` report what happens to it.
+- A connection reads its token when it connects. After the token changed, `RestartAsync()` connects again with the new one.
+
+What the hub clients do not cover yet is listed under [Streams](#streams) and in [diagnostics.md](diagnostics.md) (`SW3xxx`). `[Authorize]` on a hub is not read (#46).
+
 ## Route parameters
 
-A `{placeholder}` in an action's template, or in the controller's `[Route]` prefix, becomes a parameter of the client method. Names match as in ASP.NET Core, without regard to case. Every value is percent-encoded.
+A route placeholder (`{id}`) in an action's template, or in the controller's `[Route]` prefix, becomes a parameter of the client method. Names match as in ASP.NET Core, without regard to case. Every value is percent-encoded.
 
 | Template | Client call | Request path |
 |---|---|---|
@@ -307,9 +449,9 @@ A `{placeholder}` in an action's template, or in the controller's `[Route]` pref
 | | `draft("x")` | `/drafts/x` |
 | `pages/{page=1}` with `int page` | `page(2)` | `/pages/2` |
 
-- **Catch-all:** the value is the rest of the path, so the `/` between its segments stay and each segment is encoded.
+- **Catch-all placeholder:** the value is the rest of the path, so the `/` between its segments stay and each segment is encoded.
 - **Optional and default-valued segments:** the segment is left out when the caller passes no value. That needs a parameter the caller *can* leave out (nullable, or with a default value); a non-nullable one is always sent. ASP.NET Core matches a missing segment only at the end of the path, so a segment that something follows needs a value (`mid/{x?}/tail`), and of several optional segments at the end an earlier one needs a value when a later one has one.
-- **Order:** parameters without a default come first, so an optional route parameter follows the required ones and the body.
+- **Order:** parameters without a default come first, so an optional path parameter follows the required ones and the body.
 - **Explicit names:** a parameter keeps its C# name in the client method, and its value goes where model binding reads it. `[FromRoute(Name = "id")] int orderId` fills `{id}`, and `[FromQuery(Name = "q")] string term` is sent as `?q=…`.
   - `[ModelBinder(Name = …)]` says no source. Under `[ApiController]` the framework then decides by the parameter's own name: a placeholder of that name makes it a route value, anything else a query value, read under the explicit name. A plain controller looks the explicit name up in the route, then in the query. The clients send what the framework reads.
   - A parameter whose value cannot reach the action is left out of the client method with warning `SW2008`: a route value under a name no placeholder has, and the second of two parameters that read one key.
@@ -348,7 +490,7 @@ await items.list({ page: 2, order: "descending", tags: ["a", "b"], sort: { field
 await client.Rest.Items.ListAsync(new ItemFilter(Text: null, Page: 2, Order: SortOrder.Descending, Tags: ["a", "b"], Sort: new Sorting("name", null), Search: "x"));
 ```
 
-- **Keys** are the C# property names, or the explicit name on a property (`[FromQuery(Name = …)]`, `[BindProperty(Name = …)]`, `[ModelBinder(Name = …)]`). They are not the JSON wire names: model binding does not know the JSON naming policy. You pass the object as its generated type has it, in TypeScript with the wire names.
+- **Keys** are the C# property names, or the explicit name on a property (`[FromQuery(Name = …)]`, `[BindProperty(Name = …)]`, `[ModelBinder(Name = …)]`). They are not the wire names: model binding does not know the JSON naming policy. You pass the object as its generated type has it, in TypeScript with the wire names.
   - On a positional record put the name on the parameter (`record R([FromQuery(Name = "q")] string? Search)`). Model binding creates the record through its constructor and does not look at `[property: FromQuery(…)]`, and neither does the client.
 - **Values** are written in the form model binding reads: an enum by its C# member name, numbers and dates invariantly. A member that is `null` or `undefined` is left out. A collection of values is a repeated key, a nested object is dot notation.
   - **A `byte[]` member** is one Base64 value. In TypeScript it is a `number[]`, and the client encodes it with the global `btoa`: browsers have it, and Node.js from version 16. An element that is no byte (not a whole number from 0 to 255) is refused with a `RangeError` before the request.
@@ -476,7 +618,7 @@ public Results<Ok<ItemDto>, NotFound<ProblemDetails>> Get(Guid id) => ...;
 public Results<Created<ItemDto>, ValidationProblem, Conflict<ProblemDetails>> Create(ItemDto item) => ...;
 ```
 
-- **Standard members:** `type`, `title`, `status`, `detail` and `instance` are optional. Their JSON names are fixed lowercase, independent of your naming policy.
+- **Standard members:** `type`, `title`, `status`, `detail` and `instance` are optional. Their wire names are fixed lowercase, independent of your naming policy.
 - **Extension members:** these (e.g. `traceId`) are written next to the standard members. TypeScript exposes them through an index signature (`[key: string]: unknown`). In .NET they land in `Extensions` (a `[JsonExtensionData]` dictionary of `JsonElement`).
 - **`ValidationProblem`:** maps to a 400 whose body is `HttpValidationProblemDetails`, adding a required `errors: { [field]: string[] }`. MVC's `ValidationProblemDetails` is available under that name too.
 - **Your own subclasses:** a type like `class OutOfStockProblem : ProblemDetails` inherits the standard members in the client.
@@ -777,7 +919,8 @@ The client method takes one `form` argument in the place of a body:
 | .NET | A generated record `<Resource><Action>Form`, with required members first and optional ones defaulting to `null`. The whole form is a `MultipartFormDataContent`. | `FileUpload(Stream Content, string FileName, string? ContentType = null)`; several files are `IReadOnlyList<FileUpload>`. The caller owns the stream. |
 
 ```ts
-await files.upload({ file: input.files[0], title: "Holiday" });
+const file = input.files?.[0];
+if (file) await files.upload({ file, title: "Holiday" });
 ```
 
 ```csharp
@@ -806,7 +949,7 @@ await foreach (var n in connection.StreamAsync<int>("Counter", 3)) Console.Write
 
 ## Warnings and CI
 
-Every warning has a stable code and names what it's about, e.g. `warning SW2002: Items.GetImage: …`. By default the run still succeeds. In CI, make it strict:
+Every warning has a stable code and names what it's about, e.g. `warning SW2006: Items.GetImage: …`. By default the run still succeeds. In CI, make it strict:
 
 - `--warnings-as-errors`: any warning fails the run, and nothing is written.
 - `--warnings-baseline <file>`: the warnings listed in the file (`CODE subject` per line) are accepted, and any other warning fails. `--update-warnings-baseline` writes the current warnings into it.
@@ -872,8 +1015,8 @@ in a loop) — pin it explicitly:
 ```yaml
 serialization:
   rest:
-    propertyNaming: camelCase   # camelCase | snake_case | PascalCase | asWritten
-    enumNaming: camelCase       # camelCase | snake_case | PascalCase | asWritten
+    propertyNaming: camelCase   # asWritten | camelCase | PascalCase | snake_case | kebab-case | SCREAMING_SNAKE_CASE
+    enumNaming: camelCase       # the same values
     defaultIgnoreCondition: whenWritingNull   # never | whenWritingNull | whenWritingDefault
 ```
 
@@ -882,7 +1025,8 @@ Precedence is **config override > detector > framework default**, independently 
 casing regardless of what detection would infer. Setting `enumNaming` forces **string**
 enum emission (not numeric) with that casing, regardless of whether the detector found a
 `JsonStringEnumConverter` registration — pinning a naming policy is itself the signal
-that the enum is meant to be a string on the wire. Either override suppresses the "no
+that the enum is meant to be a string on the wire. The values are matched without regard to
+case, `_` and `-` (`snake_case`, `snakeCase` and `SnakeCase` are the same). Either override suppresses the "no
 JSON registration detected" fallback warning for the REST surface. Leaving a key unset
 keeps detection unchanged for it. `defaultIgnoreCondition` is the serializer's
 `DefaultIgnoreCondition`: it decides which response fields are optional (see
@@ -911,17 +1055,17 @@ Every run writes `.signweave-manifest.json` into the output folder. It lists the
 ## Troubleshooting
 
 **The MSBuild task reports "BackendProject not found" with a path that looks relative.**
-The `Include=` path is resolved relative to the consumer csproj. If your backend lives two directories up, use `..\..\Backend\Backend.csproj`. Check the absolute path in the error message.
+The `Include=` path is resolved relative to the project that has the `SignWeaveBackend` item. If your backend lives two directories up, use `..\..\Backend\Backend.csproj`. The message shows the path as it is written in the item.
 
 **The task logs a warning that it couldn't detect a JSON registration for a surface.**
-`JsonOptionsDetector` walks the `Program.cs` of your backend to detect the naming policies (both property naming and enum naming). If it can't find any JSON registration chain for a surface (e.g. no `AddJsonOptions` / `ConfigureHttpJsonOptions` for REST), it falls back to sensible defaults and logs a warning. Most of the time this is harmless. To silence it for REST and pin the casing explicitly, set `serialization.rest.propertyNaming` and/or `serialization.rest.enumNaming` in `signweave.yaml` (see "Forcing the REST JSON naming policy" above). See also [ADR 0009](adr/0009-enum-naming-from-programcs.md).
+That is warning `SW1001`. SignWeave reads the backend's source for the calls that register a JSON serializer: `AddControllers`, `AddControllersWithViews`, `AddMvc` or `AddJsonOptions` for REST, `AddSignalR` or `AddJsonProtocol` for SignalR. When it finds none for a surface the backend has, it takes the names as they are written in C# and warns, and the client's property names are then most likely wrong. This happens when the registration is in another project than the one `--project` names. For REST, pin the policies with `serialization.rest.propertyNaming` and `serialization.rest.enumNaming` in `signweave.yaml` (see [Forcing the REST JSON options](#forcing-the-rest-json-options-escape-hatch)). For SignalR there is no override that takes effect yet (#62). See also [ADR 0009](adr/0009-enum-naming-from-programcs.md) and [ADR 0015](adr/0015-json-detector-framework-defaults.md).
 
 **`signweave.yaml` fails to parse.**
-YAML is strict about indentation (two spaces) and `:` spacing. Run `signweave generate` with the same `--config` path and read the stderr — parse errors point at the exact line.
+YAML is strict about indentation and the space after `:`. The CLI prints the parser's message (`error: Failed to parse signweave.yaml: …`) and exits with 1; the message names what the parser expected, not the line. A key that is spelled wrongly is not a parse error: it is warning `SW5001`, with a suggestion.
 
 ## Where next
 
-- **[pitfall-reference.md](pitfall-reference.md)** — the audit that motivates SignWeave's design. Read if you're wondering why we're not just emitting from OpenAPI.
+- **[pitfall-reference.md](pitfall-reference.md)** — where a client's types typically differ from the wire, and what SignWeave does about each case.
 - **[adr/README.md](adr/README.md)** — architecture decisions, numbered and dated.
 - **[CONTRIBUTING.md](../CONTRIBUTING.md)** — dev setup, commits, ADRs.
-- **`samples/SampleBackend/`** — a working restaurant/order backend with REST + SignalR + polymorphic payments, used by every end-to-end test in this repo.
+- **`samples/SampleBackend/`** — a working restaurant/order backend with REST + SignalR + polymorphic payments, and **`samples/SampleAuthBackend/`**, a small backend with bearer-token authentication. The whole generated output for both is kept as snapshots by the tests.

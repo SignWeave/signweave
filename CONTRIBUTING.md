@@ -1,17 +1,19 @@
 # Contributing to SignWeave
 
-Thanks for your interest. SignWeave is alpha-ready; useful contributions right now are bug reports, real-world pitfall cases against existing adapters, test fixtures that exercise edge cases, and incremental improvements to the generators.
+Thanks for your interest. SignWeave is in alpha; useful contributions right now are bug reports, real-world pitfall cases against existing adapters, test fixtures that exercise edge cases, and incremental improvements to the generators.
 
 ## Building locally
 
 Requirements:
 
-- .NET 9 SDK (or later) — needed for `.slnx` solution format
+- The .NET SDK that [`global.json`](global.json) pins: 10.0.202, or a later feature band of 10.0 (`rollForward: latestFeature`). An SDK older than that is refused.
+- Node.js 20 or later, for the tests that type-check and run generated TypeScript (see [Tests](#tests)) and for the sample frontends.
+
+Run `dotnet` from the repository root:
 
 ```bash
-dotnet restore
-dotnet build SignWeave.slnx
-dotnet test SignWeave.slnx
+dotnet build
+dotnet test
 ```
 
 The build enforces `TreatWarningsAsErrors=true` globally. Zero warnings must pass before a PR is ready.
@@ -57,7 +59,7 @@ Breaking changes: `feat!:` / `fix!:` prefix or a `BREAKING CHANGE:` footer.
 The repo uses [xunit](https://xunit.net/). Conventions:
 
 - Unit tests live under `tests/<Project>.Tests/` and should be fast (no process spawning, no network).
-- End-to-end tests live under `tests/<Project>.Tests/EndToEnd/` and drive the real pipeline against `samples/SampleBackend`.
+- End-to-end tests live under `tests/<Project>.Tests/EndToEnd/` and drive the real pipeline against the sample backends (`samples/SampleBackend`, `samples/SampleAuthBackend`). Tests under `Integration/` host a backend that is defined in the test project and send it what a generated client produces.
 - Test fixtures live under `tests/<Project>.Tests/Fixtures/`.
 - Every new feature ships with at least one test. Non-trivial bug fixes add a regression test.
 - The whole generated output for the sample backends, and the model extracted from them, are kept as snapshot files under `tests/<Project>.Tests/Snapshots/` ([Verify](https://github.com/VerifyTests/Verify)). When a change alters the output on purpose, run the tests with the environment variable `SIGNWEAVE_UPDATE_SNAPSHOTS=1` and commit the changed `.verified.` files. Their diff is the review of the output change.
@@ -90,7 +92,8 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
 1. In a PR:
    - set the version in `Directory.Build.props`;
    - turn `[Unreleased]` into `## [x.y.z-…] - YYYY-MM-DD`, with a fresh empty `[Unreleased]` above it;
-   - bump the version in the README and `docs/quickstart.md`.
+   - bump the version in the README and `docs/quickstart.md`;
+   - bump the `SignWeave.Build` version in the sample shim projects (`samples/frontends/vanilla-ts/Client.csproj`, `samples/frontends/blazor/client-shim/Client.csproj`) and the tag in step 3 below.
 
    Merge it once CI is green.
 2. Optional dry run: start the *Release* workflow manually (`gh workflow run release.yml`). It builds, tests, packs and scans without publishing anything.

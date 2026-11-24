@@ -17,7 +17,7 @@ Failing on *all* warnings is too blunt for a real backend: some warnings are kno
    - A code keeps its meaning; retired codes are not reused.
 2. **Every diagnostic has a subject** that is stable across machines: an operation (`Items.GetImage`), a hub method, a type, a config key, or a project *file name*, never a path. `(code, subject)` identifies a warning.
 3. **The extraction result carries structured diagnostics** (`ExtractionResult.Diagnostics`). `Warnings` stays as a `Subject: Message` view.
-4. **CLI output:** `warning SW2002: Items.GetImage: …` on stderr; still exit 0 by default.
+4. **CLI output:** `warning SW2006: Items.GetImage: …` on stderr; still exit 0 by default.
 5. **`--warnings-as-errors`:** any warning fails the run with exit 1, and nothing is written.
 6. **`--warnings-baseline <file>`:** one `CODE subject` per line, `#` comments.
    - Listed warnings are accepted. Any other warning fails the run (exit 1, nothing written), so the baseline is itself the strict mode.
@@ -25,7 +25,7 @@ Failing on *all* warnings is too blunt for a real backend: some warnings are kno
    - `--update-warnings-baseline` writes the current warnings into the file instead of checking them.
 7. **MSBuild** logs every diagnostic with its code. MSBuild's own `MSBuildWarningsAsErrors` / `MSBuildWarningsAsMessages` then apply per code. The baseline file is a CLI feature for now.
 8. **One strictness mechanism.** Configuration problems (unknown or ineffective `signweave.yaml` keys, unknown `Targets` strings) are warnings with `SW5xxx` codes, not a separate strict-config switch. "Strict" means `--warnings-as-errors` or a baseline.
-9. **Unsupported shapes are left out, with a warning.** An operation the clients can't call correctly is omitted rather than generated wrong, and an `SW2xxx` warning names it. Examples are a file response (`SW2002`) or a form-bound action (`SW2003`). A missing method is safer than one that returns 200 and silently does the wrong thing.
+9. **Unsupported shapes are left out, with a warning.** An operation the clients can't call correctly is omitted rather than generated wrong, and an `SW2xxx` warning names it. Examples were a file response (`SW2002`) and a form-bound action (`SW2003`); ADR 0026 generates both and retired the two codes. A hub method that returns a stream (`SW3002`) is a current example. A missing method is safer than one that returns 200 and silently does the wrong thing.
 10. **Hanging type references compile.** A reference to a type that has no definition is reported (`SW4002`), naming the referencing member, the missing type and the filter decision behind it. Typical causes are a type outside the include set or a framework type. The reference falls back to the IR's any-type (TS `unknown`, .NET `object`, which System.Text.Json fills with a `JsonElement`) so the client still compiles. `JsonElement` and `System.Text.Json.Nodes` types *are* the any-type and never warn.
 
 ## Consequences

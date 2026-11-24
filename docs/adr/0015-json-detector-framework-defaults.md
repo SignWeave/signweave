@@ -1,7 +1,7 @@
 # ADR 0015: JSON/enum detector defaults mirror ASP.NET framework defaults
 
 Date: 2026-06-29
-Status: Proposed
+Status: Accepted
 Amends: ADR-0009 (enum naming from Program.cs)
 
 ## Context
@@ -12,7 +12,7 @@ Neither fallback matches how ASP.NET actually behaves when a backend relies on f
 - ASP.NET MVC (`AddControllers`) and SignalR both initialise their JSON options with `JsonSerializerDefaults.Web`, i.e. **camelCase** property names — even with no explicit `PropertyNamingPolicy`.
 - `System.Text.Json` serialises enums as **numbers** unless a `JsonStringEnumConverter` is registered.
 
-So for any standard backend without explicit JSON config (the first real consumer included), SignWeave currently generates PascalCase properties and string enums — a silent wire mismatch. This changes adapter output defaults, hence an ADR.
+So for any standard backend without explicit JSON config, SignWeave currently generates PascalCase properties and string enums — a silent wire mismatch. This changes adapter output defaults, hence an ADR.
 
 ## Decision
 
@@ -20,7 +20,7 @@ Make the *absence* of explicit config resolve to the framework default, not `AsW
 - **Property naming:** default to **camelCase** for a surface whose registration is present (`AddControllers`/`AddJsonOptions` for REST; `AddSignalR`/`AddJsonProtocol` for SignalR). Explicit `PropertyNamingPolicy` and `[JsonPropertyName]` still win.
 - **Enums:** when no `JsonStringEnumConverter` is detected for a surface, emit **numeric** enums (`IntegerEnumWireFormat`); a detected converter still selects string enums with its naming.
 
-An explicit `signweave.yaml` `serialization.*` override is intended to win over the framework default (escape hatch retained), but this wiring is not yet implemented in `src`; it is a planned follow-up.
+An explicit `signweave.yaml` `serialization.*` override wins over detection and over the framework default (escape hatch retained). When this record was written the override was not wired up. Since then `serialization.rest.*` is applied (#5, #37; `defaultIgnoreCondition` came with ADR 0033). `serialization.signalR.*` is parsed and validated but not applied yet, and hub payloads are typed with the REST settings (#62).
 
 ## Consequences
 

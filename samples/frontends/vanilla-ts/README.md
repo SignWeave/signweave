@@ -5,22 +5,22 @@ A minimal Vite + TypeScript frontend for the SignWeave Delivery sample, consumin
 
 ## Prerequisites
 
-- **.NET 8 SDK** (or newer) — required by `Client.csproj` to run `dotnet build` and
-  invoke the SignWeave CLI generator.
-- **Node 20+** — required by Vite and the dev server.
+- **.NET 10 SDK** — required by `Client.csproj`, which runs the generator, and by the backend.
+- **Node.js 18 or later** — required by Vite 5 and the dev server.
+
+The commands below are run from this folder (`samples/frontends/vanilla-ts`).
 
 ## Running
 
 1. Start the SampleBackend (pinned to `http://localhost:5080`):
 
    ```bash
-   dotnet run --project ../../../samples/SampleBackend
+   dotnet run --project ../../SampleBackend
    ```
 
 2. In a separate terminal, start the Vite dev server:
 
    ```bash
-   cd samples/frontends/vanilla-ts
    npm install
    npm run dev
    ```
@@ -28,19 +28,19 @@ A minimal Vite + TypeScript frontend for the SignWeave Delivery sample, consumin
 3. Open `http://localhost:5173` in your browser.
 
 `npm run dev` automatically runs `npm run gen-client` first (via the `predev` hook), which
-calls `dotnet build Client.csproj`. That MSBuild target invokes the SignWeave CLI to
-regenerate `src/generated/` from the latest backend source before Vite starts — so the
-generated TS client is always fresh.
+calls `dotnet build Client.csproj`. That build regenerates `src/generated/` from the latest
+backend source before Vite starts, so the generated TS client is always fresh.
 
 ## Generated client location
 
 The generated TypeScript client is written to `src/generated/` (gitignored).
-It contains five files produced by the SignWeave TypeScript generator:
+It contains five files produced by the SignWeave TypeScript generator, and `.signweave-manifest.json`,
+the list of them:
 
 | File | Contents |
 |---|---|
 | `schema.ts` | All shared types (`Order`, `Restaurant*`, `Page<T>`, `PaymentMethod`, …) |
-| `rest-client.ts` | `createRestaurantsClient` + `createOrdersClient` factory functions |
+| `rest-client.ts` | One `create<Controller>Client` factory function per controller; the app uses `createRestaurantsClient` and `createOrdersClient`, the e2e wire tests the others |
 | `hub-client.ts` | `createOrderTrackingHubClient` factory function |
 | `runtime/http-adapter.ts` | `HttpAdapter` interface, `RequestOptions`, `FileResponse` |
 | `runtime/http-client.ts` | `createHttpAdapter`, the adapter on `fetch` that the screens use |
@@ -51,7 +51,15 @@ populate `src/generated/`.
 ## Generation path
 
 This frontend uses the **MSBuild generation path**: `Client.csproj` is a thin build-shim
-that references `SignWeave.Build` and calls the SignWeave CLI via an MSBuild `Exec` target.
+with a `SignWeaveBackend` item. It has two modes:
+
+- **Outside this repository** (`SignWeaveAsRepoConsumer` is not `true`) it references the
+  `SignWeave.Build` package, whose task generates inside the build.
+- **Inside this repository** `samples/frontends/Directory.Build.props` sets
+  `SignWeaveAsRepoConsumer` to `true`, and the shim runs the CLI from source with an MSBuild
+  `Exec` (`dotnet run --project src/SignWeave.Cli -- generate …`), so a change to a generator
+  shows up without packing.
+
 This is the same pattern as the Blazor sample — it demonstrates that MSBuild integration
 is not just for .NET consumers.
 

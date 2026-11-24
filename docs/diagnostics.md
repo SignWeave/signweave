@@ -10,7 +10,7 @@ Each warning has a **subject**: what it is about, without machine-specific paths
 
 | Code | Meaning | Typical cause and fix |
 |---|---|---|
-| `SW1001` | No JSON registration detected; property and enum naming fall back to `AsWritten`. | No `AddControllers`/`AddJsonOptions` (REST) or `AddSignalR`/`AddJsonProtocol` (SignalR) was found. Set `serialization.rest.*` / `serialization.signalR.*` in `signweave.yaml` to pin the policy. Reported per surface, and only for one the project has: for REST when it has a controller, for SignalR when it has a hub. |
+| `SW1001` | No JSON registration detected; property and enum naming fall back to `AsWritten`. | No `AddControllers`/`AddJsonOptions` (REST) or `AddSignalR`/`AddJsonProtocol` (SignalR) was found. For REST, set `serialization.rest.propertyNaming` or `serialization.rest.enumNaming` in `signweave.yaml` to pin the policy, which also ends the warning. `serialization.signalR.*` is not applied yet and does not end it (#62); accept the SignalR warning in a baseline, or add the `AddSignalR` call to the project SignWeave reads. Reported per surface, and only for one the project has: for REST when it has a controller, for SignalR when it has a hub. |
 | `SW1002` | Controller actions that return `IResult` (`TypedResults.*`, `Results<…>`) write their responses with the HTTP JSON options (`ConfigureHttpJsonOptions`), and those lead to other property names, another enum format or another ignore condition than `AddJsonOptions`, which the client is typed with. The message lists the affected operations (those with a response body). | Configure both from one helper: `AddJsonOptions(o => Configure(o.JsonSerializerOptions))` and `ConfigureHttpJsonOptions(o => Configure(o.SerializerOptions))` (ADR 0025). |
 | `SW2001` | A result with a status that is only known at runtime is not part of the generated result type: a `ProblemHttpResult` (`TypedResults.Problem`) that no annotation for an error status describes, or a `JsonHttpResult<T>` (`TypedResults.Json`) whose `T` no annotation names. Its responses arrive in the catch-all arm. The status argument at the call site is not read (ADR 0019). | Return a status-typed result (`NotFound<ProblemDetails>`, `Ok<T>`), or declare the statuses: `[ProducesResponseType<ProblemDetails>(…)]`, and for a `JsonHttpResult<T>` an annotation that names the same `T`, `[ProducesResponseType<T>(…)]`. |
 | `SW2004` | One status declares different bodies. TypeScript types the body as their union; .NET falls back to `JsonElement`. | Use one body type per status, or accept the approximation. |
@@ -50,7 +50,7 @@ A [baseline](#warnings-baseline) can therefore keep `SW9xxx` out entirely: what 
 
 ## Failing CI on warnings
 
-The CLI prints each warning as `warning SW2002: Items.GetImage: …` and exits 0. Two flags make it strict:
+The CLI prints each warning as `warning SW2006: Items.GetImage: …` and exits 0. Two flags make it strict:
 
 ```
 signweave generate … --warnings-as-errors
@@ -78,7 +78,7 @@ The MSBuild task logs the same warnings with their code, so MSBuild's own switch
 ```xml
 <PropertyGroup>
   <!-- Fail the build on these warnings. -->
-  <MSBuildWarningsAsErrors>$(MSBuildWarningsAsErrors);SW2002;SW2004</MSBuildWarningsAsErrors>
+  <MSBuildWarningsAsErrors>$(MSBuildWarningsAsErrors);SW2001;SW2004</MSBuildWarningsAsErrors>
   <!-- Downgrade accepted ones to messages. -->
   <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);SW9002</MSBuildWarningsAsMessages>
 </PropertyGroup>

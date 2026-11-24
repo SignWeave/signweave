@@ -1,7 +1,7 @@
 # ADR 0020: The TypeScript catch-all arm carries an `unexpected` flag
 
 Date: 2026-09-26
-Status: Proposed
+Status: Accepted
 
 Amends ADR 0013.
 

@@ -1,7 +1,7 @@
-# ADR 0011 — MSBuild Integration Model
+# ADR 0011: MSBuild integration model
 
-## Status
-Accepted.
+Date: 2026-04-18
+Status: Accepted
 
 ## Context
 SignWeave ships both a `dotnet tool` CLI (`signweave generate`) and needs a build-integrated path so that downstream C#/TS/Vue/React client projects regenerate automatically when the backend changes. Three integration shapes were on the table:
@@ -15,9 +15,6 @@ SignWeave ships both a `dotnet tool` CLI (`signweave generate`) and needs a buil
 
 ## Consequences
 - No double-install burden (a user doesn't need both the dotnet tool and the Build package).
-- Task DLL must travel with its closure of generator DLLs inside `tasks/net8.0/` — packaging is non-trivial but a well-trodden pattern (`Microsoft.CodeAnalysis.*` does it).
+- Task DLL must travel with its closure of generator DLLs inside `tasks/net10.0/` (`tasks/net8.0/` when this was written) — packaging is non-trivial but a well-trodden pattern (`Microsoft.CodeAnalysis.*` does it).
 - A consumer csproj (`NoBuild=true` shim) must be created per target. One-time boilerplate.
 - Source Generator (c) was rejected: SourceGenerators see a `Compilation`, not an `MSBuildWorkspace`, and the .NET target emits a separate csproj that SourceGenerators cannot build.
-
-## Links
-- Spec: `docs/superpowers/specs/2026-04-18-signweave-msbuild-and-docs-design.md` §3, §6.

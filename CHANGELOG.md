@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `dotnet`: the `README.md` of a generated client describes that client. It shows the façade (`Add<Name>Client`, `<Name>ClientOptions`, `client.Rest`, `client.Hubs`) with the client's own names, lists its REST and hub clients, its namespaces, its options and the hub lifecycle, each only if the client has it, and names all three target frameworks. It used to show manual `HttpClient` and `HubConnectionBuilder` wiring with the names of the sample backend, and two target frameworks. The generated file changes; nothing else in the output does. (#78)
+- CLI: the help of `signweave generate` says "target" where it said "consumer", as the glossary does. Nothing else about the command changes. (#78)
+
+### Fixed
+- Docs: the README, the quickstart, the diagnostics reference, the ADRs, `CONTRIBUTING.md` and the sample READMEs say what the code does: the README's scope and its example output; the .NET façade, hub clients and status-discriminated results in the quickstart; statuses and stale facts in the ADRs; SDK requirements; ports and generation paths of the samples. `docs/pitfall-reference.md` is rewritten in English as a catalogue of wire pitfalls and how SignWeave handles each. (#78)
+
 ## [1.0.0-alpha.9] - 2026-11-24
 
 ### BREAKING
@@ -16,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - a failure while the body arrives (a broken connection, an abort) is thrown by `blob()`, or by reading `stream()`, and no longer by the method. A `try` around the method call alone misses it: put the `blob()` or the reading inside it too;
     - a download whose body you never read keeps its connection until the response is garbage-collected. Read it, or call `stream().cancel()` when you only wanted the headers.
   - **`readFile` is gone** from `runtime/http-adapter.ts`; `fileResponse(response)` replaces it and returns the `FileResponse` without reading the body.
-  - **`FileResponse` and `RequestOptions` are reserved names** for types in REST signatures: `RequestOptions` always, `FileResponse` once the client has files or forms. Generation fails with the name-collision error for a type of that name; rename it with `[ClientRename]` or `renames`.
+  - **`FileResponse` and `RequestOptions` are reserved names** for types in REST signatures: `RequestOptions` always, `FileResponse` once the client has files or forms. Generation fails with the name-collision error for a type of that name; rename it with `[ClientRename]`.
   - **Every REST method has one more parameter,** `options?: RequestOptions`, after all others (see Added). Calls keep compiling. A hand-written implementation of a generated client interface keeps compiling too, and ignores the options until it takes them.
   - `dotnet`: unchanged.
 - `typescript`, `vue`, `react`: a response field is optional only if the server can leave its key out (ADR 0033). `string? Note { get; set; }` was `note?: string | null` everywhere, although the server writes `"note": null` every time, so every reader handled an `undefined` that never came. In what a client receives it is now `note: string | null`. This is the default and has no switch. (#200)

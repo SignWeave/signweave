@@ -1,6 +1,6 @@
 # SampleBackend
 
-A minimal ASP.NET Core 8 host that demonstrates the kind of REST + SignalR
+A minimal ASP.NET Core host (`net10.0`) that demonstrates the kind of REST + SignalR
 backend SignWeave is designed to generate clients for. It models a customer-
 facing food-delivery flow: browse restaurants, place an order, then watch
 its lifecycle live.
@@ -11,20 +11,20 @@ its lifecycle live.
 dotnet run --project samples/SampleBackend
 ```
 
-The server listens on the default ASP.NET Core URL (e.g. `http://localhost:5099` —
-check the console output). Two restaurants are seeded with stable GUIDs at startup.
+The server listens on `http://localhost:5080` (pinned in `Properties/launchSettings.json`;
+the sample frontends expect that port). Two restaurants are seeded with stable GUIDs at startup.
 
 ## REST quickstart
 
 ```bash
 # List restaurants
-curl http://localhost:5099/restaurants
+curl http://localhost:5080/restaurants
 
 # Mama Lina's full menu
-curl http://localhost:5099/restaurants/11111111-1111-1111-1111-111111111111
+curl http://localhost:5080/restaurants/11111111-1111-1111-1111-111111111111
 
 # Place an order (1× Pizza Margherita, paid in cash)
-curl -X POST http://localhost:5099/orders \
+curl -X POST http://localhost:5080/orders \
   -H "Content-Type: application/json" \
   -d '{
     "restaurantId":"11111111-1111-1111-1111-111111111111",
@@ -48,7 +48,7 @@ The hub is mapped at `/hubs/order-tracking`. Subscribe to an order to receive
 import { HubConnectionBuilder } from "@microsoft/signalr";
 
 const connection = new HubConnectionBuilder()
-    .withUrl("http://localhost:5099/hubs/order-tracking")
+    .withUrl("http://localhost:5080/hubs/order-tracking")
     .build();
 
 connection.on("OrderStatusChanged", (orderId, newStatus, at) => {
@@ -61,7 +61,12 @@ await connection.invoke("SubscribeToOrder", "<order-id-from-POST-/orders>");
 
 ## What this sample is for
 
-This is the reference input for `SignWeave.Roslyn` and the showroom against
-which the generated TypeScript client (and later Vue/React/.NET clients) is
-exercised. See `docs/superpowers/specs/2026-04-18-samplebackend-domain-design.md`
-for the design rationale.
+This is the reference input for SignWeave's tests and the backend of the sample
+frontends in [`../frontends`](../frontends/README.md): the TypeScript, Vue, React and .NET
+clients are generated from it, and the whole generated output is kept as snapshots under
+`tests/*/Snapshots/SampleBackend`. Besides the delivery flow it has controllers that exist
+for the tests: `Files` (uploads and downloads), `Items` (error bodies) and `Ping` (routes
+and enum wire formats).
+
+The snippet above uses a plain SignalR connection to show what is on the wire. A generated
+client replaces the strings with typed methods; see the sample frontends.

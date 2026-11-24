@@ -1,17 +1,17 @@
 # SignWeave Sample — React 18+ Frontend
 
-A React 18+ frontend implementing five screens (Restaurants → Details → Checkout → Order Tracking → Orders History) against the `../SampleBackend`, using a SignWeave-generated client.
+A React 18+ frontend implementing five screens (Restaurants → Details → Checkout → Order Tracking → Orders History) against [`../../SampleBackend`](../../SampleBackend/README.md), using a SignWeave-generated client.
 
 ## Prerequisites
 
-- **.NET 8 SDK** or later — to run the sample backend
-- **Node 20+** — for the Vite dev server
+- **.NET 10 SDK** — to run the sample backend and the generator
+- **Node.js 20.19 or later, or 22.12 or later** — for the Vite dev server (Vite 8)
 - **SignWeave CLI**, installed globally. Build it from this checkout, from the repository root, as the E2E workflow does:
   ```bash
   dotnet pack src/SignWeave.Cli -c Release -o ./local-feed /p:Version=1.0.0-local
   dotnet tool install -g SignWeave.Cli --version 1.0.0-local --add-source ./local-feed --configfile eng/ci-tool-nuget.config
   ```
-  A released CLI works as well. It comes from GitHub Packages and has to be installed from outside the checkout ("Getting the packages" in `docs/quickstart.md`). The `gen-client` script generates strictly (`--warnings-as-errors` with the accepted warnings in `../../SampleBackend/signweave.warnings-baseline`, see `docs/diagnostics.md`), which needs SignWeave 1.0.0-alpha.3 or later.
+  A released CLI works as well. It comes from GitHub Packages and has to be installed from outside the checkout (see [Getting the packages](../../../docs/quickstart.md#getting-the-packages)). The `gen-client` script generates strictly (`--warnings-as-errors` with the accepted warnings in `../../SampleBackend/signweave.warnings-baseline`, see `docs/diagnostics.md`), which needs SignWeave 1.0.0-alpha.3 or later.
 
 > **Inside the SignWeave repo?** If you do not have the global tool installed you can substitute the `signweave generate` invocation with `dotnet run --project ../../../src/SignWeave.Cli -- generate ...`. See the `gen-client` script in `package.json` for the exact arguments.
 
@@ -32,7 +32,7 @@ A React 18+ frontend implementing five screens (Restaurants → Details → Chec
 
    The `npm run dev` command automatically runs `gen-client` first (via the `predev` hook), which generates the typed client into `src/generated/`.
 
-3. Open [http://localhost:5174](http://localhost:5174).
+3. Open [http://localhost:5175](http://localhost:5175).
 
 ## Generated client
 
@@ -45,26 +45,26 @@ npm run gen-client
 This calls `signweave generate --project ../../SampleBackend/SampleBackend.csproj --config ../signweave.yaml --target react-app`. `react-app` is a consumer in [`../signweave.yaml`](../signweave.yaml) that uses the `react` adapter and writes to `src/generated`. The run emits:
 
 - `schema.ts` — all shared types
-- `rest-client.ts` — `RestaurantsClient`, `OrdersClient`
+- `rest-client.ts` — one client per controller: `RestaurantsClient`, `OrdersClient`, and `FilesClient`, `ItemsClient` and `PingClient`, which the app does not use
 - `hub-client.ts` — `OrderTrackingHubClient`
 - `runtime/http-adapter.ts` — the `HttpAdapter` interface
 - `runtime/http-client.ts` — `createHttpAdapter`, the adapter on `fetch` that `src/adapter.ts` creates
-- `hooks/useRestaurantsClient.ts` — memoised via `useMemo`, returns client instance
-- `hooks/useOrdersClient.ts`
+- `hooks/use<Controller>Client.ts` — one hook per controller, memoised via `useMemo`, returns the client instance
 - `hooks/useOrderTrackingHub.ts` — manages hub lifecycle via `useEffect` cleanup, returns `{ state, error, client }`
+- `.signweave-manifest.json` — the list of generated files, from which the next run knows what to delete
 
 ## CLI vs. MSBuild generation paths
 
 SignWeave supports two generation paths:
 
 - **CLI path** (this frontend): `signweave generate` runs as an npm pre-hook. Works with any npm-first toolchain; requires the `SignWeave.Cli` global tool.
-- **MSBuild path** (`vanilla-ts` and `blazor` frontends): a `Client.csproj` uses `SignWeave.Build` to trigger generation during `dotnet build`. No separate CLI install needed — the generator runs inside the .NET build pipeline.
+- **MSBuild path** (`vanilla-ts` and `blazor` frontends): a `Client.csproj` generates during `dotnet build`. Outside this repository it does so with the `SignWeave.Build` package, whose task runs inside the build. Inside this repository it runs the CLI from source instead (see those READMEs).
 
 For a full comparison and quickstart guide, see [`../../../docs/quickstart.md`](../../../docs/quickstart.md).
 
 ## Notes
 
-- Vite dev server runs on port **5174** (5173 is taken by the Vue sample).
-- The `build` script uses `vite build` only (no `tsc -b`). TypeScript type-checking is omitted from the build step because `tsc -b` follows imports into `src/generated/` despite the `exclude` in `tsconfig.app.json`, hitting the generator's known type-import gaps. The same trade-off applies to the Vue sample.
+- Vite dev server runs on port **5175** (5173 is the vanilla-ts sample, 5174 the Vue sample).
+- The `build` script uses `vite build` only (no `tsc -b`), so the build does not type-check; the same holds for the Vue sample. The generated code itself is type-checked under strict settings by the repository's tests.
 - React 19 is used (scaffolded by Vite); the generated hooks are compatible with React 18+.
 - `<StrictMode>` causes effects to run twice in development. The generated `useOrderTrackingHub` hook handles this via its `cancelled` flag, preventing duplicate state updates after cleanup.

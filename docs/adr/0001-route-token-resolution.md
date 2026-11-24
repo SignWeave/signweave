@@ -1,10 +1,9 @@
-# ADR 0001 — Route Token Resolution and `RouteOptions.LowercaseUrls`
+# ADR 0001: Route token resolution and `RouteOptions.LowercaseUrls`
 
-**Status:** Accepted  
-**Date:** 2026-07-03  
-**Issue:** P0b — `[controller]` route token not resolved in generated path literals
+Date: 2026-07-03
+Status: Accepted
 
----
+This record shares the number 0001 with [IR in C#, templates in Scriban](0001-ir-csharp-templates-scriban.md); it keeps it so existing links stay valid.
 
 ## Context
 

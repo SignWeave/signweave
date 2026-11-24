@@ -1,7 +1,7 @@
 # ADR 0027: Declared error arms read their body without throwing
 
 Date: 2026-10-10
-Status: Proposed
+Status: Accepted
 
 Amends ADR 0013 and ADR 0017.
 

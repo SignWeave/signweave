@@ -19,6 +19,8 @@ Filter resolution applies layers in this order, with later layers losing to earl
 
 Every IR node carries a `FilterMetadata` field naming the source of the include/exclude decision (e.g., `Source = "[ClientExclude] on Foo.Bar"`) so that `signweave inspect --explain` can show why something landed where it did.
 
+Note (state of 1.0.0-alpha.9): there is no `signweave inspect` command yet. `FilterMetadata` is recorded on the nodes that are generated; an excluded node is not recorded anywhere (#83).
+
 ## Consequences
 
 - Easier: developers can override a config policy at the call site by sticking an attribute on the type, without editing config; the precedence is intuitive ("most local wins") and matches conventions in similar tools.

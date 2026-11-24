@@ -13,6 +13,8 @@ Two approaches are viable for filling those gaps: (a) reference an external runt
 
 SignWeave emits the necessary polyfills as source code into the generated output, gated behind feature-detection. The generated client introduces no runtime polyfill dependency.
 
+Note (state of 1.0.0-alpha.9): the generated csproj references more than the SignalR client. It names `Microsoft.Extensions.Options` and `Microsoft.Extensions.DependencyInjection.Abstractions` for the façade (ADR 0012), and `System.Text.Json` and `Microsoft.Bcl.AsyncInterfaces` where the target framework does not have them. None of them is a polyfill package, so the decision stands.
+
 ## Consequences
 
 - Easier: the generated NuGet package has zero runtime dependencies beyond `Microsoft.AspNetCore.SignalR.Client`; consumers can audit exactly what polyfills are present in their build; no transitive package conflicts with consumer projects that also use a polyfill library.

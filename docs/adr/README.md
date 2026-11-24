@@ -38,14 +38,14 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0001 — IR in C#, templates in Scriban](0001-ir-csharp-templates-scriban.md)
 - [ADR 0002 — Nullability and optionality are two orthogonal flags](0002-nullability-optionality-orthogonal.md)
 - [ADR 0003 — C# source is the only input format for v1](0003-csharp-source-only-input.md)
-- [ADR 0004 — Filter precedence: Attribute > Config > Default](0004-filter-precedence.md)
+- [ADR 0004 — Filter precedence is Attribute > Config > Default](0004-filter-precedence.md)
 - [ADR 0005 — The .NET adapter emits a single multi-target csproj](0005-dotnet-multitarget-csproj.md)
 - [ADR 0006 — Polyfills are emitted as source code, not pulled in via NuGet](0006-emit-polyfills-as-source.md)
 - [ADR 0007 — Frontend-framework adapters compose on top of the TypeScript adapter](0007-adapter-composition.md)
 - [ADR 0008 — SignalR hubs must use `Hub<TClient>` or be annotated with `[HubReceiver]`](0008-signalr-hub-tclient-required.md)
 - [ADR 0009 — Enum naming policy is detected by parsing `Program.cs`](0009-enum-naming-from-programcs.md)
 - [ADR 0010 — Polymorphic types with non-uniform discriminator property names are a validator error](0010-polymorphism-discriminator-uniformity.md)
-- [ADR 0011 — Build integration ships as a standalone MSBuild-Task DLL, not a tool-wrapper or source-generator](0011-msbuild-integration-model.md)
+- [ADR 0011 — MSBuild integration model](0011-msbuild-integration-model.md)
 - [ADR 0012 — The .NET adapter emits a unified-client façade](0012-dotnet-unified-client-facade.md)
 - [ADR 0013 — Multi-status REST responses as discriminated results](0013-multistatus-rest-responses.md)
 - [ADR 0014 — Emit types from referenced source projects](0014-emit-referenced-project-types.md)
@@ -71,3 +71,5 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0034 — A shipped HTTP adapter, per-call options and `FileResponse` for downloads](0034-shipped-http-adapter-options-and-file-response.md)
 
 Note: [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under the number 0001 as well. It keeps that number so existing links stay valid.
+
+A record is not rewritten when the code moves on. Where a record names something the code does not have, or no longer has, a note in it says so.
