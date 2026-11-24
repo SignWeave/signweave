@@ -246,8 +246,8 @@ internal static class AppAuthorizationDetector
 
         // Policy names. Policies are not resolved, so a named one may require more than an
         // authenticated user: 401 and 403, as for [Authorize(Policy = …)] (ADR 0018).
-        var semanticModel = compilation.GetSemanticModel(invocation.SyntaxTree);
-        if (arguments.All(a => semanticModel.GetConstantValue(a.Expression) is { HasValue: true, Value: string }))
+        var semanticModel = ConfigurationLambda.ModelFor(invocation, compilation);
+        if (arguments.All(a => semanticModel?.GetConstantValue(a.Expression) is { HasValue: true, Value: string }))
             return RequiredAuthorization.Policy;
 
         if (arguments.Count != 1)
@@ -334,7 +334,8 @@ internal static class AppAuthorizationDetector
     /// </summary>
     private static bool IsSchemeName(ExpressionSyntax argument, Compilation compilation)
         => argument is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression }
-            || compilation.GetSemanticModel(argument.SyntaxTree).GetTypeInfo(argument).Type is { SpecialType: SpecialType.System_String };
+            // In a helper of a referenced project the tree belongs to that project's compilation.
+            || ConfigurationLambda.ModelFor(argument, compilation)?.GetTypeInfo(argument).Type is { SpecialType: SpecialType.System_String };
 
     /// <summary><c>policy =&gt; policy.RequireX(…)</c>: the builder calls in the lambda.</summary>
     private static RequiredAuthorization? BuilderLambda(SyntaxNode body)

@@ -27,9 +27,9 @@ public sealed class AppWideResponseTests
         }
         """;
 
-    private static ExtractionResult Extract(string setup, string? yaml = null, string helpers = "")
+    private static ExtractionResult Extract(string setup, string? yaml = null, string helpers = "", string? library = null)
     {
-        var compilation = CompilationFixture.Build($$"""
+        var compilation = Compile(library, $$"""
             using System;
             using Microsoft.AspNetCore.Authorization;
             using Microsoft.AspNetCore.Builder;
@@ -70,6 +70,9 @@ public sealed class AppWideResponseTests
             Config = yaml is null ? null : ConfigLoader.Parse(yaml),
         });
     }
+
+    private static Microsoft.CodeAnalysis.CSharp.CSharpCompilation Compile(string? library, string source)
+        => library is null ? CompilationFixture.Build(source) : CompilationFixture.BuildWithProjectReference(library, source);
 
     /// <summary>The arms of an operation as <c>status:Body</c>, <c>?</c> behind an optional body.</summary>
     private static string[] Arms(ExtractionResult result, string operation)
@@ -400,5 +403,33 @@ public sealed class AppWideResponseTests
     public void Nothing_Is_Read_For_A_Backend_Without_Controllers_Or_Without_These_Calls()
     {
         Assert.DoesNotContain(Extract("").Diagnostics, d => d.Code == "SW2009");
+    }
+
+    [Theory]
+    // Review of #194: a policy set by a helper of a referenced project is in a syntax tree of
+    // another compilation, which has to be asked for its semantic model.
+    [InlineData("services.AddAuthorization(o => Shared.Policies.Fallback(o));")]
+    [InlineData("services.AddAuthorization(o => Shared.Policies.WithScheme(o));")]
+    public void A_Fallback_Policy_Set_By_A_Helper_Of_A_Referenced_Project_Is_Read(string setup)
+    {
+        var result = Extract(setup, library: """
+            using Microsoft.AspNetCore.Authorization;
+
+            namespace Shared;
+
+            public static class Policies
+            {
+                private const string Scheme = "Bearer";
+
+                public static void Fallback(AuthorizationOptions options)
+                    => options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+
+                public static void WithScheme(AuthorizationOptions options)
+                    => options.FallbackPolicy = new AuthorizationPolicyBuilder(Scheme).RequireAuthenticatedUser().Build();
+            }
+            """);
+
+        Assert.Equal(["200:Order", "401"], Arms(result, "Plain"));
+        Assert.Empty(Unreadable(result));
     }
 }

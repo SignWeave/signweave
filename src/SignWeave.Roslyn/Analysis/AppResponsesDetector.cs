@@ -203,7 +203,15 @@ internal static class AppResponsesDetector
     /// <summary>Reads the response types added to a filter collection in <paramref name="body"/>.</summary>
     private static void ReadFilters(SyntaxNode body, Compilation compilation, Findings findings)
     {
-        var semanticModel = compilation.GetSemanticModel(body.SyntaxTree);
+        // A helper of a referenced project is read with that project's model; the backend's
+        // compilation does not own its syntax tree. Without a model a response type that is
+        // written there counts as found and not read.
+        if (ConfigurationLambda.ModelFor(body, compilation) is not { } semanticModel)
+        {
+            findings.Unreadable |= body.ToString().Contains("ProducesResponseType", StringComparison.Ordinal);
+            return;
+        }
+
         foreach (var call in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
         {
             // filters.Add(filter[, order]) and filters.Insert(index, filter).

@@ -36,9 +36,9 @@ public sealed class GlobalArmTests
         });
         """;
 
-    private static ExtractionResult Extract(string registration, string controller = Controller, SignWeaveConfig? config = null, string helpers = "")
+    private static ExtractionResult Extract(string registration, string controller = Controller, SignWeaveConfig? config = null, string helpers = "", string? library = null)
     {
-        var compilation = CompilationFixture.Build($$"""
+        var compilation = Compile(library, $$"""
             using System;
             using Microsoft.AspNetCore.Authorization;
             using Microsoft.AspNetCore.Http;
@@ -79,6 +79,9 @@ public sealed class GlobalArmTests
             Config = config,
         });
     }
+
+    private static Microsoft.CodeAnalysis.CSharp.CSharpCompilation Compile(string? library, string source)
+        => library is null ? CompilationFixture.Build(source) : CompilationFixture.BuildWithProjectReference(library, source);
 
     /// <summary>The arms of an operation as <c>status:Body</c>, <c>?</c> behind an optional body.</summary>
     private static string[] Arms(ExtractionResult result, string operation)
@@ -410,5 +413,29 @@ public sealed class GlobalArmTests
                 """);
 
         Assert.Equal(["200:Order"], Arms(result, "Get"));
+    }
+
+    [Theory]
+    // #194, review: a helper of a referenced project has its syntax in another compilation,
+    // which has to be asked for its semantic model. Asking the backend's own failed the run.
+    [InlineData("services.AddControllers(options => Shared.Errors.Add(options));")]
+    [InlineData("services.AddControllers(options => Shared.Errors.AddTo(options.Filters));")]
+    public void A_Global_Filter_Added_By_A_Helper_Of_A_Referenced_Project_Is_Read(string registration)
+    {
+        var result = Extract(registration, library: """
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.AspNetCore.Mvc.Filters;
+
+            namespace Shared;
+
+            public static class Errors
+            {
+                public static void Add(MvcOptions options) => options.Filters.Add(new ProducesResponseTypeAttribute(typeof(void), 500));
+                public static void AddTo(FilterCollection filters) => filters.Add(new ProducesResponseTypeAttribute(typeof(void), 500));
+            }
+            """);
+
+        Assert.Equal(["200:Order", "500"], Arms(result, "Get"));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2009");
     }
 }
