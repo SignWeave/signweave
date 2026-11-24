@@ -91,6 +91,76 @@ public sealed class ExtractionWithConfigTests
     }
 
     [Fact]
+    public void Config_Exclude_Removes_A_Controller_Named_By_Its_Full_Name()
+    {
+        // #193: a pattern names a type, so it can leave out one controller. This is how a
+        // hand-written client and a generated one coexist while a project moves over.
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace Test.Api;
+
+            public sealed record Order(int Id);
+            public sealed record Customer(int Id);
+
+            [ApiController, Route("orders")]
+            public sealed class OrdersController : ControllerBase
+            {
+                [HttpGet] public ActionResult<Order> Get() => default!;
+            }
+
+            [ApiController, Route("customers")]
+            public sealed class CustomersController : ControllerBase
+            {
+                [HttpGet] public ActionResult<Customer> Get() => default!;
+            }
+            """);
+
+        var config = new SignWeaveConfig
+        {
+            Targets = new List<TargetConfig>
+            {
+                new TargetConfig { Name = "typescript", Exclude = new List<string> { "Test.Api.OrdersController" } },
+            },
+        };
+
+        var result = SymbolExtractor.ExtractFromCompilation(compilation, Options(config));
+
+        Assert.Equal(["Customers"], result.Model.Rest.Select(r => r.Name));
+        Assert.Contains(result.Model.Types, t => t.Name == "Customer");
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code != "SW1001");
+    }
+
+    [Fact]
+    public void Config_Exclude_Removes_A_Hub_Named_By_Its_Full_Name()
+    {
+        var compilation = CompilationFixture.Build("""
+            using System.Threading.Tasks;
+            using Microsoft.AspNetCore.SignalR;
+
+            namespace Test.Api;
+
+            public interface IFeedClient { Task Tick(int count); }
+            public sealed class FeedHub : Hub<IFeedClient> { public Task Send(int count) => Task.CompletedTask; }
+
+            public interface IAdminClient { Task Notify(string text); }
+            public sealed class AdminHub : Hub<IAdminClient> { public Task Kick(string user) => Task.CompletedTask; }
+            """);
+
+        var config = new SignWeaveConfig
+        {
+            Targets = new List<TargetConfig>
+            {
+                new TargetConfig { Name = "typescript", Exclude = new List<string> { "Test.Api.AdminHub" } },
+            },
+        };
+
+        var model = SymbolExtractor.ExtractFromCompilation(compilation, Options(config)).Model;
+
+        Assert.Equal(["Feed"], model.Hubs.Select(h => h.Name));
+    }
+
+    [Fact]
     public void ClientRename_Changes_Emitted_Name()
     {
         var compilation = CompilationFixture.Build("""

@@ -143,6 +143,35 @@ targets:
 
 Renaming works through `[ClientRename]` on the type or member; `signweave.yaml` has no rename key yet. Unknown or misspelled keys produce warning `SW5001` (see [diagnostics.md](diagnostics.md)).
 
+### Leaving out single controllers and hubs
+
+A pattern is matched against the full name of a type, so it can name one controller or hub as well as a namespace:
+
+```yaml
+targets:
+  - name: typescript
+    exclude:
+      - "MyCompany.Api.OrdersController"    # this controller gets no client
+      - "MyCompany.Api.Legacy.**"           # nor does anything in this namespace
+```
+
+This is the way to move to a generated client step by step: exclude the controllers a hand-written client still covers, and take them off the list one at a time.
+
+- **Prefer `exclude` for this.** `include` applies to DTOs as well: a list that names only controllers leaves their DTOs out, and the client then types them as `unknown` (warning `SW4002`). An `include` list has to cover the DTO namespaces too.
+- **The DTOs of an excluded controller are still generated** when nothing else uses them. They are unused types in `schema.ts`, not an error.
+- `[ClientExclude]` on the controller does the same from the source, for every consumer or for the targets it names.
+
+### Lower-case paths (`routeOptions.lowercaseUrls`)
+
+A `[controller]` token is replaced by the name of the controller as it is written, so `[Route("api/[controller]")]` on `OrdersController` gives `/api/Orders`. ASP.NET Core matches paths without regard to case, so that works. If the backend sets `RouteOptions.LowercaseUrls` and you want the client to send the paths the backend generates itself (the ones in its OpenAPI document, its logs and its redirects), mirror the setting:
+
+```yaml
+routeOptions:
+  lowercaseUrls: true
+```
+
+It is not detected from `Program.cs`. As in ASP.NET Core, it lower-cases the whole path, the written parts of a template as well as what replaces a token: `[Route("Api/V1/[controller]")]` gives `/api/v1/orders`. The names of route placeholders stay as they are, and so do the values a caller passes for them.
+
 ### Consumers: `name`, `adapter`, `output`
 
 Each entry under `targets:` is a **consumer**: one generated client with its own surface (ADR 0022).
@@ -342,6 +371,31 @@ export function createFetchAdapter(baseUrl: string): HttpAdapter {
 }
 ```
 
+### A token for some clients only
+
+A client is created per controller and takes the adapter it sends with. An API with anonymous and authenticated endpoints therefore needs no switch inside one adapter: wrap the plain one, and give each client the adapter that fits.
+
+```ts
+export function withBearer(inner: HttpAdapter, token: () => string | undefined): HttpAdapter {
+    return {
+        request(req) {
+            const value = token();
+            return inner.request(value ? { ...req, headers: { ...req.headers, Authorization: `Bearer ${value}` } } : req);
+        },
+    };
+}
+
+const anonymous = createFetchAdapter(baseUrl);
+const authenticated = withBearer(anonymous, () => session.token);
+
+const auth = createAuthClient(anonymous);            // login, refresh
+const orders = createOrdersClient(authenticated);
+```
+
+Which operations need a token is in the generated types: an operation behind `[Authorize]` has a `{ status: 401 }` arm, an anonymous one has none (see [401 and 403 from `[Authorize]`](#401-and-403-from-authorize)). A controller that mixes both takes the authenticated adapter; a token on an anonymous call does no harm.
+
+The same wrapping is the place for what happens after a 401, such as refreshing the token once and repeating the request. SignWeave does not ship that yet.
+
 The client reads each body exactly once, with `text()` for JSON and `blob()` for files. An adapter that wraps another HTTP library must provide the same four members. `headers.get("Content-Type")` decides whether an error body is parsed (ADR 0027), so it has to report the response's real content type, or `null`. A `FormData` request body must be passed on without a `Content-Type` header; the platform adds one with the multipart boundary.
 
 ## File downloads
@@ -421,9 +475,26 @@ Every warning has a stable code and names what it's about, e.g. `warning SW2002:
 
 - `--warnings-as-errors`: any warning fails the run, and nothing is written.
 - `--warnings-baseline <file>`: the warnings listed in the file (`CODE subject` per line) are accepted, and any other warning fails. `--update-warnings-baseline` writes the current warnings into it.
+  - This is how to accept a warning in one place and keep it an error everywhere else: the subject is the operation, the type or the config key, so `SW2004 Orders.Cancel` accepts the two bodies of that one operation.
+  - A baseline is strict by itself. `--warnings-as-errors` adds nothing to it.
 - With `SignWeave.Build`, use MSBuild's `MSBuildWarningsAsErrors` / `MSBuildWarningsAsMessages` with the codes.
 
 All codes are listed in [diagnostics.md](diagnostics.md).
+
+### Is the committed client up to date?
+
+If the generated files are committed, CI can fail when the backend changed and nobody regenerated. Generate in CI and let git compare (a check built into the CLI is planned):
+
+```
+dotnet build path/to/Backend.csproj
+signweave generate --project path/to/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline
+test -z "$(git status --porcelain -- path/to/generated)" || { git status --short -- path/to/generated; exit 1; }
+```
+
+- **Build first.** The generator reads referenced projects from their compiled assemblies.
+- **`git status --porcelain`** lists changed, deleted and new files. `git diff --exit-code` alone would miss a new file, which is untracked. The command prints nothing and always exits 0, so the line above fails the job itself when there is output (a POSIX shell; in PowerShell: `if (git status --porcelain -- path/to/generated) { exit 1 }`).
+- **The same tool version as locally.** A generated file names the version that wrote it in its first line, so another version is a difference. Pin it, for example as a local tool in `.config/dotnet-tools.json`.
+- **Cache** the NuGet packages (`~/.nuget/packages`) as for any .NET build. The generator has no cache of its own.
 
 ## `TypedResults` and `Results<…>` in controllers: two JSON option sets
 
