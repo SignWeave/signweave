@@ -73,6 +73,41 @@ public sealed record RestParameter
     public bool IsNullable { get; init; }
 
     public object? DefaultValue { get; init; }
+
+    /// <summary>
+    /// Set for a query object (ADR 0031): an object the action binds from the query with
+    /// <c>[FromQuery]</c>. The parameter stays one parameter of the client method, typed by
+    /// <see cref="Type"/>; the client sends one query value per member listed here, and nothing
+    /// under the parameter's own name. Null for a parameter that is one value.
+    /// </summary>
+    public IReadOnlyList<RestQueryMember>? QueryMembers { get; init; }
+}
+
+/// <summary>
+/// One member of a query object (ADR 0031): a field of the object's record and the query key
+/// model binding reads it from. A member is a value, a collection of values, or a nested object
+/// with <see cref="Members"/> of its own. Members a flat query cannot carry are not listed.
+/// </summary>
+public sealed record RestQueryMember
+{
+    /// <summary>The <see cref="FieldShape.Name"/> of the field on the record that holds the member.</summary>
+    public required string Field { get; init; }
+
+    /// <summary>
+    /// The whole query key, as model binding reads it: the property name or its explicit binder
+    /// name, behind the keys of the objects around it and behind the parameter's prefix where it
+    /// needs one, e.g. <c>Page</c>, <c>Sort.Field</c>, <c>filter.Page</c>. It is not the JSON
+    /// wire name. For a nested object it is the prefix of its members' keys.
+    /// </summary>
+    public required string Key { get; init; }
+
+    public required TypeRef Type { get; init; }
+
+    /// <summary>Whether the member may be null in the object the caller passes; a null member is not sent.</summary>
+    public bool IsNullable { get; init; }
+
+    /// <summary>The members of a nested object; null for a value or a collection of values.</summary>
+    public IReadOnlyList<RestQueryMember>? Members { get; init; }
 }
 
 public enum RestParameterLocation

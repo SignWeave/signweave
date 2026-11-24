@@ -42,6 +42,8 @@
     <!-- The backend of UrlValueRoundTripTests: compiled into the tests to be hosted, and
          embedded so the client is generated from the same source. -->
     <EmbeddedResource Include="Integration\UrlValueEcho.cs" LogicalName="UrlValueEcho.cs" />
+    <!-- Likewise the backend of QueryObjectRoundTripTests. -->
+    <EmbeddedResource Include="Integration\QueryObjectEcho.cs" LogicalName="QueryObjectEcho.cs" />
   </ItemGroup>
 
   <ItemGroup>

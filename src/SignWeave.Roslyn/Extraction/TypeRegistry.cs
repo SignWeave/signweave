@@ -38,6 +38,9 @@ internal sealed class TypeRegistry
 
     public bool IsDefined(TypeId id) => _definitionsById.ContainsKey(id.Value);
 
+    /// <summary>The definition registered for an id, or null when the model has none for it.</summary>
+    public TypeDefinition? DefinitionFor(TypeId id) => _definitionsById.GetValueOrDefault(id.Value);
+
     public void Register(TypeDefinition definition)
     {
         _definitionsById[definition.Id.Value] = definition;

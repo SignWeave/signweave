@@ -98,11 +98,12 @@ internal static class RestClientEmitter
     {
         var sb = new StringBuilder();
         var lookups = new EnumMemberLookups(model, typeNames);
+        var fields = new QueryObjectFields(model);
 
         foreach (var resource in model.Rest)
         {
             AppendInterface(sb, resource, typeNames);
-            AppendFactory(sb, resource, typeNames, lookups);
+            AppendFactory(sb, resource, typeNames, lookups, fields);
         }
 
         // The lookups the methods above call come first in the file.
@@ -126,7 +127,8 @@ internal static class RestClientEmitter
         sb.AppendLine("}").AppendLine();
     }
 
-    private static void AppendFactory(StringBuilder sb, RestResource resource, TypeNameResolver typeNames, EnumMemberLookups lookups)
+    private static void AppendFactory(
+        StringBuilder sb, RestResource resource, TypeNameResolver typeNames, EnumMemberLookups lookups, QueryObjectFields fields)
     {
         sb.Append("export function create").Append(resource.Name)
           .Append("Client(adapter: HttpAdapter): ").Append(resource.Name).AppendLine("Client {");
@@ -144,7 +146,7 @@ internal static class RestClientEmitter
             sb.Append("        async ").Append(LowerFirst(op.Name)).Append('(');
             sb.Append(BuildParameterList(op, typeNames));
             sb.Append("): Promise<").Append(BuildReturnType(op, typeNames)).AppendLine("> {");
-            AppendOperationBody(sb, resource, op, typeNames, names, lookups);
+            AppendOperationBody(sb, resource, op, typeNames, names, lookups, fields);
             sb.AppendLine("        },");
         }
 
@@ -152,7 +154,8 @@ internal static class RestClientEmitter
     }
 
     private static void AppendOperationBody(
-        StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, EnumMemberLookups lookups)
+        StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, EnumMemberLookups lookups,
+        QueryObjectFields fields)
     {
         var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
         var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
@@ -160,6 +163,11 @@ internal static class RestClientEmitter
         // Build path with substitution.
         var fullPath = "/" + Combine(resource.RoutePrefix, op.Path);
         var pathExpr = BuildPathExpression(fullPath, pathParams, names, new HashSet<string>(), lookups);
+
+        // A query object none of whose members can be sent is a parameter the method never
+        // reads, which a consumer's compiler may refuse (noUnusedParameters).
+        foreach (var q in queryParams.Where(q => q.QueryMembers is { Count: 0 }))
+            sb.Append("            void ").Append(names.Parameter(q)).AppendLine(";");
 
         if (op.Form is { IsRaw: false } form)
             AppendFormData(sb, form, names, lookups);
@@ -175,6 +183,13 @@ internal static class RestClientEmitter
             sb.AppendLine("                query: {");
             foreach (var q in queryParams)
             {
+                if (q.QueryMembers is { } members)
+                {
+                    // A query object (ADR 0031): one entry per member, none under its own name.
+                    AppendQueryMembers(sb, members, q.Type, names.Parameter(q), names.Parameter(q), lookups, fields);
+                    continue;
+                }
+
                 sb.Append("                    ").Append(Key(q.Name)).Append(": ");
                 sb.Append(QueryValueExpression(q, names.Parameter(q), lookups));
                 sb.AppendLine(",");
@@ -313,6 +328,46 @@ internal static class RestClientEmitter
         return resp.IsBodyOptional
             ? $"{{ const {text} = await {response}.text(); return {text} ? {{ status: {status}, body: JSON.parse({text}) as {type} }} : {{ status: {status} }}; }}"
             : $"return {{ status: {status}, body: JSON.parse(await {response}.text()) as {type} }};";
+    }
+
+    /// <summary>
+    /// The query entries of a query object's members (ADR 0031): each under the key model
+    /// binding reads, a nested object member by member.
+    /// </summary>
+    /// <param name="sb">Receives one line per value.</param>
+    /// <param name="members">The members of the object.</param>
+    /// <param name="owner">The object's type, whose interface names the properties.</param>
+    /// <param name="guarded">The object as an optional chain, which is undefined when a link is missing.</param>
+    /// <param name="plain">The object as a plain chain, for where the entry has checked that it is there.</param>
+    /// <param name="lookups">The enum lookups of the file.</param>
+    /// <param name="fields">Names the property of a member.</param>
+    private static void AppendQueryMembers(
+        StringBuilder sb, IReadOnlyList<RestQueryMember> members, TypeRef owner, string guarded, string plain,
+        EnumMemberLookups lookups, QueryObjectFields fields)
+    {
+        foreach (var member in members)
+        {
+            // Every link is optional: at run time the declared types guarantee nothing, and a
+            // member that is null or undefined is left out, like a plain query value.
+            var property = fields.PropertyName(owner, member.Field);
+            var guardedValue = guarded + "?" + (IsIdentifier(property) ? "." + property : ".[\"" + property + "\"]");
+            var plainValue = plain + Access(property);
+            if (member.Members is { } nested)
+            {
+                AppendQueryMembers(sb, nested, member.Type, guardedValue, plainValue, lookups, fields);
+                continue;
+            }
+
+            var element = member.Type switch
+            {
+                ListTypeRef list => list.Element,
+                ArrayTypeRef array => array.Element,
+                _ => null,
+            };
+            sb.Append("                    ").Append(Key(member.Key)).Append(": ").Append(guardedValue).Append(" == null ? undefined : ");
+            sb.Append(element is null ? lookups.Text(member.Type, plainValue) : $"{plainValue}.map((v) => {lookups.Text(element, "v")})");
+            sb.AppendLine(",");
+        }
     }
 
     private static string QueryValueExpression(RestParameter p, string name, EnumMemberLookups lookups)

@@ -40,6 +40,24 @@ _Avoid_: route value (that is what the server reads after routing and decoding)
 A path segment that is exactly `.` or `..`. A URL parser resolves it instead of sending it.
 _Avoid_: relative segment, traversal
 
+### Queries
+
+**Query object**:
+An operation parameter that is an object the action binds from the query with `[FromQuery]`. It is one parameter of the client method and is sent member by member.
+_Avoid_: complex query parameter, query DTO, filter object (that is one application's use of it)
+
+**Query member**:
+One member of a query object that a client sends: a value, a collection of values, or a nested object with members of its own.
+_Avoid_: query field, sub-parameter
+
+**Query key**:
+The name a value has in the query, as model binding reads it. For a query member it is the property name or its explicit binder name, behind the keys of the objects around it. It is not the wire name.
+_Avoid_: query name, parameter name (that is the name in the method's signature)
+
+**Key prefix**:
+The name in front of every key of a query object (`filter.Page`): the parameter's name, or its explicit binder name. A query object has it only where model binding would read the query wrongly without it.
+_Avoid_: model name, namespace
+
 ### Responses
 
 **Response arm**:

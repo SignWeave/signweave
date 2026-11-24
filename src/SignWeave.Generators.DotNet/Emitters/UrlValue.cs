@@ -86,7 +86,7 @@ internal static class UrlValue
         => model.Types.Any(t => t.Id == named.Target && t is EnumType);
 
     /// <summary>Whether the type is a C# value type in the generated client, so that its nullable form is <c>Nullable&lt;T&gt;</c>.</summary>
-    private static bool IsValueType(TypeRef type, Model model) => type switch
+    public static bool IsValueType(TypeRef type, Model model) => type switch
     {
         PrimitiveRef { Kind: var kind } => kind is not (PrimitiveKind.String or PrimitiveKind.Uri or PrimitiveKind.Bytes or PrimitiveKind.Object),
         NamedTypeRef named => IsEnum(named, model),

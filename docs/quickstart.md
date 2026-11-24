@@ -279,6 +279,43 @@ A `{placeholder}` in an action's template, or in the controller's `[Route]` pref
   - `.` or `..` as a whole segment, also as one segment of a catch-all value: a URL resolves them instead of sending them. As part of a segment they are sent (`v{version}` with `..` is `v..`).
   - A leading `/` in a catch-all value that starts the path (`{**rest}` without a prefix): it would name another root, or another host.
 
+## Query objects (`[FromQuery]` on an object)
+
+An object an action binds from the query stays one parameter of the client method. The client sends it member by member, under the keys ASP.NET Core's model binding reads (ADR 0031).
+
+```csharp
+public sealed class ItemFilter
+{
+    public string? Text { get; set; }
+    public int Page { get; set; } = 1;
+    public SortOrder Order { get; set; }
+    public List<string>? Tags { get; set; }
+    public Sorting? Sort { get; set; }                       // Field, Order
+    [FromQuery(Name = "q")] public string? Search { get; set; }
+}
+
+[HttpGet] public ActionResult<ItemDto[]> List([FromQuery] ItemFilter filter) => ...;
+```
+
+```ts
+await items.list({ page: 2, order: "descending", tags: ["a", "b"], sort: { field: "name" }, search: "x" });
+// GET /items?Page=2&Order=Descending&Tags=a&Tags=b&Sort.Field=name&q=x
+```
+
+```csharp
+await client.Rest.Items.ListAsync(new ItemFilter(Text: null, Page: 2, Order: SortOrder.Descending, Tags: ["a", "b"], Sort: new Sorting("name", null), Search: "x"));
+```
+
+- **Keys** are the C# property names, or the explicit name on a property (`[FromQuery(Name = …)]`, `[BindProperty(Name = …)]`, `[ModelBinder(Name = …)]`). They are not the JSON wire names: model binding does not know the JSON naming policy. You pass the object as its generated type has it, in TypeScript with the wire names.
+- **Values** are written as plain query values are: an enum by its C# member name, numbers and dates invariantly. A member that is `null` or `undefined` is left out. A collection of values is a repeated key, a nested object is dot notation.
+- **Prefix:** keys have no prefix, unless the query would be read wrongly without one. Then every key of the object gets the parameter's name in front (`filter.Page=2`):
+  - the parameter has an explicit name (`[FromQuery(Name = "f")]` gives `f.Page=2`);
+  - another query object or a plain query parameter of the action has the same key;
+  - a key is the parameter's name or starts with it, for example a member `Term` of a parameter `term`.
+- **Not sent:** a value in a property without a public setter, and a property with `[BindNever]` or `[JsonIgnore]`. The binder does not read the first two, and the client's type does not have the third.
+- **Left out with warning `SW2007`:** a collection of objects, a dictionary, an object that contains itself and a type without a known text. A flat query cannot carry them.
+- **Only an explicit `[FromQuery]`** makes an object a query object.
+
 ## 401 and 403 from `[Authorize]`
 
 The authentication/authorization middleware answers before your action runs, so its 401 and 403 aren't in the action's `Results<…>`. SignWeave derives them from the same metadata ASP.NET evaluates: `[Authorize]` and subclasses of `AuthorizeAttribute` on the action, the controller and its base classes.

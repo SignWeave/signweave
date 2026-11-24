@@ -500,26 +500,70 @@ internal static class RestClientEmitter
     /// </summary>
     private static void AppendQueryPairs(StringBuilder sb, RestMethodNames names, RestParameter q, Model model)
     {
-        const string Escape = "global::System.Uri.EscapeDataString";
         var parameter = CSharpIdentifier.Escape(q.Name);
-        // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
-        var nullable = q.IsNullable || !q.IsRequired;
-        var indent = nullable ? "            " : "        ";
-        if (nullable)
-            sb.AppendLine($"        if ({parameter} is not null)");
-
-        var add = $"{names.Query}.Add(\"{q.Name}=\" + {Escape}";
-        var (element, elementNullable) = q.Type switch
+        if (q.QueryMembers is { } members)
         {
-            _ when UrlValue.IsBytes(q.Type) => (null, false),
+            // A query object (ADR 0031) adds one pair per member that is not null. The object
+            // itself is checked whatever the signature says: nothing keeps a caller from passing null.
+            AppendQueryMembers(sb, "        ", names, parameter, members, model);
+            return;
+        }
+
+        // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
+        AppendQueryValue(sb, "        ", names, q.Name, parameter, q.Type, canBeNull: q.IsNullable || !q.IsRequired, model);
+    }
+
+    /// <summary>
+    /// Adds the pairs of a query object's members (ADR 0031), inside a check that the object is
+    /// there: each value under its own key, a nested object member by member.
+    /// </summary>
+    private static void AppendQueryMembers(
+        StringBuilder sb, string indent, RestMethodNames names, string holder, IReadOnlyList<RestQueryMember> members, Model model)
+    {
+        sb.AppendLine($"{indent}if ({holder} is not null)");
+        sb.AppendLine($"{indent}{{");
+        foreach (var member in members)
+        {
+            var value = holder + "." + CSharpIdentifier.Escape(member.Field);
+            if (member.Members is { } nested)
+            {
+                AppendQueryMembers(sb, indent + "    ", names, value, nested, model);
+                continue;
+            }
+
+            // A reference is checked even where the record does not admit null: a null member is left out.
+            var canBeNull = member.IsNullable || !UrlValue.IsValueType(member.Type, model);
+            AppendQueryValue(sb, indent + "    ", names, global::System.Uri.EscapeDataString(member.Key), value, member.Type, canBeNull, model);
+        }
+        sb.AppendLine($"{indent}}}");
+    }
+
+    /// <summary>
+    /// Adds the <c>key=value</c> pair of one value, or one pair per element for a collection.
+    /// A value that is null adds nothing.
+    /// </summary>
+    private static void AppendQueryValue(
+        StringBuilder sb, string indent, RestMethodNames names, string key, string value, TypeRef type, bool canBeNull, Model model)
+    {
+        const string Escape = "global::System.Uri.EscapeDataString";
+        if (canBeNull)
+        {
+            sb.AppendLine($"{indent}if ({value} is not null)");
+            indent += "    ";
+        }
+
+        var add = $"{names.Query}.Add(\"{key}=\" + {Escape}";
+        var (element, elementNullable) = type switch
+        {
+            _ when UrlValue.IsBytes(type) => (null, false),
             ListTypeRef list => (list.Element, list.ElementNullable),
             ArrayTypeRef array => (array.Element, array.ElementNullable),
             _ => (null, false),
         };
         if (element is null)
         {
-            var value = nullable ? UrlValue.Unwrap(parameter, q.Type, model) : parameter;
-            sb.AppendLine($"{indent}{add}({UrlValue.Text(value, q.Type, model)}));");
+            var unwrapped = canBeNull ? UrlValue.Unwrap(value, type, model) : value;
+            sb.AppendLine($"{indent}{add}({UrlValue.Text(unwrapped, type, model)}));");
             return;
         }
 
@@ -527,7 +571,7 @@ internal static class RestClientEmitter
         // expects repeated keys and does not split comma-joined values. An empty collection
         // adds no pair; a null element adds an empty value.
         var text = elementNullable ? UrlValue.TextOrEmpty(names.Item, element, model) : UrlValue.Text(names.Item, element, model);
-        sb.AppendLine($"{indent}foreach (var {names.Item} in {parameter})");
+        sb.AppendLine($"{indent}foreach (var {names.Item} in {value})");
         sb.AppendLine($"{indent}    {add}({text}));");
     }
 

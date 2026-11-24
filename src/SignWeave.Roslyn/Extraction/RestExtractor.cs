@@ -157,6 +157,8 @@ internal static class RestExtractor
         var routeParamNames = ExtractRouteParamNames(path.StartsWith('/') ? path : routePrefix + "/" + path);
 
         var parameters = new List<RestParameter>();
+        // The query parameters as model binding reads them: their keys, and the objects among them.
+        var queryBindings = new List<(int Index, string BinderName, QueryObject? Object)>();
         RestBody? body = null;
 
         foreach (var param in method.Parameters)
@@ -202,6 +204,10 @@ internal static class RestExtractor
             // Default: Query.
             location ??= RestParameterLocation.Query;
 
+            // An object under an explicit [FromQuery] is sent member by member (#29, ADR 0031).
+            if (location == RestParameterLocation.Query)
+                queryBindings.Add((parameters.Count, QueryObjects.BinderName(param), QueryObjects.Read(param, registry)));
+
             parameters.Add(new RestParameter
             {
                 Name = param.Name,
@@ -211,6 +217,27 @@ internal static class RestExtractor
                 IsNullable = NullabilityAnalyzer.IsNullable(param),
                 DefaultValue = param.HasExplicitDefaultValue ? param.ExplicitDefaultValue : null,
             });
+        }
+
+        // A query object's keys get the parameter's name as prefix only where model binding
+        // would otherwise read them wrongly, which depends on the other query parameters.
+        var prefixes = QueryObjects.Prefixes(queryBindings.Select(b => (parameters[b.Index].Name, b.BinderName, b.Object)).ToList());
+        for (var i = 0; i < queryBindings.Count; i++)
+        {
+            if (queryBindings[i].Object is not { } queryObject)
+                continue;
+
+            var index = queryBindings[i].Index;
+            parameters[index] = parameters[index] with
+            {
+                QueryMembers = prefixes[i] is { } prefix ? QueryObjects.WithPrefix(queryObject.Members, prefix) : queryObject.Members,
+            };
+            foreach (var member in queryObject.Omitted)
+            {
+                report?.Invoke(
+                    DiagnosticCatalog.QueryMemberOmitted,
+                    $"'{member.Path}' {member.Reason}, so it is left out of the request. Bind its values as members of their own, or post JSON.");
+            }
         }
 
         // Handler arms, where response annotations (ADR 0019) replace the arm of a status they

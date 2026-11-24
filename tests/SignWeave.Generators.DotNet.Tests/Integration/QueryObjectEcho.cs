@@ -1,0 +1,207 @@
+using System.Collections;
+using System.Globalization;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace QueryObjectEcho;
+
+// A real controller for the tests of #29 (ADR 0031): actions that bind an object from the query
+// with [FromQuery]. The tests host it, call it with hand-written queries and through generated
+// clients, and every action answers what model binding gave it, one "Member=value" line per
+// value that is not null. The file is embedded as a resource as well, so the clients are
+// generated from this very source.
+
+public enum SortOrder
+{
+    Ascending,
+    Descending,
+
+    [JsonStringEnumMemberName("as-is")]
+    Unsorted,
+}
+
+public sealed class Sorting
+{
+    public string? Field { get; set; }
+
+    public SortOrder? Order { get; set; }
+}
+
+public class Paging
+{
+    public int? Page { get; set; }
+
+    public int? Size { get; set; }
+}
+
+/// <summary>Inherits its paging.</summary>
+public sealed class PagedSearch : Paging
+{
+    public string? Text { get; set; }
+}
+
+public sealed class ItemFilter
+{
+    public string? Text { get; set; }
+
+    public int Page { get; set; } = 1;
+
+    public int? Size { get; set; }
+
+    public SortOrder Order { get; set; }
+
+    public bool? Archived { get; set; }
+
+    public Guid? Owner { get; set; }
+
+    public decimal? MinPrice { get; set; }
+
+    public DateTime? Since { get; set; }
+
+    public DateOnly? Day { get; init; }
+
+    public List<string>? Tags { get; set; }
+
+    public SortOrder[]? Orders { get; set; }
+
+    public Sorting? Sort { get; set; }
+
+    /// <summary>Its JSON wire name is neither its name nor its query key.</summary>
+    [JsonPropertyName("created")]
+    public DateTimeOffset? CreatedAfter { get; set; }
+
+    [FromQuery(Name = "q")]
+    public string? Search { get; set; }
+
+    [BindProperty(Name = "max-price")]
+    public decimal? MaxPrice { get; set; }
+
+    [ModelBinder(Name = "ref")]
+    public string? Reference { get; set; }
+
+    /// <summary>Never read by the binder: no setter.</summary>
+    public string? Computed => Text is null ? null : "computed from " + Text;
+
+    /// <summary>No setter, but the binder adds to the collection it finds.</summary>
+    public List<string> Marks { get; } = [];
+
+    /// <summary>No setter, but the binder sets the members of the object it finds.</summary>
+    public Sorting Fixed { get; } = new();
+
+    /// <summary>Never read by the binder: the setter is not public.</summary>
+    public string? Internal { get; private set; }
+
+    /// <summary>Never read by the binder.</summary>
+    [BindNever]
+    public string? Secret { get; set; }
+
+    /// <summary>A flat query cannot carry these.</summary>
+    public List<Sorting>? Sorts { get; set; }
+
+    public Dictionary<string, string>? Labels { get; set; }
+}
+
+/// <summary>Has a member with the name of the parameter that binds it.</summary>
+public sealed class TermQuery
+{
+    public string? Term { get; set; }
+
+    public int? Limit { get; set; }
+}
+
+/// <summary>A positional record; one parameter has an explicit name.</summary>
+public sealed record DayRange([FromQuery(Name = "from")] DateOnly? Start, DateOnly? End, SortOrder Order = SortOrder.Ascending);
+
+public static class Startup
+{
+    /// <summary>The JSON options of the backend: enums as strings, in snake_case.</summary>
+    public static IMvcBuilder Configure(IServiceCollection services)
+        => services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower)));
+}
+
+[ApiController]
+[Route("query")]
+public sealed class QueryController : ControllerBase
+{
+    [HttpGet("items")]
+    public ActionResult<string[]> Items([FromQuery] ItemFilter filter) => Echo.Of(("filter", filter));
+
+    [HttpGet("optional")]
+    public ActionResult<string[]> Optional([FromQuery] Paging? paging = null) => Echo.Of(("paging", paging));
+
+    /// <summary>An explicit name on the parameter is the prefix of its keys.</summary>
+    [HttpGet("named")]
+    public ActionResult<string[]> Named([FromQuery(Name = "f")] Paging paging) => Echo.Of(("paging", paging));
+
+    /// <summary>Two objects with the same keys.</summary>
+    [HttpGet("two")]
+    public ActionResult<string[]> Two([FromQuery] Paging first, [FromQuery] Paging second) => Echo.Of(("first", first), ("second", second));
+
+    /// <summary>An object and a plain query parameter with the same key.</summary>
+    [HttpGet("mixed")]
+    public ActionResult<string[]> Mixed([FromQuery] Paging paging, [FromQuery] int? page = null, [FromQuery] string? text = null)
+        => Echo.Of(("paging", paging), ("page", page), ("text", text));
+
+    /// <summary>An object with a member that has the parameter's name.</summary>
+    [HttpGet("self")]
+    public ActionResult<string[]> Self([FromQuery] TermQuery term) => Echo.Of(("term", term));
+
+    /// <summary>A parameter with the name of another object's member.</summary>
+    [HttpGet("crossed")]
+    public ActionResult<string[]> Crossed([FromQuery] TermQuery sort, [FromQuery] ItemFilter filter) => Echo.Of(("sort", sort), ("filter", filter));
+
+    [HttpGet("range")]
+    public ActionResult<string[]> Range([FromQuery] DayRange range) => Echo.Of(("range", range));
+
+    [HttpGet("derived")]
+    public ActionResult<string[]> Derived([FromQuery] PagedSearch search) => Echo.Of(("search", search));
+
+    [HttpGet("{id}/items")]
+    public ActionResult<string[]> WithPath(int id, [FromQuery] Paging paging, [FromQuery] SortOrder order) => Echo.Of(("id", id), ("paging", paging), ("order", order));
+}
+
+/// <summary>Writes what an action was given: one line per value that is not null.</summary>
+public static class Echo
+{
+    public static string[] Of(params (string Name, object? Value)[] arguments)
+    {
+        var lines = new List<string>();
+        foreach (var (name, value) in arguments)
+            Add(lines, name, value);
+        return lines.ToArray();
+    }
+
+    private static void Add(List<string> lines, string name, object? value)
+    {
+        switch (value)
+        {
+            case null:
+                break;
+            case string or bool or Enum or Guid:
+                lines.Add(name + "=" + value);
+                break;
+            case DateTime moment:
+                lines.Add(name + "=" + moment.ToString("O", CultureInfo.InvariantCulture) + " " + moment.Kind);
+                break;
+            case IFormattable formattable:
+                lines.Add(name + "=" + formattable.ToString(value is DateOnly or DateTimeOffset ? "O" : null, CultureInfo.InvariantCulture));
+                break;
+            case IDictionary dictionary:
+                foreach (DictionaryEntry entry in dictionary)
+                    Add(lines, name + "[" + entry.Key + "]", entry.Value);
+                break;
+            case IEnumerable items:
+                foreach (var (item, index) in items.Cast<object?>().Select((item, index) => (item, index)))
+                    Add(lines, name + "[" + index + "]", item);
+                break;
+            default:
+                foreach (var property in value.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.Name != "EqualityContract"))
+                    Add(lines, name + "." + property.Name, property.GetValue(value));
+                break;
+        }
+    }
+}

@@ -1,0 +1,79 @@
+namespace QueryObjectEcho;
+
+/// <summary>
+/// The calls the round-trip tests of #29 make against <see cref="QueryController"/>, in order:
+/// the request a client has to send for each, and what the action answers. The .NET and the
+/// TypeScript tests make the same calls with their generated client and compare with this one
+/// table, so both clients send the same query for the same input.
+/// </summary>
+/// <remarks>
+/// Where it is not said otherwise, a filter has <c>Page = 1</c> and <c>Order = Ascending</c>,
+/// its two values that are never null.
+/// </remarks>
+public static class QueryObjectCases
+{
+    public sealed record Case(string Label, string Url, string[] Echo);
+
+    public static IReadOnlyList<Case> All { get; } =
+    [
+        new("values",
+            "/query/items?Text=a%20b%26c&Page=2&Size=10&Order=Descending&Owner=3f2504e0-4f89-11d3-9a0c-0305e82c3301&MinPrice=1234.5"
+            + "&Since=2026-10-10T12%3A30%3A15.1234567Z&Day=2026-10-10&CreatedAfter=2026-01-02T03%3A04%3A05.0000000%2B00%3A00",
+            [
+                "filter.Text=a b&c", "filter.Page=2", "filter.Size=10", "filter.Order=Descending", "filter.Owner=3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+                "filter.MinPrice=1234.5", "filter.Since=2026-10-10T12:30:15.1234567Z Utc", "filter.Day=2026-10-10",
+                "filter.CreatedAfter=2026-01-02T03:04:05.0000000+00:00", "filter.Computed=computed from a b&c",
+            ]),
+        new("nothing but what is never null",
+            "/query/items?Page=1&Order=Ascending",
+            ["filter.Page=1", "filter.Order=Ascending"]),
+        new("an enum whose wire name is not its member name",
+            "/query/items?Page=1&Order=Unsorted&Orders=Descending&Orders=Unsorted",
+            ["filter.Page=1", "filter.Order=Unsorted", "filter.Orders[0]=Descending", "filter.Orders[1]=Unsorted"]),
+        new("collections of values",
+            "/query/items?Page=1&Order=Ascending&Tags=x&Tags=y%20z&Marks=m",
+            ["filter.Page=1", "filter.Order=Ascending", "filter.Tags[0]=x", "filter.Tags[1]=y z", "filter.Marks[0]=m"]),
+        new("nested objects",
+            "/query/items?Page=1&Order=Ascending&Sort.Field=name&Sort.Order=Descending&Fixed.Field=f",
+            ["filter.Page=1", "filter.Order=Ascending", "filter.Sort.Field=name", "filter.Sort.Order=Descending", "filter.Fixed.Field=f"]),
+        new("explicit names",
+            "/query/items?Page=1&Order=Ascending&q=s&max-price=9.5&ref=r",
+            ["filter.Page=1", "filter.Order=Ascending", "filter.Search=s", "filter.MaxPrice=9.5", "filter.Reference=r"]),
+        new("members that are not sent",
+            "/query/items?Page=1&Order=Ascending",
+            ["filter.Page=1", "filter.Order=Ascending"]),
+        new("an optional object that is not passed",
+            "/query/optional",
+            []),
+        new("an optional object",
+            "/query/optional?Page=3",
+            ["paging.Page=3"]),
+        new("a parameter with an explicit name",
+            "/query/named?f.Page=2&f.Size=5",
+            ["paging.Page=2", "paging.Size=5"]),
+        new("two objects with the same keys",
+            "/query/two?first.Page=1&second.Page=2&second.Size=5",
+            ["first.Page=1", "second.Page=2", "second.Size=5"]),
+        new("two objects with the same keys, the first one empty",
+            "/query/two?second.Page=2",
+            ["second.Page=2"]),
+        new("an object and a plain parameter with the same key",
+            "/query/mixed?paging.Size=5&page=2&text=t",
+            ["paging.Size=5", "page=2", "text=t"]),
+        new("a member with the parameter's name",
+            "/query/self?term.Term=x&term.Limit=3",
+            ["term.Term=x", "term.Limit=3"]),
+        new("a parameter with the name of another object's member",
+            "/query/crossed?sort.Term=x&filter.Page=1&filter.Order=Ascending&filter.Sort.Field=name",
+            ["sort.Term=x", "filter.Page=1", "filter.Order=Ascending", "filter.Sort.Field=name"]),
+        new("a positional record",
+            "/query/range?from=2026-01-01&End=2026-01-31&Order=Descending",
+            ["range.Start=2026-01-01", "range.End=2026-01-31", "range.Order=Descending"]),
+        new("inherited members",
+            "/query/derived?Page=2&Text=a",
+            ["search.Text=a", "search.Page=2"]),
+        new("next to a path value and a plain query value",
+            "/query/7/items?Page=2&order=Descending",
+            ["id=7", "paging.Page=2", "order=Descending"]),
+    ];
+}

@@ -39,6 +39,10 @@
          so the client is generated from the same source. -->
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\EnumValueEcho.cs" Link="Integration\Backends\EnumValueEcho.cs" />
     <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\EnumValueEcho.cs" LogicalName="EnumValueEcho.cs" />
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectEcho.cs" Link="Integration\Backends\QueryObjectEcho.cs" />
+    <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectEcho.cs" LogicalName="QueryObjectEcho.cs" />
+    <!-- The requests both clients are held to; not part of the backend, so not embedded. -->
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectCases.cs" Link="Integration\Backends\QueryObjectCases.cs" />
   </ItemGroup>
 
   <ItemGroup>
