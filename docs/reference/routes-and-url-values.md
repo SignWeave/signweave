@@ -58,6 +58,20 @@ C# tells overloads apart by their parameters, ASP.NET Core by their routes. A cl
   - Told apart by `[Consumes]`, the one that takes what a client sends has a method: JSON, or a multipart form for a form action; where none names it, the one without `[Consumes]`. The others are left out (`SW2018`).
   - With an attribute that may tell them apart in a way that is not read (an action constraint, `[Host]`, an API version), the first in the order of the declarations has a method and the others have none (`SW2017`).
 
+### Route tokens
+
+The tokens of a template are replaced as ASP.NET Core replaces them ([ADR 0001](../adr/0001-route-token-resolution.md)).
+
+| Token | Replaced by |
+|---|---|
+| `[controller]` | The controller's class name without a trailing `Controller`. |
+| `[action]` | The action's name: what `[ActionName("…")]` says, else the method's name without a trailing `Async`. |
+| `[area]` | The value of `[Area("…")]` on the action, else on the controller or the nearest base class that has one. |
+
+- **A token's name is matched without regard to case** (`[Controller]`), and `[[` and `]]` are a literal bracket each, also in a constraint (`{id:regex(^[[a-c]]+$)}`).
+- **The `Async` suffix:** ASP.NET Core leaves it out of an action's name unless the backend sets `MvcOptions.SuppressAsyncSuffixInActionNames = false`. A backend that does says so in `signweave.yaml` with `routeOptions.suppressAsyncSuffixInActionNames: false`; the setting is not detected from `Program.cs`. A name from `[ActionName]` is taken as it is.
+- **A token without a known value:** `[area]` without an `[Area]`, or the token of a route value attribute of your own. ASP.NET Core does not start with such a template, so the path cannot be generated: the action is left out, with warning `SW2011`.
+
 ## Path parameters
 
 A route placeholder (`{id}`) in an action's template, or in the controller's `[Route]` prefix, becomes a parameter of the client method. Names match as in ASP.NET Core, without regard to case. Every value is percent-encoded.
@@ -84,11 +98,11 @@ A route placeholder (`{id}`) in an action's template, or in the controller's `[R
   - `.` or `..` as a whole segment, also as one segment of a catch-all value: a URL resolves them instead of sending them. As part of a segment they are sent (`v{version}` with `..` is `v..`).
   - A leading `/` in a catch-all value that starts the path (`{**rest}` without a prefix): it would name another root, or another host.
 
-**Not covered yet:** the route tokens `[action]` and `[area]` are written into the path as they are (#57); an optional placeholder behind a dot (`{name}.{ext?}`) keeps the dot without a value, and a placeholder the route cannot do without (`mid/{x?}/tail`) is still an optional parameter of the method (#177).
+**Not covered yet:** an optional placeholder behind a dot (`{name}.{ext?}`) keeps the dot without a value, and a placeholder the route cannot do without (`mid/{x?}/tail`) is still an optional parameter of the method (#177).
 
 ## Lower-case paths (`routeOptions.lowercaseUrls`)
 
-A `[controller]` token is replaced by the name of the controller as it is written, so `[Route("api/[controller]")]` on `OrdersController` gives `/api/Orders`. ASP.NET Core matches paths without regard to case, so that works. If the backend sets `RouteOptions.LowercaseUrls` and you want the client to send the paths the backend generates itself (the ones in its OpenAPI document, its logs and its redirects), mirror the setting:
+A [route token](#route-tokens) is replaced by a name as it is written, so `[Route("api/[controller]")]` on `OrdersController` gives `/api/Orders`. ASP.NET Core matches paths without regard to case, so that works. If the backend sets `RouteOptions.LowercaseUrls` and you want the client to send the paths the backend generates itself (the ones in its OpenAPI document, its logs and its redirects), mirror the setting:
 
 ```yaml
 routeOptions:

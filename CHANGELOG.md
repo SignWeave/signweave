@@ -23,11 +23,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - with an attribute that may tell them apart in a way that is not read (an action constraint, an API version), the first has a method and `SW2017` names the others.
   - **To adapt,** `dotnet` only, where plain overloads compiled: `GetAsync(id)` becomes `GetByIdAsync(id)`; the result record of a multi-status overload is renamed with it (`OrdersFindByIdResult`). Pin a name with `[ClientRename]` if you prefer another. An action that is the only one with its name is unchanged.
 
+### Added
+- `signweave.yaml`: `routeOptions.suppressAsyncSuffixInActionNames` (default `true`), for a backend that sets `MvcOptions.SuppressAsyncSuffixInActionNames = false`. It decides what the `[action]` route token stands for (see Fixed, #57).
+
 ### Fixed
 - All targets: an action's route is what its `[Route]` and HTTP method attributes make together (ADR 0028, addendum). Only the first HTTP method attribute was read and a `[Route]` on the action was ignored, so `[HttpGet, Route("first")] First()` was requested at the controller's route. (#227)
   - **`[Route]` gives the template, the attribute without one the HTTP method:** `[HttpGet, Route("first")]` is `GET …/first`. `[AcceptVerbs]` is read, with its `Route`. A template that starts with `/` or `~/` replaces the controller's route, as before.
   - **An action with several routes has one client method, for the first,** in the order of its attributes: `[HttpGet("a"), HttpGet("b")]`, `[HttpPost, Route("one"), Route("two")]`, `[HttpGet, HttpPost, Route("x")]`. The new warning `SW2014` names the routes the client does not call.
   - **An action without an HTTP method attribute is left out, with the new warning `SW2015`,** where it used to be left out silently: ASP.NET Core answers every method there, and nothing says which a client is to send. Only for an action attribute routing reaches; conventional routing is not read.
+- All targets: the route tokens `[action]` and `[area]` are replaced, and `[controller]` in any case (ADR 0001). Only `[controller]`, written exactly so, was; any other token was copied into the path as written, and every call of such an operation got a 404: `/api/Reports/[action]`. (#57)
+  - **`[action]`** is the action's name: what `[ActionName("…")]` says, else the method name without a trailing `Async`, as in ASP.NET Core. If your backend keeps the suffix (`SuppressAsyncSuffixInActionNames = false`), set `routeOptions.suppressAsyncSuffixInActionNames: false`.
+  - **`[area]`** is the value of `[Area("…")]` on the action, the controller or a base class.
+  - **Token names are matched without regard to case** (`[Controller]`), `[[` and `]]` are literal brackets, and `routeOptions.lowercaseUrls` applies to a token's value as to the text around it.
+  - **A token without a known value leaves its action out, with the new warning `SW2011`:** `[area]` without an `[Area]`, or the token of a custom route value attribute. ASP.NET Core does not start with such a template, so the path cannot be generated.
+  - The client methods and their signatures are unchanged; only the paths are.
 - All targets: a client has what its controller inherits. The extractor read only the members and the attributes of the controller class itself, so an action declared on a base controller was missing from the client, and a `[Route]` on a base class was left out of every path. It now reads them as MVC does. (#47)
   - **Actions:** every public action of a base class is a method of the client of each controller derived from it, also from a generic base class (`CrudController<T>`), whose parameters and results then have the type argument. An overridden action is there once. Not an action, as in MVC: a method with `[NonAction]` or an override of one, a generic method, a static one.
   - **Routes:** a controller has the `[Route]` of the nearest class that declares one, from the controller up; it replaces those of the classes below and is not combined with them. An override without a route attribute (`[HttpGet]`, …) has those of the method that declared the action first; with one, its own replace them.

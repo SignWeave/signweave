@@ -38,6 +38,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor IndistinguishableActions =
         new("SW2010", "Actions that answer the same HTTP method and route are left out of the client");
 
+    public static readonly DiagnosticDescriptor RouteTokenUnresolved =
+        new("SW2011", "A route token has no known value; the action is left out of the client");
+
     public static readonly DiagnosticDescriptor FurtherRoutes =
         new("SW2014", "An action has several routes; the client method is for the first");
 
@@ -101,6 +104,7 @@ public static class DiagnosticCatalog
         ParameterUnreachable,
         AppResponseSettingUnreadable,
         IndistinguishableActions,
+        RouteTokenUnresolved,
         FurtherRoutes,
         ActionWithoutHttpMethod,
         OverloadsNumbered,

@@ -69,7 +69,7 @@ internal static class RecordedRequests
     }
 
     /// <summary>Generates the TypeScript client for a backend that is a compilation already, e.g. an <c>InlineBackend</c>'s.</summary>
-    public static IReadOnlyList<EmittedFile> Generate(Compilation compilation)
+    public static IReadOnlyList<EmittedFile> Generate(Compilation compilation, SignWeave.Config.SignWeaveConfig? config = null)
     {
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
@@ -77,6 +77,7 @@ internal static class RecordedRequests
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "typescript",
+            Config = config,
         }).Model;
         return TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
     }

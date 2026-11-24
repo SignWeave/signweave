@@ -1,6 +1,5 @@
 using SignWeave.Core.Diagnostics;
 using SignWeaveDescriptor = SignWeave.Core.Diagnostics.DiagnosticDescriptor;
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using SignWeave.Core.IR;
 using SignWeave.Roslyn.Analysis;
@@ -19,10 +18,6 @@ internal static class RestExtractor
     private const string FromQueryAttributeFullName = "Microsoft.AspNetCore.Mvc.FromQueryAttribute";
     private const string FromHeaderAttributeFullName = "Microsoft.AspNetCore.Mvc.FromHeaderAttribute";
 
-    // Matches either a complete {param:constraint} placeholder or a run of literal characters.
-    // Used by ResolveRouteTokens to lowercase literal segments without touching placeholder names.
-    private static readonly Regex RouteSegmentRegex = new(@"(\{[^}]+\})|([^{]+)", RegexOptions.Compiled);
-
     public static RestResource? Extract(
         INamedTypeSymbol controller,
         TypeRegistry registry,
@@ -30,7 +25,8 @@ internal static class RestExtractor
         bool lowercaseUrls = false,
         ICollection<SignWeaveDiagnostic>? diagnostics = null,
         ICollection<string>? httpJsonOperations = null,
-        AppResponses? appResponses = null)
+        AppResponses? appResponses = null,
+        bool suppressAsyncSuffix = true)
     {
         appResponses ??= AppResponses.None;
         // Apply filter: skip excluded controllers entirely.
@@ -38,8 +34,7 @@ internal static class RestExtractor
         if (!decision.IsIncluded)
             return null;
 
-        // The controller segment is the class name with "Controller" suffix stripped.
-        // Used both for the client name and for [controller] route token substitution.
+        // The controller segment is the class name with "Controller" suffix stripped: the client's name.
         var controllerSegment = controller.Name.EndsWith("Controller", StringComparison.Ordinal)
             ? controller.Name[..^"Controller".Length]
             : controller.Name;
@@ -49,7 +44,12 @@ internal static class RestExtractor
 
         // The [Route] of the nearest class that has one, and the actions of every class (#47).
         var rawPrefix = ControllerActions.RoutePrefix(controller) ?? string.Empty;
-        var routePrefix = ResolveRouteTokens(rawPrefix, controllerSegment, lowercaseUrls);
+        // The prefix with its route tokens replaced (#57). With a token whose value depends on the
+        // action ([action], or an [area] the controller has none for) the resource has no prefix,
+        // and every operation has its whole path.
+        var (controllerPrefix, needsAction) = RouteTokens.Replace(rawPrefix, RouteTokens.Values(controller, action: null, suppressAsyncSuffix));
+        var routes = new RouteContext(rawPrefix, needsAction.Count > 0 ? null : controllerPrefix, lowercaseUrls, suppressAsyncSuffix);
+        var routePrefix = routes.Prefix is null ? string.Empty : routes.Cased(routes.Prefix);
 
         var actions = new List<BuiltAction>();
         foreach (var member in ControllerActions.Methods(controller))
@@ -58,7 +58,7 @@ internal static class RestExtractor
             // other actions are reports nothing.
             var reported = new List<SignWeaveDiagnostic>();
             var operationLabel = $"{name}.{member.Name}";
-            var built = TryBuildOperation(member, controller, registry, controllerSegment, routePrefix, lowercaseUrls, filter, decision, appResponses,
+            var built = TryBuildOperation(member, controller, registry, routes, routePrefix, filter, decision, appResponses,
                 report: (descriptor, message) => reported.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
             if (built is var (operation, writesBody, isRenamed))
             {
@@ -114,6 +114,27 @@ internal static class RestExtractor
             Operations = operations,
             Filter = filter.ToMetadata(decision),
         };
+    }
+
+    /// <summary>What decides the routes of a controller's actions.</summary>
+    /// <param name="RawPrefix">The controller's <c>[Route]</c> template as written.</param>
+    /// <param name="Prefix">
+    /// <paramref name="RawPrefix"/> with its tokens replaced, as written otherwise; null when a
+    /// token's value depends on the action.
+    /// </param>
+    /// <param name="LowercaseUrls"><c>routeOptions.lowercaseUrls</c>.</param>
+    /// <param name="SuppressAsyncSuffix"><c>routeOptions.suppressAsyncSuffixInActionNames</c>.</param>
+    private sealed record RouteContext(string RawPrefix, string? Prefix, bool LowercaseUrls, bool SuppressAsyncSuffix)
+    {
+        /// <summary>
+        /// The template as the client writes it: with <c>lowercaseUrls</c> its text in lower case,
+        /// a token's value included. A placeholder stays as written, so its name still matches
+        /// the parameter's (<c>{accountId}</c>).
+        /// </summary>
+        public string Cased(string template)
+            => LowercaseUrls
+                ? string.Concat(RouteTemplate.Parse(template).Select(part => part.ParameterName is null ? part.Text.ToLowerInvariant() : part.Text))
+                : template;
     }
 
     /// <summary>An action that became an operation, with what the extraction of its controller still needs of it.</summary>
@@ -283,9 +304,8 @@ internal static class RestExtractor
         IMethodSymbol method,
         INamedTypeSymbol controller,
         TypeRegistry registry,
-        string controllerSegment,
+        RouteContext routes,
         string routePrefix,
-        bool lowercaseUrls,
         FilterContext filter,
         FilterDecision classDecision,
         AppResponses appResponses,
@@ -297,14 +317,14 @@ internal static class RestExtractor
         // An override without a route attribute of its own has those of the method it overrides (#47).
         // A template starting with "/" or "~/" is absolute: it replaces the controller's [Route]
         // prefix. The leading "/" stays as the marker the emitters honour; "~/" means the same.
-        var routes = ControllerActions.Routes(method)
+        var actionRoutes = ControllerActions.Routes(method)
             .Select(r => r with { Template = r.Template.StartsWith("~/", StringComparison.Ordinal) ? r.Template[1..] : r.Template })
             .ToList();
 
         // Conventional routing is not read: without a template on the action or the controller
         // and without an HTTP method attribute the method is none of the client's, as before.
-        var hasAttributeRoute = routePrefix.Length > 0 || routes.Any(r => r.Template.Length > 0);
-        if (routes.All(r => r.Method is null) && !hasAttributeRoute)
+        var hasAttributeRoute = routes.RawPrefix.Length > 0 || actionRoutes.Any(r => r.Template.Length > 0);
+        if (actionRoutes.All(r => r.Method is null) && !hasAttributeRoute)
             return null;
 
         // Apply the method-level filter: a [ClientExclude] on this action (or an inherited
@@ -315,32 +335,66 @@ internal static class RestExtractor
         if (!operationDecision.IsIncluded)
             return null;
 
-        string Shown(ControllerActions.ActionRoute r)
-            => $"{r.Method ?? "any method"} /{FullRoute(routePrefix, ResolveRouteTokens(r.Template, controllerSegment, lowercaseUrls))}";
+        // The route tokens of the action's template and of the controller's prefix (#57). A
+        // prefix whose tokens depend on the action is part of the operation's own path, which
+        // is then absolute.
+        var tokens = RouteTokens.Values(controller, method, routes.SuppressAsyncSuffix);
+        (string Path, string Whole, IReadOnlyList<string> Unresolved) Resolved(ControllerActions.ActionRoute r)
+        {
+            var (ownPath, unresolvedTokens) = RouteTokens.Replace(r.Template, tokens);
+            var whole = ownPath;
+            if (!ownPath.StartsWith('/'))
+            {
+                var (prefix, unresolvedInPrefix) = RouteTokens.Replace(routes.RawPrefix, tokens);
+                unresolvedTokens = [.. unresolvedInPrefix, .. unresolvedTokens];
+                whole = FullRoute(prefix, ownPath);
+                if (prefix != routes.Prefix)
+                    ownPath = "/" + whole;
+            }
+            return (ownPath, whole, unresolvedTokens);
+        }
+
+        string At(ControllerActions.ActionRoute r) => "/" + routes.Cased(Resolved(r).Whole).TrimStart('/');
+        string Shown(ControllerActions.ActionRoute r) => $"{r.Method ?? "any method"} {At(r)}";
 
         // One client method per action, for its first route (ADR 0028): the one a client can
         // send, with an HTTP method the client knows.
-        var known = routes.Where(r => r.Method is not null && Enum.TryParse<RestMethod>(r.Method, ignoreCase: true, out _)).ToList();
+        var known = actionRoutes.Where(r => r.Method is not null && Enum.TryParse<RestMethod>(r.Method, ignoreCase: true, out _)).ToList();
         if (known.Count == 0)
         {
             report?.Invoke(
                 DiagnosticCatalog.ActionWithoutHttpMethod,
-                routes.All(r => r.Method is null)
-                    ? $"The action has no HTTP method attribute, so it answers every HTTP method at /{FullRoute(routePrefix, ResolveRouteTokens(routes[0].Template, controllerSegment, lowercaseUrls))} "
+                actionRoutes.All(r => r.Method is null)
+                    ? $"The action has no HTTP method attribute, so it answers every HTTP method at {At(actionRoutes[0])} "
                       + "and nothing says which one a client is to send. It is left out of the client. Add [HttpGet], [HttpPost] or the attribute of the method it is for."
-                    : $"The action answers {string.Join(", ", routes.Select(Shown))}: no HTTP method a generated client sends. It is left out of the client.");
+                    : $"The action answers {string.Join(", ", actionRoutes.Select(Shown))}: no HTTP method a generated client sends. It is left out of the client.");
             return null;
         }
 
         var route = known[0];
         var httpMethod = (RestMethod?)Enum.Parse<RestMethod>(route.Method!, ignoreCase: true);
-        var path = ResolveRouteTokens(route.Template, controllerSegment, lowercaseUrls);
-        if (routes.Count > 1)
+        var (path, wholeRoute, unresolved) = Resolved(route);
+        if (unresolved.Count > 0)
+        {
+            // MVC refuses to start with such a template, so a token that is left over is one
+            // whose value is not known here. The path would be wrong; the action is left out.
+            var names = string.Join(", ", unresolved.Distinct(StringComparer.OrdinalIgnoreCase).Select(token => $"[{token}]"));
+            report?.Invoke(
+                DiagnosticCatalog.RouteTokenUnresolved,
+                $"The route '{wholeRoute}' has the token {names}, whose value is not known, "
+                + "so the action is left out of the client. [controller] and [action] always have a value, and [area] has the one of [Area(\"…\")] "
+                + "on the action, the controller or a base class; a token of another route value attribute is not read. "
+                + "Add the [Area], or write the value into the template.");
+            return null;
+        }
+        path = routes.Cased(path);
+
+        if (actionRoutes.Count > 1)
         {
             report?.Invoke(
                 DiagnosticCatalog.FurtherRoutes,
-                $"The action has {routes.Count} routes. The client method is for the first, {Shown(route)}; "
-                + $"it does not call {string.Join(", ", routes.Where(r => r != route).Select(Shown))}.");
+                $"The action has {actionRoutes.Count} routes. The client method is for the first, {Shown(route)}; "
+                + $"it does not call {string.Join(", ", actionRoutes.Where(r => r != route).Select(Shown))}.");
         }
 
         // A form-bound action sends multipart/form-data (#132, ADR 0026).
@@ -898,28 +952,6 @@ internal static class RestExtractor
         }
 
         return unreachable;
-    }
-
-    /// <summary>
-    /// Replaces the <c>[controller]</c> route token with <paramref name="controllerSegment"/>
-    /// (optionally lowercased). When <paramref name="lowercaseUrls"/> is <see langword="true"/>,
-    /// literal path segments are also lowercased — but <c>{param}</c> placeholder names are never
-    /// modified to preserve camelCase binding (e.g. <c>{accountId}</c> must not become
-    /// <c>{accountid}</c>).
-    /// </summary>
-    private static string ResolveRouteTokens(string template, string controllerSegment, bool lowercaseUrls)
-    {
-        var segment = lowercaseUrls ? controllerSegment.ToLowerInvariant() : controllerSegment;
-        var resolved = template.Replace("[controller]", segment, StringComparison.Ordinal);
-
-        if (!lowercaseUrls)
-            return resolved;
-
-        // Lowercase only the literal portions; {param:constraint} blocks are kept verbatim.
-        return RouteSegmentRegex.Replace(resolved, m =>
-            m.Groups[1].Success
-                ? m.Value                        // {param} — preserve
-                : m.Value.ToLowerInvariant());    // literal text — lowercase
     }
 
     /// <summary>

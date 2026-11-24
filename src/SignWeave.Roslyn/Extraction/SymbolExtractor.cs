@@ -122,7 +122,9 @@ public static class SymbolExtractor
         var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls ?? false;
         var httpJsonOperations = new List<string>();
         var restBySource = discovery.Controllers
-            .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(c, registry, filter, lowercaseUrls, warnings, httpJsonOperations, appResponses)))
+            .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(
+                c, registry, filter, lowercaseUrls, warnings, httpJsonOperations, appResponses,
+                suppressAsyncSuffix: options.Config?.RouteOptions?.SuppressAsyncSuffixInActionNames ?? true)))
             .Where(r => r.Resource is not null)
             .Select(r => (r.SourceName, Resource: r.Resource!))
             // A controller left without operations for this target emits no client at all (#118).

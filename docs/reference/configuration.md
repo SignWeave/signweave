@@ -18,6 +18,7 @@ targets:                          # the clients to generate
 
 routeOptions:
   lowercaseUrls: true             # mirrors RouteOptions.LowercaseUrls
+  suppressAsyncSuffixInActionNames: true   # mirrors MvcOptions.SuppressAsyncSuffixInActionNames; true is the default
 
 serialization:
   rest:
@@ -42,6 +43,7 @@ responses:
 | `targets[].include`, `exclude` | Which types, controllers and hubs the target has. | [Filters](#filters-include-and-exclude) |
 | `targets[].options` | Settings of the target's adapter. | [Target options](#target-options-options) |
 | `routeOptions.lowercaseUrls` | Lower-case paths, as the backend generates them. | [Routes](routes-and-url-values.md#lower-case-paths-routeoptionslowercaseurls) |
+| `routeOptions.suppressAsyncSuffixInActionNames` | Whether the `[action]` route token is the method's name without a trailing `Async`. `true` by default, as in ASP.NET Core; set it to `false` for a backend that turns the MVC option off. | [Route tokens](routes-and-url-values.md#route-tokens) |
 | `serialization.rest.*` | Pins the REST serializer's naming policies and ignore condition where detection cannot see them. | [Serialization](serialization.md#forcing-the-rest-json-options-escape-hatch) |
 | `serialization.signalR.*` | Read and validated, but not applied yet (#62). | [Serialization](serialization.md) |
 | `responses.global` | Global arms: a body type and the error statuses it is written for. | [Responses](responses.md#one-error-body-for-the-whole-api) |

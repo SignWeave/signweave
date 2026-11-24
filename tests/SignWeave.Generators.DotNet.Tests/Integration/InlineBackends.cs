@@ -215,4 +215,49 @@ internal static class InlineBackends
             [HttpGet("hide2")] public new string[] Hide() => ["Plain.Hide"];
         }
         """;
+
+    /// <summary>#57: the route tokens <c>[controller]</c>, <c>[action]</c> and <c>[area]</c>.</summary>
+    public const string RouteTokens = """
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        [ApiController, Route("api/[controller]/[action]")]
+        public class ReportsController : ControllerBase
+        {
+            [HttpGet] public string[] Daily() => ["Daily"];
+            [HttpGet("{id}")] public string[] Weekly(int id) => [$"Weekly {id}"];
+            [HttpGet] public Task<string[]> MonthlyAsync() => Task.FromResult<string[]>(["MonthlyAsync"]);
+            [HttpGet, ActionName("yearly")] public string[] Annual() => ["Annual"];
+            [HttpGet, ActionName("NamedAsync")] public string[] Named() => ["Named"];
+            [HttpGet("/abs/[controller]/[action]")] public string[] Absolute() => ["Absolute"];
+        }
+
+        [ApiController, Area("admin"), Route("[area]/[controller]")]
+        public class UsersController : ControllerBase
+        {
+            [HttpGet] public string[] List() => ["List"];
+            [HttpGet("[action]/{id}")] public string[] Details(int id) => [$"Details {id}"];
+            [HttpGet("[[x]]/[Action]")] public string[] Lit() => ["Lit"];
+            [HttpGet("over"), Area("other")] public string[] Over() => ["Over"];
+        }
+
+        [Area("base")]
+        public abstract class AreaController : ControllerBase
+        {
+        }
+
+        [ApiController, Route("[Area]/[Controller]")]
+        public class TagsController : AreaController
+        {
+            [HttpGet] public string[] All() => ["All"];
+            [HttpGet("re/{id:regex(^[[a-c]]+$)}")] public string[] Re(string id) => [$"Re {id}"];
+        }
+
+        [ApiController, Route("api/[controller]")]
+        public class lowerCONTROLLER : ControllerBase
+        {
+            [HttpGet] public string[] All() => ["lower"];
+        }
+        """;
 }

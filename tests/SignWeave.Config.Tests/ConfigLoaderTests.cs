@@ -307,6 +307,17 @@ public sealed class ConfigLoaderTests
     }
 
     [Fact]
+    public void Parse_RouteOptions_SuppressAsyncSuffixInActionNames_Is_On_Unless_Switched_Off()
+    {
+        // #57: mirrors MvcOptions.SuppressAsyncSuffixInActionNames, which is true by default.
+        Assert.True(ConfigLoader.Parse("routeOptions:\n  lowercaseUrls: true\n").RouteOptions!.SuppressAsyncSuffixInActionNames);
+
+        var off = ConfigLoader.Parse("routeOptions:\n  suppressAsyncSuffixInActionNames: false\n");
+        Assert.False(off.RouteOptions!.SuppressAsyncSuffixInActionNames);
+        Assert.Empty(off.Diagnostics);
+    }
+
+    [Fact]
     public void Parse_Malformed_Yaml_Throws_ConfigException()
     {
         const string yaml = "targets:\n  - [unclosed bracket";
