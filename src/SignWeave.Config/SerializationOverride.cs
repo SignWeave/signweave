@@ -75,16 +75,17 @@ internal static class NamingConventionOverride
         var normalized = value.Trim().Replace("_", "").Replace("-", "").ToLowerInvariant();
         return normalized switch
         {
+            "screamingkebabcase" or "kebabcaseupper" => NamingConvention.ScreamingKebabCase,
             "aswritten" or "none" => NamingConvention.AsWritten,
             "camelcase" or "camel" => NamingConvention.CamelCase,
             "pascalcase" or "pascal" => NamingConvention.PascalCase,
-            "snakecase" or "snake" => NamingConvention.SnakeCase,
-            "kebabcase" or "kebab" => NamingConvention.KebabCase,
-            "screamingsnakecase" => NamingConvention.ScreamingSnakeCase,
+            "snakecase" or "snake" or "snakecaselower" => NamingConvention.SnakeCase,
+            "kebabcase" or "kebab" or "kebabcaselower" => NamingConvention.KebabCase,
+            "screamingsnakecase" or "snakecaseupper" => NamingConvention.ScreamingSnakeCase,
             _ => throw new ConfigException(
                 $"Unrecognised serialization {fieldName} override '{value}'. "
-                + "Expected one of: asWritten, camelCase, pascalCase, snake_case "
-                + "(also accepted: kebabCase, screamingSnakeCase)."),
+                + "Expected one of: asWritten, camelCase, PascalCase, snake_case, kebab-case, "
+                + "SCREAMING_SNAKE_CASE, SCREAMING-KEBAB-CASE."),
         };
     }
 }

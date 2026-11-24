@@ -101,11 +101,32 @@ internal static class JsonOptionsDetector
 
         // The HTTP JSON options always exist; unconfigured they hold the web defaults
         // (camelCase properties, numeric enums), like the MVC options.
+        // A policy of theirs that cannot be evaluated is not compared (SW1002 would claim a
+        // difference nobody knows of): it is taken to be what the client is typed with, and
+        // reported, unless AddJsonOptions has the same expression and is reported already.
+        foreach (var (unreadable, restUnreadable, what) in new[]
+        {
+            (http.UnreadablePropertyPolicy, rest.UnreadablePropertyPolicy, "property naming policy"),
+            (http.UnreadableEnumPolicy, rest.UnreadableEnumPolicy, "naming policy of the JsonStringEnumConverter"),
+        })
+        {
+            if (unreadable is not null && unreadable != restUnreadable)
+            {
+                warnings.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.NamingPolicyUnreadable,
+                    "serialization.rest",
+                    $"The {what} of the HTTP JSON options (ConfigureHttpJsonOptions) is '{unreadable}', which cannot be evaluated from the source: "
+                    + "only null and the members of JsonNamingPolicy are read. Controller actions that return IResult write their responses with "
+                    + "these options; whether those match the client's types, which follow AddJsonOptions (or serialization.rest), is not checked. "
+                    + "Configure both from one helper."));
+            }
+        }
+
         var httpContext = rest.RegistrationFound || overrides?.Rest?.ResolvePropertyNaming() is not null || overrides?.Rest?.ResolveEnumNaming() is not null
             ? new JsonContext
             {
-                PropertyNaming = http.PropertyNaming ?? NamingConvention.CamelCase,
-                DefaultEnumNaming = http.EnumNaming ?? NamingConvention.AsWritten,
+                PropertyNaming = http.UnreadablePropertyPolicy is not null ? restContext.PropertyNaming : http.PropertyNaming ?? NamingConvention.CamelCase,
+                DefaultEnumNaming = http.UnreadableEnumPolicy is not null ? restContext.DefaultEnumNaming : http.EnumNaming ?? NamingConvention.AsWritten,
                 StringEnumsEnabled = http.HasStringEnumConverter,
                 DefaultIgnoreCondition = http.IgnoreCondition ?? IgnoreCondition.Never,
             }
@@ -146,13 +167,24 @@ internal static class JsonOptionsDetector
 
     private static void AbsorbBody(SyntaxNode body, SurfaceFindings findings)
     {
+        // Only what is set on the options that are being configured counts (#164): another
+        // options object that the lambda builds or reaches says nothing about the server's.
+        var configured = ConfiguredNames(body);
+        bool IsConfigured(ExpressionSyntax receiver) => configured.Count == 0 || (Root(receiver) is { } root && configured.Contains(root));
+
         foreach (var assignment in body.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>())
         {
+            if (assignment.Left is not MemberAccessExpressionSyntax target || !IsConfigured(target.Expression))
+                continue;
+
             if (assignment.Left is MemberAccessExpressionSyntax leftMember
                 && leftMember.Name.Identifier.ValueText == "PropertyNamingPolicy")
             {
-                if (TryReadJsonNamingPolicy(assignment.Right, out var naming))
-                    findings.PropertyNaming = naming;
+                // The last assignment decides. One that cannot be evaluated is remembered, so
+                // that it is reported instead of being taken for the framework default (#164).
+                var read = TryReadJsonNamingPolicy(assignment.Right, out var naming);
+                findings.PropertyNaming = naming;
+                findings.UnreadablePropertyPolicy = read ? null : assignment.Right.ToString();
             }
             else if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "DefaultIgnoreCondition" }
                 && TryReadIgnoreCondition(assignment.Right, out var condition))
@@ -167,7 +199,7 @@ internal static class JsonOptionsDetector
                 continue;
             if (addMember.Name.Identifier.ValueText != "Add")
                 continue;
-            if (!IsConvertersAdd(addMember))
+            if (!IsConvertersAdd(addMember) || !IsConfigured(addMember.Expression))
                 continue;
             if (add.ArgumentList.Arguments.Count != 1)
                 continue;
@@ -186,10 +218,66 @@ internal static class JsonOptionsDetector
 
             findings.HasStringEnumConverter = true;
 
-            if (creation.ArgumentList?.Arguments.Count >= 1
-                && TryReadJsonNamingPolicy(creation.ArgumentList.Arguments[0].Expression, out var enumNaming))
+            // JsonStringEnumConverter(JsonNamingPolicy? namingPolicy = null, bool allowIntegerValues = true):
+            // the policy is the argument of that name, or the first one without a name. Without
+            // it the converter writes the member names as written.
+            var arguments = creation.ArgumentList?.Arguments.ToList() ?? [];
+            var policy = arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.ValueText == "namingPolicy")
+                ?? (arguments is [{ NameColon: null } first, ..] ? first : null);
+            var enumNaming = NamingConvention.AsWritten;
+            var enumRead = policy is null || TryReadJsonNamingPolicy(policy.Expression, out enumNaming);
+            findings.EnumNaming = enumNaming;
+            findings.UnreadableEnumPolicy = enumRead ? null : policy!.Expression.ToString();
+        }
+    }
+
+    /// <summary>
+    /// The names the configured options go by in <paramref name="body"/>: the parameters of the
+    /// lambda or the helper the body belongs to, and the locals that are set to one of them or to
+    /// something of theirs (<c>var json = o.JsonSerializerOptions;</c>). Empty when the body
+    /// belongs to nothing with parameters; then everything in it counts, as before.
+    /// </summary>
+    private static HashSet<string> ConfiguredNames(SyntaxNode body)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var owner = body.Ancestors().FirstOrDefault(n => n is AnonymousFunctionExpressionSyntax or BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax);
+        var parameters = owner switch
+        {
+            SimpleLambdaExpressionSyntax simple => [simple.Parameter],
+            ParenthesizedLambdaExpressionSyntax parenthesized => parenthesized.ParameterList.Parameters,
+            AnonymousMethodExpressionSyntax { ParameterList: { } list } => list.Parameters,
+            BaseMethodDeclarationSyntax method => method.ParameterList.Parameters,
+            LocalFunctionStatementSyntax local => local.ParameterList.Parameters,
+            _ => (IEnumerable<ParameterSyntax>)[],
+        };
+        names.UnionWith(parameters.Select(p => p.Identifier.ValueText));
+        if (names.Count == 0)
+            return names;
+
+        // In the order of the source, so that an alias of an alias is found in one pass.
+        foreach (var declarator in body.DescendantNodesAndSelf().OfType<VariableDeclaratorSyntax>())
+        {
+            if (declarator.Initializer?.Value is { } value && Root(value) is { } root && names.Contains(root))
+                names.Add(declarator.Identifier.ValueText);
+        }
+
+        return names;
+    }
+
+    /// <summary>The identifier a member access starts from: <c>o</c> for <c>o.JsonSerializerOptions.Converters</c>.</summary>
+    private static string? Root(ExpressionSyntax expression)
+    {
+        while (true)
+        {
+            switch (Unwrap(expression))
             {
-                findings.EnumNaming = enumNaming;
+                case MemberAccessExpressionSyntax member:
+                    expression = member.Expression;
+                    break;
+                case IdentifierNameSyntax identifier:
+                    return identifier.Identifier.ValueText;
+                default:
+                    return null;
             }
         }
     }
@@ -204,8 +292,24 @@ internal static class JsonOptionsDetector
         return false;
     }
 
+    /// <summary>
+    /// Reads a naming policy from the expression that passes it: <c>null</c> (and
+    /// <c>default</c>) is no policy, so the names are as written; a member of
+    /// <c>JsonNamingPolicy</c> is that built-in policy. False for everything else: an instance of
+    /// a class of the backend's own, a variable, a call, a condition. What such an expression
+    /// does cannot be evaluated from the source, and <paramref name="naming"/> is then
+    /// <see cref="NamingConvention.AsWritten"/>, which the caller reports (#164).
+    /// </summary>
     internal static bool TryReadJsonNamingPolicy(ExpressionSyntax expr, out NamingConvention naming)
     {
+        expr = Unwrap(expr);
+        if (expr is LiteralExpressionSyntax literal && (literal.IsKind(SyntaxKind.NullLiteralExpression) || literal.IsKind(SyntaxKind.DefaultLiteralExpression))
+            || expr is DefaultExpressionSyntax)
+        {
+            naming = NamingConvention.AsWritten;
+            return true;
+        }
+
         if (expr is MemberAccessExpressionSyntax member)
         {
             var enumName = member.Expression switch
@@ -215,15 +319,37 @@ internal static class JsonOptionsDetector
                 _ => null,
             };
 
-            if (enumName == "JsonNamingPolicy")
+            if (enumName == "JsonNamingPolicy" && MapPolicy(member.Name.Identifier.ValueText) is { } builtIn)
             {
-                naming = MapPolicy(member.Name.Identifier.ValueText);
+                naming = builtIn;
                 return true;
             }
         }
 
         naming = NamingConvention.AsWritten;
         return false;
+    }
+
+    /// <summary>The expression inside parentheses, a cast and a <c>!</c>.</summary>
+    private static ExpressionSyntax Unwrap(ExpressionSyntax expr)
+    {
+        while (true)
+        {
+            switch (expr)
+            {
+                case ParenthesizedExpressionSyntax parenthesized:
+                    expr = parenthesized.Expression;
+                    break;
+                case CastExpressionSyntax cast:
+                    expr = cast.Expression;
+                    break;
+                case PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression):
+                    expr = postfix.Operand;
+                    break;
+                default:
+                    return expr;
+            }
+        }
     }
 
     /// <summary>
@@ -255,13 +381,15 @@ internal static class JsonOptionsDetector
         return true;
     }
 
-    private static NamingConvention MapPolicy(string memberName) => memberName switch
+    /// <summary>The built-in policies of <c>JsonNamingPolicy</c>; null for a member that is none of them.</summary>
+    private static NamingConvention? MapPolicy(string memberName) => memberName switch
     {
         "CamelCase" => NamingConvention.CamelCase,
         "SnakeCaseLower" => NamingConvention.SnakeCase,
-        "KebabCaseLower" => NamingConvention.KebabCase,
         "SnakeCaseUpper" => NamingConvention.ScreamingSnakeCase,
-        _ => NamingConvention.AsWritten,
+        "KebabCaseLower" => NamingConvention.KebabCase,
+        "KebabCaseUpper" => NamingConvention.ScreamingKebabCase,
+        _ => null,
     };
 
     private static JsonContext BuildJsonContext(
@@ -284,6 +412,18 @@ internal static class JsonOptionsDetector
                 + $"for property and enum naming. Set {configKey}.* in signweave.yaml to override."));
         }
 
+        // A policy that was found and cannot be evaluated (#164): the names are taken as written,
+        // which is no better a guess than any other, so the warning names the key that says what
+        // the policy does. SignalR's policies are applied to nothing yet (#62), and its keys
+        // neither, so there is nothing to report for that surface.
+        if (surfaceLabel.StartsWith("REST", StringComparison.Ordinal))
+        {
+            if (propertyNamingOverride is null && findings.UnreadablePropertyPolicy is { } property)
+                warnings.Add(UnreadablePolicy("serialization.rest.propertyNaming", "property naming policy", surfaceLabel, property, "Property names"));
+            if (enumNamingOverride is null && findings.UnreadableEnumPolicy is { } enumPolicy)
+                warnings.Add(UnreadablePolicy("serialization.rest.enumNaming", "naming policy of the JsonStringEnumConverter", surfaceLabel, enumPolicy, "Enum member names"));
+        }
+
         return new JsonContext
         {
             // Precedence: config override > detector > framework default.
@@ -300,6 +440,13 @@ internal static class JsonOptionsDetector
         };
     }
 
+    private static SignWeaveDiagnostic UnreadablePolicy(string configKey, string what, string surfaceLabel, string expression, string names)
+        => new(
+            DiagnosticCatalog.NamingPolicyUnreadable,
+            configKey,
+            $"The {what} of {surfaceLabel} is '{expression}', which cannot be evaluated from the source: only null and the "
+            + $"members of JsonNamingPolicy are read. {names} are taken as written. Set {configKey} in signweave.yaml to say what the policy does.");
+
     internal sealed record JsonDetection(
         SerializationContext Context,
         IReadOnlyList<SignWeaveDiagnostic> Warnings,
@@ -309,6 +456,8 @@ internal static class JsonOptionsDetector
     {
         public NamingConvention? PropertyNaming;
         public NamingConvention? EnumNaming;
+        public string? UnreadablePropertyPolicy;
+        public string? UnreadableEnumPolicy;
         public IgnoreCondition? IgnoreCondition;
         public bool RegistrationFound;
         public bool HasStringEnumConverter;

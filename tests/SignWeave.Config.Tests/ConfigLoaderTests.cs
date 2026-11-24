@@ -11,6 +11,15 @@ public sealed class ConfigLoaderTests
     [InlineData("snakeCase", NamingConvention.SnakeCase)]
     [InlineData("PascalCase", NamingConvention.PascalCase)]
     [InlineData("asWritten", NamingConvention.AsWritten)]
+    [InlineData("kebab-case", NamingConvention.KebabCase)]
+    [InlineData("SCREAMING_SNAKE_CASE", NamingConvention.ScreamingSnakeCase)]
+    // #164: JsonNamingPolicy.KebabCaseUpper, also by the names System.Text.Json has for the policies.
+    [InlineData("SCREAMING-KEBAB-CASE", NamingConvention.ScreamingKebabCase)]
+    [InlineData("screamingKebabCase", NamingConvention.ScreamingKebabCase)]
+    [InlineData("KebabCaseUpper", NamingConvention.ScreamingKebabCase)]
+    [InlineData("KebabCaseLower", NamingConvention.KebabCase)]
+    [InlineData("SnakeCaseUpper", NamingConvention.ScreamingSnakeCase)]
+    [InlineData("SnakeCaseLower", NamingConvention.SnakeCase)]
     public void Parse_Serialization_Rest_PropertyNaming_Resolves_To_NamingConvention(string value, NamingConvention expected)
     {
         var cfg = ConfigLoader.Parse($"serialization:\n  rest:\n    propertyNaming: {value}\n");

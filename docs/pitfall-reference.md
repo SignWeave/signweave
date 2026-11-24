@@ -27,7 +27,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 - In a URL the same enum is written differently: model binding reads the C# member name or the number, not the JSON name. The clients write that form there ([ADR 0029](adr/0029-url-values.md)).
 - Shown by: [`EnumWireNamingTests`](../tests/SignWeave.Roslyn.Tests/Extraction/EnumWireNamingTests.cs), [`EnumWireRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/EnumWireRoundTripTests.cs), and the sample type [`EnumWire`](../samples/SampleBackend/Ping/EnumWire.cs), which has one enum in four wire forms and is read in a browser by [`wire.spec.ts`](../samples/frontends/vanilla-ts/e2e/wire.spec.ts).
-- Open: only `CamelCase`, `SnakeCaseLower`, `KebabCaseLower` and `SnakeCaseUpper` are recognised as naming policies; another policy is mapped wrongly without a warning (#164). A converter class of your own is understood only in one shape (warning `SW4003`).
+- Every built-in policy of `JsonNamingPolicy` and `null` are read ([`NamingPolicyDetectionTests`](../tests/SignWeave.Roslyn.Tests/Analysis/NamingPolicyDetectionTests.cs)). A policy that cannot be evaluated from the source, such as a class of your own, is reported with `SW1003`, and `serialization.rest` says what it does. A converter class of your own is understood only in one shape (warning `SW4003`).
 
 ## 3. An enum without a string converter is a number
 

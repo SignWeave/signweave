@@ -147,4 +147,66 @@ public sealed class WireNameRoundTripTests
         Assert.Equal("Circle", figure.GetType().Name);
         Assert.Equal(FigureJson, JsonSerializer.Serialize(figure, figureType, options));
     }
+
+    /// <summary>
+    /// #164: the client's serializer options get the policy the backend has, also
+    /// <c>KebabCaseUpper</c>, and none where the backend sets <c>null</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("JsonNamingPolicy.KebabCaseUpper", "PropertyNamingPolicy = global::System.Text.Json.JsonNamingPolicy.KebabCaseUpper,", "JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.KebabCaseUpper)")]
+    [InlineData("null", null, "JsonStringEnumConverter(null)")]
+    public void The_Clients_Options_Have_The_Backends_Policy(string policy, string? property, string converter)
+    {
+        var compilation = SourceCompilation.Build($$"""
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace MyApp;
+
+            public static class Startup
+            {
+                public static void Configure(IServiceCollection services)
+                    => services.AddControllers().AddJsonOptions(o =>
+                    {
+                        o.JsonSerializerOptions.PropertyNamingPolicy = {{policy}};
+                        o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter({{policy}}));
+                    });
+            }
+
+            public enum Kind { NextDay }
+            public sealed record Item(string OrderId, Kind Kind);
+
+            [ApiController, Route("items")]
+            public sealed class ItemsController : ControllerBase
+            {
+                [HttpPost] public ActionResult<Item> Create(Item item) => default!;
+            }
+            """);
+        var extraction = SignWeave.Roslyn.Extraction.SymbolExtractor.ExtractFromCompilation(compilation, new SignWeave.Roslyn.Extraction.ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "MyApp",
+            Target = "dotnet",
+        });
+        var files = DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            RootNamespace = "MyApp.Client",
+            EmitBanner = false,
+        });
+
+        Assert.Empty(extraction.Diagnostics);
+        foreach (var file in files.Where(f => f.RelativePath is "Rest/RestClients.cs" || f.RelativePath.EndsWith("Client.cs", StringComparison.Ordinal) && f.Contents.Contains("JsonSerializerOptions", StringComparison.Ordinal)))
+        {
+            if (property is null)
+                Assert.DoesNotContain("PropertyNamingPolicy = global::", file.Contents);
+            else
+                Assert.Contains(property, file.Contents);
+            Assert.Contains(converter, file.Contents);
+        }
+    }
 }

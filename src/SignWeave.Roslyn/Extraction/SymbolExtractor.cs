@@ -93,8 +93,9 @@ public static class SymbolExtractor
         var discovery = Discovery.Run(compilation);
         // SW1001 is about a surface. Without a hub no SignalR payload exists whose naming could be
         // wrong, and without a controller no REST one, so the warning would have no effect (#191).
-        warnings.AddRange(jsonWarnings.Where(w => w.Descriptor != DiagnosticCatalog.NoJsonRegistration
-            || (w.Subject == "serialization.signalR" ? discovery.Hubs.Count > 0 : discovery.Controllers.Count > 0)));
+        // The same holds for a naming policy that cannot be evaluated (SW1003).
+        warnings.AddRange(jsonWarnings.Where(w => (w.Descriptor != DiagnosticCatalog.NoJsonRegistration && w.Descriptor != DiagnosticCatalog.NamingPolicyUnreadable)
+            || (w.Subject.StartsWith("serialization.signalR", StringComparison.Ordinal) ? discovery.Hubs.Count > 0 : discovery.Controllers.Count > 0)));
 
         var registry = new TypeRegistry();
         var filter = new FilterContext(options.Target, options.Config);

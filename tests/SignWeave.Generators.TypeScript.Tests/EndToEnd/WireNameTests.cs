@@ -60,4 +60,33 @@ public sealed class WireNameTests
         Assert.Contains("\"httpProxy\"", schema);
         Assert.Contains("\"plain\"", schema);
     }
+
+    /// <summary>
+    /// #164: <c>PropertyNamingPolicy = null</c> keeps the names as written, and
+    /// <c>KebabCaseUpper</c> is a policy like the others, for properties and for enum members.
+    /// </summary>
+    [Theory]
+    [InlineData("null", "JsonNamingPolicy.KebabCaseUpper", "    OrderId: string;", "\"HTTP-PROXY\"")]
+    [InlineData("JsonNamingPolicy.KebabCaseUpper", "null", "    \"ORDER-ID\": string;", "\"HTTPProxy\"")]
+    [InlineData("JsonNamingPolicy.SnakeCaseUpper", "JsonNamingPolicy.SnakeCaseUpper", "    ORDER_ID: string;", "\"HTTP_PROXY\"")]
+    public void Null_And_Every_Built_In_Policy_Reach_The_Schema(string propertyPolicy, string enumPolicy, string property, string member)
+    {
+        var source = Source.Replace(
+            "o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase))",
+            $"{{ o.JsonSerializerOptions.PropertyNamingPolicy = {propertyPolicy}; o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter({enumPolicy})); }}",
+            StringComparison.Ordinal);
+        var extraction = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(source), new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "MyApp",
+            Target = "typescript",
+        });
+        var files = TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var schema = files.Single(f => f.RelativePath == "schema.ts").Contents;
+
+        Assert.Empty(extraction.Diagnostics);
+        Assert.Contains(property, schema);
+        Assert.Contains(member, schema);
+    }
 }

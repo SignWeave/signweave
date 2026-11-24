@@ -22,7 +22,7 @@ routeOptions:
 
 serialization:
   rest:
-    propertyNaming: camelCase     # asWritten | camelCase | PascalCase | snake_case | kebab-case | SCREAMING_SNAKE_CASE
+    propertyNaming: camelCase     # asWritten | camelCase | PascalCase | snake_case | kebab-case | SCREAMING_SNAKE_CASE | SCREAMING-KEBAB-CASE
     enumNaming: camelCase         # the same values; also makes enums strings
     defaultIgnoreCondition: whenWritingNull   # never | whenWritingNull | whenWritingDefault
   signalR:                        # the same three keys; read and validated, not applied yet (#62)

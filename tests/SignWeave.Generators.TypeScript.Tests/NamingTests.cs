@@ -40,6 +40,11 @@ public sealed class NamingTests
     public void ScreamingSnakeCase_Is_What_System_Text_Json_Writes(string name)
         => Assert.Equal(JsonNamingPolicy.SnakeCaseUpper.ConvertName(name), Naming.Apply(name, NamingConvention.ScreamingSnakeCase));
 
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void ScreamingKebabCase_Is_What_System_Text_Json_Writes(string name)
+        => Assert.Equal(JsonNamingPolicy.KebabCaseUpper.ConvertName(name), Naming.Apply(name, NamingConvention.ScreamingKebabCase));
+
     [Fact]
     public void Every_Policy_Agrees_With_System_Text_Json_On_Generated_Names()
     {
@@ -55,6 +60,7 @@ public sealed class NamingTests
             (JsonNamingPolicy.SnakeCaseLower, NamingConvention.SnakeCase),
             (JsonNamingPolicy.KebabCaseLower, NamingConvention.KebabCase),
             (JsonNamingPolicy.SnakeCaseUpper, NamingConvention.ScreamingSnakeCase),
+            (JsonNamingPolicy.KebabCaseUpper, NamingConvention.ScreamingKebabCase),
         };
 
         for (var i = 0; i < 5000; i++)

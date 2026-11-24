@@ -14,6 +14,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor HttpJsonOptionsDiffer =
         new("SW1002", "IResult actions are serialized with HTTP JSON options that differ from AddJsonOptions");
 
+    public static readonly DiagnosticDescriptor NamingPolicyUnreadable =
+        new("SW1003", "A naming policy was found but cannot be evaluated from the source; names are taken as written");
+
     public static readonly DiagnosticDescriptor RuntimeStatusResult =
         new("SW2001", "A result with a runtime status (ProblemHttpResult, JsonHttpResult<T>) is not part of the result type");
 
@@ -105,6 +108,7 @@ public static class DiagnosticCatalog
     [
         NoJsonRegistration,
         HttpJsonOptionsDiffer,
+        NamingPolicyUnreadable,
         RuntimeStatusResult,
         ResponseBodiesMerged,
         FormFieldOmitted,

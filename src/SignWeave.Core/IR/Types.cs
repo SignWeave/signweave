@@ -191,6 +191,9 @@ public enum NamingConvention
     SnakeCase,
     KebabCase,
     ScreamingSnakeCase,
+
+    /// <summary><c>JsonNamingPolicy.KebabCaseUpper</c>: <c>ORDER-ID</c>.</summary>
+    ScreamingKebabCase,
 }
 
 public sealed record DiscriminatorStrategy

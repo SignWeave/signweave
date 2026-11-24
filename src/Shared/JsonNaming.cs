@@ -32,6 +32,7 @@ internal static class JsonNaming
             NamingConvention.SnakeCase => Separated(name, '_', lowercase: true),
             NamingConvention.KebabCase => Separated(name, '-', lowercase: true),
             NamingConvention.ScreamingSnakeCase => Separated(name, '_', lowercase: false),
+            NamingConvention.ScreamingKebabCase => Separated(name, '-', lowercase: false),
             _ => name,
         };
     }
@@ -73,7 +74,7 @@ internal static class JsonNaming
         SpaceSeparator,
     }
 
-    /// <summary><c>JsonNamingPolicy.SnakeCaseLower</c>, <c>KebabCaseLower</c> and <c>SnakeCaseUpper</c>.</summary>
+    /// <summary><c>JsonNamingPolicy.SnakeCaseLower</c>, <c>KebabCaseLower</c>, <c>SnakeCaseUpper</c> and <c>KebabCaseUpper</c>.</summary>
     private static string Separated(string name, char separator, bool lowercase)
     {
         var result = new StringBuilder(name.Length + name.Length / 5);

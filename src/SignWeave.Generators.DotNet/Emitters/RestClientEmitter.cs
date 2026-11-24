@@ -183,6 +183,7 @@ internal static class RestClientEmitter
         NamingConvention.SnakeCase => "global::System.Text.Json.JsonNamingPolicy.SnakeCaseLower",
         NamingConvention.KebabCase => "global::System.Text.Json.JsonNamingPolicy.KebabCaseLower",
         NamingConvention.ScreamingSnakeCase => "global::System.Text.Json.JsonNamingPolicy.SnakeCaseUpper",
+        NamingConvention.ScreamingKebabCase => "global::System.Text.Json.JsonNamingPolicy.KebabCaseUpper",
         _ => "null", // PascalCase / AsWritten → .NET default (no policy applied)
     };
 
