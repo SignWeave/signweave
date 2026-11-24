@@ -41,6 +41,8 @@
     <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\EnumValueEcho.cs" LogicalName="EnumValueEcho.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectEcho.cs" Link="Integration\Backends\QueryObjectEcho.cs" />
     <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectEcho.cs" LogicalName="QueryObjectEcho.cs" />
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\IntegerEnumEcho.cs" Link="Integration\Backends\IntegerEnumEcho.cs" />
+    <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\IntegerEnumEcho.cs" LogicalName="IntegerEnumEcho.cs" />
     <!-- The requests both clients are held to; not part of the backend, so not embedded. -->
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectCases.cs" Link="Integration\Backends\QueryObjectCases.cs" />
   </ItemGroup>

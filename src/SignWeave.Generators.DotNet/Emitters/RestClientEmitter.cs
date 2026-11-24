@@ -389,9 +389,11 @@ internal static class RestClientEmitter
         // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
         var nullable = p.IsNullable || !p.IsRequired;
         var unwrapped = nullable ? UrlValue.Unwrap(parameter, p.Type, model) : parameter;
-        // A member name does not match a placeholder whose constraint only a number satisfies
-        // ({status:int}), so there an enum is written by its number (#163).
-        var text = slot.Part.NeedsNumber && p.Type is NamedTypeRef named && UrlValue.IsEnum(named, model)
+        // A member name does not match a placeholder whose constraints only the enum's numbers
+        // pass ({status:int}), so there an enum is written by its number (#163). Everywhere else
+        // it is written by its name, which also passes a constraint no number does ({status:alpha}).
+        var text = p.Type is NamedTypeRef named && UrlValue.EnumMembers(named, model) is { } members
+                && RouteConstraints.EnumForm(slot.Part, members) == RouteValueForm.Number
             ? UrlValue.EnumNumber(unwrapped)
             : UrlValue.Text(unwrapped, p.Type, model);
         var name = "\"" + p.Name + "\"";

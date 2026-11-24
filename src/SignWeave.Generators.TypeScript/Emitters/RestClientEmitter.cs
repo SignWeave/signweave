@@ -442,7 +442,7 @@ internal static class RestClientEmitter
             helpers.Add(helper);
             // An enum is written by its C# member name (#163), or by its number where the
             // placeholder's constraint lets only a number through.
-            var value = $"{helper}(\"{p.Name}\", {lookups.Raw(p.Type, names.Parameter(p), slot.Part.NeedsNumber)}{(slot.Part.IsCatchAll && slot.StartsPath ? ", true" : "")})";
+            var value = $"{helper}(\"{p.Name}\", {lookups.Raw(p.Type, names.Parameter(p), slot.Part)}{(slot.Part.IsCatchAll && slot.StartsPath ? ", true" : "")})";
             if (!slot.CanBeLeftOut)
             {
                 sb.Append("${").Append(value).Append('}');

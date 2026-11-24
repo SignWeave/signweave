@@ -118,6 +118,34 @@ public sealed class EnumUrlBindingTests
         Assert.Equal("NextDay", await http.GetStringAsync("/probe/NextDay"));
     }
 
+    [Theory]
+    // Route of IntegerEnumEcho, whether "1" matches it, whether "Green" does.
+    [InlineData("plain", true, true)]
+    [InlineData("number", true, false)]
+    [InlineData("alpha", false, true)]
+    [InlineData("long", false, true)]
+    [InlineData("short", true, false)]
+    [InlineData("caps", false, true)]
+    [InlineData("digits", true, false)]
+    public async Task A_Constraint_Lets_The_Number_Through_The_Name_Or_Both(string route, bool number, bool name)
+    {
+        await using var app = await StartAsync("snake_case");
+        var http = app.GetTestClient();
+
+        Assert.Equal(number ? HttpStatusCode.OK : HttpStatusCode.NotFound, (await http.GetAsync($"/colours/{route}/1")).StatusCode);
+        Assert.Equal(name ? HttpStatusCode.OK : HttpStatusCode.NotFound, (await http.GetAsync($"/colours/{route}/Green")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_Regex_Constraint_Matches_Without_Regard_To_Case()
+    {
+        await using var app = await StartAsync("snake_case");
+        var http = app.GetTestClient();
+
+        // The pattern is ^[A-Z].
+        Assert.Equal(["Green"], await Echo(http, "/colours/caps/green"));
+    }
+
     [Fact]
     public async Task Of_Two_Members_That_Differ_Only_By_Case_A_Name_Is_Read_As_The_First_And_A_Number_As_Its_Own()
     {

@@ -40,28 +40,56 @@ public sealed class RouteTemplateTests
         => Assert.Equal(expected, Describe(template));
 
     [Theory]
-    // The built-in constraints a number satisfies and a name does not.
-    [InlineData("{id:int}", true)]
-    [InlineData("{id:long}", true)]
-    [InlineData("{id:decimal}", true)]
-    [InlineData("{id:double}", true)]
-    [InlineData("{id:float}", true)]
-    [InlineData("{id:min(1)}", true)]
-    [InlineData("{id:max(9)}", true)]
-    [InlineData("{id:range(1,9)}", true)]
-    [InlineData("{id:required:int?}", true)]
-    [InlineData("{id:INT=1}", true)]
-    // Text satisfies these, and a constraint of the application's own is not known.
-    [InlineData("{id}", false)]
-    [InlineData("{id:alpha}", false)]
-    [InlineData("{id:minlength(1):maxlength(9)}", false)]
-    [InlineData("{id:regex(^int$)}", false)]
-    [InlineData("{id:regex(a:int)}", false)]
-    [InlineData("{id:guid}", false)]
-    [InlineData("{id:slug}", false)]
-    [InlineData("{id=int}", false)]
-    public void Tells_Whether_A_Constraint_Lets_Only_A_Number_Through(string template, bool expected)
-        => Assert.Equal(expected, Assert.Single(RouteTemplate.Parse(template)).NeedsNumber);
+    [InlineData("{id}", "")]
+    [InlineData("{id:int}", "int")]
+    [InlineData("{id:int:min(1)?}", "int|min(1)")]
+    [InlineData("{id:range(1,9)=3}", "range(1,9)")]
+    [InlineData("{code:regex(^a=b?$)}", "regex(^a=b?$)")]
+    [InlineData("{code:regex(a:int):alpha}", "regex(a:int)|alpha")]
+    [InlineData("{id=int}", "")]
+    [InlineData("{*path:minlength(1)}", "minlength(1)")]
+    public void Reads_The_Constraints_Of_A_Placeholder(string template, string expected)
+        => Assert.Equal(expected, string.Join("|", Assert.Single(RouteTemplate.Parse(template)).Constraints ?? []));
+
+    [Theory]
+    // The enum has the members Open = 1 and Closed = 2.
+    // Only the numbers pass.
+    [InlineData("{id:int}", "Number")]
+    [InlineData("{id:long}", "Number")]
+    [InlineData("{id:decimal}", "Number")]
+    [InlineData("{id:double}", "Number")]
+    [InlineData("{id:float}", "Number")]
+    [InlineData("{id:min(1)}", "Number")]
+    [InlineData("{id:max(9)}", "Number")]
+    [InlineData("{id:range(1,9)}", "Number")]
+    [InlineData("{id:required:int?}", "Number")]
+    [InlineData("{id:INT=1}", "Number")]
+    [InlineData("{id:maxlength(1)}", "Number")]
+    [InlineData("{id:length(1)}", "Number")]
+    [InlineData("{id:regex(^[[0-9]]+$)}", "Number")]
+    [InlineData(@"{id:regex(^\d{{1}}$)}", "Number")]
+    // Only the names pass.
+    [InlineData("{id:alpha}", "Name")]
+    [InlineData("{id:minlength(2)}", "Name")]
+    [InlineData("{id:length(4,6)}", "Name")]
+    [InlineData("{id:regex(^[[A-Z]])}", "Name")]
+    // A pattern is matched without regard to case, as the framework matches it.
+    [InlineData("{id:regex(^[[oc]])}", "Name")]
+    // Both pass, neither passes, or it differs from member to member: the constraints do not decide.
+    [InlineData("{id}", "Either")]
+    [InlineData("{id:minlength(1):maxlength(9)}", "Either")]
+    [InlineData("{id:required}", "Either")]
+    [InlineData("{id:guid}", "Either")]
+    [InlineData("{id:alpha:int}", "Either")]
+    [InlineData("{id:regex(^open$)}", "Either")]
+    [InlineData("{id:max(1)}", "Either")]
+    [InlineData("{id=int}", "Either")]
+    // Not known: a constraint of the application's own, a pattern that is no pattern, a missing argument.
+    [InlineData("{id:slug}", "Either")]
+    [InlineData("{id:regex(()}", "Either")]
+    [InlineData("{id:min}", "Either")]
+    public void Tells_Which_Form_Of_An_Enum_Passes_The_Constraints(string template, string expected)
+        => Assert.Equal(expected, RouteConstraints.EnumForm(Assert.Single(RouteTemplate.Parse(template)), [("Open", 1), ("Closed", 2)]).ToString());
 
     [Fact]
     public void A_Placeholder_Keeps_Its_Text_As_Written()

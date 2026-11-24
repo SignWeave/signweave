@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using SignWeave.Core.IR;
+using SignWeave.Routing;
 
 namespace SignWeave.Generators.TypeScript.Emitters;
 
@@ -50,12 +51,29 @@ internal sealed class EnumMemberLookups
         => Names(type) is { } lookup ? $"{lookup}.get({value}) ?? String({value})" : $"String({value})";
 
     /// <summary>
-    /// <paramref name="value"/> for a runtime helper that takes any value and writes it with
-    /// <c>String()</c>: the member name for an enum that has a lookup, or its number where
-    /// <paramref name="asNumber"/> asks for it, else the value itself.
+    /// <paramref name="value"/> for a path helper, which takes any value and writes it with
+    /// <c>String()</c>: for an enum the form that passes the constraints of
+    /// <paramref name="placeholder"/>, looked up where TypeScript holds another one, else the
+    /// value itself.
     /// </summary>
-    public string Raw(TypeRef type, string value, bool asNumber = false)
-        => (asNumber ? Numbers(type) : Names(type)) is { } lookup ? $"{lookup}.get({value}) ?? {value}" : value;
+    /// <remarks>
+    /// Where the constraints do not decide, a string enum is written by its member name and an
+    /// integer enum as the number it is.
+    /// </remarks>
+    public string Raw(TypeRef type, string value, RoutePart placeholder)
+    {
+        if (type is not NamedTypeRef named || !_enums.TryGetValue(named.Target, out var enumType))
+            return value;
+
+        var form = RouteConstraints.EnumForm(placeholder, enumType.Members.Select(m => (m.Name, m.IntegerValue)).ToList());
+        var lookup = form switch
+        {
+            RouteValueForm.Number => Numbers(type),
+            RouteValueForm.Name when enumType.WireFormat is IntegerEnumWireFormat => NamesByNumber(enumType),
+            _ => Names(type),
+        };
+        return lookup is null ? value : $"{lookup}.get({value}) ?? {value}";
+    }
 
     /// <summary>Emits the lookups that were asked for, in the order of their names.</summary>
     public void AppendDeclarations(StringBuilder sb)
@@ -84,6 +102,22 @@ internal sealed class EnumMemberLookups
         return Declare(
             enumType, NumbersSuffix, "number", "numbers", "for a route whose constraint only a number satisfies",
             Entries(enumType, _ => true, m => m.IntegerValue.ToString(CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>
+    /// The lookup from the number TypeScript holds for an integer enum to the member name, for a
+    /// route whose constraints no number passes (<c>{status:alpha}</c>). Of two members with one
+    /// number the first names it, as in <c>Enum.ToString()</c>.
+    /// </summary>
+    private string? NamesByNumber(EnumType enumType)
+    {
+        var entries = new List<string>();
+        var numbers = new HashSet<long>();
+        foreach (var member in enumType.Members.Where(m => numbers.Add(m.IntegerValue)))
+            entries.Add($"[{member.IntegerValue.ToString(CultureInfo.InvariantCulture)}, {JsonSerializer.Serialize(member.Name)}]");
+        entries.AddRange(Entries(enumType, _ => false, m => JsonSerializer.Serialize(m.Name)));
+
+        return Declare(enumType, "Number" + NamesSuffix, "string", "names", "by number, for a route whose constraints only a name passes", entries);
     }
 
     private string? Declare(EnumType enumType, string suffix, string valueType, string what, string why, List<string> entries)

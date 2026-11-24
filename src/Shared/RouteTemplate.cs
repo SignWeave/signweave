@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace SignWeave.Routing;
 
@@ -11,13 +13,123 @@ namespace SignWeave.Routing;
 /// <param name="IsCatchAll">The placeholder takes the rest of the path.</param>
 /// <param name="IsOptional">The placeholder ends with "?".</param>
 /// <param name="HasDefault">The placeholder has a default value.</param>
-/// <param name="NeedsNumber">
-/// The placeholder has a constraint that only a number satisfies (<c>int</c>, <c>long</c>,
-/// <c>decimal</c>, <c>double</c>, <c>float</c>, <c>min</c>, <c>max</c>, <c>range</c>). A value
-/// that has a name and a number, an enum, has to be sent as its number to match the route.
+/// <param name="Constraints">
+/// The placeholder's inline constraints as written, e.g. <c>int</c>, <c>range(1,9)</c>,
+/// <c>regex(^\d+$)</c>; null for none. <see cref="RouteConstraints"/> tells what passes them.
 /// </param>
 internal sealed record RoutePart(
-    string Text, string? ParameterName = null, bool IsCatchAll = false, bool IsOptional = false, bool HasDefault = false, bool NeedsNumber = false);
+    string Text, string? ParameterName = null, bool IsCatchAll = false, bool IsOptional = false, bool HasDefault = false,
+    IReadOnlyList<string>? Constraints = null);
+
+/// <summary>How a value that has a name and a number, an enum, has to be written to match a route.</summary>
+internal enum RouteValueForm
+{
+    /// <summary>The constraints do not decide it: both forms pass, or it cannot be told.</summary>
+    Either,
+
+    /// <summary>Only the numbers pass the constraints.</summary>
+    Number,
+
+    /// <summary>Only the names pass the constraints.</summary>
+    Name,
+}
+
+/// <summary>
+/// Tells which text of an enum passes a placeholder's inline constraints (#163, ADR 0029): the
+/// member's number or its name. <c>{status:int}</c> does not match <c>Open</c>, and
+/// <c>{status:alpha}</c> does not match <c>1</c>.
+/// </summary>
+/// <remarks>
+/// The constraints are those of ASP.NET Core's default constraint map, evaluated here as the
+/// framework evaluates them, for the numbers and the names of the enum at hand. A constraint the
+/// application registers itself is not known and counts as passed.
+/// </remarks>
+internal static class RouteConstraints
+{
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The form every member of the enum has to be written in to pass the constraints of
+    /// <paramref name="part"/>: <see cref="RouteValueForm.Number"/> when every number passes and
+    /// some name does not, <see cref="RouteValueForm.Name"/> when every name passes and some
+    /// number does not, else <see cref="RouteValueForm.Either"/>.
+    /// </summary>
+    public static RouteValueForm EnumForm(RoutePart part, IReadOnlyCollection<(string Name, long Number)> members)
+    {
+        if (part.Constraints is not { Count: > 0 } constraints || members.Count == 0)
+            return RouteValueForm.Either;
+
+        bool Passes(string text) => constraints.All(constraint => RouteConstraints.Passes(constraint, text) ?? true);
+        var numbers = members.All(m => Passes(m.Number.ToString(CultureInfo.InvariantCulture)));
+        var names = members.All(m => Passes(m.Name));
+        return numbers && !names ? RouteValueForm.Number
+            : names && !numbers ? RouteValueForm.Name
+            : RouteValueForm.Either;
+    }
+
+    /// <summary>Whether <paramref name="text"/> passes the constraint; null when the constraint is not known.</summary>
+    private static bool? Passes(string constraint, string text)
+    {
+        var open = constraint.IndexOf('(');
+        var name = (open < 0 ? constraint : constraint[..open]).ToLowerInvariant();
+        var argument = open < 0 || !constraint.EndsWith(')') ? string.Empty : constraint[(open + 1)..^1];
+        var arguments = argument.Split(',').Select(a => a.Trim()).ToArray();
+        var invariant = CultureInfo.InvariantCulture;
+
+        long? Argument(int index) => index < arguments.Length && long.TryParse(arguments[index], NumberStyles.Integer, invariant, out var value) ? value : null;
+        long? number = long.TryParse(text, NumberStyles.Integer, invariant, out var parsed) ? parsed : null;
+
+        switch (name)
+        {
+            case "int":
+                return int.TryParse(text, NumberStyles.Integer, invariant, out _);
+            case "long":
+                return number is not null;
+            case "decimal":
+                return decimal.TryParse(text, NumberStyles.Number, invariant, out _);
+            case "double" or "float":
+                return double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, invariant, out _);
+            case "bool":
+                return bool.TryParse(text, out _);
+            case "guid":
+                return Guid.TryParse(text, out _);
+            case "datetime":
+                return DateTime.TryParse(text, invariant, DateTimeStyles.None, out _);
+            case "min":
+                return Argument(0) is { } min ? number >= min : null;
+            case "max":
+                return Argument(0) is { } max ? number <= max : null;
+            case "range":
+                return Argument(0) is { } from && Argument(1) is { } to ? number >= from && number <= to : null;
+            case "alpha":
+                return text.All(c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z');
+            case "minlength":
+                return Argument(0) is { } least ? text.Length >= least : null;
+            case "maxlength":
+                return Argument(0) is { } most ? text.Length <= most : null;
+            case "length":
+                return arguments.Length == 1
+                    ? Argument(0) is { } exact ? text.Length == exact : null
+                    : Argument(0) is { } shortest && Argument(1) is { } longest ? text.Length >= shortest && text.Length <= longest : null;
+            case "required":
+                return text.Length > 0;
+            case "regex":
+                try
+                {
+                    // In a template a brace and a bracket of the pattern are doubled. The
+                    // framework matches without regard to case.
+                    var pattern = argument.Replace("{{", "{").Replace("}}", "}").Replace("[[", "[").Replace("]]", "]");
+                    return Regex.IsMatch(text, pattern, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, RegexTimeout);
+                }
+                catch (Exception e) when (e is ArgumentException or RegexMatchTimeoutException)
+                {
+                    return null;
+                }
+            default:
+                return null;
+        }
+    }
+}
 
 /// <summary>
 /// Where a placeholder that takes a path value stands in the path, which decides what its value
@@ -190,21 +302,16 @@ internal static class RouteTemplate
             isCatchAll,
             IsOptional: rest.EndsWith("?"),
             HasDefault: HasDefaultValue(rest),
-            NeedsNumber: HasNumericConstraint(rest));
+            Constraints: Constraints(rest));
     }
 
     /// <summary>
-    /// The inline constraints of ASP.NET Core's default constraint map that a number satisfies
-    /// and other text does not. A constraint the application registers itself is not known here.
+    /// The constraints after the name, as written; null for none. One starts at a ":" outside of
+    /// another constraint's arguments; the default value and the optional marker end them.
     /// </summary>
-    private static readonly string[] NumericConstraints = ["int", "long", "decimal", "double", "float", "min", "max", "range"];
-
-    /// <summary>
-    /// Whether one of the constraints after the name is numeric. A constraint starts at a ":"
-    /// outside of another constraint's arguments, and the default value ends them.
-    /// </summary>
-    private static bool HasNumericConstraint(ReadOnlySpan<char> afterName)
+    private static List<string>? Constraints(ReadOnlySpan<char> afterName)
     {
+        List<string>? constraints = null;
         var depth = 0;
         var start = -1;
         for (var i = 0; i <= afterName.Length; i++)
@@ -215,26 +322,17 @@ internal static class RouteTemplate
             else if (c == ')')
                 depth--;
 
-            // The name of a constraint ends at its arguments, at the next constraint, at the
-            // default value, at the optional marker and at the end.
-            var ends = i == afterName.Length || c == '(' && depth == 1 || depth == 0 && c is ':' or '=' or '?';
-            if (ends && start >= 0)
-            {
-                var name = afterName[start..i];
-                foreach (var numeric in NumericConstraints)
-                {
-                    if (name.Equals(numeric, StringComparison.OrdinalIgnoreCase))
-                        return true;
-                }
-                start = -1;
-            }
+            var ends = i == afterName.Length || (depth == 0 && (c is ':' or '=' || (c == '?' && i == afterName.Length - 1)));
+            if (!ends)
+                continue;
 
-            if (depth == 0 && c == '=')
-                return false;
-            if (depth == 0 && c == ':')
-                start = i + 1;
+            if (start >= 0 && i > start)
+                (constraints ??= []).Add(afterName[start..i].ToString());
+            if (c != ':')
+                break;
+            start = i + 1;
         }
-        return false;
+        return constraints;
     }
 
     /// <summary>An "=" outside a constraint's arguments starts the default value.</summary>
