@@ -6,7 +6,7 @@
 [![Samples E2E](https://github.com/SignWeave/signweave/actions/workflows/samples-e2e.yml/badge.svg?branch=main)](https://github.com/SignWeave/signweave/actions/workflows/samples-e2e.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **Status: alpha — `v1.0.0-alpha.7`.** The packages are in this repository's GitHub Packages registry, not on nuget.org; see [Getting the packages](docs/quickstart.md#getting-the-packages). Pre-release: the API surface and generator output may still change in incompatible ways before `1.0.0` (see the BREAKING section of the [CHANGELOG](CHANGELOG.md)). Bug reports and feedback welcome.
+> **Status: alpha — `v1.0.0-alpha.8`.** The packages are in this repository's GitHub Packages registry, not on nuget.org; see [Getting the packages](docs/quickstart.md#getting-the-packages). Pre-release: the API surface and generator output may still change in incompatible ways before `1.0.0` (see the BREAKING section of the [CHANGELOG](CHANGELOG.md)). Bug reports and feedback welcome.
 
 ---
 
@@ -57,7 +57,7 @@ SignWeave ships in two forms. Use whichever fits your workflow. Both come from t
 ### As a dotnet tool (CLI)
 
 ```bash
-dotnet tool install -g SignWeave.Cli --version 1.0.0-alpha.7
+dotnet tool install -g SignWeave.Cli --version 1.0.0-alpha.8
 signweave generate --project path/to/Backend.csproj --target typescript --out ./src/generated
 ```
 
@@ -77,7 +77,7 @@ Create a tiny "client shim" csproj next to your backend:
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="SignWeave.Build" Version="1.0.0-alpha.7" />
+    <PackageReference Include="SignWeave.Build" Version="1.0.0-alpha.8" />
   </ItemGroup>
   <ItemGroup>
     <SignWeaveBackend Include="..\Backend\Backend.csproj">

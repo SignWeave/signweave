@@ -94,7 +94,7 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
 
    Merge it once CI is green.
 2. Optional dry run: start the *Release* workflow manually (`gh workflow run release.yml`). It builds, tests, packs and scans without publishing anything.
-3. Tag the merge commit and push the tag: `git tag -a v1.0.0-alpha.7 -m "v1.0.0-alpha.7" && git push origin v1.0.0-alpha.7`.
+3. Tag the merge commit and push the tag: `git tag -a v1.0.0-alpha.8 -m "v1.0.0-alpha.8" && git push origin v1.0.0-alpha.8`.
 4. [`.github/workflows/release.yml`](.github/workflows/release.yml) then runs against the tagged commit:
    - builds and packs it, and checks that every package and every SignWeave assembly inside carries the tag's version;
    - runs the tests, after packing, so no test can change what is shipped;

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-alpha.8] - 2026-11-24
+
 ### BREAKING
 - All targets (bug fix with a behavior change): a type is generated only when something that is generated for the target references it, or when it is included explicitly. The type graph started from every action and hub method before any filter ran, so the types of what a target leaves out were generated all the same, and took part in the name-collision check: generation could fail for a collision with a type no signature names. (#176)
   - **What can disappear**, unless something else in the client uses it. A backend without any filter can be affected too:
