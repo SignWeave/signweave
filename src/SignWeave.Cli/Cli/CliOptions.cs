@@ -20,6 +20,9 @@ internal sealed record CliOptions
 
     /// <summary>Write the current warnings into <see cref="WarningsBaseline"/> instead of checking them.</summary>
     public bool UpdateWarningsBaseline { get; init; }
+
+    /// <summary>Write nothing; compare the output folder with what the run would write and fail (exit 1) on a difference (#198).</summary>
+    public bool Check { get; init; }
 }
 
 internal sealed record ParsedCli(CliOptions Options, IReadOnlyList<string> Errors);

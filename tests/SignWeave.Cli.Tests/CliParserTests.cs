@@ -140,6 +140,32 @@ public sealed class CliParserTests
     }
 
     [Fact]
+    public void Check_Flag_Is_Parsed()
+    {
+        var parsed = CliParser.Parse(["generate", "--project", "a.csproj", "--check", "--warnings-baseline", "b.txt"]);
+
+        Assert.Empty(parsed.Errors);
+        Assert.True(parsed.Options.Check);
+    }
+
+    [Fact]
+    public void Check_Is_Off_By_Default()
+    {
+        var parsed = CliParser.Parse(["generate", "--project", "a.csproj"]);
+
+        Assert.False(parsed.Options.Check);
+    }
+
+    [Fact]
+    public void Check_Refuses_To_Update_The_Warnings_Baseline()
+    {
+        // #198: a check must not write.
+        var parsed = CliParser.Parse(["generate", "--project", "a.csproj", "--check", "--warnings-baseline", "b.txt", "--update-warnings-baseline"]);
+
+        Assert.Contains(parsed.Errors, e => e.Contains("--check cannot be combined with --update-warnings-baseline", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Updating_A_Baseline_Needs_Its_Path()
     {
         var parsed = CliParser.Parse(["generate", "--project", "a.csproj", "--update-warnings-baseline"]);

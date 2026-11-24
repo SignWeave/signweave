@@ -483,17 +483,31 @@ All codes are listed in [diagnostics.md](diagnostics.md).
 
 ### Is the committed client up to date?
 
-If the generated files are committed, CI can fail when the backend changed and nobody regenerated. Generate in CI and let git compare (a check built into the CLI is planned):
+If the generated files are committed, CI can fail when the backend changed and nobody regenerated. Add `--check` to the command that generates:
 
 ```
 dotnet build path/to/Backend.csproj
-signweave generate --project path/to/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline
-test -z "$(git status --porcelain -- path/to/generated)" || { git status --short -- path/to/generated; exit 1; }
+signweave generate --project path/to/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline --check
 ```
 
+`--check` extracts and generates as usual, but writes nothing: no generated file, no manifest, and it deletes nothing. It compares what the run would write with the output folder, and exits with 1 when a file differs. Each differing file is one line on stdout, with its full path (shortened here):
+
+```
+changed path/to/generated/rest-client.ts
+missing path/to/generated/schema.ts
+stale path/to/generated/composables/useOrdersClient.ts
+error: 3 generated file(s) out of date (1 changed, 1 missing, 1 stale); nothing was written. Run the same command without --check and commit the result.
+```
+
+- **`changed`**: the file is there with other content. **`missing`**: the run would write it, and it is not there. **`stale`**: `.signweave-manifest.json` lists it, and the run no longer generates it.
+- When nothing differs, the run prints `up to date: <folder> (<n> files)` and exits with 0.
+- The manifest is checked like a generated file. A folder without one, or no folder at all, is a difference, not an error.
+- With several consumers in `signweave.yaml`, each is checked against its own `output`, and one difference anywhere fails the run.
+- The warnings policy applies as in a normal run and fails first. `--check` can't be combined with `--update-warnings-baseline`, because a check writes nothing.
 - **Build first.** The generator reads referenced projects from their compiled assemblies.
-- **`git status --porcelain`** lists changed, deleted and new files. `git diff --exit-code` alone would miss a new file, which is untracked. The command prints nothing and always exits 0, so the line above fails the job itself when there is output (a POSIX shell; in PowerShell: `if (git status --porcelain -- path/to/generated) { exit 1 }`).
-- **The same tool version as locally.** A generated file names the version that wrote it in its first line, so another version is a difference. Pin it, for example as a local tool in `.config/dotnet-tools.json`.
+- **The same tool version as locally.** A generated file names the version that wrote it in its first line, so another version is a difference. Pin it, for example as a local tool in `.config/dotnet-tools.json`. When every differing file differs only in that line, the files are marked `(only the line that names the tool version)` and the run says so.
+- **Line endings.** Generated files have LF, and the check compares the bytes. A file that git checked out with CRLF (`core.autocrlf`) is a difference, marked `(only line endings: CRLF on disk, LF generated)`. A `.gitattributes` line such as `path/to/generated/** text eol=lf` keeps the files as written.
+- `--check` is a CLI flag. `SignWeave.Build` has no counterpart.
 - **Cache** the NuGet packages (`~/.nuget/packages`) as for any .NET build. The generator has no cache of its own.
 
 ## `TypedResults` and `Results<…>` in controllers: two JSON option sets

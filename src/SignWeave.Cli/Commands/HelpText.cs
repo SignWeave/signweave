@@ -9,6 +9,7 @@ internal static class HelpText
         writer.WriteLine("Usage:");
         writer.WriteLine("    signweave generate --project <csproj> [--target <name>] [--out <dir>] [--config <path>]");
         writer.WriteLine("                       [--warnings-as-errors] [--warnings-baseline <file> [--update-warnings-baseline]]");
+        writer.WriteLine("                       [--check]");
         writer.WriteLine();
         writer.WriteLine("Commands:");
         writer.WriteLine("    generate      Extract IR from an ASP.NET project and emit clients.");
@@ -26,6 +27,9 @@ internal static class HelpText
         writer.WriteLine("                          any other warning fails the run. See docs/diagnostics.md.");
         writer.WriteLine("    --update-warnings-baseline");
         writer.WriteLine("                          Write the current warnings into the baseline file, then generate.");
-        writer.WriteLine("    -h, --help            Show this help and exit.");
+        writer.WriteLine("    --check               Write nothing. Compare the output directory with what the run would write");
+        writer.WriteLine("                          and exit with 1 when a file is changed, missing or stale. For CI, when the");
+        writer.WriteLine("                          generated files are committed. Not with --update-warnings-baseline.");
+        writer.WriteLine("    -h, --help           Show this help and exit.");
     }
 }

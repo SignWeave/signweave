@@ -2,6 +2,10 @@ namespace SignWeave.Cli.Cli;
 
 internal static class CliParser
 {
+    /// <summary>A check writes nothing, so it can't also write the warnings baseline (#198).</summary>
+    public const string CheckWithUpdateBaseline =
+        "--check cannot be combined with --update-warnings-baseline: a check writes nothing. Update the baseline in a run without --check.";
+
     public static ParsedCli Parse(string[] args)
     {
         var errors = new List<string>();
@@ -29,6 +33,7 @@ internal static class CliParser
         var warningsAsErrors = false;
         string? warningsBaseline = null;
         var updateWarningsBaseline = false;
+        var check = false;
 
         for (var i = 1; i < args.Length; i++)
         {
@@ -85,6 +90,9 @@ internal static class CliParser
                 case "--update-warnings-baseline":
                     updateWarningsBaseline = true;
                     break;
+                case "--check":
+                    check = true;
+                    break;
                 default:
                     errors.Add($"unknown argument: '{args[i]}'.");
                     break;
@@ -95,6 +103,8 @@ internal static class CliParser
             errors.Add("--project is required.");
         if (updateWarningsBaseline && warningsBaseline is null)
             errors.Add("--update-warnings-baseline requires --warnings-baseline <file>.");
+        if (check && updateWarningsBaseline)
+            errors.Add(CheckWithUpdateBaseline);
 
         return new ParsedCli(
             new CliOptions
@@ -106,6 +116,7 @@ internal static class CliParser
                 WarningsAsErrors = warningsAsErrors,
                 WarningsBaseline = warningsBaseline,
                 UpdateWarningsBaseline = updateWarningsBaseline,
+                Check = check,
             },
             errors);
     }

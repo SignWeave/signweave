@@ -24,6 +24,17 @@ Three problems shared one cause: the generators wrote a fixed set of files and c
    - CLI and MSBuild behave the same.
    - There is no `--clean` flag: the manifest makes it unnecessary, and a blanket delete is the unsafe variant.
 
+**Amendment (2026-11-24):** the CLI gains `generate --check`, which tells whether the output folder is what a run would write (#198).
+
+- It extracts and generates as usual and writes nothing: no generated file, no manifest, no deletion. It exits with 1 and lists the differing files when there is a difference, with 0 otherwise.
+- A difference is a file with other content (`changed`), a file that is not there (`missing`), or a file the manifest lists that is no longer generated (`stale`). The manifest is compared like a generated file, so a folder without one, or no folder, is a difference and not an error.
+- The comparison is on the exact bytes a run writes. Line endings on disk are not normalised: a file with CRLF is a difference, and the output says that only the line endings differ.
+- Another tool version is a difference, because the banner in a file's first line names it. That is intended, since the output of another version can differ. When every differing file differs only in that line, the output says so.
+- The warnings policy of ADR 0021 applies as in a normal run and fails first. `--check` with `--update-warnings-baseline` is refused, because a check must not write.
+- With several consumers (ADR 0022), each is checked against its own output, and the result is the sum.
+- CLI only. The comparison is next to the code that writes (`GeneratedOutput`, linked into the MSBuild task as well), so `SignWeave.Build` can get a check later.
+- It replaces generating in CI and comparing with git, which writes into the working tree and depends on git's line-ending settings.
+
 ## Consequences
 
 - **The generated surface matches the server for the target.** Nothing excluded or skipped leaves a shell behind, and renamed or removed clients disappear from disk on the next run.

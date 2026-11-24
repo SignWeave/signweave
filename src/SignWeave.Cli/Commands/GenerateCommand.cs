@@ -37,6 +37,13 @@ internal static class GenerateCommand
             return 1;
         }
 
+        // Also refused by the parser; this guards callers that build the options themselves.
+        if (options.Check && options.UpdateWarningsBaseline)
+        {
+            stderr.WriteLine("error: " + CliParser.CheckWithUpdateBaseline);
+            return 1;
+        }
+
         try
         {
             var version = ToolVersion();
@@ -72,6 +79,14 @@ internal static class GenerateCommand
             var diagnostics = extractions.SelectMany(e => e.Diagnostics).Distinct().ToList();
             if (!ApplyWarningPolicy(options, diagnostics, stdout, stderr))
                 return 1;
+
+            if (options.Check)
+            {
+                var outputs = jobs.Zip(extractions)
+                    .Select(pair => (pair.First.OutDir, Files: Generate(pair.First, pair.Second, sourceName, version)))
+                    .ToList();
+                return Check(outputs, version, stdout, stderr);
+            }
 
             foreach (var (job, extraction) in jobs.Zip(extractions))
             {
@@ -155,6 +170,64 @@ internal static class GenerateCommand
             return null;
         }
         return jobs;
+    }
+
+    /// <summary>
+    /// <c>--check</c> (#198, ADR 0024): compares every consumer's output folder with what the run
+    /// would write, lists the differing files on stdout and writes nothing. Returns the exit code.
+    /// </summary>
+    private static int Check(
+        IReadOnlyList<(string OutDir, List<(string RelativePath, string Contents)> Files)> outputs,
+        string version, TextWriter stdout, TextWriter stderr)
+    {
+        var all = new List<OutputDifference>();
+        foreach (var (outDir, files) in outputs)
+        {
+            var differences = GeneratedOutput.Compare(outDir, files);
+            if (differences.Count == 0)
+            {
+                // The manifest is one of the compared files.
+                stdout.WriteLine($"up to date: {Path.GetFullPath(outDir)} ({files.Count + 1} files)");
+                continue;
+            }
+
+            foreach (var difference in differences)
+            {
+                stdout.WriteLine(difference.Kind switch
+                {
+                    OutputDifferenceKind.Missing => "missing " + difference.Path,
+                    OutputDifferenceKind.Stale => "stale " + difference.Path,
+                    OutputDifferenceKind.BannerOnly => $"changed {difference.Path} (only the line that names the tool version)",
+                    OutputDifferenceKind.LineEndingsOnly => $"changed {difference.Path} (only line endings: CRLF on disk, LF generated)",
+                    _ => "changed " + difference.Path,
+                });
+            }
+            all.AddRange(differences);
+        }
+
+        if (all.Count == 0)
+            return 0;
+
+        var missing = all.Count(d => d.Kind == OutputDifferenceKind.Missing);
+        var stale = all.Count(d => d.Kind == OutputDifferenceKind.Stale);
+        var lineEndings = all.Count(d => d.Kind == OutputDifferenceKind.LineEndingsOnly);
+
+        if (all.All(d => d.Kind == OutputDifferenceKind.BannerOnly))
+        {
+            stderr.WriteLine(
+                $"info: every differing file differs only in the line that names the tool version. This is SignWeave {version}; "
+                + "the files were most likely written by another version. Use the same version everywhere, or regenerate with this one.");
+        }
+        if (lineEndings > 0)
+        {
+            stderr.WriteLine(
+                $"info: {lineEndings} file(s) differ only in line endings. Generated files have LF; git's core.autocrlf is the usual "
+                + "cause of CRLF on disk. A .gitattributes line with 'eol=lf' for the generated folder keeps them as written.");
+        }
+        stderr.WriteLine(
+            $"error: {all.Count} generated file(s) out of date ({all.Count - missing - stale} changed, {missing} missing, {stale} stale); "
+            + "nothing was written. Run the same command without --check and commit the result.");
+        return 1;
     }
 
     private static List<(string RelativePath, string Contents)> Generate(Job job, ExtractionResult extraction, string sourceName, string version)

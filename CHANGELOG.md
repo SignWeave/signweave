@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- CLI: `generate --check` tells whether the generated code on disk is up to date, for CI when the generated files are committed. It generates as usual, writes nothing, and exits with 1 when a file would change (`changed`), is not there (`missing`), or is listed in `.signweave-manifest.json` and no longer generated (`stale`); each such file is one line of output. Another tool version and CRLF line endings on disk are differences, and the output says when they are the only ones. The warnings policy applies as in a normal run; `--check` with `--update-warnings-baseline` is refused. See "Is the committed client up to date?" in the quickstart and the amendment of ADR 0024. (#198)
+
 ## [1.0.0-alpha.7] - 2026-11-24
 
 ### Added
