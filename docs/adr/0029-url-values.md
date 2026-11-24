@@ -40,6 +40,11 @@ ASP.NET Core reads route and query values with model binding, not with the JSON 
 3. **A `byte[]` is one value.** The model describes it as an array of bytes, but model binding reads it from one Base64 string. Every other collection is one `name=value` pair per element.
 4. **Every expression compiles on every target framework.** On netstandard2.0 `DateOnly` and `TimeOnly` are aliases of `DateTime` and `TimeSpan` (ADR 0005), so a `TimeOnly` is formatted through its ticks, which both types have. A `TimeSpan` that is not a time of day (negative, or a day and more) keeps its text, and the server refuses it.
 5. **The last row compiles for every type.** A type the table does not know is written as well as `Convert.ToString` can; it never breaks the build of the client.
+6. **A value is written under the name model binding reads it under** (#209, added later). An attribute can give a parameter another name than its own: `[FromQuery(Name = "q")] string term`, `[FromRoute(Name = "id")] int orderId`, `[ModelBinder(Name = …)]`.
+   - Both client families sent a query value under the parameter's C# name (`?term=…`), which the binder does not read, and left a placeholder `{id}` in the path as written, because no parameter had its name.
+   - The IR keeps both names: `RestParameter.Name` is the parameter's name in the client method, `RestParameter.BinderName` the explicit name, or null when there is none. A client sends a query value under `BinderName ?? Name` and fills the placeholder of that name.
+   - Without an attribute that says where a value is from, the explicit name is what is looked up in the route: `[ModelBinder(Name = "id")] int orderId` is a path parameter for `{id}`.
+   - `[FromHeader(Name = …)]` is read into the model in the same way. It changes nothing a client sends: a header parameter is not a parameter of the generated method.
 
 ## Consequences
 

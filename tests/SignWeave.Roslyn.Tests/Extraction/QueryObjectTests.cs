@@ -71,7 +71,9 @@ public sealed class QueryObjectTests
     };
 
     private static string DescribeQuery(RestOperation operation)
-        => string.Join(" | ", operation.Parameters.Select(p => p.QueryMembers is { } members ? $"{p.Name}({Describe(members)})" : p.Name));
+        => string.Join(" | ", operation.Parameters.Select(p => p.QueryMembers is { } members
+            ? $"{p.Name}({Describe(members)})"
+            : p.BinderName is { } key ? $"{p.Name}[{key}]" : p.Name));
 
     [Fact]
     public void A_Query_Object_Stays_One_Parameter_And_Lists_Its_Members_By_Property_Name()
@@ -251,7 +253,16 @@ public sealed class QueryObjectTests
     {
         var operation = List(Extract("[HttpGet] public ActionResult<Dto> List([FromQuery] Paging paging, [FromQuery(Name = \"size\")] int count, [FromQuery] int page2) => default!;"));
 
-        Assert.Equal("paging(paging.Page:Int32? paging.Size:Int32?) | count | page2", DescribeQuery(operation));
+        // The key "size" is the one the clients send for "count" (#209), so it is the one that collides.
+        Assert.Equal("paging(paging.Page:Int32? paging.Size:Int32?) | count[size] | page2", DescribeQuery(operation));
+    }
+
+    [Fact]
+    public void A_Plain_Parameters_Own_Name_Does_Not_Count_When_It_Has_An_Explicit_One()
+    {
+        var operation = List(Extract("[HttpGet] public ActionResult<Dto> List([FromQuery] Paging paging, [FromQuery(Name = \"p\")] int page) => default!;"));
+
+        Assert.Equal("paging(Page:Int32? Size:Int32?) | page[p]", DescribeQuery(operation));
     }
 
     [Fact]

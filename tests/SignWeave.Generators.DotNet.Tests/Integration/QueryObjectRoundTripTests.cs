@@ -100,6 +100,9 @@ public sealed class QueryObjectRoundTripTests : IClassFixture<QueryObjectRoundTr
             ("Name", "n"), ("At", New("Point", ("X", 1), ("Y", 2))), ("Maybe", New("Point", ("X", 3), ("Y", 4))),
             ("Data", new byte[] { 1, 2, 3 }), ("Tenant", "t"), ("Region", "south")))),
         "a member that is not sent has the key of a plain parameter" => Invoke("VersionsAsync", ("item", New("Versioned", ("Name", "n"))), ("version", "1.2")),
+        "a plain parameter with an explicit name next to an object" => Invoke("PlainNamedAsync", ("search", New("PagedSearch", ("Text", "a"))), ("text", "b")),
+        "explicit names on a path parameter and on plain parameters" => Invoke(
+            "LinesAsync", ("orderId", 5), ("term", "a"), ("count", 2), ("tags", new[] { "x", "y" })),
         _ => throw new InvalidOperationException($"No call for the case '{label}'."),
     };
 

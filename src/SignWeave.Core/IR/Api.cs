@@ -58,7 +58,17 @@ public enum RestMethod
 
 public sealed record RestParameter
 {
+    /// <summary>The parameter's name in the action, which names it in the client method too.</summary>
     public required string Name { get; init; }
+
+    /// <summary>
+    /// The name model binding reads the parameter under when an attribute gives it another one
+    /// than <see cref="Name"/> (<c>[FromQuery(Name = …)]</c>, <c>[FromRoute(Name = …)]</c>,
+    /// <c>[FromHeader(Name = …)]</c>, <c>[ModelBinder(Name = …)]</c>; #209): the query key, the
+    /// route placeholder or the header. Null when it is <see cref="Name"/>. A client sends the
+    /// value under <c>BinderName ?? Name</c>.
+    /// </summary>
+    public string? BinderName { get; init; }
 
     public required TypeRef Type { get; init; }
 

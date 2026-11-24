@@ -241,6 +241,21 @@ public sealed class QueryController : ControllerBase
     /// <summary>A member that is not sent has the key of a plain parameter.</summary>
     [HttpGet("versioned")]
     public ActionResult<string[]> Versions([FromQuery] Versioned item, [FromQuery] string? version = null) => Echo.Of(("item", item), ("version", version));
+
+    /// <summary>A plain parameter whose explicit name is its key (#209): "Text" belongs to the object alone.</summary>
+    [HttpGet("plain-named")]
+    public ActionResult<string[]> PlainNamed([FromQuery] PagedSearch search, [FromQuery(Name = "q")] string? text = null)
+        => Echo.Of(("search", search), ("text", text));
+
+    /// <summary>Explicit names on a path parameter and on plain query parameters (#209).</summary>
+    [HttpGet("orders/{id}/lines")]
+    public ActionResult<string[]> Lines(
+        [FromRoute(Name = "id")] int orderId,
+        [FromQuery(Name = "q")] string term,
+        [ModelBinder(Name = "n")] int? count = null,
+        [FromQuery(Name = "tag")] string[]? tags = null,
+        [FromHeader(Name = "X-Trace")] string? trace = null)
+        => Echo.Of(("orderId", orderId), ("term", term), ("count", count), ("tags", tags), ("trace", trace));
 }
 
 /// <summary>Writes what an action was given: one line per value that is not null.</summary>

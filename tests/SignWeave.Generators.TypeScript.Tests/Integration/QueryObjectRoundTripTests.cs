@@ -70,6 +70,10 @@ public sealed class QueryObjectRoundTripTests
             await query.places("north", { name: "n", at: { x: 1, y: 2 }, maybe: { x: 3, y: 4 }, data: [1, 2, 3], tenant: "t", region: "south" });
             // a member that is not sent has the key of a plain parameter
             await query.versions({ name: "n" }, "1.2");
+            // a plain parameter with an explicit name next to an object
+            await query.plainNamed({ text: "a" }, "b");
+            // explicit names on a path parameter and on plain parameters
+            await query.lines(5, "a", 2, ["x", "y"]);
         }
 
         void main();

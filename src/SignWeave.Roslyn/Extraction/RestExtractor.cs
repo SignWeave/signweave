@@ -186,8 +186,11 @@ internal static class RestExtractor
             else if (HasAttribute(param, FromHeaderAttributeFullName))
                 location = RestParameterLocation.Header;
 
+            // The name model binding reads the value under: an explicit one, else the parameter's (#209).
+            var binderName = QueryObjects.ExplicitName(param) ?? param.Name;
+
             // Implicit: route-template name match → Path.
-            if (location is null && routeParamNames.Contains(param.Name))
+            if (location is null && routeParamNames.Contains(binderName))
                 location = RestParameterLocation.Path;
 
             // Implicit: complex type on body-friendly methods → body.
@@ -206,11 +209,12 @@ internal static class RestExtractor
 
             // An object under an explicit [FromQuery] is sent member by member (#29, ADR 0031).
             if (location == RestParameterLocation.Query)
-                queryBindings.Add((parameters.Count, QueryObjects.BinderName(param), QueryObjects.Read(param, registry)));
+                queryBindings.Add((parameters.Count, binderName, QueryObjects.Read(param, registry)));
 
             parameters.Add(new RestParameter
             {
                 Name = param.Name,
+                BinderName = binderName == param.Name ? null : binderName,
                 Type = TypeRefBuilder.Build(param.Type, registry),
                 Location = location.Value,
                 IsRequired = NullabilityAnalyzer.IsRequired(param),

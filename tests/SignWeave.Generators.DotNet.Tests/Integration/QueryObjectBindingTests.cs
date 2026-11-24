@@ -248,6 +248,36 @@ public sealed class QueryObjectBindingTests : IAsyncLifetime
         Assert.Equal(["item.Name=n", "version=1.2"], await Get("/query/versioned?item.Name=n&version=1.2"));
     }
 
+    // ── Plain parameters with an explicit name (#209) ──
+
+    [Fact]
+    public async Task A_Plain_Parameter_Is_Read_Under_Its_Explicit_Name_Only()
+    {
+        Assert.Equal(["orderId=5", "term=a", "count=2", "tags[0]=x", "tags[1]=y"], await Get("/query/orders/5/lines?q=a&n=2&tag=x&tag=y"));
+        // Under the parameter's own name nothing is read; the required one is then missing.
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/query/orders/5/lines?term=a")).StatusCode);
+        Assert.Equal(["orderId=5", "term=a"], await Get("/query/orders/5/lines?q=a&count=2&tags=x"));
+    }
+
+    [Fact]
+    public async Task A_Header_Parameter_Is_Read_Under_Its_Explicit_Name()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/query/orders/5/lines?q=a");
+        request.Headers.Add("X-Trace", "t");
+        request.Headers.Add("trace", "wrong");
+        using var response = await _http.SendAsync(request);
+
+        Assert.Equal(["orderId=5", "term=a", "trace=t"], (await response.Content.ReadFromJsonAsync<string[]>())!);
+    }
+
+    [Fact]
+    public async Task A_Plain_Parameters_Own_Name_Is_Free_For_An_Objects_Member()
+    {
+        // "Text" is the object's member; the plain parameter "text" reads "q".
+        Assert.Equal(["search.Text=a", "text=b"], await Get("/query/plain-named?Text=a&q=b"));
+        Assert.Equal(["search.Text=b"], await Get("/query/plain-named?text=b"));
+    }
+
     [Fact]
     public async Task Inherited_Properties_Are_Read_Like_The_Objects_Own()
         => Assert.Equal(["search.Text=a", "search.Page=2"], await Get("/query/derived?Text=a&Page=2"));

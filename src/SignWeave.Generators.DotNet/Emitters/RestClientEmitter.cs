@@ -321,7 +321,7 @@ internal static class RestClientEmitter
         StringBuilder sb, RestMethodNames names, string fullPath, IReadOnlyList<RestParameter> pathParams, Model model, ISet<string> pathChecks)
     {
         var parts = RouteTemplate.Parse(fullPath);
-        RestParameter? ParameterOf(RoutePart part) => pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.Name));
+        RestParameter? ParameterOf(RoutePart part) => pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.BinderName ?? x.Name));
         var slots = RouteTemplate.Slots(parts, part => ParameterOf(part) is not null, part => MayHaveNoValue(part, ParameterOf(part)!));
 
         var path = new StringBuilder();
@@ -515,7 +515,7 @@ internal static class RestClientEmitter
         }
 
         // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
-        AppendQueryValue(sb, "        ", names, q.Name, parameter, q.Type, canBeNull: q.IsNullable || !q.IsRequired, model);
+        AppendQueryValue(sb, "        ", names, q.BinderName is { } key ? global::System.Uri.EscapeDataString(key) : q.Name, parameter, q.Type, canBeNull: q.IsNullable || !q.IsRequired, model);
     }
 
     /// <summary>

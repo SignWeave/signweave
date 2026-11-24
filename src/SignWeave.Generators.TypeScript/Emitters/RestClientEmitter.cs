@@ -190,7 +190,7 @@ internal static class RestClientEmitter
                     continue;
                 }
 
-                sb.Append("                    ").Append(Key(q.Name)).Append(": ");
+                sb.Append("                    ").Append(Key(q.BinderName ?? q.Name)).Append(": ");
                 sb.Append(QueryValueExpression(q, names.Parameter(q), lookups));
                 sb.AppendLine(",");
             }
@@ -422,7 +422,7 @@ internal static class RestClientEmitter
         string path, IReadOnlyList<RestParameter> pathParams, RestMethodNames names, ISet<string> helpers, EnumMemberLookups lookups)
     {
         var parts = RouteTemplate.Parse(path);
-        RestParameter? ParameterOf(RoutePart part) => pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.Name));
+        RestParameter? ParameterOf(RoutePart part) => pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.BinderName ?? x.Name));
         var slots = RouteTemplate.Slots(parts, part => ParameterOf(part) is not null, part => MayHaveNoValue(part, ParameterOf(part)!));
 
         var sb = new StringBuilder("`");

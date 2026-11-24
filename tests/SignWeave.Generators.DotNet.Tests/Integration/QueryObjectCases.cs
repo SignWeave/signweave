@@ -89,5 +89,12 @@ public static class QueryObjectCases
         new("a member that is not sent has the key of a plain parameter",
             "/query/versioned?item.Name=n&version=1.2",
             ["item.Name=n", "version=1.2"]),
+        // #209: a plain parameter is sent under its explicit name.
+        new("a plain parameter with an explicit name next to an object",
+            "/query/plain-named?Text=a&q=b",
+            ["search.Text=a", "text=b"]),
+        new("explicit names on a path parameter and on plain parameters",
+            "/query/orders/5/lines?q=a&n=2&tag=x&tag=y",
+            ["orderId=5", "term=a", "count=2", "tags[0]=x", "tags[1]=y"]),
     ];
 }

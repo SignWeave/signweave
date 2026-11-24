@@ -50,6 +50,9 @@ internal static class QueryObjects
         FromQueryAttribute,
         "Microsoft.AspNetCore.Mvc.ModelBinderAttribute",
         "Microsoft.AspNetCore.Mvc.BindPropertyAttribute",
+        // On a parameter of an action that is not read from the query (#209).
+        "Microsoft.AspNetCore.Mvc.FromRouteAttribute",
+        "Microsoft.AspNetCore.Mvc.FromHeaderAttribute",
     ];
 
     /// <summary>The attributes that make the binder read a member from somewhere else than the query.</summary>
@@ -91,12 +94,6 @@ internal static class QueryObjects
         var members = Members(type, registry, keyPrefix: "", path: parameter.Name, [type], omitted, readKeys, listed: true);
         return new QueryObject(ExplicitName(parameter), members, omitted, readKeys);
     }
-
-    /// <summary>
-    /// The key model binding reads a parameter from: its explicit name, else its own. For a
-    /// query object that is the prefix of its members' keys.
-    /// </summary>
-    public static string BinderName(IParameterSymbol parameter) => ExplicitName(parameter) ?? parameter.Name;
 
     /// <summary>
     /// Decides which query objects send their keys behind a prefix, and returns the prefix of
@@ -365,8 +362,12 @@ internal static class QueryObjects
         return names;
     }
 
-    /// <summary>The name from <c>[FromQuery(Name = …)]</c> and the like, or null.</summary>
-    private static string? ExplicitName(ISymbol symbol)
+    /// <summary>
+    /// The name model binding reads a parameter or a property under when an attribute gives it
+    /// one (<c>[FromQuery(Name = …)]</c> and the like), or null. For a query object that is the
+    /// prefix of its members' keys.
+    /// </summary>
+    public static string? ExplicitName(ISymbol symbol)
         => symbol.GetAttributes()
             .Where(a => a.AttributeClass is { } c && NameAttributes.Contains(c.ToDisplayString()))
             .Select(a => a.NamedArguments.FirstOrDefault(n => n.Key == "Name").Value.Value as string)
