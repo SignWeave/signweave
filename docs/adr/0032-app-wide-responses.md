@@ -14,6 +14,13 @@ Many backends write their error responses outside the actions (#194). An excepti
 
 What worked was `[ProducesResponseType<ApiError>(400)]` and so on at a shared base controller: several annotations on a class for something that is not a property of the controllers, and no way to say "403 has this body" without also declaring 403 for anonymous operations. An assembly-level `[ProducesErrorResponseType]` only sets the body of error annotations that have none; it declares no status.
 
+Two more settings in `Program.cs` change what every action answers without a controller's source showing it (#53). ADR 0018 left both out:
+
+- **`AddProblemDetails()` with `UseStatusCodePages()`.** The middleware writes a `ProblemDetails` body into an error response that has none: an action's `NotFound()`, the 401 and 403 of the authorization middleware, a path no action has. Endpoint metadata still says "no body", and so did SignWeave's arms, which dropped a body that is there.
+- **A fallback policy and `MapControllers().RequireAuthorization(…)`.** Both make operations require authorization without an attribute, so those operations had no derived arms.
+
+All of it is one concern: what the backend answers app-wide, outside its actions. It gets one mechanism: detection in the source, a key in the `responses` block of `signweave.yaml` that replaces it, and a warning where detection finds a setting and cannot read it.
+
 ## Decision
 
 ### 1. The source of truth is ASP.NET's own mechanism: a response type among MVC's global filters
@@ -94,6 +101,35 @@ This is not solved here (#214). Until it is, a backend that keeps the automatic 
 - **No IR change.** A global arm is an ordinary `RestResponse`, so all four targets emit it without knowing where it comes from.
 - **A declaration without a type** behaves like an annotation without one (ADR 0019): the status takes the default error body (`[ProducesErrorResponseType]`, else `ProblemDetails` under `[ApiController]`).
 
+### 7. Status code pages with ProblemDetails (#53)
+
+- **Detected:** a call of `AddProblemDetails()` and a call of `UseStatusCodePages()` without arguments, anywhere in the backend's source. One of them alone changes nothing (the tests show it: the pages alone write plain text, the service alone writes nothing).
+- **Effect:** every error arm (4xx, 5xx) without a body gets an **optional** body of the well-known type `ProblemDetails` (ADR 0016). Handler arms and derived arms alike, also an arm derived from the settings of section 8.
+- **Why optional:** whether the body is written depends on where the response comes from, which the source of an action does not show.
+  - The middleware fills only what passes it. Registered behind the authorization middleware, it fills an action's empty 404 and never sees that middleware's 401. SignWeave does not read the order of the pipeline.
+  - A response that already has a body is left alone, and a proxy can answer the same status (ADR 0027).
+  - The request's `Accept` header did not matter in the tests: the body was written for `text/html` and `image/png` as well.
+- **A global arm wins for its statuses:** an arm that comes from a global declaration (sections 1 to 5) stays as declared, also one declared without a body (`typeof(void)`). An arm of the action itself that is empty gets the optional body, whether or not a global declaration names the same status, because the action's own arm won over that declaration (section 4) and is empty on the wire. The exception of section 4 comes first: an empty 401 or 403 of the action next to a derived arm with a global body is that arm, with the global body, and gets no ProblemDetails.
+- **No arm is added.** An operation without an error arm keeps returning its value: the pages fill an unrouted 404 too, but that is no response of the operation.
+- **Status code pages that write something of their own** (`UseStatusCodePages` with a handler, an options object or a format, `UseStatusCodePagesWithReExecute`, `UseStatusCodePagesWithRedirects`) change nothing. Next to `AddProblemDetails()` they are warning `SW2009` with the subject `responses.emptyErrorBody`: there such pages may well write a ProblemDetails, and the key answers it. Without `AddProblemDetails()` nothing is reported: nothing suggests a ProblemDetails, and an arm without a body does not read what the pages write, so the warning would only ask for a key that changes nothing.
+- **Config:** `responses.emptyErrorBody: problemDetails | none` replaces detection, and with it the warning.
+
+### 8. Authorization without an attribute (#53)
+
+- **A fallback policy** is detected where it is set: `FallbackPolicy = …` in the options lambda of `AddAuthorization`, `AddAuthorizationCore` or `Configure<AuthorizationOptions>` (followed like every options lambda), and `AddAuthorizationBuilder().SetFallbackPolicy(…)`.
+  - It applies to the operations **without authorization metadata of their own**; `[AllowAnonymous]` still wins. An operation under `[Authorize]` is not affected: the framework does not evaluate the fallback policy for it.
+- **`MapControllers().RequireAuthorization(…)`** (also `MapDefaultControllerRoute`, `MapControllerRoute`, `MapAreaControllerRoute`, in one chain or through a local variable) is metadata of **every** controller endpoint. It applies to every operation that is not anonymous, next to the operation's own attributes: with a policy, an operation under a plain `[Authorize]` gets a 403 arm as well. With such a convention no controller endpoint is without metadata, so a fallback policy no longer applies to one.
+  - **A route group hands the convention down.** `app.MapGroup("api").RequireAuthorization().MapControllers()` guards the controllers as the direct call does (a test asks a real pipeline). So what `MapControllers()` is called on is read too: every `RequireAuthorization(…)` in that chain, through local variables (`var api = app.MapGroup("").RequireAuthorization(); api.MapControllers();`) and called on such a variable as a statement of its own.
+  - **A group that cannot be followed** (`MapControllers()` on a `RouteGroupBuilder` that is a parameter or a field) is `SW2009`: the group may require authorization where it was made. The application itself (`app.MapControllers()`, `endpoints.MapControllers()` in `UseEndpoints`) is no group and needs no following.
+- **What a policy requires** is read where it is written:
+  - "authenticated user only" gives 401: `new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build()` (also with `AddAuthenticationSchemes`, and with scheme names in the constructor, as literals or constants: `new AuthorizationPolicyBuilder(JwtBearerDefaults.AuthenticationScheme)`), a builder lambda that calls nothing else, `DefaultPolicy`, `RequireAuthorization()` without arguments, `new AuthorizeAttribute()`.
+  - Anything more gives 401 and 403: another `Require…` call or `AddRequirements`, policy names (policies are not resolved, as in ADR 0018), an `AuthorizeAttribute` with a policy or roles.
+  - `FallbackPolicy = null` requires nothing.
+  - `DefaultPolicy` means the framework's default unless the source sets it; then what is set there is read the same way.
+- **A policy built elsewhere** (a variable, a method call, a builder that starts from another policy), or set in several ways that disagree, is not followed. It is warning `SW2009` with the subject `responses.fallbackAuthorization` or `responses.controllerAuthorization`, and derives nothing: a guess could be wrong in either direction.
+- **Config:** `responses.fallbackAuthorization` and `responses.controllerAuthorization`, each `none | authenticated | policy`, replace the detection of their setting, and with it the warning.
+- **The derived arms are ordinary derived arms:** a global 401 or 403 types them (section 3), and status code pages give them the optional body (section 7).
+
 ## What the real framework showed, and where SignWeave differs
 
 `GlobalResponseFilterTests` records what ApiExplorer of ASP.NET Core 10 reports for a backend with global response type filters. The premise holds: every action is reported with them. Three details differ from what SignWeave generates, on purpose:
@@ -109,6 +145,11 @@ This is not solved here (#214). Until it is, a backend that keeps the automatic 
 - **401 and 403.** The framework does not connect a response type with authorization. SignWeave knows which operations the middleware can answer (ADR 0018).
 - **The lost 200.** `ActionResult<T>` is reported with its 200 only while the action has no response annotation at all. A global filter is one, so an OpenAPI document of such a backend loses the success response of these actions unless each declares it. SignWeave reads the return type whatever else is declared (ADR 0019), so its clients are not affected. A backend that also publishes OpenAPI should know.
 
+`AppWideResponsesTests` records what a real pipeline answers for the settings of sections 7 and 8. They hold as described there. Two things differ from how #53 was first put:
+
+- **`RequireAuthorization` is not a second kind of fallback.** The issue and the first decision treated both settings as "operations without their own authorization metadata get the derived arms". That is the fallback policy. The convention is evaluated together with an action's own `[Authorize]`: under `RequireAuthorization("staff")`, an action with a plain `[Authorize]` answered 403 to an authenticated caller without the role. SignWeave implements what the framework does, hence two config keys instead of one.
+- **"Optional because it depends on the request"** is right in its conclusion, not in its reason: the `Accept` header made no difference. What decides is where in the pipeline the response is produced and whether it already has a body.
+
 ## Consequences
 
 - **One declaration types the errors of the whole API,** in the place ASP.NET Core provides for it, and an OpenAPI document sees the same declaration.
@@ -116,6 +157,9 @@ This is not solved here (#214). Until it is, a backend that keeps the automatic 
 - **A type named `ApiError` cannot be a body in a TypeScript target** without `[ClientRename]`: the name is the generated runtime's own (#54). The .NET target has no such limit.
 - **Detection has the limits of the JSON options detection** (section 1). `responses.global` is the way out, and `SW2009` reports what was seen but not understood.
 - **A global 400 mistypes the automatic validation response** of `[ApiController]` until #214 (section 5a).
-- **Tested against a hosted backend:** `ErrorBodiesRoundTripTests` (.NET and TypeScript) call the generated clients against a backend with an exception middleware and an authorization result handler that write the global type.
+- **Tested against a hosted backend:** `ErrorBodiesRoundTripTests` (.NET and TypeScript) call the generated clients against a backend with an exception middleware and an authorization result handler that write the global type, and `AppWideResponsesRoundTripTests` against one with a fallback policy and status code pages that write ProblemDetails. The TypeScript client's requests are recorded in Node, sent to the hosted backend, and its answers are fed back to the client.
 - **The drift risk of annotations applies** (ADR 0019): a declaration can name a body the middleware does not write.
+- **An operation under a fallback policy or a convention changes from a bare value to a result,** like one under `[Authorize]` (ADR 0018). It is breaking for a backend that has such a setting.
+- **Empty error arms gain an optional body** for a backend with `AddProblemDetails()` and `UseStatusCodePages()`: `{ status: 404 }` becomes `{ status: 404; body?: ProblemDetails }`, `NotFound` becomes `NotFound(ProblemDetails? Value)`. Code that built or matched the case without a value has to change.
+- **Out of scope:** policies registered by name are not resolved; `MapControllers().AllowAnonymous()`, authorization on a route group that is made in another method, and custom `IAuthorizationPolicyProvider`s are not read; `UseExceptionHandler()` with ProblemDetails declares no status and stays for a global declaration (section 1); the order of the middleware pipeline is not read.
 - **SignalR hubs are not covered.**

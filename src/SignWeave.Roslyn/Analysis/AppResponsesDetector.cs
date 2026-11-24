@@ -14,7 +14,23 @@ namespace SignWeave.Roslyn.Analysis;
 internal sealed record GlobalResponse(int StatusCode, ITypeSymbol? Type, bool HasNoBody);
 
 /// <summary>What the backend answers app-wide, outside its actions (ADR 0032).</summary>
-internal sealed record AppResponses(IReadOnlyList<GlobalResponse> Global)
+/// <param name="Global">The responses declared once for the whole API.</param>
+/// <param name="EmptyErrorsAreProblemDetails">
+/// Status code pages write a ProblemDetails body into an error response that has none.
+/// </param>
+/// <param name="Fallback">
+/// What the fallback policy requires. It guards the operations without authorization metadata
+/// of their own, and only while <paramref name="Controllers"/> requires nothing.
+/// </param>
+/// <param name="Controllers">
+/// What <c>MapControllers().RequireAuthorization(…)</c> requires, of every operation and next
+/// to its own metadata.
+/// </param>
+internal sealed record AppResponses(
+    IReadOnlyList<GlobalResponse> Global,
+    bool EmptyErrorsAreProblemDetails = false,
+    RequiredAuthorization Fallback = RequiredAuthorization.None,
+    RequiredAuthorization Controllers = RequiredAuthorization.None)
 {
     public static AppResponses None { get; } = new([]);
 }
@@ -33,9 +49,21 @@ internal static class AppResponsesDetector
     private const string FilterCollection = "Microsoft.AspNetCore.Mvc.Filters.FilterCollection";
 
     public static AppResponses Detect(Compilation compilation, ResponsesConfig? config, ICollection<SignWeaveDiagnostic> diagnostics)
-        => new(config?.Global is { } declared
+    {
+        var global = config?.Global is { } declared
             ? DeclaredGlobal(declared, compilation, diagnostics)
-            : DetectGlobal(compilation, diagnostics));
+            : DetectGlobal(compilation, diagnostics);
+
+        // Each key replaces the detection of its own setting, and with it the warning about
+        // what detection found but could not read.
+        var emptyErrors = config?.ResolveEmptyErrorBody() is { } body
+            ? body == EmptyErrorBody.ProblemDetails
+            : StatusCodePagesDetector.WritesProblemDetails(compilation, diagnostics);
+        var authorization = AppAuthorizationDetector.Detect(
+            compilation, diagnostics, config?.ResolveFallbackAuthorization(), config?.ResolveControllerAuthorization());
+
+        return new AppResponses(global, emptyErrors, authorization.Fallback, authorization.Controllers);
+    }
 
     // ── responses.global ──
 

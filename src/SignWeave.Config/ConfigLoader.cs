@@ -118,6 +118,11 @@ public static class ConfigLoader
     private static List<SignWeaveDiagnostic> ValidateResponses(SignWeaveConfig config)
     {
         var warnings = new List<SignWeaveDiagnostic>();
+        // Resolved eagerly, so an unknown value fails the load and not the extraction.
+        config.Responses?.ResolveEmptyErrorBody();
+        config.Responses?.ResolveFallbackAuthorization();
+        config.Responses?.ResolveControllerAuthorization();
+
         var seen = new HashSet<int>();
         var entries = config.Responses?.Global ?? [];
         for (var i = 0; i < entries.Count; i++)

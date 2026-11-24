@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using SignWeave.Config;
 using SignWeave.Core.IR;
 
 namespace SignWeave.Roslyn.Extraction;
@@ -25,24 +26,49 @@ internal static class AuthorizationArms
     /// base classes (the attributes are <c>Inherited = true</c>, <c>AllowMultiple = true</c>).
     /// Policies are not resolved, so a named policy that only requires an authenticated user
     /// still yields 403 — a declared arm that never occurs is harmless; a missing one is not.
-    /// A global FallbackPolicy or <c>RequireAuthorization()</c> convention is invisible here.
+    /// A fallback policy and a <c>RequireAuthorization()</c> convention on the controllers are no
+    /// attributes; the caller passes what they require.
     /// </remarks>
-    public static IReadOnlyList<RestResponse> Derive(IMethodSymbol action, INamedTypeSymbol controller)
+    /// <param name="action">The action.</param>
+    /// <param name="controller">Its controller.</param>
+    /// <param name="fallback">
+    /// What the app's fallback policy requires (ADR 0032). It guards an operation without
+    /// authorization metadata, so it counts only when neither an attribute nor
+    /// <paramref name="controllers"/> gives the operation any.
+    /// </param>
+    /// <param name="controllers">
+    /// What <c>MapControllers().RequireAuthorization(…)</c> requires (ADR 0032). It is metadata
+    /// of every controller endpoint and is evaluated together with the operation's attributes.
+    /// </param>
+    public static IReadOnlyList<RestResponse> Derive(
+        IMethodSymbol action,
+        INamedTypeSymbol controller,
+        RequiredAuthorization fallback = RequiredAuthorization.None,
+        RequiredAuthorization controllers = RequiredAuthorization.None)
     {
         var attributes = action.GetAttributes()
             .Concat(ClassChain(controller).SelectMany(c => c.GetAttributes()))
             .ToList();
 
+        // Anonymous access wins over everything, also over the app-wide settings.
         if (attributes.Any(a => Implements(a.AttributeClass, AllowAnonymous)))
             return [];
 
         var authorize = attributes.Where(a => Implements(a.AttributeClass, AuthorizeData)).ToList();
-        if (authorize.Count == 0)
-            return [];
+        var required = authorize.Count == 0
+            ? RequiredAuthorization.None
+            : authorize.Any(HasRequirement) ? RequiredAuthorization.Policy : RequiredAuthorization.Authenticated;
+        if (controllers > required)
+            required = controllers;
+        if (authorize.Count == 0 && controllers == RequiredAuthorization.None)
+            required = fallback;
 
-        return authorize.Any(HasRequirement)
-            ? [new RestResponse { StatusCode = 401 }, new RestResponse { StatusCode = 403 }]
-            : [new RestResponse { StatusCode = 401 }];
+        return required switch
+        {
+            RequiredAuthorization.Policy => [new RestResponse { StatusCode = 401 }, new RestResponse { StatusCode = 403 }],
+            RequiredAuthorization.Authenticated => [new RestResponse { StatusCode = 401 }],
+            _ => [],
+        };
     }
 
     /// <summary>

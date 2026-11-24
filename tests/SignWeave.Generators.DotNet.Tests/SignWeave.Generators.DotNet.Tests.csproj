@@ -50,6 +50,8 @@
     <EmbeddedResource Include="Integration\GlobalResponsesBackend.cs" LogicalName="GlobalResponsesBackend.cs" />
     <!-- Likewise the backend of ErrorBodiesRoundTripTests. -->
     <EmbeddedResource Include="Integration\ErrorBodiesBackend.cs" LogicalName="ErrorBodiesBackend.cs" />
+    <!-- Likewise the backend of AppWideResponsesRoundTripTests. -->
+    <EmbeddedResource Include="Integration\AppWideResponsesBackend.cs" LogicalName="AppWideResponsesBackend.cs" />
   </ItemGroup>
 
   <ItemGroup>

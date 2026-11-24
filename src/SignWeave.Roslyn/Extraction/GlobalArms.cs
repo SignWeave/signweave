@@ -20,22 +20,26 @@ namespace SignWeave.Roslyn.Extraction;
 /// </summary>
 internal static class GlobalArms
 {
+    private static readonly TypeId ProblemDetailsId = new("Microsoft.AspNetCore.Mvc.ProblemDetails");
+
     /// <param name="own">The arms the action declares: its return type's, with annotations applied.</param>
     /// <param name="derived">The arms authorization derives, without a body.</param>
     /// <param name="global">The app-wide declarations.</param>
     /// <param name="defaultErrorBody">The body of an error status declared without a type, as for an annotation (ADR 0019).</param>
     /// <param name="registry">Receives the references to the body types.</param>
     /// <returns>
-    /// The arms of the operation, still to be merged by status: the action's own, the derived
-    /// arms, typed where a global declaration says so, and the global arms.
+    /// <c>Arms</c>: the arms of the operation, still to be merged by status: the action's own,
+    /// the derived arms, typed where a global declaration says so, and the global arms.
+    /// <c>Declared</c>: the statuses among them that a global declaration describes.
     /// </returns>
-    public static IReadOnlyList<RestResponse> Apply(
+    public static (IReadOnlyList<RestResponse> Arms, IReadOnlySet<int> Declared) Apply(
         IReadOnlyList<RestResponse> own,
         IReadOnlyList<RestResponse> derived,
         IReadOnlyList<GlobalResponse> global,
         Func<TypeRef?> defaultErrorBody,
         TypeRegistry registry)
     {
+        var applied = new HashSet<int>();
         var ownArms = own.ToList();
         var others = derived.ToList();
         foreach (var declared in global)
@@ -58,9 +62,31 @@ internal static class GlobalArms
                 others[derivedIndex] = arm; // The declared body, not an optional one.
             else if (declared.StatusCode is not (401 or 403))
                 others.Add(arm);
+            else
+                continue;
+            applied.Add(declared.StatusCode);
         }
-        return [.. ownArms, .. others];
+        return ([.. ownArms, .. others], applied);
     }
+
+    /// <summary>
+    /// Status code pages with ProblemDetails (ADR 0032): every error arm (4xx, 5xx) without a
+    /// body, a handler arm and a derived arm alike, has an optional ProblemDetails body. It is
+    /// optional because the middleware only fills what passes it: not a response of a middleware
+    /// registered before it, and not one a proxy answers. An arm a global declaration describes
+    /// (<paramref name="declared"/>) stays as declared.
+    /// </summary>
+    public static IReadOnlyList<RestResponse> WithProblemDetails(IReadOnlyList<RestResponse> arms, IReadOnlySet<int> declared)
+        => arms
+            .Select(arm => arm.StatusCode is >= 400 and <= 599 && arm.BodyTypes.Count == 0 && !declared.Contains(arm.StatusCode)
+                ? arm with
+                {
+                    Type = new NamedTypeRef { Target = ProblemDetailsId },
+                    IsBodyOptional = true,
+                    ContentType = "application/problem+json",
+                }
+                : arm)
+            .ToList();
 
     private static RestResponse? Arm(GlobalResponse declared, Func<TypeRef?> defaultErrorBody, TypeRegistry registry)
     {

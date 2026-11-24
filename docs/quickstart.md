@@ -367,7 +367,30 @@ The authentication/authorization middleware answers before your action runs, so 
 - **Merging:** derived arms merge with your own arms of the same status. A `ForbidHttpResult` in the handler and a derived 403 become one arm.
 - **Single-response endpoints become results:** an endpoint that used to return a bare `T` now returns a status-discriminated result, so callers handle 401 explicitly instead of catching an exception.
 
-A global `FallbackPolicy` or a `RequireAuthorization()` convention isn't visible to the generator. Put `[Authorize]` on a base controller if you want the 401 described. SignalR hubs are not covered.
+SignalR hubs are not covered.
+
+### Authorization without an attribute
+
+A fallback policy and `MapControllers().RequireAuthorization(…)` require authorization without any attribute. SignWeave detects both in the backend's source and derives the same arms from them (ADR 0032):
+
+```csharp
+builder.Services.AddAuthorization(o =>
+    o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+// or
+app.MapControllers().RequireAuthorization("staff");
+```
+
+- **A fallback policy** applies to the operations without authorization metadata of their own. An operation under `[Authorize]` is not affected by it, as in ASP.NET Core.
+- **`RequireAuthorization` on the controllers** applies to every operation, next to its own attributes: with a policy, an operation under a plain `[Authorize]` gets a 403 arm as well. A route group hands it down: `app.MapGroup("api").RequireAuthorization().MapControllers()` is read like the direct call, also through a local variable. Controllers mapped on a group that comes from another method are warning `SW2009`.
+- **`[AllowAnonymous]`** still removes both arms.
+- **401 only** when the policy recognisably requires an authenticated user and nothing else: `RequireAuthenticatedUser()` alone, `DefaultPolicy`, `RequireAuthorization()` without arguments. Anything more, also a policy name, gives 401 and 403.
+- **A policy built elsewhere** (a variable, a method) is not followed: warning `SW2009`, and no arm is derived from it. Say what it requires in `signweave.yaml`; a key that is present replaces the detection:
+
+```yaml
+responses:
+  fallbackAuthorization: authenticated     # none | authenticated (401) | policy (401 and 403)
+  controllerAuthorization: policy          # what MapControllers().RequireAuthorization(…) requires
+```
 
 ## Error bodies (`ProblemDetails`)
 
@@ -404,6 +427,14 @@ if (await items.GetAsync(id) is ItemsGetResult.NotFound notFound)
 ```
 
 The clients parse an error body only when the response's content type is JSON (`application/json`, `application/problem+json`, …) or absent, and they never throw for a declared error status. 2xx arms keep their required body.
+
+### Empty errors filled by status code pages
+
+With `AddProblemDetails()` and `UseStatusCodePages()` the server writes a `ProblemDetails` into every error response that has no body: an action's `NotFound()`, and the 401 and 403 of the authorization middleware. SignWeave detects the two calls (ADR 0032), and every error arm without a body then has an optional `ProblemDetails` body: `{ status: 404 }` becomes `{ status: 404; body?: ProblemDetails }`, and `NotFound` becomes `NotFound(ProblemDetails? Value)`.
+
+- **Optional,** because the middleware only fills what passes it. Registered behind `UseAuthorization()`, it never sees that middleware's 401.
+- **An arm with a body stays as it is,** and so does an arm from a global declaration (below).
+- **Status code pages with a handler or a format of their own,** `UseStatusCodePagesWithReExecute` and `UseStatusCodePagesWithRedirects` change nothing. Next to `AddProblemDetails()` they are warning `SW2009`: say what they write with `responses.emptyErrorBody: problemDetails` or `none` in `signweave.yaml`. The key replaces the detection.
 
 ### A status the operation does not declare
 

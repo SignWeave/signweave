@@ -47,6 +47,9 @@
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\ErrorBodiesBackend.cs" Link="Integration\Backends\ErrorBodiesBackend.cs" />
     <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\ErrorBodiesBackend.cs" LogicalName="ErrorBodiesBackend.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\HeaderAuthentication.cs" Link="Integration\Backends\HeaderAuthentication.cs" />
+    <!-- The backend of AppWideResponsesRoundTripTests. -->
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\AppWideResponsesBackend.cs" Link="Integration\Backends\AppWideResponsesBackend.cs" />
+    <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\AppWideResponsesBackend.cs" LogicalName="AppWideResponsesBackend.cs" />
     <!-- Read only, not hosted: the backend with a global response type (GlobalArmEmissionTests). -->
     <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\GlobalResponsesBackend.cs" LogicalName="GlobalResponsesBackend.cs" />
     <!-- The requests both clients are held to; not part of the backend, so not embedded. -->

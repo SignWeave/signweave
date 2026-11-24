@@ -280,13 +280,16 @@ internal static class RestExtractor
         var ownArms = handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode)).Concat(annotatedArms).ToList();
         // What is declared once for the whole API (ADR 0032) comes last: it types the derived
         // 401/403 arms and adds the global arms, for the statuses the action does not declare.
-        var arms = GlobalArms.Apply(
+        var (arms, globallyDeclared) = GlobalArms.Apply(
             ownArms,
-            AuthorizationArms.Derive(method, controller),
+            AuthorizationArms.Derive(method, controller, appResponses.Fallback, appResponses.Controllers),
             appResponses.Global,
             () => ResponseAnnotations.DefaultErrorBody(method, controller, registry),
             registry);
         var responses = ResponseMerger.MergeByStatus(arms, warn);
+        // Last, what status code pages write into an error response that is still empty.
+        if (appResponses.EmptyErrorsAreProblemDetails)
+            responses = GlobalArms.WithProblemDetails(responses, globallyDeclared);
 
         if (ReturnsUntypedResult(method.ReturnType) && !successIsAnnotated)
         {

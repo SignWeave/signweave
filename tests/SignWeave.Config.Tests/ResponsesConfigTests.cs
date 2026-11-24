@@ -85,4 +85,40 @@ public sealed class ResponsesConfigTests
         Assert.Contains(config.Diagnostics, d => d.Code == "SW5001" && d.Subject == "responses.globl" && d.Message.Contains("'global'"));
         Assert.Contains(config.Diagnostics, d => d.Code == "SW5001" && d.Subject == "responses.global[0].statusses" && d.Message.Contains("'statuses'"));
     }
+
+    [Fact]
+    public void The_App_Wide_Settings_Are_Unset_Until_A_Key_Declares_Them()
+    {
+        var unset = ConfigLoader.Parse("responses: {}").Responses!;
+        Assert.Null(unset.ResolveEmptyErrorBody());
+        Assert.Null(unset.ResolveFallbackAuthorization());
+        Assert.Null(unset.ResolveControllerAuthorization());
+
+        var set = ConfigLoader.Parse("""
+            responses:
+              emptyErrorBody: problemDetails
+              fallbackAuthorization: authenticated
+              controllerAuthorization: policy
+            """);
+        Assert.Equal(EmptyErrorBody.ProblemDetails, set.Responses!.ResolveEmptyErrorBody());
+        Assert.Equal(RequiredAuthorization.Authenticated, set.Responses.ResolveFallbackAuthorization());
+        Assert.Equal(RequiredAuthorization.Policy, set.Responses.ResolveControllerAuthorization());
+        Assert.Empty(set.Diagnostics);
+
+        var none = ConfigLoader.Parse("responses:\n  emptyErrorBody: none\n  fallbackAuthorization: None").Responses!;
+        Assert.Equal(EmptyErrorBody.None, none.ResolveEmptyErrorBody());
+        Assert.Equal(RequiredAuthorization.None, none.ResolveFallbackAuthorization());
+    }
+
+    [Theory]
+    [InlineData("emptyErrorBody: text", "responses.emptyErrorBody", "problemDetails, none")]
+    [InlineData("fallbackAuthorization: true", "responses.fallbackAuthorization", "none, authenticated, policy")]
+    [InlineData("controllerAuthorization: admin", "responses.controllerAuthorization", "none, authenticated, policy")]
+    public void An_Unknown_Value_Fails_The_Load(string line, string key, string expected)
+    {
+        var error = Assert.Throws<ConfigException>(() => ConfigLoader.Parse("responses:\n  " + line));
+
+        Assert.Contains(key, error.Message);
+        Assert.Contains(expected, error.Message);
+    }
 }
