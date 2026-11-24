@@ -35,6 +35,29 @@ An action's route is what attribute routing makes of its `[Route]` and its HTTP 
 - **No HTTP method:** ASP.NET Core answers every method for such an action, and nothing says which one a client is to send. The action is left out, with warning `SW2015`. Add `[HttpGet]`, `[HttpPost]` or the attribute of the method it is for; mark a public method that is no action `[NonAction]`.
 - **Conventional routing** (`MapControllerRoute`) is not read: an action that no attribute route reaches is not part of a client, without a warning.
 
+### Overloaded actions
+
+C# tells overloads apart by their parameters, ASP.NET Core by their routes. A client method has neither, so every overload a client can reach gets a name of its own, derived from what distinguishes its route (ADR 0028).
+
+| Actions | Client methods |
+|---|---|
+| `Get()` at `items`, `Get(int id)` at `items/{id}` | `get`, `getById` |
+| `Query(…)` at `search/fast` and at `search/slow` | `queryFast`, `querySlow` |
+| `Update(…)` for `PUT` and for `PATCH` at `items/{id}` | `updatePut`, `updatePatch` |
+| `Get(id)` at `items/{id}`, `Get(id, full)` at `items/{id}/details` | `get`, `getDetails` |
+| `LoadAsync()` at `items`, `LoadAsync(int id)` at `items/{id}` | `loadAsync`, `loadByIdAsync` |
+| `Find(int id)` at `{id:int}`, `Find(string id)` at `{id:alpha}` | `find1` (`{id:alpha}`), `find2` (`{id:int}`) |
+
+- **What names an overload,** in this order; the first that gives every overload of the name another name is used for all of them: the last literal segment of the route that not all of them have; the HTTP method; the placeholders that not all of them have, after `By` and joined with `And`; the segment and the placeholders together; those with the HTTP method in front. Where none tells them apart, they are numbered in the order of their route templates.
+- **An overload whose route has nothing the others lack keeps the method's name.** An action that is the only one with its name always does.
+- **The suffix stands before a trailing `Async`.** In .NET the methods above are `GetAsync`, `GetByIdAsync`, `LoadAsync`, `LoadByIdAsync`.
+- **Names can change:** a derived name depends on the other overloads and their routes, so adding an overload or changing a route can rename the others. It never depends on the order of the declarations. `[ClientRename("…")]` on an action pins its name, and such an action is no overload of its method name any more.
+- **A derived name that another action has:** with `Get()`, `Get(int id)` and a separate action `GetById`, the overloads are numbered (`get1`, `get2`) and warning `SW2016` says so. They are not given other derived names, because a call of the existing name would then reach another action without anyone being told.
+- **Actions with the same HTTP method and route** (templates that differ only in the case of their text or the names of their placeholders are one route): a client reaches one of them at most.
+  - Told apart by nothing, ASP.NET Core fails every request for the route with an ambiguous match. None of them has a client method (`SW2010`).
+  - Told apart by `[Consumes]`, the one that takes what a client sends has a method: JSON, or a multipart form for a form action; where none names it, the one without `[Consumes]`. The others are left out (`SW2018`).
+  - With an attribute that may tell them apart in a way that is not read (an action constraint, `[Host]`, an API version), the first in the order of the declarations has a method and the others have none (`SW2017`).
+
 ## Path parameters
 
 A route placeholder (`{id}`) in an action's template, or in the controller's `[Route]` prefix, becomes a parameter of the client method. Names match as in ASP.NET Core, without regard to case. Every value is percent-encoded.

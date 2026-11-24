@@ -51,20 +51,58 @@ internal static class RestExtractor
         var rawPrefix = ControllerActions.RoutePrefix(controller) ?? string.Empty;
         var routePrefix = ResolveRouteTokens(rawPrefix, controllerSegment, lowercaseUrls);
 
-        var operations = new List<RestOperation>();
+        var actions = new List<BuiltAction>();
         foreach (var member in ControllerActions.Methods(controller))
         {
+            // What an action reports is kept with it: an action that is left out for what the
+            // other actions are reports nothing.
+            var reported = new List<SignWeaveDiagnostic>();
             var operationLabel = $"{name}.{member.Name}";
             var built = TryBuildOperation(member, controller, registry, controllerSegment, routePrefix, lowercaseUrls, filter, decision, appResponses,
-                report: diagnostics is null ? null : (descriptor, message) => diagnostics.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
-            if (built is var (operation, writesBody))
+                report: (descriptor, message) => reported.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
+            if (built is var (operation, writesBody, isRenamed))
             {
-                operations.Add(operation);
-                // An IResult writes its body with the HTTP JSON options, not AddJsonOptions (#138, ADR 0025).
-                // Only the bodies the action writes itself count: a global arm's body is not its own.
-                if (ReturnsHttpResult(member.ReturnType) && writesBody)
-                    httpJsonOperations?.Add(operationLabel);
+                actions.Add(new BuiltAction(member, operation, writesBody, isRenamed, operationLabel, reported));
             }
+            else
+            {
+                // An action that is no operation says why itself.
+                foreach (var diagnostic in reported)
+                    diagnostics?.Add(diagnostic);
+            }
+        }
+
+        // Of the actions for one HTTP method and route a client reaches one at most, and
+        // overloads get names of their own (#58).
+        actions = WithOneActionPerRoute(actions, name, routePrefix, diagnostics);
+        var (names, numbered) = OperationNames.Resolve(actions
+            .Select(a => new OperationNames.Action(
+                a.Method.Name, a.IsRenamed ? a.Operation.Name : null, a.Operation.Method, FullRoute(routePrefix, a.Operation.Path), Signature(a.Method)))
+            .ToList());
+        foreach (var group in numbered)
+        {
+            var renamed = string.Join(", ", group.Members
+                .OrderBy(i => names[i], StringComparer.Ordinal)
+                .Select(i => $"{Shown(actions[i], routePrefix)} is {names[i]}"));
+            diagnostics?.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.OverloadsNumbered,
+                $"{name}.{group.MethodName}",
+                $"The overloads of {group.MethodName} are named by what distinguishes their routes, but {string.Join(" and ", group.Taken.Select(taken => $"'{taken}'"))} "
+                + $"is the name of another action of the controller. They are numbered instead: {renamed}. "
+                + "A name can change when routes or actions are added; [ClientRename(\"…\")] on an action pins it."));
+        }
+
+        var operations = new List<RestOperation>();
+        for (var i = 0; i < actions.Count; i++)
+        {
+            var action = actions[i];
+            operations.Add(action.Operation with { Name = names[i] });
+            foreach (var diagnostic in action.Reported)
+                diagnostics?.Add(diagnostic);
+            // An IResult writes its body with the HTTP JSON options, not AddJsonOptions (#138, ADR 0025).
+            // Only the bodies the action writes itself count: a global arm's body is not its own.
+            if (ReturnsHttpResult(action.Method.ReturnType) && action.WritesBody)
+                httpJsonOperations?.Add(action.Label);
         }
 
         operations = operations.OrderBy(o => o.Name, StringComparer.Ordinal).ToList();
@@ -78,15 +116,170 @@ internal static class RestExtractor
         };
     }
 
+    /// <summary>An action that became an operation, with what the extraction of its controller still needs of it.</summary>
+    private sealed record BuiltAction(
+        IMethodSymbol Method, RestOperation Operation, bool WritesBody, bool IsRenamed, string Label, IReadOnlyList<SignWeaveDiagnostic> Reported);
+
+    /// <summary>
+    /// Settles the actions of one HTTP method whose routes match the same paths (#58): a client
+    /// reaches one of them at most.
+    /// <list type="bullet">
+    ///   <item>Told apart by <c>[Consumes]</c>: the one that takes what a client sends stays,
+    ///   the others are left out (<c>SW2018</c>).</item>
+    ///   <item>Told apart by nothing: a request for the route fails in the framework with an
+    ///   ambiguous match, whichever was meant, so none of them is an operation (<c>SW2010</c>).</item>
+    ///   <item>Possibly told apart by something that is not read: the first stays, and a warning
+    ///   says that the others have no method (<c>SW2017</c>).</item>
+    /// </list>
+    /// </summary>
+    /// <remarks>
+    /// Routes match the same paths when they differ in nothing but the case of their text and the
+    /// names of their placeholders: <c>items/{id}</c> and <c>Items/{key}</c>. Constraints, an
+    /// optional marker and a default value make two routes different ones, although some paths
+    /// may still match both.
+    /// </remarks>
+    private static List<BuiltAction> WithOneActionPerRoute(
+        List<BuiltAction> actions, string resourceName, string routePrefix, ICollection<SignWeaveDiagnostic>? diagnostics)
+    {
+        var leftOut = new HashSet<BuiltAction>(ReferenceEqualityComparer.Instance);
+        void Report(SignWeaveDescriptor descriptor, BuiltAction subject, string message)
+            => diagnostics?.Add(new SignWeaveDiagnostic(descriptor, $"{resourceName}.{subject.Method.Name}", message));
+        string Methods(IEnumerable<BuiltAction> group)
+            => string.Join(" and ", group.Select(a => $"{a.Method.Name}({Signature(a.Method)})").Order(StringComparer.Ordinal));
+
+        var sameRoute = actions
+            .GroupBy(a => a.Operation.Method + " " + RouteShape(FullRoute(routePrefix, a.Operation.Path)), StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .OrderBy(group => group.Key, StringComparer.Ordinal);
+        foreach (var group in sameRoute)
+        {
+            var route = Shown(group.First(), routePrefix);
+            var candidates = group.ToList();
+
+            // [Consumes] tells actions apart by the content type of the request. A client sends
+            // one: JSON, or a multipart form. The action for it is the one that names it, else
+            // the ones that name none; the others are out of the client's reach.
+            if (candidates.Any(a => Consumed(a.Method) is not null))
+            {
+                bool ConsumesWhatIsSent(BuiltAction a) => Consumed(a.Method) is { } types && types.Any(type => IsSentAs(a.Operation, type));
+                var reached = candidates.Any(ConsumesWhatIsSent)
+                    ? candidates.Where(ConsumesWhatIsSent).ToList()
+                    : candidates.Where(a => Consumed(a.Method) is null).ToList();
+                foreach (var other in candidates.Except(reached))
+                {
+                    leftOut.Add(other);
+                    var consumed = Consumed(other.Method) is { } types ? $"a request with the content type {string.Join(" or ", types)}" : "a request with another content type";
+                    Report(
+                        DiagnosticCatalog.OverloadNotReached,
+                        other,
+                        $"{other.Method.Name}({Signature(other.Method)}) answers {route} for {consumed} ([Consumes]). "
+                        + $"The client sends {(other.Operation.Form is null ? "JSON" : "a multipart form")}, which another action of that route takes"
+                        + (reached.Count > 0 ? $" ({Methods(reached)})" : string.Empty)
+                        + ", so the action cannot be reached and is left out of the client. Give it a route of its own.");
+                }
+                candidates = reached;
+            }
+
+            if (candidates.Count < 2)
+                continue;
+
+            // Something the extractor does not know may tell them apart: an action constraint,
+            // or an endpoint policy such as an API version. The first is the client's.
+            if (candidates.Any(a => MayBeToldApart(a.Method)))
+            {
+                foreach (var other in candidates.Skip(1))
+                    leftOut.Add(other);
+                Report(
+                    DiagnosticCatalog.ActionsNotToldApart,
+                    candidates[0],
+                    $"The actions {Methods(candidates)} all answer {route}, and an attribute on one of them may tell them apart in a way that is not read "
+                    + $"(an action constraint, or an endpoint policy such as an API version). The client has a method for the first, {candidates[0].Method.Name}({Signature(candidates[0].Method)}), "
+                    + "and none for the others. Give them different routes, or leave out with [ClientExclude] the ones a client is not to call.");
+                continue;
+            }
+
+            foreach (var action in candidates)
+                leftOut.Add(action);
+            Report(
+                DiagnosticCatalog.IndistinguishableActions,
+                candidates[0],
+                $"The actions {Methods(candidates)} all answer {route}. ASP.NET Core cannot tell them apart and fails every request for that route with an ambiguous match, "
+                + "so none of them is a method of the client. Give them different routes or HTTP methods.");
+        }
+
+        return actions.Where(a => !leftOut.Contains(a)).ToList();
+    }
+
+    /// <summary>The operation's HTTP method and whole route, e.g. <c>GET /api/items/{id}</c>.</summary>
+    private static string Shown(BuiltAction action, string routePrefix)
+        => $"{action.Operation.Method.ToString().ToUpperInvariant()} /{FullRoute(routePrefix, action.Operation.Path)}";
+
+    /// <summary>The content types of the action's <c>[Consumes]</c>; null without one.</summary>
+    private static IReadOnlyList<string>? Consumed(IMethodSymbol method)
+    {
+        const string ConsumesAttribute = "Microsoft.AspNetCore.Mvc.ConsumesAttribute";
+        var consumes = InheritedAttributes.Of(method).FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == ConsumesAttribute);
+        return consumes?.ConstructorArguments
+            .SelectMany(argument => argument.Kind == TypedConstantKind.Array ? argument.Values.Select(v => v.Value) : [argument.Value])
+            .OfType<string>()
+            .ToList();
+    }
+
+    /// <summary>Whether a client sends the operation's request with that content type: JSON, or a multipart form.</summary>
+    private static bool IsSentAs(RestOperation operation, string contentType)
+    {
+        var mediaType = contentType.Split(';')[0].Trim();
+        return operation.Form is not null
+            ? mediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase)
+            : mediaType.EndsWith("/json", StringComparison.OrdinalIgnoreCase) || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Whether the action has an attribute that may tell it apart from another action of the
+    /// same route in a way the extractor does not read: one MVC selects actions by
+    /// (<c>IActionConstraintMetadata</c>), or one of a namespace or an assembly for routing or
+    /// versioning, such as <c>[Host]</c> or an API version. <c>[Consumes]</c> is read.
+    /// </summary>
+    private static bool MayBeToldApart(IMethodSymbol method)
+    {
+        const string ActionConstraint = "Microsoft.AspNetCore.Mvc.ActionConstraints.IActionConstraintMetadata";
+        const string RouteTemplateProvider = "Microsoft.AspNetCore.Mvc.Routing.IRouteTemplateProvider";
+        const string ConsumesAttribute = "Microsoft.AspNetCore.Mvc.ConsumesAttribute";
+        static bool Names(string? text) => text is not null
+            && (text.Contains("Versioning", StringComparison.OrdinalIgnoreCase) || text.Contains("Routing", StringComparison.OrdinalIgnoreCase));
+
+        return InheritedAttributes.Of(method).Any(a => a.AttributeClass is { } type
+            && type.ToDisplayString() != ConsumesAttribute
+            && !type.AllInterfaces.Any(i => i.ToDisplayString() == RouteTemplateProvider)
+            && (type.AllInterfaces.Any(i => i.ToDisplayString() == ActionConstraint)
+                || Names(type.ContainingNamespace?.ToDisplayString())
+                || Names(type.ContainingAssembly?.Name)));
+    }
+
+    /// <summary>
+    /// What two routes have in common when every path that matches one matches the other: the
+    /// text in lower case, and of each placeholder what restricts it, without its name.
+    /// </summary>
+    private static string RouteShape(string route)
+        => string.Concat(RouteTemplate.Parse(route).Select(part => part.ParameterName is null
+            ? part.Text.ToLowerInvariant()
+            : "{" + (part.IsCatchAll ? "*" : "") + string.Join(":", part.Constraints ?? []).ToLowerInvariant()
+                + (part.IsOptional ? "?" : "") + (part.HasDefault ? "=" : "") + "}"));
+
     /// <summary>The whole route template of an operation: the controller's prefix and its own path, or its absolute path alone.</summary>
     private static string FullRoute(string routePrefix, string path)
         => string.Join("/", new[] { path.StartsWith('/') ? string.Empty : routePrefix.Trim('/'), path.Trim('/') }.Where(part => part.Length > 0));
 
+    /// <summary>The method's parameter types, as C# writes them.</summary>
+    private static string Signature(IMethodSymbol method)
+        => string.Join(", ", method.Parameters.Select(p => p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+
     /// <summary>
     /// The operation of an action, or null when the method is none or is excluded.
-    /// <c>WritesBody</c> says whether an arm the action declares itself has a body.
+    /// <c>WritesBody</c> says whether an arm the action declares itself has a body, and
+    /// <c>IsRenamed</c> whether its name is one <c>[ClientRename]</c> gives it.
     /// </summary>
-    private static (RestOperation Operation, bool WritesBody)? TryBuildOperation(
+    private static (RestOperation Operation, bool WritesBody, bool IsRenamed)? TryBuildOperation(
         IMethodSymbol method,
         INamedTypeSymbol controller,
         TypeRegistry registry,
@@ -330,7 +523,8 @@ internal static class RestExtractor
 
         var operation = new RestOperation
         {
-            Name = method.Name,
+            // [ClientRename] on the action names the client method (#58).
+            Name = operationDecision.RenamedTo ?? method.Name,
             Method = httpMethod.Value,
             Path = path,
             Parameters = parameters.Where((_, index) => !unreachable.Contains(index)).ToList(),
@@ -356,7 +550,7 @@ internal static class RestExtractor
             Obsolete = ObsoleteReader.Read(method),
             Filter = filter.ToMetadata(operationDecision),
         };
-        return (operation, ownArms.Any(a => a.BodyTypes.Count > 0));
+        return (operation, ownArms.Any(a => a.BodyTypes.Count > 0), operationDecision.RenamedTo is not null);
     }
 
     private const string BinaryContentType = "application/octet-stream";

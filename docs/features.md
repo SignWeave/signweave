@@ -19,7 +19,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | A wrapper per controller for the framework | n/a | Yes | Yes | n/a | `use<Controller>Client`. Can be switched off with `restWrappers: false`. |
 | Actions and routes of a base controller | Yes | Yes | Yes | Yes | Also from a generic base class. An override has the attributes of the action it overrides. [Details](reference/routes-and-url-values.md#what-a-controller-inherits). |
 | `[Route]` on an action, `[AcceptVerbs]`, several routes for one action | Yes | Yes | Yes | Yes | One client method per action, for its first route; the others are named by `SW2014`. An action without an HTTP method attribute is left out (`SW2015`). [Details](reference/routes-and-url-values.md#an-actions-route). |
-| Overloaded actions | Partial | Partial | Partial | Partial | Two actions of one name give duplicate members that do not compile (#58). |
+| Overloaded actions | Yes | Yes | Yes | Yes | A method per overload a client can reach, named by what distinguishes its route (`get`, `getById`). Actions with the same HTTP method and route: one at most (`SW2010`, `SW2017`, `SW2018`). [Details](reference/routes-and-url-values.md#overloaded-actions). |
 | Minimal APIs (`MapGet`, …) | No | No | No | No | Skipped without a warning (#60). |
 | Route tokens | Partial | Partial | Partial | Partial | `[controller]` is resolved, also with `routeOptions.lowercaseUrls`. `[action]` and `[area]` are written as they are (#57). |
 | Path parameters: constraints, optional and default-valued placeholders, catch-all placeholders | Partial | Partial | Partial | Partial | Values are percent-encoded, and a value that can never reach its route is refused. An optional placeholder behind a dot keeps the dot, and a placeholder the route cannot do without (`mid/{x?}/tail`) is still an optional parameter of the method, so a call without it fails at run time (#177). A complex type under `[ApiController]` whose name is in the route is taken for a path parameter (#172). |
@@ -78,7 +78,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | `DateOnly`, `TimeOnly` | Yes | Yes | Yes | Partial | `string` in TypeScript. .NET: aliases of `DateTime` and `TimeSpan` on `netstandard2.0`, with another default wire format there. |
 | `byte[]` in a body | No | No | No | Yes | TypeScript types it `number[]`; the wire has a Base64 string (#171). |
 | Doc comments from XML docs | Partial | Partial | Partial | Partial | Summaries of types, actions and members are carried over, with `[Obsolete]`. .NET records lack the summaries of properties (#165). `<see cref>` is not rendered with the client's names (#167). The space between two adjacent inline elements is lost (#187). |
-| Renaming with `[ClientRename]` | Partial | Partial | Partial | Partial | Types, controllers and hubs. No effect on properties, actions and hub methods (#56). No rename key in `signweave.yaml` (#85). |
+| Renaming with `[ClientRename]` | Partial | Partial | Partial | Partial | Types, controllers, hubs and actions. No effect on properties and hub methods (#56). No rename key in `signweave.yaml` (#85). |
 | Mapping a type to a type of your own | No | No | No | No | (#86) |
 
 ## Files

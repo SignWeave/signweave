@@ -35,11 +35,23 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor AppResponseSettingUnreadable =
         new("SW2009", "An app-wide response setting was found in the source but could not be read");
 
+    public static readonly DiagnosticDescriptor IndistinguishableActions =
+        new("SW2010", "Actions that answer the same HTTP method and route are left out of the client");
+
     public static readonly DiagnosticDescriptor FurtherRoutes =
         new("SW2014", "An action has several routes; the client method is for the first");
 
     public static readonly DiagnosticDescriptor ActionWithoutHttpMethod =
         new("SW2015", "An action without an HTTP method attribute is left out of the client");
+
+    public static readonly DiagnosticDescriptor OverloadsNumbered =
+        new("SW2016", "Overloads are numbered because a name their routes give them is another action's");
+
+    public static readonly DiagnosticDescriptor ActionsNotToldApart =
+        new("SW2017", "Actions of one route may be told apart by something that is not read; the client calls the first");
+
+    public static readonly DiagnosticDescriptor OverloadNotReached =
+        new("SW2018", "An action that consumes another content type than the client sends is left out");
 
     public static readonly DiagnosticDescriptor HubCancellationToken =
         new("SW3001", "CancellationToken on a hub method that does not return a stream");
@@ -88,8 +100,12 @@ public static class DiagnosticCatalog
         QueryMemberOmitted,
         ParameterUnreachable,
         AppResponseSettingUnreadable,
+        IndistinguishableActions,
         FurtherRoutes,
         ActionWithoutHttpMethod,
+        OverloadsNumbered,
+        ActionsNotToldApart,
+        OverloadNotReached,
         HubCancellationToken,
         HubStreamResult,
         HubStreamParameter,

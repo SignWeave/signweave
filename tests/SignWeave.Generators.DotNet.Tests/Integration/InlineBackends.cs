@@ -142,4 +142,77 @@ internal static class InlineBackends
             public override ActionResult<string[]> Doc() => new[] { "Plain.Doc" };
         }
         """;
+
+    /// <summary>#58: overloaded actions, those MVC routes and those it cannot tell apart.</summary>
+    public const string Overloads = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Http.HttpResults;
+        using Microsoft.AspNetCore.Mvc;
+        using SignWeave;
+
+        namespace Backend;
+
+        public record Item(int Id);
+
+        [ApiController, Route("api/items")]
+        public class ItemsController : ControllerBase
+        {
+            // Told apart by the route.
+            [HttpGet] public string[] Get() => ["Get()"];
+            [HttpGet("{id:int}")] public string[] Get(int id) => [$"Get({id})"];
+            [HttpGet("newest"), ClientRename("Newest")] public string[] Get(bool newest) => [$"Get(newest: {newest})"];
+
+            // Told apart by the HTTP method.
+            [HttpPut("{id}")] public string[] Update(int id, Item body) => [$"Update(put {id}, {body.Id})"];
+            [HttpPatch("{id}")] public string[] Update(int id, Item body, bool dryRun) => [$"Update(patch {id}, {body.Id}, {dryRun})"];
+
+            // Not told apart: the same template, and templates that match the same paths.
+            [HttpGet("same")] public string[] Same() => ["Same()"];
+            [HttpGet("same")] public string[] Same(int x) => [$"Same({x})"];
+            [HttpGet("by/{id}")] public string[] By(int id) => [$"By(id: {id})"];
+            [HttpGet("BY/{name}")] public string[] By(string name) => [$"By(name: {name})"];
+
+            // Told apart by the content type of the request.
+            [HttpPost("typed"), Consumes("application/json")] public string[] Typed(Item body) => [$"Typed(json {body.Id})"];
+            [HttpPost("typed"), Consumes("text/plain")] public string[] Typed() => ["Typed(text)"];
+            [HttpPost("mixed"), Consumes("text/plain")] public string[] Mixed() => ["Mixed(text)"];
+            [HttpPost("mixed")] public string[] Mixed(Item body) => [$"Mixed(any {body.Id})"];
+        }
+
+        [ApiController, Route("api/orders")]
+        public class OrdersController : ControllerBase
+        {
+            // Several statuses each: the .NET client has a result type per operation.
+            [HttpGet] public Results<Ok<string[]>, NotFound> Find() => TypedResults.Ok<string[]>(["Find()"]);
+            [HttpGet("{id}")] public Results<Ok<string[]>, NotFound> Find(int id) => TypedResults.Ok<string[]>([$"Find({id})"]);
+        }
+
+        [ApiController, Route("api/search")]
+        public class SearchController : ControllerBase
+        {
+            // The same parameters for a client: the cancellation token is the server's.
+            [HttpGet("fast")] public string[] Query(string q) => [$"Query(fast {q})"];
+            [HttpGet("slow")] public Task<string[]> Query(string q, CancellationToken ct) => Task.FromResult<string[]>([$"Query(slow {q})"]);
+
+            // Told apart by a constraint.
+            [HttpGet("find/{id:int}")] public string[] Find(int id) => [$"Find(int {id})"];
+            [HttpGet("find/{id:alpha}")] public string[] Find(string id) => [$"Find(alpha {id})"];
+
+            // Overloads whose name ends with "Async".
+            [HttpGet("load")] public Task<string[]> LoadAsync() => Task.FromResult<string[]>(["LoadAsync()"]);
+            [HttpGet("load/{id}")] public Task<string[]> LoadAsync(int id) => Task.FromResult<string[]>([$"LoadAsync({id})"]);
+        }
+
+        [ApiController, Route("api/base")]
+        public abstract class BaseController : ControllerBase
+        {
+            [HttpGet("hide")] public string[] Hide() => ["Base.Hide"];
+        }
+
+        // An action that hides one of the base class: both are routed, under one name.
+        public class PlainController : BaseController
+        {
+            [HttpGet("hide2")] public new string[] Hide() => ["Plain.Hide"];
+        }
+        """;
 }

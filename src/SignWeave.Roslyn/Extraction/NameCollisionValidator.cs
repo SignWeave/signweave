@@ -255,7 +255,9 @@ internal static class NameCollisionValidator
     /// Two operations of one resource that would be one method of its client. The families name
     /// a method differently: TypeScript writes the first letter in lower case, and .NET adds the
     /// suffix <c>Async</c> unless the name ends with it (#228), so there <c>Get</c> and
-    /// <c>GetAsync</c> are the same method.
+    /// <c>GetAsync</c> are the same method. Overloads never get here, they are named apart
+    /// (<see cref="OperationNames"/>, #58); what is left is two actions whose names differ in
+    /// nothing a family keeps, and a <c>[ClientRename]</c> to the name of another operation.
     /// </summary>
     private static IEnumerable<(string EmittedName, string Message)> OperationCollisions(
         string target, TargetFamily family, IReadOnlyList<(string SourceName, RestResource Resource)> rest)
@@ -268,9 +270,7 @@ internal static class NameCollisionValidator
                     .Select(op => $"{op.Method.ToString().ToUpperInvariant()} {(op.Path.StartsWith('/') ? op.Path : (resource.RoutePrefix + "/" + op.Path).Trim('/'))}")
                     .Order(StringComparer.Ordinal)
                     .ToList();
-                // Different names that are one method. Overloads, which share their name, are not
-                // told apart here.
-                if (group.Select(op => op.Name).Distinct(StringComparer.Ordinal).Count() < 2)
+                if (operations.Count < 2)
                     continue;
 
                 var emittedName = MethodName(family, group.First().Name);

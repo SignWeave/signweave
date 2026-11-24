@@ -52,3 +52,30 @@ Only the first HTTP method attribute of an action was read, and its template was
 1. **The extractor reads an action's routes as attribute routing builds them:** every attribute with a template is a route; a `[Route]` takes the HTTP methods of the attributes that have no template; without any template the controller's route is the action's.
 2. **An action has one client method, for its first route:** the first in the order of the attributes that has an HTTP method a client sends. The other routes reach the same action, which is usually what an alias is for; a method per route would double the client's surface for it. `SW2014` names the route the method is for and the ones it does not call. The IR is unchanged: one `RestOperation` per action.
 3. **An action without an HTTP method is left out, with `SW2015`.** The framework answers every method there, and nothing says which one a client should send. That holds only for an action that attribute routing reaches, through a template of its own or the controller's; conventional routing is not read, as before.
+## Addendum (2026-11-24): overloaded actions are named by their routes
+
+C# tells overloaded actions apart by their parameters and MVC by their routes. A client method has neither, and two operations of one name do not compile in TypeScript (TS2300), nor in .NET once they have a result type or the same parameters after the server's own are removed (#58). What the framework does is pinned by `OverloadedActionRoundTripTests`.
+
+1. **Every overload that a client can reach is an operation with a name of its own.** The name is fixed in the extractor, so every target has the same one. The IR is unchanged: `RestOperation.Name`.
+2. **An action that is the only one with its method name keeps it.**
+3. **Overloads get the method name and a suffix that says what distinguishes their routes.** The first of these that gives every overload another name is used for all of them:
+   - the last literal segment of the route that not all of them have: `Query` at `fast` and at `slow` is `QueryFast` and `QuerySlow`. A segment that starts with the method name is the name already: `Export` at `export-csv` is `ExportCsv`. Every letter an identifier may have is kept (`ZeigeÜbersicht`);
+   - the HTTP method: `Update` for `PUT` and for `PATCH` is `UpdatePut` and `UpdatePatch`;
+   - the placeholders that not all of them have, after `By` and joined with `And`: `Get` at `{id}` is `GetById`;
+   - the segment and the placeholders together (`GetDetailsById`), then with the HTTP method in front of them.
+4. **An overload whose route has nothing the others lack gets no suffix,** and so keeps the method name: `Get()` at the collection route stays `Get` next to `GetById`. That is the route, not the first declaration.
+5. **The suffix stands before a trailing `Async` of the method name** (#228): `LoadAsync` at `{id}` is `LoadByIdAsync`, in .NET, and `loadByIdAsync` in TypeScript, which keeps the C# name otherwise.
+6. **Where nothing of that tells them apart, they are numbered** in the order of their route templates, then of their HTTP methods: `Find` at `{id:alpha}` and at `{id:int}` is `Find1` and `Find2`.
+7. **A derived name that another action of the controller has is not worked around.** With `Get()`, `Get(int id)` and a separate action `GetById`, another suffix would name the overloads, and an existing call of `getById(id)` would reach the other action without anyone being told. The overloads are numbered instead (`Get1`, `Get2`), and `SW2016` says so. The existing name still changes hands when such an action is added; the warning is what makes that visible.
+8. **A name does not depend on the order of the declarations. It does depend on the other overloads and their routes:** adding an overload, or changing a route, can rename the others. `[ClientRename]` pins a name.
+9. **`[ClientRename]` on an action names its operation,** for the targets it applies to, and such an action is no overload of its method name any more. One overload left with the name keeps it. A rename to the name of another operation fails the extraction with the name-collision error, like two types of one name.
+10. **Of the actions for one HTTP method and one route a client reaches one at most.** Two templates are one route when they differ in nothing but the case of their text or the names of their placeholders; a constraint, an optional marker or a default value makes them different routes.
+    - **Told apart by nothing:** the framework fails every request for such a route with an ambiguous match, whichever action was meant, so a client method for either could never succeed. All are left out, and `SW2010` names them.
+    - **Told apart by `[Consumes]`:** the framework chooses by the content type of the request, and a generated client sends one, JSON (a multipart form for a form action). The action that consumes it is the client's, or, where none names it, the one without `[Consumes]`. The others cannot be reached with what the client sends and are left out, with `SW2018`. A client method per content type is not generated.
+    - **Possibly told apart by something that is not read:** an attribute that implements `IActionConstraintMetadata`, or one of a routing or versioning namespace or assembly (`[Host]`, an API version). Calling such actions ambiguous would be a claim about the backend the extractor cannot make. The first in the order of the declarations is the client's, the others have no method, and `SW2017` says that they were not told apart.
+
+Consequences:
+
+- **Breaking for .NET callers of overloads that compiled:** `GetAsync()` and `GetAsync(int id)` are now `GetAsync()` and `GetByIdAsync(int id)`. In TypeScript such a client did not compile.
+- **Two names in TypeScript differ in more than the case of their first letter,** which the emitter writes in lower case.
+- **Not covered:** two controllers that serve one route, and an endpoint policy that is set on a controller or in the application's code and not by an attribute on the action.

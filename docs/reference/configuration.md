@@ -108,7 +108,7 @@ In those attributes, a `Targets` string matches one target by its name, or every
 
 For renames, the most specific wins: a rename for the target beats a rename for its adapter, which beats an untargeted one. Matching is case-sensitive. A string that matches nothing (`"Admin"`, `"TypeScript"`) is warning `SW5003`.
 
-`[ClientRename]` renames a type, a controller or a hub. On a property, an action or a hub method it has no effect yet (#56).
+`[ClientRename]` renames a type, a controller, a hub or an action. On an action it names the client method, which also takes the action out of the [naming of overloads](routes-and-url-values.md#overloaded-actions); a rename to the name of another method of the same client fails generation with the name-collision error. On a property or a hub method it has no effect yet (#56).
 
 ### Leaving out single controllers and hubs
 
