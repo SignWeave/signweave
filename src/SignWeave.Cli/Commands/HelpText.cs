@@ -30,6 +30,6 @@ internal static class HelpText
         writer.WriteLine("    --check               Write nothing. Compare the output directory with what the run would write");
         writer.WriteLine("                          and exit with 1 when a file is changed, missing or stale. For CI, when the");
         writer.WriteLine("                          generated files are committed. Not with --update-warnings-baseline.");
-        writer.WriteLine("    -h, --help           Show this help and exit.");
+        writer.WriteLine("    -h, --help            Show this help and exit.");
     }
 }

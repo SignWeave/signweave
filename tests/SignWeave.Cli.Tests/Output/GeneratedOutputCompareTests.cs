@@ -115,6 +115,40 @@ public sealed class GeneratedOutputCompareTests : IDisposable
     }
 
     [Fact]
+    public void A_Byte_Order_Mark_Is_A_Plain_Change_Not_Another_Tool_Version()
+    {
+        var files = Generated("schema.ts");
+        File.WriteAllText(At("schema.ts"), files[0].Contents, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+        var difference = Assert.Single(GeneratedOutput.Compare(_out, files));
+
+        Assert.Equal(OutputDifferenceKind.Changed, difference.Kind);
+    }
+
+    [Fact]
+    public void An_Edited_Banner_Line_With_The_Same_Version_Is_A_Plain_Change()
+    {
+        var files = Generated("schema.ts");
+        File.WriteAllText(At("schema.ts"), files[0].Contents.Replace("(IR 0.1.0)", "(IR 0.1.0) edited", StringComparison.Ordinal));
+
+        var difference = Assert.Single(GeneratedOutput.Compare(_out, files));
+
+        Assert.Equal(OutputDifferenceKind.Changed, difference.Kind);
+    }
+
+    [Fact]
+    public void A_Stale_Entry_Outside_The_Folder_Is_Reported_With_A_Full_Path()
+    {
+        var files = Generated("schema.ts");
+        var manifest = At(GeneratedOutput.ManifestFileName);
+        File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("\"schema.ts\"", "\"schema.ts\", \"../outside.txt\"", StringComparison.Ordinal));
+
+        var stale = Assert.Single(GeneratedOutput.Compare(_out, files), d => d.Kind == OutputDifferenceKind.Stale);
+
+        Assert.True(Path.IsPathFullyQualified(stale.Path), stale.Path);
+    }
+
+    [Fact]
     public void Another_Banner_And_Another_Body_Is_A_Plain_Change()
     {
         var files = Generated("schema.ts");
