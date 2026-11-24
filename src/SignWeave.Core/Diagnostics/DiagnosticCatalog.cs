@@ -23,6 +23,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor ResponseBodiesMerged =
         new("SW2004", "A status declares different bodies");
 
+    public static readonly DiagnosticDescriptor UnknownSuccessResponse =
+        new("SW2006", "Neither the return type nor an annotation says what an action answers on success");
+
     public static readonly DiagnosticDescriptor HubCancellationToken =
         new("SW3001", "CancellationToken on a hub method that does not return a stream");
 
@@ -63,6 +66,7 @@ public static class DiagnosticCatalog
         ProblemHttpResultStatus,
         ResponseBodiesMerged,
         FormFieldOmitted,
+        UnknownSuccessResponse,
         HubCancellationToken,
         HubStreamResult,
         HubStreamParameter,

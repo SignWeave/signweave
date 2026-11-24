@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Warning `SW2006` for an action that returns `IActionResult`, `ActionResult` or `IResult` and declares no success response. The client expected status 200 without a body for it and still does, but what the action really writes (a body, a file, a 204) was lost without a word. The warning names the operation and the ways to declare the response. A run with `--warnings-as-errors` or a warnings baseline fails on it until the response is declared or the warning is accepted in the baseline. (#192)
+
 ### Fixed
 - CLI: `--update-warnings-baseline` together with `--warnings-as-errors` wrote the baseline and then failed the run, because the warnings it had just written were not accepted. Now the run generates and exits with 0. (#178)
 - `SW1001` (no JSON registration found) is reported only for a surface the project has. A backend with controllers and no hub got it for SignalR, where it has no effect, and `--warnings-as-errors` then failed the run. (#191)

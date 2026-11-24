@@ -1,4 +1,6 @@
 # Accepted warnings when generating clients from SampleBackend (docs/diagnostics.md).
 # Any other warning fails the samples' client generation (npm run gen-client).
 #
-# None at the moment.
+# Ping.Forget is IActionResult without an annotation on purpose: the sample shows what a client
+# makes of an action that says nothing about its responses.
+SW2006 Ping.Forget

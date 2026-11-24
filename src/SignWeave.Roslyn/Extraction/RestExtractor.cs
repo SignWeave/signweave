@@ -228,6 +228,18 @@ internal static class RestExtractor
                 .Concat(AuthorizationArms.Derive(method, controller)),
             warn);
 
+        // The 200 arm of an untyped result is a placeholder. The action's body, which says what it
+        // really writes, is not read (ADR 0019), so only an annotation can say it (#192).
+        if (ReturnsUntypedResult(method.ReturnType) && !annotatedStatuses.Any(s => s is >= 200 and < 300))
+        {
+            report?.Invoke(
+                DiagnosticCatalog.UnknownSuccessResponse,
+                $"The return type {method.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)} does not say what the action answers on success, "
+                + "and no annotation declares it, so the client expects status 200 without a body. "
+                + "Return a type that says it (ActionResult<T>, a file result, Results<…> with TypedResults), "
+                + "or declare the response with [ProducesResponseType].");
+        }
+
         if (ReturnsProblemHttpResult(method.ReturnType) && !annotatedStatuses.Any(s => s >= 400))
         {
             report?.Invoke(
@@ -420,6 +432,16 @@ internal static class RestExtractor
         return UnwrapTaskLike(returnType) is INamedTypeSymbol named
             && (named.ToDisplayString() == HttpResult || named.AllInterfaces.Any(i => i.ToDisplayString() == HttpResult));
     }
+
+    /// <summary>
+    /// Whether the action returns <c>IActionResult</c>, <c>ActionResult</c> or <c>IResult</c> itself,
+    /// possibly in a Task: the types <see cref="BuildResponses"/> can only answer with a placeholder.
+    /// </summary>
+    private static bool ReturnsUntypedResult(ITypeSymbol returnType)
+        => UnwrapTaskLike(returnType) is INamedTypeSymbol named
+            && named.OriginalDefinition.ToDisplayString() is "Microsoft.AspNetCore.Mvc.IActionResult"
+                or "Microsoft.AspNetCore.Mvc.ActionResult"
+                or "Microsoft.AspNetCore.Http.IResult";
 
     private static ITypeSymbol? UnwrapTaskLike(ITypeSymbol type)
     {
