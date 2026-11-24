@@ -137,7 +137,7 @@ public sealed class ResponseOptionalityTests
 
         Assert.Contains("export interface Address {\n    city: string;\n}", Schema(Plain));
         Assert.Contains("export interface AddressInput {\n    city?: string;\n}", Schema(Plain));
-        Assert.Contains("replace(id: number, body: CustomerInput): Promise<Customer>;", RestClient(Plain));
+        Assert.Contains("replace(id: number, body: CustomerInput, options?: RequestOptions): Promise<Customer>;", RestClient(Plain));
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public sealed class ResponseOptionalityTests
                 : "export interface Memo {\n    name: string;\n    text?: string | null;\n    count: number;\n}",
             schema);
         Assert.DoesNotContain("MemoInput", schema);
-        Assert.Contains("keep(body: Memo): Promise<Memo>;", RestClient(ignoringDefault ? IgnoringDefault : IgnoringNull));
+        Assert.Contains("keep(body: Memo, options?: RequestOptions): Promise<Memo>;", RestClient(ignoringDefault ? IgnoringDefault : IgnoringNull));
     }
 
     [Fact]

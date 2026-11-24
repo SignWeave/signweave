@@ -8,7 +8,7 @@ namespace SignWeave.Generators.TypeScript.Tests;
 public sealed class TypeScriptGeneratorTests
 {
     [Fact]
-    public void Generates_All_Four_Files_From_Minimal_Model()
+    public void Generates_All_Five_Files_From_Minimal_Model()
     {
         var model = new Model
         {
@@ -64,13 +64,14 @@ public sealed class TypeScriptGeneratorTests
             EmitBanner = false,
         });
 
-        Assert.Equal(4, files.Count);
+        Assert.Equal(5, files.Count);
         Assert.Contains(files, f => f.RelativePath == "schema.ts");
         Assert.Contains(files, f => f.RelativePath == "rest-client.ts");
         Assert.Contains(files, f => f.RelativePath == "runtime/http-adapter.ts");
+        Assert.Contains(files, f => f.RelativePath == "runtime/http-client.ts");
         Assert.Contains(files, f => f.RelativePath == "hub-client.ts");
 
-        // None of the four should be empty.
+        // None of the five should be empty.
         Assert.All(files, f => Assert.False(string.IsNullOrWhiteSpace(f.Contents), $"{f.RelativePath} is empty"));
     }
 
@@ -98,7 +99,7 @@ public sealed class TypeScriptGeneratorTests
             EmitBanner = false,
         });
 
-        Assert.Equal(["rest-client.ts", "runtime/http-adapter.ts", "schema.ts"], files.Select(f => f.RelativePath).Order());
+        Assert.Equal(["rest-client.ts", "runtime/http-adapter.ts", "runtime/http-client.ts", "schema.ts"], files.Select(f => f.RelativePath).Order());
         Assert.All(files, f => Assert.DoesNotContain("@microsoft/signalr", f.Contents));
         Assert.All(files, f => Assert.DoesNotContain("hub-client", f.Contents));
     }

@@ -18,7 +18,7 @@ import { useRouter } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import { useNotificationsClient } from "../generated/composables/useNotificationsClient";
 import { useNotificationsHub } from "../generated/composables/useNotificationsHub";
-import { bearerAdapter } from "../runtime";
+import { bearerAdapter } from "../adapter";
 import type { Notification } from "../generated/schema";
 
 const auth = useAuthStore();

@@ -1,11 +1,11 @@
 import { createOrdersClient } from "../generated/rest-client";
-import { createFetchAdapter } from "../runtime";
+import { createHttpAdapter } from "../generated/runtime/http-client";
 import { getState, updateCartQuantity, removeFromCart, clearCart, setError } from "../store";
 import { formatPrice } from "../utils/formatPrice";
 import type { RouteParams } from "../router";
 import type { PlaceOrderRequest } from "../generated/schema";
 
-const adapter = createFetchAdapter("/");
+const adapter = createHttpAdapter({ baseUrl: "/" });
 const ordersClient = createOrdersClient(adapter);
 
 function escHtml(s: string): string {

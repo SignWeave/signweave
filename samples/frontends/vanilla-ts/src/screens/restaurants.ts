@@ -1,9 +1,9 @@
 import { createRestaurantsClient } from "../generated/rest-client";
-import { createFetchAdapter } from "../runtime";
+import { createHttpAdapter } from "../generated/runtime/http-client";
 import { setError } from "../store";
 import type { RouteParams } from "../router";
 
-const adapter = createFetchAdapter("/");
+const adapter = createHttpAdapter({ baseUrl: "/" });
 const client = createRestaurantsClient(adapter);
 
 export function render(el: HTMLElement, _params: RouteParams): void {

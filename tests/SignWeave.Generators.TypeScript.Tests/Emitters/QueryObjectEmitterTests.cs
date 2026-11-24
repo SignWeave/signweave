@@ -71,7 +71,7 @@ public sealed class QueryObjectEmitterTests
     {
         // Both objects have the same keys, so both have their prefix: the parameter's name as
         // the backend has it, whatever the method calls its own response and the adapter.
-        Assert.Contains("named(response: Leaf, adapter?: Leaf | null): Promise<ItemDto>;", Client);
+        Assert.Contains("named(response: Leaf, adapter?: Leaf | null, options?: RequestOptions): Promise<ItemDto>;", Client);
         Assert.Contains("\"response.Depth\": response?.Depth == null ? undefined : String(response.Depth),", Client);
         Assert.Contains("\"adapter.Depth\": adapter?.Depth == null ? undefined : String(adapter.Depth),", Client);
         Assert.Contains("const __response = await __adapter.request({", Client);
@@ -80,7 +80,7 @@ public sealed class QueryObjectEmitterTests
     [Fact]
     public void An_Object_With_Nothing_To_Send_Stays_A_Parameter_And_Adds_No_Entry()
     {
-        Assert.Contains("nothing(empty: Empty, page: number): Promise<ItemDto>;", Client);
+        Assert.Contains("nothing(empty: Empty, page: number, options?: RequestOptions): Promise<ItemDto>;", Client);
         Assert.DoesNotContain("empty?", Client);
         // Read once, so that the parameter is not an unused one.
         Assert.Contains("            void empty;", Client);

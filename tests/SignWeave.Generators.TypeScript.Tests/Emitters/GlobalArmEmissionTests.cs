@@ -20,7 +20,7 @@ public sealed class GlobalArmEmissionTests
     public void An_Operation_That_Declares_Nothing_Returns_A_Result_With_The_Global_Arms()
     {
         Assert.Contains(
-            "get(id: number): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ErrorInfo; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
+            "get(id: number, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ErrorInfo; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
             Client);
     }
 
@@ -28,7 +28,7 @@ public sealed class GlobalArmEmissionTests
     public void Derived_401_And_403_Arms_Have_The_Global_Body()
     {
         Assert.Contains(
-            "delete(id: number): Promise<{ status: 204; unexpected?: false } | { status: 400; body?: ErrorInfo; unexpected?: false } | { status: 401; body?: ErrorInfo; unexpected?: false } | { status: 403; body?: ErrorInfo; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
+            "delete(id: number, options?: RequestOptions): Promise<{ status: 204; unexpected?: false } | { status: 400; body?: ErrorInfo; unexpected?: false } | { status: 401; body?: ErrorInfo; unexpected?: false } | { status: 403; body?: ErrorInfo; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
             Client);
         Assert.Contains("case 403: { const __body = await tryReadJson<ErrorInfo>(response);", Client);
     }
@@ -39,7 +39,7 @@ public sealed class GlobalArmEmissionTests
         var replace = Client.Split('\n').First(line => line.TrimStart().StartsWith("replace(", StringComparison.Ordinal)).Trim();
 
         Assert.Equal(
-            "replace(id: number, body: Order): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: OwnError; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
+            "replace(id: number, body: Order, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: OwnError; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
             replace);
     }
 

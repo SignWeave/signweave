@@ -31,7 +31,7 @@ internal sealed class RestMethodNames
         // Not allowed as a parameter of a strict or async function.
         "await", "arguments", "eval",
         // Globals and imports a method calls; a parameter of the same name would hide them.
-        "String", "JSON", "FormData", "undefined", QueryObjectFields.Base64Function, "ApiError", "hasPathValue", "pathPart", "pathRest", "pathSegment", "readFile",
+        "String", "JSON", "FormData", "undefined", QueryObjectFields.Base64Function, "ApiError", "fileResponse", "hasPathValue", "pathPart", "pathRest", "pathSegment",
         "readUnexpected", "tryReadJson",
     };
 
@@ -54,6 +54,7 @@ internal sealed class RestMethodNames
         // The parameters the method adds first: they are in the signature.
         Body = Take("body");
         Form = Take("form");
+        Options = Take("options");
 
         Response = Take("response");
         FormData = Take("__form");
@@ -69,6 +70,9 @@ internal sealed class RestMethodNames
 
     /// <summary>The form parameter.</summary>
     public string Form { get; }
+
+    /// <summary>The per-call options, the last parameter of every method (ADR 0034).</summary>
+    public string Options { get; }
 
     public string Response { get; }
 

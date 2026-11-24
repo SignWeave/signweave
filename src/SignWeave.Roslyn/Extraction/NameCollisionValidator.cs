@@ -74,9 +74,11 @@ internal static class NameCollisionValidator
     [
         new("ApiError", "the generator-owned 'ApiError' imported into rest-client.ts", ReservedScope.RestSignatures),
         new("HttpAdapter", "the generator-owned 'HttpAdapter' imported into rest-client.ts", ReservedScope.RestSignatures),
+        new("RequestOptions", "the generator-owned 'RequestOptions' that every REST method takes as its last parameter", ReservedScope.RestSignatures),
         new("HubConnection", "'HubConnection' imported into hub-client.ts from @microsoft/signalr", ReservedScope.HubSignatures),
         new("Unsubscribe", "the generator-owned 'Unsubscribe' declared in hub-client.ts", ReservedScope.HubSignatures),
-        new("Blob", "the global 'Blob' that rest-client.ts uses for files", ReservedScope.RestSignaturesWithBinaryBodies),
+        new("Blob", "the global 'Blob' that rest-client.ts uses for uploaded files", ReservedScope.RestSignaturesWithBinaryBodies),
+        new("FileResponse", "the generator-owned 'FileResponse' that REST clients return for file downloads", ReservedScope.RestSignaturesWithBinaryBodies),
         new("FormData", "the global 'FormData' that rest-client.ts builds for form uploads", ReservedScope.RestSignaturesWithBinaryBodies),
     ];
 
@@ -274,7 +276,7 @@ internal static class NameCollisionValidator
             _ => [.. TypeScriptReserved, .. DotNetReserved],
         };
 
-        // Unknown targets merge both lists; "HubConnection" appears in each — keep the first.
+        // Unknown targets merge both lists; "HubConnection" and "FileResponse" appear in each — keep the first.
         var byName = new Dictionary<string, ReservedName>(StringComparer.Ordinal);
         foreach (var name in names)
             byName.TryAdd(name.Name, name);

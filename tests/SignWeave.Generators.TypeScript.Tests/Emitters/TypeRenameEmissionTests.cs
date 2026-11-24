@@ -47,8 +47,8 @@ public sealed class TypeRenameEmissionTests
         var client = Generate("rest-client.ts");
 
         Assert.Contains("import type { BItem, BPage, BShape } from \"./schema\";", client);
-        Assert.Contains("get(): Promise<BPage<BItem>>;", client);
-        Assert.Contains("put(body: BShape): Promise<void>;", client);
+        Assert.Contains("get(options?: RequestOptions): Promise<BPage<BItem>>;", client);
+        Assert.Contains("put(body: BShape, options?: RequestOptions): Promise<void>;", client);
         Assert.Contains("return JSON.parse(await response.text()) as BPage<BItem>;", client);
     }
 
@@ -87,7 +87,7 @@ public sealed class TypeRenameEmissionTests
         Assert.DoesNotContain("enum Rank ", schema);
 
         Assert.Contains("import type { PlayerProfile } from \"./schema\";", client);
-        Assert.Contains("get(): Promise<PlayerProfile>;", client);
+        Assert.Contains("get(options?: RequestOptions): Promise<PlayerProfile>;", client);
     }
 
     [Fact]

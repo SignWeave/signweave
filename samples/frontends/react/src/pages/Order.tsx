@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { HubConnectionState } from "@microsoft/signalr";
 import { useOrderTrackingHub } from "../generated/hooks/useOrderTrackingHub";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
-import { fetchAdapter } from "../runtime";
+import { adapter } from "../adapter";
 import { formatPrice } from "../utils/formatPrice";
 import { useCart } from "../context/CartContext";
 import type { Order as OrderType, OrderStatus, DriverLocation } from "../generated/schema";
@@ -31,7 +31,7 @@ function statusClass(s: OrderStatus): string {
 
 export default function Order() {
     const { id } = useParams<{ id: string }>();
-    const ordersClient = useOrdersClient(fetchAdapter);
+    const ordersClient = useOrdersClient(adapter);
     const { state, error, client } = useOrderTrackingHub({
         url: "/hubs/order-tracking",
         autoConnect: true,

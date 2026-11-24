@@ -2,12 +2,12 @@
 import { ref, onMounted, inject, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { useOrdersClient } from "../generated/composables/useOrdersClient";
-import { fetchAdapter } from "../runtime";
+import { adapter } from "../adapter";
 import { formatPrice } from "../utils/formatPrice";
 import type { Order, OrderStatus } from "../generated/schema";
 
 const lastError = inject<Ref<string | null>>("lastError")!;
-const { client } = useOrdersClient({ adapter: fetchAdapter });
+const { client } = useOrdersClient({ adapter });
 const router = useRouter();
 
 const orders = ref<Order[]>([]);

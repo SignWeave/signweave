@@ -1,11 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { createFetchAdapter } from "../src/runtime";
 import { createFilesClient, createItemsClient, createPingClient } from "../src/generated/rest-client";
 import { ApiError, type HttpAdapter } from "../src/generated/runtime/http-adapter";
+import { createHttpAdapter } from "../src/generated/runtime/http-client";
 
 // Calls the generated client from the test runner (Node) straight against the backend, so the
 // assertion is about the request the client builds, not about the UI.
-const backend = createFetchAdapter("http://localhost:5080");
+const backend = createHttpAdapter({ baseUrl: "http://localhost:5080" });
 
 test("an absolute action route is called at its own path, not under the controller prefix", async () => {
     // [Route("ping")] + [HttpGet("/ping-root")] is served at /ping-root (#123).
@@ -44,21 +44,26 @@ test("an IResult action writes its response with the same JSON settings as the c
     expect(result.status === 200 && result.body.category).toBe("electronics");
 });
 
-test("a file download arrives as a File with its name and content type", async () => {
-    // FileContentResult and a TypedResults.File arm are read with blob() (ADR 0026).
+test("a file download arrives as a FileResponse with its name, content type and body", async () => {
+    // FileContentResult and a TypedResults.File arm (ADR 0026) are a FileResponse (ADR 0034):
+    // what the headers say is there at once, the body is read as a stream or as a Blob.
     const files = createFilesClient(backend);
 
     const report = await files.report();
-    expect(report.type).toBe("text/csv");
-    expect(report instanceof File ? report.name : undefined).toBe("report.csv");
-    expect(await report.text()).toBe("id,name\n1,Demo\n");
+    expect(report.contentType).toBe("text/csv");
+    expect(report.fileName).toBe("report.csv");
+    expect(await new Response(report.stream()).text()).toBe("id,name\n1,Demo\n");
 
     const logo = await files.image("logo");
     expect(logo.status).toBe(200);
     if (logo.status === 200 && !logo.unexpected) {
-        expect(logo.body.type).toBe("image/png");
-        expect(logo.body instanceof File ? logo.body.name : undefined).toBe("logo.png");
-        expect(logo.body.size).toBeGreaterThan(0);
+        expect(logo.body.contentType).toBe("image/png");
+        expect(logo.body.fileName).toBe("logo.png");
+        const blob = await logo.body.blob();
+        expect(blob instanceof File ? blob.name : undefined).toBe("logo.png");
+        expect(blob.type).toBe("image/png");
+        expect(blob.size).toBeGreaterThan(0);
+        if (logo.body.size !== undefined) expect(logo.body.size).toBe(blob.size);
     }
 
     const missing = await files.image("nope");
@@ -79,6 +84,15 @@ test("a declared error status without the declared JSON keeps its status and has
     expect(await createItemsClient(answering("", "application/problem+json")).get(id)).toEqual({ status: 404 });
     expect(await createItemsClient(answering('{"title":"Gone"}', "application/problem+json")).get(id))
         .toEqual({ status: 404, body: { title: "Gone" } });
+});
+
+test("a request is aborted through the options of the call", async () => {
+    // Every generated method takes { signal } as its last parameter (ADR 0034).
+    const controller = new AbortController();
+    controller.abort();
+
+    const error = await createPingClient(backend).ping({ signal: controller.signal }).catch((e: unknown) => e);
+    expect((error as Error).name).toBe("AbortError");
 });
 
 test("a path parameter is percent-encoded", async () => {

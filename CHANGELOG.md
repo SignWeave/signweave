@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### BREAKING
+- `typescript`, `vue`, `react`: a file download is a `FileResponse` instead of a `Blob` (ADR 0034). A `Blob` is in memory as a whole and says nothing about the file's size. `FileResponse` has `fileName`, `contentType`, `size`, and the body through `stream()` or `blob()`, read once and not before you ask. A file arm of a multi-status result is `{ status: 200; body: FileResponse }`. (#219)
+  - **To adapt:** `const blob = await files.report()` becomes `const blob = await (await files.report()).blob()`. That is the same `Blob` as before, a `File` with the server's name where the response has one. The name is also `fileName`, without a `File` check.
+  - **A download method resolves when the headers are in,** not when the file is. Two things follow:
+    - a failure while the body arrives (a broken connection, an abort) is thrown by `blob()`, or by reading `stream()`, and no longer by the method. A `try` around the method call alone misses it: put the `blob()` or the reading inside it too;
+    - a download whose body you never read keeps its connection until the response is garbage-collected. Read it, or call `stream().cancel()` when you only wanted the headers.
+  - **`readFile` is gone** from `runtime/http-adapter.ts`; `fileResponse(response)` replaces it and returns the `FileResponse` without reading the body.
+  - **`FileResponse` and `RequestOptions` are reserved names** for types in REST signatures: `RequestOptions` always, `FileResponse` once the client has files or forms. Generation fails with the name-collision error for a type of that name; rename it with `[ClientRename]` or `renames`.
+  - **Every REST method has one more parameter,** `options?: RequestOptions`, after all others (see Added). Calls keep compiling. A hand-written implementation of a generated client interface keeps compiling too, and ignores the options until it takes them.
+  - `dotnet`: unchanged.
 - `typescript`, `vue`, `react`: a response field is optional only if the server can leave its key out (ADR 0033). `string? Note { get; set; }` was `note?: string | null` everywhere, although the server writes `"note": null` every time, so every reader handled an `undefined` that never came. In what a client receives it is now `note: string | null`. This is the default and has no switch. (#200)
   - **What makes a response field optional:** the serializer's `DefaultIgnoreCondition` (`WhenWritingNull` for a nullable field, `WhenWritingDefault` also for a value type), or `[JsonIgnore(Condition = …)]` with one of the two on the property. SignWeave reads `DefaultIgnoreCondition` from `AddJsonOptions`, like the naming policy; without it nothing is left out. `| null` is unchanged.
   - **A request is unchanged, with one relaxation:** a member with a default, an initializer or a nullable type may still be left out of what you send. And the request never needs a key the response of the same type may lack: where the server leaves a member out, it reads a request without the key as that null or default. `record Memo(string Name, string? Text)` under `WhenWritingNull` is `text?: string | null` both ways (it was `text: string | null`). A member that is explicitly required (`required`, `[Required]`, `[JsonRequired]`) stays required.
@@ -38,6 +47,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **A multipart form** no longer has a field for a member model binding never reads (a value, a file or an array without a public setter).
   - **`[JsonIgnore]` with a condition no longer removes the property.** Every `[JsonIgnore]` did, whatever its condition. `Never`, `WhenWritingNull` and `WhenWritingDefault` leave the property on the wire, so it is a member of the generated types now (in a .NET record a new constructor parameter); `WhenReading` is in the response shape only, `WhenWriting` in the request shape only. `[JsonIgnore]` without a condition is unchanged.
   - `SignWeave.Core`: `FieldShape` has `IsReadByServer` and `IsWrittenByServer`, `TypeDefinition` has `Directions`, and `TypeShapes` derives the two shapes for an adapter.
+
+### Added
+- `typescript`, `vue`, `react`: SignWeave ships an HTTP adapter, so a project no longer writes its own (ADR 0034). `createHttpAdapter({ baseUrl, headers?, credentials?, onUnauthorized? })` is generated as `runtime/http-client.ts` and is built on `fetch`. (#219)
+  - **`headers`** returns the headers of a request, or a promise of them, and is called for every request: the place for the bearer token. A value that is `undefined` is not sent, so `token ? { Authorization: … } : {}` compiles and works. A header of the request wins over one of the same name, whatever the case.
+  - **`onUnauthorized`** is called when a response is 401. One call runs at a time, and its outcome is that of every request that was sent before it finished: `true` sends each of them once more with fresh headers, `false` hands each its 401, a throw fails each with that error. A request is repeated at most once. An abort ends a request's wait for the call at once.
+  - **A download's `fileName` has no path:** it is the last path segment of what `Content-Disposition` says (`../../x` is `x`). Its `size` is `undefined` for a response with a `Content-Encoding`, whose `Content-Length` counts the compressed bytes.
+  - **Your own adapter keeps working.** The contract in `runtime/http-adapter.ts` only gained two optional members (below), and nothing imports the shipped adapter unless you do. The quickstart shows an adapter for another HTTP library.
+  - The sample frontends use it and lost their own adapters.
+- `typescript`, `vue`, `react`: every generated REST method takes `options?: RequestOptions` as its last parameter, and `options.signal` aborts the request: `orders.list(20, undefined, { signal })`. An action parameter that is itself called `options` keeps its name; the generated one is then `__options`. (#219)
+  - **The adapter contract grew by two optional members:** `HttpRequest.signal`, which an adapter passes to its HTTP library, and `HttpResponse.body`, the response as a stream. An adapter without them still compiles: its requests cannot be aborted, and a download's `stream()` is the stream of its `Blob`.
 
 ## [1.0.0-alpha.8] - 2026-11-24
 

@@ -71,13 +71,14 @@ signweave generate \
   --out ./generated-ts
 ```
 
-You'll see four files written:
+You'll see five files written:
 
 ```
 generated-ts/schema.ts
 generated-ts/rest-client.ts
 generated-ts/hub-client.ts
 generated-ts/runtime/http-adapter.ts
+generated-ts/runtime/http-client.ts
 ```
 
 Swap `--target typescript` for `vue`, `react`, or `dotnet` to get the other adapters. The `vue` and `react` adapters additionally emit framework-specific wrappers under `composables/` or `hooks/`. The `dotnet` adapter emits a complete multi-targeted `*.Client.csproj`.
@@ -239,7 +240,7 @@ A type that is included explicitly (`[ClientInclude]`, or an `include` entry tha
 
 - TypeScript (`typescript`, `vue`, `react`) can't overload by generic arity, so `Page` and `Page<T>` collide. The `dotnet` target allows both.
 - Names that the generator imports next to your types are reserved:
-  - TypeScript: `ApiError` and `HttpAdapter` for types used in REST signatures (plus `Blob` and `FormData` once the client has files or forms), and `HubConnection` and `Unsubscribe` for types used in hub signatures.
+  - TypeScript: `ApiError`, `HttpAdapter` and `RequestOptions` for types used in REST signatures (plus `Blob`, `FileResponse` and `FormData` once the client has files or forms), and `HubConnection` and `Unsubscribe` for types used in hub signatures.
   - `dotnet`: `DateOnly` and `TimeOnly`, `FileResponse` and `FileUpload` for types used in REST signatures once the client has files or forms, and the `Microsoft.AspNetCore.SignalR.Client` type names for types used in hub signatures.
 
 ## Target options (`options:`)
@@ -593,56 +594,121 @@ public IActionResult Delete(Guid id) => ...;
 
 ## The TypeScript `HttpAdapter`
 
-The TypeScript clients send every request through an `HttpAdapter` you pass in. Its response is a structural subset of the fetch API's `Response` (`status`, `headers.get()`, `text()`, `blob()`), so an adapter built on `fetch` returns the response as it is (ADR 0026):
+The TypeScript clients send every request through an `HttpAdapter` you pass in. SignWeave generates one, built on `fetch`, as `runtime/http-client.ts` (ADR 0034):
 
 ```ts
-import type { HttpAdapter } from "./generated/runtime/http-adapter";
+import { createHttpAdapter } from "./generated/runtime/http-client";
+import { createOrdersClient } from "./generated/rest-client";
 
-export function createFetchAdapter(baseUrl: string): HttpAdapter {
-    return {
-        request(req) {
-            const params = new URLSearchParams();
-            for (const [key, value] of Object.entries(req.query ?? {})) {
-                if (value === undefined) continue;
-                for (const item of typeof value === "string" ? [value] : value) params.append(key, item);
-            }
-            const query = params.toString();
-            return fetch(`${baseUrl}${req.path}${query ? `?${query}` : ""}`, {
-                method: req.method,
-                headers: req.headers,
-                body: req.body,
-            });
-        },
-    };
-}
+const adapter = createHttpAdapter({
+    baseUrl: "https://api.example.com",
+    headers: () => ({ Authorization: `Bearer ${session.token}` }),
+    onUnauthorized: () => session.refresh(),     // true: the request is sent once more
+});
+
+const orders = createOrdersClient(adapter);
 ```
+
+| Option | What it does |
+|---|---|
+| `baseUrl` | Stands in front of every path: `https://api.example.com`, `/backend`, or `""` for the page's own origin. A trailing `/` is ignored. A base URL with a query or a fragment is refused with a `TypeError` when the adapter is created. |
+| `headers` | A function that returns the headers for a request, or a promise of them. It is called for **every** request, and again for a repeated one, so it reads the token that is current. A header whose value is `undefined` is not sent, so `token ? { Authorization: … } : {}` and `{ Authorization: token && … }` both work. A header the client sets itself (`Content-Type` of a JSON body) wins over one of the same name, whatever the case of the two names. |
+| `credentials` | Passed to `fetch`: `"include"` sends cookies to another origin. |
+| `onUnauthorized` | Called when a response is 401. Resolve to `true` to send the request once more, to `false` to hand the 401 to the caller. |
+
+**After a 401:**
+
+- **One call at a time.** Requests that are answered with 401 while a call of `onUnauthorized` runs wait for that call; it is not started a second time. A token is renewed once, however many requests were on their way.
+- **A call's outcome is that of every request that was sent before it finished,** also of one whose 401 arrives later. Only a request that was sent after the call finished can start a new one.
+  - **`true`:** the request is sent once more. `headers` is asked again, so it has the new token.
+  - **`false`:** the caller gets the 401 as it is: as the `{ status: 401 }` arm of a result, or as an `ApiError`. Three requests on their way when the session ends are one call, not three.
+  - **A throw:** the request fails with that error, and nothing is repeated. Return `false` for "the session is over", and throw only for what the caller should see as a failure.
+- **Each request is repeated at most once.** If the answer is 401 again, the caller gets it, and `onUnauthorized` is not called for it.
+- **A request that starts while a call runs is not held back.** It goes out with the headers of that moment, is answered with 401, and is repeated after the call: one round trip that a queue would have saved, and no request that hangs because a renewal does.
+- **An abort ends the wait.** A request whose signal is aborted while `onUnauthorized` runs fails with the abort at once and is not repeated; the call goes on for the others.
+- **Without `onUnauthorized`** a 401 is a response like any other.
+
+A status that is not 2xx is not an error for the adapter: the generated client decides what it is. The adapter throws only what `fetch` throws, a network failure or an abort.
+
+### Aborting a request
+
+Every generated REST method takes `options` as its last parameter:
+
+```ts
+const controller = new AbortController();
+const page = await orders.list(20, undefined, { signal: controller.signal });
+
+controller.abort();      // the pending call rejects with an AbortError
+```
+
+`RequestOptions` has `signal` today. It is an object so that a later option needs no new parameter. An action parameter that is itself called `options` keeps its name and its place; the generated one is then called `__options`. The Vue composables and React hooks hand out the client itself, so its methods take the same options.
 
 ### A token for some clients only
 
-A client is created per controller and takes the adapter it sends with. An API with anonymous and authenticated endpoints therefore needs no switch inside one adapter: wrap the plain one, and give each client the adapter that fits.
+A client is created per controller and takes the adapter it sends with. An API with anonymous and authenticated endpoints therefore needs no switch inside one adapter: create two, and give each client the one that fits.
 
 ```ts
-export function withBearer(inner: HttpAdapter, token: () => string | undefined): HttpAdapter {
-    return {
-        request(req) {
-            const value = token();
-            return inner.request(value ? { ...req, headers: { ...req.headers, Authorization: `Bearer ${value}` } } : req);
-        },
-    };
-}
-
-const anonymous = createFetchAdapter(baseUrl);
-const authenticated = withBearer(anonymous, () => session.token);
+const anonymous = createHttpAdapter({ baseUrl });
+const authenticated = createHttpAdapter({
+    baseUrl,
+    headers: () => ({ Authorization: `Bearer ${session.token}` }),
+    onUnauthorized: async () => {
+        const renewed = await auth.refresh({ refreshToken: session.refreshToken });
+        if (renewed.status !== 200) return false;        // the session is over: the caller gets the 401
+        session.token = renewed.body.token;
+        return true;
+    },
+});
 
 const auth = createAuthClient(anonymous);            // login, refresh
 const orders = createOrdersClient(authenticated);
 ```
 
+The client that renews the token uses the anonymous adapter. On the authenticated one, a 401 from the refresh endpoint would call `onUnauthorized` from inside itself and wait for its own result.
+
 Which operations need a token is in the generated types: an operation behind `[Authorize]` has a `{ status: 401 }` arm, an anonymous one has none (see [401 and 403 from `[Authorize]`](#401-and-403-from-authorize)). A controller that mixes both takes the authenticated adapter; a token on an anonymous call does no harm.
 
-The same wrapping is the place for what happens after a 401, such as refreshing the token once and repeating the request. SignWeave does not ship that yet.
+### Writing your own adapter
 
-The client reads each body exactly once, with `text()` for JSON and `blob()` for files. An adapter that wraps another HTTP library must provide the same four members. `headers.get("Content-Type")` decides whether an error body is parsed (ADR 0027), so it has to report the response's real content type, or `null`. A `FormData` request body must be passed on without a `Content-Type` header; the platform adds one with the multipart boundary.
+For another HTTP library, or for what the shipped adapter does not do (retries, logging, a request timeout), implement the interface from `runtime/http-adapter.ts`. Nothing imports `runtime/http-client.ts` unless you do.
+
+```ts
+import type { HttpAdapter } from "./generated/runtime/http-adapter";
+
+export function createLibraryAdapter(http: HttpLibrary): HttpAdapter {
+    return {
+        async request(req) {
+            const answer = await http.send({
+                method: req.method,
+                url: req.path,
+                params: req.query,              // a collection as repeated keys: ?tag=a&tag=b
+                headers: req.headers,
+                data: req.body,
+                signal: req.signal,
+                responseType: "blob",
+                acceptEveryStatus: true,        // a 404 is a response, not an exception
+            });
+            const blob: Blob = answer.data;
+            return {
+                status: answer.status,
+                headers: { get: (name) => answer.headers[name.toLowerCase()] ?? null },
+                text: () => blob.text(),
+                blob: async () => blob,
+            };
+        },
+    };
+}
+```
+
+- **The response** is a structural subset of the fetch API's `Response`: `status`, `headers.get()`, `text()`, `blob()`, and optionally `body`. An adapter built on `fetch` returns the response as it is.
+- **The client reads each body exactly once,** with `text()` for JSON, and through `blob()` or `body` for a file.
+- **`body`** is the response as a stream. An adapter that has none leaves it out; a file's `stream()` is then the stream of its `Blob`.
+- **`headers.get("Content-Type")`** decides whether an error body is parsed (ADR 0027), so it has to report the response's real content type, or `null`.
+- **`query`** values that are `undefined` are left out, and an array is one pair per value.
+- **A `FormData` request body** must be passed on without a `Content-Type` header; the platform adds one with the multipart boundary.
+- **`signal`** is the caller's `options.signal`. An adapter that ignores it still works; its requests just cannot be aborted.
+
+To add to the shipped adapter instead of replacing it, wrap it: an `HttpAdapter` that calls `inner.request(…)` is one too.
 
 ## File downloads
 
@@ -654,12 +720,23 @@ An operation that answers with a file has a binary response:
 
 | Target | Type | Notes |
 |---|---|---|
-| TypeScript, Vue, React | `Blob` | A `File` with the server's file name when the response has `Content-Disposition`. The content type is `blob.type`. In a multi-status union the arm is `{ status: 200; body: Blob }`. |
+| TypeScript, Vue, React | `FileResponse` | `fileName`, `contentType`, `size`, and the body through `stream()` or `blob()`, read once. In a multi-status union the arm is `{ status: 200; body: FileResponse }`. |
 | .NET | `FileResponse` | `Content` (a `Stream`), `ContentType`, `FileName`, `Length`. The response is read as soon as its headers arrive, and the `FileResponse` owns it: **dispose it**. In a union the arm is `Ok(FileResponse Value)`. |
 
 ```ts
-const report = await files.report();               // Blob (a File named "report.csv")
-const url = URL.createObjectURL(report);
+const report = await files.report();
+report.fileName;                                   // "report.csv", from Content-Disposition; undefined without one
+report.contentType;                                // "text/csv", or null
+report.size;                                       // bytes, from Content-Length; undefined without one, or when compressed
+
+const blob = await report.blob();                  // the whole file in memory; a File named "report.csv"
+const url = URL.createObjectURL(blob);
+```
+
+```ts
+// A large file, without holding it in memory:
+const backup = await files.backup({ signal });
+await backup.stream().pipeTo(await fileHandle.createWritable());
 ```
 
 ```csharp
@@ -668,9 +745,20 @@ await using var target = File.Create(report.FileName ?? "report.csv");
 await report.Content.CopyToAsync(target);
 ```
 
+**The TypeScript `FileResponse`:**
+
+- **Nothing is read until you ask.** The method returns when the headers are there. `stream()` and `blob()` read the body, and it can be read once: a second call of either throws a `TypeError`.
+- **A failure while the body arrives comes from `blob()` or from reading the stream,** not from the method: a connection that breaks halfway, or an abort. Put those calls inside the `try` as well.
+- **`fileName`** is `filename*` if the header has it, else `filename`, and of either only the last path segment: a server that sends `../../x` or `C:\dir\x` names the file `x`. It is still a name the server chose, so check it before you use it as a path.
+- **`stream()`** is the response's own stream with the shipped adapter and any other on `fetch`. With an adapter that has no `body` it is the stream of the `Blob`, so the file is in memory after all.
+- **`blob()`** is a `File` with the server's file name when the response names one and the platform has `File`; its `type` is the content type.
+- **`size`** is what `Content-Length` says, and `undefined` when the response has a `Content-Encoding`: the header then counts the compressed bytes, not the file's. A response sent in chunks has no length either. A cross-origin frontend sees `Content-Encoding` only if the backend exposes it (`WithExposedHeaders`); without that, the `size` of a compressed download is the compressed length.
+- **Aborting** with `options.signal` also ends a download that is being read.
+- **A download you never read** keeps its connection until the response is garbage-collected; call `stream().cancel()` to let go of it at once.
+
 Content types come from `[ProducesResponseType(…, "image/png")]` or `[Produces("text/csv")]`; otherwise a file is `application/octet-stream`. A `byte[]` body stays JSON: System.Text.Json writes it as a base64 string.
 
-**Cross-origin frontends** can read the file name only if the backend exposes the header: `policy.WithExposedHeaders("Content-Disposition")`. Without it, the download is still a `Blob`, just without a name.
+**Cross-origin frontends** can read the file name only if the backend exposes the header: `policy.WithExposedHeaders("Content-Disposition")`. Without it, `fileName` is `undefined`.
 
 ## File uploads
 
@@ -815,7 +903,7 @@ Every run writes `.signweave-manifest.json` into the output folder. It lists the
 
 | Target | Output | Runtime deps |
 |---|---|---|
-| `typescript` | `schema.ts`, `rest-client.ts`, `runtime/http-adapter.ts`; `hub-client.ts` when the backend has hubs | `@microsoft/signalr` (only with hubs) |
+| `typescript` | `schema.ts`, `rest-client.ts`, `runtime/http-adapter.ts`, `runtime/http-client.ts`; `hub-client.ts` when the backend has hubs | `@microsoft/signalr` (only with hubs) |
 | `vue` | All of the above + `composables/use<Resource>Client.ts` (unless `restWrappers: false`) / `composables/use<Hub>Hub.ts` | `vue@^3`, `@microsoft/signalr` (only with hubs) |
 | `react` | All of the TS output + `hooks/use<Resource>Client.ts` (unless `restWrappers: false`) / `hooks/use<Hub>Hub.ts` | `react@^18`, `@microsoft/signalr` (only with hubs) |
 | `dotnet` | A complete `*.Client.csproj` targeting `netstandard2.0` + `net8.0` + `net10.0` | `Microsoft.AspNetCore.SignalR.Client` (transitively) |

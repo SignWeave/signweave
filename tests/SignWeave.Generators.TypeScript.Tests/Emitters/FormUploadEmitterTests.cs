@@ -66,7 +66,7 @@ public sealed class FormUploadEmitterTests
         var client = Emit(Form);
 
         Assert.Contains(
-            "upload(id: string, form: { file: Blob; title?: string | null; attachments?: Blob[]; tags?: string[]; kind: Kind; \"x-trace\"?: string }): Promise<number>;",
+            "upload(id: string, form: { file: Blob; title?: string | null; attachments?: Blob[]; tags?: string[]; kind: Kind; \"x-trace\"?: string }, options?: RequestOptions): Promise<number>;",
             client);
         Assert.Contains("import type { Kind } from \"./schema\";", client);
     }
@@ -94,7 +94,7 @@ public sealed class FormUploadEmitterTests
     {
         var client = Emit(new RestForm { IsRaw = true });
 
-        Assert.Contains("upload(id: string, form: FormData): Promise<number>;", client);
+        Assert.Contains("upload(id: string, form: FormData, options?: RequestOptions): Promise<number>;", client);
         Assert.Contains("                body: form,", client);
     }
 }

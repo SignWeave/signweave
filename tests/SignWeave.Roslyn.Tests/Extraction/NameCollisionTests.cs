@@ -123,6 +123,32 @@ public sealed class NameCollisionTests
             ex.Message);
     }
 
+    [Theory]
+    [InlineData("typescript")]
+    [InlineData("vue")]
+    [InlineData("react")]
+    public void Dto_Named_RequestOptions_In_A_Rest_Signature_Collides_With_The_Per_Call_Options(string target)
+    {
+        // #219: every REST method names RequestOptions, so rest-client.ts imports it.
+        var compilation = CompilationFixture.Build(SingleDtoController("RequestOptions"));
+
+        var ex = Assert.Throws<ExtractionException>(() => Extract(compilation, target));
+
+        Assert.Equal(
+            $"Type name collision for target '{target}': 'Test.Contracts.RequestOptions' would be emitted as 'RequestOptions', "
+            + "which clashes with the generator-owned 'RequestOptions' that every REST method takes as its last parameter. "
+            + "Rename it with " + Hint,
+            ex.Message);
+    }
+
+    [Fact]
+    public void Dto_Named_RequestOptions_Is_Fine_For_DotNet()
+    {
+        var compilation = CompilationFixture.Build(SingleDtoController("RequestOptions"));
+
+        Assert.Contains(Extract(compilation, "dotnet").Types, t => t.Name == "RequestOptions");
+    }
+
     [Fact]
     public void Dto_Named_ApiError_Is_Fine_For_DotNet()
     {

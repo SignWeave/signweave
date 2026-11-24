@@ -6,7 +6,8 @@ namespace SignWeave.Generators.TypeScript;
 /// <summary>
 /// Public entry for the TypeScript adapter. Takes a SignWeave IR
 /// <see cref="Model"/> and emits the full set of generated TypeScript files
-/// (schema.ts, rest-client.ts, runtime/http-adapter.ts, and hub-client.ts when the model has hubs).
+/// (schema.ts, rest-client.ts, runtime/http-adapter.ts, runtime/http-client.ts, and hub-client.ts
+/// when the model has hubs).
 /// </summary>
 public static class TypeScriptGenerator
 {

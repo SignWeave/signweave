@@ -102,6 +102,7 @@ public sealed class FileResponseTests
     [Theory]
     [InlineData("dotnet", "FileResponse")]
     [InlineData("typescript", "Blob")]
+    [InlineData("typescript", "FileResponse")]
     public void The_Download_Type_Name_Is_Reserved_Once_The_Client_Has_Downloads(string target, string name)
     {
         var source = $$"""

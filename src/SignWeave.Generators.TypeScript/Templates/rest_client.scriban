@@ -3,7 +3,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 {{ end -}}
-import type { HttpAdapter } from "./runtime/http-adapter";
+{{ adapter_import }}
 {{- if runtime_import != "" }}
 {{ runtime_import }}
 {{- end }}

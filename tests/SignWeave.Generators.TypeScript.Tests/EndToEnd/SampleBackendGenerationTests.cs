@@ -42,11 +42,12 @@ public sealed class SampleBackendGenerationTests
     }
 
     [Fact]
-    public void Emits_All_Four_Expected_Files()
+    public void Emits_All_Five_Expected_Files()
     {
         var files = Generate();
 
-        Assert.Equal(4, files.Count);
+        Assert.Equal(5, files.Count);
+        Assert.Contains(files, f => f.RelativePath == "runtime/http-client.ts");
         Assert.Contains(files, f => f.RelativePath == "schema.ts");
         Assert.Contains(files, f => f.RelativePath == "rest-client.ts");
         Assert.Contains(files, f => f.RelativePath == "runtime/http-adapter.ts");

@@ -2,7 +2,7 @@
 import { ref, computed, inject, watch, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { useOrdersClient } from "../generated/composables/useOrdersClient";
-import { fetchAdapter } from "../runtime";
+import { adapter } from "../adapter";
 import { formatPrice } from "../utils/formatPrice";
 import type { PlaceOrderRequest } from "../generated/schema";
 import type { CartItem, RestaurantAddress } from "../state/cart";
@@ -16,7 +16,7 @@ const lastRestaurantAddress = inject<Ref<RestaurantAddress | null>>("lastRestaur
 const lastRestaurantId = inject<Ref<string | null>>("lastRestaurantId")!;
 const lastError = inject<Ref<string | null>>("lastError")!;
 
-const { client } = useOrdersClient({ adapter: fetchAdapter });
+const { client } = useOrdersClient({ adapter });
 const router = useRouter();
 
 const paymentType = ref<"card" | "cash" | "wallet">("card");

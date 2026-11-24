@@ -64,7 +64,7 @@ public sealed class AppWideResponsesEmissionTests
     public void Every_Error_Arm_Has_An_Optional_ProblemDetails_Body_Derived_Arms_Included()
     {
         Assert.Contains(
-            "get(id: number): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 401; body?: ProblemDetails; unexpected?: false } "
+            "get(id: number, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 401; body?: ProblemDetails; unexpected?: false } "
             + "| { status: 403; body?: ProblemDetails; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } "
             + "| { status: number; body: string; json?: unknown; unexpected: true }>;",
             Client);
@@ -74,7 +74,7 @@ public sealed class AppWideResponsesEmissionTests
     [Fact]
     public void An_Anonymous_Operation_Is_Not_Under_The_Convention()
     {
-        Assert.Contains("open(): Promise<Order>;", Client);
+        Assert.Contains("open(options?: RequestOptions): Promise<Order>;", Client);
     }
 
     [TypeScriptFact]

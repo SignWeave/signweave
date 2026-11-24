@@ -1,0 +1,717 @@
+using System.Text.Json;
+using SignWeave.Core.IR;
+using SignWeave.Generators.TypeScript.Emitters;
+using SignWeave.Generators.TypeScript.Tests.Fixtures;
+using SignWeave.Roslyn.Extraction;
+using SignWeave.Tests.Shared;
+
+namespace SignWeave.Generators.TypeScript.Tests.Integration;
+
+/// <summary>
+/// #219, ADR 0034: the adapter SignWeave ships (<c>runtime/http-client.ts</c>), run in Node
+/// against a <c>fetch</c> that records each call and answers what the scenario says. One script
+/// runs every scenario and prints one JSON object; each test reads its part.
+/// </summary>
+public sealed class HttpAdapterRuntimeTests
+{
+    private const string Script = """
+        import { createHttpAdapter } from "./runtime/http-client";
+        import { createFilesClient } from "./rest-client";
+
+        interface Call { url: string; method: string; headers: Record<string, string>; body: string | null; signal: boolean; credentials: string | null }
+
+        let calls: Call[] = [];
+        let answer: (call: Call, index: number) => Response | Promise<Response> = () => new Response("ok");
+
+        // The fetch every scenario runs against. Like the real one it refuses an aborted signal.
+        globalThis.fetch = (async (url: string | URL | Request, init: RequestInit = {}) => {
+            const call: Call = {
+                url: String(url),
+                method: init.method ?? "GET",
+                headers: { ...(init.headers as Record<string, string>) },
+                body: typeof init.body === "string" ? init.body : init.body instanceof FormData ? "form:" + [...init.body.keys()].join(",") : null,
+                signal: init.signal != null,
+                credentials: init.credentials ?? null,
+            };
+            calls.push(call);
+            init.signal?.throwIfAborted();
+            return answer(call, calls.length - 1);
+        }) as typeof fetch;
+
+        function scenario(respond: typeof answer = () => new Response("ok")): void {
+            calls = [];
+            answer = respond;
+        }
+
+        const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+        function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+            let resolve: (value: T) => void = () => undefined;
+            const promise = new Promise<T>((r) => { resolve = r; });
+            return { promise, resolve };
+        }
+        const denied = (): Response => new Response("denied", { status: 401 });
+        const attempt = (create: () => unknown): string => { try { create(); return "created"; } catch (e) { return failure(e); } };
+        const failure = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+        const unauthorizedUnless = (token: string) => (call: Call): Response =>
+            call.headers["Authorization"] === `Bearer ${token}` ? new Response("ok") : new Response("denied", { status: 401 });
+
+        async function main(): Promise<void> {
+            const out: Record<string, unknown> = {};
+
+            // The URL: base URL, path and query.
+            scenario();
+            await createHttpAdapter({ baseUrl: "https://api.example.test/base/" }).request({
+                method: "GET",
+                path: "/orders/1",
+                query: { text: "x y", tags: ["a", "b"], none: undefined, "k&": "ä=1" },
+            });
+            await createHttpAdapter({ baseUrl: "" }).request({ method: "DELETE", path: "/orders/2", query: { none: undefined } });
+            await createHttpAdapter({ baseUrl: "/" }).request({ method: "GET", path: "/orders" });
+            out["urls"] = calls.map((call) => `${call.method} ${call.url}`);
+            out["plainCall"] = calls[2];
+
+            // Headers, sync and async, asked for at every request.
+            scenario();
+            let asked = 0;
+            const sync = createHttpAdapter({ baseUrl: "", headers: () => ({ Authorization: `Bearer s${++asked}`, "X-From": "headers" }) });
+            await sync.request({ method: "GET", path: "/a" });
+            await sync.request({ method: "POST", path: "/b", headers: { "Content-Type": "application/json", "X-From": "request" }, body: "{}" });
+            const later = createHttpAdapter({ baseUrl: "", headers: async () => { await tick(); return { Authorization: "Bearer async" }; } });
+            await later.request({ method: "GET", path: "/c" });
+            out["headers"] = calls.map((call) => call.headers);
+            out["jsonBody"] = calls[1]?.body;
+
+            // credentials
+            scenario();
+            await createHttpAdapter({ baseUrl: "", credentials: "include" }).request({ method: "GET", path: "/a" });
+            out["credentials"] = calls[0]?.credentials;
+
+            // The fetch Response is what the caller gets.
+            scenario();
+            const given = new Response("ok");
+            answer = () => given;
+            out["sameResponse"] = (await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "/a" })) === given;
+
+            // A 401 without onUnauthorized is the caller's.
+            scenario(() => new Response("denied", { status: 401 }));
+            const plain = await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "/a" });
+            out["withoutHandler"] = { status: plain.status, calls: calls.length };
+
+            // Several 401s at once: one call, then each request once more with fresh headers.
+            {
+                let token = "old";
+                let renewed = 0;
+                scenario(unauthorizedUnless("new"));
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => ({ Authorization: `Bearer ${token}` }),
+                    onUnauthorized: async () => {
+                        renewed++;
+                        await tick();
+                        token = "new";
+                        return true;
+                    },
+                });
+                const responses = await Promise.all(["/a", "/b", "/c"].map((path) => adapter.request({ method: "GET", path })));
+                out["singleFlight"] = {
+                    renewed,
+                    statuses: responses.map((r) => r.status),
+                    calls: calls.map((call) => `${call.url} ${call.headers["Authorization"]}`),
+                };
+
+                // The call is over: the next 401 starts a new one.
+                token = "stale";
+                scenario(unauthorizedUnless("new"));
+                const next = await adapter.request({ method: "GET", path: "/d" });
+                out["nextRound"] = { renewed, status: next.status, calls: calls.length };
+            }
+
+            // A 401 that arrives after the call it would have shared: repeated without another call.
+            {
+                let token = "old";
+                let renewed = 0;
+                let release: (response: Response) => void = () => undefined;
+                const held = new Promise<Response>((resolve) => { release = resolve; });
+                scenario((call) => (call.url === "/slow" && call.headers["Authorization"] === "Bearer old" ? held : unauthorizedUnless("new")(call)));
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => ({ Authorization: `Bearer ${token}` }),
+                    onUnauthorized: () => { renewed++; token = "new"; return true; },
+                });
+                const slow = adapter.request({ method: "GET", path: "/slow" });
+                const fast = await adapter.request({ method: "GET", path: "/fast" });
+                release(new Response("denied", { status: 401 }));
+                out["lateUnauthorized"] = { renewed, fast: fast.status, slow: (await slow).status, calls: calls.length };
+            }
+
+            // Repeated at most once: the second 401 is the caller's.
+            {
+                let renewed = 0;
+                scenario(() => new Response("denied", { status: 401 }));
+                const adapter = createHttpAdapter({ baseUrl: "", onUnauthorized: () => { renewed++; return true; } });
+                const response = await adapter.request({ method: "POST", path: "/a", headers: { "Content-Type": "application/json" }, body: "{\"a\":1}" });
+                out["onceOnly"] = { renewed, status: response.status, text: await response.text(), bodies: calls.map((call) => call.body) };
+            }
+
+            // false hands the 401 over, body unread.
+            {
+                scenario(() => new Response("denied", { status: 401 }));
+                const response = await createHttpAdapter({ baseUrl: "", onUnauthorized: () => false }).request({ method: "GET", path: "/a" });
+                out["handedOver"] = { status: response.status, text: await response.text(), calls: calls.length };
+            }
+
+            // The signal reaches fetch; an aborted request fails and is not repeated.
+            {
+                scenario();
+                const live = new AbortController();
+                await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "/a", signal: live.signal });
+                await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "/b" });
+                const signals = calls.map((call) => call.signal);
+
+                scenario();
+                const before = new AbortController();
+                before.abort();
+                const aborted = await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "/a", signal: before.signal }).then(() => "sent", failure);
+
+                let renewed = 0;
+                const during = new AbortController();
+                scenario(() => new Response("denied", { status: 401 }));
+                const adapter = createHttpAdapter({ baseUrl: "", onUnauthorized: () => { renewed++; during.abort(); return true; } });
+                const whileRenewing = await adapter.request({ method: "GET", path: "/a", signal: during.signal }).then(() => "sent", failure);
+                out["abort"] = { signals, aborted, whileRenewing, renewed, calls: calls.length };
+            }
+
+            // A FormData goes out without a Content-Type, whoever set one.
+            {
+                scenario();
+                const form = new FormData();
+                form.append("file", new Blob(["hello"]), "a.txt");
+                form.append("title", "Greeting");
+                const adapter = createHttpAdapter({ baseUrl: "", headers: () => ({ "content-type": "application/json", Authorization: "Bearer t" }) });
+                await adapter.request({ method: "POST", path: "/upload", headers: { "Content-Type": "text/plain" }, body: form });
+                out["form"] = calls[0];
+            }
+
+            // onUnauthorized throws: every request that waits fails with the error, and the next 401 calls again.
+            {
+                let renewed = 0;
+                scenario(() => new Response("denied", { status: 401 }));
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    onUnauthorized: async () => {
+                        renewed++;
+                        await tick();
+                        throw new Error("no session");
+                    },
+                });
+                const failures = await Promise.all(["/a", "/b"].map((path) => adapter.request({ method: "GET", path }).then(() => "sent", failure)));
+                const afterwards = await adapter.request({ method: "GET", path: "/c" }).then(() => "sent", failure);
+                const throwing = createHttpAdapter({ baseUrl: "", onUnauthorized: () => { throw new Error("at once"); } });
+                const first = await throwing.request({ method: "GET", path: "/d" }).then(() => "sent", failure);
+                const second = await throwing.request({ method: "GET", path: "/e" }).then(() => "sent", failure);
+                out["throws"] = { renewed, failures, afterwards, synchronous: [first, second], calls: calls.length };
+            }
+
+            // A 401 that arrives while a second renewal runs waits for that one (R was sent before both).
+            {
+                let token = "t1";
+                let renewed = 0;
+                const heldR = deferred<Response>();
+                const second = deferred<boolean>();
+                scenario((call) => (call.url === "/r" && call.headers["Authorization"] === "Bearer t1" ? heldR.promise : unauthorizedUnless("t3")(call)));
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => ({ Authorization: `Bearer ${token}` }),
+                    onUnauthorized: async () => {
+                        if (++renewed === 1) { token = "t2"; return true; }
+                        const again = await second.promise;
+                        token = "t3";
+                        return again;
+                    },
+                });
+                const r = adapter.request({ method: "GET", path: "/r" });
+                const a = (await adapter.request({ method: "GET", path: "/a" })).status;
+                const b = adapter.request({ method: "GET", path: "/b" });
+                await tick();
+                heldR.resolve(denied());
+                await tick();
+                const sentWhileWaiting = calls.filter((call) => call.url === "/r").length;
+                second.resolve(true);
+                out["lateDuringSecond"] = {
+                    renewed, a, b: (await b).status, r: (await r).status, sentWhileWaiting,
+                    tokens: calls.filter((call) => call.url === "/r").map((call) => call.headers["Authorization"]),
+                };
+            }
+
+            // false is remembered: it answers every request that was sent before the call finished.
+            {
+                let renewed = 0;
+                const held = [deferred<Response>(), deferred<Response>(), deferred<Response>()];
+                scenario((_call, index) => held[index]?.promise ?? denied());
+                const adapter = createHttpAdapter({ baseUrl: "", onUnauthorized: () => { renewed++; return false; } });
+                const requests = ["/a", "/b", "/c"].map((path) => adapter.request({ method: "GET", path }));
+                await tick();
+                for (const one of held) {
+                    one.resolve(denied());
+                    await tick();
+                }
+                const statuses = (await Promise.all(requests)).map((response) => response.status);
+                const renewedForTheThree = renewed;
+                const afterwards = (await adapter.request({ method: "GET", path: "/d" })).status;
+                out["falseRemembered"] = { renewedForTheThree, statuses, afterwards, renewed, calls: calls.length };
+            }
+
+            // So is a throw.
+            {
+                let renewed = 0;
+                const late = deferred<Response>();
+                scenario((call) => (call.url === "/late" ? late.promise : denied()));
+                const adapter = createHttpAdapter({ baseUrl: "", onUnauthorized: () => { renewed++; throw new Error("no session"); } });
+                const waiting = adapter.request({ method: "GET", path: "/late" }).then(() => "sent", failure);
+                await tick();
+                const first = await adapter.request({ method: "GET", path: "/a" }).then(() => "sent", failure);
+                late.resolve(denied());
+                const second = await waiting;
+                const renewedForBoth = renewed;
+                const fresh = await adapter.request({ method: "GET", path: "/b" }).then(() => "sent", failure);
+                out["throwRemembered"] = { first, second, renewedForBoth, fresh, renewed, calls: calls.length };
+            }
+
+            // An abort ends the wait for onUnauthorized; the others keep waiting.
+            {
+                const hanging = deferred<boolean>();
+                const controller = new AbortController();
+                scenario(() => denied());
+                const adapter = createHttpAdapter({ baseUrl: "", onUnauthorized: () => hanging.promise });
+                const abortable = adapter.request({ method: "GET", path: "/a", signal: controller.signal }).then(() => "sent", failure);
+                const other = adapter.request({ method: "GET", path: "/b" }).then((response) => `status ${response.status}`, failure);
+                await tick();
+                controller.abort();
+                const whileHanging = await Promise.race([abortable, tick().then(() => "still pending")]);
+                hanging.resolve(false);
+                out["abortWhileWaiting"] = { whileHanging, afterwards: await abortable, other: await other, calls: calls.length };
+            }
+
+            // A request started while onUnauthorized runs goes out as it is and is repeated after it.
+            {
+                let token = "old";
+                let renewed = 0;
+                const renewal = deferred<boolean>();
+                const heldC = deferred<Response>();
+                scenario((call) => (call.url === "/c" && call.headers["Authorization"] === "Bearer old" ? heldC.promise : unauthorizedUnless("new")(call)));
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => ({ Authorization: `Bearer ${token}` }),
+                    onUnauthorized: async () => { renewed++; const again = await renewal.promise; token = "new"; return again; },
+                });
+                const a = adapter.request({ method: "GET", path: "/a" });
+                await tick();
+                const b = adapter.request({ method: "GET", path: "/b" });
+                const c = adapter.request({ method: "GET", path: "/c" });
+                await tick();
+                const duringRenewal = calls.map((call) => `${call.url} ${call.headers["Authorization"]}`);
+                renewal.resolve(true);
+                const statuses = [(await a).status, (await b).status];
+                // The answer to /c comes after the call is over: no call of its own.
+                heldC.resolve(denied());
+                statuses.push((await c).status);
+                out["startedDuringRenewal"] = { renewed, duringRenewal, statuses, all: calls.map((call) => `${call.url} ${call.headers["Authorization"]}`).sort() };
+            }
+
+            // A header of the request wins whatever the case, and an undefined value is no header.
+            {
+                scenario();
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => ({ "content-type": "text/plain", authorization: "Bearer a", "X-Tenant": undefined, "X-Kept": "yes" }),
+                });
+                await adapter.request({ method: "POST", path: "/a", headers: { "Content-Type": "application/json", Authorization: "Bearer b" }, body: "{}" });
+                out["headerCase"] = calls[0]?.headers;
+            }
+
+            // The base URL has no query and no fragment; a path gets its "/".
+            {
+                scenario();
+                await createHttpAdapter({ baseUrl: "https://h.example.test" }).request({ method: "GET", path: "o", query: { q: "1" } });
+                await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "o" });
+                out["baseUrl"] = {
+                    query: attempt(() => createHttpAdapter({ baseUrl: "https://h.example.test/api?x=1" })),
+                    fragment: attempt(() => createHttpAdapter({ baseUrl: "https://h.example.test/api#top" })),
+                    urls: calls.map((call) => call.url),
+                };
+            }
+
+            // The generated client with the shipped adapter: options reach fetch, a download is a FileResponse.
+            {
+                scenario(() => new Response("id,name\n", { headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=\"report.csv\"" } }));
+                const files = createFilesClient(createHttpAdapter({ baseUrl: "https://api.example.test" }));
+                const controller = new AbortController();
+                const file = await files.report("2026", { signal: controller.signal });
+                const withSignal = calls[0]?.signal;
+                const text = await new Response(file.stream()).text();
+                await files.report("2026");
+                controller.abort();
+                const aborted = await files.report("2026", { signal: controller.signal }).then(() => "sent", failure);
+                out["client"] = {
+                    url: calls[0]?.url, withSignal, withoutSignal: calls[1]?.signal, fileName: file.fileName, contentType: file.contentType, text, aborted,
+                };
+            }
+
+            console.log(JSON.stringify(out));
+        }
+
+        main().catch((e: unknown) => {
+            console.error(e);
+            throw e;
+        });
+        """;
+
+    private static readonly Lazy<JsonElement> Results = new(Run);
+
+    private static JsonElement Run()
+    {
+        var compilation = SourceCompilation.Build("""
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace MyApp;
+
+            [ApiController, Route("files")]
+            public sealed class FilesController : ControllerBase
+            {
+                [HttpGet("report")] public FileContentHttpResult Report([FromQuery] string year) => default!;
+            }
+            """);
+        var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "MyApp",
+            Target = "typescript",
+        }).Model;
+        var files = TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+
+        var output = TypeScriptCheck.Run([.. files.Select(file => (file.RelativePath, file.Contents)), ("main.ts", Script)], "main.ts");
+        return JsonDocument.Parse(output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[^1]).RootElement.Clone();
+    }
+
+    private static JsonElement Result(string name) => Results.Value.GetProperty(name);
+
+    private static string[] Strings(JsonElement array) => array.EnumerateArray().Select(e => e.GetString()!).ToArray();
+
+    [TypeScriptFact]
+    public void The_Url_Is_The_Base_Url_The_Path_And_The_Query()
+    {
+        Assert.Equal(
+            [
+                // A collection is one pair per value; an undefined value is left out.
+                "GET https://api.example.test/base/orders/1?text=x+y&tags=a&tags=b&k%26=%C3%A4%3D1",
+                "DELETE /orders/2",
+                "GET /orders",
+            ],
+            Strings(Result("urls")));
+    }
+
+    [TypeScriptFact]
+    public void A_Request_Without_Body_Signal_Or_Credentials_Passes_None_To_Fetch()
+    {
+        var call = Result("plainCall");
+
+        Assert.Equal(JsonValueKind.Null, call.GetProperty("body").ValueKind);
+        Assert.False(call.GetProperty("signal").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, call.GetProperty("credentials").ValueKind);
+    }
+
+    [TypeScriptFact]
+    public void Headers_Are_Asked_For_At_Every_Request_Sync_Or_Async()
+    {
+        var headers = Result("headers");
+
+        Assert.Equal("Bearer s1", headers[0].GetProperty("Authorization").GetString());
+        Assert.Equal("Bearer s2", headers[1].GetProperty("Authorization").GetString());
+        Assert.Equal("Bearer async", headers[2].GetProperty("Authorization").GetString());
+    }
+
+    [TypeScriptFact]
+    public void A_Header_Of_The_Request_Wins_And_A_Json_Body_Keeps_Its_Content_Type()
+    {
+        var post = Result("headers")[1];
+
+        Assert.Equal("request", post.GetProperty("X-From").GetString());
+        Assert.Equal("application/json", post.GetProperty("Content-Type").GetString());
+        Assert.Equal("{}", Result("jsonBody").GetString());
+    }
+
+    [TypeScriptFact]
+    public void Credentials_Are_Passed_To_Fetch()
+        => Assert.Equal("include", Result("credentials").GetString());
+
+    [TypeScriptFact]
+    public void The_Fetch_Response_Is_Returned_As_It_Is()
+        => Assert.True(Result("sameResponse").GetBoolean());
+
+    [TypeScriptFact]
+    public void Without_OnUnauthorized_A_401_Is_The_Callers()
+    {
+        Assert.Equal(401, Result("withoutHandler").GetProperty("status").GetInt32());
+        Assert.Equal(1, Result("withoutHandler").GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void Concurrent_401s_Share_One_Call_And_Each_Request_Is_Repeated_With_Fresh_Headers()
+    {
+        var result = Result("singleFlight");
+
+        Assert.Equal(1, result.GetProperty("renewed").GetInt32());
+        Assert.Equal([200, 200, 200], result.GetProperty("statuses").EnumerateArray().Select(e => e.GetInt32()));
+        Assert.Equal(
+            ["/a Bearer old", "/b Bearer old", "/c Bearer old", "/a Bearer new", "/b Bearer new", "/c Bearer new"],
+            Strings(result.GetProperty("calls")));
+    }
+
+    [TypeScriptFact]
+    public void A_401_After_The_Shared_Call_Is_Over_Starts_A_New_One()
+    {
+        var result = Result("nextRound");
+
+        Assert.Equal(2, result.GetProperty("renewed").GetInt32());
+        Assert.Equal(200, result.GetProperty("status").GetInt32());
+        Assert.Equal(2, result.GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void A_Request_Sent_Before_A_Renewal_And_Refused_After_It_Is_Repeated_Without_Another_Call()
+    {
+        var result = Result("lateUnauthorized");
+
+        Assert.Equal(1, result.GetProperty("renewed").GetInt32());
+        Assert.Equal(200, result.GetProperty("fast").GetInt32());
+        Assert.Equal(200, result.GetProperty("slow").GetInt32());
+        Assert.Equal(4, result.GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void A_Request_Is_Repeated_At_Most_Once()
+    {
+        var result = Result("onceOnly");
+
+        Assert.Equal(1, result.GetProperty("renewed").GetInt32());
+        Assert.Equal(401, result.GetProperty("status").GetInt32());
+        Assert.Equal("denied", result.GetProperty("text").GetString());
+        // The same body both times.
+        Assert.Equal(["{\"a\":1}", "{\"a\":1}"], Strings(result.GetProperty("bodies")));
+    }
+
+    [TypeScriptFact]
+    public void False_Hands_The_401_To_The_Caller()
+    {
+        var result = Result("handedOver");
+
+        Assert.Equal(401, result.GetProperty("status").GetInt32());
+        Assert.Equal("denied", result.GetProperty("text").GetString());
+        Assert.Equal(1, result.GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void The_Signal_Reaches_Fetch_And_An_Aborted_Request_Fails()
+    {
+        var result = Result("abort");
+
+        Assert.Equal([true, false], result.GetProperty("signals").EnumerateArray().Select(e => e.GetBoolean()));
+        Assert.StartsWith("AbortError", result.GetProperty("aborted").GetString());
+    }
+
+    [TypeScriptFact]
+    public void A_Request_Aborted_While_OnUnauthorized_Runs_Is_Not_Repeated()
+    {
+        var result = Result("abort");
+
+        Assert.Equal(1, result.GetProperty("renewed").GetInt32());
+        Assert.StartsWith("AbortError", result.GetProperty("whileRenewing").GetString());
+        Assert.Equal(1, result.GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void A_FormData_Is_Passed_On_Without_A_Content_Type()
+    {
+        var call = Result("form");
+
+        Assert.Equal("form:file,title", call.GetProperty("body").GetString());
+        Assert.Equal(["Authorization"], call.GetProperty("headers").EnumerateObject().Select(p => p.Name));
+    }
+
+    [TypeScriptFact]
+    public void When_OnUnauthorized_Throws_Every_Waiting_Request_Fails_With_The_Error()
+    {
+        var result = Result("throws");
+
+        Assert.Equal(["Error: no session", "Error: no session"], Strings(result.GetProperty("failures")));
+        // Nothing is kept: the next 401 calls again.
+        Assert.Equal("Error: no session", result.GetProperty("afterwards").GetString());
+        Assert.Equal(2, result.GetProperty("renewed").GetInt32());
+        Assert.Equal(["Error: at once", "Error: at once"], Strings(result.GetProperty("synchronous")));
+        // No request was repeated.
+        Assert.Equal(5, result.GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void A_401_That_Arrives_While_A_Later_Call_Runs_Waits_For_That_Call()
+    {
+        var result = Result("lateDuringSecond");
+
+        Assert.Equal(2, result.GetProperty("renewed").GetInt32());
+        // Not repeated before the running call is over, and then with its token.
+        Assert.Equal(1, result.GetProperty("sentWhileWaiting").GetInt32());
+        Assert.Equal(["Bearer t1", "Bearer t3"], Strings(result.GetProperty("tokens")));
+        Assert.Equal(200, result.GetProperty("r").GetInt32());
+        Assert.Equal(200, result.GetProperty("b").GetInt32());
+        Assert.Equal(401, result.GetProperty("a").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void False_Answers_Every_Request_That_Was_Sent_Before_The_Call_Finished()
+    {
+        var result = Result("falseRemembered");
+
+        Assert.Equal(1, result.GetProperty("renewedForTheThree").GetInt32());
+        Assert.Equal([401, 401, 401], result.GetProperty("statuses").EnumerateArray().Select(e => e.GetInt32()));
+        // A request sent afterwards starts a new call.
+        Assert.Equal(401, result.GetProperty("afterwards").GetInt32());
+        Assert.Equal(2, result.GetProperty("renewed").GetInt32());
+        Assert.Equal(4, result.GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void A_Throw_Fails_Every_Request_That_Was_Sent_Before_The_Call_Finished()
+    {
+        var result = Result("throwRemembered");
+
+        Assert.Equal("Error: no session", result.GetProperty("first").GetString());
+        Assert.Equal("Error: no session", result.GetProperty("second").GetString());
+        Assert.Equal(1, result.GetProperty("renewedForBoth").GetInt32());
+        Assert.Equal("Error: no session", result.GetProperty("fresh").GetString());
+        Assert.Equal(2, result.GetProperty("renewed").GetInt32());
+        Assert.Equal(3, result.GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void An_Abort_Ends_The_Wait_For_OnUnauthorized()
+    {
+        var result = Result("abortWhileWaiting");
+
+        Assert.StartsWith("AbortError", result.GetProperty("whileHanging").GetString());
+        // Also when the call then resolves to false: the abort is the answer, not the 401.
+        Assert.StartsWith("AbortError", result.GetProperty("afterwards").GetString());
+        Assert.Equal("status 401", result.GetProperty("other").GetString());
+        Assert.Equal(2, result.GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void A_Request_Started_While_OnUnauthorized_Runs_Is_Sent_At_Once_And_Repeated_After_It()
+    {
+        var result = Result("startedDuringRenewal");
+
+        Assert.Equal(1, result.GetProperty("renewed").GetInt32());
+        Assert.Equal(["/a Bearer old", "/b Bearer old", "/c Bearer old"], Strings(result.GetProperty("duringRenewal")));
+        Assert.Equal([200, 200, 200], result.GetProperty("statuses").EnumerateArray().Select(e => e.GetInt32()));
+        Assert.Equal(
+            ["/a Bearer new", "/a Bearer old", "/b Bearer new", "/b Bearer old", "/c Bearer new", "/c Bearer old"],
+            Strings(result.GetProperty("all")));
+    }
+
+    [TypeScriptFact]
+    public void A_Header_Of_The_Request_Wins_Whatever_The_Case_And_An_Undefined_Value_Is_Not_Sent()
+    {
+        var headers = Result("headerCase").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString());
+
+        Assert.Equal(
+            new Dictionary<string, string?> { ["Content-Type"] = "application/json", ["Authorization"] = "Bearer b", ["X-Kept"] = "yes" },
+            headers);
+    }
+
+    [TypeScriptFact]
+    public void A_Base_Url_With_A_Query_Or_A_Fragment_Is_Refused_And_A_Path_Gets_Its_Slash()
+    {
+        var result = Result("baseUrl");
+
+        Assert.StartsWith("TypeError: ", result.GetProperty("query").GetString());
+        Assert.Contains("query", result.GetProperty("query").GetString());
+        Assert.StartsWith("TypeError: ", result.GetProperty("fragment").GetString());
+        Assert.Equal(["https://h.example.test/o?q=1", "/o"], Strings(result.GetProperty("urls")));
+    }
+
+    /// <summary>
+    /// The obvious ways to write <c>headers</c> compile, with and without
+    /// <c>exactOptionalPropertyTypes</c>: TypeScript reads the two branches of a conditional as
+    /// one object type whose member may be undefined.
+    /// </summary>
+    [TypeScriptTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_Obvious_Ways_To_Write_Headers_Type_Check(bool exactOptionalPropertyTypes)
+    {
+        const string Patterns = """
+            import { createHttpAdapter } from "./runtime/http-client";
+
+            declare const token: string | undefined;
+            declare function freshToken(): Promise<string | null>;
+
+            export const adapters = [
+                createHttpAdapter({ baseUrl: "", headers: () => (token ? { Authorization: `Bearer ${token}` } : {}) }),
+                createHttpAdapter({ baseUrl: "", headers: () => ({ Authorization: token ? `Bearer ${token}` : undefined }) }),
+                createHttpAdapter({ baseUrl: "", headers: () => ({ Authorization: `Bearer ${token ?? ""}`, "X-Tenant": "a" }) }),
+                createHttpAdapter({
+                    baseUrl: "",
+                    headers: async () => {
+                        const value = await freshToken();
+                        return value ? { Authorization: `Bearer ${value}` } : {};
+                    },
+                }),
+                createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => {
+                        const headers: Record<string, string> = {};
+                        if (token) headers["Authorization"] = `Bearer ${token}`;
+                        return headers;
+                    },
+                }),
+            ];
+            """;
+        var runtime = Runtime().Select(file => (file.RelativePath, file.Contents));
+
+        TypeScriptCheck.AssertTypeChecks(
+            [.. runtime, ("patterns.ts", Patterns)],
+            $$"""{ "exactOptionalPropertyTypes": {{(exactOptionalPropertyTypes ? "true" : "false")}} }""");
+    }
+
+    private static IEnumerable<EmittedFile> Runtime()
+        => RestClientEmitter.Emit(
+                new Model
+                {
+                    Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+                    Types = [],
+                    Hubs = [],
+                    Rest = [],
+                    Serialization = new SerializationContext
+                    {
+                        Rest = new JsonContext { PropertyNaming = NamingConvention.CamelCase, DefaultEnumNaming = NamingConvention.AsWritten },
+                        SignalR = new JsonContext { PropertyNaming = NamingConvention.CamelCase, DefaultEnumNaming = NamingConvention.AsWritten },
+                    },
+                },
+                new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false })
+            .Where(file => file.RelativePath.StartsWith("runtime/", StringComparison.Ordinal));
+
+    [TypeScriptFact]
+    public void A_Generated_Client_Passes_Its_Options_On_And_Returns_A_FileResponse()
+    {
+        var result = Result("client");
+
+        Assert.Equal("https://api.example.test/files/report?year=2026", result.GetProperty("url").GetString());
+        Assert.True(result.GetProperty("withSignal").GetBoolean());
+        Assert.False(result.GetProperty("withoutSignal").GetBoolean());
+        Assert.Equal("report.csv", result.GetProperty("fileName").GetString());
+        Assert.Equal("text/csv", result.GetProperty("contentType").GetString());
+        Assert.Equal("id,name\n", result.GetProperty("text").GetString());
+        Assert.StartsWith("AbortError", result.GetProperty("aborted").GetString());
+    }
+}

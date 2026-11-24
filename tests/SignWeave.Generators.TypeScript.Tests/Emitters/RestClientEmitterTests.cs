@@ -27,15 +27,16 @@ public sealed class RestClientEmitterTests
         };
 
     [Fact]
-    public void Emits_Two_Files_The_Main_Client_And_Runtime_Adapter()
+    public void Emits_The_Main_Client_And_The_Two_Runtime_Files()
     {
         var resource = new RestResource { Name = "Foos", RoutePrefix = "foos", Operations = [], Filter = FilterMetadata.Empty };
 
         var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
 
-        Assert.Equal(2, files.Count);
+        Assert.Equal(3, files.Count);
         Assert.Contains(files, f => f.RelativePath == "rest-client.ts");
         Assert.Contains(files, f => f.RelativePath == "runtime/http-adapter.ts");
+        Assert.Contains(files, f => f.RelativePath == "runtime/http-client.ts");
     }
 
     [Fact]
@@ -68,7 +69,7 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         Assert.Contains("export interface RestaurantsClient {", client);
-        Assert.Contains("list(pageSize?: number, cursor?: string | null): Promise<Page<RestaurantSummary>>;", client);
+        Assert.Contains("list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<RestaurantSummary>>;", client);
         Assert.Contains("export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient {", client);
         Assert.Contains("method: \"GET\"", client);
     }
@@ -101,7 +102,7 @@ public sealed class RestClientEmitterTests
         var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("get(id: string): Promise<RestaurantDetails>;", client);
+        Assert.Contains("get(id: string, options?: RequestOptions): Promise<RestaurantDetails>;", client);
         Assert.Contains("path: `/restaurants/${pathSegment(\"id\", id)}`", client);
     }
 
@@ -189,7 +190,7 @@ public sealed class RestClientEmitterTests
     {
         var client = EmitThings(path, PathParam("id", required: false, nullable: true));
 
-        Assert.Contains("get(id?: string | null): Promise<void>;", client);
+        Assert.Contains("get(id?: string | null, options?: RequestOptions): Promise<void>;", client);
         Assert.Contains("path: `/things/opt${hasPathValue(id) ? \"/\" + pathSegment(\"id\", id) : \"\"}`", client);
     }
 
@@ -208,7 +209,7 @@ public sealed class RestClientEmitterTests
     {
         var client = EmitThings("def/{page:int=1}", PathParam("page", PrimitiveKind.Int32));
 
-        Assert.Contains("get(page: number): Promise<void>;", client);
+        Assert.Contains("get(page: number, options?: RequestOptions): Promise<void>;", client);
         Assert.Contains("path: `/things/def/${pathSegment(\"page\", page)}`", client);
     }
 
@@ -222,7 +223,7 @@ public sealed class RestClientEmitterTests
             new RestParameter { Name = "limit", Type = new PrimitiveRef(PrimitiveKind.Int32), Location = RestParameterLocation.Query, IsRequired = true },
             new RestParameter { Name = "cursor", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Query, IsRequired = false });
 
-        Assert.Contains("get(limit: number, term?: string | null, cursor?: string): Promise<void>;", client);
+        Assert.Contains("get(limit: number, term?: string | null, cursor?: string, options?: RequestOptions): Promise<void>;", client);
     }
 
     [Fact]
@@ -266,7 +267,7 @@ public sealed class RestClientEmitterTests
 
         var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("forget(id: string): Promise<void>;", client);
+        Assert.Contains("forget(id: string, options?: RequestOptions): Promise<void>;", client);
         Assert.Contains(
             "if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());\n            return;",
             client.Replace("\r\n", "\n"));
@@ -315,6 +316,75 @@ public sealed class RestClientEmitterTests
     }
 
     [Fact]
+    public void Every_Method_Takes_Options_Last_And_Passes_The_Signal_To_The_Adapter()
+    {
+        // #219, ADR 0034.
+        var resource = new RestResource
+        {
+            Name = "Orders",
+            RoutePrefix = "orders",
+            Operations =
+            [
+                new RestOperation
+                {
+                    Name = "List",
+                    Method = RestMethod.Get,
+                    Path = "",
+                    Parameters = [new RestParameter { Name = "limit", Type = new PrimitiveRef(PrimitiveKind.Int32), Location = RestParameterLocation.Query, IsRequired = false }],
+                    Responses = [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = new TypeId("Test.Order") } }],
+                    Filter = FilterMetadata.Empty,
+                },
+                new RestOperation
+                {
+                    Name = "Clear",
+                    Method = RestMethod.Delete,
+                    Path = "",
+                    Parameters = [],
+                    Responses = [new RestResponse { StatusCode = 204 }],
+                    Filter = FilterMetadata.Empty,
+                },
+            ],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        Assert.Contains("import type { HttpAdapter, RequestOptions } from \"./runtime/http-adapter\";", client);
+        // In the interface and in the factory alike, after the optional parameters.
+        Assert.Contains("    list(limit?: number, options?: RequestOptions): Promise<Order>;", client);
+        Assert.Contains("    clear(options?: RequestOptions): Promise<void>;", client);
+        Assert.Contains("async list(limit?: number, options?: RequestOptions): Promise<Order> {", client);
+        Assert.Contains("async clear(options?: RequestOptions): Promise<void> {", client);
+        // No signal member without a signal: an explicit undefined fails exactOptionalPropertyTypes.
+        Assert.Equal(2, client.Split("                ...(options?.signal && { signal: options.signal }),\n            });").Length - 1);
+    }
+
+    [Fact]
+    public void The_Runtime_Has_The_Shipped_Adapter_In_A_File_Of_Its_Own()
+    {
+        var files = RestClientEmitter.Emit(BuildModel(), DefaultOptions);
+        var adapter = files.First(f => f.RelativePath == "runtime/http-adapter.ts").Contents;
+        var shipped = files.First(f => f.RelativePath == "runtime/http-client.ts").Contents;
+
+        Assert.Contains("import type { HttpAdapter, HttpRequest } from \"./http-adapter\";", shipped);
+        Assert.Contains("export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {", shipped);
+        // The contract knows nothing of fetch: an adapter for another library never loads it.
+        Assert.DoesNotContain("fetch(", adapter);
+        Assert.DoesNotContain("http-client", adapter);
+    }
+
+    [Fact]
+    public void The_Adapter_Contract_Gains_A_Signal_And_A_Body_Stream()
+    {
+        var runtime = RestClientEmitter.Emit(BuildModel(), DefaultOptions).First(f => f.RelativePath == "runtime/http-adapter.ts").Contents;
+
+        Assert.Contains("    signal?: AbortSignal;\n}\n\n/** What a caller can say about one call", runtime);
+        Assert.Contains("export interface RequestOptions {\n    /** Aborts the request. */\n    signal?: AbortSignal;\n}", runtime);
+        Assert.Contains("    readonly body?: ReadableStream<Uint8Array> | null;", runtime);
+        Assert.Contains("export interface FileResponse {", runtime);
+    }
+
+    [Fact]
     public void Emits_Body_Parameter_For_Post_Operations()
     {
         var resource = new RestResource
@@ -340,7 +410,7 @@ public sealed class RestClientEmitterTests
         var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("place(body: PlaceOrderRequest): Promise<Order>;", client);
+        Assert.Contains("place(body: PlaceOrderRequest, options?: RequestOptions): Promise<Order>;", client);
         Assert.Contains("method: \"POST\"", client);
         Assert.Contains("body: JSON.stringify(body)", client);
     }
@@ -370,7 +440,7 @@ public sealed class RestClientEmitterTests
         var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("delete(id: string): Promise<void>;", client);
+        Assert.Contains("delete(id: string, options?: RequestOptions): Promise<void>;", client);
         Assert.Contains("method: \"DELETE\"", client);
     }
 
@@ -460,7 +530,7 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         // The required body must precede the optional query param in the emitted signature.
-        Assert.Contains("addMember(id: string, body: AddTeamMemberRequest, notifyOwner?: boolean): Promise<TeamMember>;", client);
+        Assert.Contains("addMember(id: string, body: AddTeamMemberRequest, notifyOwner?: boolean, options?: RequestOptions): Promise<TeamMember>;", client);
 
         // Guard against regression: no required parameter (one without `?`) may follow an
         // optional one (`?:`) within any emitted method signature.
@@ -653,7 +723,7 @@ public sealed class RestClientEmitterTests
     {
         var client = EmitClient(new RestResponse { StatusCode = 200, BodyTypes = [Named("ItemDto")], IsBodyOptional = true });
 
-        Assert.Contains("get(): Promise<ItemDto | undefined>;", client);
+        Assert.Contains("get(options?: RequestOptions): Promise<ItemDto | undefined>;", client);
         Assert.Contains("const __text = await response.text();", client);
         Assert.Contains("if (!__text) return undefined;", client);
         Assert.Contains("return JSON.parse(__text) as ItemDto;", client);
@@ -717,7 +787,8 @@ public sealed class RestClientEmitterTests
         Assert.Contains("text(): Promise<string>;", runtime);
         Assert.Contains("blob(): Promise<Blob>;", runtime);
         Assert.Contains("body?: string | FormData;", runtime);
-        Assert.Contains("export async function readFile(response: HttpResponse): Promise<Blob>", runtime);
+        Assert.Contains("export function fileResponse(response: HttpResponse): FileResponse {", runtime);
+        Assert.DoesNotContain("readFile", runtime);
         Assert.DoesNotContain("status: number;\n    body: string;", runtime.Replace("\r\n", "\n"));
     }
 

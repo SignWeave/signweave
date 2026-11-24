@@ -1,0 +1,79 @@
+# ADR 0034: A shipped HTTP adapter, per-call options and `FileResponse` for downloads
+
+Date: 2026-11-24
+Status: Accepted
+
+Amends ADR 0026 (decision 3: downloads in TypeScript).
+
+## Context
+
+The TypeScript clients send every request through an `HttpAdapter` the project writes itself (ADR 0026). Three things were wrong with that (#219):
+
+- **Every project wrote the same adapter.** Base URL, query string, a header with the token, and what to do after a 401: 50 to 80 lines, and each sample frontend had its own copy. The part after a 401 is the one that is easy to get wrong: several requests fail at once, and the token must be renewed once, not once per request.
+- **A generated method took no per-call options,** so a request could not be aborted. A parameter cannot be added to every method later without breaking the callers whose action has a parameter of that name, and an implementation of a client interface (a test double) either.
+- **A download was a `Blob`** (`readFile`). A `Blob` is in memory as a whole, and it says nothing about the file's size; its name was there only where the platform has `File`. A return type cannot change later without breaking every caller.
+
+The last two change the shape of generated methods. They had to be settled before the first beta, which is why they come with the adapter and not after it.
+
+## Decision
+
+1. **The adapter contract grows additively.**
+   - `HttpRequest` gains `signal?: AbortSignal`.
+   - `HttpResponse` gains `readonly body?: ReadableStream<Uint8Array> | null`.
+   - Both are optional: an adapter written against ADR 0026 still is an `HttpAdapter`, and a `fetch` `Response` still is an `HttpResponse`.
+2. **Every generated REST method takes `options?: RequestOptions` as its last parameter.**
+   - `RequestOptions` is `{ signal?: AbortSignal }`. It is an object, so a later option is a member and not another parameter.
+   - The method passes the signal to the adapter. Without one the request has no `signal` member.
+   - A parameter of the action that is itself called `options` keeps its name; the generated one steps aside (`__options`), like the method's other names (#162).
+   - The Vue composables and the React hooks hand out the client, so they need no change.
+3. **A download is a `FileResponse`,** not a `Blob`.
+   - `fileName` (from `Content-Disposition`), `contentType`, `size` (from `Content-Length`), `stream()` and `blob()`.
+   - `fileName` is `filename*` before `filename`, read from the header's parameters with their quoting, and of either only the last path segment, for `/` and `\` alike (RFC 6266, section 4.3): the server names the file, not the place.
+   - `size` is `undefined` when the response has a `Content-Encoding` other than `identity`, because `Content-Length` then counts the compressed bytes, and for a length above `Number.MAX_SAFE_INTEGER`.
+   - The method returns when the headers are there. The body is read by `stream()` or `blob()`, once; a second read throws a `TypeError`.
+   - `stream()` is the adapter's `body` when it has one. Otherwise it is the stream of the `Blob`, read when the stream is first read.
+   - `blob()` is what `readFile` returned: a `File` with the name where the response has one and the platform has `File`.
+   - A file arm of a multi-status result is `{ status: 200; body: FileResponse }`.
+   - `fileResponse(response)` of the runtime replaces `readFile`.
+4. **SignWeave ships an adapter:** `createHttpAdapter(options)` in `runtime/http-client.ts`, built on `fetch`.
+   - `baseUrl` stands in front of every path, and a path without a leading `/` gets one. A base URL with a query or a fragment is refused with a `TypeError` when the adapter is created: the path would be appended behind it. A query value that is an array is one pair per value.
+   - `headers` may be async and is called for every request, and again for a repeated one. Its type is `Record<string, string | undefined>`, and an `undefined` value is no header: `token ? { Authorization: … } : {}` has that type for the compiler, with and without `exactOptionalPropertyTypes`, and `Record<string, string>` refused it.
+   - A header of the request wins over one of the same name, compared without case. Otherwise `content-type` and `Content-Type` would both reach `fetch`, which joins them.
+   - `credentials` is passed to `fetch`.
+   - A `FormData` body is sent without a `Content-Type`, whoever set one.
+   - The `fetch` response is returned as it is. A status that is not 2xx is a response; the adapter throws only what `fetch` throws.
+   - It is a file of its own. `runtime/http-adapter.ts` stays the contract, without a dependency on `fetch`, and a project with its own adapter never loads the shipped one.
+5. **`onUnauthorized` is called when a response is 401.**
+   - **One call at a time.** While a call runs, every further 401 waits for it. The call is not started again.
+   - **A call's outcome is that of every request that was sent before the call finished,** whenever its 401 arrives. A request whose 401 arrives while a call runs waits for that call, also when an earlier one finished since the request was sent. A request whose 401 arrives when none runs takes the outcome of the last call, if that finished after the request was sent. Only a request sent after the last call finished starts a new one.
+     - **`true`** repeats the request once, with fresh headers.
+     - **`false`** hands it its 401. Requests on their way when a session ends therefore cost one call, not one each.
+     - **A throw** fails it with that error, and nothing is repeated. A failed renewal is not tried again for a request that was already on its way. We considered treating a throw as `false`. That would hide a failed renewal (the network is down) behind a 401, and "the session is over" already has a way to be said.
+   - **At most once per request.** The answer to the repeated request is the caller's, also a second 401, and `onUnauthorized` is not called for it.
+   - **An abort ends the wait.** A request whose signal is aborted while the call runs fails with the signal's abort reason at once, whatever the call then resolves to, and is not repeated. The call itself goes on for the other requests.
+   - **A request that starts while a call runs is sent at once,** with the headers of that moment, and is repeated after the call. Holding it back until the call is over would save that round trip. It would also make every request wait on `onUnauthorized`, including those that need no token and those of a call that never returns. The wasted round trip is the known cost.
+   - Every body the contract allows (`string`, `FormData`) can be sent again, so every request can be repeated.
+6. **`FileResponse` and `RequestOptions` are reserved names** in REST signatures of the TypeScript family (#54): `rest-client.ts` imports both next to the schema types. `RequestOptions` is reserved for every client, `FileResponse` once the client has files or forms. `Blob` stays reserved for uploads.
+7. **The .NET client is unchanged.** Its facade takes an `HttpClient` (ADR 0012), its methods have a `CancellationToken`, and its downloads are a `FileResponse` already (ADR 0026).
+
+### Left to other issues
+
+- **#185:** upload progress (which needs `XMLHttpRequest`), raw uploads (`body: Blob`), and the guided layer for large files. With raw bodies comes the request whose body cannot be sent again; it will not be repeated after a 401.
+- **#88:** one entry point for all clients, a Vue plugin with `provide`/`inject`, shared hub connections. Until then a client is created per controller and takes its adapter, so an API with anonymous and authenticated endpoints uses two adapters.
+- **Hub connections** do not use the adapter. A hub's token still comes from its `accessTokenFactory`.
+
+## Consequences
+
+- **Breaking for the TypeScript family:**
+  - a download is a `FileResponse`; code that used the `Blob` calls `await file.blob()`;
+  - `readFile` is gone from the runtime; `fileResponse` replaces it;
+  - a class or object that implements a generated client interface keeps compiling, since a method with fewer parameters is assignable, but it ignores the options;
+  - a type called `FileResponse` or `RequestOptions` in a REST signature has to be renamed for these targets.
+- **A project needs no adapter of its own.** The sample frontends lost theirs.
+- **A download no longer has to fit into memory,** as long as the adapter has a stream. With an adapter without `body`, `stream()` still works and still buffers.
+- **A download method resolves when the headers are in.** A failure while the body arrives (a broken connection, an abort) comes from `blob()` or from reading the stream, where it came from the method before.
+- **A download that is never read holds its connection** until the response is collected. The method cannot know whether the caller will read it; `stream().cancel()` lets go of it.
+- **`size` is not known for a compressed download,** and a cross-origin page cannot tell that a download is compressed unless the backend exposes `Content-Encoding`.
+- **The shipped adapter needs `fetch`, `AbortSignal.throwIfAborted` and `ReadableStream`:** current browsers and Node 18 or later.
+- **The output has one more file,** also for a consumer that writes its own adapter. A bundler drops it when nothing imports it.
+- **`onUnauthorized` on the adapter that the renewing client uses is a deadlock:** a 401 from the refresh endpoint waits for the call that is waiting for it. The quickstart shows the two-adapter pattern.

@@ -13,7 +13,10 @@ internal static class RestClientEmitter
         return new[]
         {
             EmitMainClient(model, options),
-            EmitRuntimeAdapter(options),
+            EmitRuntime("runtime_http_adapter", "runtime/http-adapter.ts", options),
+            // The adapter SignWeave ships (ADR 0034). It is a file of its own, so a project that
+            // writes its adapter for another HTTP library never loads it.
+            EmitRuntime("runtime_http_client", "runtime/http-client.ts", options),
         };
     }
 
@@ -31,6 +34,7 @@ internal static class RestClientEmitter
         so["body"] = body;
         so["schema_import"] = BuildSchemaImport(model, typeNames);
         so["runtime_import"] = BuildRuntimeImport(model, typeNames);
+        so["adapter_import"] = BuildAdapterImport(model);
         ctx.PushGlobal(so);
 
         return new EmittedFile("rest-client.ts", template.Render(ctx));
@@ -82,9 +86,24 @@ internal static class RestClientEmitter
         }
     }
 
-    private static EmittedFile EmitRuntimeAdapter(GeneratorOptions options)
+    /// <summary>
+    /// The types of the runtime a client names: the adapter, the per-call options of every
+    /// method, and <c>FileResponse</c> where an operation answers with a file (ADR 0034).
+    /// </summary>
+    private static string BuildAdapterImport(Model model)
     {
-        var template = TemplateLoader.Load("runtime_http_adapter");
+        var names = new List<string>();
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
+            names.Add("FileResponse");
+        names.Add("HttpAdapter");
+        if (model.Rest.Any(r => r.Operations.Count > 0))
+            names.Add("RequestOptions");
+        return "import type { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
+    }
+
+    private static EmittedFile EmitRuntime(string templateName, string path, GeneratorOptions options)
+    {
+        var template = TemplateLoader.Load(templateName);
 
         var ctx = new TemplateContext();
         var so = new ScriptObject();
@@ -93,7 +112,7 @@ internal static class RestClientEmitter
         so["ir_version"] = options.IrVersion;
         ctx.PushGlobal(so);
 
-        return new EmittedFile("runtime/http-adapter.ts", template.Render(ctx));
+        return new EmittedFile(path, template.Render(ctx));
     }
 
     private static string BuildBody(Model model, TypeNameResolver typeNames)
@@ -211,6 +230,10 @@ internal static class RestClientEmitter
             sb.Append("                body: ").Append(op.Form.IsRaw ? names.Form : names.FormData).AppendLine(",");
         }
 
+        // The per-call options (ADR 0034). Without a signal the request has no such member:
+        // an explicit undefined is not allowed under exactOptionalPropertyTypes.
+        sb.AppendLine($"                ...({names.Options}?.signal && {{ signal: {names.Options}.signal }}),");
+
         sb.AppendLine("            });");
 
         if (op.Responses.Count >= 2)
@@ -236,8 +259,8 @@ internal static class RestClientEmitter
                 var single = op.Responses[0];
                 if (IsBinary(single))
                 {
-                    // A file (ADR 0026): a Blob, or a File named by Content-Disposition.
-                    sb.AppendLine($"            return readFile({response});");
+                    // A file (ADR 0026) as a FileResponse, whose body is not read yet (ADR 0034).
+                    sb.AppendLine($"            return fileResponse({response});");
                 }
                 else if (single.IsBodyOptional)
                 {
@@ -263,7 +286,7 @@ internal static class RestClientEmitter
 
     /// <summary>
     /// The runtime values the client calls: ApiError (single-response operations), the path
-    /// helpers (path values), readFile (file arms), readUnexpected (the catch-all arm) and
+    /// helpers (path values), fileResponse (file arms), readUnexpected (the catch-all arm) and
     /// tryReadJson (error arms with a JSON body).
     /// </summary>
     private static string BuildRuntimeImport(Model model, TypeNameResolver typeNames)
@@ -271,9 +294,9 @@ internal static class RestClientEmitter
         var names = new List<string>();
         if (ModelNeedsApiError(model))
             names.Add("ApiError");
-        names.AddRange(PathHelpers(model, typeNames));
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
-            names.Add("readFile");
+            names.Add("fileResponse");
+        names.AddRange(PathHelpers(model, typeNames));
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2)))
             names.Add("readUnexpected");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(IsLenientErrorArm))))
@@ -326,7 +349,7 @@ internal static class RestClientEmitter
         if (resp.BodyTypes.Count == 0)
             return $"return {{ status: {status} }};";
         if (IsBinary(resp))
-            return $"return {{ status: {status}, body: await readFile({response}) }};";
+            return $"return {{ status: {status}, body: fileResponse({response}) }};";
         var type = BodyTypeExpression(resp, typeNames);
         // An error arm (ADR 0027) has a body only when the response carries the declared JSON (#151).
         if (IsLenientErrorArm(resp))
@@ -520,6 +543,9 @@ internal static class RestClientEmitter
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames, names));
 
+        // The per-call options are the last parameter of every method (ADR 0034).
+        parts.Add(names.Options + "?: RequestOptions");
+
         return string.Join(", ", parts);
     }
 
@@ -627,7 +653,7 @@ internal static class RestClientEmitter
 
     /// <summary>The body's type; several merged bodies (ADR 0017) become a union.</summary>
     private static string BodyTypeExpression(RestResponse response, TypeNameResolver typeNames)
-        => IsBinary(response) ? "Blob" : string.Join(" | ", response.BodyTypes.Select(t => TypeRenderer.Render(t, typeNames)));
+        => IsBinary(response) ? "FileResponse" : string.Join(" | ", response.BodyTypes.Select(t => TypeRenderer.Render(t, typeNames)));
 
     private static string BuildUnionReturnType(RestOperation op, TypeNameResolver typeNames)
     {

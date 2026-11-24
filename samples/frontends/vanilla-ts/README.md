@@ -35,14 +35,15 @@ generated TS client is always fresh.
 ## Generated client location
 
 The generated TypeScript client is written to `src/generated/` (gitignored).
-It contains four files produced by the SignWeave TypeScript generator:
+It contains five files produced by the SignWeave TypeScript generator:
 
 | File | Contents |
 |---|---|
 | `schema.ts` | All shared types (`Order`, `Restaurant*`, `Page<T>`, `PaymentMethod`, …) |
 | `rest-client.ts` | `createRestaurantsClient` + `createOrdersClient` factory functions |
 | `hub-client.ts` | `createOrderTrackingHubClient` factory function |
-| `runtime/http-adapter.ts` | `HttpAdapter` interface (implemented by `src/runtime.ts`) |
+| `runtime/http-adapter.ts` | `HttpAdapter` interface, `RequestOptions`, `FileResponse` |
+| `runtime/http-client.ts` | `createHttpAdapter`, the adapter on `fetch` that the screens use |
 
 On a fresh clone, run `npm install && npm run gen-client` (or just `npm run dev`) once to
 populate `src/generated/`.

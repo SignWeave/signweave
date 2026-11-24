@@ -12,44 +12,168 @@ export interface HttpRequest {
     headers?: Record<string, string>;
     /** A JSON string, or the FormData of a form upload; for FormData the adapter must not set Content-Type. */
     body?: string | FormData;
+    /** Aborts the request. */
+    signal?: AbortSignal;
+}
+
+/** What a caller can say about one call: the last parameter of every generated REST method. */
+export interface RequestOptions {
+    /** Aborts the request. */
+    signal?: AbortSignal;
 }
 
 /**
  * The response as the generated client reads it: a structural subset of the fetch API's Response,
  * so an adapter built on fetch can return the response as it is. The client reads each body once,
- * with text() or blob().
+ * with text() or blob(), or takes the stream of a file from body.
  */
 export interface HttpResponse {
     readonly status: number;
     readonly headers: { get(name: string): string | null };
     text(): Promise<string>;
     blob(): Promise<Blob>;
+    /** The body as a stream, if the adapter has one. */
+    readonly body?: ReadableStream<Uint8Array> | null;
 }
 
 /**
- * Reads a file response as a Blob. When Content-Disposition names the file (and the platform has
- * File), the Blob is a File that carries the name; blob.type is the content type.
+ * A file the server answered with. What the headers say is there at once; the body is not read
+ * until stream() or blob() is called, and it can be read once.
  */
-export async function readFile(response: HttpResponse): Promise<Blob> {
-    const blob = await response.blob();
-    const name = fileName(response.headers.get("Content-Disposition"));
-    return name !== undefined && typeof File !== "undefined" ? new File([blob], name, { type: blob.type }) : blob;
+export interface FileResponse {
+    /** The file's name from Content-Disposition, without any path, or undefined when the response names none. */
+    readonly fileName: string | undefined;
+    /** The Content-Type header, or null when the response has none. */
+    readonly contentType: string | null;
+    /** The number of bytes from Content-Length, or undefined when the response has none or is compressed. */
+    readonly size: number | undefined;
+    /** The body, read once. Without a stream from the adapter this is the Blob's stream. */
+    stream(): ReadableStream<Uint8Array>;
+    /** The body as a Blob; a File named fileName where the platform has File. */
+    blob(): Promise<Blob>;
 }
 
+/** The FileResponse of a response. It reads the headers only; the body stays with the response. */
+export function fileResponse(response: HttpResponse): FileResponse {
+    const name = fileName(response.headers.get("Content-Disposition"));
+    let taken = false;
+    const take = (): void => {
+        if (taken) throw new TypeError("The body of a FileResponse can be read only once.");
+        taken = true;
+    };
+    return {
+        fileName: name,
+        contentType: response.headers.get("Content-Type"),
+        size: fileSize(response.headers),
+        stream() {
+            take();
+            return response.body ?? blobStream(response);
+        },
+        async blob() {
+            take();
+            const blob = await response.blob();
+            return name !== undefined && typeof File !== "undefined" ? new File([blob], name, { type: blob.type }) : blob;
+        },
+    };
+}
+
+/**
+ * The stream of an adapter that has none. The whole body is read as a Blob, and not before the
+ * stream is read: with a high-water mark of 0 nothing is pulled ahead.
+ */
+function blobStream(response: HttpResponse): ReadableStream<Uint8Array> {
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    return new ReadableStream<Uint8Array>(
+        {
+            async pull(controller) {
+                reader ??= (await response.blob()).stream().getReader();
+                const chunk = await reader.read();
+                if (chunk.done) controller.close();
+                else controller.enqueue(chunk.value);
+            },
+            async cancel(reason) {
+                await reader?.cancel(reason);
+            },
+        },
+        { highWaterMark: 0 },
+    );
+}
+
+/**
+ * The file's name from Content-Disposition (RFC 6266): filename* (RFC 5987, percent-encoded)
+ * before filename, and of either only the last path segment. A server must not choose where a
+ * caller saves the file, so "../../x" and "C:\dir\x" are both "x".
+ */
 function fileName(disposition: string | null): string | undefined {
     if (!disposition) return undefined;
-    // RFC 6266: filename* (RFC 5987, percent-encoded) wins over filename.
-    const encoded = /filename\*\s*=\s*[^']*'[^']*'([^;]+)/i.exec(disposition)?.[1];
-    if (encoded !== undefined) {
+    const parameters = dispositionParameters(disposition);
+    const candidates: string[] = [];
+    const extended = /^[^']*'[^']*'(.*)$/.exec(parameters.get("filename*") ?? "")?.[1];
+    if (extended !== undefined) {
         try {
-            return decodeURIComponent(encoded.trim());
+            candidates.push(decodeURIComponent(extended));
         } catch {
             // A malformed encoding falls back to the plain filename.
         }
     }
-    const plain = /filename\s*=\s*(?:"([^"]*)"|([^;]+))/i.exec(disposition);
-    const name = (plain?.[1] ?? plain?.[2] ?? "").trim();
-    return name.length > 0 ? name : undefined;
+    candidates.push(parameters.get("filename") ?? "");
+    for (const candidate of candidates) {
+        const name = candidate.slice(Math.max(candidate.lastIndexOf("/"), candidate.lastIndexOf("\\")) + 1).trim();
+        if (name !== "" && name !== "." && name !== "..") return name;
+    }
+    return undefined;
+}
+
+/**
+ * The parameters of a Content-Disposition header by lower-cased name; of a name that is there
+ * twice the first. A quoted value ends at its closing quote, so a ";" or a parameter name inside
+ * it is part of the value. In it \" and \\ are a quote and a backslash; any other backslash
+ * stays, because servers send Windows paths unescaped.
+ */
+function dispositionParameters(header: string): Map<string, string> {
+    const parameters = new Map<string, string>();
+    // What stands before the first ";" is the disposition type.
+    let at = header.indexOf(";");
+    while (at >= 0 && at < header.length) {
+        at++;
+        let start = at;
+        while (at < header.length && header.charAt(at) !== "=" && header.charAt(at) !== ";") at++;
+        const name = header.slice(start, at).trim().toLowerCase();
+        if (header.charAt(at) !== "=") continue;
+        at++;
+        while (header.charAt(at) === " " || header.charAt(at) === "\t") at++;
+
+        let value = "";
+        if (header.charAt(at) === '"') {
+            at++;
+            while (at < header.length && header.charAt(at) !== '"') {
+                const next = header.charAt(at + 1);
+                if (header.charAt(at) === "\\" && (next === '"' || next === "\\")) at++;
+                value += header.charAt(at++);
+            }
+            while (at < header.length && header.charAt(at) !== ";") at++;
+        } else {
+            start = at;
+            while (at < header.length && header.charAt(at) !== ";") at++;
+            value = header.slice(start, at).trim();
+        }
+        if (name !== "" && !parameters.has(name)) parameters.set(name, value);
+    }
+    return parameters;
+}
+
+/**
+ * The number of bytes of the file from Content-Length. Undefined without the header, for a
+ * length no number holds exactly, and for a response with a Content-Encoding: there the header
+ * counts the compressed bytes.
+ */
+function fileSize(headers: HttpResponse["headers"]): number | undefined {
+    const encoding = headers.get("Content-Encoding")?.trim().toLowerCase();
+    if (encoding && encoding !== "identity") return undefined;
+    const length = headers.get("Content-Length")?.trim();
+    if (length === undefined || !/^\d+$/.test(length)) return undefined;
+    const size = Number(length);
+    return Number.isSafeInteger(size) ? size : undefined;
 }
 
 /**

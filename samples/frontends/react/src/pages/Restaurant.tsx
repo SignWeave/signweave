@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useRestaurantsClient } from "../generated/hooks/useRestaurantsClient";
-import { fetchAdapter } from "../runtime";
+import { adapter } from "../adapter";
 import { formatPrice } from "../utils/formatPrice";
 import { useCart } from "../context/CartContext";
 import type { RestaurantDetails, MenuItem } from "../generated/schema";
 
 export default function Restaurant() {
     const { id } = useParams<{ id: string }>();
-    const client = useRestaurantsClient(fetchAdapter);
+    const client = useRestaurantsClient(adapter);
     const [restaurant, setRestaurant] = useState<RestaurantDetails | null>(null);
     const [loading, setLoading] = useState(true);
     const { addToCart, setLastRestaurant } = useCart();

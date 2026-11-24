@@ -158,8 +158,8 @@ public sealed class RequestResponseShapeTests
     {
         Assert.True(Declares("Page"));
         Assert.False(Declares("PageInput"));
-        Assert.Contains("load(body: Page<CustomerInput>): Promise<Stats>;", RestClient);
-        Assert.Contains("list(paging: Paging): Promise<Page<Customer>>;", RestClient);
+        Assert.Contains("load(body: Page<CustomerInput>, options?: RequestOptions): Promise<Stats>;", RestClient);
+        Assert.Contains("list(paging: Paging, options?: RequestOptions): Promise<Page<Customer>>;", RestClient);
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class RequestResponseShapeTests
     {
         Assert.Equal("export interface Envelope<T> {\n    payload: T;\n    sealedAt: string;\n}", Declaration("Envelope"));
         Assert.Equal("export interface EnvelopeInput<T> {\n    payload: T;\n}", Declaration("EnvelopeInput"));
-        Assert.Contains("wrap(body: EnvelopeInput<CustomerInput>): Promise<Envelope<Customer>>;", RestClient);
+        Assert.Contains("wrap(body: EnvelopeInput<CustomerInput>, options?: RequestOptions): Promise<Envelope<Customer>>;", RestClient);
     }
 
     [Fact]
@@ -202,14 +202,14 @@ public sealed class RequestResponseShapeTests
         Assert.Equal("export interface Client {\n    id: number;\n    initials: string;\n}", Declaration("Client"));
         Assert.Equal("export interface ClientInput {\n    id: number;\n}", Declaration("ClientInput"));
         Assert.DoesNotContain("Account", Schema);
-        Assert.Contains("rename(body: ClientInput): Promise<Client>;", RestClient);
+        Assert.Contains("rename(body: ClientInput, options?: RequestOptions): Promise<Client>;", RestClient);
     }
 
     [Fact]
     public void A_Rest_Method_Takes_Input_Types_And_Returns_The_Types_Themselves()
     {
-        Assert.Contains("replace(id: number, body: CustomerInput): Promise<Customer>;", RestClient);
-        Assert.Contains("draw(body: FigureInput): Promise<Figure>;", RestClient);
+        Assert.Contains("replace(id: number, body: CustomerInput, options?: RequestOptions): Promise<Customer>;", RestClient);
+        Assert.Contains("draw(body: FigureInput, options?: RequestOptions): Promise<Figure>;", RestClient);
         Assert.Contains("return JSON.parse(await response.text()) as Customer;", RestClient);
         Assert.Contains(
             "import type { Client, ClientInput, Customer, CustomerInput, Envelope, EnvelopeInput, Figure, FigureInput, Page, Paging, Product, ProductInput, Relabel, Stats } from \"./schema\";",

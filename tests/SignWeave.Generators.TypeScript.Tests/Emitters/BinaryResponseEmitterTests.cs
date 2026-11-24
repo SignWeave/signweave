@@ -3,7 +3,10 @@ using SignWeave.Generators.TypeScript.Emitters;
 
 namespace SignWeave.Generators.TypeScript.Tests.Emitters;
 
-/// <summary>#115, ADR 0026: a binary response arm is read with readFile() and typed as Blob.</summary>
+/// <summary>
+/// #115, ADR 0026: a binary response arm is a file. #219, ADR 0034: it is a
+/// <c>FileResponse</c> made by <c>fileResponse()</c>, which leaves the body unread.
+/// </summary>
 public sealed class BinaryResponseEmitterTests
 {
     private static readonly GeneratorOptions Options = new() { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false };
@@ -49,14 +52,16 @@ public sealed class BinaryResponseEmitterTests
     private static readonly RestResponse File = new() { StatusCode = 200, Type = new BinaryRef(), ContentType = "image/png" };
 
     [Fact]
-    public void A_Single_File_Response_Returns_A_Blob_Read_By_ReadFile()
+    public void A_Single_File_Response_Returns_A_FileResponse()
     {
         var client = Emit(File);
 
-        Assert.Contains("download(name: string): Promise<Blob>;", client);
+        Assert.Contains("download(name: string, options?: RequestOptions): Promise<FileResponse>;", client);
         Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());", client);
-        Assert.Contains("return readFile(response);", client);
-        Assert.Contains("import { ApiError, pathSegment, readFile } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("return fileResponse(response);", client);
+        Assert.Contains("import type { FileResponse, HttpAdapter, RequestOptions } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { ApiError, fileResponse, pathSegment } from \"./runtime/http-adapter\";", client);
+        Assert.DoesNotContain("Blob", client);
         Assert.DoesNotContain("JSON.parse", client);
     }
 
@@ -65,10 +70,10 @@ public sealed class BinaryResponseEmitterTests
     {
         var client = Emit(File, new RestResponse { StatusCode = 404, Type = new NamedTypeRef { Target = new TypeId("Test.Problem") } });
 
-        Assert.Contains("{ status: 200; body: Blob; unexpected?: false } | { status: 404; body?: Problem; unexpected?: false }", client);
-        Assert.Contains("case 200: return { status: 200, body: await readFile(response) };", client);
+        Assert.Contains("{ status: 200; body: FileResponse; unexpected?: false } | { status: 404; body?: Problem; unexpected?: false }", client);
+        Assert.Contains("case 200: return { status: 200, body: fileResponse(response) };", client);
         Assert.Contains("case 404: { const __body = await tryReadJson<Problem>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }", client);
-        Assert.Contains("import { pathSegment, readFile, readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { fileResponse, pathSegment, readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
         Assert.Contains("import type { Problem } from \"./schema\";", client);
     }
 
@@ -76,5 +81,14 @@ public sealed class BinaryResponseEmitterTests
     public void The_Client_Never_Reads_A_Body_Property()
     {
         Assert.DoesNotContain("response.body", Emit(File, new RestResponse { StatusCode = 404 }));
+    }
+
+    [Fact]
+    public void A_Client_Without_A_File_Does_Not_Import_FileResponse()
+    {
+        var client = Emit(new RestResponse { StatusCode = 204 });
+
+        Assert.Contains("import type { HttpAdapter, RequestOptions } from \"./runtime/http-adapter\";", client);
+        Assert.DoesNotContain("fileResponse", client);
     }
 }

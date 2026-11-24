@@ -32,6 +32,11 @@ public sealed class SampleOutputTests
     public void The_Output_Type_Checks(string backend)
         => TypeScriptCheck.AssertTypeChecks(Generate(Sample.Named(backend)).Select(file => (file.RelativePath, file.Contents)));
 
+    [TypeScriptFact]
+    public void A_Consumer_Of_The_Adapter_Contract_The_Options_And_FileResponse_Type_Checks()
+        => TypeScriptCheck.AssertTypeChecks(
+            [.. Generate(Sample.Backend).Select(file => (file.RelativePath, file.Contents)), ("consumer.ts", AdapterContractCheck.Consumer), ("consumer-vue.ts", AdapterContractCheck.VueConsumer)]);
+
     [Theory]
     [InlineData("SampleBackend")]
     [InlineData("SampleAuthBackend")]

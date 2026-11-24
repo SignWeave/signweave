@@ -48,6 +48,7 @@ This calls `signweave generate --project ../../SampleBackend/SampleBackend.cspro
 - `rest-client.ts` — `RestaurantsClient`, `OrdersClient`
 - `hub-client.ts` — `OrderTrackingHubClient`
 - `runtime/http-adapter.ts` — the `HttpAdapter` interface
+- `runtime/http-client.ts` — `createHttpAdapter`, the adapter on `fetch` that `src/adapter.ts` creates
 - `hooks/useRestaurantsClient.ts` — memoised via `useMemo`, returns client instance
 - `hooks/useOrdersClient.ts`
 - `hooks/useOrderTrackingHub.ts` — manages hub lifecycle via `useEffect` cleanup, returns `{ state, error, client }`

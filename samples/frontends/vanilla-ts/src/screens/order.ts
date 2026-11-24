@@ -1,13 +1,13 @@
 import { HubConnectionBuilder, HubConnectionState } from "@microsoft/signalr";
 import { createOrdersClient } from "../generated/rest-client";
 import { createOrderTrackingHubClient } from "../generated/hub-client";
-import { createFetchAdapter } from "../runtime";
+import { createHttpAdapter } from "../generated/runtime/http-client";
 import { setConnectionState, setError } from "../store";
 import { formatPrice } from "../utils/formatPrice";
 import type { RouteParams } from "../router";
 import type { Order, OrderStatus } from "../generated/schema";
 
-const adapter = createFetchAdapter("/");
+const adapter = createHttpAdapter({ baseUrl: "/" });
 const ordersClient = createOrdersClient(adapter);
 
 // Cleanup handles for the active hub subscription. The router calls

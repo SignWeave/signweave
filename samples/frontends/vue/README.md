@@ -48,6 +48,7 @@ This calls `signweave generate --project ../../SampleBackend/SampleBackend.cspro
 - `rest-client.ts` — `RestaurantsClient`, `OrdersClient`
 - `hub-client.ts` — `OrderTrackingHubClient`
 - `runtime/http-adapter.ts` — the `HttpAdapter` interface
+- `runtime/http-client.ts` — `createHttpAdapter`, the adapter on `fetch` that `src/adapter.ts` creates
 - `composables/useRestaurantsClient.ts` — Vue composable wrapping the REST client
 - `composables/useOrdersClient.ts`
 - `composables/useOrderTrackingHub.ts` — manages hub lifecycle via `onScopeDispose`

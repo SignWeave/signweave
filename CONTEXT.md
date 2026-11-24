@@ -84,6 +84,24 @@ _Avoid_: default arm, fallback arm
 A response arm's body that may be absent on the wire. It is independent of whether the body, when present, may be `null`.
 _Avoid_: nullable body
 
+### Requests
+
+**HTTP adapter**:
+The object a TypeScript client sends every request through (`HttpAdapter`): it gets the method, path, query, headers and body, and returns the response. Not the adapter of a target.
+_Avoid_: transport, HTTP client (that is the generated client), fetch wrapper
+
+**Shipped adapter**:
+The HTTP adapter SignWeave generates (`createHttpAdapter`), built on `fetch`. A project can use its own instead.
+_Avoid_: default adapter, built-in client
+
+**Request options**:
+What a caller says about one call of a generated REST method, as its last parameter: today the signal that aborts it.
+_Avoid_: call settings, request config
+
+**File response**:
+What a client returns for a binary response arm: the file's name, content type and size from the headers, and the body, which is read once and only when the caller asks.
+_Avoid_: download, blob (a `Blob` is one way to read it)
+
 ### Hubs
 
 **Streaming hub method**:

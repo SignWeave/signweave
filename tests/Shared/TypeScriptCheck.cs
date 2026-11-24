@@ -32,6 +32,13 @@ internal static class TypeScriptCheck
         => InWorkFolder(files, """{ "extends": "../../tsconfig.base.json", "include": ["**/*.ts"] }""", Compile);
 
     /// <summary>
+    /// The same with compiler options that differ from the base, as a JSON object: for what has
+    /// to compile in a consumer's project that is less strict as well.
+    /// </summary>
+    public static void AssertTypeChecks(IEnumerable<(string RelativePath, string Contents)> files, string compilerOptions)
+        => InWorkFolder(files, $$"""{ "extends": "../../tsconfig.base.json", "compilerOptions": {{compilerOptions}}, "include": ["**/*.ts"] }""", Compile);
+
+    /// <summary>
     /// Compiles the files, runs one of them with Node and returns what it printed. For what a
     /// type check cannot show, such as the request a generated client makes.
     /// </summary>

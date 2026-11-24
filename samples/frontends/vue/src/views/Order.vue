@@ -2,7 +2,7 @@
 import { ref, watch, onMounted, inject, type Ref } from "vue";
 import { useOrdersClient } from "../generated/composables/useOrdersClient";
 import { useOrderTrackingHub } from "../generated/composables/useOrderTrackingHub";
-import { fetchAdapter } from "../runtime";
+import { adapter } from "../adapter";
 import { formatPrice } from "../utils/formatPrice";
 import { HubConnectionState } from "@microsoft/signalr";
 import type { Order, OrderStatus } from "../generated/schema";
@@ -13,7 +13,7 @@ const lastError = inject<Ref<string | null>>("lastError")!;
 const connectionState = inject<Ref<HubConnectionState>>("connectionState")!;
 const connectionActive = inject<Ref<boolean>>("connectionActive")!;
 
-const { client: ordersClient } = useOrdersClient({ adapter: fetchAdapter });
+const { client: ordersClient } = useOrdersClient({ adapter });
 const { client: hubClient, state: hubState, start } = useOrderTrackingHub({
     url: "/hubs/order-tracking",
     autoConnect: false,

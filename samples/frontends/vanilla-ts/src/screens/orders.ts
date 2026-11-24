@@ -1,11 +1,11 @@
 import { createOrdersClient } from "../generated/rest-client";
-import { createFetchAdapter } from "../runtime";
+import { createHttpAdapter } from "../generated/runtime/http-client";
 import { setError } from "../store";
 import { formatPrice } from "../utils/formatPrice";
 import type { RouteParams } from "../router";
 import type { Order, OrderStatus } from "../generated/schema";
 
-const adapter = createFetchAdapter("/");
+const adapter = createHttpAdapter({ baseUrl: "/" });
 const client = createOrdersClient(adapter);
 
 function statusLabel(s: OrderStatus): string {
