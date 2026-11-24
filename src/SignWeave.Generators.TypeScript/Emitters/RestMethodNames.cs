@@ -31,7 +31,7 @@ internal sealed class RestMethodNames
         // Not allowed as a parameter of a strict or async function.
         "await", "arguments", "eval",
         // Globals and imports a method calls; a parameter of the same name would hide them.
-        "String", "JSON", "FormData", "undefined", "ApiError", "hasPathValue", "pathPart", "pathRest", "pathSegment", "readFile",
+        "String", "JSON", "FormData", "undefined", "btoa", "ApiError", "hasPathValue", "pathPart", "pathRest", "pathSegment", "readFile",
         "tryReadJson",
     };
 

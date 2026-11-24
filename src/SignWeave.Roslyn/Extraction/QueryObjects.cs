@@ -4,14 +4,19 @@ using SignWeave.Roslyn.Analysis;
 
 namespace SignWeave.Roslyn.Extraction;
 
-/// <summary>A member of a query object that is left out of the request, and why.</summary>
-internal sealed record OmittedQueryMember(string Path, string Reason);
+/// <summary>A member of a query object that is left out of the request, why, and what to do about it.</summary>
+internal sealed record OmittedQueryMember(string Path, string Reason, string Advice);
 
-/// <summary>
-/// A query object as it was read: its members with keys that have no prefix yet, the explicit
-/// name of its parameter, and the members a flat query cannot carry.
-/// </summary>
-internal sealed record QueryObject(string? ExplicitName, IReadOnlyList<RestQueryMember> Members, IReadOnlyList<OmittedQueryMember> Omitted);
+/// <summary>A query object as it was read; its keys have no prefix yet.</summary>
+/// <param name="ExplicitName">The explicit name of its parameter, which is then the prefix.</param>
+/// <param name="Members">The members a client sends.</param>
+/// <param name="Omitted">The members that are left out and reported.</param>
+/// <param name="ReadKeys">
+/// Every key model binding reads for the object, also for a member no client sends. The prefix
+/// is decided on these: the binder reads a key whether or not the client meant it for the object.
+/// </param>
+internal sealed record QueryObject(
+    string? ExplicitName, IReadOnlyList<RestQueryMember> Members, IReadOnlyList<OmittedQueryMember> Omitted, IReadOnlyList<string> ReadKeys);
 
 /// <summary>
 /// Reads an object an action binds from the query with <c>[FromQuery]</c> (#29, ADR 0031): the
@@ -20,13 +25,14 @@ internal sealed record QueryObject(string? ExplicitName, IReadOnlyList<RestQuery
 /// <remarks>
 /// <list type="bullet">
 ///   <item>A key is the property's name, or the explicit name on it (<c>[FromQuery(Name = …)]</c>,
-///   <c>[BindProperty(Name = …)]</c>, <c>[ModelBinder(Name = …)]</c>). Model binding does not
-///   know the JSON naming policy or <c>[JsonPropertyName]</c>.</item>
+///   <c>[BindProperty(Name = …)]</c>, <c>[ModelBinder(Name = …)]</c>). For a record the binder
+///   creates through its constructor, the constructor's parameter is asked instead of the
+///   property. Model binding does not know the JSON naming policy or <c>[JsonPropertyName]</c>.</item>
 ///   <item>A member is listed when the binder reads it and the client's type has it: a value or
-///   an array needs a public setter (<c>init</c> counts); a collection or an object is filled in
-///   place and needs none.</item>
-///   <item>A collection of objects, a dictionary and a type without a known text are left out
-///   and reported: a flat query cannot carry them.</item>
+///   an array needs a public setter (<c>init</c> counts) or a constructor parameter; a
+///   collection or an object is filled in place and needs none.</item>
+///   <item>A collection of objects, a dictionary, a struct, a type without a known text and a
+///   member with a binding source of its own are left out and reported.</item>
 /// </list>
 /// </remarks>
 internal static class QueryObjects
@@ -35,12 +41,27 @@ internal static class QueryObjects
     private const string BindNeverAttribute = "Microsoft.AspNetCore.Mvc.ModelBinding.BindNeverAttribute";
     private const string TypeConverterAttribute = "System.ComponentModel.TypeConverterAttribute";
 
+    private const string BindAsMembers = "Bind its values as members of their own, or post JSON.";
+    private const string MakeItAClass = "Make it a class or a record class.";
+    private const string NoParameter = "The generated client has no parameter for it.";
+
     private static readonly HashSet<string> NameAttributes =
     [
         FromQueryAttribute,
         "Microsoft.AspNetCore.Mvc.ModelBinderAttribute",
         "Microsoft.AspNetCore.Mvc.BindPropertyAttribute",
     ];
+
+    /// <summary>The attributes that make the binder read a member from somewhere else than the query.</summary>
+    private static readonly Dictionary<string, string> OtherSources = new(StringComparer.Ordinal)
+    {
+        ["Microsoft.AspNetCore.Mvc.FromHeaderAttribute"] = "a header",
+        ["Microsoft.AspNetCore.Mvc.FromRouteAttribute"] = "the route",
+        ["Microsoft.AspNetCore.Mvc.FromFormAttribute"] = "a form",
+        ["Microsoft.AspNetCore.Mvc.FromBodyAttribute"] = "the body",
+        ["Microsoft.AspNetCore.Mvc.FromServicesAttribute"] = "the services",
+        ["Microsoft.Extensions.DependencyInjection.FromKeyedServicesAttribute"] = "the services",
+    };
 
     /// <summary>
     /// The query object <paramref name="parameter"/> binds, or null when it is not one: it has
@@ -54,9 +75,21 @@ internal static class QueryObjects
             return null;
         }
 
+        // Model binding cannot bind a struct member by member: the action fails with an
+        // exception. Sending nothing is the least wrong a client can do, and it says so.
+        if (type.TypeKind == TypeKind.Struct)
+        {
+            return new QueryObject(
+                ExplicitName(parameter),
+                Members: [],
+                Omitted: [new OmittedQueryMember(parameter.Name, "is a struct, which model binding cannot bind from a query: the action fails", MakeItAClass)],
+                ReadKeys: []);
+        }
+
         var omitted = new List<OmittedQueryMember>();
-        var members = Members(type, registry, keyPrefix: "", path: parameter.Name, [type], omitted);
-        return new QueryObject(ExplicitName(parameter), members, omitted);
+        var readKeys = new List<string>();
+        var members = Members(type, registry, keyPrefix: "", path: parameter.Name, [type], omitted, readKeys, listed: true);
+        return new QueryObject(ExplicitName(parameter), members, omitted, readKeys);
     }
 
     /// <summary>
@@ -75,9 +108,10 @@ internal static class QueryObjects
     /// without. So an object gets its prefix where the query would otherwise be read wrongly:
     /// <list type="bullet">
     ///   <item>The parameter has an explicit name. Then that name is the prefix, always.</item>
-    ///   <item>One of its keys is also a key of another query object or a plain query
-    ///   parameter, or is under one. Both objects get their prefix, so that neither reads the
-    ///   other's keys.</item>
+    ///   <item>One of the keys the binder reads for it is also a key of another query object or
+    ///   a plain query parameter, or is under one. Both objects get their prefix, so that neither
+    ///   reads the other's keys. That counts for a member no client sends as well: the binder
+    ///   reads its key all the same.</item>
     ///   <item>A key, its own or another parameter's, is the parameter's name or is under it.</item>
     /// </list>
     /// Keys are compared without regard to case, as the binder compares them.
@@ -85,14 +119,14 @@ internal static class QueryObjects
     public static IReadOnlyList<string?> Prefixes(IReadOnlyList<(string Name, string BinderName, QueryObject? Object)> parameters)
     {
         // What each parameter claims of the query: a plain parameter its key, an object with an
-        // explicit name that name, any other object its keys and its own name, which the binder
-        // takes for its prefix as soon as a key is under it.
+        // explicit name that name, any other object the keys the binder reads for it and its own
+        // name, which the binder takes for its prefix as soon as a key is under it.
         var claims = parameters
             .Select(p => p.Object switch
             {
                 null => (IReadOnlyList<string>)[p.BinderName],
                 { ExplicitName: not null } => [p.BinderName],
-                { } queryObject => [.. Leaves(queryObject.Members), p.Name],
+                { } queryObject => [.. queryObject.ReadKeys, p.Name],
             })
             .ToList();
 
@@ -106,9 +140,8 @@ internal static class QueryObjects
                 continue;
             }
 
-            var own = Leaves(queryObject.Members).ToList();
             var needed = queryObject.ExplicitName is not null
-                || own.Any(key => IsUnder(key, name))
+                || queryObject.ReadKeys.Any(key => IsUnder(key, name))
                 || claims.Where((_, other) => other != i).SelectMany(c => c).Any(theirs => claims[i].Any(mine => IsUnder(mine, theirs) || IsUnder(theirs, mine)));
             prefixes.Add(needed ? binderName : null);
         }
@@ -131,15 +164,28 @@ internal static class QueryObjects
                && key.StartsWith(name, StringComparison.OrdinalIgnoreCase)
                && key[name.Length] is '.' or '[');
 
-    private static IEnumerable<string> Leaves(IReadOnlyList<RestQueryMember> members)
-        => members.SelectMany(m => m.Members is { } nested ? Leaves(nested) : [m.Key]);
-
+    /// <summary>
+    /// The members of <paramref name="type"/> a client sends.
+    /// </summary>
+    /// <param name="type">The object's type.</param>
+    /// <param name="registry">The types of the model.</param>
+    /// <param name="keyPrefix">The keys of the objects around this one, with their dots.</param>
+    /// <param name="path">The C# path to the object, for a warning.</param>
+    /// <param name="around">The types of the objects around this one and its own, to find an object that contains itself.</param>
+    /// <param name="omitted">Receives the members that are left out and reported.</param>
+    /// <param name="readKeys">Receives every key the binder reads, sent or not.</param>
+    /// <param name="listed">
+    /// False inside a member the client's type does not have: nothing is sent and nothing is
+    /// reported there, but the binder still reads the keys.
+    /// </param>
     private static List<RestQueryMember> Members(
-        INamedTypeSymbol type, TypeRegistry registry, string keyPrefix, string path, IReadOnlyList<INamedTypeSymbol> around, List<OmittedQueryMember> omitted)
+        INamedTypeSymbol type, TypeRegistry registry, string keyPrefix, string path, IReadOnlyList<INamedTypeSymbol> around,
+        List<OmittedQueryMember> omitted, List<string> readKeys, bool listed)
     {
         // The client's type has the fields of the record and of its bases. A property that is
         // not one of them ([JsonIgnore], extension data) cannot be passed, so it is not sent.
         var fields = FieldNames(type, registry);
+        var constructor = BoundConstructor(type);
 
         // Base-most first, as the binder's metadata lists them.
         var chain = new List<INamedTypeSymbol>();
@@ -152,60 +198,112 @@ internal static class QueryObjects
         {
             if (property.IsStatic || property.IsIndexer || property.DeclaredAccessibility != Accessibility.Public || property.GetMethod is null)
                 continue;
-            if (!fields.Contains(property.Name) || !seen.Add(property.Name))
-                continue;
-            if (property.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == BindNeverAttribute))
+            if (!seen.Add(property.Name))
                 continue;
 
-            var hasSetter = property.SetMethod is { DeclaredAccessibility: Accessibility.Public };
-            // A positional record's parameter carries the binding attributes of its property.
-            var name = ExplicitName(property)
-                ?? (NullabilityAnalyzer.FindPositionalRecordParameter(property, property.ContainingType) is { } positional ? ExplicitName(positional) : null)
-                ?? property.Name;
-            var key = keyPrefix + name;
+            // The binder creates a record through its constructor and then asks the parameter,
+            // not the property, for the binding attributes; the value needs no setter.
+            var parameter = constructor?.Parameters.FirstOrDefault(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase));
+            ISymbol bound = parameter is null ? property : parameter;
+            if (bound.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == BindNeverAttribute))
+                continue;
+
+            var inClient = listed && fields.Contains(property.Name);
             var memberPath = path + "." + property.Name;
+            void Omit(string reason, string advice)
+            {
+                if (inClient)
+                    omitted.Add(new OmittedQueryMember(memberPath, reason, advice));
+            }
+
+            // A member with a source of its own is read from there; its name is no key of the query.
+            if (OtherSource(bound) is { } source)
+            {
+                Omit($"is bound from {source}, not from the query", NoParameter);
+                continue;
+            }
+
+            var hasSetter = parameter is not null || property.SetMethod is { DeclaredAccessibility: Accessibility.Public };
+            var key = keyPrefix + (ExplicitName(bound) ?? property.Name);
             var typeRef = TypeRefBuilder.Build(property.Type, registry);
             var nullable = NullabilityAnalyzer.IsNullable(property);
 
             if (IsValue(typeRef, registry))
             {
                 // The binder sets a value through the setter, and never without one.
-                if (hasSetter)
+                if (!hasSetter)
+                    continue;
+                readKeys.Add(key);
+                if (inClient)
                     members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = typeRef, IsNullable = nullable });
             }
             else if (ElementOf(typeRef) is { } element && IsValue(element, registry))
             {
                 // One key=value pair per element. Without a setter the binder adds to the
                 // collection it finds, which it cannot do with an array.
-                if (hasSetter || typeRef is not ArrayTypeRef)
+                if (!hasSetter && typeRef is ArrayTypeRef)
+                    continue;
+                readKeys.Add(key);
+                if (inClient)
                     members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = typeRef, IsNullable = nullable });
+            }
+            else if (ObjectType(property.Type, registry) is { TypeKind: TypeKind.Struct })
+            {
+                // The binder sets the members of a copy, which is lost: nothing of a struct is bound.
+                Omit("is a struct, whose members model binding does not set", MakeItAClass);
             }
             else if (ObjectType(property.Type, registry) is { } nested)
             {
                 // Dot notation. Without a setter the binder sets the members of the object it finds.
                 if (around.Contains(nested, SymbolEqualityComparer.Default))
                 {
-                    omitted.Add(new OmittedQueryMember(memberPath, "is an object that contains itself, which has no end in a flat query"));
+                    readKeys.Add(key);
+                    Omit("is an object that contains itself, which has no end in a flat query", BindAsMembers);
                     continue;
                 }
 
-                var nestedMembers = Members(nested, registry, key + ".", memberPath, [.. around, nested], omitted);
-                if (nestedMembers.Count > 0)
+                var nestedMembers = Members(nested, registry, key + ".", memberPath, [.. around, nested], omitted, readKeys, inClient);
+                if (inClient && nestedMembers.Count > 0)
                     members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = typeRef, IsNullable = nullable, Members = nestedMembers });
             }
             else
             {
-                omitted.Add(new OmittedQueryMember(memberPath, typeRef switch
-                {
-                    MapTypeRef => "is a dictionary, which a flat query can't carry",
-                    ListTypeRef or ArrayTypeRef => "is a collection of objects, which a flat query can't carry",
-                    _ => "has a type without a known text",
-                }));
+                // The binder reads these with indexed keys or through a converter; either way
+                // from keys that start with this one.
+                readKeys.Add(key);
+                Omit(
+                    typeRef switch
+                    {
+                        MapTypeRef => "is a dictionary, which a flat query can't carry",
+                        ListTypeRef or ArrayTypeRef => "is a collection of objects, which a flat query can't carry",
+                        _ => "has a type without a known text",
+                    },
+                    BindAsMembers);
             }
         }
 
         return members;
     }
+
+    /// <summary>
+    /// The constructor model binding creates the object through, or null when it sets the
+    /// properties of an object it creates without arguments. That is the case for a record with
+    /// one public constructor that has parameters; a constructor without parameters wins.
+    /// </summary>
+    private static IMethodSymbol? BoundConstructor(INamedTypeSymbol type)
+    {
+        if (!type.IsRecord || type.TypeKind != TypeKind.Class)
+            return null;
+
+        var constructors = type.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).ToList();
+        return constructors is [{ Parameters.Length: > 0 } only] ? only : null;
+    }
+
+    /// <summary>Where the binder reads a member from when it is not the query, in words; else null.</summary>
+    private static string? OtherSource(ISymbol symbol)
+        => symbol.GetAttributes()
+            .Select(a => a.AttributeClass is { } c && OtherSources.TryGetValue(c.ToDisplayString(), out var source) ? source : null)
+            .FirstOrDefault(source => source is not null);
 
     /// <summary>
     /// The type as an object whose members are bound one by one: a class, record or struct the

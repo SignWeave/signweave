@@ -75,5 +75,19 @@ public static class QueryObjectCases
         new("next to a path value and a plain query value",
             "/query/7/items?Page=2&order=Descending",
             ["id=7", "paging.Page=2", "order=Descending"]),
+        new("a positional record with a name on a property",
+            "/query/property-named?Search=a&p=2&t=x",
+            ["named.Search=a", "named.Page=2", "named.Tag=x"]),
+        new("a record that is read through its setters",
+            "/query/setter-named?q=a&Page=2",
+            ["named.Search=a", "named.Page=2"]),
+        // The structs (At, Maybe) and the members with a source of their own (Tenant, Region)
+        // are passed and not sent; the bytes are one Base64 value.
+        new("a byte array, structs and members with another source",
+            "/query/places/north?Name=n&Data=AQID",
+            ["region=north", "place.Name=n", "place.At.X=0", "place.At.Y=0", "place.Data[0]=1", "place.Data[1]=2", "place.Data[2]=3", "place.Region=north"]),
+        new("a member that is not sent has the key of a plain parameter",
+            "/query/versioned?item.Name=n&version=1.2",
+            ["item.Name=n", "version=1.2"]),
     ];
 }

@@ -358,13 +358,21 @@ internal static class RestClientEmitter
                 continue;
             }
 
+            sb.Append("                    ").Append(Key(member.Key)).Append(": ").Append(guardedValue).Append(" == null ? undefined : ");
+            if (member.Type is ArrayTypeRef { Element: PrimitiveRef { Kind: PrimitiveKind.Byte }, ElementNullable: false })
+            {
+                // A byte[] is one value (ADR 0029): model binding reads it from one Base64
+                // string, where a value per byte is refused. TypeScript has it as number[].
+                sb.Append($"btoa({plainValue}.map((b) => String.fromCharCode(b)).join(\"\")),").AppendLine();
+                continue;
+            }
+
             var element = member.Type switch
             {
                 ListTypeRef list => list.Element,
                 ArrayTypeRef array => array.Element,
                 _ => null,
             };
-            sb.Append("                    ").Append(Key(member.Key)).Append(": ").Append(guardedValue).Append(" == null ? undefined : ");
             sb.Append(element is null ? lookups.Text(member.Type, plainValue) : $"{plainValue}.map((v) => {lookups.Text(element, "v")})");
             sb.AppendLine(",");
         }

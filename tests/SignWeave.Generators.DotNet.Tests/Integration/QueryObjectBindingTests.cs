@@ -184,6 +184,71 @@ public sealed class QueryObjectBindingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_Positional_Records_Parameter_Is_Asked_For_The_Name_Not_Its_Property()
+    {
+        // Search has its name on the property only: the binder does not see it.
+        Assert.Equal(["named.Search=a"], await Get("/query/property-named?Search=a"));
+        Assert.Empty(await Get("/query/property-named?q=a"));
+        // Page has one on the parameter and another on the property: the parameter's counts.
+        Assert.Equal(["named.Page=2"], await Get("/query/property-named?p=2"));
+        Assert.Empty(await Get("/query/property-named?page=2"));
+        Assert.Empty(await Get("/query/property-named?Page=2"));
+        // Tag is no parameter of the constructor: it is set through its setter, under its own name.
+        Assert.Equal(["named.Tag=x"], await Get("/query/property-named?t=x"));
+    }
+
+    [Fact]
+    public async Task A_Record_With_A_Constructor_Without_Parameters_Is_Read_By_Its_Properties()
+    {
+        Assert.Equal(["named.Search=a"], await Get("/query/setter-named?q=a"));
+        Assert.Empty(await Get("/query/setter-named?Search=a"));
+        // The name on the parameter is not seen here.
+        Assert.Equal(["named.Page=2"], await Get("/query/setter-named?Page=2"));
+        Assert.Empty(await Get("/query/setter-named?p=2"));
+    }
+
+    [Fact]
+    public async Task A_Struct_Member_Is_Never_Bound()
+        => Assert.Equal(
+            ["region=north", "place.Name=n", "place.At.X=0", "place.At.Y=0", "place.Region=north"],
+            await Get("/query/places/north?Name=n&At.X=1&At.Y=2&Maybe.X=3"));
+
+    [Fact]
+    public async Task A_Struct_As_The_Object_Itself_Fails_The_Request()
+    {
+        // The test server hands the exception of the action's binding through.
+        var failure = await Record.ExceptionAsync(() => _http.GetAsync("/query/point?X=1&Y=2"));
+
+        Assert.NotNull(failure);
+    }
+
+    [Fact]
+    public async Task A_Byte_Array_Is_Read_From_One_Base64_Value()
+    {
+        Assert.Equal(["region=north", "place.At.X=0", "place.At.Y=0", "place.Data[0]=1", "place.Data[1]=2", "place.Data[2]=3", "place.Region=north"], await Get("/query/places/north?Data=AQID"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/query/places/north?Data=1&Data=2&Data=3")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_Member_With_A_Source_Of_Its_Own_Is_Not_Read_From_The_Query()
+    {
+        Assert.Equal(["region=north", "place.At.X=0", "place.At.Y=0", "place.Region=north"], await Get("/query/places/north?Tenant=t&X-Tenant=t&Region=south"));
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/query/places/north");
+        request.Headers.Add("X-Tenant", "t");
+        using var response = await _http.SendAsync(request);
+        Assert.Equal(["region=north", "place.At.X=0", "place.At.Y=0", "place.Tenant=t", "place.Region=north"], (await response.Content.ReadFromJsonAsync<string[]>())!);
+    }
+
+    [Fact]
+    public async Task A_Member_The_Clients_Cannot_Send_Still_Reads_Its_Key()
+    {
+        // The plain parameter's key is the member's too.
+        Assert.Equal(["item.Version=1.2", "version=1.2"], await Get("/query/versioned?version=1.2"));
+        Assert.Equal(["item.Name=n", "version=1.2"], await Get("/query/versioned?item.Name=n&version=1.2"));
+    }
+
+    [Fact]
     public async Task Inherited_Properties_Are_Read_Like_The_Objects_Own()
         => Assert.Equal(["search.Text=a", "search.Page=2"], await Get("/query/derived?Text=a&Page=2"));
 

@@ -280,6 +280,145 @@ public sealed class QueryObjectTests
             DescribeQuery(operation));
     }
 
+    [Theory]
+    // The binder reads these members from the query although no client sends them: one a flat
+    // query cannot carry, and one the client's type does not have.
+    [InlineData("public sealed class Hidden { public string? Name { get; set; } public Version? V { get; set; } }")]
+    [InlineData("public sealed class Hidden { public string? Name { get; set; } [JsonIgnore] public string? V { get; set; } }")]
+    [InlineData("public sealed class Hidden { public string? Name { get; set; } public List<Sorting>? V { get; set; } }")]
+    [InlineData("public sealed class Inner { public string? W { get; set; } } public sealed class Hidden { public string? Name { get; set; } [JsonIgnore] public Inner? V { get; set; } }")]
+    public void A_Key_The_Binder_Reads_For_A_Member_That_Is_Not_Sent_Counts_For_The_Prefix(string types)
+    {
+        var operation = List(Extract("[HttpGet] public ActionResult<Dto> List([FromQuery] Hidden f, [FromQuery] string? v = null) => default!;", types));
+
+        Assert.Equal("f(f.Name:String?) | v", DescribeQuery(operation));
+    }
+
+    [Theory]
+    // The binder does not read these from the query, so their keys are free.
+    [InlineData("public sealed class Hidden { public string? Name { get; set; } [BindNever] public string? V { get; set; } }")]
+    [InlineData("public sealed class Hidden { public string? Name { get; set; } public string? V { get; } }")]
+    [InlineData("public sealed class Hidden { public string? Name { get; set; } [JsonIgnore, FromHeader] public string? V { get; set; } }")]
+    public void A_Key_The_Binder_Does_Not_Read_Does_Not_Count_For_The_Prefix(string types)
+    {
+        var operation = List(Extract("[HttpGet] public ActionResult<Dto> List([FromQuery] Hidden f, [FromQuery] string? v = null) => default!;", types));
+
+        Assert.Equal("f(Name:String?) | v", DescribeQuery(operation));
+    }
+
+    // ── Shapes of the object ──
+
+    [Fact]
+    public void A_Positional_Records_Parameter_Is_Asked_For_The_Name_Not_Its_Property()
+    {
+        var parameter = List(Extract(
+            "[HttpGet] public ActionResult<Dto> List([FromQuery] Named named) => default!;",
+            """
+            public sealed record Named([property: FromQuery(Name = "q")] string? Search, [FromQuery(Name = "p")][property: FromQuery(Name = "page")] int? Page = null)
+            {
+                [FromQuery(Name = "t")] public string? Tag { get; init; }
+            }
+            """)).Parameters.Single();
+
+        // Search and Page are set through the constructor, Tag through its setter.
+        Assert.Equal("Search:String? p:Int32? t:String?", Describe(parameter.QueryMembers!));
+    }
+
+    [Fact]
+    public void A_Record_With_A_Constructor_Without_Parameters_Is_Read_By_Its_Properties()
+    {
+        var parameter = List(Extract(
+            "[HttpGet] public ActionResult<Dto> List([FromQuery] Named named) => default!;",
+            """
+            public sealed record Named([property: FromQuery(Name = "q")] string? Search, [FromQuery(Name = "p")] int? Page = null)
+            {
+                public Named() : this((string?)null) { }
+            }
+            """)).Parameters.Single();
+
+        Assert.Equal("q:String? Page:Int32?", Describe(parameter.QueryMembers!));
+    }
+
+    [Fact]
+    public void A_Struct_Member_Is_Left_Out_With_A_Warning()
+    {
+        var result = Extract(
+            "[HttpGet] public ActionResult<Dto> List([FromQuery] Place place) => default!;",
+            """
+            public struct Point { public int X { get; set; } public int Y { get; set; } }
+            public readonly record struct Size(int Width, int Height);
+            public sealed class Place { public string? Name { get; set; } public Point At { get; set; } public Point? Maybe { get; set; } public Size Size { get; set; } }
+            """);
+
+        Assert.Equal("Name:String?", Describe(List(result).Parameters.Single().QueryMembers!));
+        Assert.Equal(
+            [
+                "Items.List: 'place.At' is a struct, whose members model binding does not set, so it is left out of the request. Make it a class or a record class.",
+                "Items.List: 'place.Maybe' is a struct, whose members model binding does not set, so it is left out of the request. Make it a class or a record class.",
+                "Items.List: 'place.Size' is a struct, whose members model binding does not set, so it is left out of the request. Make it a class or a record class.",
+            ],
+            result.Diagnostics.Where(d => d.Code == "SW2007").Select(d => $"{d.Subject}: {d.Message}"));
+    }
+
+    [Theory]
+    [InlineData("Point point")]
+    [InlineData("Point? point")]
+    public void A_Struct_As_The_Object_Itself_Sends_Nothing_And_Is_Reported(string parameter)
+    {
+        var result = Extract(
+            $"[HttpGet] public ActionResult<Dto> List([FromQuery] {parameter}, [FromQuery] int x) => default!;",
+            "public struct Point { public int X { get; set; } public int Y { get; set; } }");
+
+        // A query object without members: nothing is sent for it, and its keys claim nothing.
+        Assert.Equal("point() | x", DescribeQuery(List(result)));
+        Assert.Equal(
+            ["Items.List: 'point' is a struct, which model binding cannot bind from a query: the action fails, so it is left out of the request. Make it a class or a record class."],
+            result.Diagnostics.Where(d => d.Code == "SW2007").Select(d => $"{d.Subject}: {d.Message}"));
+    }
+
+    [Fact]
+    public void A_Member_With_A_Binding_Source_Of_Its_Own_Is_Left_Out_With_A_Warning()
+    {
+        var result = Extract(
+            "[HttpGet(\"{region}\")] public ActionResult<Dto> List([FromQuery] Scoped scoped) => default!;",
+            """
+            public sealed class Scoped
+            {
+                public string? Name { get; set; }
+                [FromHeader(Name = "X-Tenant")] public string? Tenant { get; set; }
+                [FromRoute] public string? Region { get; set; }
+                [FromForm] public string? Field { get; set; }
+                [FromBody] public string? Body { get; set; }
+                [FromServices] public string? Service { get; set; }
+                [FromQuery(Name = "n")] public int? Number { get; set; }
+            }
+            """);
+
+        Assert.Equal("Name:String? n:Int32?", Describe(List(result).Parameters.Single().QueryMembers!));
+        Assert.Equal(
+            [
+                "'scoped.Tenant' is bound from a header, not from the query",
+                "'scoped.Region' is bound from the route, not from the query",
+                "'scoped.Field' is bound from a form, not from the query",
+                "'scoped.Body' is bound from the body, not from the query",
+                "'scoped.Service' is bound from the services, not from the query",
+            ],
+            result.Diagnostics.Where(d => d.Code == "SW2007").Select(d => d.Message[..d.Message.IndexOf(',', d.Message.IndexOf(',') + 1)]));
+        Assert.All(
+            result.Diagnostics.Where(d => d.Code == "SW2007"),
+            d => Assert.EndsWith("so it is left out of the request. The generated client has no parameter for it.", d.Message));
+    }
+
+    [Fact]
+    public void A_Byte_Array_Member_Is_One_Value()
+    {
+        var parameter = List(Extract(
+            "[HttpGet] public ActionResult<Dto> List([FromQuery] Blob blob) => default!;",
+            "public sealed class Blob { public byte[]? Data { get; set; } }")).Parameters.Single();
+
+        Assert.Equal("Data:Byte[]?", Describe(parameter.QueryMembers!));
+    }
+
     // ── What is not a query object ──
 
     [Theory]

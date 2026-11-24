@@ -62,6 +62,14 @@ public sealed class QueryObjectRoundTripTests
             await query.derived({ text: "a", page: 2 });
             // next to a path value and a plain query value
             await query.withPath(7, { page: 2 }, "descending");
+            // a positional record with a name on a property
+            await query.propertyNamed({ search: "a", page: 2, tag: "x" });
+            // a record that is read through its setters
+            await query.setterNamed({ search: "a", page: 2 });
+            // a byte array, structs and members with another source
+            await query.places("north", { name: "n", at: { x: 1, y: 2 }, maybe: { x: 3, y: 4 }, data: [1, 2, 3], tenant: "t", region: "south" });
+            // a member that is not sent has the key of a plain parameter
+            await query.versions({ name: "n" }, "1.2");
         }
 
         void main();
@@ -95,6 +103,30 @@ public sealed class QueryObjectRoundTripTests
         var request = Assert.Single(RecordedRequests.Record(Files.Value, NullScript));
 
         Assert.Equal("/query/items", request.Url);
+    }
+
+    [TypeScriptFact]
+    public void A_Struct_As_The_Object_Itself_Sends_No_Key()
+    {
+        // Model binding cannot bind it, whatever is sent: the action fails either way.
+        const string PointScript = """
+            import { createQueryClient } from "./rest-client";
+            import { adapter } from "./recorder";
+
+            void createQueryClient(adapter).atPoint({ x: 1, y: 2 });
+            """;
+
+        var request = Assert.Single(RecordedRequests.Record(Files.Value, PointScript));
+
+        Assert.Equal("/query/point", request.Url);
+    }
+
+    [Fact]
+    public void A_Byte_Array_Is_Sent_As_One_Base64_Value()
+    {
+        var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
+
+        Assert.Contains("Data: place?.data == null ? undefined : btoa(place.data.map((b) => String.fromCharCode(b)).join(\"\")),", client);
     }
 
     [Fact]

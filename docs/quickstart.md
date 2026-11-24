@@ -307,13 +307,17 @@ await client.Rest.Items.ListAsync(new ItemFilter(Text: null, Page: 2, Order: Sor
 ```
 
 - **Keys** are the C# property names, or the explicit name on a property (`[FromQuery(Name = …)]`, `[BindProperty(Name = …)]`, `[ModelBinder(Name = …)]`). They are not the JSON wire names: model binding does not know the JSON naming policy. You pass the object as its generated type has it, in TypeScript with the wire names.
-- **Values** are written as plain query values are: an enum by its C# member name, numbers and dates invariantly. A member that is `null` or `undefined` is left out. A collection of values is a repeated key, a nested object is dot notation.
+  - On a positional record put the name on the parameter (`record R([FromQuery(Name = "q")] string? Search)`). Model binding creates the record through its constructor and does not look at `[property: FromQuery(…)]`, and neither does the client.
+- **Values** are written as plain query values are: an enum by its C# member name, numbers and dates invariantly. A member that is `null` or `undefined` is left out. A collection of values is a repeated key, a nested object is dot notation, a `byte[]` one Base64 value.
 - **Prefix:** keys have no prefix, unless the query would be read wrongly without one. Then every key of the object gets the parameter's name in front (`filter.Page=2`):
   - the parameter has an explicit name (`[FromQuery(Name = "f")]` gives `f.Page=2`);
   - another query object or a plain query parameter of the action has the same key;
   - a key is the parameter's name or starts with it, for example a member `Term` of a parameter `term`.
 - **Not sent:** a value in a property without a public setter, and a property with `[BindNever]` or `[JsonIgnore]`. The binder does not read the first two, and the client's type does not have the third.
-- **Left out with warning `SW2007`:** a collection of objects, a dictionary, an object that contains itself and a type without a known text. A flat query cannot carry them.
+- **Left out with warning `SW2007`:**
+  - a collection of objects, a dictionary, an object that contains itself and a type without a known text: a flat query cannot carry them;
+  - a struct: model binding does not bind one. As the `[FromQuery]` parameter itself a struct makes the action fail, so use a class or a record class;
+  - a member with a binding source of its own (`[FromHeader]`, `[FromRoute]`, `[FromBody]`, `[FromForm]`, `[FromServices]`): the server does not read it from the query.
 - **Only an explicit `[FromQuery]`** makes an object a query object.
 
 ## 401 and 403 from `[Authorize]`

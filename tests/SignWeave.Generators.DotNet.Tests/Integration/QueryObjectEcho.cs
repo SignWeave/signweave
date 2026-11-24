@@ -116,6 +116,67 @@ public sealed class TermQuery
 /// <summary>A positional record; one parameter has an explicit name.</summary>
 public sealed record DayRange([FromQuery(Name = "from")] DateOnly? Start, DateOnly? End, SortOrder Order = SortOrder.Ascending);
 
+/// <summary>
+/// A positional record with explicit names in every place they can stand. The binder creates
+/// the record through its constructor and asks the parameters for their names, so a name on the
+/// property alone is not a key. <c>Tag</c> is no parameter and is set through its setter.
+/// </summary>
+public sealed record PropertyNamed(
+    [property: FromQuery(Name = "q")] string? Search,
+    [FromQuery(Name = "p")][property: FromQuery(Name = "page")] int? Page = null)
+{
+    [FromQuery(Name = "t")]
+    public string? Tag { get; init; }
+}
+
+/// <summary>
+/// A positional record that also has a constructor without parameters. The binder uses that
+/// one and sets the properties, so here the name on the property is the key.
+/// </summary>
+public sealed record SetterNamed([property: FromQuery(Name = "q")] string? Search, [FromQuery(Name = "p")] int? Page = null)
+{
+    public SetterNamed()
+        : this((string?)null)
+    {
+    }
+}
+
+/// <summary>A struct: the binder cannot set the members of a copy.</summary>
+public struct Point
+{
+    public int X { get; set; }
+
+    public int Y { get; set; }
+}
+
+public sealed class Place
+{
+    public string? Name { get; set; }
+
+    /// <summary>Never bound: a struct.</summary>
+    public Point At { get; set; }
+
+    public Point? Maybe { get; set; }
+
+    /// <summary>One Base64 value, not a value per byte.</summary>
+    public byte[]? Data { get; set; }
+
+    /// <summary>Read from a header, not from the query.</summary>
+    [FromHeader(Name = "X-Tenant")]
+    public string? Tenant { get; set; }
+
+    [FromRoute]
+    public string? Region { get; set; }
+}
+
+/// <summary>Has a member the clients cannot send, which the binder reads all the same.</summary>
+public sealed class Versioned
+{
+    public string? Name { get; set; }
+
+    public Version? Version { get; set; }
+}
+
 public static class Startup
 {
     /// <summary>The JSON options of the backend: enums as strings, in snake_case.</summary>
@@ -162,6 +223,24 @@ public sealed class QueryController : ControllerBase
 
     [HttpGet("{id}/items")]
     public ActionResult<string[]> WithPath(int id, [FromQuery] Paging paging, [FromQuery] SortOrder order) => Echo.Of(("id", id), ("paging", paging), ("order", order));
+
+    [HttpGet("property-named")]
+    public ActionResult<string[]> PropertyNamed([FromQuery] PropertyNamed named) => Echo.Of(("named", named));
+
+    [HttpGet("setter-named")]
+    public ActionResult<string[]> SetterNamed([FromQuery] SetterNamed named) => Echo.Of(("named", named));
+
+    /// <summary>Members that are not query values: structs, and members with a source of their own.</summary>
+    [HttpGet("places/{region}")]
+    public ActionResult<string[]> Places(string region, [FromQuery] Place place) => Echo.Of(("region", region), ("place", place));
+
+    /// <summary>A struct as the object itself: model binding fails.</summary>
+    [HttpGet("point")]
+    public ActionResult<string[]> AtPoint([FromQuery] Point point) => Echo.Of(("point", point));
+
+    /// <summary>A member that is not sent has the key of a plain parameter.</summary>
+    [HttpGet("versioned")]
+    public ActionResult<string[]> Versions([FromQuery] Versioned item, [FromQuery] string? version = null) => Echo.Of(("item", item), ("version", version));
 }
 
 /// <summary>Writes what an action was given: one line per value that is not null.</summary>
@@ -181,7 +260,7 @@ public static class Echo
         {
             case null:
                 break;
-            case string or bool or Enum or Guid:
+            case string or bool or Enum or Guid or Version:
                 lines.Add(name + "=" + value);
                 break;
             case DateTime moment:

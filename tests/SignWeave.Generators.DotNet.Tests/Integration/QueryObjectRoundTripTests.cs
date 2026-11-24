@@ -52,6 +52,15 @@ public sealed class QueryObjectRoundTripTests : IClassFixture<QueryObjectRoundTr
         Assert.Equal("/query/items", _backend.LastUrl);
     }
 
+    [Fact]
+    public async Task A_Struct_As_The_Object_Itself_Sends_No_Key()
+    {
+        // Model binding cannot bind it, whatever is sent: the action fails either way.
+        await Record.ExceptionAsync(() => Invoke("AtPointAsync", ("point", New("Point", ("X", 1), ("Y", 2)))));
+
+        Assert.Equal("/query/point", _backend.LastUrl);
+    }
+
     private Task<string[]> Call(string label) => label switch
     {
         "values" => Invoke("ItemsAsync", ("filter", New(
@@ -84,6 +93,13 @@ public sealed class QueryObjectRoundTripTests : IClassFixture<QueryObjectRoundTr
         "a positional record" => Invoke("RangeAsync", ("range", New("DayRange", ("Start", new DateOnly(2026, 1, 1)), ("End", new DateOnly(2026, 1, 31)), ("Order", "Descending")))),
         "inherited members" => Invoke("DerivedAsync", ("search", New("PagedSearch", ("Text", "a"), ("Page", 2)))),
         "next to a path value and a plain query value" => Invoke("WithPathAsync", ("id", 7), ("paging", New("Paging", ("Page", 2))), ("order", "Descending")),
+        "a positional record with a name on a property" => Invoke("PropertyNamedAsync", ("named", New("PropertyNamed", ("Search", "a"), ("Page", 2), ("Tag", "x")))),
+        "a record that is read through its setters" => Invoke("SetterNamedAsync", ("named", New("SetterNamed", ("Search", "a"), ("Page", 2)))),
+        "a byte array, structs and members with another source" => Invoke("PlacesAsync", ("region", "north"), ("place", New(
+            "Place",
+            ("Name", "n"), ("At", New("Point", ("X", 1), ("Y", 2))), ("Maybe", New("Point", ("X", 3), ("Y", 4))),
+            ("Data", new byte[] { 1, 2, 3 }), ("Tenant", "t"), ("Region", "south")))),
+        "a member that is not sent has the key of a plain parameter" => Invoke("VersionsAsync", ("item", New("Versioned", ("Name", "n"))), ("version", "1.2")),
         _ => throw new InvalidOperationException($"No call for the case '{label}'."),
     };
 

@@ -236,7 +236,7 @@ internal static class RestExtractor
             {
                 report?.Invoke(
                     DiagnosticCatalog.QueryMemberOmitted,
-                    $"'{member.Path}' {member.Reason}, so it is left out of the request. Bind its values as members of their own, or post JSON.");
+                    $"'{member.Path}' {member.Reason}, so it is left out of the request. {member.Advice}");
             }
         }
 
