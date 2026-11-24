@@ -90,8 +90,11 @@ public static class SymbolExtractor
         // Config-file warnings first (SW5xxx, ADR 0022), then everything extraction finds.
         var warnings = new List<SignWeaveDiagnostic>(options.Config?.Diagnostics ?? []);
         TargetStrings.Check(ownedAssemblies ?? new HashSet<IAssemblySymbol>(SymbolEqualityComparer.Default) { compilation.Assembly }, options.Config, warnings);
-        warnings.AddRange(jsonWarnings);
         var discovery = Discovery.Run(compilation);
+        // SW1001 is about a surface. Without a hub no SignalR payload exists whose naming could be
+        // wrong, and without a controller no REST one, so the warning would have no effect (#191).
+        warnings.AddRange(jsonWarnings.Where(w => w.Descriptor != DiagnosticCatalog.NoJsonRegistration
+            || (w.Subject == "serialization.signalR" ? discovery.Hubs.Count > 0 : discovery.Controllers.Count > 0)));
 
         var registry = new TypeRegistry();
         var filter = new FilterContext(options.Target, options.Config);
