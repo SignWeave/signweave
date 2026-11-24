@@ -96,5 +96,48 @@ public static class QueryObjectCases
         new("explicit names on a path parameter and on plain parameters",
             "/query/orders/5/lines?q=a&n=2&tag=x&tag=y",
             ["orderId=5", "term=a", "count=2", "tags[0]=x", "tags[1]=y"]),
+
+        // #209: where a parameter with an explicit name is read from. Under [ApiController]
+        // the parameter's own name decides the source.
+        new("api: the explicit name is a placeholder, the own name is not",
+            "/sources/a/7?id=7",
+            ["orderId=7"]),
+        // Read from the route under a name no placeholder has: the value fills the placeholder
+        // of the parameter's own name and never arrives.
+        new("api: the own name is a placeholder, the explicit name is not",
+            "/sources/b/7",
+            ["id=0"]),
+        new("api: a route value under an explicit name",
+            "/sources/c/7",
+            ["orderId=7"]),
+        new("api: a query value under the name of a placeholder",
+            "/sources/d/7?id=7",
+            ["orderId=7"]),
+        // The second parameter is no parameter of the client method; the action gets the first one's value for both.
+        new("api: two parameters read one query key",
+            "/sources/f?page=3",
+            ["p=3", "page=3"]),
+        new("api: two parameters read one route value",
+            "/sources/g/9",
+            ["orderId=9", "id=9"]),
+        new("api: a key that is no identifier",
+            "/sources/h?a%22b%5Cc%20d=v",
+            ["value=v"]),
+        // A plain controller looks the explicit name up in the route, then in the query.
+        new("plain: the explicit name is a placeholder, the own name is not",
+            "/plain/a/7",
+            ["orderId=7"]),
+        new("plain: the own name is a placeholder, the explicit name is not",
+            "/plain/b/7?x=7",
+            ["id=7"]),
+        new("plain: a route value under an explicit name",
+            "/plain/c/7",
+            ["orderId=7"]),
+        new("plain: a query value under the name of a placeholder",
+            "/plain/d/7?id=7",
+            ["orderId=7"]),
+        new("plain: no attribute at all",
+            "/plain/e/9?size=3",
+            ["id=9", "size=3"]),
     ];
 }

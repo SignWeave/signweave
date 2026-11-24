@@ -103,6 +103,18 @@ public sealed class QueryObjectRoundTripTests : IClassFixture<QueryObjectRoundTr
         "a plain parameter with an explicit name next to an object" => Invoke("PlainNamedAsync", ("search", New("PagedSearch", ("Text", "a"))), ("text", "b")),
         "explicit names on a path parameter and on plain parameters" => Invoke(
             "LinesAsync", ("orderId", 5), ("term", "a"), ("count", 2), ("tags", new[] { "x", "y" })),
+        "api: the explicit name is a placeholder, the own name is not" => Invoke("Sources.AAsync", ("orderId", 7)),
+        "api: the own name is a placeholder, the explicit name is not" => Invoke("Sources.BAsync", ("id", 7)),
+        "api: a route value under an explicit name" => Invoke("Sources.CAsync", ("orderId", 7)),
+        "api: a query value under the name of a placeholder" => Invoke("Sources.DAsync", ("orderId", 7)),
+        "api: two parameters read one query key" => Invoke("Sources.FAsync", ("p", 3)),
+        "api: two parameters read one route value" => Invoke("Sources.GAsync", ("orderId", 9)),
+        "api: a key that is no identifier" => Invoke("Sources.HAsync", ("value", "v")),
+        "plain: the explicit name is a placeholder, the own name is not" => Invoke("PlainSources.AAsync", ("orderId", 7)),
+        "plain: the own name is a placeholder, the explicit name is not" => Invoke("PlainSources.BAsync", ("id", 7)),
+        "plain: a route value under an explicit name" => Invoke("PlainSources.CAsync", ("orderId", 7)),
+        "plain: a query value under the name of a placeholder" => Invoke("PlainSources.DAsync", ("orderId", 7)),
+        "plain: no attribute at all" => Invoke("PlainSources.EAsync", ("id", 9), ("size", 3)),
         _ => throw new InvalidOperationException($"No call for the case '{label}'."),
     };
 
@@ -146,10 +158,16 @@ public sealed class QueryObjectRoundTripTests : IClassFixture<QueryObjectRoundTr
         return value;
     }
 
-    /// <summary>Calls a method of the generated client; arguments are given by parameter name.</summary>
+    /// <summary>
+    /// Calls a method of a generated client: of <c>QueryClient</c>, or of the client named before
+    /// a dot (<c>Sources.AAsync</c>). Arguments are given by parameter name.
+    /// </summary>
     private async Task<string[]> Invoke(string method, params (string Name, object? Value)[] arguments)
     {
-        var type = _backend.Client.GetTypes().Single(t => t.Name == "QueryClient");
+        var resource = "Query";
+        if (method.Split('.') is [var named, var rest])
+            (resource, method) = (named, rest);
+        var type = _backend.Client.GetTypes().Single(t => t.Name == resource + "Client");
         var client = Activator.CreateInstance(type, _backend.Http, null)!;
         var info = type.GetMethod(method) ?? throw new InvalidOperationException($"{method} was not generated.");
 

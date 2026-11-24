@@ -170,7 +170,7 @@ internal static class RestClientEmitter
         var (http, json, ct) = (names.Http, names.Json, names.CancellationToken);
         var (url, request, response, content) = (names.Url, names.Request, names.Response, names.Content);
 
-        var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
+        var pathParams = op.Parameters.Where(p => IsPathValue(p)).ToList();
         var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
 
         AppendPath(sb, names, Combine(resource.RoutePrefix, op.Path), pathParams, model, pathChecks);
@@ -321,7 +321,7 @@ internal static class RestClientEmitter
         StringBuilder sb, RestMethodNames names, string fullPath, IReadOnlyList<RestParameter> pathParams, Model model, ISet<string> pathChecks)
     {
         var parts = RouteTemplate.Parse(fullPath);
-        RestParameter? ParameterOf(RoutePart part) => pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.BinderName ?? x.Name));
+        RestParameter? ParameterOf(RoutePart part) => pathParams.FirstOrDefault(x => RouteTemplate.Names(part, PlaceholderOf(x)));
         var slots = RouteTemplate.Slots(parts, part => ParameterOf(part) is not null, part => MayHaveNoValue(part, ParameterOf(part)!));
 
         var path = new StringBuilder();
@@ -663,7 +663,7 @@ internal static class RestClientEmitter
         sb.AppendLine($"        var {content} = new global::System.Net.Http.MultipartFormDataContent();");
         foreach (var field in form.Fields)
         {
-            var key = "\"" + field.Name + "\"";
+            var key = CSharpLiteral.String(field.Name);
             var value = names.Form + "." + FormMemberName(field.Name);
             var text = "new global::System.Net.Http.StringContent(FormValues.Format({0}))";
             switch (field.Type)
@@ -816,6 +816,15 @@ internal static class RestClientEmitter
 
         return decl;
     }
+
+    /// <summary>
+    /// Whether the parameter's value is written into the path: a path parameter, or a parameter
+    /// that fills a placeholder no path parameter does (#209).
+    /// </summary>
+    private static bool IsPathValue(RestParameter p) => p.Location == RestParameterLocation.Path || p.FillsPlaceholder is not null;
+
+    /// <summary>The name of the placeholder the parameter's value is written into.</summary>
+    private static string PlaceholderOf(RestParameter p) => p.Location == RestParameterLocation.Path ? p.BinderName ?? p.Name : p.FillsPlaceholder!;
 
     private static string Combine(string prefix, string path)
     {

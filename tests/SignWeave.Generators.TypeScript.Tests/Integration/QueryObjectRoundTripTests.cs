@@ -17,10 +17,12 @@ public sealed class QueryObjectRoundTripTests
 
     // One call per case of QueryObjectCases, in its order.
     private const string Script = """
-        import { createQueryClient } from "./rest-client";
+        import { createPlainSourcesClient, createQueryClient, createSourcesClient } from "./rest-client";
         import { adapter } from "./recorder";
 
         const query = createQueryClient(adapter);
+        const sources = createSourcesClient(adapter);
+        const plain = createPlainSourcesClient(adapter);
 
         async function main(): Promise<void> {
             // values
@@ -74,6 +76,31 @@ public sealed class QueryObjectRoundTripTests
             await query.plainNamed({ text: "a" }, "b");
             // explicit names on a path parameter and on plain parameters
             await query.lines(5, "a", 2, ["x", "y"]);
+
+            // api: the explicit name is a placeholder, the own name is not
+            await sources.a(7);
+            // api: the own name is a placeholder, the explicit name is not
+            await sources.b(7);
+            // api: a route value under an explicit name
+            await sources.c(7);
+            // api: a query value under the name of a placeholder
+            await sources.d(7);
+            // api: two parameters read one query key
+            await sources.f(3);
+            // api: two parameters read one route value
+            await sources.g(9);
+            // api: a key that is no identifier
+            await sources.h("v");
+            // plain: the explicit name is a placeholder, the own name is not
+            await plain.a(7);
+            // plain: the own name is a placeholder, the explicit name is not
+            await plain.b(7);
+            // plain: a route value under an explicit name
+            await plain.c(7);
+            // plain: a query value under the name of a placeholder
+            await plain.d(7);
+            // plain: no attribute at all
+            await plain.e(9, 3);
         }
 
         void main();

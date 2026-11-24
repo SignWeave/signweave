@@ -158,7 +158,7 @@ internal static class RestClientEmitter
         StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, EnumMemberLookups lookups,
         QueryObjectFields fields)
     {
-        var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
+        var pathParams = op.Parameters.Where(p => IsPathValue(p)).ToList();
         var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
 
         // Build path with substitution.
@@ -285,7 +285,7 @@ internal static class RestClientEmitter
         {
             foreach (var op in resource.Operations)
             {
-                var pathParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Path).ToList();
+                var pathParams = op.Parameters.Where(p => IsPathValue(p)).ToList();
                 BuildPathExpression("/" + Combine(resource.RoutePrefix, op.Path), pathParams, new RestMethodNames(op), helpers, lookups);
             }
         }
@@ -351,7 +351,7 @@ internal static class RestClientEmitter
             // Every link is optional: at run time the declared types guarantee nothing, and a
             // member that is null or undefined is left out, like a plain query value.
             var property = fields.PropertyName(owner, member.Field);
-            var guardedValue = guarded + "?" + (IsIdentifier(property) ? "." + property : ".[\"" + property + "\"]");
+            var guardedValue = guarded + "?" + (IsIdentifier(property) ? "." + property : ".[" + Quoted(property) + "]");
             var plainValue = plain + Access(property);
             if (member.Members is { } nested)
             {
@@ -423,7 +423,7 @@ internal static class RestClientEmitter
         string path, IReadOnlyList<RestParameter> pathParams, RestMethodNames names, ISet<string> helpers, EnumMemberLookups lookups)
     {
         var parts = RouteTemplate.Parse(path);
-        RestParameter? ParameterOf(RoutePart part) => pathParams.FirstOrDefault(x => RouteTemplate.Names(part, x.BinderName ?? x.Name));
+        RestParameter? ParameterOf(RoutePart part) => pathParams.FirstOrDefault(x => RouteTemplate.Names(part, PlaceholderOf(x)));
         var slots = RouteTemplate.Slots(parts, part => ParameterOf(part) is not null, part => MayHaveNoValue(part, ParameterOf(part)!));
 
         var sb = new StringBuilder("`");
@@ -533,7 +533,7 @@ internal static class RestClientEmitter
         sb.AppendLine($"            const {data} = new FormData();");
         foreach (var field in form.Fields)
         {
-            var key = "\"" + field.Name + "\"";
+            var key = Quoted(field.Name);
             var value = names.Form + Access(field.Name);
             switch (field.Type)
             {
@@ -563,9 +563,42 @@ internal static class RestClientEmitter
     private static bool IsIdentifier(string name)
         => name.Length > 0 && (char.IsLetter(name[0]) || name[0] is '_' or '$') && name.All(c => char.IsLetterOrDigit(c) || c is '_' or '$');
 
-    private static string Key(string name) => IsIdentifier(name) ? name : "\"" + name + "\"";
+    private static string Key(string name) => IsIdentifier(name) ? name : Quoted(name);
 
-    private static string Access(string name) => IsIdentifier(name) ? "." + name : "[\"" + name + "\"]";
+    private static string Access(string name) => IsIdentifier(name) ? "." + name : "[" + Quoted(name) + "]";
+
+    /// <summary>
+    /// A key or a property name as a TypeScript string literal. A key is whatever an attribute
+    /// of the backend says (<c>[FromQuery(Name = "a\"b")]</c>), so it is escaped (#209).
+    /// </summary>
+    private static string Quoted(string text)
+    {
+        var sb = new StringBuilder("\"");
+        foreach (var c in text)
+        {
+            sb.Append(c switch
+            {
+                '\\' => "\\\\",
+                '"' => "\\\"",
+                '\n' => "\\n",
+                '\r' => "\\r",
+                '\t' => "\\t",
+                // Control characters, and the two line separators a JavaScript string literal cannot hold.
+                _ when char.IsControl(c) || c is (char)0x2028 or (char)0x2029 => "\\" + $"u{(int)c:x4}",
+                _ => c.ToString(),
+            });
+        }
+        return sb.Append('"').ToString();
+    }
+
+    /// <summary>
+    /// Whether the parameter's value is written into the path: a path parameter, or a parameter
+    /// that fills a placeholder no path parameter does (#209).
+    /// </summary>
+    private static bool IsPathValue(RestParameter p) => p.Location == RestParameterLocation.Path || p.FillsPlaceholder is not null;
+
+    /// <summary>The name of the placeholder the parameter's value is written into.</summary>
+    private static string PlaceholderOf(RestParameter p) => p.Location == RestParameterLocation.Path ? p.BinderName ?? p.Name : p.FillsPlaceholder!;
 
     private static string BuildParameterDecl(RestParameter p, TypeNameResolver typeNames, RestMethodNames names)
     {

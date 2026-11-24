@@ -258,6 +258,62 @@ public sealed class QueryController : ControllerBase
         => Echo.Of(("orderId", orderId), ("term", term), ("count", count), ("tags", tags), ("trace", trace));
 }
 
+// Where a parameter with an explicit name is read from (#209). The same actions twice: under
+// [ApiController], which decides the source of a parameter by its own name, and in a plain
+// controller, where the binder looks its name up in the route, then in the query.
+
+[ApiController]
+[Route("sources")]
+public sealed class SourcesController : ControllerBase
+{
+    /// <summary>The explicit name is a placeholder, the parameter's own name is not.</summary>
+    [HttpGet("a/{id}")]
+    public ActionResult<string[]> A([ModelBinder(Name = "id")] int orderId) => Echo.Of(("orderId", orderId));
+
+    /// <summary>The parameter's own name is a placeholder, the explicit name is not.</summary>
+    [HttpGet("b/{id}")]
+    public ActionResult<string[]> B([ModelBinder(Name = "x")] int id) => Echo.Of(("id", id));
+
+    [HttpGet("c/{id}")]
+    public ActionResult<string[]> C([FromRoute(Name = "id")] int orderId) => Echo.Of(("orderId", orderId));
+
+    /// <summary>Read from the query under the name of a placeholder nothing else fills.</summary>
+    [HttpGet("d/{id}")]
+    public ActionResult<string[]> D([FromQuery(Name = "id")] int orderId) => Echo.Of(("orderId", orderId));
+
+    /// <summary>Two parameters read one query key.</summary>
+    [HttpGet("f")]
+    public ActionResult<string[]> F([FromQuery(Name = "page")] int p, [FromQuery] int page) => Echo.Of(("p", p), ("page", page));
+
+    /// <summary>Two parameters read one route value.</summary>
+    [HttpGet("g/{id}")]
+    public ActionResult<string[]> G([FromRoute(Name = "id")] int orderId, int id) => Echo.Of(("orderId", orderId), ("id", id));
+
+    /// <summary>A key that is no identifier and needs escaping wherever it is written.</summary>
+    [HttpGet("h")]
+    public ActionResult<string[]> H([FromQuery(Name = "a\"b\\c d")] string? value = null) => Echo.Of(("value", value));
+}
+
+[Route("plain")]
+public sealed class PlainSourcesController : ControllerBase
+{
+    [HttpGet("a/{id}")]
+    public ActionResult<string[]> A([ModelBinder(Name = "id")] int orderId) => Echo.Of(("orderId", orderId));
+
+    [HttpGet("b/{id}")]
+    public ActionResult<string[]> B([ModelBinder(Name = "x")] int id) => Echo.Of(("id", id));
+
+    [HttpGet("c/{id}")]
+    public ActionResult<string[]> C([FromRoute(Name = "id")] int orderId) => Echo.Of(("orderId", orderId));
+
+    [HttpGet("d/{id}")]
+    public ActionResult<string[]> D([FromQuery(Name = "id")] int orderId) => Echo.Of(("orderId", orderId));
+
+    /// <summary>No attribute at all: the route, then the query.</summary>
+    [HttpGet("e/{id}")]
+    public ActionResult<string[]> E(int id, int size) => Echo.Of(("id", id), ("size", size));
+}
+
 /// <summary>Writes what an action was given: one line per value that is not null.</summary>
 public static class Echo
 {

@@ -29,6 +29,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor QueryMemberOmitted =
         new("SW2007", "A member of a query object can't be sent as a query value and is left out of the request");
 
+    public static readonly DiagnosticDescriptor ParameterUnreachable =
+        new("SW2008", "A parameter's value cannot reach the action as its own");
+
     public static readonly DiagnosticDescriptor HubCancellationToken =
         new("SW3001", "CancellationToken on a hub method that does not return a stream");
 
@@ -71,6 +74,7 @@ public static class DiagnosticCatalog
         FormFieldOmitted,
         UnknownSuccessResponse,
         QueryMemberOmitted,
+        ParameterUnreachable,
         HubCancellationToken,
         HubStreamResult,
         HubStreamParameter,

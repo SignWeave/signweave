@@ -294,6 +294,38 @@ public sealed class QueryObjectBindingTests : IAsyncLifetime
         return (await response.Content.ReadFromJsonAsync<string[]>())!;
     }
 
+    // ── Where a parameter with an explicit name is read from (#209) ──
+
+    [Theory]
+    // [ApiController] decides the source by the parameter's own name: a route placeholder of
+    // that name makes it a route value, anything else a query value. The explicit name is then
+    // the key in that source.
+    [InlineData("/sources/a/9", "orderId=0")]
+    [InlineData("/sources/a/9?id=7", "orderId=7")]
+    [InlineData("/sources/b/9", "id=0")]
+    [InlineData("/sources/b/9?x=7", "id=0")]
+    [InlineData("/sources/c/9?id=7", "orderId=9")]
+    [InlineData("/sources/d/9?id=7", "orderId=7")]
+    // A plain controller has no source: the explicit name is looked up in the route, then in the query.
+    [InlineData("/plain/a/9", "orderId=9")]
+    [InlineData("/plain/a/9?id=7", "orderId=9")]
+    [InlineData("/plain/b/9", "id=0")]
+    [InlineData("/plain/b/9?x=7", "id=7")]
+    [InlineData("/plain/c/9?id=7", "orderId=9")]
+    [InlineData("/plain/d/9?id=7", "orderId=7")]
+    [InlineData("/plain/e/9?size=3&id=7", "id=9|size=3")]
+    public async Task The_Source_Of_A_Parameter_With_An_Explicit_Name(string url, string expected)
+        => Assert.Equal(expected, string.Join("|", await Get(url)));
+
+    [Theory]
+    // Two parameters that read one key both get its first value.
+    [InlineData("/sources/f?page=3", "p=3|page=3")]
+    [InlineData("/sources/f?page=3&page=4", "p=3|page=3")]
+    [InlineData("/sources/g/9", "orderId=9|id=9")]
+    [InlineData("/sources/h?a%22b%5Cc%20d=v", "value=v")]
+    public async Task Two_Parameters_That_Read_One_Key_And_A_Key_That_Is_No_Identifier(string url, string expected)
+        => Assert.Equal(expected, string.Join("|", await Get(url)));
+
     // ── Objects the binder cannot create ──
 
     [Theory]

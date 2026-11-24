@@ -70,6 +70,14 @@ public sealed record RestParameter
     /// </summary>
     public string? BinderName { get; init; }
 
+    /// <summary>
+    /// For a parameter that is not a path parameter: the name of a route placeholder no path
+    /// parameter fills and that has this parameter's name or binder name (#209). The request
+    /// does not reach the route without a value there, so a client writes the parameter's value
+    /// into that placeholder besides sending it where the action reads it. Null otherwise.
+    /// </summary>
+    public string? FillsPlaceholder { get; init; }
+
     public required TypeRef Type { get; init; }
 
     public required RestParameterLocation Location { get; init; }

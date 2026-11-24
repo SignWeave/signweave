@@ -47,7 +47,21 @@ ASP.NET Core reads route and query values with model binding, not with the JSON 
 6. **A value is written under the name model binding reads it under** (#209, added later). An attribute can give a parameter another name than its own: `[FromQuery(Name = "q")] string term`, `[FromRoute(Name = "id")] int orderId`, `[ModelBinder(Name = …)]`.
    - Both client families sent a query value under the parameter's C# name (`?term=…`), which the binder does not read, and left a placeholder `{id}` in the path as written, because no parameter had its name.
    - The IR keeps both names: `RestParameter.Name` is the parameter's name in the client method, `RestParameter.BinderName` the explicit name, or null when there is none. A client sends a query value under `BinderName ?? Name` and fills the placeholder of that name.
-   - Without an attribute that says where a value is from, the explicit name is what is looked up in the route: `[ModelBinder(Name = "id")] int orderId` is a path parameter for `{id}`.
+   - **Where the value is read from** follows the framework, which `QueryObjectBindingTests` asks for every case. With `[FromRoute]` or `[FromQuery]` it is the route or the query. Without one of them, as with `[ModelBinder(Name = …)]` or no attribute at all, the controller decides:
+
+     | Controller | Is a route placeholder | Source | Key |
+     |---|---|---|---|
+     | `[ApiController]` | the parameter's own name | route | the explicit name, else the own |
+     | `[ApiController]` | not the own name | query | the explicit name, else the own |
+     | plain | the explicit name, else the own | route | that name |
+     | plain | neither | query | the explicit name, else the own |
+
+     `[ApiController]` infers the source from the parameter's own name and then reads under the explicit one. So `[HttpGet("a/{id}")] A([ModelBinder(Name = "id")] int orderId)` reads `?id=`, not the route, and `[HttpGet("b/{id}")] B([ModelBinder(Name = "x")] int id)` reads a route value `x`, which does not exist. A plain controller has no source: it looks the name up in the route and then in the query.
+   - **A placeholder is never sent as written where a parameter has a value for it.** A placeholder no path parameter fills takes the value of a plain query parameter that has its name or its key (`RestParameter.FillsPlaceholder`), besides the query: action `A` above is requested as `a/7?id=7`. The server needs something in that segment to match the route and reads the value from the query.
+   - **A value that cannot reach the action is reported** with warning `SW2008`.
+     - A route value under a name no placeholder has (`B` above under `[ApiController]`) is never bound. The parameter still fills the placeholder of its own name when nothing else does, because the route needs the segment; otherwise it is no parameter of the client method.
+     - Of two parameters that read one query key or one route value, model binding gives both the first value. The first is sent and the other is no parameter of the client method. Two entries with one key would also be a query object literal TypeScript refuses.
+   - **A key is escaped wherever it is written into source:** as a string literal in TypeScript and in C#, percent-encoded in the .NET client's query. An attribute can name any text (`[FromQuery(Name = "a\"b")]`).
    - `[FromHeader(Name = …)]` is read into the model in the same way. It changes nothing a client sends: a header parameter is not a parameter of the generated method.
 
 ## Consequences

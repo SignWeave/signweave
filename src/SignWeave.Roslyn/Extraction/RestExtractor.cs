@@ -156,6 +156,7 @@ internal static class RestExtractor
         // The controller's prefix has placeholders too, unless an absolute template replaces it.
         var routeParamNames = ExtractRouteParamNames(path.StartsWith('/') ? path : routePrefix + "/" + path);
 
+        var isApiController = IsApiController(controller);
         var parameters = new List<RestParameter>();
         // The query parameters as model binding reads them: their keys, and the objects among them.
         var queryBindings = new List<(int Index, string BinderName, QueryObject? Object)>();
@@ -189,8 +190,11 @@ internal static class RestExtractor
             // The name model binding reads the value under: an explicit one, else the parameter's (#209).
             var binderName = QueryObjects.ExplicitName(param) ?? param.Name;
 
-            // Implicit: route-template name match → Path.
-            if (location is null && routeParamNames.Contains(binderName))
+            // Implicit: route-template name match → Path. Which name is matched depends on the
+            // controller (#209): [ApiController] decides the source by the parameter's own name
+            // and then reads under the explicit one; a plain controller has no source and looks
+            // the explicit name up in the route first.
+            if (location is null && routeParamNames.Contains(isApiController ? param.Name : binderName))
                 location = RestParameterLocation.Path;
 
             // Implicit: complex type on body-friendly methods → body.
@@ -222,6 +226,11 @@ internal static class RestExtractor
                 DefaultValue = param.HasExplicitDefaultValue ? param.ExplicitDefaultValue : null,
             });
         }
+
+        // Parameters whose value cannot reach the action as their own are no parameters of the
+        // client method, and a placeholder nothing fills gets a value where one is at hand (#209).
+        var unreachable = ReachTheRoute(parameters, queryBindings, routeParamNames, report);
+        queryBindings.RemoveAll(b => unreachable.Contains(b.Index));
 
         // A query object's keys get the parameter's name as prefix only where model binding
         // would otherwise read them wrongly, which depends on the other query parameters.
@@ -286,7 +295,7 @@ internal static class RestExtractor
             Name = method.Name,
             Method = httpMethod.Value,
             Path = path,
-            Parameters = parameters,
+            Parameters = parameters.Where((_, index) => !unreachable.Contains(index)).ToList(),
             Body = body,
             Form = form is null ? null : new RestForm
             {
@@ -522,6 +531,131 @@ internal static class RestExtractor
     private static bool IsBodyMethod(RestMethod method) => method is RestMethod.Post or RestMethod.Put or RestMethod.Patch;
 
     /// <summary>
+    /// Whether <c>[ApiController]</c> applies to the controller: on the class, on a base class
+    /// or on its assembly. It makes the framework infer where a parameter is read from.
+    /// </summary>
+    private static bool IsApiController(INamedTypeSymbol controller)
+    {
+        const string ApiControllerAttribute = "Microsoft.AspNetCore.Mvc.ApiControllerAttribute";
+        static bool Has(ISymbol symbol) => symbol.GetAttributes().Any(a =>
+        {
+            for (var type = a.AttributeClass; type is not null; type = type.BaseType)
+            {
+                if (type.ToDisplayString() == ApiControllerAttribute)
+                    return true;
+            }
+            return false;
+        });
+
+        for (INamedTypeSymbol? type = controller; type is not null; type = type.BaseType)
+        {
+            if (Has(type))
+                return true;
+        }
+        return Has(controller.ContainingAssembly);
+    }
+
+    /// <summary>
+    /// Settles the parameters whose name or source does not fit the route (#209), as a real
+    /// model binder treats them, and returns the indexes of those that are no parameters of the
+    /// client method.
+    /// </summary>
+    /// <remarks>
+    /// <list type="bullet">
+    ///   <item>A value read from the route under a name no placeholder has never reaches the
+    ///   action. Such a parameter is left out, unless a placeholder of its own name is free:
+    ///   then it fills that one, because the request has to reach the route.</item>
+    ///   <item>Of two parameters that read one route value, or one query key, model binding
+    ///   gives both the same value. The first one is sent, the other is left out.</item>
+    ///   <item>A placeholder no path parameter fills takes the value of a query parameter that
+    ///   has its name (<see cref="RestParameter.FillsPlaceholder"/>): a client never sends a
+    ///   placeholder as written where it has a value for it.</item>
+    /// </list>
+    /// Each parameter that is left out, or sent without reaching the action, is reported.
+    /// </remarks>
+    private static HashSet<int> ReachTheRoute(
+        List<RestParameter> parameters,
+        IReadOnlyList<(int Index, string BinderName, QueryObject? Object)> queryBindings,
+        HashSet<string> placeholders,
+        Action<SignWeaveDescriptor, string>? report)
+    {
+        const string NotAParameter = "It is not a parameter of the client method.";
+        const string NameAPlaceholder = "Give the parameter the name of a placeholder, or read it from the query.";
+        var unreachable = new HashSet<int>();
+        void Report(string message) => report?.Invoke(DiagnosticCatalog.ParameterUnreachable, message);
+        string NeverBound(RestParameter p)
+            => $"'{p.Name}' is read from the route under the name '{p.BinderName ?? p.Name}', which no placeholder of the route has, so the action never gets its value.";
+        string ReadTwice(RestParameter p, string what, string first)
+            => $"'{p.Name}' reads the {what} '{p.BinderName ?? p.Name}', which the parameter '{first}' sends already: model binding gives both the same value. "
+               + $"{NotAParameter} Give the two parameters different names.";
+
+        // Path parameters: the placeholder each fills, the first one winning.
+        var filledBy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var neverBound = new List<int>();
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            var p = parameters[i];
+            if (p.Location != RestParameterLocation.Path)
+                continue;
+
+            var key = p.BinderName ?? p.Name;
+            if (!placeholders.Contains(key))
+            {
+                neverBound.Add(i);
+            }
+            else if (!filledBy.TryAdd(key, p.Name))
+            {
+                unreachable.Add(i);
+                Report(ReadTwice(p, "route value", filledBy[key]));
+            }
+        }
+
+        foreach (var i in neverBound)
+        {
+            var p = parameters[i];
+            if (placeholders.TryGetValue(p.Name, out var own) && filledBy.TryAdd(own, p.Name))
+            {
+                // Matched by its own name from here on, like any path parameter.
+                parameters[i] = p with { BinderName = null };
+                Report($"{NeverBound(p)} The value still fills the placeholder '{{{own}}}', which nothing else does. {NameAPlaceholder}");
+            }
+            else
+            {
+                unreachable.Add(i);
+                Report($"{NeverBound(p)} {NotAParameter} {NameAPlaceholder}");
+            }
+        }
+
+        // Plain query parameters: one per key. A query object's keys are settled by its prefix.
+        var sentBy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (index, key, queryObject) in queryBindings)
+        {
+            if (queryObject is null && !sentBy.TryAdd(key, parameters[index].Name))
+            {
+                unreachable.Add(index);
+                Report(ReadTwice(parameters[index], "query key", sentBy[key]));
+            }
+        }
+
+        // A placeholder that is still free takes the value of a plain query parameter of its name.
+        foreach (var placeholder in placeholders.Where(name => !filledBy.ContainsKey(name)))
+        {
+            foreach (var (index, key, queryObject) in queryBindings)
+            {
+                var named = string.Equals(key, placeholder, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(parameters[index].Name, placeholder, StringComparison.OrdinalIgnoreCase);
+                if (queryObject is null && named && !unreachable.Contains(index) && parameters[index].FillsPlaceholder is null)
+                {
+                    parameters[index] = parameters[index] with { FillsPlaceholder = placeholder };
+                    break;
+                }
+            }
+        }
+
+        return unreachable;
+    }
+
+    /// <summary>
     /// Replaces the <c>[controller]</c> route token with <paramref name="controllerSegment"/>
     /// (optionally lowercased). When <paramref name="lowercaseUrls"/> is <see langword="true"/>,
     /// literal path segments are also lowercased — but <c>{param}</c> placeholder names are never
@@ -548,7 +682,7 @@ internal static class RestExtractor
     /// optional, default-valued or catch-all (#153). ASP.NET Core matches them to parameters
     /// without regard to case.
     /// </summary>
-    private static IReadOnlySet<string> ExtractRouteParamNames(string path)
+    private static HashSet<string> ExtractRouteParamNames(string path)
         => RouteTemplate.Parse(path)
             .Where(part => part.ParameterName is not null)
             .Select(part => part.ParameterName!)
