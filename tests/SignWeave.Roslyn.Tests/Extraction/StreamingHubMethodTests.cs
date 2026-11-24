@@ -135,7 +135,7 @@ public sealed class StreamingHubMethodTests
     }
 
     [Fact]
-    public void A_Stream_Type_Is_No_Contract_But_The_Type_Of_Its_Items_Is()
+    public void Neither_A_Stream_Type_Nor_The_Type_Of_Its_Items_Is_A_Contract()
     {
         // Numbers implements IAsyncEnumerable<int>, Lines derives from ChannelReader<string>.
         var result = Extract("""
@@ -148,8 +148,9 @@ public sealed class StreamingHubMethodTests
         Assert.Equal(
             ["SW3002 FeedHub.Items", "SW3002 FeedHub.Run", "SW3002 FeedHub.RunLines", "SW3003 FeedHub.Upload"],
             HubWarnings(result).Select(d => $"{d.Code} {d.Subject}").Order(StringComparer.Ordinal));
-        // The item type stays, for the caller who types the stream object or the raw call.
-        Assert.Equal(["Item"], result.Model.Types.Select(t => t.Name));
+        // No generated signature names the item type: it goes with the left-out method and with
+        // the untyped parameter (#176). [ClientInclude] on it keeps it for the raw call.
+        Assert.Empty(result.Model.Types);
         // No stream type is left as a reference without a definition.
         Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW4002");
     }

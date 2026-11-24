@@ -272,7 +272,8 @@ internal static class NameCollisionValidator
 
     private static IEnumerable<TypeRef> RestSignatureTypes(RestOperation op)
     {
-        foreach (var p in op.Parameters)
+        // A header parameter is in no generated signature, so rest-client.ts does not import its type.
+        foreach (var p in op.Parameters.Where(TypeReferences.IsEmitted))
             yield return p.Type;
         if (op.Body is not null)
             yield return op.Body.Type;

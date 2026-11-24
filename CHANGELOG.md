@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### BREAKING
+- All targets (bug fix with a behavior change): a type is generated only when something that is generated for the target references it, or when it is included explicitly. The type graph started from every action and hub method before any filter ran, so the types of what a target leaves out were generated all the same, and took part in the name-collision check: generation could fail for a collision with a type no signature names. (#176)
+  - **What can disappear**, unless something else in the client uses it. A backend without any filter can be affected too:
+    - the types only an excluded controller or hub uses, or only an action or hub method under `[ClientExclude]`;
+    - the types only a parameter uses that no client sends: a server-only one (`[FromServices]`, …) or a header parameter (`[FromHeader]`);
+    - the types only a public controller method without an HTTP verb attribute uses;
+    - the item type of a hub method that is left out because it returns a stream (`SW3002`), and of a stream parameter (`SW3003`);
+    - the body type of a global arm (ADR 0032) for a consumer that has no REST operation at all;
+    - every type only those types reference.
+  - **Code that used one of these types** from `schema.ts` / `Contracts` (a hand-written client for an excluded controller, a raw `connection.stream<Item>(…)` call) no longer compiles.
+  - **To get a type back,** include it explicitly: `[ClientInclude]` on the type (for every consumer or the targets it names), or an entry in the target's `include` list that is the type's full name without a wildcard. Such a type is generated as before, when some action or hub method of the backend uses it. Its filter reason in the model is `Attribute:ClientInclude` or the new `Config:IncludeByName`.
+  - **An `include` pattern with a wildcard keeps nothing by itself:** it says what may be generated. A target with `include: ["MyCompany.**"]` and an excluded controller loses that controller's types like any other target.
+  - **Per target:** what one consumer excludes, another may still reference.
+  - **Warnings about a type that is not generated are no longer reported.** A warnings baseline that lists one prints the "no longer occurs" line for it; remove the entry.
+  - `typescript`, `vue`, `react`: `rest-client.ts` no longer imports the type of a header parameter, which no method names (TS6196 under `noUnusedLocals`).
+  - Unchanged: well-known types (ADR 0016), the body type of a global arm while the consumer has an operation, and a type a generated type still declares a member of, such as a query object's member that is not sent.
 - All targets (bug fix with a behavior change): an action that returns `IActionResult`, `ActionResult` or `IResult` and declares a success response with an annotation no longer has a 200 arm that nothing declares (ADR 0019). `[ProducesResponseType<Order>(201)]` on such an action gave the client a 201 arm and a 200 arm without a body, which the action never answers. The 200 arm is gone: code that handled it (`case 200`, `OrdersCreateResult.Ok`) no longer compiles and can be deleted, and an operation left with one arm returns its value directly instead of a result. When the annotations name error statuses only, the 200 arm and warning `SW2006` stay. (#197)
 - All targets (bug fix with a behavior change): a `JsonHttpResult<T>` (`TypedResults.Json(value, statusCode: …)`) is no longer read as a 200 response (ADR 0019). Its status is only known at run time, like that of a `ProblemHttpResult`. (#196)
   - `Results<Ok<Session>, JsonHttpResult<LoginProblem>>` typed the 200 arm `Session | LoginProblem` (`JsonElement` in .NET), with warning `SW2004`. The 200 arm is `Session` again.

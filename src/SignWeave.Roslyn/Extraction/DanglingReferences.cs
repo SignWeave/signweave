@@ -58,7 +58,9 @@ internal static class DanglingReferences
             var subject = $"{resource.Name}.{op.Name}";
             return op with
             {
-                Parameters = op.Parameters.Select(p => p with { Type = Map(p.Type, subject) }).ToList(),
+                // A header parameter is in no generated signature, so a type it alone uses has no
+                // definition (#176). Its reference falls back like any other; there is nothing to report.
+                Parameters = op.Parameters.Select(p => p with { Type = Map(p.Type, subject, report: TypeReferences.IsEmitted(p)) }).ToList(),
                 Body = op.Body is { } body ? body with { Type = Map(body.Type, subject) } : null,
                 Responses = op.Responses.Select(r => r with { BodyTypes = r.BodyTypes.Select(b => Map(b, subject)).ToList() }).ToList(),
             };
@@ -74,13 +76,13 @@ internal static class DanglingReferences
             };
         }
 
-        private TypeRef Map(TypeRef type, string subject) => type switch
+        private TypeRef Map(TypeRef type, string subject, bool report = true) => type switch
         {
-            NamedTypeRef named when !defined.Contains(named.Target.Value) => Report(named.Target, subject),
-            NamedTypeRef named => named with { TypeArguments = named.TypeArguments.Select(a => Map(a, subject)).ToList() },
-            ListTypeRef list => list with { Element = Map(list.Element, subject) },
-            ArrayTypeRef array => array with { Element = Map(array.Element, subject) },
-            MapTypeRef map => map with { Key = Map(map.Key, subject), Value = Map(map.Value, subject) },
+            NamedTypeRef named when !defined.Contains(named.Target.Value) => report ? Report(named.Target, subject) : Any,
+            NamedTypeRef named => named with { TypeArguments = named.TypeArguments.Select(a => Map(a, subject, report)).ToList() },
+            ListTypeRef list => list with { Element = Map(list.Element, subject, report) },
+            ArrayTypeRef array => array with { Element = Map(array.Element, subject, report) },
+            MapTypeRef map => map with { Key = Map(map.Key, subject, report), Value = Map(map.Value, subject, report) },
             _ => type,
         };
 

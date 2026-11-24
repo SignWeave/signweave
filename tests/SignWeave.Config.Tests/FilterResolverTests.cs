@@ -114,6 +114,23 @@ public sealed class FilterResolverTests
     }
 
     [Fact]
+    public void An_Include_Entry_That_Names_The_Type_Is_Told_Apart_From_A_Glob_That_Covers_It()
+    {
+        // #176: a glob is a gate the type passes; an entry without a wildcard that is the type's
+        // full name is an explicit include, also when a glob covers the type as well.
+        var config = new TargetConfig
+        {
+            Name = "typescript",
+            Include = ["MyApp.Contracts.**", "MyApp.Contracts.Foo", "MyApp.Other.*"],
+        };
+
+        Assert.Equal("Config:IncludeByName", FilterResolver.Resolve(null, "MyApp.Contracts.Foo", config, "typescript").Reason);
+        Assert.Equal("Config:Include", FilterResolver.Resolve(null, "MyApp.Contracts.Bar", config, "typescript").Reason);
+        Assert.Equal("Config:Include", FilterResolver.Resolve(null, "MyApp.Other.Foo", config, "typescript").Reason);
+        Assert.True(FilterResolver.Resolve(null, "MyApp.Contracts.Foo", config, "typescript").IsIncluded);
+    }
+
+    [Fact]
     public void Config_Exclude_Wins_Over_Config_Include()
     {
         var config = new TargetConfig

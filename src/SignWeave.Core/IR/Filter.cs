@@ -24,7 +24,10 @@ public sealed record FilterDecision
 
     /// <summary>
     /// Why this decision was made.
-    /// Examples: <c>"Attribute:ClientExclude"</c>, <c>"Config:NamespaceExclude"</c>, <c>"Default"</c>.
+    /// Examples: <c>"Attribute:ClientExclude"</c>, <c>"Config:Exclude"</c>, <c>"Default"</c>.
+    /// An include list gives <c>"Config:Include"</c> to a type a glob covers and
+    /// <c>"Config:IncludeByName"</c> to one an entry names by its full name; only the second
+    /// is an explicit include, like <c>"Attribute:ClientInclude"</c>.
     /// </summary>
     public required string Reason { get; init; }
 

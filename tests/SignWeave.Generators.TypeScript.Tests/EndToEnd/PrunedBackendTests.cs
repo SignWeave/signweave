@@ -1,0 +1,53 @@
+using System.Text.RegularExpressions;
+using SignWeave.Generators.TypeScript.Tests.Fixtures;
+using SignWeave.Roslyn.Extraction;
+using SignWeave.Tests.Shared;
+
+namespace SignWeave.Generators.TypeScript.Tests.EndToEnd;
+
+/// <summary>
+/// #176: the TypeScript client of a backend that leaves parts out. The types only an excluded
+/// controller, an excluded action, an excluded or streaming hub method or a header parameter
+/// uses are not generated, and the client type-checks without them.
+/// </summary>
+public sealed class PrunedBackendTests
+{
+    private static readonly Lazy<(IReadOnlyList<EmittedFile> Files, ExtractionResult Extraction)> Generated = new(Generate);
+
+    private static (IReadOnlyList<EmittedFile>, ExtractionResult) Generate()
+    {
+        var extraction = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(PrunedBackend.Source), new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "Pruned",
+            Target = "typescript",
+        });
+        var files = TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        return (files, extraction);
+    }
+
+    [TypeScriptFact]
+    public void The_Client_Type_Checks()
+        => TypeScriptCheck.AssertTypeChecks(Generated.Value.Files.Select(file => (file.RelativePath, file.Contents)));
+
+    [Fact]
+    public void No_File_Names_A_Type_Of_The_Left_Out_Parts()
+    {
+        Assert.DoesNotContain(Generated.Value.Extraction.Diagnostics, d => d.Code == "SW4002");
+        foreach (var file in Generated.Value.Files)
+        {
+            foreach (var pruned in PrunedBackend.PrunedTypes)
+                Assert.False(Regex.IsMatch(file.Contents, $@"\b{pruned}\b"), $"{file.RelativePath} names {pruned}");
+        }
+    }
+
+    [Fact]
+    public void The_Schema_Has_The_Types_The_Client_References_And_The_Included_One()
+    {
+        var schema = Generated.Value.Files.Single(f => f.RelativePath == "schema.ts").Contents;
+
+        foreach (var kept in PrunedBackend.KeptTypes)
+            Assert.Matches($@"export (interface|type|const) {kept}\b", schema);
+    }
+}

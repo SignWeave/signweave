@@ -85,10 +85,13 @@ public static class FilterResolver
                     };
                 }
 
+                // An entry without a wildcard that is the type's full name is an explicit include;
+                // a glob is only the gate the type passes (#176). The reason tells them apart.
+                var named = target.Include.Any(pattern => !pattern.Contains('*') && string.Equals(pattern, fullTypeName, StringComparison.Ordinal));
                 return new FilterDecision
                 {
                     IsIncluded = true,
-                    Reason = "Config:Include",
+                    Reason = named ? "Config:IncludeByName" : "Config:Include",
                     RenamedTo = ResolveRename(attributes, targetName, adapter),
                 };
             }

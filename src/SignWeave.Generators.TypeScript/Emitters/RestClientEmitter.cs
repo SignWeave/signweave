@@ -43,7 +43,9 @@ internal static class RestClientEmitter
         {
             foreach (var op in resource.Operations)
             {
-                foreach (var p in op.Parameters)
+                // Only what a method's signature names: a header parameter is in none, and an
+                // import for its type would be unused (TS6196 under noUnusedLocals).
+                foreach (var p in op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query))
                     CollectNamedTypes(p.Type, typeNames, names);
                 if (op.Body is not null)
                     CollectNamedTypes(op.Body.Type, typeNames, names);

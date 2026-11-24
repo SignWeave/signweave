@@ -76,7 +76,7 @@ internal static class WellKnownTypes
         IEnumerable<HubContract> hubs)
     {
         var pending = new Queue<string>(
-            ReferencedIds(registry.SnapshotOrdered(), rest, hubs)
+            registry.SnapshotOrdered().SelectMany(TypeReferences.Of).Concat(TypeReferences.Of(rest, hubs))
                 .Select(id => id.Value)
                 .Where(Catalog.ContainsKey)
                 .Distinct(StringComparer.Ordinal));
@@ -124,58 +124,5 @@ internal static class WellKnownTypes
         IsRequired = false,
         IsNullable = true,
         Filter = FilterMetadata.Empty,
-    };
-
-    private static IEnumerable<TypeId> ReferencedIds(
-        IEnumerable<TypeDefinition> types,
-        IEnumerable<RestResource> rest,
-        IEnumerable<HubContract> hubs)
-    {
-        foreach (var type in types)
-        {
-            switch (type)
-            {
-                case RecordType record:
-                    if (record.BaseType is { } baseId)
-                        yield return baseId;
-                    foreach (var id in record.Fields.SelectMany(f => NamedTargets(f.Type)))
-                        yield return id;
-                    break;
-                case UnionType union:
-                    foreach (var variant in union.Variants)
-                        yield return variant.Target;
-                    break;
-                case AliasType alias:
-                    foreach (var id in NamedTargets(alias.Target))
-                        yield return id;
-                    break;
-            }
-        }
-
-        foreach (var operation in rest.SelectMany(r => r.Operations))
-        {
-            var refs = operation.Parameters.Select(p => p.Type)
-                .Concat(operation.Body is { } body ? [body.Type] : [])
-                .Concat(operation.Responses.SelectMany(r => r.BodyTypes));
-            foreach (var id in refs.SelectMany(NamedTargets))
-                yield return id;
-        }
-
-        foreach (var method in hubs.SelectMany(h => h.ServerMethods.Concat(h.ReceiverMethods)))
-        {
-            var refs = method.Parameters.Select(p => p.Type)
-                .Concat(method.ReturnType is { } returnType ? [returnType] : []);
-            foreach (var id in refs.SelectMany(NamedTargets))
-                yield return id;
-        }
-    }
-
-    private static IEnumerable<TypeId> NamedTargets(TypeRef typeRef) => typeRef switch
-    {
-        NamedTypeRef named => named.TypeArguments.SelectMany(NamedTargets).Prepend(named.Target),
-        ArrayTypeRef array => NamedTargets(array.Element),
-        ListTypeRef list => NamedTargets(list.Element),
-        MapTypeRef map => NamedTargets(map.Key).Concat(NamedTargets(map.Value)),
-        _ => [],
     };
 }

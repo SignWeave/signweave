@@ -12,6 +12,9 @@ namespace SignWeave.Roslyn.Extraction;
 /// </summary>
 internal static class TypeGraphWalker
 {
+    /// <summary>What the id of a polymorphic base's <see cref="UnionType"/> has behind the id of its record.</summary>
+    public const string UnionIdSuffix = ":union";
+
     public static void Walk(
         IEnumerable<INamedTypeSymbol> seedTypes,
         TypeRegistry registry,
@@ -36,17 +39,28 @@ internal static class TypeGraphWalker
             if (registry.IsDefined(id))
                 continue;
 
+            // What is reported about this type is noted with it, so that it can go with the
+            // type when nothing emitted references it (#176).
+            var own = warnings is null ? null : new List<SignWeaveDiagnostic>();
+
             switch (current.TypeKind)
             {
                 case TypeKind.Enum:
-                    var enumDef = BuildEnum(current, id, serialization, filter, warnings);
+                    var enumDef = BuildEnum(current, id, serialization, filter, own);
                     if (enumDef is not null)
                         registry.Register(enumDef);
                     break;
 
                 case TypeKind.Class or TypeKind.Struct when current.IsRecord || current.TypeKind is TypeKind.Class or TypeKind.Struct:
-                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings);
+                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, own);
                     break;
+            }
+
+            if (own is { Count: > 0 })
+            {
+                registry.NoteDiagnostics(id, own);
+                foreach (var diagnostic in own)
+                    warnings!.Add(diagnostic);
             }
         }
     }
@@ -170,7 +184,7 @@ internal static class TypeGraphWalker
 
             var unionDef = new UnionType
             {
-                Id = new TypeId(id.Value + ":union"),
+                Id = new TypeId(id.Value + UnionIdSuffix),
                 Name = emittedName,
                 Namespace = recordDef.Namespace,
                 XmlDoc = recordDef.XmlDoc,

@@ -106,8 +106,12 @@ public static class SymbolExtractor
             : Analysis.AppResponses.None;
 
         // A global arm's body is a response type like any other, although no action names it.
+        var globalArmTypes = appResponses.Global.Where(g => g.Type is not null).SelectMany(g => CollectNamedTypes(g.Type!)).ToList();
+        // The walk starts from every action and hub method, whatever the target leaves out: the
+        // extractors below read the definitions, and only their result says what is emitted.
+        // What nothing emitted references is removed once they have run (#176).
         var seedTypes = CollectSeedTypes(discovery)
-            .Concat(appResponses.Global.Where(g => g.Type is not null).SelectMany(g => CollectNamedTypes(g.Type!)))
+            .Concat(globalArmTypes)
             .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation, filter, ownedAssemblies, warnings);
 
@@ -136,6 +140,13 @@ public static class SymbolExtractor
             .Where(h => h.Hub.ServerMethods.Count + h.Hub.ReceiverMethods.Count > 0)
             .OrderBy(h => h.Hub.Name, StringComparer.Ordinal)
             .ToList();
+
+        // A type is emitted when something emitted references it, or when it is included
+        // explicitly (#176). This comes before the well-known types and the collision check,
+        // which are both about what is emitted for this target.
+        UnreferencedTypes.Remove(
+            registry, filter.TargetName, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub),
+            globalArmTypes.Select(registry.GetOrCreateId), warnings);
 
         // Well-known framework types (ProblemDetails, …) enter the model only once referenced (ADR 0016).
         WellKnownTypes.RegisterReferenced(registry, filter, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub));

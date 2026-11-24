@@ -158,7 +158,9 @@ targets:
 This is the way to move to a generated client step by step: exclude the controllers a hand-written client still covers, and take them off the list one at a time.
 
 - **Prefer `exclude` for this.** `include` applies to DTOs as well: a list that names only controllers leaves their DTOs out, and the client then types them as `unknown` (warning `SW4002`). An `include` list has to cover the DTO namespaces too.
-- **The DTOs of an excluded controller are still generated** when nothing else uses them. They are unused types in `schema.ts`, not an error.
+- **The DTOs of an excluded controller go with it** when nothing else in the client uses them. A type is generated when something that is generated for the target references it: an operation, a hub method, or another generated type. The same holds for the types of a single action or hub method under `[ClientExclude]`.
+- **To keep such a type**, for example for a hand-written client that still uses it, put `[ClientInclude]` on it (for every consumer, or for the targets it names). An entry of the target's `include` list that is the type's full name, without a wildcard, does the same from the config (`"MyCompany.Api.Legacy.LegacyOrder"`; for a generic type the name without its type parameters). A type that is included explicitly in one of these two ways is generated whether or not something references it, as long as some action or hub method of the backend uses it.
+- **An `include` pattern with a wildcard keeps nothing by itself.** It says which types may be generated, not that they are wanted: a type `"MyCompany.**"` covers still goes when nothing generated references it.
 - `[ClientExclude]` on the controller does the same from the source, for every consumer or for the targets it names.
 
 ### Lower-case paths (`routeOptions.lowercaseUrls`)
@@ -228,7 +230,12 @@ To fix it, rename one side, either for every target or only for the targets that
 [ClientRename("LegacyItem", Targets = new[] { "typescript" })] // only the typescript target
 ```
 
-The check runs per target after filters and renames, so an excluded type is never reported. Some rules differ by target:
+The check runs per target after filters and renames, over the types that are generated for that target. So these are never reported:
+
+- an excluded type;
+- a type that nothing generated references: one that only an excluded controller or hub, an action or hub method under `[ClientExclude]`, a hub method that returns a stream, or a header or server-only parameter uses. This holds with an `include` list as well.
+
+A type that is included explicitly (`[ClientInclude]`, or an `include` entry that is its full name) is generated although nothing references it, and so it takes part. Some rules differ by target:
 
 - TypeScript (`typescript`, `vue`, `react`) can't overload by generic arity, so `Page` and `Page<T>` collide. The `dotnet` target allows both.
 - Names that the generator imports next to your types are reserved:
@@ -632,6 +639,7 @@ await client.Rest.Files.UploadAsync(new FilesUploadForm(new FileUpload(stream, "
 - **A REST action that returns `IAsyncEnumerable<T>`** sends a JSON array, and the client reads it whole: `T[]` in TypeScript, `IEnumerable<T>` in .NET.
 - **A hub method that returns a stream** (`IAsyncEnumerable<T>`, `ChannelReader<T>`) is left out of the generated hub clients, with warning `SW3002`; they cannot call one yet. The hub's other methods are generated. Call it on a SignalR connection, as below. The plain TypeScript and .NET hub clients are built around a connection you already have; the Vue composable, the React hook and the .NET façade keep theirs to themselves, so with those it takes a connection of your own.
 - **A hub method that takes a stream** is generated, with that parameter untyped (`unknown`, `object`) and warning `SW3003`. Pass the SignalR client's stream object: a `signalR.Subject` in TypeScript, an `IAsyncEnumerable<T>` or a `ChannelReader<T>` in .NET.
+- **The type of a stream's items is not generated for the stream's sake.** No generated signature names it, so it is in the client only when something else there uses it. For the raw call, type the item yourself, or put `[ClientInclude]` on the item type in the backend (or name it in the target's `include` list): then it is generated and you can write `connection.stream<Item>(…)` / `StreamAsync<Item>(…)` with it.
 
 ```ts
 connection.stream<number>("Counter", 3).subscribe({ next: n => console.log(n), complete() {}, error: console.error });
