@@ -48,6 +48,8 @@ public sealed class ProducesTypeTests
             // A return type that says what is written.
             [HttpGet("item")] public ActionResult<Item> Item() => new Item(1);
             [HttpPost("nothing")] public void Nothing() { }
+            [HttpDelete("gone")] public NoContentResult Gone() => NoContent();
+            [HttpGet("made")] public CreatedResult Made() => Created("/api/whole/item", new Other("made"));
         }
         """;
 
@@ -61,6 +63,7 @@ public sealed class ProducesTypeTests
 
         Assert.Equal(
             [
+                "DELETE api/whole/gone 200:Other",
                 "GET api/things/both 200:Item,404:ProblemDetails",
                 "GET api/things/content",
                 // Of [Produces] and [ProducesResponseType] for 200, the one written later wins.
@@ -73,6 +76,7 @@ public sealed class ProducesTypeTests
                 "GET api/things/typed 200:Item",
                 "GET api/whole/inherited 200:Other",
                 "GET api/whole/item 200:Other",
+                "GET api/whole/made 200:Other",
                 "GET api/whole/own 200:Item",
                 "POST api/whole/nothing 200:Other",
             ],
@@ -84,6 +88,8 @@ public sealed class ProducesTypeTests
     [InlineData("GET", "/api/things/replaced", "200 application/json {\"id\":1}")]
     [InlineData("GET", "/api/whole/item", "200 application/json {\"id\":1}")]
     [InlineData("POST", "/api/whole/nothing", "200  ")]
+    [InlineData("DELETE", "/api/whole/gone", "204  ")]
+    [InlineData("GET", "/api/whole/made", "201 application/json {\"name\":\"made\"}")]
     [InlineData("GET", "/api/things/text", "200 text/plain plain")]
     public async Task The_Server_Writes_What_The_Action_Returns_Whatever_Produces_Names(string method, string url, string answer)
     {
@@ -108,6 +114,8 @@ public sealed class ProducesTypeTests
         Assert.Contains("Task<Item> OwnAsync(", client.RestClients);
         Assert.Contains("Task<ThingsBothResult> BothAsync(", client.RestClients);
         Assert.Contains("public sealed record Ok(Item Value) : ThingsBothResult;", client.RestClients);
+        // A result class that says its status keeps it: the type is the body of that status.
+        Assert.Contains("Task<Other> MadeAsync(", client.RestClients);
     }
 
     [Fact]
@@ -118,6 +126,7 @@ public sealed class ProducesTypeTests
         Assert.Contains("Task<Item> ReplacedAsync(", client.RestClients);
         Assert.Contains("Task<Item> ItemAsync(", client.RestClients);
         Assert.Contains("Task NothingAsync(", client.RestClients);
+        Assert.Contains("Task GoneAsync(", client.RestClients);
     }
 
     [Fact]
@@ -141,6 +150,7 @@ public sealed class ProducesTypeTests
     [Theory]
     [InlineData("WholeClient", "ItemAsync", "GET /api/whole/item → Item { Id = 0 }")]
     [InlineData("WholeClient", "NothingAsync", "POST /api/whole/nothing")]
+    [InlineData("WholeClient", "GoneAsync", "DELETE /api/whole/gone")]
     public async Task The_Client_Reads_What_The_Server_Writes(string client, string method, string answer)
     {
         await using var backend = await InlineBackend.HostAsync(Backend);

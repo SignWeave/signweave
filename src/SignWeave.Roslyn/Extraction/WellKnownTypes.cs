@@ -16,6 +16,9 @@ internal static class WellKnownTypes
     private const string HttpValidationProblemDetails = "Microsoft.AspNetCore.Http.HttpValidationProblemDetails";
     private const string ValidationProblemDetails = "Microsoft.AspNetCore.Mvc.ValidationProblemDetails";
 
+    /// <summary>The id of <c>ProblemDetails</c>.</summary>
+    public static TypeId ProblemDetailsId { get; } = new(ProblemDetails);
+
     /// <summary>The id of <c>HttpValidationProblemDetails</c>, the body of a <c>ValidationProblem</c> result.</summary>
     public static TypeId HttpValidationProblemDetailsId { get; } = new(HttpValidationProblemDetails);
 

@@ -425,4 +425,38 @@ internal static class InlineBackends
             [HttpGet("lang/{culture}/hello")] public string[] Lang() => [$"Lang {RouteData.Values["culture"]}"];
         }
         """;
+
+    /// <summary>#205: actions whose return type is a concrete MVC result class.</summary>
+    public const string ResultClasses = """
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        public record Item(int Id);
+
+        [ApiController, Route("api/results")]
+        public class ResultsController : ControllerBase
+        {
+            // A fixed status and no value.
+            [HttpGet("ok")] public OkResult Ok() => base.Ok();
+            [HttpDelete("gone")] public NoContentResult Gone() => NoContent();
+            [HttpGet("empty")] public EmptyResult Empty() => new();
+            [HttpGet("missing"), ProducesResponseType<Item>(200)] public NotFoundResult Missing() => NotFound();
+            [HttpGet("conflict"), ProducesResponseType<Item>(200)] public async Task<ConflictResult> Conflict() { await Task.Yield(); return base.Conflict(); }
+
+            // A value that is only known at run time.
+            [HttpGet("item")] public OkObjectResult Item() => base.Ok(new Item(1));
+            [HttpPost("made"), ProducesResponseType<string[]>(201)] public CreatedResult Made() => Created("/api/results/item", new[] { "Made" });
+            [HttpGet("json")] public JsonResult Json() => new(new Item(3));
+            [HttpGet("object")] public ObjectResult Object() => new(new Item(4)) { StatusCode = 202 };
+            [HttpGet("missing-item"), ProducesResponseType<Item>(200)] public NotFoundObjectResult MissingItem() => NotFound(new Item(5));
+        }
+
+        [Route("plain/results")]
+        public class PlainResultsController : ControllerBase
+        {
+            [HttpGet("missing"), ProducesResponseType<Item>(200)] public NotFoundResult Missing() => NotFound();
+            [HttpDelete("gone")] public NoContentResult Gone() => NoContent();
+        }
+        """;
 }

@@ -17,6 +17,13 @@ public sealed class UnknownSuccessResponseTests
     [InlineData("public async Task<IActionResult> Export() { await Task.Yield(); return NoContent(); }")]
     [InlineData("public IResult Export() => Results.Ok(new Item(1));")]
     [InlineData("public async ValueTask<IResult> Export() { await Task.Yield(); return Results.NoContent(); }")]
+    // #205: a result class whose value, or whose status too, only the action's code knows.
+    [InlineData("public OkObjectResult Export() => Ok(new Item(1));")]
+    [InlineData("public JsonResult Export() => new(new Item(1));")]
+    [InlineData("public async Task<ObjectResult> Export() { await Task.Yield(); return StatusCode(200, new Item(1)); }")]
+    [InlineData("public ContentResult Export() => Content(\"text\");")]
+    [InlineData("public StatusCodeResult Export() => StatusCode(202);")]
+    [InlineData("public OwnResult Export() => new();")]
     public void An_Untyped_Result_Without_A_Success_Annotation_Warns(string action)
     {
         var warning = Assert.Single(Warnings($"[HttpGet] {action}"));
@@ -122,10 +129,78 @@ public sealed class UnknownSuccessResponseTests
     [InlineData("""public FileContentResult Export() => File(new byte[0], "text/csv");""")]
     [InlineData("public Item Export() => new Item(1);")]
     [InlineData("public void Export() { }")]
+    // #205: a result class with a fixed status that writes nothing.
+    [InlineData("public NoContentResult Export() => NoContent();")]
+    [InlineData("public OkResult Export() => Ok();")]
+    [InlineData("public EmptyResult Export() => new();")]
+    [InlineData("public NotFoundResult Export() => NotFound();")]
     [InlineData("public Task Export() => Task.CompletedTask;")]
     public void A_Return_Type_That_Says_What_Is_Written_Does_Not_Warn(string action)
     {
         Assert.Empty(Warnings($"[HttpGet] {action}"));
+    }
+
+    [Theory]
+    [InlineData("public NoContentResult Export() => NoContent();", 204, null)]
+    [InlineData("public OkResult Export() => Ok();", 200, null)]
+    [InlineData("public EmptyResult Export() => new();", 200, null)]
+    [InlineData("public async Task<NoContentResult> Export() { await Task.Yield(); return NoContent(); }", 204, null)]
+    // Under [ApiController] the framework writes a ProblemDetails into an empty error result.
+    [InlineData("public NotFoundResult Export() => NotFound();", 404, "Microsoft.AspNetCore.Mvc.ProblemDetails")]
+    [InlineData("public UnprocessableEntityResult Export() => UnprocessableEntity();", 422, "Microsoft.AspNetCore.Mvc.ProblemDetails")]
+    // A value only the action knows: the status of the class, without a body.
+    [InlineData("public OkObjectResult Export() => Ok(new Item(1));", 200, null)]
+    [InlineData("public CreatedAtActionResult Export() => CreatedAtAction(\"Export\", new Item(1));", 201, null)]
+    [InlineData("public AcceptedResult Export() => Accepted(new Item(1));", 202, null)]
+    [InlineData("public ConflictObjectResult Export() => Conflict(new Item(1));", 409, null)]
+    // A status only the action knows: the placeholder.
+    [InlineData("public JsonResult Export() => new(new Item(1));", 200, null)]
+    [InlineData("public ObjectResult Export() => StatusCode(200, new Item(1));", 200, null)]
+    [InlineData("public OwnResult Export() => new();", 200, null)]
+    public void A_Result_Class_Is_Its_Status_And_Never_A_Body_Of_Its_Own_Type(string action, int status, string? body)
+    {
+        var result = Extract($"[HttpGet] {action}");
+
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
+        Assert.Equal(status, arm.StatusCode);
+        Assert.Equal(body, (arm.Type as SignWeave.Core.IR.NamedTypeRef)?.Target.Value);
+        Assert.Equal(body is not null, arm.IsBodyOptional);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW4002");
+    }
+
+    [Theory]
+    [InlineData("[HttpGet, ProducesResponseType<Item>(200)] public OkObjectResult Export() => Ok(new Item(1));", 200)]
+    [InlineData("[HttpGet, ProducesResponseType<Item>(201)] public CreatedResult Export() => Created(\"/items/1\", new Item(1));", 201)]
+    [InlineData("[HttpGet, Produces(typeof(Item))] public JsonResult Export() => new(new Item(1));", 200)]
+    // A success annotation for another status replaces the placeholder, whatever its status.
+    [InlineData("[HttpGet, ProducesResponseType<Item>(200)] public CreatedResult Export() => Created(\"/items/1\", new Item(1));", 200)]
+    public void An_Annotation_Says_What_A_Result_Class_Writes(string action, int status)
+    {
+        var result = Extract(action);
+
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2006");
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
+        Assert.Equal(status, arm.StatusCode);
+        Assert.Equal("Test.Item", Assert.IsType<SignWeave.Core.IR.NamedTypeRef>(arm.Type).Target.Value);
+    }
+
+    [Fact]
+    public void A_Result_Class_With_An_Error_Status_And_A_Value_Warns_Until_Its_Status_Is_Annotated()
+    {
+        var warning = Assert.Single(Warnings("[HttpGet] public NotFoundObjectResult Export() => NotFound(new Item(1));"));
+        Assert.Contains("status 404", warning.Message);
+
+        Assert.Empty(Warnings("[HttpGet, ProducesResponseType<Item>(404)] public NotFoundObjectResult Export() => NotFound(new Item(1));"));
+    }
+
+    [Fact]
+    public void Without_ApiController_An_Empty_Error_Result_Has_No_Body()
+    {
+        var result = Extract("[HttpGet] public NotFoundResult Export() => NotFound();", apiController: false);
+
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
+        Assert.Equal(404, arm.StatusCode);
+        Assert.Null(arm.Type);
     }
 
     [Fact]
@@ -137,7 +212,7 @@ public sealed class UnknownSuccessResponseTests
     private static List<SignWeave.Core.Diagnostics.SignWeaveDiagnostic> Warnings(string action, string controllerAttributes = "")
         => Extract(action, controllerAttributes).Diagnostics.Where(d => d.Code == "SW2006").ToList();
 
-    private static ExtractionResult Extract(string action, string controllerAttributes = "")
+    private static ExtractionResult Extract(string action, string controllerAttributes = "", bool apiController = true)
     {
         var compilation = CompilationFixture.Build($$"""
             using System.Threading.Tasks;
@@ -151,7 +226,12 @@ public sealed class UnknownSuccessResponseTests
             public sealed record Item(int Id);
             public sealed record Other(string Name);
 
-            [ApiController, Route("items"){{controllerAttributes}}]
+            public sealed class OwnResult : IActionResult
+            {
+                public Task ExecuteResultAsync(ActionContext context) => Task.CompletedTask;
+            }
+
+            [{{(apiController ? "ApiController, " : "")}}Route("items"){{controllerAttributes}}]
             public sealed class ItemsController : ControllerBase
             {
                 {{action}}

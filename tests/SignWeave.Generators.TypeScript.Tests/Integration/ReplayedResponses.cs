@@ -47,8 +47,17 @@ internal static class ReplayedResponses
     /// <param name="app">The hosted backend.</param>
     /// <param name="headers">The headers of the n-th request, e.g. who calls; null for none.</param>
     /// <returns>What the script printed as the result of each call, in order.</returns>
-    public static async Task<IReadOnlyList<JsonElement>> RoundTripAsync(
+    public static Task<IReadOnlyList<JsonElement>> RoundTripAsync(
         IReadOnlyList<EmittedFile> files, string script, WebApplication app, IReadOnlyList<IReadOnlyDictionary<string, string>?> headers)
+        => RoundTripAsync(files, script, app.GetTestClient(), headers);
+
+    /// <param name="files">The generated client.</param>
+    /// <param name="script"><c>main.ts</c>.</param>
+    /// <param name="http">A client of the hosted backend.</param>
+    /// <param name="headers">The headers of the n-th request; null when no request has any.</param>
+    /// <returns>What the script printed as the result of each call, in order.</returns>
+    public static async Task<IReadOnlyList<JsonElement>> RoundTripAsync(
+        IReadOnlyList<EmittedFile> files, string script, HttpClient http, IReadOnlyList<IReadOnlyDictionary<string, string>?>? headers = null)
     {
         var generated = files.Select(file => (file.RelativePath, file.Contents)).ToList();
 
@@ -57,16 +66,19 @@ internal static class ReplayedResponses
             .Where(line => !line.StartsWith(Result, StringComparison.Ordinal))
             .Select(RecordedRequest.Parse)
             .ToList();
-        Assert.Equal(headers.Count, recorded.Count);
+        if (headers is not null)
+            Assert.Equal(headers.Count, recorded.Count);
 
         // 2. What the backend answers.
         var answers = new List<object>();
         for (var i = 0; i < recorded.Count; i++)
         {
             using var request = new HttpRequestMessage(new HttpMethod(recorded[i].Method), recorded[i].Url);
-            foreach (var (name, value) in headers[i] ?? new Dictionary<string, string>())
+            foreach (var (name, value) in headers?[i] ?? new Dictionary<string, string>())
                 request.Headers.Add(name, value);
-            using var response = await app.GetTestClient().SendAsync(request);
+            if (recorded[i].Body is { } json)
+                request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+            using var response = await http.SendAsync(request);
             answers.Add(new
             {
                 status = (int)response.StatusCode,

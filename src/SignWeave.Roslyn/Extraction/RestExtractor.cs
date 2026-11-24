@@ -578,7 +578,7 @@ internal static class RestExtractor
         // all merged by status (ADR 0017).
         // A file has no content type in its type; [Produces] can name one (ADR 0026).
         var binaryContentType = ResponseAnnotations.ProducedContentType(method, controller) ?? BinaryContentType;
-        var (handlerArms, isPlaceholder) = BuildResponses(method.ReturnType, registry, warn, binaryContentType);
+        var (handlerArms, isPlaceholder) = BuildResponses(method.ReturnType, registry, warn, binaryContentType, isApiController);
         var annotatedArms = ResponseAnnotations.Read(
             method, controller, handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry, binaryContentType);
         var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
@@ -616,14 +616,21 @@ internal static class RestExtractor
         if (appResponses.EmptyErrorsAreProblemDetails)
             responses = GlobalArms.WithProblemDetails(responses, globallyDeclared);
 
-        if (ReturnsUntypedResult(method.ReturnType) && !successIsAnnotated)
+        if (UntypedResult(method.ReturnType) is { } untyped && !(untyped.Status is >= 400 ? annotatedStatuses.Contains(untyped.Status.Value) : successIsAnnotated))
         {
+            var returnTypeName = method.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
             report?.Invoke(
                 DiagnosticCatalog.UnknownSuccessResponse,
-                $"The return type {method.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)} does not say what the action answers on success, "
-                + "and no annotation declares it, so the client expects status 200 without a body. "
-                + "Return a type that says it (ActionResult<T>, a file result, Results<…> with TypedResults), "
-                + "or declare the response with [ProducesResponseType].");
+                untyped.Status is { } status
+                    // A result class with a status and a value that only the action's code knows (#205).
+                    ? $"The return type {returnTypeName} says the status {status} but not what the action writes with it, "
+                      + $"and no annotation declares it, so the client expects status {status} without a body. "
+                      + (status >= 400 ? "Return a type that says it, " : "Return a type that says it (ActionResult<T>, Results<…> with TypedResults), ")
+                      + $"or declare the response with [ProducesResponseType<T>({status})]."
+                    : $"The return type {returnTypeName} does not say what the action answers on success, "
+                      + "and no annotation declares it, so the client expects status 200 without a body. "
+                      + "Return a type that says it (ActionResult<T>, a file result, Results<…> with TypedResults), "
+                      + "or declare the response with [ProducesResponseType].");
         }
 
         if (ReturnsProblemHttpResult(method.ReturnType) && !annotatedStatuses.Any(s => s >= 400))
@@ -697,15 +704,21 @@ internal static class RestExtractor
     /// then 200 without a body, standing in for a success nothing describes.
     /// </summary>
     private static (IReadOnlyList<RestResponse> Arms, bool IsPlaceholder) BuildResponses(
-        ITypeSymbol returnType, TypeRegistry registry, Action<string>? warn, string binaryContentType)
+        ITypeSymbol returnType, TypeRegistry registry, Action<string>? warn, string binaryContentType, bool isApiController)
     {
-        var arms = DeclaredResponses(returnType, registry, warn, binaryContentType);
+        // A result class with a status and a value only the action's code knows (#205): the
+        // status is the class's, the body is not known. For a success status that arm is the
+        // placeholder, with the status the class says.
+        if (UntypedResult(returnType) is { Status: { } status })
+            return ([new RestResponse { StatusCode = status }], status is >= 200 and < 300);
+
+        var arms = DeclaredResponses(returnType, registry, warn, binaryContentType, isApiController);
         return arms.Count > 0 ? (arms, false) : ([new RestResponse { StatusCode = 200, Type = null, ContentType = null }], true);
     }
 
     /// <summary>The arms the return type declares; none for a type that names no status.</summary>
     private static IReadOnlyList<RestResponse> DeclaredResponses(
-        ITypeSymbol returnType, TypeRegistry registry, Action<string>? warn, string binaryContentType)
+        ITypeSymbol returnType, TypeRegistry registry, Action<string>? warn, string binaryContentType, bool isApiController)
     {
         var unwrapped = UnwrapTaskLike(returnType);
 
@@ -756,8 +769,26 @@ internal static class RestExtractor
             }];
         }
 
-        // IActionResult / ActionResult / IResult (bare, untyped): no status at all.
-        if (ReturnsUntypedResult(named))
+        // A result class of MVC with a fixed status that writes nothing itself (#205):
+        // NoContentResult, OkResult, NotFoundResult, … Under [ApiController] the framework
+        // writes a ProblemDetails into such a result with an error status (its client error
+        // mapping), unless the backend turns that off: an optional body.
+        if (MvcResultClasses.Describe(named) is { IsKnown: true, Status: { } fixedStatus })
+        {
+            return [fixedStatus >= 400 && isApiController
+                ? new RestResponse
+                {
+                    StatusCode = fixedStatus,
+                    Type = new NamedTypeRef { Target = WellKnownTypes.ProblemDetailsId },
+                    IsBodyOptional = true,
+                    ContentType = "application/problem+json",
+                }
+                : new RestResponse { StatusCode = fixedStatus }];
+        }
+
+        // IActionResult / ActionResult / IResult (bare, untyped), and every result class whose
+        // status is only known at run time: no status at all.
+        if (UntypedResult(named) is not null)
             return [];
 
         // Plain T → 200/T.
@@ -855,14 +886,19 @@ internal static class RestExtractor
     }
 
     /// <summary>
-    /// Whether the action returns <c>IActionResult</c>, <c>ActionResult</c> or <c>IResult</c> itself,
-    /// possibly in a Task: the types <see cref="BuildResponses"/> can only answer with a placeholder.
+    /// What the action's return type leaves unsaid, possibly in a Task; null when it says the
+    /// whole response.
+    /// <list type="bullet">
+    ///   <item><c>IActionResult</c>, <c>ActionResult</c>, <c>IResult</c> and a result class whose
+    ///   status is only known at run time (<c>ObjectResult</c>, <c>JsonResult</c>, a class of
+    ///   the backend's own): nothing is known, and <c>Status</c> is null.</item>
+    ///   <item>A result class with a fixed status and a value (<c>OkObjectResult</c>,
+    ///   <c>CreatedResult</c>): the status is known, the body is not.</item>
+    /// </list>
+    /// <see cref="BuildResponses"/> can only answer these with an arm without a body.
     /// </summary>
-    private static bool ReturnsUntypedResult(ITypeSymbol returnType)
-        => UnwrapTaskLike(returnType) is INamedTypeSymbol named
-            && named.OriginalDefinition.ToDisplayString() is "Microsoft.AspNetCore.Mvc.IActionResult"
-                or "Microsoft.AspNetCore.Mvc.ActionResult"
-                or "Microsoft.AspNetCore.Http.IResult";
+    private static MvcResultClasses.Result? UntypedResult(ITypeSymbol returnType)
+        => UnwrapTaskLike(returnType) is { } unwrapped && MvcResultClasses.Describe(unwrapped) is { IsKnown: false } result ? result : null;
 
     private static ITypeSymbol? UnwrapTaskLike(ITypeSymbol type)
     {
