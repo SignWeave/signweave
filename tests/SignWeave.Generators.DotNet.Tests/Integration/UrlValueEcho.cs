@@ -62,6 +62,10 @@ public sealed class EchoController : ControllerBase
     public ActionResult<string[]> OfSize(Size p, [FromQuery] Size q, [FromQuery] Size? n = null, [FromQuery] Size[]? list = null)
         => Structs(v => v.ToString(), p, q, n, list);
 
+    // A constraint only a number satisfies: the member name does not match the route.
+    [HttpGet("size-number/{p:int}/{n:range(0,1)?}")]
+    public ActionResult<string[]> OfSizeNumber(Size p, Size? n = null) => new[] { p.ToString(), n?.ToString() ?? "none" };
+
     [HttpGet("marks/{p}")]
     public ActionResult<string[]> OfMarks(Marks p, [FromQuery] Marks q, [FromQuery] Marks? n = null, [FromQuery] Marks[]? list = null)
         => Structs(v => v.ToString(), p, q, n, list);

@@ -5,7 +5,7 @@ using SignWeave.Tests.Shared;
 namespace SignWeave.Generators.TypeScript.Tests.Emitters;
 
 /// <summary>
-/// #163, ADR 0029: which enums get a lookup of their C# member names, and what it contains. The
+/// #163, ADR 0029: which enums get a lookup of their C# member names or numbers, and what it contains. The
 /// backend has no enum converter in its options, so an enum is a number unless its type says
 /// otherwise. <c>EnumUrlValueRoundTripTests</c> takes the values to a model binder.
 /// </summary>
@@ -45,7 +45,12 @@ public sealed class EnumUrlValueTests
                 [HttpGet("o/{priority?}")] public ActionResult<Item> ByOptionalPriority(Priority? priority = null) => default!;
                 [HttpGet("c/{colour}")] public ActionResult<Item> ByColour(Colour colour, [FromQuery] Colour[]? list = null) => default!;
                 [HttpGet("s/{shape}")] public ActionResult<Item> ByShape(Shape shape, [FromQuery] Shape? other = null) => default!;
-                [HttpGet("n")] public ActionResult<Item> Named([FromQuery] Shape __ShapeMemberNames) => default!;
+                [HttpGet("n")] public ActionResult<Item> Named([FromQuery] Shape __ShapeMemberNames, [FromQuery] Shape __ShapeMemberNumbers) => default!;
+
+                // A constraint only a number satisfies.
+                [HttpGet("pn/{priority:int}")] public ActionResult<Item> ByPriorityNumber(Priority priority) => default!;
+                [HttpGet("sn/{shape:min(0)}")] public ActionResult<Item> ByShapeNumber(Shape shape) => default!;
+                [HttpGet("cn/{colour:range(0,1)?}")] public ActionResult<Item> ByColourNumber(Colour? colour = null) => default!;
             }
             """);
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
@@ -61,16 +66,27 @@ public sealed class EnumUrlValueTests
     private static string Client => Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
 
     [Fact]
-    public void An_Enum_The_Server_Writes_As_A_Number_Is_Looked_Up_By_Its_Number()
+    public void An_Enum_The_Server_Writes_As_A_Number_Is_Sent_As_The_Number_It_Is()
     {
-        // Of two members with one number the first one names it, as in Enum.ToString().
-        Assert.Contains("const __PriorityMemberNames: ReadonlyMap<unknown, string> = new Map<unknown, string>([[1, \"Low\"], [5, \"High\"]]);", Client);
-        Assert.Contains("path: `/items/p/${pathSegment(\"priority\", __PriorityMemberNames.get(priority) ?? priority)}`,", Client);
-        Assert.Contains("other: other == null ? undefined : __PriorityMemberNames.get(other) ?? String(other),", Client);
-        Assert.Contains("list: list == null ? undefined : list.map((v) => __PriorityMemberNames.get(v) ?? String(v)),", Client);
+        // TypeScript holds the number, and model binding reads it in every case: also for a
+        // combination of flags, a number without a member, and a member whose name another
+        // member has in another case. So it needs no lookup, with or without a constraint.
+        Assert.DoesNotContain("__PriorityMember", Client);
+        Assert.Contains("path: `/items/p/${pathSegment(\"priority\", priority)}`,", Client);
+        Assert.Contains("other: other == null ? undefined : String(other),", Client);
+        Assert.Contains("path: `/items/pn/${pathSegment(\"priority\", priority)}`,", Client);
+    }
+
+    [Fact]
+    public void Behind_A_Constraint_Only_A_Number_Satisfies_A_String_Enum_Is_Sent_By_Its_Number()
+    {
+        // Every member has an entry, by its wire name: the member name would not match the route.
+        Assert.Contains("const __ShapeMemberNumbers: ReadonlyMap<unknown, number> = new Map<unknown, number>([[\"Round\", 0], [\"four-sided\", 1]]);", Client);
+        Assert.Contains("path: `/items/sn/${pathSegment(\"shape\", __ShapeMemberNumbers.get(shape) ?? shape)}`,", Client);
+        Assert.Contains("const __ColourMemberNumbers: ReadonlyMap<unknown, number> = new Map<unknown, number>([[\"Red\", 0], [\"Green\", 1]]);", Client);
         // Whether a segment has a value is asked of the value itself.
         Assert.Contains(
-            "path: `/items/o${hasPathValue(priority) ? \"/\" + pathSegment(\"priority\", __PriorityMemberNames.get(priority) ?? priority) : \"\"}`,", Client);
+            "path: `/items/cn${hasPathValue(colour) ? \"/\" + pathSegment(\"colour\", __ColourMemberNumbers.get(colour) ?? colour) : \"\"}`,", Client);
     }
 
     [Fact]
@@ -95,7 +111,7 @@ public sealed class EnumUrlValueTests
     [Fact]
     public void A_Parameter_Named_Like_A_Lookup_Steps_Aside()
     {
-        Assert.Contains("named(__ShapeMemberNames_: Shape): Promise<Item>;", Client);
+        Assert.Contains("named(__ShapeMemberNames_: Shape, __ShapeMemberNumbers_: Shape): Promise<Item>;", Client);
         Assert.Contains("__ShapeMemberNames: __ShapeMemberNames_ == null ? undefined : __ShapeMemberNames.get(__ShapeMemberNames_) ?? String(__ShapeMemberNames_),", Client);
     }
 

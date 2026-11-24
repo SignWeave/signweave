@@ -6,7 +6,18 @@ namespace SignWeave.Routing;
 /// One part of a route template: literal text, or a <c>{placeholder}</c>. <see cref="Text"/> is
 /// the part as written in the template.
 /// </summary>
-internal sealed record RoutePart(string Text, string? ParameterName = null, bool IsCatchAll = false, bool IsOptional = false, bool HasDefault = false);
+/// <param name="Text">The part as written.</param>
+/// <param name="ParameterName">The placeholder's name; null for literal text.</param>
+/// <param name="IsCatchAll">The placeholder takes the rest of the path.</param>
+/// <param name="IsOptional">The placeholder ends with "?".</param>
+/// <param name="HasDefault">The placeholder has a default value.</param>
+/// <param name="NeedsNumber">
+/// The placeholder has a constraint that only a number satisfies (<c>int</c>, <c>long</c>,
+/// <c>decimal</c>, <c>double</c>, <c>float</c>, <c>min</c>, <c>max</c>, <c>range</c>). A value
+/// that has a name and a number, an enum, has to be sent as its number to match the route.
+/// </param>
+internal sealed record RoutePart(
+    string Text, string? ParameterName = null, bool IsCatchAll = false, bool IsOptional = false, bool HasDefault = false, bool NeedsNumber = false);
 
 /// <summary>
 /// Where a placeholder that takes a path value stands in the path, which decides what its value
@@ -178,7 +189,52 @@ internal static class RouteTemplate
             name.ToString(),
             isCatchAll,
             IsOptional: rest.EndsWith("?"),
-            HasDefault: HasDefaultValue(rest));
+            HasDefault: HasDefaultValue(rest),
+            NeedsNumber: HasNumericConstraint(rest));
+    }
+
+    /// <summary>
+    /// The inline constraints of ASP.NET Core's default constraint map that a number satisfies
+    /// and other text does not. A constraint the application registers itself is not known here.
+    /// </summary>
+    private static readonly string[] NumericConstraints = ["int", "long", "decimal", "double", "float", "min", "max", "range"];
+
+    /// <summary>
+    /// Whether one of the constraints after the name is numeric. A constraint starts at a ":"
+    /// outside of another constraint's arguments, and the default value ends them.
+    /// </summary>
+    private static bool HasNumericConstraint(ReadOnlySpan<char> afterName)
+    {
+        var depth = 0;
+        var start = -1;
+        for (var i = 0; i <= afterName.Length; i++)
+        {
+            var c = i < afterName.Length ? afterName[i] : '\0';
+            if (c == '(')
+                depth++;
+            else if (c == ')')
+                depth--;
+
+            // The name of a constraint ends at its arguments, at the next constraint, at the
+            // default value, at the optional marker and at the end.
+            var ends = i == afterName.Length || c == '(' && depth == 1 || depth == 0 && c is ':' or '=' or '?';
+            if (ends && start >= 0)
+            {
+                var name = afterName[start..i];
+                foreach (var numeric in NumericConstraints)
+                {
+                    if (name.Equals(numeric, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                start = -1;
+            }
+
+            if (depth == 0 && c == '=')
+                return false;
+            if (depth == 0 && c == ':')
+                start = i + 1;
+        }
+        return false;
     }
 
     /// <summary>An "=" outside a constraint's arguments starts the default value.</summary>

@@ -388,7 +388,12 @@ internal static class RestClientEmitter
         var parameter = CSharpIdentifier.Escape(p.Name);
         // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
         var nullable = p.IsNullable || !p.IsRequired;
-        var text = UrlValue.Text(nullable ? UrlValue.Unwrap(parameter, p.Type, model) : parameter, p.Type, model);
+        var unwrapped = nullable ? UrlValue.Unwrap(parameter, p.Type, model) : parameter;
+        // A member name does not match a placeholder whose constraint only a number satisfies
+        // ({status:int}), so there an enum is written by its number (#163).
+        var text = slot.Part.NeedsNumber && p.Type is NamedTypeRef named && UrlValue.IsEnum(named, model)
+            ? UrlValue.EnumNumber(unwrapped)
+            : UrlValue.Text(unwrapped, p.Type, model);
         var name = "\"" + p.Name + "\"";
 
         if (slot.Part.IsCatchAll)

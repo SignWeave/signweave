@@ -71,6 +71,64 @@ public sealed class EnumUrlBindingTests
         Assert.Equal(["NextDay", "PickUp", "Standard"], await Echo(http, "/deliveries?kind=1&other=2&list=0"));
     }
 
+    [Theory]
+    [InlineData("number")]
+    [InlineData("ranged")]
+    public async Task A_Member_Name_Does_Not_Match_A_Route_Whose_Constraint_Only_A_Number_Satisfies(string route)
+    {
+        await using var app = await StartAsync("snake_case");
+        var http = app.GetTestClient();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync($"/deliveries/{route}/NextDay")).StatusCode);
+        Assert.Equal(["NextDay"], await Echo(http, $"/deliveries/{route}/1"));
+    }
+
+    [Theory]
+    // Every built-in constraint a number satisfies and a member name does not.
+    [InlineData("int")]
+    [InlineData("long")]
+    [InlineData("decimal")]
+    [InlineData("double")]
+    [InlineData("float")]
+    [InlineData("min(0)")]
+    [InlineData("max(9)")]
+    [InlineData("range(0,9)")]
+    public async Task The_Constraints_Only_A_Number_Satisfies(string constraint)
+    {
+        await using var app = await StartAsync("snake_case", routes => routes.MapGet("/probe/{value:" + constraint + "}", (string value) => value));
+        var http = app.GetTestClient();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/probe/NextDay")).StatusCode);
+        Assert.Equal("1", await http.GetStringAsync("/probe/1"));
+    }
+
+    [Theory]
+    // The other built-in constraints a member name can satisfy.
+    [InlineData("alpha")]
+    [InlineData("minlength(1)")]
+    [InlineData("maxlength(20)")]
+    [InlineData("length(1,20)")]
+    [InlineData("required")]
+    [InlineData("nonfile")]
+    public async Task The_Constraints_A_Member_Name_Satisfies(string constraint)
+    {
+        await using var app = await StartAsync("snake_case", routes => routes.MapGet("/probe/{value:" + constraint + "}", (string value) => value));
+        var http = app.GetTestClient();
+
+        Assert.Equal("NextDay", await http.GetStringAsync("/probe/NextDay"));
+    }
+
+    [Fact]
+    public async Task Of_Two_Members_That_Differ_Only_By_Case_A_Name_Is_Read_As_The_First_And_A_Number_As_Its_Own()
+    {
+        await using var app = await StartAsync("snake_case");
+        var http = app.GetTestClient();
+
+        Assert.Equal(["Ab", "AB"], await Echo(http, "/casing?first=1&second=2"));
+        // "AB" is read as the first member that matches without regard to case.
+        Assert.Equal(["Ab", "Ab"], await Echo(http, "/casing?first=Ab&second=AB"));
+    }
+
     private static async Task<string[]> Echo(HttpClient http, string url) => (await http.GetFromJsonAsync<string[]>(url))!;
 
     private static MultipartFormDataContent Form(params (string Key, string Value)[] fields)
@@ -81,7 +139,7 @@ public sealed class EnumUrlBindingTests
         return form;
     }
 
-    private static async Task<WebApplication> StartAsync(string policy)
+    private static async Task<WebApplication> StartAsync(string policy, Action<WebApplication>? map = null)
     {
         var naming = policy == "snake_case" ? JsonNamingPolicy.SnakeCaseLower : JsonNamingPolicy.KebabCaseLower;
         var builder = WebApplication.CreateBuilder();
@@ -96,7 +154,24 @@ public sealed class EnumUrlBindingTests
 
         var app = builder.Build();
         app.MapControllers();
+        map?.Invoke(app);
         await app.StartAsync();
         return app;
     }
+}
+
+/// <summary>Two members whose names differ only by case, for the test of that name.</summary>
+public enum Casing
+{
+    Ab = 1,
+    AB = 2,
+}
+
+[Microsoft.AspNetCore.Mvc.ApiController]
+[Microsoft.AspNetCore.Mvc.Route("casing")]
+public sealed class CasingController : Microsoft.AspNetCore.Mvc.ControllerBase
+{
+    [Microsoft.AspNetCore.Mvc.HttpGet]
+    public string[] Get([Microsoft.AspNetCore.Mvc.FromQuery] Casing first, [Microsoft.AspNetCore.Mvc.FromQuery] Casing second)
+        => [first.ToString(), second.ToString()];
 }

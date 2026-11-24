@@ -40,6 +40,13 @@ public sealed class DeliveriesController : ControllerBase
     [HttpGet("letters/{kind:alpha}")]
     public ActionResult<string[]> ByConstrainedPath(Delivery kind) => new[] { kind.ToString() };
 
+    /// <summary>A constraint only a number satisfies: the member name does not match the route.</summary>
+    [HttpGet("number/{kind:int}")]
+    public ActionResult<string[]> ByNumber(Delivery kind) => new[] { kind.ToString() };
+
+    [HttpGet("ranged/{kind:range(0,2)?}")]
+    public ActionResult<string[]> ByRange(Delivery? kind = null) => new[] { kind?.ToString() ?? "none" };
+
     [HttpGet]
     public ActionResult<string[]> ByQuery([FromQuery] Delivery kind, [FromQuery] Delivery? other = null, [FromQuery] Delivery[]? list = null)
         => new[] { kind.ToString(), other?.ToString() ?? "none" }.Concat((list ?? []).Select(v => v.ToString())).ToArray();

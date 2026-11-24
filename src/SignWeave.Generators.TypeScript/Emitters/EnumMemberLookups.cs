@@ -6,21 +6,27 @@ using SignWeave.Core.IR;
 namespace SignWeave.Generators.TypeScript.Emitters;
 
 /// <summary>
-/// The lookups from an enum value as TypeScript holds it to the C# member name (#163, ADR 0029).
+/// The lookups from an enum value as TypeScript holds it to what a request has to say for it:
+/// the C# member name, or the member's number (#163, ADR 0029).
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-///   <item>TypeScript holds a string enum by its wire name and an integer enum by its number.
-///   Model binding reads a path, query or form value by the member name: it knows neither the
-///   naming policy nor <c>[JsonStringEnumMemberName]</c>.</item>
+///   <item>TypeScript holds a string enum by its wire name. Model binding reads a path, query or
+///   form value by the member name: it knows neither the naming policy nor
+///   <c>[JsonStringEnumMemberName]</c>. So a wire name is looked up.</item>
+///   <item>TypeScript holds an integer enum by its number, which model binding reads in every
+///   case, so it is written as it is.</item>
+///   <item>Behind a route constraint only a number satisfies (<c>{status:int}</c>) the member
+///   name does not match the route. There a wire name is looked up for the member's number.</item>
 ///   <item>A lookup is a module-level <c>Map</c> in <c>rest-client.ts</c>. Only the enums a
-///   client writes get one, and only where a value differs from its member name.</item>
-///   <item>A value without an entry is written as it is: a member whose wire name is its name,
-///   and a number without a member, such as a combination of flags, which binding reads too.</item>
+///   client writes get one. A value without an entry is written as it is.</item>
 /// </list>
 /// </remarks>
 internal sealed class EnumMemberLookups
 {
+    private const string NamesSuffix = "MemberNames";
+    private const string NumbersSuffix = "MemberNumbers";
+
     private readonly Dictionary<TypeId, EnumType> _enums;
     private readonly TypeNameResolver _typeNames;
     private readonly SortedDictionary<string, string> _declarations = new(StringComparer.Ordinal);
@@ -33,21 +39,23 @@ internal sealed class EnumMemberLookups
 
     /// <summary>Whether <paramref name="name"/> could be the name of a lookup; a parameter of that name would hide it.</summary>
     public static bool IsLookupName(string name)
-        => name.StartsWith("__", StringComparison.Ordinal) && name.EndsWith("MemberNames", StringComparison.Ordinal);
+        => name.StartsWith("__", StringComparison.Ordinal)
+           && (name.EndsWith(NamesSuffix, StringComparison.Ordinal) || name.EndsWith(NumbersSuffix, StringComparison.Ordinal));
 
     /// <summary>
     /// The text of <paramref name="value"/> as model binding reads it: the member name for an
     /// enum that has a lookup, else <c>String(value)</c>.
     /// </summary>
     public string Text(TypeRef type, string value)
-        => For(type) is { } lookup ? $"{lookup}.get({value}) ?? String({value})" : $"String({value})";
+        => Names(type) is { } lookup ? $"{lookup}.get({value}) ?? String({value})" : $"String({value})";
 
     /// <summary>
     /// <paramref name="value"/> for a runtime helper that takes any value and writes it with
-    /// <c>String()</c>: the member name for an enum that has a lookup, else the value itself.
+    /// <c>String()</c>: the member name for an enum that has a lookup, or its number where
+    /// <paramref name="asNumber"/> asks for it, else the value itself.
     /// </summary>
-    public string Raw(TypeRef type, string value)
-        => For(type) is { } lookup ? $"{lookup}.get({value}) ?? {value}" : value;
+    public string Raw(TypeRef type, string value, bool asNumber = false)
+        => (asNumber ? Numbers(type) : Names(type)) is { } lookup ? $"{lookup}.get({value}) ?? {value}" : value;
 
     /// <summary>Emits the lookups that were asked for, in the order of their names.</summary>
     public void AppendDeclarations(StringBuilder sb)
@@ -56,47 +64,67 @@ internal sealed class EnumMemberLookups
             sb.AppendLine(declaration).AppendLine();
     }
 
-    /// <summary>The name of the lookup for <paramref name="type"/>, or null when it is no enum or needs none.</summary>
-    private string? For(TypeRef type)
+    /// <summary>The lookup of member names for <paramref name="type"/>, or null when it is no enum or needs none.</summary>
+    private string? Names(TypeRef type)
     {
         if (type is not NamedTypeRef named || !_enums.TryGetValue(named.Target, out var enumType))
             return null;
 
-        var entries = Entries(enumType);
+        return Declare(
+            enumType, NamesSuffix, "string", "names", "which model binding reads in a path, a query and a form",
+            Entries(enumType, m => m.WireName != m.Name, m => JsonSerializer.Serialize(m.Name)));
+    }
+
+    /// <summary>The lookup of member numbers for <paramref name="type"/>, or null when it is no enum or needs none.</summary>
+    private string? Numbers(TypeRef type)
+    {
+        if (type is not NamedTypeRef named || !_enums.TryGetValue(named.Target, out var enumType))
+            return null;
+
+        return Declare(
+            enumType, NumbersSuffix, "number", "numbers", "for a route whose constraint only a number satisfies",
+            Entries(enumType, _ => true, m => m.IntegerValue.ToString(CultureInfo.InvariantCulture)));
+    }
+
+    private string? Declare(EnumType enumType, string suffix, string valueType, string what, string why, List<string> entries)
+    {
         if (entries.Count == 0)
             return null;
 
         var typeName = _typeNames.Resolve(enumType.Id);
-        var name = "__" + typeName + "MemberNames";
+        var name = "__" + typeName + suffix;
         _declarations[name] =
-            $"/** The C# member names of {typeName}, which model binding reads in a path, a query and a form (ADR 0029). */\n"
-            + $"const {name}: ReadonlyMap<unknown, string> = new Map<unknown, string>([{string.Join(", ", entries)}]);";
+            $"/** The C# member {what} of {typeName}, {why} (ADR 0029). */\n"
+            + $"const {name}: ReadonlyMap<unknown, {valueType}> = new Map<unknown, {valueType}>([{string.Join(", ", entries)}]);";
         return name;
     }
 
-    private static List<string> Entries(EnumType enumType)
+    /// <summary>
+    /// One entry per value TypeScript can hold for a member and that is not what is sent anyway:
+    /// its wire name where the enum is a string (and <paramref name="needsEntry"/> says so), and
+    /// its explicit name, which a property-level string converter writes whatever the enum's own
+    /// format is (ADR 0023). A number TypeScript holds is sent as it is and has no entry.
+    /// </summary>
+    private static List<string> Entries(EnumType enumType, Func<EnumMember, bool> needsEntry, Func<EnumMember, string> value)
     {
         var entries = new List<string>();
         var keys = new HashSet<string>(StringComparer.Ordinal);
-        void Add(string key, string memberName)
+        void Add(string key, EnumMember member)
         {
             if (keys.Add(key))
-                entries.Add($"[{key}, {JsonSerializer.Serialize(memberName)}]");
+                entries.Add($"[{JsonSerializer.Serialize(key)}, {value(member)}]");
         }
 
-        foreach (var member in enumType.Members)
+        if (enumType.WireFormat is StringEnumWireFormat)
         {
-            if (enumType.WireFormat is IntegerEnumWireFormat)
-                Add(member.IntegerValue.ToString(CultureInfo.InvariantCulture), member.Name);
-            else if (member.WireName != member.Name)
-                Add(JsonSerializer.Serialize(member.WireName), member.Name);
+            foreach (var member in enumType.Members.Where(needsEntry))
+                Add(member.WireName, member);
         }
 
-        // A property-level string converter writes the explicit name whatever the enum's own format (ADR 0023).
         foreach (var member in enumType.Members)
         {
             if (member.ExplicitWireName is { } explicitName && explicitName != member.Name)
-                Add(JsonSerializer.Serialize(explicitName), member.Name);
+                Add(explicitName, member);
         }
 
         return entries;

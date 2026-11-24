@@ -25,6 +25,9 @@ public sealed class EnumUrlValueRoundTripTests
             await deliveries.byQuery("standard");
             await deliveries.byQuery("pick-up", null, []);
             await deliveries.byForm({ kind: "pick-up", list: ["next_day", "standard"] });
+            await deliveries.byNumber("next_day");
+            await deliveries.byRange("pick-up");
+            await deliveries.byRange();
         }
 
         void main();
@@ -49,6 +52,10 @@ public sealed class EnumUrlValueRoundTripTests
                 "GET /deliveries?kind=Standard",
                 "GET /deliveries?kind=PickUp",
                 "POST /deliveries/form",
+                // A constraint only a number satisfies: the member's number.
+                "GET /deliveries/number/1",
+                "GET /deliveries/ranged/2",
+                "GET /deliveries/ranged",
             ],
             requests.Select(r => r.Method + " " + r.Url));
         Assert.Equal(
@@ -59,6 +66,9 @@ public sealed class EnumUrlValueRoundTripTests
                 ["Standard", "none"],
                 ["PickUp", "none"],
                 ["PickUp", "NextDay", "Standard"],
+                ["NextDay"],
+                ["PickUp"],
+                ["none"],
             ],
             echoed);
     }

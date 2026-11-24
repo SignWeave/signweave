@@ -63,6 +63,18 @@ public sealed class UrlValueRoundTripTests : IClassFixture<UrlValueRoundTripTest
     }
 
     [Fact]
+    public async Task An_Enum_Behind_A_Constraint_Only_A_Number_Satisfies_Is_Sent_As_Its_Number()
+    {
+        // "Large" does not match {p:int}; the request would be answered with 404.
+        var size = _backend.Client.GetTypes().Single(t => t.Name == "Size");
+        var small = Enum.Parse(size, "Small");
+        var large = Enum.Parse(size, "Large");
+
+        Assert.Equal(["Large", "Small"], await Call("OfSizeNumberAsync", ("p", large), ("n", small)));
+        Assert.Equal(["Small", "none"], await Call("OfSizeNumberAsync", ("p", small), ("n", null)));
+    }
+
+    [Fact]
     public async Task A_Combination_Of_Flags_Is_Sent_As_Its_Number()
     {
         // The generated enum has no [Flags], so a combination has no name; binding reads the number.

@@ -82,11 +82,9 @@ public sealed class FormUploadEmitterTests
                         if (form.title != null) __form.append("title", String(form.title));
                         for (const __value of form.attachments ?? []) __form.append("attachments", __value);
                         for (const __value of form.tags ?? []) __form.append("tags", String(__value));
-                        __form.append("kind", __KindMemberNames.get(form.kind) ?? String(form.kind));
+                        __form.append("kind", String(form.kind));
                         if (form["x-trace"] != null) __form.append("x-trace", String(form["x-trace"]));
             """, client);
-        // An enum is written by its C# member name, which form binding reads (#163).
-        Assert.Contains("const __KindMemberNames: ReadonlyMap<unknown, string> = new Map<unknown, string>([[0, \"Report\"]]);", client);
         Assert.Contains("                body: __form,", client);
         Assert.DoesNotContain("Content-Type", client);
     }

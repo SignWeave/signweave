@@ -39,6 +39,30 @@ public sealed class RouteTemplateTests
     public void Reads_Constraint_Arguments_And_Escaped_Braces(string template, string expected)
         => Assert.Equal(expected, Describe(template));
 
+    [Theory]
+    // The built-in constraints a number satisfies and a name does not.
+    [InlineData("{id:int}", true)]
+    [InlineData("{id:long}", true)]
+    [InlineData("{id:decimal}", true)]
+    [InlineData("{id:double}", true)]
+    [InlineData("{id:float}", true)]
+    [InlineData("{id:min(1)}", true)]
+    [InlineData("{id:max(9)}", true)]
+    [InlineData("{id:range(1,9)}", true)]
+    [InlineData("{id:required:int?}", true)]
+    [InlineData("{id:INT=1}", true)]
+    // Text satisfies these, and a constraint of the application's own is not known.
+    [InlineData("{id}", false)]
+    [InlineData("{id:alpha}", false)]
+    [InlineData("{id:minlength(1):maxlength(9)}", false)]
+    [InlineData("{id:regex(^int$)}", false)]
+    [InlineData("{id:regex(a:int)}", false)]
+    [InlineData("{id:guid}", false)]
+    [InlineData("{id:slug}", false)]
+    [InlineData("{id=int}", false)]
+    public void Tells_Whether_A_Constraint_Lets_Only_A_Number_Through(string template, bool expected)
+        => Assert.Equal(expected, Assert.Single(RouteTemplate.Parse(template)).NeedsNumber);
+
     [Fact]
     public void A_Placeholder_Keeps_Its_Text_As_Written()
     {

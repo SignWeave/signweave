@@ -46,6 +46,12 @@ internal static class UrlValue
     };
 
     /// <summary>
+    /// A string expression for the number of an enum value, for a path segment whose route
+    /// constraint only a number satisfies. <paramref name="value"/> is not null.
+    /// </summary>
+    public static string EnumNumber(string value) => $"{value}.ToString(\"D\")";
+
+    /// <summary>
     /// <see cref="Text"/> for a value that can be null where the expression runs: the empty
     /// string for null.
     /// </summary>
