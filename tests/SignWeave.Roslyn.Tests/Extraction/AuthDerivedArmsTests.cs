@@ -146,6 +146,51 @@ public sealed class AuthDerivedArmsTests
         Assert.Equal([200, 401], Statuses(resource, "Refresh"));
     }
 
+    private const string OwnAttributes = """
+        public sealed class RequirePermissionAttribute(string permission)
+            : System.Attribute, IAuthorizationRequirementData, IAuthorizationRequirement
+        {
+            public string Permission { get; } = permission;
+            public System.Collections.Generic.IEnumerable<IAuthorizationRequirement> GetRequirements() { yield return this; }
+        }
+        public sealed class StaffOnlyAttribute : System.Attribute, IAuthorizeData
+        {
+            public string? Policy { get; set; }
+            public string? Roles { get; set; } = "staff";
+            public string? AuthenticationSchemes { get; set; }
+        }
+        """;
+
+    [Theory]
+    // #119: an attribute that only carries requirements, on the action and on the controller …
+    [InlineData("", "RequirePermission(\"items.delete\"), ")]
+    [InlineData("RequirePermission(\"items.delete\"), ", "")]
+    // … next to a bare [Authorize] …
+    [InlineData("Authorize, ", "RequirePermission(\"items.delete\"), ")]
+    // … and an IAuthorizeData that is no AuthorizeAttribute.
+    [InlineData("", "StaffOnly, ")]
+    [InlineData("StaffOnly, ", "")]
+    public void An_Attribute_That_Is_No_AuthorizeAttribute_Derives_401_And_403(string controllerAttributes, string actionAttributes)
+    {
+        var resource = Extract(OwnAttributes + $$"""
+            [{{controllerAttributes}}ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [{{actionAttributes}}HttpDelete] public Results<NoContent, NotFound> Delete() => default!; }
+            """);
+
+        Assert.Equal([204, 401, 403, 404], Statuses(resource, "Delete"));
+    }
+
+    [Fact]
+    public void AllowAnonymous_Wins_Over_Requirement_Data()
+    {
+        var resource = Extract(OwnAttributes + """
+            [RequirePermission("items.delete"), ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [AllowAnonymous, HttpDelete] public Results<NoContent, NotFound> Delete() => default!; }
+            """);
+
+        Assert.Equal([204, 404], Statuses(resource, "Delete"));
+    }
+
     [Fact]
     public void Single_Response_Operation_Becomes_Multi_Status_When_Authentication_Is_Required()
     {

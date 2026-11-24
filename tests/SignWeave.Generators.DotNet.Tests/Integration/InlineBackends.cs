@@ -565,6 +565,79 @@ internal static class InlineBackends
         """;
 
     /// <summary>
+    /// #119: authorization from attributes that are no <c>AuthorizeAttribute</c>: one that only
+    /// carries requirements (<c>IAuthorizationRequirementData</c>), and ones that implement
+    /// <c>IAuthorizeData</c> themselves.
+    /// </summary>
+    public const string RequirementData = """
+        using Microsoft.AspNetCore.Authorization;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        // Carries its requirement itself: no policy, no IAuthorizeData.
+        [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
+        public sealed class RequirePermissionAttribute(string permission) : Attribute, IAuthorizationRequirementData, IAuthorizationRequirement
+        {
+            public string Permission { get; } = permission;
+
+            public IEnumerable<IAuthorizationRequirement> GetRequirements()
+            {
+                yield return this;
+            }
+        }
+
+        public sealed class PermissionHandler : AuthorizationHandler<RequirePermissionAttribute>
+        {
+            protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, RequirePermissionAttribute requirement)
+            {
+                if (context.User.IsInRole(requirement.Permission))
+                    context.Succeed(requirement);
+                return Task.CompletedTask;
+            }
+        }
+
+        // IAuthorizeData without AuthorizeAttribute: a role, and nothing but "authenticated".
+        public sealed class StaffOnlyAttribute : Attribute, IAuthorizeData
+        {
+            public string? Policy { get; set; }
+            public string? Roles { get; set; } = "staff";
+            public string? AuthenticationSchemes { get; set; }
+        }
+
+        public sealed class SignedInAttribute : Attribute, IAuthorizeData
+        {
+            public string? Policy { get; set; }
+            public string? Roles { get; set; }
+            public string? AuthenticationSchemes { get; set; }
+        }
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+                => services.AddSingleton<IAuthorizationHandler, PermissionHandler>();
+        }
+
+        [ApiController, Route("api")]
+        public class GuardedController : ControllerBase
+        {
+            [HttpGet("perm"), RequirePermission("writer")] public string[] Perm() => ["Perm"];
+            [HttpGet("staff"), StaffOnly] public string[] Staff() => ["Staff"];
+            [HttpGet("signed"), SignedIn] public string[] Signed() => ["Signed"];
+            [HttpGet("open"), RequirePermission("writer"), AllowAnonymous] public string[] Open() => ["Open"];
+            [HttpGet("free")] public string[] Free() => ["Free"];
+        }
+
+        [ApiController, Route("api/whole"), RequirePermission("writer")]
+        public class WholeController : ControllerBase
+        {
+            [HttpGet("inherited")] public string[] Inherited() => ["Inherited"];
+            [HttpGet("open"), AllowAnonymous] public string[] Open() => ["Open"];
+        }
+        """;
+
+    /// <summary>
     /// Review of #214: one action per feature whose own tests switch the validation arm off (a
     /// form upload, a query object, URL values, an enum behind a route constraint), for round
     /// trips with the default configuration.

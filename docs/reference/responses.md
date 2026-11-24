@@ -71,10 +71,10 @@ In .NET the result is an abstract record `<Resource><Action>Result` with one nes
 
 ## 401 and 403 from `[Authorize]`
 
-The authentication/authorization middleware answers before your action runs, so its 401 and 403 aren't in the action's `Results<…>`. SignWeave derives them from the same metadata ASP.NET evaluates: `[Authorize]` and subclasses of `AuthorizeAttribute` on the action, the controller and its base classes.
+The authentication/authorization middleware answers before your action runs, so its 401 and 403 aren't in the action's `Results<…>`. SignWeave derives them from the same metadata ASP.NET evaluates, on the action, the controller and its base classes: `[Authorize]` and subclasses of `AuthorizeAttribute`, an attribute of your own that implements `IAuthorizeData`, and one that carries its requirements itself (`IAuthorizationRequirementData`).
 
 - **401 (no body):** added when the endpoint requires authentication.
-- **403 (no body):** added as well when there is an authorization requirement: a `Policy`, `Roles`, or a custom `AuthorizeAttribute` subclass. `[Authorize]` alone, or with only `AuthenticationSchemes`, can't produce a 403.
+- **403 (no body):** added as well when there is an authorization requirement: a `Policy`, `Roles`, a custom `AuthorizeAttribute` subclass or `IAuthorizeData` attribute, or an attribute with `IAuthorizationRequirementData`. `[Authorize]` alone, or with only `AuthenticationSchemes`, can't produce a 403.
 - **`[AllowAnonymous]`:** anywhere, it removes both.
 - **Merging:** derived arms merge with your own arms of the same status. A `ForbidHttpResult` in the handler and a derived 403 become one arm.
 - **Single-response endpoints become results:** an endpoint that used to return a bare `T` now returns a status-discriminated result, so callers handle 401 explicitly instead of catching an exception.
@@ -296,5 +296,3 @@ public IActionResult Delete(Guid id) => ...;
   - **A status only the action's code knows** (`ObjectResult`, `JsonResult`, `ContentResult`, `StatusCodeResult`, a redirect, a result class of your own): an untyped result, as above.
 - **`[Produces(typeof(T))]` and `[Produces<T>]`** say what an untyped result writes on success, on the action or on the controller: `IActionResult` with `[Produces(typeof(ItemDto))]` has the body `ItemDto`. They change nothing for an action whose return type says its response (`ActionResult<T>`, `void`, `NoContentResult`): the server writes what the action returns, whatever the attribute names. `[ProducesResponseType]` for a success status wins over it. `[Produces("application/json")]` with content types alone declares nothing, and neither does one for a content type that is no JSON.
 - **Not read:** `[ProducesDefaultResponseType]` and API conventions.
-
-**Not covered yet:** attributes that implement only `IAuthorizationRequirementData` derive no 401 or 403 (#119).

@@ -14,6 +14,7 @@ internal static class AuthorizationArms
 {
     private const string AuthorizeAttribute = "Microsoft.AspNetCore.Authorization.AuthorizeAttribute";
     private const string AuthorizeData = "Microsoft.AspNetCore.Authorization.IAuthorizeData";
+    private const string RequirementData = "Microsoft.AspNetCore.Authorization.IAuthorizationRequirementData";
     private const string AllowAnonymous = "Microsoft.AspNetCore.Authorization.IAllowAnonymous";
 
     /// <summary>
@@ -23,7 +24,9 @@ internal static class AuthorizationArms
     /// </summary>
     /// <remarks>
     /// Collects the effective metadata like MVC does: the action plus the controller and its
-    /// base classes (the attributes are <c>Inherited = true</c>, <c>AllowMultiple = true</c>).
+    /// base classes (the attributes are <c>Inherited = true</c>, <c>AllowMultiple = true</c>):
+    /// every attribute that implements <c>IAuthorizeData</c>, whether or not it derives from
+    /// <c>AuthorizeAttribute</c>, or <c>IAuthorizationRequirementData</c>.
     /// Policies are not resolved, so a named policy that only requires an authenticated user
     /// still yields 403 — a declared arm that never occurs is harmless; a missing one is not.
     /// A fallback policy and a <c>RequireAuthorization()</c> convention on the controllers are no
@@ -54,7 +57,12 @@ internal static class AuthorizationArms
         if (attributes.Any(a => Implements(a.AttributeClass, AllowAnonymous)))
             return [];
 
-        var authorize = attributes.Where(a => Implements(a.AttributeClass, AuthorizeData)).ToList();
+        // An attribute that carries its requirements itself (IAuthorizationRequirementData,
+        // ASP.NET Core 8) is authorization metadata like [Authorize] with a policy (#119): the
+        // middleware challenges nobody and forbids a caller that fails the requirement.
+        var authorize = attributes
+            .Where(a => Implements(a.AttributeClass, AuthorizeData) || Implements(a.AttributeClass, RequirementData))
+            .ToList();
         var required = authorize.Count == 0
             ? RequiredAuthorization.None
             : authorize.Any(HasRequirement) ? RequiredAuthorization.Policy : RequiredAuthorization.Authenticated;
@@ -72,9 +80,11 @@ internal static class AuthorizationArms
     }
 
     /// <summary>
-    /// A requirement beyond "is authenticated": a policy, a role set, or any authorize-data
-    /// attribute other than <c>AuthorizeAttribute</c> itself — custom subclasses typically set
-    /// <c>Policy</c> in their constructor. <c>AuthenticationSchemes</c> alone is not one.
+    /// A requirement beyond "is authenticated": a policy, a role set, or any attribute other
+    /// than <c>AuthorizeAttribute</c> itself: a subclass, which typically sets <c>Policy</c> in
+    /// its constructor, another implementation of <c>IAuthorizeData</c>, whose properties are
+    /// what its code returns, and an attribute that carries requirements
+    /// (<c>IAuthorizationRequirementData</c>). <c>AuthenticationSchemes</c> alone is not one.
     /// </summary>
     private static bool HasRequirement(AttributeData attribute)
     {

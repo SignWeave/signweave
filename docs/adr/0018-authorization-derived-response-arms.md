@@ -12,6 +12,10 @@ Authentication and authorization middleware answer 401 and 403 before a controll
 ## Decision
 
 1. **Effective authorization per REST operation.** The extractor collects `[Authorize]` and every subclass of `AuthorizeAttribute` from three places: the action, the controller, and the controller's base classes. The attribute is `Inherited = true` and `AllowMultiple = true`. `[AllowAnonymous]` on the action, the controller or a base class overrides everything, matching the authorization middleware.
+
+   **Attributes that are no `AuthorizeAttribute` (#119).** What the middleware evaluates is not the class but two interfaces, and both are collected:
+   - `IAuthorizeData`, also on an attribute of the backend's own that does not derive from `AuthorizeAttribute`. Its `Policy` and `Roles` are what its code returns, so it counts as a requirement like a subclass does (decision 2): 401 and 403.
+   - `IAuthorizationRequirementData` (ASP.NET Core 8): an attribute that carries its requirements itself, without a policy name. The middleware adds them to the endpoint's policy. `RequirementDataAuthorizationTests` asks a real pipeline: nobody is challenged (401), an authenticated caller that fails the requirement is forbidden (403), on the action and on the controller, and `[AllowAnonymous]` still wins. Such an attribute was not collected at all, so its operations had no derived arm.
 2. **Derived arms:**
    - **401, no body:** added when the operation requires authentication.
    - **403, no body:** added when it also has an authorization requirement. A requirement means any of these: `Policy` is set; `Roles` is set; the attribute is a subclass of `AuthorizeAttribute`. Custom subclasses typically encode a policy in their constructor.

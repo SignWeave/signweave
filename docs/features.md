@@ -98,7 +98,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 
 | Feature | TypeScript | Vue | React | .NET | Notes |
 |---|---|---|---|---|---|
-| 401 and 403 arms from `[Authorize]`, a fallback policy and `RequireAuthorization` | Partial | Partial | Partial | Partial | For REST operations. Attributes that implement only `IAuthorizationRequirementData` are missed (#119). |
+| 401 and 403 arms from `[Authorize]`, a fallback policy and `RequireAuthorization` | Partial | Partial | Partial | Partial | For REST operations. Also from attributes that implement `IAuthorizeData` or `IAuthorizationRequirementData` themselves. |
 | Sending a bearer token with REST requests | Yes | Yes | Yes | Yes | `headers` of the shipped adapter; `AccessTokenProvider` of the façade. |
 | Renewing a token after a 401 and repeating the request | Yes | Yes | Yes | No | `onUnauthorized` of the shipped adapter. In .NET the 401 is an arm, and renewing is your code. |
 | A bearer token for a hub connection | Yes | Yes | Yes | Yes | SignalR's `accessTokenFactory`, as an option in Vue and React. .NET: `AccessTokenProvider`, and `RestartAsync` after the token changed. |
