@@ -9,6 +9,12 @@ namespace SignWeave.Generators.TypeScript.Emitters;
 /// Renders schema.ts from <see cref="Model.Types"/>: records → interfaces,
 /// enums → string-literal unions, unions → discriminated unions, generics
 /// preserved.
+/// <para>
+/// A type is emitted in the shape of the direction it is used in (ADR 0033): the request shape
+/// where it is only sent, else the response shape. A type with two shapes is emitted in both,
+/// the response shape under its name and the request shape right after it under its name with
+/// <see cref="TypeNameResolver.RequestSuffix"/>.
+/// </para>
 /// </summary>
 internal static class SchemaEmitter
 {
@@ -85,16 +91,19 @@ internal static class SchemaEmitter
                     // Base of a polymorphic hierarchy — the UnionType carries the name.
                     break;
                 case RecordType record:
-                    AppendRecord(sb, record, propertyNaming, typeNames, ownedIds, baseOfVariant, recordsById, enumsById);
+                    foreach (var direction in ShapesOf(record, typeNames))
+                        AppendRecord(sb, record, direction, propertyNaming, typeNames, ownedIds, baseOfVariant, recordsById, enumsById);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, typeNames);
                     break;
                 case UnionType union:
-                    AppendUnion(sb, union, typeNames);
+                    foreach (var direction in ShapesOf(union, typeNames))
+                        AppendUnion(sb, union, direction, typeNames);
                     break;
                 case AliasType alias:
-                    AppendAlias(sb, alias, typeNames, ownedIds);
+                    foreach (var direction in ShapesOf(alias, typeNames))
+                        AppendAlias(sb, alias, direction, typeNames, ownedIds);
                     break;
                     // PrimitiveType: skip — primitives are inlined via TypeRenderer.
             }
@@ -103,9 +112,26 @@ internal static class SchemaEmitter
         return sb.ToString();
     }
 
+    /// <summary>
+    /// The shapes a type is emitted in, each named by its direction: both for a type with two
+    /// shapes, the response shape first; the request shape for a type that is only sent; none
+    /// for a record that is only a base; else the response shape.
+    /// </summary>
+    private static TypeDirections[] ShapesOf(TypeDefinition type, TypeNameResolver typeNames)
+    {
+        // A record that is only a base is named by nothing: its fields are in the interfaces of
+        // the records derived from it, which are flattened.
+        if (typeNames.Shapes.IsOnlyABase(type))
+            return [];
+        if (typeNames.Shapes.HasTwoShapes(type.Id))
+            return [TypeDirections.Received, TypeDirections.Sent];
+        return [type.Directions == TypeDirections.Sent ? TypeDirections.Sent : TypeDirections.Received];
+    }
+
     private static void AppendRecord(
         StringBuilder sb,
         RecordType record,
+        TypeDirections direction,
         NamingConvention propertyNaming,
         TypeNameResolver typeNames,
         HashSet<TypeId> ownedIds,
@@ -115,7 +141,7 @@ internal static class SchemaEmitter
     {
         DocComments.Append(sb, record.XmlDoc, record.Obsolete);
 
-        var name = typeNames.Resolve(record.Id);
+        var name = typeNames.Resolve(record.Id, direction);
         sb.Append("export interface ").Append(name);
 
         if (record.TypeParameters.Count > 0)
@@ -131,14 +157,17 @@ internal static class SchemaEmitter
         var baseFields = baseOfVariant.TryGetValue(record.Id.Value, out var baseTypeId)
             ? GetBaseFields(baseTypeId, baseOfVariant, recordsById)
             : [];
-        var allFields = baseFields.Count > 0 ? baseFields.Concat(record.Fields) : record.Fields;
+        // A field the record redeclares stands in for the base's (ADR 0033).
+        var allFields = TypeShapes.Merge(baseFields.Concat(record.Fields));
 
-        foreach (var field in allFields)
+        // The fields of this shape: what the server reads where the type is sent, what it writes
+        // where the type is received, and optional as that direction has it (ADR 0033).
+        foreach (var field in allFields.Where(f => TypeShapes.IsIn(f, direction)))
         {
             DocComments.Append(sb, field.XmlDoc, obsolete: null, indent: "    ");
             var nameOut = Naming.FieldName(field, propertyNaming);
-            var typeExpr = EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds);
-            var optionalMark = field.IsRequired ? "" : "?";
+            var typeExpr = EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds, direction);
+            var optionalMark = TypeShapes.IsOptionalIn(field, direction) ? "?" : "";
             var nullSuffix = field.IsNullable ? " | null" : "";
             sb.Append("    ").Append(nameOut).Append(optionalMark).Append(": ").Append(typeExpr).Append(nullSuffix).AppendLine(";");
         }
@@ -147,7 +176,7 @@ internal static class SchemaEmitter
         // parses with `JSON.parse(...) as T`, so they can only be an index signature; derived
         // interfaces repeat it because their base fields are flattened in, not inherited.
         if (FindAdditionalProperties(record, baseOfVariant, recordsById) is { } extra)
-            sb.Append("    [key: string]: ").Append(TypeRenderer.Render(extra.ValueType, typeNames, ownedIds)).AppendLine(";");
+            sb.Append("    [key: string]: ").Append(TypeRenderer.Render(extra.ValueType, typeNames, ownedIds, direction)).AppendLine(";");
 
         sb.AppendLine("}").AppendLine();
     }
@@ -238,10 +267,10 @@ internal static class SchemaEmitter
         }
     }
 
-    private static void AppendUnion(StringBuilder sb, UnionType union, TypeNameResolver typeNames)
+    private static void AppendUnion(StringBuilder sb, UnionType union, TypeDirections direction, TypeNameResolver typeNames)
     {
         DocComments.Append(sb, union.XmlDoc, union.Obsolete);
-        var name = typeNames.Resolve(union.Id);
+        var name = typeNames.Resolve(union.Id, direction);
 
         sb.Append("export type ").Append(name).Append(" =");
 
@@ -251,7 +280,7 @@ internal static class SchemaEmitter
             sb.AppendLine();
             sb.Append(first ? "    " : "    | ");
             sb.Append("({ ").Append(union.Discriminator.PropertyName).Append(": \"").Append(variant.Discriminator).Append("\" } & ");
-            sb.Append(typeNames.Resolve(variant.Target));
+            sb.Append(typeNames.Resolve(variant.Target, direction));
             sb.Append(')');
             first = false;
         }
@@ -259,10 +288,10 @@ internal static class SchemaEmitter
         sb.AppendLine(";").AppendLine();
     }
 
-    private static void AppendAlias(StringBuilder sb, AliasType alias, TypeNameResolver typeNames, HashSet<TypeId> ownedIds)
+    private static void AppendAlias(StringBuilder sb, AliasType alias, TypeDirections direction, TypeNameResolver typeNames, HashSet<TypeId> ownedIds)
     {
         DocComments.Append(sb, alias.XmlDoc, alias.Obsolete);
-        sb.Append("export type ").Append(typeNames.Resolve(alias.Id))
-          .Append(" = ").Append(TypeRenderer.Render(alias.Target, typeNames, ownedIds)).AppendLine(";").AppendLine();
+        sb.Append("export type ").Append(typeNames.Resolve(alias.Id, direction))
+          .Append(" = ").Append(TypeRenderer.Render(alias.Target, typeNames, ownedIds, direction)).AppendLine(";").AppendLine();
     }
 }

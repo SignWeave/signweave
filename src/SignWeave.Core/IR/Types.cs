@@ -16,7 +16,36 @@ public abstract record TypeDefinition
 
     public SourceLocation? Source { get; init; }
 
+    /// <summary>
+    /// The directions the type is used in, for the target the model was extracted for
+    /// (ADR 0033). <see cref="TypeDirections.None"/> when no position names the type. In an
+    /// extracted model that is a record that is only the base of other records: it has no shape
+    /// of its own, and its fields are part of theirs. On any other type, as in a model built by
+    /// hand, adapters take it as used in both.
+    /// </summary>
+    public TypeDirections Directions { get; init; }
+
     public required FilterMetadata Filter { get; init; }
+}
+
+/// <summary>
+/// Where a type is used, seen from the client (ADR 0033). A type is <see cref="Sent"/> when it
+/// is reachable from a request body, a query object, a form member, a path or query parameter or
+/// a parameter of a hub method the client invokes; it is <see cref="Received"/> when it is
+/// reachable from a response body, the result of a hub method or a parameter of a receiver
+/// event. A type inherits the directions of every type that references it through a field that
+/// crosses the wire in that direction.
+/// </summary>
+[Flags]
+public enum TypeDirections
+{
+    None = 0,
+
+    /// <summary>The client sends it and the server reads it: the type has a request shape.</summary>
+    Sent = 1,
+
+    /// <summary>The server writes it and the client receives it: the type has a response shape.</summary>
+    Received = 2,
 }
 
 /// <summary>A built-in primitive (string, int, Guid, DateTime, ...).</summary>

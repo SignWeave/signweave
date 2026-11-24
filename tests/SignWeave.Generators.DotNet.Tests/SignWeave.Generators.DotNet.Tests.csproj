@@ -52,6 +52,8 @@
     <EmbeddedResource Include="Integration\ErrorBodiesBackend.cs" LogicalName="ErrorBodiesBackend.cs" />
     <!-- Likewise the backend of AppWideResponsesRoundTripTests. -->
     <EmbeddedResource Include="Integration\AppWideResponsesBackend.cs" LogicalName="AppWideResponsesBackend.cs" />
+    <!-- Likewise the backend of ShapeConsistencyTests. -->
+    <EmbeddedResource Include="Integration\ShapeEcho.cs" LogicalName="ShapeEcho.cs" />
   </ItemGroup>
 
   <ItemGroup>

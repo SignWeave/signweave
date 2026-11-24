@@ -1,0 +1,118 @@
+using Microsoft.CodeAnalysis;
+
+namespace SignWeave.Roslyn.Analysis;
+
+/// <summary>
+/// Whether System.Text.Json reads a property from a payload and whether it writes it into one
+/// (ADR 0033), with the serializer's default settings. A property it does neither with never
+/// crosses the wire.
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+///   <item><b>Written:</b> the property has a public getter, or a getter and
+///   <c>[JsonInclude]</c>.</item>
+///   <item><b>Read:</b> it has a public setter (<c>init</c> counts), or a setter and
+///   <c>[JsonInclude]</c>; or the constructor the serializer creates the object through has a
+///   parameter of its name; or it is a collection or an object without a setter on which the
+///   property or its type asks for <c>JsonObjectCreationHandling.Populate</c>.</item>
+///   <item><b>[JsonIgnore]:</b> without a condition, or with <c>Always</c>, neither;
+///   <c>WhenReading</c> not read; <c>WhenWriting</c> not written. The other conditions are about
+///   single values and leave both alone.</item>
+/// </list>
+/// Whether a member is read is a fact about the member <b>and the type that is deserialized</b>:
+/// the constructor is the one of that type, so a getter-only member a base declares is read for
+/// a derived type whose constructor binds it, and not for the base alone, or the reverse.
+/// The premise is <c>JsonMemberPremiseTests</c>, which asks the real serializer.
+/// </remarks>
+internal static class JsonMemberAccess
+{
+    private const string JsonIgnoreAttribute = "System.Text.Json.Serialization.JsonIgnoreAttribute";
+    private const string JsonIncludeAttribute = "System.Text.Json.Serialization.JsonIncludeAttribute";
+    private const string JsonConstructorAttribute = "System.Text.Json.Serialization.JsonConstructorAttribute";
+    private const string CreationHandlingAttribute = "System.Text.Json.Serialization.JsonObjectCreationHandlingAttribute";
+
+    // The values of System.Text.Json.Serialization.JsonIgnoreCondition.
+    private const int IgnoreAlways = 1;
+    private const int IgnoreWhenWriting = 4;
+    private const int IgnoreWhenReading = 5;
+
+    // The value of System.Text.Json.Serialization.JsonObjectCreationHandling.Populate.
+    private const int Populate = 1;
+
+    /// <param name="property">The property, declared by <paramref name="type"/> or by one of its bases.</param>
+    /// <param name="type">The type the serializer reads or writes.</param>
+    public static (bool IsRead, bool IsWritten) Of(IPropertySymbol property, INamedTypeSymbol type)
+    {
+        var condition = IgnoreCondition(property);
+        if (condition == IgnoreAlways)
+            return (false, false);
+
+        var included = Has(property, JsonIncludeAttribute);
+
+        var isWritten = condition != IgnoreWhenWriting
+            && property.GetMethod is { } getter
+            && (included || getter.DeclaredAccessibility == Accessibility.Public);
+
+        var isRead = condition != IgnoreWhenReading
+            && (property.SetMethod is { } setter
+                ? included || setter.DeclaredAccessibility == Accessibility.Public
+                : IsConstructorParameter(property, type) || IsPopulated(property, type));
+
+        return (isRead, isWritten);
+    }
+
+    /// <summary>
+    /// The value of <c>[JsonIgnore(Condition = …)]</c> on the property, <c>Always</c> for the
+    /// attribute without one, or null without the attribute.
+    /// </summary>
+    public static int? IgnoreCondition(IPropertySymbol property)
+    {
+        var attribute = property.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == JsonIgnoreAttribute);
+        if (attribute is null)
+            return null;
+        return attribute.NamedArguments.FirstOrDefault(n => n.Key == "Condition").Value.Value is int condition ? condition : IgnoreAlways;
+    }
+
+    /// <summary>
+    /// The serializer passes a value to the constructor it uses for every parameter whose name
+    /// is a property's, without regard to case. It uses the constructor with
+    /// <c>[JsonConstructor]</c>, else a public one without parameters, else the only public one.
+    /// </summary>
+    private static bool IsConstructorParameter(IPropertySymbol property, INamedTypeSymbol type)
+        => DeserializationConstructor(type)?.Parameters.Any(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase)) == true;
+
+    private static IMethodSymbol? DeserializationConstructor(INamedTypeSymbol type)
+    {
+        if (type.InstanceConstructors.FirstOrDefault(c => Has(c, JsonConstructorAttribute)) is { } marked)
+            return marked;
+
+        var accessible = type.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).ToList();
+        if (type.TypeKind == TypeKind.Struct || accessible.Any(c => c.Parameters.Length == 0))
+            return null;
+        return accessible is [var only] ? only : null;
+    }
+
+    /// <summary>
+    /// With <c>Populate</c> the serializer fills the collection or the object a property without
+    /// a setter already holds. A value and an array cannot be filled.
+    /// </summary>
+    private static bool IsPopulated(IPropertySymbol property, INamedTypeSymbol type)
+    {
+        if (property.GetMethod is null
+            || !property.Type.IsReferenceType
+            || property.Type.SpecialType == SpecialType.System_String
+            || property.Type is IArrayTypeSymbol)
+        {
+            return false;
+        }
+
+        return CreationHandling(property) is { } own ? own == Populate : CreationHandling(type) == Populate;
+    }
+
+    private static int? CreationHandling(ISymbol symbol)
+        => symbol.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == CreationHandlingAttribute)
+            ?.ConstructorArguments.FirstOrDefault().Value as int?;
+
+    private static bool Has(ISymbol symbol, string attribute)
+        => symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == attribute);
+}

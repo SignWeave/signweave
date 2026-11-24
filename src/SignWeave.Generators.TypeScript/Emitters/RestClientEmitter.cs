@@ -46,13 +46,13 @@ internal static class RestClientEmitter
                 // Only what a method's signature names: a header parameter is in none, and an
                 // import for its type would be unused (TS6196 under noUnusedLocals).
                 foreach (var p in op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query))
-                    CollectNamedTypes(p.Type, typeNames, names);
+                    CollectNamedTypes(p.Type, typeNames, names, TypeDirections.Sent);
                 if (op.Body is not null)
-                    CollectNamedTypes(op.Body.Type, typeNames, names);
+                    CollectNamedTypes(op.Body.Type, typeNames, names, TypeDirections.Sent);
                 foreach (var field in op.Form?.Fields ?? [])
-                    CollectNamedTypes(field.Type, typeNames, names);
+                    CollectNamedTypes(field.Type, typeNames, names, TypeDirections.Sent);
                 foreach (var body in op.Responses.SelectMany(r => r.BodyTypes))
-                    CollectNamedTypes(body, typeNames, names);
+                    CollectNamedTypes(body, typeNames, names, TypeDirections.Received);
             }
         }
         return names.Count > 0
@@ -60,24 +60,24 @@ internal static class RestClientEmitter
             : "";
     }
 
-    private static void CollectNamedTypes(TypeRef typeRef, TypeNameResolver typeNames, SortedSet<string> names)
+    private static void CollectNamedTypes(TypeRef typeRef, TypeNameResolver typeNames, SortedSet<string> names, TypeDirections direction)
     {
         switch (typeRef)
         {
             case NamedTypeRef named:
-                names.Add(typeNames.Resolve(named.Target));
+                names.Add(typeNames.Resolve(named.Target, direction));
                 foreach (var arg in named.TypeArguments)
-                    CollectNamedTypes(arg, typeNames, names);
+                    CollectNamedTypes(arg, typeNames, names, direction);
                 break;
             case ArrayTypeRef arr:
-                CollectNamedTypes(arr.Element, typeNames, names);
+                CollectNamedTypes(arr.Element, typeNames, names, direction);
                 break;
             case ListTypeRef list:
-                CollectNamedTypes(list.Element, typeNames, names);
+                CollectNamedTypes(list.Element, typeNames, names, direction);
                 break;
             case MapTypeRef map:
-                CollectNamedTypes(map.Key, typeNames, names);
-                CollectNamedTypes(map.Value, typeNames, names);
+                CollectNamedTypes(map.Key, typeNames, names, direction);
+                CollectNamedTypes(map.Value, typeNames, names, direction);
                 break;
         }
     }
@@ -510,7 +510,7 @@ internal static class RestClientEmitter
 
         // Body or form, if any — always required.
         if (op.Body is not null)
-            parts.Add(names.Body + ": " + TypeRenderer.Render(op.Body.Type, typeNames));
+            parts.Add(names.Body + ": " + TypeRenderer.Render(op.Body.Type, typeNames, direction: TypeDirections.Sent));
         else if (op.Form is not null)
             parts.Add(names.Form + ": " + FormType(op.Form, typeNames));
 
@@ -529,7 +529,7 @@ internal static class RestClientEmitter
         if (form.IsRaw)
             return "FormData";
         var members = form.Fields.Select(f =>
-            Key(f.Name) + (f.IsRequired ? ": " : "?: ") + TypeRenderer.Render(f.Type, typeNames) + (f.IsNullable ? " | null" : ""));
+            Key(f.Name) + (f.IsRequired ? ": " : "?: ") + TypeRenderer.Render(f.Type, typeNames, direction: TypeDirections.Sent) + (f.IsNullable ? " | null" : ""));
         return "{ " + string.Join("; ", members) + " }";
     }
 
@@ -608,7 +608,7 @@ internal static class RestClientEmitter
 
     private static string BuildParameterDecl(RestParameter p, TypeNameResolver typeNames, RestMethodNames names)
     {
-        var typeExpr = TypeRenderer.Render(p.Type, typeNames);
+        var typeExpr = TypeRenderer.Render(p.Type, typeNames, direction: TypeDirections.Sent);
         var nullSuffix = p.IsNullable ? " | null" : "";
         var optional = p.IsRequired ? "" : "?";
         return $"{names.Parameter(p)}{optional}: {typeExpr}{nullSuffix}";

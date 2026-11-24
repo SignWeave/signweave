@@ -107,6 +107,14 @@ internal static class FormFields
             if (property.IsStatic || property.IsIndexer || property.DeclaredAccessibility != Accessibility.Public || property.GetMethod is null)
                 continue;
 
+            // Model binding sets a value, a file and an array through the setter, and never
+            // without one; a collection it fills in place (ADR 0033, QueryObjectBindingTests).
+            if (property.SetMethod is not { DeclaredAccessibility: Accessibility.Public }
+                && (!IsCollection(property.Type) || property.Type is IArrayTypeSymbol))
+            {
+                continue;
+            }
+
             var name = NameOf(property, char.ToLowerInvariant(property.Name[0]) + property.Name[1..]);
             var nullable = NullabilityAnalyzer.IsNullable(property);
             var required = NullabilityAnalyzer.IsRequired(property, dto) && !nullable;

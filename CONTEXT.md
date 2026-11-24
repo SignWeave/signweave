@@ -96,6 +96,22 @@ _Avoid_: stream method, streaming invocation (that is the call, not the method)
 A framework type with a fixed wire contract that every generated client provides, independent of include/exclude rules (e.g. `ProblemDetails`).
 _Avoid_: built-in type, framework type (framework types in general are not emitted)
 
+**Direction**:
+How a type is used, seen from the client: sent (the client sends it, the server reads it) or received (the server writes it, the client receives it). A type has the directions of every position that reaches it.
+_Avoid_: input/output (when meaning the direction), inbound/outbound
+
+**Request shape**:
+What a type has where it is sent: the fields the server reads, each optional where a payload does not need its key.
+_Avoid_: input shape, write model
+
+**Response shape**:
+What a type has where it is received: the fields the server writes.
+_Avoid_: output shape, read model
+
+**Input type**:
+The second type the TypeScript family emits for a type that is used in both directions and whose two shapes differ. It has the request shape and the type's name with the suffix `Input`; the type's own name has the response shape.
+_Avoid_: request type (a type that is only sent keeps its name), DTO
+
 **Wire name**:
 The name a property or an enum member has in the JSON the server writes. It is the C# name unless a naming policy or an explicit name on the member changes it.
 _Avoid_: JSON name, serialized name

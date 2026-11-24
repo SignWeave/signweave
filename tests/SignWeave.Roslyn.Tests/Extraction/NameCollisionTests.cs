@@ -537,6 +537,110 @@ public sealed class NameCollisionTests
         }
         """;
 
+    // ── The request shape of a type with two shapes (ADR 0033) ──
+
+    [Theory]
+    [InlineData("typescript")]
+    [InlineData("vue")]
+    [InlineData("react")]
+    public void The_Input_Type_Of_A_Type_With_Two_Shapes_Collides_With_A_Type_Of_That_Name(string target)
+    {
+        var ex = Assert.Throws<ExtractionException>(() => Extract(CompilationFixture.Build(CustomerAndCustomerInput()), target));
+
+        Assert.Equal(
+            $"Type name collision for target '{target}': 'Test.Customer' (its request shape) and 'Test.CustomerInput' would both be emitted as 'CustomerInput'. "
+            + "Rename one of them with " + Hint,
+            ex.Message);
+    }
+
+    [Fact]
+    public void The_Net_Target_Has_No_Input_Type_That_Could_Collide()
+        => Assert.Contains(Extract(CompilationFixture.Build(CustomerAndCustomerInput()), "dotnet").Types, t => t.Name == "CustomerInput");
+
+    [Fact]
+    public void A_Type_With_One_Shape_Has_No_Input_Type_That_Could_Collide()
+    {
+        // Without the computed member the customer is the same either way.
+        var model = Extract(CompilationFixture.Build(CustomerAndCustomerInput(computed: "")), "typescript");
+
+        Assert.Equal(["Customer", "CustomerInput"], model.Types.Select(t => t.Name));
+    }
+
+    [Fact]
+    public void Renaming_The_Type_Renames_Its_Input_Type_And_Resolves_The_Collision()
+    {
+        var model = Extract(CompilationFixture.Build(CustomerAndCustomerInput(attribute: "[SignWeave.ClientRename(\"Buyer\")]")), "typescript");
+
+        Assert.Equal(["Buyer", "CustomerInput"], model.Types.Select(t => t.Name));
+    }
+
+    [Fact]
+    public void A_Target_Without_A_Known_Adapter_Gets_The_Input_Type_Rule_Too()
+        => Assert.Contains(
+            "'Test.Customer' (its request shape) and 'Test.CustomerInput' would both be emitted as 'CustomerInput'",
+            Assert.Throws<ExtractionException>(() => Extract(CompilationFixture.Build(CustomerAndCustomerInput()), "default")).Message);
+
+    [Fact]
+    public void A_Record_That_Is_Only_A_Base_Takes_No_Name_In_The_TypeScript_Family()
+    {
+        // TypeScript flattens the base into the records derived from it and emits nothing for it,
+        // neither `Entity` nor `EntityInput`; the .NET client has a record for it.
+        const string source = """
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace A
+            {
+                public abstract class Entity { public int Id { get; set; } public string Label => ""; }
+                public sealed class Product : Entity { public required string Name { get; set; } }
+            }
+
+            namespace B
+            {
+                public sealed record Entity(string Code);
+                public sealed record EntityInput(string Code);
+            }
+
+            namespace Test
+            {
+                [ApiController, Route("products")]
+                public sealed class ProductsController : ControllerBase
+                {
+                    [HttpPut] public ActionResult<A.Product> Replace(A.Product product) => throw null!;
+                    [HttpPost] public ActionResult<B.Entity> Create(B.EntityInput input) => throw null!;
+                }
+            }
+            """;
+
+        var model = Extract(CompilationFixture.Build(source), "typescript");
+        Assert.Equal(["A.Entity", "A.Product", "B.Entity", "B.EntityInput"], model.Types.Select(t => t.Id.Value));
+
+        var ex = Assert.Throws<ExtractionException>(() => Extract(CompilationFixture.Build(source), "dotnet"));
+        Assert.Contains("'A.Entity' and 'B.Entity' would both be emitted as 'Entity'", ex.Message);
+    }
+
+    private static string CustomerAndCustomerInput(string computed = "public string Display => Name;", string attribute = "") => $$"""
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Test
+        {
+            {{attribute}}
+            public sealed class Customer
+            {
+                public required string Name { get; set; }
+                {{computed}}
+            }
+
+            public sealed record CustomerInput(string Name);
+
+            [ApiController, Route("customers")]
+            public sealed class CustomersController : ControllerBase
+            {
+                [HttpPut] public ActionResult<Customer> Replace(Customer customer) => throw null!;
+                [HttpPost] public ActionResult<Customer> Create(CustomerInput input) => throw null!;
+            }
+        }
+        """;
+
     private static Model Extract(Microsoft.CodeAnalysis.Compilation compilation, string target, SignWeaveConfig? config = null)
         => SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {

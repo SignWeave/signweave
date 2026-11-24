@@ -67,5 +67,6 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0030 — A path value that can never be a route value is refused](0030-refused-path-values.md)
 - [ADR 0031 — A query object stays one parameter and is sent member by member](0031-query-objects.md)
 - [ADR 0032 — Responses the backend declares once for the whole API](0032-app-wide-responses.md)
+- [ADR 0033 — A type has a request shape and a response shape](0033-request-and-response-shapes.md)
 
 Note: [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under the number 0001 as well. It keeps that number so existing links stay valid.

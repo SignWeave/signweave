@@ -27,7 +27,8 @@ internal static class NullabilityAnalyzer
     /// True if the JSON key for this property must be present in a payload.
     /// Evaluation order (first match wins):
     /// 1. C# 11 <c>required</c> modifier ⇒ required.
-    /// 2. <c>[Required]</c> attribute (System.ComponentModel.DataAnnotations) ⇒ required.
+    /// 2. <c>[Required]</c> attribute (System.ComponentModel.DataAnnotations) or
+    ///    <c>[JsonRequired]</c>, which is to the serializer what the modifier is ⇒ required.
     /// 3. Property is a positional record parameter ⇒ required unless the
     ///    parameter declares an explicit default value (contract-additive
     ///    members appended with defaults stay optional for consumers).
@@ -88,8 +89,11 @@ internal static class NullabilityAnalyzer
         foreach (var attr in prop.GetAttributes())
         {
             var name = attr.AttributeClass?.ToDisplayString();
-            if (name == "System.ComponentModel.DataAnnotations.RequiredAttribute")
+            if (name is "System.ComponentModel.DataAnnotations.RequiredAttribute"
+                or "System.Text.Json.Serialization.JsonRequiredAttribute")
+            {
                 return true;
+            }
         }
         return false;
     }

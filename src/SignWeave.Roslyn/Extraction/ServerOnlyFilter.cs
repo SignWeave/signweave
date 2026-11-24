@@ -5,12 +5,12 @@ namespace SignWeave.Roslyn.Extraction;
 /// <summary>
 /// Predicates that decide whether a property or parameter should be stripped
 /// from the IR because it never crosses the wire (CancellationToken, the
-/// framework's request objects, services, [JsonIgnore]).
+/// framework's request objects, services). Which properties cross it, and in which direction,
+/// is <see cref="Analysis.JsonMemberAccess"/>'s to say.
 /// </summary>
 internal static class ServerOnlyFilter
 {
     private const string CancellationTokenFullName = "System.Threading.CancellationToken";
-    private const string JsonIgnoreFullName = "System.Text.Json.Serialization.JsonIgnoreAttribute";
 
     /// <summary>
     /// Parameter types the framework supplies (ADR 0026). An explicit list: any other framework type
@@ -47,17 +47,4 @@ internal static class ServerOnlyFilter
     /// </summary>
     public static bool IsCancellationToken(IParameterSymbol param)
         => param.Type.OriginalDefinition.ToDisplayString() == CancellationTokenFullName;
-
-    /// <summary>
-    /// True when the property is server-only and must NOT appear in the IR.
-    /// </summary>
-    public static bool IsServerOnly(IPropertySymbol prop)
-    {
-        foreach (var attr in prop.GetAttributes())
-        {
-            if (attr.AttributeClass?.ToDisplayString() == JsonIgnoreFullName)
-                return true;
-        }
-        return false;
-    }
 }

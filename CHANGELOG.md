@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### BREAKING
+- All targets (bug fix with a behavior change): a property the server never reads is no longer something a client has to send (ADR 0033). A getter-only property such as `public int Offset => (Page - 1) * Size;` was a required member of the generated type, although the serializer and model binding both skip it. A type now has a request shape (what the server reads) and a response shape (what it writes). (#199)
+  - **What the server reads** is what System.Text.Json does, and for a query object what model binding does: a public setter or `init`, a parameter of the constructor the serializer uses, a non-public setter with `[JsonInclude]`, a getter-only collection or object with `JsonObjectCreationHandling.Populate`. Not read: a getter-only property, a non-public setter, `[JsonIgnore(Condition = WhenReading)]`. The table is in ADR 0033.
+  - `typescript`, `vue`, `react`:
+    - **A type that is sent and received and has such a property is generated twice:** `Customer` has the response shape, the new `CustomerInput` the request shape without the property. A method that sends the type takes `CustomerInput`, also inside other types: `Page<CustomerInput>`, a field of another `Input` type, a variant of a union (`FigureInput`).
+    - **A received value can still be passed as it is:** `Customer` is assignable to `CustomerInput`. To adapt: where your code names the type of something it sends, name the `Input` type; where it builds the object, delete the properties that are gone.
+    - **A type that is only sent** (a query object, a request body) keeps its name and loses the property. A type that is only received loses a property the server never writes (`[JsonIgnore(Condition = WhenWriting)]`, a property without a public getter). A type that is the same either way is unchanged.
+    - **A type that is only included explicitly** (`[ClientInclude]`, an `include` entry by name) counts as sent and received, since nothing says how you use it: it gets its `Input` type when it has such a property.
+    - **A base that no action or hub method names has no interface any more.** TypeScript flattens a base into the interfaces derived from it, so nothing referenced `export interface Entity`; neither it nor an `EntityInput` is generated, and its name is free. A base that some signature or member names is generated as before.
+    - **`<Name>Input` can collide** with a type of that name. Generation then fails with the name-collision error, which says that the request shape of `<Name>` is what clashes; rename either type with `[ClientRename]`. A `[ClientRename]` on the type renames its `Input` type with it.
+  - `dotnet`: one record per type, as before. A record that is only sent no longer has a property the server never reads, and a record that is only received none the server never writes, so its constructor has one parameter less; delete the argument. A record that is sent and received is unchanged, and so is an explicitly included one.
+  - **Whether a property is read depends on the type that is deserialized:** a getter-only property of a base is read for a derived type whose constructor binds it (`Product(Guid id, …) : base(id)`), and stays part of what you send for that type.
+  - **`[JsonRequired]` is read** as the `required` modifier is: the member is required in what you send.
+  - **More types can disappear** (#176 continued): a type that only a property references which crosses the wire in no direction its type is used in, such as the type of a computed property of a query object; and, for a polymorphic base of which only single derived types are named, the union and the derived types nothing names.
+  - **A multipart form** no longer has a field for a member model binding never reads (a value, a file or an array without a public setter).
+  - **`[JsonIgnore]` with a condition no longer removes the property.** Every `[JsonIgnore]` did, whatever its condition. `Never`, `WhenWritingNull` and `WhenWritingDefault` leave the property on the wire, so it is a member of the generated types now (in a .NET record a new constructor parameter); `WhenReading` is in the response shape only, `WhenWriting` in the request shape only. `[JsonIgnore]` without a condition is unchanged.
+  - `SignWeave.Core`: `FieldShape` has `IsReadByServer` and `IsWrittenByServer`, `TypeDefinition` has `Directions`, and `TypeShapes` derives the two shapes for an adapter.
+
 ## [1.0.0-alpha.8] - 2026-11-24
 
 ### BREAKING

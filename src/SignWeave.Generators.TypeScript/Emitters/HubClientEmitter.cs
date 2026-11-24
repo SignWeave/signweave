@@ -33,14 +33,14 @@ internal static class HubClientEmitter
             foreach (var method in hub.ServerMethods)
             {
                 foreach (var p in method.Parameters)
-                    CollectNamedTypes(p.Type, typeNames, names);
+                    CollectNamedTypes(p.Type, typeNames, names, TypeDirections.Sent);
                 if (method.ReturnType is not null)
-                    CollectNamedTypes(method.ReturnType, typeNames, names);
+                    CollectNamedTypes(method.ReturnType, typeNames, names, TypeDirections.Received);
             }
             foreach (var method in hub.ReceiverMethods)
             {
                 foreach (var p in method.Parameters)
-                    CollectNamedTypes(p.Type, typeNames, names);
+                    CollectNamedTypes(p.Type, typeNames, names, TypeDirections.Received);
             }
         }
         return names.Count > 0
@@ -48,24 +48,24 @@ internal static class HubClientEmitter
             : "";
     }
 
-    private static void CollectNamedTypes(TypeRef typeRef, TypeNameResolver typeNames, SortedSet<string> names)
+    private static void CollectNamedTypes(TypeRef typeRef, TypeNameResolver typeNames, SortedSet<string> names, TypeDirections direction)
     {
         switch (typeRef)
         {
             case NamedTypeRef named:
-                names.Add(typeNames.Resolve(named.Target));
+                names.Add(typeNames.Resolve(named.Target, direction));
                 foreach (var arg in named.TypeArguments)
-                    CollectNamedTypes(arg, typeNames, names);
+                    CollectNamedTypes(arg, typeNames, names, direction);
                 break;
             case ArrayTypeRef arr:
-                CollectNamedTypes(arr.Element, typeNames, names);
+                CollectNamedTypes(arr.Element, typeNames, names, direction);
                 break;
             case ListTypeRef list:
-                CollectNamedTypes(list.Element, typeNames, names);
+                CollectNamedTypes(list.Element, typeNames, names, direction);
                 break;
             case MapTypeRef map:
-                CollectNamedTypes(map.Key, typeNames, names);
-                CollectNamedTypes(map.Value, typeNames, names);
+                CollectNamedTypes(map.Key, typeNames, names, direction);
+                CollectNamedTypes(map.Value, typeNames, names, direction);
                 break;
         }
     }
@@ -90,7 +90,7 @@ internal static class HubClientEmitter
         {
             DocComments.Append(sb, method.XmlDoc, method.Obsolete, indent: "    ");
             sb.Append("    ").Append(LowerFirst(method.Name)).Append('(');
-            sb.Append(BuildParameterList(method, typeNames));
+            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent));
             sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : TypeRenderer.Render(method.ReturnType, typeNames)).AppendLine(">;");
         }
 
@@ -102,7 +102,7 @@ internal static class HubClientEmitter
         {
             DocComments.Append(sb, method.XmlDoc, method.Obsolete, indent: "    ");
             sb.Append("    on").Append(method.Name).Append("(handler: (");
-            sb.Append(BuildParameterList(method, typeNames));
+            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Received));
             sb.Append(") => void): Unsubscribe;");
             sb.AppendLine();
         }
@@ -119,7 +119,7 @@ internal static class HubClientEmitter
         foreach (var method in hub.ServerMethods)
         {
             sb.Append("        ").Append(LowerFirst(method.Name)).Append('(');
-            sb.Append(BuildParameterList(method, typeNames));
+            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent));
             sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : TypeRenderer.Render(method.ReturnType, typeNames)).Append("> {");
             sb.AppendLine();
             var args = method.Parameters.Count == 0 ? "" : ", " + string.Join(", ", method.Parameters.Select(p => p.Name));
@@ -134,7 +134,7 @@ internal static class HubClientEmitter
         foreach (var method in hub.ReceiverMethods)
         {
             sb.Append("        on").Append(method.Name).Append("(handler: (");
-            sb.Append(BuildParameterList(method, typeNames));
+            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Received));
             sb.AppendLine(") => void): Unsubscribe {");
 
             // Build a wrapper that forwards positional args to the typed handler.
@@ -155,11 +155,14 @@ internal static class HubClientEmitter
         sb.AppendLine("    };").AppendLine("}").AppendLine();
     }
 
-    private static string BuildParameterList(HubMethod method, TypeNameResolver typeNames)
+    /// <param name="method">The hub method or the receiver event.</param>
+    /// <param name="typeNames">The names of the model's types.</param>
+    /// <param name="direction">Sent for a method the client invokes, received for a receiver event (ADR 0033).</param>
+    private static string BuildParameterList(HubMethod method, TypeNameResolver typeNames, TypeDirections direction)
     {
         return string.Join(", ", method.Parameters.Select(p =>
         {
-            var typeExpr = TypeRenderer.Render(p.Type, typeNames);
+            var typeExpr = TypeRenderer.Render(p.Type, typeNames, direction: direction);
             var nullSuffix = p.IsNullable ? " | null" : "";
             var optional = p.IsRequired ? "" : "?";
             return $"{p.Name}{optional}: {typeExpr}{nullSuffix}";

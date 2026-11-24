@@ -78,7 +78,8 @@ public sealed class QueryObjectRoundTripTests : IClassFixture<QueryObjectRoundTr
             ("Fixed", New("Sorting", ("Field", "f")))))),
         "explicit names" => Invoke("ItemsAsync", ("filter", Filter(("Search", "s"), ("MaxPrice", 9.5m), ("Reference", "r")))),
         "members that are not sent" => Invoke("ItemsAsync", ("filter", Filter(
-            ("Computed", "c"), ("Internal", "i"), ("Secret", "z"),
+            // What model binding never reads (Computed, Internal) is no member of the record (ADR 0033).
+            ("Secret", "z"),
             ("Sorts", new[] { New("Sorting", ("Field", "a")) }),
             ("Labels", new Dictionary<string, string> { ["k"] = "v" })))),
         "an optional object that is not passed" => Invoke("OptionalAsync", ("paging", null)),

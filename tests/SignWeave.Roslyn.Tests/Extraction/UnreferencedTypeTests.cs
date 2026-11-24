@@ -195,7 +195,8 @@ public sealed class UnreferencedTypeTests
                 public class ThingsController : ControllerBase
                 {
                     [HttpGet("shape")] public ActionResult<Shape> GetShape() => throw null!;
-                    // Only one derived type is named: its base, the union and the siblings come with it.
+                    // Only one derived type is named: its base stays for it. Nothing names the union or
+                    // the sibling, so they have no direction and go (ADR 0033).
                     [HttpGet("card")] public ActionResult<Card> GetCard() => throw null!;
                     [HttpGet("animal"), ClientExclude] public ActionResult<Animal> GetAnimal() => throw null!;
                 }
@@ -204,7 +205,7 @@ public sealed class UnreferencedTypeTests
 
         Assert.Equal(
             [
-                "Test.Card", "Test.Cash", "Test.Circle", "Test.Payment", "Test.Payment:union",
+                "Test.Card", "Test.Circle", "Test.Payment",
                 "Test.Shape", "Test.Shape:union", "Test.Square", "Test.Unit",
             ],
             TypeIds(result));

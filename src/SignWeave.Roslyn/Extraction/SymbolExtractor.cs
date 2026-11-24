@@ -151,6 +151,12 @@ public static class SymbolExtractor
         // Well-known framework types (ProblemDetails, …) enter the model only once referenced (ADR 0016).
         WellKnownTypes.RegisterReferenced(registry, filter, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub));
 
+        // Every type that is left says in which directions it is used, and what crosses the
+        // wire in none of them goes (ADR 0033).
+        TypeDirectionAnalysis.Apply(
+            registry, filter.TargetName, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub),
+            globalArmTypes.Select(registry.GetOrCreateId), warnings);
+
         var types = registry.SnapshotOrdered();
 
         // Fail before building the model if two emitted identifiers would clash for this target (#54).

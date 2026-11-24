@@ -366,7 +366,8 @@ public sealed class SchemaEmitterTests
     [Fact]
     public void Plain_Derived_Interface_Includes_Base_Fields()
     {
-        var baseDto = PlainRecord("BaseDto", null, ("BaseId", PrimitiveKind.Int32));
+        // The base is named by a position itself, so it has a direction and an interface.
+        var baseDto = PlainRecord("BaseDto", null, ("BaseId", PrimitiveKind.Int32)) with { Directions = TypeDirections.Received };
         var derivedDto = PlainRecord("DerivedDto", "BaseDto", ("Extra", PrimitiveKind.Boolean));
 
         var file = SchemaEmitter.Emit(BuildModel(baseDto, derivedDto), DefaultOptions);
@@ -375,6 +376,35 @@ public sealed class SchemaEmitterTests
         Assert.Contains("BaseId: number;", derivedBlock);
         Assert.Contains("Extra: boolean;", derivedBlock);
         Assert.Contains("export interface BaseDto {", file.Contents);
+    }
+
+    [Fact]
+    public void A_Record_That_Is_Only_A_Base_Has_No_Interface_Of_Its_Own()
+    {
+        // ADR 0033: no direction and a record derived from it. Its fields are flattened into
+        // that record, and nothing emitted names it.
+        var baseDto = PlainRecord("BaseDto", null, ("BaseId", PrimitiveKind.Int32));
+        var derivedDto = PlainRecord("DerivedDto", "BaseDto", ("Extra", PrimitiveKind.Boolean)) with { Directions = TypeDirections.Sent };
+
+        var file = SchemaEmitter.Emit(BuildModel(baseDto, derivedDto), DefaultOptions);
+
+        Assert.Contains("export interface DerivedDto {\n    BaseId: number;\n    Extra: boolean;\n}", file.Contents.ReplaceLineEndings("\n"));
+        Assert.DoesNotContain("BaseDto {", file.Contents);
+    }
+
+    [Fact]
+    public void A_Field_A_Derived_Record_Redeclares_Stands_In_For_The_Base_Field_In_Its_Place()
+    {
+        // ADR 0033: the server reads `BaseId` for the derived record and not for the base.
+        var baseDto = PlainRecord("BaseDto", null, ("BaseId", PrimitiveKind.Int32), ("Label", PrimitiveKind.String));
+        baseDto = baseDto with { Fields = [baseDto.Fields[0] with { IsReadByServer = false }, baseDto.Fields[1]] };
+        var derivedDto = PlainRecord("DerivedDto", "BaseDto", ("BaseId", PrimitiveKind.Int32), ("Extra", PrimitiveKind.Boolean)) with { Directions = TypeDirections.Sent };
+
+        var file = SchemaEmitter.Emit(BuildModel(baseDto, derivedDto), DefaultOptions);
+
+        Assert.Contains(
+            "export interface DerivedDto {\n    BaseId: number;\n    Label: string;\n    Extra: boolean;\n}",
+            file.Contents.ReplaceLineEndings("\n"));
     }
 
     [Fact]

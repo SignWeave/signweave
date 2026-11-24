@@ -73,7 +73,7 @@ internal static class UnreferencedTypes
     // The reasons FilterResolver gives an explicit include (ADR 0004): the attribute, or an
     // include entry that is the type's full name. "Config:Include" is not one: a glob that
     // covers the type is the gate it passed, not a wish to have it.
-    private static bool IsIncludedExplicitly(TypeDefinition type, string targetName)
+    internal static bool IsIncludedExplicitly(TypeDefinition type, string targetName)
         => type.Filter.PerTarget.TryGetValue(targetName, out var decision)
            && decision.Reason is "Attribute:ClientInclude" or "Config:IncludeByName";
 }
@@ -142,7 +142,8 @@ internal static class TypeReferences
     private static IEnumerable<TypeRef> QueryMemberTypes(IReadOnlyList<RestQueryMember>? members)
         => members?.SelectMany(m => QueryMemberTypes(m.Members).Prepend(m.Type)) ?? [];
 
-    private static IEnumerable<TypeId> NamedTargets(TypeRef typeRef) => typeRef switch
+    /// <summary>The named types a reference spells out: its target, type arguments and elements.</summary>
+    public static IEnumerable<TypeId> NamedTargets(TypeRef typeRef) => typeRef switch
     {
         NamedTypeRef named => named.TypeArguments.SelectMany(NamedTargets).Prepend(named.Target),
         ArrayTypeRef array => NamedTargets(array.Element),

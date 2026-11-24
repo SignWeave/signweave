@@ -356,13 +356,53 @@ await client.Rest.Items.ListAsync(new ItemFilter(Text: null, Page: 2, Order: Sor
   - the parameter has an explicit name (`[FromQuery(Name = "f")]` gives `f.Page=2`);
   - another query object or a plain query parameter of the action has the same key;
   - a key is the parameter's name or starts with it, for example a member `Term` of a parameter `term`.
-- **Not sent:** a value in a property without a public setter, and a property with `[BindNever]` or `[JsonIgnore]`. The binder does not read the first two, and the client's type does not have the third.
+- **Not sent:** a value in a property without a public setter, and a property with `[BindNever]` or `[JsonIgnore]`. The binder does not read them. The type you pass has only the second: a property the server never reads is not part of a type that is sent (see [Request and response shapes](#request-and-response-shapes)).
 - **Left out with warning `SW2007`:**
   - a collection of objects, a dictionary, an object that contains itself and a type without a known text: a flat query cannot carry them;
   - a struct: model binding does not bind one. As the `[FromQuery]` parameter itself a struct makes the action fail, so use a class or a record class;
   - an object model binding cannot create: a record with several constructors that have parameters, or a class that is no record without a constructor without parameters. As the parameter itself it makes the action fail;
   - a member with a binding source of its own (`[FromHeader]`, `[FromRoute]`, `[FromBody]`, `[FromForm]`, `[FromServices]`): the server does not read it from the query.
 - **Only an explicit `[FromQuery]`** makes an object a query object.
+
+## Request and response shapes
+
+A type does not mean the same when you send it and when you receive it (ADR 0033). The server computes some properties and never reads them:
+
+```csharp
+public sealed class Customer
+{
+    public required int Id { get; set; }
+    public required string Name { get; set; }
+    public string Display => $"{Name} #{Id}";       // written, never read
+}
+
+[HttpGet("{id}")] public ActionResult<Customer> Get(int id) => ...;
+[HttpPut("{id}")] public ActionResult<Customer> Replace(int id, Customer customer) => ...;
+```
+
+**TypeScript, Vue, React:** a type that is sent and received, and differs between the two, is generated twice. The type's name is what you receive; the name with `Input` is what you send.
+
+```ts
+export interface Customer { id: number; name: string; display: string; }
+export interface CustomerInput { id: number; name: string; }
+
+// replace(id: number, body: CustomerInput): Promise<Customer>
+const customer = await customers.get(1);
+customer.name = "changed";
+await customers.replace(customer.id, customer);                 // a Customer is a CustomerInput
+await customers.replace(2, { id: 2, name: "new" });            // nothing to make up for `display`
+```
+
+- **One type where one is enough.** A type that is only sent (a query object, a request body) or only received keeps its name, in the shape of its direction. A type that is the same either way is generated once.
+- **The `Input` type goes all the way down.** A field of `CustomerInput` whose type has two shapes is that type's `Input`, and so is an element, a dictionary value, a type argument (`Page<CustomerInput>`) and a variant of a union.
+- **What you received you can send back** without a cast, wherever the server accepts it.
+- **What the server reads** is what System.Text.Json reads: a property with a public setter or `init`, a parameter of the constructor (a positional record), a non-public setter with `[JsonInclude]`. It does not read a getter-only property, a property with a non-public setter, or one with `[JsonIgnore(Condition = JsonIgnoreCondition.WhenReading)]`. For a query object, model binding decides: it also fills a collection or an object in a property without a setter.
+- **A type you included explicitly** (`[ClientInclude]`, an `include` entry by name) and that no generated method uses counts as sent and received: nothing says how you use it, so it gets an `Input` type when the two shapes differ.
+- **A base class nothing names** has no interface: its members are in the interfaces of the types derived from it.
+- **A property a constructor binds is read:** for a positional record, and for a derived class whose constructor passes it on to its base.
+- **`<Name>Input` is a name like any other.** If your backend has a type of that name, generation fails with a [name collision](#name-collisions); rename one of the two with `[ClientRename]`. A rename of the type renames its `Input` type too.
+
+**.NET:** one record per type. A record that is only sent has no property the server never reads, and a record that is only received none the server never writes. A record that is sent and received keeps all of them, so its constructor still takes a value for `Display`, which the server ignores.
 
 ## 401 and 403 from `[Authorize]`
 

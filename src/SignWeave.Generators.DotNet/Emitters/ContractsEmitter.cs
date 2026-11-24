@@ -11,6 +11,12 @@ namespace SignWeave.Generators.DotNet.Emitters;
 /// the JSON string converter attribute, polymorphic unions are emitted as the
 /// abstract base record carrying [JsonPolymorphic] + [JsonDerivedType] attributes,
 /// generic records preserve their type parameters.
+/// <para>
+/// There is one record per type, whatever the directions it is used in (ADR 0033). A record that
+/// is used in one direction only leaves out what does not cross the wire in that direction: a
+/// record that is only sent has no property the server never reads, one that is only received
+/// none the server never writes.
+/// </para>
 /// </summary>
 internal static class ContractsEmitter
 {
@@ -41,6 +47,7 @@ internal static class ContractsEmitter
         // `object` for any NamedTypeRef whose target is a non-framework external type.
         var ownedIds = new HashSet<TypeId>(model.Types.Select(t => t.Id));
         var typeNames = TypeNameResolver.For(model);
+        var shapes = TypeShapes.For(model);
 
         // Build a quick map: TypeId → UnionType (so we know which records have polymorphism wired).
         var unionByBaseId = model.Types.OfType<UnionType>()
@@ -74,7 +81,7 @@ internal static class ContractsEmitter
             switch (type)
             {
                 case RecordType record:
-                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds);
+                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds, shapes);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, stringEnumsEnabled, typeNames);
@@ -95,7 +102,8 @@ internal static class ContractsEmitter
         IReadOnlyDictionary<string, string> baseOfVariant,
         IReadOnlyDictionary<string, RecordType> recordsById,
         TypeNameResolver typeNames,
-        HashSet<TypeId> ownedIds)
+        HashSet<TypeId> ownedIds,
+        TypeShapes shapes)
     {
         DocComment.Append(sb, record.XmlDoc, indent: "");
         ObsoleteRendering.AppendAttribute(sb, record.Obsolete, indent: "");
@@ -136,7 +144,7 @@ internal static class ContractsEmitter
         // positional property in order to forward it via `: Base(...)`, at which point the
         // compiler binds it to the inherited property rather than synthesizing a new one.
         var baseFields = baseOfVariant.TryGetValue(record.Id.Value, out var baseTypeId)
-            ? GetBaseForwardedFields(baseTypeId, baseOfVariant, recordsById)
+            ? GetBaseForwardedFields(baseTypeId, baseOfVariant, recordsById, shapes)
             : [];
 
         // Emit positional record parameters from FieldShape list (only when there are fields and the record is not abstract,
@@ -144,8 +152,11 @@ internal static class ContractsEmitter
         // primary ctor for every record with non-zero fields).
         // Forwarded base parameters bind to the inherited property, which already carries any
         // wire-name attribute; only the record's own parameters declare one.
+        // A field the record redeclares because the server reads it otherwise for this record
+        // (ADR 0033) is the base's property where the base has it: there is one record per type.
+        var forwardedNames = baseFields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         var allParameters = baseFields.Select(f => RenderRecordParameter(f, typeNames, ownedIds, forwarded: true))
-            .Concat(record.Fields.Select(f => RenderRecordParameter(f, typeNames, ownedIds, forwarded: false)))
+            .Concat(FieldsOf(record, shapes).Where(f => !forwardedNames.Contains(f.Name)).Select(f => RenderRecordParameter(f, typeNames, ownedIds, forwarded: false)))
             .ToList();
         if (allParameters.Count > 0)
         {
@@ -192,17 +203,30 @@ internal static class ContractsEmitter
     private static IReadOnlyList<FieldShape> GetBaseForwardedFields(
         string baseTypeId,
         IReadOnlyDictionary<string, string> baseOfVariant,
-        IReadOnlyDictionary<string, RecordType> recordsById)
+        IReadOnlyDictionary<string, RecordType> recordsById,
+        TypeShapes shapes)
     {
         if (!recordsById.TryGetValue(baseTypeId, out var baseRecord))
             return [];
 
         var grandBaseFields = baseOfVariant.TryGetValue(baseRecord.Id.Value, out var grandBaseTypeId)
-            ? GetBaseForwardedFields(grandBaseTypeId, baseOfVariant, recordsById)
+            ? GetBaseForwardedFields(grandBaseTypeId, baseOfVariant, recordsById, shapes)
             : [];
 
-        return grandBaseFields.Count > 0 ? grandBaseFields.Concat(baseRecord.Fields).ToList() : baseRecord.Fields;
+        return TypeShapes.Merge(grandBaseFields.Concat(FieldsOf(baseRecord, shapes)));
     }
+
+    /// <summary>
+    /// The record's own fields that are properties of the emitted record (ADR 0033): all of them,
+    /// unless the record is used in one direction only. A base's fields cross the wire in every
+    /// direction its derived records do, so what it leaves out no derived record forwards.
+    /// </summary>
+    private static IEnumerable<FieldShape> FieldsOf(RecordType record, TypeShapes shapes) => shapes.DirectionsWithDerived(record) switch
+    {
+        TypeDirections.Sent => record.Fields.Where(f => f.IsReadByServer),
+        TypeDirections.Received => record.Fields.Where(f => f.IsWrittenByServer),
+        _ => record.Fields,
+    };
 
     private static string RenderRecordParameter(FieldShape field, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, bool forwarded)
     {

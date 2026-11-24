@@ -14,10 +14,21 @@ namespace SignWeave.Roslyn.Extraction;
 /// <remarks>
 /// Runs on the per-target model, i.e. after filters and renames: excluded symbols never take
 /// part, and a target-scoped rename resolves a clash only for the targets it names.
+/// <para>
+/// The TypeScript family emits a type with two shapes twice (ADR 0033): its request shape has
+/// the type's name with <see cref="RequestSuffix"/>, which is an emitted identifier like any
+/// other and can clash like one. The .NET client has one record per type.
+/// </para>
 /// </remarks>
 internal static class NameCollisionValidator
 {
     private const string Hint = "[ClientRename(\"…\")] (optionally scoped with Targets = …).";
+
+    /// <summary>What the TypeScript family puts behind a type's name for its request shape (ADR 0033).</summary>
+    private const string RequestSuffix = "Input";
+
+    /// <summary>Behind a source name, it makes the entry of that type's request shape.</summary>
+    private const string RequestShapeMark = "\0";
 
     private enum TargetFamily
     {
@@ -151,9 +162,16 @@ internal static class NameCollisionValidator
         // ("Foo:union") are the same source type under the same name — each emitter emits only
         // one of them under that identifier — so they fold into one entry instead of colliding.
         var emitted = new SortedDictionary<string, (string Name, int Arity)>(StringComparer.Ordinal);
+        // The request shape of a type with two shapes is a second identifier of the TypeScript
+        // family (ADR 0033); a rename of the type renames it with it.
+        var shapes = family == TargetFamily.DotNet ? null : new TypeShapes(types);
         foreach (var type in types)
         {
             if (type is PrimitiveType)
+                continue;
+            // The TypeScript family flattens a base into the records derived from it and emits
+            // nothing for a record that is only a base (ADR 0033).
+            if (family == TargetFamily.TypeScript && shapes!.IsOnlyABase(type))
                 continue;
 
             var sourceName = StripUnionSuffix(type.Id.Value);
@@ -161,6 +179,9 @@ internal static class NameCollisionValidator
             emitted[sourceName] = emitted.TryGetValue(sourceName, out var existing)
                 ? (existing.Name, Math.Max(existing.Arity, arity))
                 : (type.Name, arity);
+
+            if (shapes?.HasTwoShapes(type.Id) == true)
+                emitted[sourceName + RequestShapeMark] = (type.Name + RequestSuffix, emitted[sourceName].Arity);
         }
 
         var restSignatures = rest.SelectMany(r => r.Resource.Operations).SelectMany(RestSignatureTypes).ToList();
@@ -333,7 +354,9 @@ internal static class NameCollisionValidator
 
     private static string JoinQuoted(IReadOnlyList<string> names)
     {
-        var quoted = names.Select(n => $"'{n}'").ToList();
+        var quoted = names
+            .Select(n => n.EndsWith(RequestShapeMark, StringComparison.Ordinal) ? $"'{n[..^RequestShapeMark.Length]}' (its request shape)" : $"'{n}'")
+            .ToList();
         return quoted.Count == 1
             ? quoted[0]
             : string.Join(", ", quoted.Take(quoted.Count - 1)) + " and " + quoted[^1];

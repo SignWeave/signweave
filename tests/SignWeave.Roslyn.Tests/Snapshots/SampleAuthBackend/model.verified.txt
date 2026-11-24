@@ -11,6 +11,7 @@
       Id: SampleAuthBackend.Auth.LoginRequest,
       Name: LoginRequest,
       Namespace: SampleAuthBackend.Auth,
+      Directions: Sent,
       Filter: {
         PerTarget: {
           typescript: {
@@ -28,6 +29,8 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
           Filter: {}
         },
         {
@@ -38,6 +41,8 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
           Filter: {}
         }
       ],
@@ -48,6 +53,7 @@
       Id: SampleAuthBackend.Auth.LoginResponse,
       Name: LoginResponse,
       Namespace: SampleAuthBackend.Auth,
+      Directions: Received,
       Filter: {
         PerTarget: {
           typescript: {
@@ -65,6 +71,8 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
           Filter: {}
         },
         {
@@ -75,6 +83,8 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
           Filter: {}
         }
       ],
@@ -85,6 +95,7 @@
       Id: SampleAuthBackend.Notifications.Notification,
       Name: Notification,
       Namespace: SampleAuthBackend.Notifications,
+      Directions: Received,
       Filter: {
         PerTarget: {
           typescript: {
@@ -102,6 +113,8 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
           Filter: {}
         },
         {
@@ -112,6 +125,8 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
           Filter: {}
         },
         {
@@ -122,6 +137,8 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
           Filter: {}
         },
         {
@@ -132,6 +149,8 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsReadByServer: true,
+          IsWrittenByServer: true,
           Filter: {}
         }
       ],

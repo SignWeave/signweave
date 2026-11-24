@@ -1,0 +1,247 @@
+using SignWeave.Core.Diagnostics;
+using SignWeave.Core.IR;
+
+namespace SignWeave.Roslyn.Extraction;
+
+/// <summary>
+/// Says in which directions each type of the model is used (ADR 0033), sets
+/// <see cref="TypeDefinition.Directions"/>, and removes what crosses the wire in no direction.
+/// <list type="bullet">
+///   <item><b>Sent:</b> what a request body, a path or query parameter (a query object and its
+///   members included), a form member or a parameter of a hub method the client invokes
+///   references.</item>
+///   <item><b>Received:</b> what a response body of any arm, the result of a hub method or a
+///   parameter of a receiver event references.</item>
+///   <item>A type gives its directions to the types it references: through a field the server
+///   reads for <see cref="TypeDirections.Sent"/>, through one it writes for
+///   <see cref="TypeDirections.Received"/>; a polymorphic base to its variants.</item>
+///   <item>A derived record does not make its base sent or received: no position names the
+///   base. The base's fields are the record's, though, so the types they reference get the
+///   record's directions, and the base stays in the model without a direction of its own.</item>
+///   <item>A type nothing references is in the model because it is included explicitly. Nothing
+///   says how the client uses it, so it is taken as used in both directions.</item>
+/// </list>
+/// What is left without a direction and is no base of a record that has one is referenced only
+/// through a field that does not cross the wire where its record is used. It is removed like an
+/// unreferenced type (#176), and so is every field that crosses the wire in no direction its
+/// record is used in: no shape has it.
+/// </summary>
+/// <remarks>
+/// Runs on the extracted operations and hub methods, like <see cref="UnreferencedTypes"/>: what
+/// the target leaves out gives no direction. It also completes
+/// <see cref="FieldShape.IsReadByServer"/> for query objects: the type graph is walked with the
+/// serializer's rules, and model binding reads some members the serializer does not.
+/// </remarks>
+internal static class TypeDirectionAnalysis
+{
+    public static void Apply(
+        TypeRegistry registry,
+        string targetName,
+        IEnumerable<RestResource> rest,
+        IEnumerable<HubContract> hubs,
+        IEnumerable<TypeId> globalArmTypes,
+        List<SignWeaveDiagnostic> diagnostics)
+    {
+        rest = rest.ToList();
+        hubs = hubs.ToList();
+
+        var types = MarkQueryMembers(registry.SnapshotOrdered(), rest);
+        var byId = types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal);
+        var pass = new Pass(byId);
+
+        foreach (var operation in rest.SelectMany(r => r.Operations))
+        {
+            var emitted = operation.Parameters.Where(TypeReferences.IsEmitted).ToList();
+            var sent = emitted.Select(p => p.Type)
+                .Concat(emitted.SelectMany(p => QueryMemberTypes(p.QueryMembers)))
+                .Concat(operation.Body is { } body ? [body.Type] : [])
+                .Concat(operation.Form?.Fields.Select(f => f.Type) ?? []);
+            pass.Seed(sent, TypeDirections.Sent);
+            pass.Seed(operation.Responses.SelectMany(r => r.BodyTypes), TypeDirections.Received);
+        }
+
+        // The body of a global arm is a response body even where every operation declares the
+        // status itself; without an operation there is no arm.
+        if (rest.Any(r => r.Operations.Count > 0))
+            pass.Seed(globalArmTypes.Select(id => (TypeRef)new NamedTypeRef { Target = id }), TypeDirections.Received);
+
+        foreach (var hub in hubs)
+        {
+            foreach (var method in hub.ServerMethods)
+            {
+                pass.Seed(method.Parameters.Select(p => p.Type), TypeDirections.Sent);
+                pass.Seed(method.ReturnType is { } result ? [result] : [], TypeDirections.Received);
+            }
+
+            foreach (var method in hub.ReceiverMethods)
+            {
+                pass.Seed(method.Parameters.Select(p => p.Type), TypeDirections.Received);
+                // What a receiver event returns goes back to the server.
+                pass.Seed(method.ReturnType is { } result ? [result] : [], TypeDirections.Sent);
+            }
+        }
+
+        pass.Run();
+
+        foreach (var type in types.Where(t => pass.Fields(t.Id) == TypeDirections.None && UnreferencedTypes.IsIncludedExplicitly(t, targetName)))
+        {
+            pass.Mark(type.Id.Value, TypeDirections.Sent, asBase: false);
+            pass.Mark(type.Id.Value, TypeDirections.Received, asBase: false);
+        }
+
+        pass.Run();
+
+        var removed = new HashSet<SignWeaveDiagnostic>(ReferenceEqualityComparer.Instance);
+        foreach (var type in types)
+        {
+            // The directions the type's fields cross the wire in: its own and, for a base, those
+            // of the records derived from it.
+            var crossed = pass.Fields(type.Id);
+            if (crossed == TypeDirections.None)
+            {
+                removed.UnionWith(registry.Remove(type.Id));
+                continue;
+            }
+
+            registry.Register(type is RecordType record
+                ? record with { Directions = pass.Of(type.Id), Fields = record.Fields.Where(f => Crosses(f, crossed)).ToList() }
+                : type with { Directions = pass.Of(type.Id) });
+        }
+
+        if (removed.Count > 0)
+            diagnostics.RemoveAll(removed.Contains);
+    }
+
+    private static bool Crosses(FieldShape field, TypeDirections directions) => directions switch
+    {
+        TypeDirections.Sent => field.IsReadByServer,
+        TypeDirections.Received => field.IsWrittenByServer,
+        _ => true,
+    };
+
+    /// <summary>
+    /// A member of a query object is read by model binding, also where the serializer would not
+    /// read the property: a collection or an object without a setter is filled in place.
+    /// </summary>
+    private static List<TypeDefinition> MarkQueryMembers(IReadOnlyList<TypeDefinition> types, IEnumerable<RestResource> rest)
+    {
+        var records = types.OfType<RecordType>().ToDictionary(r => r.Id.Value, StringComparer.Ordinal);
+        var read = new HashSet<(string Record, string Field)>();
+
+        void Collect(TypeRef owner, IReadOnlyList<RestQueryMember>? members)
+        {
+            if (members is null || owner is not NamedTypeRef named)
+                return;
+
+            foreach (var member in members)
+            {
+                // The field is the record's own or one of a base's.
+                for (TypeId? id = named.Target; id is { } current && records.TryGetValue(current.Value, out var record); id = record.BaseType)
+                {
+                    if (record.Fields.Any(f => f.Name == member.Field))
+                    {
+                        read.Add((record.Id.Value, member.Field));
+                        break;
+                    }
+                }
+
+                Collect(member.Type, member.Members);
+            }
+        }
+
+        foreach (var parameter in rest.SelectMany(r => r.Operations).SelectMany(o => o.Parameters))
+            Collect(parameter.Type, parameter.QueryMembers);
+
+        return types
+            .Select(type => type is RecordType record && record.Fields.Any(f => !f.IsReadByServer && read.Contains((record.Id.Value, f.Name)))
+                ? record with
+                {
+                    Fields = record.Fields
+                        .Select(f => read.Contains((record.Id.Value, f.Name)) ? f with { IsReadByServer = true } : f)
+                        .ToList(),
+                }
+                : type)
+            .ToList();
+    }
+
+    private static IEnumerable<TypeRef> QueryMemberTypes(IReadOnlyList<RestQueryMember>? members)
+        => members?.SelectMany(m => QueryMemberTypes(m.Members).Prepend(m.Type)) ?? [];
+
+    private sealed class Pass(Dictionary<string, TypeDefinition> byId)
+    {
+        // What positions and the fields of other types name the type in.
+        private readonly Dictionary<string, TypeDirections> _used = new(StringComparer.Ordinal);
+
+        // What a record's fields cross the wire in: _used, and for a base what its derived records add.
+        private readonly Dictionary<string, TypeDirections> _fields = new(StringComparer.Ordinal);
+        private readonly Queue<(string Id, TypeDirections Direction)> _pending = new();
+
+        /// <summary>The directions the type is used in.</summary>
+        public TypeDirections Of(TypeId id) => _used.GetValueOrDefault(id.Value);
+
+        /// <summary>The directions the type's fields cross the wire in; none when nothing needs the type.</summary>
+        public TypeDirections Fields(TypeId id) => _fields.GetValueOrDefault(id.Value);
+
+        public void Seed(IEnumerable<TypeRef> references, TypeDirections direction)
+        {
+            foreach (var id in references.SelectMany(TypeReferences.NamedTargets))
+                Mark(id.Value, direction, asBase: false);
+        }
+
+        /// <param name="id">The id a reference names: a record's, an enum's or an alias's.</param>
+        /// <param name="direction">One direction.</param>
+        /// <param name="asBase">
+        /// True for the base of a record: the base's fields are the record's, but nothing names
+        /// the base, and the record is not every variant of a polymorphic base. A reference to
+        /// such a base means the union as well.
+        /// </param>
+        public void Mark(string id, TypeDirections direction, bool asBase)
+        {
+            Add(id, direction, asBase);
+            if (!asBase)
+                Add(id + TypeGraphWalker.UnionIdSuffix, direction, asBase: false);
+        }
+
+        private void Add(string id, TypeDirections direction, bool asBase)
+        {
+            if (!byId.ContainsKey(id))
+                return;
+
+            if (!asBase)
+                _used[id] = _used.GetValueOrDefault(id) | direction;
+
+            var known = _fields.GetValueOrDefault(id);
+            if ((known & direction) == direction)
+                return;
+
+            _fields[id] = known | direction;
+            _pending.Enqueue((id, direction));
+        }
+
+        public void Run()
+        {
+            while (_pending.Count > 0)
+            {
+                var (id, direction) = _pending.Dequeue();
+                switch (byId[id])
+                {
+                    case RecordType record:
+                        if (record.BaseType is { } baseId)
+                            Mark(baseId.Value, direction, asBase: true);
+                        var fields = record.Fields.Where(f => direction == TypeDirections.Sent ? f.IsReadByServer : f.IsWrittenByServer);
+                        Seed(fields.Select(f => f.Type), direction);
+                        if (record.AdditionalProperties is { } extra)
+                            Seed([extra.ValueType], direction);
+                        break;
+                    case UnionType union:
+                        foreach (var variant in union.Variants)
+                            Mark(variant.Target.Value, direction, asBase: false);
+                        break;
+                    case AliasType alias:
+                        Seed([alias.Target], direction);
+                        break;
+                }
+            }
+        }
+    }
+}

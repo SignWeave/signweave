@@ -24,6 +24,14 @@ public sealed class FormBindingTests
             public sealed record UploadForm(string Title, IFormFile Attachment);
             public sealed record ManyForm(string Title, List<IFormFile> Attachments, List<string>? Tags);
             public sealed record KindForm(Kind Kind, IFormFile File);
+            public sealed class ComputedForm
+            {
+                public string Title { get; set; } = "";
+                public string Slug => Title.ToLowerInvariant();
+                public string? Hidden { get; private set; }
+                public List<string> Tags { get; } = new();
+                public string[] Marks { get; } = new string[0];
+            }
             public sealed class NamedForm { [FromForm(Name = "doc")] public IFormFile? Document { get; set; } public Address? Address { get; set; } }
             [ApiController, Route("files")] public sealed class FilesController : ControllerBase
             {
@@ -104,6 +112,15 @@ public sealed class FormBindingTests
         var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2005");
         Assert.Equal("Files.Upload", warning.Subject);
         Assert.Contains("'Address'", warning.Message);
+    }
+
+    [Fact]
+    public void A_Member_Model_Binding_Never_Reads_Is_No_Form_Field()
+    {
+        // #199, ADR 0033: a value and an array need a public setter; a collection is filled in place.
+        var result = Extract("""[HttpPost("u")] public int Upload([FromForm] ComputedForm form) => 1;""");
+
+        Assert.Equal("title:String? tags:String[]?", string.Join(" ", Upload(result).Form!.Fields.Select(Describe)));
     }
 
     [Fact]

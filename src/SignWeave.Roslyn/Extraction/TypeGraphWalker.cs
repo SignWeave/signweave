@@ -81,7 +81,7 @@ internal static class TypeGraphWalker
         if (!decision.IsIncluded)
             return;
 
-        var fields = BuildOwnFields(type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings);
+        var fields = BuildOwnFields(type, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings);
 
         // Base record reference. A base the client can express as a named type becomes BaseType.
         // A base it can't — excluded for this target, or generic (BaseType carries no type
@@ -118,9 +118,17 @@ internal static class TypeGraphWalker
                 break;
             }
 
-            flattenedLevels.Add(BuildOwnFields(baseRecord, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings));
+            flattenedLevels.Add(BuildOwnFields(baseRecord, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings));
             extensionData ??= ExtensionDataMembers(baseRecord).FirstOrDefault();
         }
+
+        // What the serializer reads of a member depends on the type it deserializes (ADR 0033).
+        // A member of the named base, or of a base above it, that this type reads or writes
+        // otherwise than the record that holds its field is redeclared here with this type's
+        // facts; adapters let a record's field win over a base's field of the same name.
+        var redeclared = namedBase is null || WellKnownTypes.Contains(namedBase)
+            ? []
+            : RedeclaredFields(type, namedBase, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings);
 
         var additionalProperties = ResolveAdditionalProperties(type, extensionData, namedBase, warnings);
 
@@ -132,6 +140,12 @@ internal static class TypeGraphWalker
                 .Where(f => ownNames.Add(f.Name))
                 .ToList();
             fields = [.. inherited, .. fields];
+        }
+
+        if (redeclared.Count > 0)
+        {
+            var known = fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+            fields = [.. redeclared.Where(f => !known.Contains(f.Name)), .. fields];
         }
 
         var recordSourceKind = type.IsRecord
@@ -257,12 +271,72 @@ internal static class TypeGraphWalker
                 && p.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == JsonExtensionDataAttribute));
 
     /// <summary>
+    /// The fields of <paramref name="type"/> for the members of its named base chain that it
+    /// reads or writes otherwise than the record holding the member's field does: a getter-only
+    /// member of a base that this type's constructor binds, or one the base's constructor binds
+    /// and this type's does not.
+    /// </summary>
+    private static List<FieldShape> RedeclaredFields(
+        INamedTypeSymbol type,
+        INamedTypeSymbol namedBase,
+        TypeRegistry registry,
+        Queue<INamedTypeSymbol> queue,
+        HashSet<string> seenSymbols,
+        Compilation compilation,
+        FilterContext filter,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
+        ICollection<SignWeaveDiagnostic>? warnings)
+    {
+        var fields = new List<FieldShape>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        // The record that holds a member's field: the nearest named record at or below the
+        // member's declaring type. A base between two named records is flattened into the lower.
+        var holder = namedBase;
+        for (INamedTypeSymbol? current = namedBase;
+             current is { TypeKind: TypeKind.Class, SpecialType: not SpecialType.System_Object }
+             && !WellKnownTypes.Contains(current)
+             && IsInSourceCompilation(current, compilation, ownedAssemblies);
+             current = current.BaseType)
+        {
+            if (!SymbolEqualityComparer.Default.Equals(current, namedBase)
+                && !current.IsGenericType
+                && filter.Resolve(current).IsIncluded)
+            {
+                holder = current;
+            }
+
+            foreach (var member in current.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (member.DeclaredAccessibility != Accessibility.Public || member.IsStatic)
+                    continue;
+                if (member.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == JsonExtensionDataAttribute))
+                    continue;
+                if (!seen.Add(member.Name))
+                    continue;
+
+                var held = JsonMemberAccess.Of(member, holder);
+                if (held is (false, false) || JsonMemberAccess.Of(member, type) == held)
+                    continue;
+
+                fields.Add(BuildFieldShape(member, current, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings));
+            }
+        }
+
+        return fields;
+    }
+
+    /// <summary>
     /// The public instance properties <paramref name="type"/> declares itself (not inherited ones).
     /// For a constructed generic base, property types come back with type arguments substituted.
-    /// <c>[JsonExtensionData]</c> members are additional properties, not fields (#49).
+    /// <c>[JsonExtensionData]</c> members are additional properties, not fields (#49). A property
+    /// the serializer neither reads nor writes is no field either (ADR 0033), and that depends on
+    /// the type the serializer reads them for: <paramref name="deserialized"/>, which is
+    /// <paramref name="type"/> itself or the record a base is flattened into.
     /// </summary>
     private static List<FieldShape> BuildOwnFields(
         INamedTypeSymbol type,
+        INamedTypeSymbol deserialized,
         TypeRegistry registry,
         Queue<INamedTypeSymbol> queue,
         HashSet<string> seenSymbols,
@@ -277,12 +351,12 @@ internal static class TypeGraphWalker
                 continue;
             if (member.IsStatic)
                 continue;
-            if (ServerOnlyFilter.IsServerOnly(member))
-                continue;
             if (member.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == JsonExtensionDataAttribute))
                 continue;
+            if (JsonMemberAccess.Of(member, deserialized) is (false, false))
+                continue;
 
-            fields.Add(BuildFieldShape(member, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings));
+            fields.Add(BuildFieldShape(member, type, deserialized, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings));
         }
 
         return fields;
@@ -291,6 +365,7 @@ internal static class TypeGraphWalker
     private static FieldShape BuildFieldShape(
         IPropertySymbol prop,
         INamedTypeSymbol containingType,
+        INamedTypeSymbol deserialized,
         TypeRegistry registry,
         Queue<INamedTypeSymbol> queue,
         HashSet<string> seenSymbols,
@@ -299,6 +374,7 @@ internal static class TypeGraphWalker
         ICollection<SignWeaveDiagnostic>? warnings)
     {
         var typeRef = TypeRefBuilder.Build(prop.Type, registry);
+        var access = JsonMemberAccess.Of(prop, deserialized);
 
         // Recurse into named types within the property's type.
         EnqueueReachableNamedTypes(prop.Type, queue, seenSymbols, compilation, ownedAssemblies);
@@ -347,6 +423,8 @@ internal static class TypeGraphWalker
             EnumWireFormat = enumFormat,
             IsNullable = NullabilityAnalyzer.IsNullable(prop),
             IsRequired = NullabilityAnalyzer.IsRequired(prop, containingType),
+            IsReadByServer = access.IsRead,
+            IsWrittenByServer = access.IsWritten,
             DefaultValue = defaultValue,
             XmlDoc = XmlDocReader.GetSummary(prop),
             WireName = wireName,

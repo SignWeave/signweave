@@ -84,6 +84,11 @@ public enum CollectionShape
 /// <see cref="IsNullable"/> asks "can the wire value be null?", while
 /// <see cref="IsRequired"/> asks "must the JSON key be present?". Both
 /// combinations are valid and express different contracts.
+/// <para>
+/// A field also says in which shape of its record it is (ADR 0033):
+/// <see cref="IsReadByServer"/> puts it into the request shape, <see cref="IsWrittenByServer"/>
+/// into the response shape. Both are independent of the two flags above.
+/// </para>
 /// </summary>
 public sealed record FieldShape
 {
@@ -94,8 +99,25 @@ public sealed record FieldShape
     /// <summary>True if the wire value may be null.</summary>
     public bool IsNullable { get; init; }
 
-    /// <summary>True if the JSON key must be present in a payload.</summary>
+    /// <summary>
+    /// True if the JSON key must be present in a payload the server reads. It is a statement
+    /// about the request shape.
+    /// </summary>
     public bool IsRequired { get; init; }
+
+    /// <summary>
+    /// True if the server reads the field from a payload it receives: the serializer when it
+    /// reads JSON, or model binding when the record is a query object. False for a property the
+    /// server only computes or only writes, such as a getter-only one; such a field is not part
+    /// of the record's request shape (ADR 0033).
+    /// </summary>
+    public bool IsReadByServer { get; init; } = true;
+
+    /// <summary>
+    /// True if the server writes the field into a payload it sends. False for a property it only
+    /// reads; such a field is not part of the record's response shape (ADR 0033).
+    /// </summary>
+    public bool IsWrittenByServer { get; init; } = true;
 
     /// <summary>Default value (if any) — only meaningful when !IsRequired.</summary>
     public object? DefaultValue { get; init; }

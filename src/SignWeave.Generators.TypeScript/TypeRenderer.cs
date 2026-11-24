@@ -18,15 +18,18 @@ internal static class TypeRenderer
     /// and falls back to <c>unknown</c> (prevents dangling references in generated TS).
     /// Pass <c>null</c> (the default) to suppress the ownership check — backward-compatible
     /// with callers that don't have model context.
+    /// <paramref name="direction"/> is the direction of the position the type stands in: a type
+    /// with two shapes is named by its request shape where it is sent (ADR 0033), and so is
+    /// every type inside it: an element, a value, a type argument.
     /// </summary>
-    public static string Render(TypeRef typeRef, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes = null) => typeRef switch
+    public static string Render(TypeRef typeRef, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes = null, TypeDirections direction = TypeDirections.Received) => typeRef switch
     {
         PrimitiveRef prim => RenderPrimitive(prim.Kind),
-        NamedTypeRef named => RenderNamed(named, typeNames, ownedTypes),
+        NamedTypeRef named => RenderNamed(named, typeNames, ownedTypes, direction),
         TypeParameterRef tp => tp.Name,
-        ArrayTypeRef arr => RenderElement(arr.Element, arr.ElementNullable, typeNames, ownedTypes) + "[]",
-        ListTypeRef list => RenderElement(list.Element, list.ElementNullable, typeNames, ownedTypes) + "[]",
-        MapTypeRef map => $"{{ [key: string]: {RenderElement(map.Value, map.ValueNullable, typeNames, ownedTypes)} }}",
+        ArrayTypeRef arr => RenderElement(arr.Element, arr.ElementNullable, typeNames, ownedTypes, direction) + "[]",
+        ListTypeRef list => RenderElement(list.Element, list.ElementNullable, typeNames, ownedTypes, direction) + "[]",
+        MapTypeRef map => $"{{ [key: string]: {RenderElement(map.Value, map.ValueNullable, typeNames, ownedTypes, direction)} }}",
         BinaryRef => "Blob",
         _ => "unknown",
     };
@@ -50,23 +53,23 @@ internal static class TypeRenderer
         _ => "unknown",
     };
 
-    private static string RenderNamed(NamedTypeRef named, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes)
+    private static string RenderNamed(NamedTypeRef named, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes, TypeDirections direction)
     {
         // P3: external/unmapped type — not a known BCL primitive and not an owned emitted type.
         if (ownedTypes is not null && !ownedTypes.Contains(named.Target))
             return "unknown";
 
-        var baseName = typeNames.Resolve(named.Target);
+        var baseName = typeNames.Resolve(named.Target, direction);
         if (named.TypeArguments.Count == 0)
             return baseName;
 
-        var args = string.Join(", ", named.TypeArguments.Select(a => Render(a, typeNames, ownedTypes)));
+        var args = string.Join(", ", named.TypeArguments.Select(a => Render(a, typeNames, ownedTypes, direction)));
         return $"{baseName}<{args}>";
     }
 
-    private static string RenderElement(TypeRef element, bool nullable, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes)
+    private static string RenderElement(TypeRef element, bool nullable, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes, TypeDirections direction)
     {
-        var rendered = Render(element, typeNames, ownedTypes);
+        var rendered = Render(element, typeNames, ownedTypes, direction);
         if (!nullable)
             return rendered;
 
