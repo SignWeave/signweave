@@ -1,0 +1,41 @@
+import type { AttachmentsClient } from "./generated/rest-client";
+import type { Attachment } from "./generated/schema";
+
+// docs:begin upload
+export async function attach(attachments: AttachmentsClient, file: Blob, caption: string): Promise<Attachment> {
+    // One `form` argument; the client sends it as multipart/form-data. A File keeps its name.
+    return attachments.upload({ file, caption });
+}
+// docs:end upload
+
+// docs:begin download
+export async function readExport(attachments: AttachmentsClient): Promise<{ name: string; text: string }> {
+    const file = await attachments.export();            // resolves when the headers are in
+    const name = file.fileName ?? "export.csv";         // from Content-Disposition
+    const blob = await file.blob();                     // reads the body; it can be read once
+    return { name, text: await blob.text() };
+}
+// docs:end download
+
+// docs:begin file-response
+export async function describeExport(attachments: AttachmentsClient): Promise<string> {
+    const file = await attachments.export();
+    const name = file.fileName;          // "attachments.csv", from Content-Disposition; undefined without one
+    const type = file.contentType;       // "text/csv", or null
+    const size = file.size;              // bytes, from Content-Length; undefined without one, or when compressed
+
+    await file.stream().cancel();        // only the headers were wanted: this lets go of the connection
+    return `${name} (${type}, ${size} bytes)`;
+}
+// docs:end file-response
+
+// docs:begin download-stream
+export async function downloadTo(attachments: AttachmentsClient, id: number, target: WritableStream<Uint8Array>): Promise<boolean> {
+    const result = await attachments.download(id);
+    if (result.unexpected || result.status !== 200) return false;      // 404: no such attachment
+
+    // A large file, without holding it in memory.
+    await result.body.stream().pipeTo(target);
+    return true;
+}
+// docs:end download-stream

@@ -1,0 +1,92 @@
+[Documentation](../README.md) › Reference
+
+# The .NET client
+
+The `dotnet` adapter generates a class library. `<Name>Client` is its way in (ADR 0012); `<Name>` is the backend project's name, or the `clientName` target option. In the examples the backend project is called `Notebook`.
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Setup.cs#setup-usings -->
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Notebook.Client;
+using Notebook.Client.Extensions;
+using Notebook.Client.Options;
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Setup.cs#register-client -->
+```csharp
+public static IServiceCollection AddNotebook(IServiceCollection services, Uri backend)
+    => services.AddNotebookClient(options =>
+    {
+        options.BaseAddress = backend;                     // e.g. new Uri("https://api.example.com/")
+    });
+```
+
+`Add<Name>Client` registers the façade as a singleton, as `<Name>Client` and as `I<Name>Client`. Without dependency injection, create it with its options and dispose it:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Setup.cs#create-client -->
+```csharp
+public static NotebookClient CreateClient(Uri backend)
+    => new(new NotebookClientOptions { BaseAddress = backend });   // dispose it when you are done
+```
+
+Then call the backend through it:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Setup.cs#first-call -->
+```csharp
+public static async Task<string> ShowStatusAsync(INotebookClient client)
+{
+    try
+    {
+        var status = await client.Rest.Status.GetAsync();          // ServiceStatus
+        return $"Version {status.Version}, {status.Notes} notes";
+    }
+    catch (HttpRequestException e)
+    {
+        return $"The backend answered {(int?)e.StatusCode}";       // a status that is not 2xx
+    }
+}
+```
+
+## Namespaces
+
+`<Root>` is the root namespace: `<Backend>.Client`, or the `rootNamespace` target option. A file that uses the client needs a `using` for each namespace it takes a type from.
+
+| Namespace | What is in it |
+|---|---|
+| `<Root>` | The façade `<Name>Client` and `I<Name>Client`; `FileResponse` and `FileUpload`. |
+| `<Root>.Contracts` | The types of the backend, as records and enums. |
+| `<Root>.Rest` | The REST clients and their interfaces, the result records (`<Controller><Action>Result`) and the form records (`<Controller><Action>Form`). |
+| `<Root>.Hubs` | The hub clients and their interfaces. |
+| `<Root>.Options` | `<Name>ClientOptions`. |
+| `<Root>.Extensions` | `Add<Name>Client`. |
+
+## The façade and its options
+
+- **`client.Rest.<Controller>`** is the REST client of one controller, **`client.Hubs.<Hub>`** the client of one hub. Both are created on first use.
+- The façade owns one `HttpClient` and one connection per hub. Disposing it stops the connections.
+
+| Option (`<Name>ClientOptions`) | What it does |
+|---|---|
+| `BaseAddress` | The backend's address. Required. Write it with a trailing `/` when it has a path (`https://example.com/api/`): REST paths are appended as relative URLs. |
+| `AccessTokenProvider` | `Func<CancellationToken, Task<string?>>`: the bearer token, or `null` for none. It is asked for every REST request that has no `Authorization` header yet, and by a hub connection when it connects. |
+| `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the property naming policy and the enum format SignWeave read from the backend. |
+| `ConfigureHttpClient` | Changes the `HttpClient` after it is created: a timeout, default headers such as an API key. |
+| `ConfigureAllHubs` | Changes the `IHubConnectionBuilder` of every hub. |
+| `<Hub>Hub.AutoReconnect` | `true` by default: that hub's connection uses SignalR's `WithAutomaticReconnect()`. |
+| `<Hub>Hub.Configure` | Changes the `IHubConnectionBuilder` of that hub. It runs before `ConfigureAllHubs`. |
+
+- **Cookies and API keys** have no option of their own; set them in `ConfigureHttpClient` and in a hub's `Configure`.
+- **The message handler is fixed:** the façade creates its `HttpClient` on an `HttpClientHandler` itself. `IHttpClientFactory` and handlers of your own cannot be plugged in yet (#89). The per-controller clients (`new OrdersClient(httpClient)`) are public and take any `HttpClient`.
+- **A hub's URL** is the base address plus the path of the hub's `MapHub<T>("…")` call. It cannot be changed per hub yet (#79).
+- Every method takes a `CancellationToken` as its last parameter.
+
+## What the project needs
+
+- The generated project references `Microsoft.AspNetCore.SignalR.Client`, `Microsoft.Extensions.Options` and `Microsoft.Extensions.DependencyInjection.Abstractions` in version `8.0.*`, for every target framework.
+- For `netstandard2.0` it also references `System.Text.Json` and `Microsoft.Bcl.AsyncInterfaces`, in version `8.0.*`.
+- When the backend uses `[JsonStringEnumMemberName]`, which needs System.Text.Json 9, those two are `9.0.*`, and `net8.0` references `System.Text.Json` `9.0.*` as well. `net10.0` has it in the box.
+- The versions float and cannot be pinned yet (#127).
+- On `netstandard2.0`, `DateOnly` and `TimeOnly` are aliases of `DateTime` and `TimeSpan`. The README in the generated folder says what that means for the wire format.
+- The project sets `ManagePackageVersionsCentrally` to `false` and brings a `Directory.Build.props` and a `NuGet.config` of its own, so it builds the same inside a repository with central package management.
+
+The hub clients are described in [Hub clients](hub-clients.md), results in [Responses](responses.md), and the README that is generated into the client's folder repeats the essentials with the client's own names.

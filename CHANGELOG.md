@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `dotnet`: the `README.md` of a generated client describes that client. It shows the façade (`Add<Name>Client`, `<Name>ClientOptions`, `client.Rest`, `client.Hubs`) with the client's own names, lists its REST and hub clients, its namespaces, its options and the hub lifecycle, each only if the client has it, and names all three target frameworks. It used to show manual `HttpClient` and `HubConnectionBuilder` wiring with the names of the sample backend, and two target frameworks. The generated file changes; nothing else in the output does. (#78)
 - CLI: the help of `signweave generate` says "target" where it said "consumer", as the glossary does. Nothing else about the command changes. (#78)
 
+### Added
+- Docs: a documentation structure under `docs/`, indexed in `docs/README.md`: a feature overview per target (`features.md`), getting started per target, task-oriented guides (`guides/`) and a reference (`reference/`) that replaces the single-page quickstart; `docs/quickstart.md` now says where each of its sections went. The code examples of the guides are regions of files that the new `tests/SignWeave.Docs.Tests` compiles and runs against generated clients, and a test fails when a snippet in the docs differs from its region. (#184)
+
 ### Fixed
 - Docs: the README, the quickstart, the diagnostics reference, the ADRs, `CONTRIBUTING.md` and the sample READMEs say what the code does: the README's scope and its example output; the .NET façade, hub clients and status-discriminated results in the quickstart; statuses and stale facts in the ADRs; SDK requirements; ports and generation paths of the samples. `docs/pitfall-reference.md` is rewritten in English as a catalogue of wire pitfalls and how SignWeave handles each. (#78)
 

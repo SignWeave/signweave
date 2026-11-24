@@ -1,0 +1,101 @@
+[Documentation](../README.md) › Reference
+
+# Hub clients
+
+A hub gets a typed client: one method per hub method, and one `on…` method per method of the hub's receiver interface (`Hub<TClient>`, or `[HubReceiver(typeof(…))]` on a plain `Hub`).
+
+**TypeScript.** `create<Hub>HubClient(connection)` wraps a SignalR `HubConnection` that you build and start. An `on…` method returns a function that ends the subscription.
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/hub.ts#hub -->
+```ts
+import { HubConnectionBuilder } from "@microsoft/signalr";
+import { createNotesHubClient } from "./generated/hub-client";
+import type { Note } from "./generated/schema";
+
+export async function watchNotes(baseUrl: string, token: () => string, onChange: (note: Note) => void) {
+    const connection = new HubConnectionBuilder()
+        .withUrl(`${baseUrl}/hubs/notes`, { accessTokenFactory: token })     // the bearer token, asked for when connecting
+        .withAutomaticReconnect()
+        .build();
+    const hub = createNotesHubClient(connection);
+
+    const unsubscribe = hub.onNoteChanged(onChange);     // a typed event; subscribe before the connection starts
+    await connection.start();
+    const count = await hub.countNotes();                // a typed hub method
+
+    return {
+        count,
+        async stop(): Promise<void> {
+            unsubscribe();
+            await connection.stop();
+        },
+    };
+}
+```
+
+**Vue and React.** `use<Hub>Hub(options)` builds the connection, with SignalR's automatic reconnect, and stops it when the component's scope ends.
+
+| Option | Meaning |
+|---|---|
+| `url` | The hub's URL, as you would pass it to `withUrl`. |
+| `accessTokenFactory` | Passed to SignalR, which calls it when it connects: return the bearer token. |
+| `autoConnect` | `false`: do not connect at once. Default `true`. |
+
+- **Vue** returns `{ state, error, client, start, stop }`. `client` is a `ShallowRef` that is `null` until the connection is started, so attach handlers in a `watch` on it.
+- **React** returns `{ state, error, client }`. `client` is `null` until the connection is started. The connection is rebuilt when `options.url` changes. With `autoConnect: false` the hook has no way to start the connection yet (#166).
+
+From the Vue sample:
+
+<!-- snippet: samples/frontends/vue/src/views/Order.vue#vue-hub -->
+```ts
+const { client: hubClient, state: hubState, start } = useOrderTrackingHub({
+    url: "/hubs/order-tracking",
+    autoConnect: false,
+});
+```
+
+**.NET.** `client.Hubs.<Hub>` connects by itself: the first call of a hub method starts the connection. Subscribe before that. An `On…` method returns an `IDisposable` that ends the subscription.
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/AuthAndHubs.cs#hub -->
+```csharp
+public static async Task<(int Count, IDisposable Subscription)> WatchNotesAsync(INotebookClient client, Action<Note> onChange)
+{
+    var hub = client.Hubs.Notes;
+
+    var subscription = hub.OnNoteChanged(onChange);          // a typed event; this does not connect yet
+    var count = await hub.CountNotesAsync();                 // a typed hub method; the first call connects
+    return (count, subscription);                            // dispose the subscription to end it
+}
+```
+
+- `StartAsync`, `StopAsync` and `RestartAsync` control the connection; `State` and `ConnectionId` describe it.
+- `OnReconnecting`, `OnReconnected` and `OnClosed` report what happens to it.
+- A connection reads its token when it connects. After the token changed, `RestartAsync()` connects again with the new one.
+
+What the hub clients do not cover yet is listed under [Streams](#streams) and in [diagnostics.md](../diagnostics.md) (`SW3xxx`). `[Authorize]` on a hub is not read (#46).
+
+## What is read from a hub
+
+- **The hub's methods:** the public methods the hub class declares itself. Methods of a base hub are not read (#69).
+- **The events:** the methods of the receiver interface, `TClient` of `Hub<TClient>`, or the interface a `[HubReceiver(typeof(…))]` on the hub names ([ADR 0008](../adr/0008-signalr-hub-tclient-required.md)). A plain `Hub` without either gets a client without events; `[HubSendEvent]` is not read yet (#63).
+- **The route**, for the .NET façade: the literal path of `MapHub<THub>("/path")`. Another form of the call (a constant, an options overload, a route group) is not understood and gives a wrong URL (#64).
+- **The names on the wire** are the C# method names. `[HubMethodName]` is not read (#174).
+- **A `CancellationToken` parameter** of a hub method that returns no stream makes the method uncallable; it is warning `SW3001`.
+- **Payload types** are typed with the REST serializer's settings (#62, see [Serialization](serialization.md)).
+
+## Streams
+
+- **A REST action that returns `IAsyncEnumerable<T>`** sends a JSON array, and the client reads it whole: `T[]` in TypeScript, `IEnumerable<T>` in .NET.
+- **A hub method that returns a stream** (`IAsyncEnumerable<T>`, `ChannelReader<T>`) is left out of the generated hub clients, with warning `SW3002`; they cannot call one yet. The hub's other methods are generated. Call it on a SignalR connection, as below. The plain TypeScript and .NET hub clients are built around a connection you already have; the Vue composable, the React hook and the .NET façade keep theirs to themselves, so with those it takes a connection of your own.
+- **A hub method that takes a stream** is generated, with that parameter untyped (`unknown`, `object`) and warning `SW3003`. Pass the SignalR client's stream object: a `signalR.Subject` in TypeScript, an `IAsyncEnumerable<T>` or a `ChannelReader<T>` in .NET.
+- **The type of a stream's items is not generated for the stream's sake.** No generated signature names it, so it is in the client only when something else there uses it. For the raw call, type the item yourself, or put `[ClientInclude]` on the item type in the backend (or name it in the target's `include` list): then it is generated and you can write `connection.stream<Item>(…)` / `StreamAsync<Item>(…)` with it.
+
+<!-- illustration: SignalR's own API, on a connection of yours -->
+```ts
+connection.stream<number>("Counter", 3).subscribe({ next: n => console.log(n), complete() {}, error: console.error });
+```
+
+<!-- illustration: SignalR's own API, on a connection of yours -->
+```csharp
+await foreach (var n in connection.StreamAsync<int>("Counter", 3)) Console.WriteLine(n);
+```

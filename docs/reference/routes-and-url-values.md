@@ -1,0 +1,107 @@
+[Documentation](../README.md) › Reference
+
+# Routes and URL values
+
+How an action's route and its parameters become the path and the query of a request. The rule behind all of it: a value is written into a URL the way ASP.NET Core's model binding reads it, which is not the way the JSON serializer writes it ([ADR 0029](../adr/0029-url-values.md)).
+
+## Path parameters
+
+A route placeholder (`{id}`) in an action's template, or in the controller's `[Route]` prefix, becomes a parameter of the client method. Names match as in ASP.NET Core, without regard to case. Every value is percent-encoded.
+
+| Template | Client call | Request path |
+|---|---|---|
+| `orders/{id}`, `orders/{id:guid}` | `get("a b/c")` | `/orders/a%20b%2Fc` |
+| `files/{*path}`, `files/{**path}` | `file("docs/a b.txt")` | `/files/docs/a%20b.txt` |
+| `drafts/{id?}` with `string? id = null` | `draft()` | `/drafts` |
+| | `draft("x")` | `/drafts/x` |
+| `pages/{page=1}` with `int page` | `page(2)` | `/pages/2` |
+
+- **Catch-all placeholder:** the value is the rest of the path, so the `/` between its segments stay and each segment is encoded.
+- **Optional and default-valued segments:** the segment is left out when the caller passes no value. That needs a parameter the caller *can* leave out (nullable, or with a default value); a non-nullable one is always sent. ASP.NET Core matches a missing segment only at the end of the path, so a segment that something follows needs a value (`mid/{x?}/tail`), and of several optional segments at the end an earlier one needs a value when a later one has one.
+- **Order:** parameters without a default come first, so an optional path parameter follows the required ones and the body.
+- **Explicit names:** a parameter keeps its C# name in the client method, and its value goes where model binding reads it. `[FromRoute(Name = "id")] int orderId` fills `{id}`, and `[FromQuery(Name = "q")] string term` is sent as `?q=…`.
+  - `[ModelBinder(Name = …)]` says no source. Under `[ApiController]` the framework then decides by the parameter's own name: a placeholder of that name makes it a route value, anything else a query value, read under the explicit name. A plain controller looks the explicit name up in the route, then in the query. The clients send what the framework reads.
+  - A parameter whose value cannot reach the action is left out of the client method with warning `SW2008`: a route value under a name no placeholder has, and the second of two parameters that read one key.
+- **Enums:** a path or query value is sent by its C# member name (`NextDay`), which is what model binding reads. It does not read the JSON wire name (`next_day`, or a `[JsonStringEnumMemberName]`). In TypeScript you still pass the wire name, as everywhere else; the client looks the member name up (ADR 0029).
+  - **An enum the server writes as a number** is sent as that number from TypeScript, and by its member name from .NET. Model binding reads both.
+  - **Behind a route constraint** both clients send the form that matches the route. The generator evaluates the built-in constraints for the enum's own numbers and names: `{status:int}`, `{status:range(0,9)}`, `{status:maxlength(1)}` or `{status:regex(^[[0-9]]+$)}` get the number, `{status:alpha}`, `{status:minlength(2)}` or `{status:regex(^[[A-Z]])}` the member name. Where both forms pass, or a constraint is one of your own, the default above stays.
+- **Refused values:** a value that can never be a route value is refused before the request, because the request would reach another route (ADR 0030). TypeScript throws a `RangeError`, .NET an `ArgumentException`.
+  - No value (`null`, `undefined`, empty) for a segment the route needs.
+  - `.` or `..` as a whole segment, also as one segment of a catch-all value: a URL resolves them instead of sending them. As part of a segment they are sent (`v{version}` with `..` is `v..`).
+  - A leading `/` in a catch-all value that starts the path (`{**rest}` without a prefix): it would name another root, or another host.
+
+**Not covered yet:** the route tokens `[action]` and `[area]` are written into the path as they are (#57); actions and `[Route]` of a base controller are not read (#47); an optional placeholder behind a dot (`{name}.{ext?}`) keeps the dot without a value, and a placeholder the route cannot do without (`mid/{x?}/tail`) is still an optional parameter of the method (#177).
+
+## Lower-case paths (`routeOptions.lowercaseUrls`)
+
+A `[controller]` token is replaced by the name of the controller as it is written, so `[Route("api/[controller]")]` on `OrdersController` gives `/api/Orders`. ASP.NET Core matches paths without regard to case, so that works. If the backend sets `RouteOptions.LowercaseUrls` and you want the client to send the paths the backend generates itself (the ones in its OpenAPI document, its logs and its redirects), mirror the setting:
+
+```yaml
+routeOptions:
+  lowercaseUrls: true
+```
+
+It is not detected from `Program.cs`. As in ASP.NET Core, it lower-cases the whole path, the written parts of a template as well as what replaces a token: `[Route("Api/V1/[controller]")]` gives `/api/v1/orders`. The names of route placeholders stay as they are, and so do the values a caller passes for them.
+
+## Query objects (`[FromQuery]` on an object)
+
+An object an action binds from the query stays one parameter of the client method. The client sends it member by member, under the keys ASP.NET Core's model binding reads (ADR 0031).
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Notebook.cs#query-object -->
+```csharp
+public sealed class NoteFilter
+{
+    public string? Text { get; set; }
+    public NoteColor? Color { get; set; }
+    public List<string>? Tags { get; set; }
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 20;
+}
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Notebook.cs#query-action -->
+```csharp
+[HttpGet]
+public ActionResult<Page<Note>> List([FromQuery] NoteFilter filter) => notes.Find(filter);
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/query.ts#query -->
+```ts
+export async function yellowNotes(notes: NotesClient, text: string): Promise<Note[]> {
+    // GET /notes?Text=…&Color=Yellow&Tags=home&Tags=urgent&PageSize=50
+    const result = await notes.list({ text, color: "yellow", tags: ["home", "urgent"], pageSize: 50 });
+
+    if (result.unexpected || result.status !== 200) throw new Error(`HTTP ${result.status}`);
+    return result.body.items;
+}
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/QueryAndFiles.cs#query -->
+```csharp
+public static async Task<IReadOnlyList<Note>> YellowNotesAsync(INotebookClient client, string text)
+{
+    // GET notes?Text=…&Color=Yellow&Tags=home&Tags=urgent&Page=1&PageSize=50
+    var filter = new NoteFilter(Text: text, Color: NoteColor.Yellow, Tags: ["home", "urgent"], Page: 1, PageSize: 50);
+
+    return await client.Rest.Notes.ListAsync(filter) is NotesListResult.Ok ok
+        ? ok.Value.Items
+        : throw new InvalidOperationException("The notes could not be listed.");
+}
+```
+
+- **Keys** are the C# property names, or the explicit name on a property (`[FromQuery(Name = …)]`, `[BindProperty(Name = …)]`, `[ModelBinder(Name = …)]`): `[FromQuery(Name = "q")] public string? Search` is sent as `q=…`. They are not the wire names: model binding does not know the JSON naming policy. You pass the object as its generated type has it, in TypeScript with the wire names.
+  - On a positional record put the name on the parameter (`record R([FromQuery(Name = "q")] string? Search)`). Model binding creates the record through its constructor and does not look at `[property: FromQuery(…)]`, and neither does the client.
+- **Values** are written in the form model binding reads: an enum by its C# member name, numbers and dates invariantly. A member that is `null` or `undefined` is left out. A collection of values is a repeated key. A nested object is dot notation: a member `Sort` with a property `Field` is sent as `Sort.Field=name`.
+  - **A `byte[]` member** is one Base64 value. In TypeScript it is a `number[]`, and the client encodes it with the global `btoa`: browsers have it, and Node.js from version 16. An element that is no byte (not a whole number from 0 to 255) is refused with a `RangeError` before the request.
+  - A *plain* `byte[]` query or path parameter is not sent like that from TypeScript yet: it goes out as one value per byte, which the server refuses (#171).
+- **Prefix:** keys have no prefix, unless the query would be read wrongly without one. Then every key of the object gets the parameter's name in front (`filter.Page=2`):
+  - the parameter has an explicit name (`[FromQuery(Name = "f")]` gives `f.Page=2`);
+  - another query object or a plain query parameter of the action has the same key;
+  - a key is the parameter's name or starts with it, for example a member `Term` of a parameter `term`.
+- **Not sent:** a value in a property without a public setter, and a property with `[BindNever]` or `[JsonIgnore]`. The binder does not read them. The type you pass has only the second: a property the server never reads is not part of a type that is sent (see [Request and response shapes](request-and-response-shapes.md#request-and-response-shapes)).
+- **Left out with warning `SW2007`:**
+  - a collection of objects, a dictionary, an object that contains itself and a type without a known text: a flat query cannot carry them;
+  - a struct: model binding does not bind one. As the `[FromQuery]` parameter itself a struct makes the action fail, so use a class or a record class;
+  - an object model binding cannot create: a record with several constructors that have parameters, or a class that is no record without a constructor without parameters. As the parameter itself it makes the action fail;
+  - a member with a binding source of its own (`[FromHeader]`, `[FromRoute]`, `[FromBody]`, `[FromForm]`, `[FromServices]`): the server does not read it from the query.
+- **Only an explicit `[FromQuery]`** makes an object a query object.

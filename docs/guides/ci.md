@@ -1,0 +1,105 @@
+[Documentation](../README.md) › Guides
+
+# Gate CI with a warnings baseline and `generate --check`
+
+Two things can go wrong between a backend and its generated client without anyone noticing: the backend gets something SignWeave can only approximate, and the backend changes while the committed client stays as it was. Both can fail a build. This guide applies to every target: the checks are part of the CLI.
+
+## Warnings
+
+SignWeave reports everything that makes a client less complete or less exact than the server as a warning with a stable code, for example an action whose success response it cannot read (`SW2006`). By default the run succeeds anyway.
+
+`--warnings-as-errors` makes any warning fail the run, and nothing is written:
+
+```bash
+signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --warnings-as-errors
+```
+
+That works for a backend without warnings. A backend that has some it cannot or need not fix accepts exactly those in a **warnings baseline**, a text file with one `CODE subject` per line:
+
+```text
+# Accepted warnings for this backend.
+SW2006 Reports.Export
+SW9002 Shared.Contracts.csproj
+```
+
+Write the file from the current warnings once, and commit it:
+
+```bash
+signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline --update-warnings-baseline
+```
+
+From then on, run with the baseline. A warning it lists is printed and accepted; any other warning fails the run:
+
+```bash
+signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline
+```
+
+- The subject names what the warning is about (an operation, a type, a config key), so an accepted warning stays accepted in one place only.
+- An entry that no longer occurs is reported and does not fail the run. Remove it, or write the file again.
+- A baseline is strict by itself; `--warnings-as-errors` adds nothing to it.
+
+## Is the committed client up to date?
+
+If the generated files are committed, add `--check` to the same command. It generates as usual but writes nothing, compares the result with the output folder, and exits with 1 when a file differs:
+
+```bash
+dotnet build src/Backend/Backend.csproj
+signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline --check
+```
+
+```text
+changed web/src/generated/rest-client.ts
+missing web/src/generated/schema.ts
+stale web/src/generated/composables/useOrdersClient.ts
+error: 3 generated file(s) out of date (1 changed, 1 missing, 1 stale); nothing was written. Run the same command without --check and commit the result.
+```
+
+Three things keep the check from failing for the wrong reason:
+
+- **Build the backend first.** The generator reads the projects the backend references from their compiled assemblies.
+- **Use the same SignWeave version as locally.** A generated file names the version that wrote it. Pin the tool, for example as a local tool:
+
+  ```bash
+  dotnet new tool-manifest
+  dotnet tool install SignWeave.Cli --version 1.0.0-alpha.9
+  dotnet tool restore        # in CI
+  dotnet signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --check
+  ```
+
+- **Keep LF line endings.** Generated files have LF, and the check compares bytes. A `.gitattributes` line keeps git from converting them:
+
+  ```text
+  web/src/generated/** text eol=lf
+  ```
+
+If the generated files are not committed, there is nothing to compare: generate in CI before the frontend builds, with the warnings policy above.
+
+## In a workflow
+
+A job for GitHub Actions, for a repository that commits its client. The package source needs a token ([Getting the packages](../reference/cli-and-msbuild.md#getting-the-packages)):
+
+```yaml
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet tool restore
+        env:
+          SIGNWEAVE_PACKAGES_USER: ${{ secrets.SIGNWEAVE_PACKAGES_USER }}
+          SIGNWEAVE_PACKAGES_TOKEN: ${{ secrets.SIGNWEAVE_PACKAGES_TOKEN }}
+      - run: dotnet build src/Backend/Backend.csproj
+      - run: dotnet signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline --check
+```
+
+## With `SignWeave.Build`
+
+The MSBuild task logs the same warnings with their codes, so MSBuild's own switches apply: `MSBuildWarningsAsErrors` and `MSBuildWarningsAsMessages` with the codes ([diagnostics](../diagnostics.md#msbuild-signweavebuild)). The baseline file and `--check` are features of the CLI.
+
+## See also
+
+- [Diagnostics](../diagnostics.md): every code, and the baseline's format.
+- [`--check`](../reference/cli-and-msbuild.md#is-the-committed-client-up-to-date---check): every line it can print.

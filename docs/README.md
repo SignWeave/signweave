@@ -1,0 +1,71 @@
+# SignWeave documentation
+
+SignWeave reads the C# source of an ASP.NET Core backend and generates typed clients for its REST API and its SignalR hubs: for TypeScript, Vue, React and .NET. This is the documentation of version 1.0.0-alpha.9.
+
+## Overview
+
+- **[Feature overview](features.md):** what is supported for which target, what is partial, and what is planned.
+- **[Pitfall reference](pitfall-reference.md):** where a client's types typically differ from what is on the wire, and what SignWeave does about each case.
+- **[Glossary](../CONTEXT.md):** the words these pages use: target, adapter, response arm, query object, wire name and the others.
+
+## Getting started
+
+- **[Getting started](getting-started.md):** from an existing backend to the first typed call.
+  - [TypeScript](getting-started.md#typescript)
+  - [Vue](getting-started.md#vue)
+  - [React](getting-started.md#react)
+  - [.NET](getting-started.md#net)
+
+## Guides
+
+Each guide is about one task, for every target it applies to. Their code examples are not typed into the pages; they are regions of source files, and a test keeps page and file equal. What stands behind a snippet depends on where it comes from:
+
+- **TypeScript and .NET examples, and the backend code,** come from `tests/SignWeave.Docs.Tests`. The tests generate the clients, compile the examples against them (TypeScript under strict settings) and run every example against the hosted backend.
+- **Vue, React and Blazor examples** come from the sample frontends under `samples/frontends`. The `samples-e2e` workflow runs those applications in a browser; the Blazor sample is compiled, the Vue and React samples are served by Vite without a type check.
+
+| Guide | Targets |
+|---|---|
+| [Call an endpoint and handle its response arms](guides/responses.md) | TypeScript, Vue, React, .NET |
+| [Send a query object](guides/query-objects.md) | TypeScript, Vue, React, .NET |
+| [Upload and download a file](guides/files.md) | TypeScript, Vue, React, .NET |
+| [Subscribe to a hub](guides/hubs.md) | TypeScript, Vue, React, .NET |
+| [Sign in and send a bearer token](guides/authentication.md) | TypeScript, Vue, React, .NET |
+| [Gate CI with a warnings baseline and `generate --check`](guides/ci.md) | all |
+| [Move to a generated client step by step](guides/migration.md) | all |
+
+## Reference
+
+Running SignWeave:
+
+- **[Configuration](reference/configuration.md):** every key of `signweave.yaml`, targets, filters, name collisions, target options.
+- **[CLI and MSBuild](reference/cli-and-msbuild.md):** getting the packages, `signweave generate` and its flags, `SignWeave.Build`, `--check`.
+- **[Diagnostics](diagnostics.md):** every warning code, and the warnings baseline.
+- **[Generated output](reference/generated-output.md):** the files per adapter, and how stale files are removed.
+- **[Troubleshooting](reference/troubleshooting.md)**
+
+How a backend is mapped:
+
+- **[Routes and URL values](reference/routes-and-url-values.md):** path parameters, lower-case paths, query objects.
+- **[Responses](reference/responses.md):** results and response arms, 401 and 403, error bodies, global arms, response annotations.
+- **[Request and response shapes](reference/request-and-response-shapes.md):** what a type has where it is sent and where it is received; optional fields.
+- **[Files](reference/files.md):** downloads and uploads.
+- **[Serialization settings](reference/serialization.md):** what is detected, the two JSON option sets of a controller, and how to pin the settings.
+
+The generated clients:
+
+- **[The TypeScript HTTP adapter](reference/http-adapter.md):** `createHttpAdapter`, `onUnauthorized`, aborting, writing your own.
+- **[The .NET client](reference/dotnet-client.md):** the façade and its options.
+- **[Hub clients](reference/hub-clients.md):** TypeScript, Vue, React and .NET; what is read from a hub; streams.
+
+## Decisions
+
+- **[Architecture decision records](adr/README.md):** why SignWeave behaves as it does. The reference pages link to the record behind each rule.
+
+## For contributors
+
+- [CONTRIBUTING.md](../CONTRIBUTING.md): building, tests, how the documentation's examples are kept in line with the code, and the release workflow.
+- [Sample style tokens](samples-style-tokens.md): the look the sample frontends share.
+
+---
+
+These pages are plain Markdown and are meant to read well on GitHub. The file layout (`getting-started.md`, `guides/`, `reference/`, `adr/`) is the navigation, so a documentation site can be built from the same files later. [quickstart.md](quickstart.md), the former single page, now only says where each of its sections went.

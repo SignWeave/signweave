@@ -1,0 +1,91 @@
+using Microsoft.Extensions.DependencyInjection;
+using Notebook.Client;
+using Notebook.Client.Contracts;
+using Notebook.Client.Rest;
+using Reporting.Client;
+using Reporting.Client.Options;
+
+namespace DocsExamples;
+
+/// <summary>
+/// Runs every example of this folder against the example backends (DocsExamplesTests). Not shown
+/// in the documentation.
+/// </summary>
+public static class RunExamples
+{
+    public static async Task<string> RunAsync(Uri backend)
+    {
+        // Getting started: with dependency injection, and without.
+        await using var services = Setup.AddNotebook(new ServiceCollection(), backend).BuildServiceProvider();
+        var injected = services.GetRequiredService<INotebookClient>();
+        Expect(await Setup.ShowStatusAsync(injected) == "Version 1.4.0, 0 notes", "the first call");
+        await using var anonymous = Setup.CreateClient(backend);
+        Expect(await Responses.FindNoteAsync(anonymous, 1).ContinueWith(t => t.Exception?.InnerException?.Message) == "Sign in first.", "the 401 arm");
+
+        // Signing in, and a client that sends the token.
+        var store = new SessionStore();
+        await using var client = AuthAndHubs.CreateClient(backend, store);
+        Expect(!await AuthAndHubs.SignInAsync(client, store, "ann", "wrong"), "a wrong password is the 401 arm");
+        Expect(await AuthAndHubs.SignInAsync(client, store, "ann", "secret"), "sign in");
+
+        // Response arms.
+        var (added, _) = await Responses.AddNoteAsync(client, "Milk");
+        Expect(added is { Color: NoteColor.Yellow }, "the 201 arm");
+        var (_, errors) = await Responses.AddNoteAsync(client, " ");
+        Expect(errors is ["A note needs a title."], "the 400 arm");
+        Expect((await Responses.FindNoteAsync(client, added!.Id))?.Title == "Milk", "the 200 arm");
+        Expect(await Responses.FindNoteAsync(client, 999) is null, "the 404 arm");
+        Expect(Responses.Describe(new NotesGetResult.Unexpected(502, "Bad Gateway")) == "HTTP 502: Bad Gateway", "the catch-all arm");
+
+        // A query object.
+        var yellow = await QueryAndFiles.YellowNotesAsync(client, "mil");
+        Expect(yellow is [{ Title: "Milk" }], "the query object");
+
+        // The token expires: the call is answered with 401, the session is renewed, and the call is repeated.
+        using (var http = new HttpClient())
+            (await http.PostAsync(new Uri(backend, "test/expire-tokens"), null)).EnsureSuccessStatusCode();
+        Expect(await Responses.ListWithTimeoutAsync(client, TimeSpan.FromSeconds(10)) is NotesListResult.Unauthorized, "an expired token is the 401 arm");
+        Expect(await AuthAndHubs.ListNotesAsync(client, store) is NotesListResult.Ok { Value.Total: 1 }, "a call after the session was renewed");
+
+        // Files.
+        var folder = Directory.CreateTempSubdirectory("signweave-docs-").FullName;
+        try
+        {
+            var source = Path.Combine(folder, "hello.txt");
+            await File.WriteAllTextAsync(source, "hello");
+            var attachment = await QueryAndFiles.AttachAsync(client, source, "greeting");
+            Expect(attachment is { FileName: "hello.txt", Size: 5, Caption: "greeting" }, "the upload");
+            var exported = await QueryAndFiles.SaveExportAsync(client, folder);
+            Expect(Path.GetFileName(exported) == "attachments.csv" && await File.ReadAllTextAsync(exported) == $"{attachment.Id},hello.txt,5", "the download");
+            using var copy = new MemoryStream();
+            Expect(await QueryAndFiles.DownloadToAsync(client, attachment.Id, copy) && copy.Length == 5, "the file arm of a download");
+            Expect(!await QueryAndFiles.DownloadToAsync(client, 999, copy), "the 404 arm of a download");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        // A global arm.
+        await using var reporting = new ReportingClient(new ReportingClientOptions { BaseAddress = backend });
+        Expect(await Responses.ReportTitleAsync(reporting, 1) == "Report 1", "the 200 arm next to a global arm");
+        Expect(await Responses.ReportTitleAsync(reporting, 13) == "Failed: Report 13 cannot be built.", "the global arm");
+
+        // A hub.
+        var changed = new TaskCompletionSource<Note>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (count, subscription) = await AuthAndHubs.WatchNotesAsync(client, note => changed.TrySetResult(note));
+        Expect(count == 1, "the hub method");
+        await Responses.AddNoteAsync(client, "Bread");
+        Expect((await changed.Task.WaitAsync(TimeSpan.FromSeconds(10))).Title == "Bread", "the hub event");
+        subscription.Dispose();
+        Expect((await AuthAndHubs.ReconnectAsync(client)).StartsWith("Connected, connection ", StringComparison.Ordinal), "the hub lifecycle");
+
+        return "ALL EXAMPLES RAN";
+    }
+
+    private static void Expect(bool condition, string what)
+    {
+        if (!condition)
+            throw new InvalidOperationException($"Example failed: {what}");
+    }
+}

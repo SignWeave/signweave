@@ -5,6 +5,7 @@ import { adapter } from "../adapter";
 import type { RestaurantSummary } from "../generated/schema";
 
 export default function Restaurants() {
+    // docs:begin react-call
     const client = useRestaurantsClient(adapter);
     const [restaurants, setRestaurants] = useState<RestaurantSummary[]>([]);
     const [loading, setLoading] = useState(true);
@@ -16,6 +17,7 @@ export default function Restaurants() {
             .then(p => setRestaurants(p.items))
             .finally(() => setLoading(false));
     }, [client]);
+    // docs:end react-call
 
     if (loading) {
         return (

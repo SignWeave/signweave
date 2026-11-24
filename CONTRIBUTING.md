@@ -71,6 +71,31 @@ Run a single test project during development:
 dotnet test tests/SignWeave.Roslyn.Tests/SignWeave.Roslyn.Tests.csproj
 ```
 
+## Documentation
+
+The documentation is Markdown under [`docs/`](docs/README.md): a feature overview, getting started, guides, a reference and the ADRs. Every statement about behaviour has to be true of the code in the same commit, and a change to behaviour changes the page that describes it.
+
+### Code examples are snippets of tested code
+
+A code example in a guide is not typed into the Markdown. It is a region of a file that is compiled and run, and a test keeps the two equal.
+
+- **The source** is a file of the example backends and examples in `tests/SignWeave.Docs.Tests` (`Backend/`, `Examples/typescript/`, `Examples/dotnet/`), or of a sample under `samples/`. `DocsExamplesTests` generates the clients for the example backends, compiles the examples against them and runs every example against the hosted backends. The sample frontends are run in a browser by the `samples-e2e` workflow; the Vue and React samples are not type-checked there, so prefer the test project for anything but a framework wrapper.
+- **A region** is what stands between a line that contains `docs:begin <name>` and a line that contains `docs:end <name>`, in whatever comment syntax the file has:
+
+  ```ts
+  // docs:begin first-call
+  const status = await client.get();
+  // docs:end first-call
+  ```
+
+  A name consists of letters, digits, `-` and `_`. Regions may overlap or be nested; the marker lines themselves are never part of a region's text.
+- **A snippet** is a fenced code block in a Markdown file with a reference in the line directly before it, as an HTML comment: `<!-- snippet: path/from/the/repository/root.ts#name -->`.
+- **The test** `DocsSnippetTests` reads every Markdown file of the repository, and fails when a snippet differs from its region, when the file or the region does not exist, or when a reference has no code block. The comparison treats every run of whitespace as one space, so a snippet may be indented differently. The failure message contains the region's text, ready to paste.
+- **In `docs/getting-started.md` and `docs/guides/`** every code block in TypeScript, C# or Razor has to be a snippet; the same test checks that. Shell commands and configuration files there are not snippets: check them by running them.
+- **In `docs/reference/` and the root `README.md`** every TypeScript and C# block has to be a snippet too, or be marked as an illustration in the line before it: `<!-- illustration: what it shows -->`. An illustration is a block that cannot come from a region: backend source that shows a pattern SignWeave reads, an excerpt of generated types, a call of another library's API. Keep them few; nothing checks their content.
+
+To add an example: write it in one of the example files so that `run-examples.ts` or `RunExamples.cs` calls it and checks what it does, mark the region, and reference it from the Markdown. To change one: change the source, then copy the region into the page.
+
 ## Code style
 
 Enforced by `.editorconfig` and `<EnforceCodeStyleInBuild>` in `Directory.Build.props`. CI will fail on style violations. Run `dotnet format` locally before pushing if you're unsure.
@@ -92,7 +117,7 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
 1. In a PR:
    - set the version in `Directory.Build.props`;
    - turn `[Unreleased]` into `## [x.y.z-…] - YYYY-MM-DD`, with a fresh empty `[Unreleased]` above it;
-   - bump the version in the README and `docs/quickstart.md`;
+   - bump the version wherever the documentation names it (`git grep -n "alpha\.9" -- "*.md" ":!CHANGELOG.md"` lists the places: the README and pages under `docs/`);
    - bump the `SignWeave.Build` version in the sample shim projects (`samples/frontends/vanilla-ts/Client.csproj`, `samples/frontends/blazor/client-shim/Client.csproj`) and the tag in step 3 below.
 
    Merge it once CI is green.
@@ -109,7 +134,7 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
 
 Packages are never pushed from a local machine. The workflow pushes them to GitHub Packages with its own `GITHUB_TOKEN`, so no key is stored anywhere. The packages are private by default; they are linked to this repository through their `RepositoryUrl` and inherit its access permissions.
 
-- **Why GitHub Packages:** a version published there can be deleted again, and one on nuget.org cannot. While the project is in alpha, releases go to GitHub Packages only. How to install from there is in [`docs/quickstart.md`](docs/quickstart.md#getting-the-packages).
+- **Why GitHub Packages:** a version published there can be deleted again, and one on nuget.org cannot. While the project is in alpha, releases go to GitHub Packages only. How to install from there is in [Getting the packages](docs/reference/cli-and-msbuild.md#getting-the-packages).
 - **Withdrawing a release** means deleting that version in the settings of each package (admin access), and deleting the GitHub release, which has the packages attached.
 - **Storage:** private packages and workflow artifacts share one quota (500 MB on the Free plan). The workflow keeps its `release` artifact for a week; delete package versions that are no longer needed.
 - **Repository secret `PRIVACY_DENYLIST`:** the maintainer-held list of strings that must never ship, one entry per line. [`.github/scripts/privacy-scan.py`](.github/scripts/privacy-scan.py) documents the format. The scan fails when the secret is missing, and it never prints entries.

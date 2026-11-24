@@ -1,0 +1,258 @@
+[Documentation](README.md) › Getting started
+
+# Getting started
+
+From an ASP.NET Core backend to the first typed call. The steps are the same for every target up to the point where you use the client: [TypeScript](#typescript), [Vue](#vue), [React](#react) or [.NET](#net).
+
+## What you need
+
+- An ASP.NET Core backend with controllers, hubs or both, that builds.
+- The **.NET 10 SDK**: SignWeave's tool and its build task run on .NET 10.
+- For a TypeScript, Vue or React client: your frontend project. The generated code has no runtime dependency besides `@microsoft/signalr`, and that only when the backend has hubs.
+
+The examples on this page are written against a small backend with this controller:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Notebook.cs#status-controller -->
+```csharp
+[ApiController, Route("status")]
+public sealed class StatusController(NoteStore notes) : ControllerBase
+{
+    [HttpGet]
+    public ActionResult<ServiceStatus> Get() => new ServiceStatus("1.4.0", notes.Count);
+}
+```
+
+## 1. Get the packages
+
+SignWeave 1.0.0-alpha.9 is a pre-release. During the pre-release its packages are in the GitHub Packages registry of the SignWeave repository, not on nuget.org. They are available to people who have access to that repository: the registry asks for a token even to install, and the token has to belong to an account with read access to the repository. Add the registry as a package source once per machine, with a personal access token (classic) of such an account that has the `read:packages` scope:
+
+```bash
+dotnet nuget add source "https://nuget.pkg.github.com/SignWeave/index.json" --name signweave --username YOUR_GITHUB_USER --password YOUR_TOKEN
+```
+
+On Linux and macOS add `--store-password-in-clear-text`. Then install the command-line tool:
+
+```bash
+dotnet tool install -g SignWeave.Cli --version 1.0.0-alpha.9
+```
+
+For a repository that others build, a build server, or generation as part of `dotnet build` instead of a tool, see [Getting the packages](reference/cli-and-msbuild.md#getting-the-packages) and [MSBuild](reference/cli-and-msbuild.md#msbuild-signweavebuild).
+
+## 2. Generate
+
+Build the backend once, then generate the client into your frontend or next to your application:
+
+```bash
+dotnet build path/to/Backend.csproj
+signweave generate --project path/to/Backend.csproj --target typescript --out path/to/frontend/src/generated
+```
+
+`--target` is the adapter: `typescript`, `vue`, `react` or `dotnet`. The run prints the files it wrote, and a warning for everything in the backend it could not describe exactly ([diagnostics](diagnostics.md)).
+
+Run the command again whenever the backend changes. A change that breaks a caller is then a compile error in the client's project. Whether to commit the generated files is up to you; [Gate CI](guides/ci.md) shows how to check either way.
+
+## 3. Use the client
+
+### TypeScript
+
+The output is plain TypeScript: `schema.ts` with the types, `rest-client.ts` with one client per controller, `hub-client.ts` with one per hub, and a small runtime ([generated output](reference/generated-output.md)).
+
+A REST client sends its requests through an HTTP adapter. `createHttpAdapter` is the one SignWeave generates, built on `fetch`; it takes the backend's base URL, and later your token:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/first-call.ts#first-call -->
+```ts
+import { createHttpAdapter } from "./generated/runtime/http-client";
+import { ApiError } from "./generated/runtime/http-adapter";
+import { createStatusClient } from "./generated/rest-client";
+
+export async function showStatus(baseUrl: string): Promise<string> {
+    const adapter = createHttpAdapter({ baseUrl });
+    const status = createStatusClient(adapter);
+
+    try {
+        const current = await status.get();              // ServiceStatus
+        return `Version ${current.version}, ${current.notes} notes`;
+    } catch (e) {
+        if (e instanceof ApiError) return `The backend answered ${e.status}`;
+        throw e;                                         // no response at all: the network, an abort
+    }
+}
+```
+
+- `status.get()` is typed from the action: it takes no arguments and returns a `ServiceStatus`.
+- This operation declares one response, so the method returns the value and throws an `ApiError` for a status that is not 2xx. An operation that declares several returns a result you branch on instead: see [Call an endpoint and handle its response arms](guides/responses.md).
+- `baseUrl` is `""` for the page's own origin, or the address of the backend.
+
+**A browser frontend on another origin than the backend** (`localhost:5173` against `localhost:5080` in development, two hosts in production) is refused by the browser unless one of two things is set up. Either the backend allows the frontend's origin with a CORS policy (`AddCors`, `UseCors`; with `WithExposedHeaders("Content-Disposition")` if downloads should have their file name), or the frontend's dev server or reverse proxy forwards the API paths to the backend, so that the page and the API share an origin and `baseUrl` stays `""`. The sample frontends use a Vite proxy ([`vite.config.ts`](../samples/frontends/vue/vite.config.ts)), the Blazor sample uses CORS ([`Program.cs`](../samples/SampleBackend/Program.cs)). This holds for Vue and React as well.
+
+### Vue
+
+Generate with `--target vue`. The output is the TypeScript client plus one composable per controller and per hub, under `composables/`.
+
+Create the adapter once for the application:
+
+<!-- snippet: samples/frontends/vue/src/adapter.ts#vue-adapter -->
+```ts
+import { createHttpAdapter } from "./generated/runtime/http-client";
+
+// The adapter SignWeave generates, on the page's own origin (the dev server proxies to the
+// backend). One instance for the whole app: every composable gets the same one.
+export const adapter = createHttpAdapter({ baseUrl: "" });
+```
+
+In a component, the composable of a controller gives you its client:
+
+<!-- snippet: samples/frontends/vue/src/views/Restaurants.vue#vue-client -->
+```ts
+const { client } = useRestaurantsClient({ adapter });
+```
+
+<!-- snippet: samples/frontends/vue/src/views/Restaurants.vue#vue-call -->
+```ts
+onMounted(async () => {
+    try {
+        const page = await client.value.list(10);
+        restaurants.value = page.items;
+        if (page.nextCursor) {
+            console.log("[restaurants] nextCursor:", page.nextCursor, "(ignored in v1)");
+        }
+    } catch (err) {
+        lastError.value = `Failed to load restaurants: ${String(err)}`;
+    } finally {
+        loading.value = false;
+    }
+});
+```
+
+- `client` is a `Ref` of the same client the TypeScript target generates, so everything in the guides about calling a method holds for `client.value`.
+- A project that creates its clients elsewhere, in stores for example, can call `createRestaurantsClient(adapter)` from `rest-client.ts` itself and switch the REST composables off ([`restWrappers`](reference/configuration.md#vue-and-react)).
+- Hubs: `useOrderTrackingHub({ url })` builds and owns the connection; see [Subscribe to a hub](guides/hubs.md).
+
+These snippets are from the Vue sample, [`samples/frontends/vue`](../samples/frontends/vue/README.md).
+
+### React
+
+Generate with `--target react`. The output is the TypeScript client plus one hook per controller and per hub, under `hooks/`.
+
+Create the adapter once, outside your components, so that its identity is stable:
+
+<!-- snippet: samples/frontends/react/src/adapter.ts#react-adapter -->
+```ts
+import { createHttpAdapter } from "./generated/runtime/http-client";
+
+// The adapter SignWeave generates, on the page's own origin (the dev server proxies to the
+// backend). One instance for the whole app: the hooks memoise their client on it.
+export const adapter = createHttpAdapter({ baseUrl: "" });
+```
+
+In a component, the hook of a controller returns its client, memoised on the adapter:
+
+<!-- snippet: samples/frontends/react/src/pages/Restaurants.tsx#react-call -->
+```tsx
+const client = useRestaurantsClient(adapter);
+const [restaurants, setRestaurants] = useState<RestaurantSummary[]>([]);
+const [loading, setLoading] = useState(true);
+const navigate = useNavigate();
+
+useEffect(() => {
+    client
+        .list(20)
+        .then(p => setRestaurants(p.items))
+        .finally(() => setLoading(false));
+}, [client]);
+```
+
+- The hook returns the same client the TypeScript target generates, so everything in the guides about calling a method holds for it.
+- Hubs: `useOrderTrackingHub({ url })` builds and owns the connection; see [Subscribe to a hub](guides/hubs.md).
+
+These snippets are from the React sample, [`samples/frontends/react`](../samples/frontends/react/README.md).
+
+### .NET
+
+Generate with `--target dotnet`, into a folder of its own:
+
+```bash
+signweave generate --project path/to/Backend.csproj --target dotnet --out path/to/Backend.Client
+dotnet add path/to/App.csproj reference path/to/Backend.Client/Backend.Client.csproj
+```
+
+The output is a class library for `netstandard2.0`, `net8.0` and `net10.0`, named `<Backend>.Client` after the backend project; that is also its root namespace. The backend of the examples is the project `Notebook`, so the client is `Notebook.Client`. Its types are in these namespaces:
+
+| Namespace | What is in it |
+|---|---|
+| `Notebook.Client` | The façade, `NotebookClient` and `INotebookClient`. |
+| `Notebook.Client.Extensions` | `AddNotebookClient`, for dependency injection. |
+| `Notebook.Client.Options` | `NotebookClientOptions`. |
+| `Notebook.Client.Contracts` | The types of the backend, such as `ServiceStatus`. |
+| `Notebook.Client.Rest` | The REST clients and the result records, such as `NotesGetResult`. |
+| `Notebook.Client.Hubs` | The hub clients. |
+
+The snippets below are from one file with these `using` lines (`System`, `System.Net.Http` and `System.Threading.Tasks` come from the implicit usings of an SDK project):
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Setup.cs#setup-usings -->
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Notebook.Client;
+using Notebook.Client.Extensions;
+using Notebook.Client.Options;
+```
+
+The way in is one façade, `NotebookClient`. Register it once:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Setup.cs#register-client -->
+```csharp
+public static IServiceCollection AddNotebook(IServiceCollection services, Uri backend)
+    => services.AddNotebookClient(options =>
+    {
+        options.BaseAddress = backend;                     // e.g. new Uri("https://api.example.com/")
+    });
+```
+
+`AddNotebookClient` registers the façade as a singleton, as `NotebookClient` and as `INotebookClient`. Without dependency injection, create it yourself:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Setup.cs#create-client -->
+```csharp
+public static NotebookClient CreateClient(Uri backend)
+    => new(new NotebookClientOptions { BaseAddress = backend });   // dispose it when you are done
+```
+
+Then call the backend through it:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Setup.cs#first-call -->
+```csharp
+public static async Task<string> ShowStatusAsync(INotebookClient client)
+{
+    try
+    {
+        var status = await client.Rest.Status.GetAsync();          // ServiceStatus
+        return $"Version {status.Version}, {status.Notes} notes";
+    }
+    catch (HttpRequestException e)
+    {
+        return $"The backend answered {(int?)e.StatusCode}";       // a status that is not 2xx
+    }
+}
+```
+
+- `client.Rest` has one client per controller, `client.Hubs` one per hub.
+- This operation declares one response, so the method returns the value and throws an `HttpRequestException` for a status that is not 2xx. An operation that declares several returns a result record you match on: see [Call an endpoint and handle its response arms](guides/responses.md).
+- The options of the façade (the token, the `HttpClient`, the hubs) are in [The .NET client](reference/dotnet-client.md).
+
+The Blazor sample registers its client the same way:
+
+<!-- snippet: samples/frontends/blazor/Program.cs#blazor-register -->
+```csharp
+builder.Services.AddSampleBackendClient(opts =>
+{
+    opts.BaseAddress = new Uri("http://localhost:5080/");
+    // No auth in the public SampleBackend. Real backends would set:
+    // opts.AccessTokenProvider = ct => Task.FromResult(_tokenStore.Token);
+});
+```
+
+## Where next
+
+- **[Guides](README.md#guides):** response arms, query objects, files, hubs, signing in, CI, and moving an existing project over step by step.
+- **[Feature overview](features.md):** what is supported for which target, and what is not yet.
+- **[Reference](README.md#reference):** `signweave.yaml`, the CLI, and how each part of a backend is mapped.
+- **The samples** under [`samples/frontends`](../samples/frontends/README.md): one small application per target against the same backend.

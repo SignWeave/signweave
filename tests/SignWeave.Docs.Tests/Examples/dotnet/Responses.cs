@@ -1,0 +1,76 @@
+// docs:begin responses-usings
+using System.Text.Json;
+using Notebook.Client;
+using Notebook.Client.Contracts;
+using Notebook.Client.Rest;
+using Reporting.Client;
+using Reporting.Client.Rest;
+// docs:end responses-usings
+
+namespace DocsExamples;
+
+public static class Responses
+{
+    // docs:begin arms
+    public static async Task<Note?> FindNoteAsync(INotebookClient client, int id)
+    {
+        switch (await client.Rest.Notes.GetAsync(id))
+        {
+            case NotesGetResult.Ok ok:
+                return ok.Value;                                            // Note
+            case NotesGetResult.NotFound notFound:
+                Console.WriteLine(notFound.Value?.Title ?? "Not found");    // ProblemDetails, if the 404 has one
+                return null;
+            case NotesGetResult.Unauthorized:
+                throw new InvalidOperationException("Sign in first.");
+            case NotesGetResult.Unexpected unexpected:
+                // The catch-all arm: a status the operation does not declare, with the response's text.
+                throw new InvalidOperationException($"GET /notes/{id} answered {unexpected.Status}: {unexpected.Body}");
+            default:
+                throw new InvalidOperationException();
+        }
+    }
+    // docs:end arms
+
+    // docs:begin validation
+    public static async Task<(Note? Note, string[] Errors)> AddNoteAsync(INotebookClient client, string title)
+        => await client.Rest.Notes.CreateAsync(new NoteDraft(title, Text: null, Color: NoteColor.Yellow)) switch
+        {
+            NotesCreateResult.Created created => (created.Value, []),
+            // HttpValidationProblemDetails: the messages per field.
+            NotesCreateResult.BadRequest refused => (null, refused.Value?.Errors.GetValueOrDefault("title") ?? ["The note was refused."]),
+            var other => throw new InvalidOperationException($"POST /notes answered {other}"),
+        };
+    // docs:end validation
+
+    // docs:begin catch-all
+    public static string Describe(NotesGetResult.Unexpected unexpected)
+        // Body is always the response's text. Json is there as well when the response said it
+        // is JSON and the text parsed.
+        => unexpected.Json is { ValueKind: JsonValueKind.Object } json && json.TryGetProperty("message", out var message)
+            ? message.GetString() ?? ""
+            : $"HTTP {unexpected.Status}: {unexpected.Body}";
+    // docs:end catch-all
+
+    // docs:begin cancel
+    public static async Task<NotesListResult> ListWithTimeoutAsync(INotebookClient client, TimeSpan timeout)
+    {
+        // A CancellationToken is the last parameter of every method.
+        using var cancellation = new CancellationTokenSource(timeout);
+        var everything = new NoteFilter(Text: null, Color: null, Tags: null, Page: 1, PageSize: 20);
+        return await client.Rest.Notes.ListAsync(everything, cancellation.Token);
+    }
+    // docs:end cancel
+
+    // docs:begin global-arm
+    public static async Task<string> ReportTitleAsync(IReportingClient client, int id)
+        => await client.Rest.Reports.GetAsync(id) switch
+        {
+            ReportsGetResult.Ok ok => ok.Value.Title,                       // Report
+            // The global arm: declared once for the whole API, typed with its body.
+            ReportsGetResult.InternalServerError failed => $"Failed: {failed.Value?.Message ?? "no details"}",
+            ReportsGetResult.Unexpected unexpected => $"HTTP {unexpected.Status}",
+            _ => throw new InvalidOperationException(),
+        };
+    // docs:end global-arm
+}

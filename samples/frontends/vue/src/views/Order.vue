@@ -14,10 +14,12 @@ const connectionState = inject<Ref<HubConnectionState>>("connectionState")!;
 const connectionActive = inject<Ref<boolean>>("connectionActive")!;
 
 const { client: ordersClient } = useOrdersClient({ adapter });
+// docs:begin vue-hub
 const { client: hubClient, state: hubState, start } = useOrderTrackingHub({
     url: "/hubs/order-tracking",
     autoConnect: false,
 });
+// docs:end vue-hub
 
 const order = ref<Order | null>(null);
 const loading = ref(true);
@@ -76,6 +78,7 @@ watch(hubState, (s) => {
 // onCleanup runs before the next watch invocation OR on unmount, so the
 // per-handler unsubscribe functions are always called — preventing
 // duplicate registrations on reconnect.
+// docs:begin vue-hub-events
 watch(hubClient, (c, _previous, onCleanup) => {
     if (!c) return;
 
@@ -108,6 +111,7 @@ watch(hubClient, (c, _previous, onCleanup) => {
         unsubCancelled();
     });
 });
+// docs:end vue-hub-events
 
 async function cancelOrder(): Promise<void> {
     if (!order.value) return;

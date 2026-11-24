@@ -65,8 +65,7 @@ is not just for .NET consumers.
 
 For the CLI generation path (`signweave generate …`) see the Vue and React samples.
 
-For a fuller explanation of both paths see
-[`../../../docs/quickstart.md`](../../../docs/quickstart.md).
+Both paths are described in [CLI and MSBuild](../../../docs/reference/cli-and-msbuild.md).
 
 ## Building for production
 

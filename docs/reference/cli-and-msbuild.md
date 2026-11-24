@@ -1,0 +1,188 @@
+[Documentation](../README.md) › Reference
+
+# CLI and MSBuild
+
+SignWeave runs in two ways: as a command-line tool (`SignWeave.Cli`), and as a task inside a build (`SignWeave.Build`). Both read the same `signweave.yaml` ([configuration](configuration.md)) and write the same files.
+
+## Getting the packages
+
+While SignWeave is in alpha, its packages are published to the GitHub Packages registry of the `SignWeave/signweave` repository, not to nuget.org. The packages are private: you need read access to the repository, and NuGet needs a token even to install.
+
+1. Create a personal access token (classic) with the `read:packages` scope, for a GitHub account that has read access to the repository.
+2. Add the source once per machine, from a directory **outside a SignWeave checkout**:
+
+   ```bash
+   dotnet nuget add source "https://nuget.pkg.github.com/SignWeave/index.json" --name signweave --username YOUR_GITHUB_USER --password YOUR_TOKEN
+   ```
+
+   On Linux and macOS add `--store-password-in-clear-text`: NuGet cannot encrypt the password there.
+
+**Inside a SignWeave checkout** the repository's own `NuGet.config` replaces every other source with nuget.org. A `dotnet tool install` run there does not see the source you added, and `dotnet nuget add source` would write into that tracked file. Install the tool from another directory, or run the CLI from source with `dotnet run --project src/SignWeave.Cli -- generate …`.
+
+For a repository that others build, put the source into its `NuGet.config` instead, with the credentials taken from the environment. Map the packages to their sources, so that NuGet asks GitHub Packages for SignWeave only and nuget.org for everything else; without the mapping it asks every source for every package, and a failed login to one of them fails the restore.
+
+```xml
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+    <add key="signweave" value="https://nuget.pkg.github.com/SignWeave/index.json" />
+  </packageSources>
+  <packageSourceMapping>
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+    <packageSource key="signweave">
+      <package pattern="SignWeave.*" />
+    </packageSource>
+  </packageSourceMapping>
+  <packageSourceCredentials>
+    <signweave>
+      <add key="Username" value="%SIGNWEAVE_PACKAGES_USER%" />
+      <add key="ClearTextPassword" value="%SIGNWEAVE_PACKAGES_TOKEN%" />
+    </signweave>
+  </packageSourceCredentials>
+</configuration>
+```
+
+- **Both variables have to be set** wherever such a repository is restored. An unset one is sent as its literal text, and the restore fails with 401.
+- **GitHub Actions in another repository:** store a token as a secret and pass it in those two variables. Within the organization the workflow's own `GITHUB_TOKEN` works too, once that repository was given access in each package's settings ("Manage Actions access") and the job has `permissions: packages: read`.
+- **What needs the registry:** the CLI, a project that references `SignWeave.Build`, and a backend that references `SignWeave.Attributes`, on every restore. A generated client references no SignWeave package, so a project that only has a checked-in client builds without access.
+- **Versions up to 1.0.0-alpha.5** were published to nuget.org and are still there. Without the source, `dotnet tool install --prerelease` finds those and installs 1.0.0-alpha.5 without an error; name the version to get a later one.
+
+## The CLI
+
+Install the tool, from a directory outside a SignWeave checkout (see above):
+
+```bash
+dotnet tool install -g SignWeave.Cli --version 1.0.0-alpha.9
+```
+
+```text
+signweave generate --project <csproj> [--target <name>] [--out <dir>] [--config <path>]
+                   [--warnings-as-errors] [--warnings-baseline <file> [--update-warnings-baseline]]
+                   [--check]
+```
+
+`generate` is the only command. Build the backend once before the first run: the generator reads the projects the backend references from their compiled assemblies.
+
+| Option | Meaning |
+|---|---|
+| `--project <csproj>` | The backend project. Required. |
+| `--target <name>` | A target from `--config`, or an adapter: `typescript`, `vue`, `react`, `dotnet`. Without it: every target in `--config`, and `typescript` when there is no config or it has no targets. |
+| `--out <dir>` | The output directory. Without it: the target's `output` from the config, else `./generated`. It takes one target, so with several targets in the config it needs `--target`. |
+| `--config <path>` | A `signweave.yaml`. Optional. |
+| `--warnings-as-errors` | Any warning fails the run. Nothing is written. |
+| `--warnings-baseline <file>` | The warnings listed in the file are accepted; any other warning fails the run. |
+| `--update-warnings-baseline` | With `--warnings-baseline`: writes the current warnings into the file, then generates. |
+| `--check` | Writes nothing. Compares the output directory with what the run would write. |
+| `-h`, `--help` | Prints the usage. |
+
+- **Exit codes:** `0` when the run succeeded, `1` when it failed (an error, a rejected warning, a difference under `--check`), `2` for a command line that cannot be read; the usage is then printed.
+- **Output:** one line `wrote <path>` per generated file and `deleted <path>` per stale file on stdout. Warnings and errors go to stderr.
+- **Every file is written on every run.** The run has no cache; the same input gives byte-identical files.
+- **A target is called a consumer in some messages** and in [ADR 0022](../adr/0022-config-consumers-and-key-validation.md). It is the same thing: one generated client with its adapter, its filters and its output.
+
+```bash
+# One adapter, no config:
+signweave generate --project src/Backend/Backend.csproj --target typescript --out web/src/generated
+
+# Every target of a config, each into its own `output`:
+signweave generate --project src/Backend/Backend.csproj --config signweave.yaml
+
+# One target of a config:
+signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --target admin
+```
+
+Without an installed tool, inside a SignWeave checkout, the same arguments go to `dotnet run --project src/SignWeave.Cli -- generate …`.
+
+## MSBuild (`SignWeave.Build`)
+
+To generate as part of a build instead of with a tool, use the `SignWeave.Build` package. A project that references it and names a backend generates that backend's client whenever it is built.
+
+Create a new csproj next to your backend — call it whatever you like (e.g. `Backend.Client.Ts.csproj`):
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SignWeave.Build" Version="1.0.0-alpha.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <SignWeaveBackend Include="..\Backend\Backend.csproj">
+      <GeneratorTarget>typescript</GeneratorTarget>
+      <OutputDir>$(MSBuildProjectDirectory)\generated-ts</OutputDir>
+    </SignWeaveBackend>
+  </ItemGroup>
+</Project>
+```
+
+Then build normally:
+
+```bash
+dotnet build Backend.Client.Ts.csproj
+```
+
+The `SignWeaveGenerate` target fires before `CoreCompile`, walks the backend via Roslyn, and writes the output files under `generated-ts/`. Subsequent builds skip rewriting any file whose content didn't change, so downstream watchers (bundlers, TS compilers) don't re-trigger on no-ops.
+
+You can list multiple `<SignWeaveBackend>` items — one client csproj can emit clients for several backends, one per target, as long as `OutputDir` is distinct.
+
+### `SignWeaveBackend` metadata
+
+| Metadata | Default | Meaning |
+|---|---|---|
+| `Identity` (the `Include=` path) | — | Path to the backend csproj. Required. |
+| `GeneratorTarget` | `typescript` | An adapter (`typescript`, `dotnet`, `vue`, `react`), or the `name` of a target in `Config` (see [Targets](configuration.md#targets-name-adapter-output)). |
+| `OutputDir` | (empty) | Absolute or relative output folder. Will be created. Empty: the target's `output` from `Config`, else `$(MSBuildProjectDirectory)\generated`. |
+| `Config` | (empty) | Optional path to a [`signweave.yaml`](configuration.md). |
+| `RootNamespace` | `<BackendName>.Client` | Only used by the `dotnet` adapter. Overrides the [`rootNamespace` target option](configuration.md#dotnet). |
+| `ClientName` | `<BackendName>` | Only used by the `dotnet` adapter. Overrides the [`clientName` target option](configuration.md#dotnet). |
+
+- The task writes a file only when its content changed, so tools that watch the output are not triggered by a build that changes nothing.
+- The extraction itself runs on every build of the project; it is not incremental yet (#75).
+- `--check` and the warnings baseline are CLI features. In a build, use MSBuild's own switches for the warnings ([diagnostics](../diagnostics.md#msbuild-signweavebuild)).
+
+## Warnings
+
+Every warning has a stable code and names what it is about, for example `warning SW2006: Items.GetImage: …`. By default the run still succeeds. All codes, the baseline's file format and the MSBuild switches are in [diagnostics.md](../diagnostics.md); the guide [Gate CI](../guides/ci.md) shows the flags in use.
+
+- `--warnings-as-errors`: any warning fails the run, and nothing is written.
+- `--warnings-baseline <file>`: the warnings listed in the file (`CODE subject` per line) are accepted, and any other warning fails. `--update-warnings-baseline` writes the current warnings into it.
+  - This is how to accept a warning in one place and keep it an error everywhere else: the subject is the operation, the type or the config key, so `SW2004 Orders.Cancel` accepts the two bodies of that one operation.
+  - A baseline is strict by itself. `--warnings-as-errors` adds nothing to it.
+  - An entry that no longer occurs is reported and does not fail the run.
+
+## Is the committed client up to date? (`--check`)
+
+If the generated files are committed, CI can fail when the backend changed and nobody regenerated. Add `--check` to the command that generates:
+
+```
+dotnet build path/to/Backend.csproj
+signweave generate --project path/to/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline --check
+```
+
+`--check` extracts and generates as usual, but writes nothing: no generated file, no manifest, and it deletes nothing. It compares what the run would write with the output folder, and exits with 1 when a file differs. Each differing file is one line on stdout, with its full path (shortened here):
+
+```
+changed path/to/generated/rest-client.ts
+missing path/to/generated/schema.ts
+stale path/to/generated/composables/useOrdersClient.ts
+error: 3 generated file(s) out of date (1 changed, 1 missing, 1 stale); nothing was written. Run the same command without --check and commit the result.
+```
+
+- **`changed`**: the file is there with other content. **`missing`**: the run would write it, and it is not there. **`stale`**: `.signweave-manifest.json` lists it, and the run no longer generates it.
+- When nothing differs, the run prints `up to date: <folder> (<n> files)` and exits with 0.
+- The manifest is checked like a generated file. A folder without one, or no folder at all, is a difference, not an error.
+- With several targets in `signweave.yaml`, each is checked against its own `output`, and one difference anywhere fails the run.
+- The warnings policy applies as in a normal run and fails first. `--check` can't be combined with `--update-warnings-baseline`, because a check writes nothing.
+- **Build first.** The generator reads referenced projects from their compiled assemblies.
+- **The same tool version as locally.** A generated file names the version that wrote it in its first line, so another version is a difference. Pin it, for example as a local tool in `.config/dotnet-tools.json`. When every differing file differs only in that line, the files are marked `(only the line that names the tool version)` and the run says so.
+- **Line endings.** Generated files have LF, and the check compares the bytes. A file that git checked out with CRLF (`core.autocrlf`) is a difference, marked `(only line endings: CRLF on disk, LF generated)`. A `.gitattributes` line such as `path/to/generated/** text eol=lf` keeps the files as written.
+- `--check` is a CLI flag. `SignWeave.Build` has no counterpart.
+- **Cache** the NuGet packages (`~/.nuget/packages`) as for any .NET build. The generator has no cache of its own.

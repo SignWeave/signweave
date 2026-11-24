@@ -1,0 +1,211 @@
+[Documentation](../README.md) › Reference
+
+# Configuration (`signweave.yaml`)
+
+A `signweave.yaml` says which clients are generated from a backend and what belongs to each. It is optional: without one, `signweave generate --target <adapter>` generates everything the backend has. Point the CLI at the file with `--config`, and the MSBuild task with the `Config` metadata ([CLI and MSBuild](cli-and-msbuild.md)).
+
+## Every key
+
+```yaml
+targets:                          # the clients to generate
+  - name: web                     # required: what --target and `Targets = …` in attributes name
+    adapter: vue                  # typescript | vue | react | dotnet; defaults to `name`
+    output: ../web/src/api        # default output folder, relative to this file
+    include: ["MyCompany.Api.**"] # types that may be generated; empty: all
+    exclude: ["MyCompany.Api.Admin.**"]   # types that are left out; wins over include
+    options:                      # target options, per adapter
+      restWrappers: false
+
+routeOptions:
+  lowercaseUrls: true             # mirrors RouteOptions.LowercaseUrls
+
+serialization:
+  rest:
+    propertyNaming: camelCase     # asWritten | camelCase | PascalCase | snake_case | kebab-case | SCREAMING_SNAKE_CASE
+    enumNaming: camelCase         # the same values; also makes enums strings
+    defaultIgnoreCondition: whenWritingNull   # never | whenWritingNull | whenWritingDefault
+  signalR:                        # the same three keys; read and validated, not applied yet (#62)
+    propertyNaming: camelCase
+
+responses:
+  global:                         # error bodies the backend declares for the whole API
+    - type: MyCompany.Api.ErrorInfo
+      statuses: [400, 500]
+  emptyErrorBody: problemDetails  # problemDetails | none
+  fallbackAuthorization: authenticated     # none | authenticated | policy
+  controllerAuthorization: policy          # none | authenticated | policy
+```
+
+| Key | What it does | Details |
+|---|---|---|
+| `targets[].name`, `adapter`, `output` | One generated client: its name, its adapter and where it goes. | [Targets](#targets-name-adapter-output) |
+| `targets[].include`, `exclude` | Which types, controllers and hubs the target has. | [Filters](#filters-include-and-exclude) |
+| `targets[].options` | Settings of the target's adapter. | [Target options](#target-options-options) |
+| `routeOptions.lowercaseUrls` | Lower-case paths, as the backend generates them. | [Routes](routes-and-url-values.md#lower-case-paths-routeoptionslowercaseurls) |
+| `serialization.rest.*` | Pins the REST serializer's naming policies and ignore condition where detection cannot see them. | [Serialization](serialization.md#forcing-the-rest-json-options-escape-hatch) |
+| `serialization.signalR.*` | Read and validated, but not applied yet (#62). | [Serialization](serialization.md) |
+| `responses.global` | Global arms: a body type and the error statuses it is written for. | [Responses](responses.md#one-error-body-for-the-whole-api) |
+| `responses.emptyErrorBody` | Whether status code pages fill an empty error with `ProblemDetails`. | [Responses](responses.md#empty-errors-filled-by-status-code-pages) |
+| `responses.fallbackAuthorization`, `controllerAuthorization` | What app-wide authorization requires, for the 401 and 403 arms. | [Responses](responses.md#authorization-without-an-attribute) |
+
+- **Keys are case-sensitive camelCase.** An unknown key is warning `SW5001`, with a suggestion for a near miss; it has no effect.
+- **A key in `serialization.rest` or `responses` replaces what SignWeave detects** in the backend's source for that setting. Leave it out to keep the detection.
+- **Two keys are read and ignored** (warning `SW5002`): `sourceProject` and `targets[].extends`. Delete them.
+- **An invalid value fails the run:** a target without a `name`, a duplicate name, an adapter that does not exist, an unknown value of a `serialization` or `responses` key, a wrong target option.
+- **There is no rename key.** Rename a type, a controller or a hub with `[ClientRename]` in the source (#85).
+
+## Targets: `name`, `adapter`, `output`
+
+Each entry under `targets:` is one generated client with its own surface ([ADR 0022](../adr/0022-config-consumers-and-key-validation.md)). The ADR and some of the CLI's messages call it a consumer.
+
+- `name` identifies the target.
+- `adapter` is the generator that builds it: `typescript`, `vue`, `react` or `dotnet`. It defaults to `name`. A name that isn't an adapter id needs `adapter:`, and a target named after an adapter must use that adapter.
+- `output` is its default output folder, relative to the `signweave.yaml`.
+
+Several targets can share an adapter:
+
+```yaml
+targets:
+  - name: web
+    adapter: vue
+    output: ../web/src/api
+    exclude: ["MyCompany.Api.Admin.**"]
+  - name: admin
+    adapter: vue
+    output: ../admin/src/api
+  - name: dotnet            # named after its adapter, so 'adapter' can be left out
+    output: ../MyCompany.Client
+```
+
+- `signweave generate --project … --config signweave.yaml` without `--target` generates every target into its `output` and loads the backend once. The warnings of all targets are checked together, so a failing `--warnings-as-errors` writes nothing. With several targets each one needs an `output` of its own, and `--out` is rejected.
+- `--target admin` generates only that target. `--out` overrides its `output`.
+- `--target vue` without a target named `vue` in the config generates with the `vue` adapter and no config filters, as without a config.
+- MSBuild: `GeneratorTarget` names the target. Without `OutputDir` metadata, its `output` applies.
+
+## Filters: `include` and `exclude`
+
+By default everything the backend's controllers and hubs use is generated. Three things change that, in this order ([ADR 0004](../adr/0004-filter-precedence.md)):
+
+1. `[ClientInclude]` and `[ClientExclude]` on a type, a controller, a hub, an action or a hub method win.
+2. The target's `include` and `exclude` lists apply to what no attribute decides.
+3. Otherwise a type is generated when something generated references it.
+
+```yaml
+targets:
+  - name: typescript
+    exclude:
+      - "MyCompany.Internal.**"
+```
+
+- **A pattern is matched against the full name of a type** (namespace and name). `*` stands for one part of the name between dots, `**` for any number of parts.
+- **`exclude` wins over `include`.** An empty `include` list allows everything.
+- **`[ClientInclude]`, `[ClientExclude]` and `[ClientRename]`** come from the `SignWeave.Attributes` package, which the backend references. Each takes an optional `Targets` list.
+
+In those attributes, a `Targets` string matches one target by its name, or every target of an adapter by the adapter id:
+
+- `Targets = new[] { "admin" }` applies only to `admin`.
+- `Targets = new[] { "vue" }` applies to `web` and `admin` above.
+
+For renames, the most specific wins: a rename for the target beats a rename for its adapter, which beats an untargeted one. Matching is case-sensitive. A string that matches nothing (`"Admin"`, `"TypeScript"`) is warning `SW5003`.
+
+`[ClientRename]` renames a type, a controller or a hub. On a property, an action or a hub method it has no effect yet (#56).
+
+### Leaving out single controllers and hubs
+
+A pattern is matched against the full name of a type, so it can name one controller or hub as well as a namespace:
+
+```yaml
+targets:
+  - name: typescript
+    exclude:
+      - "MyCompany.Api.OrdersController"    # this controller gets no client
+      - "MyCompany.Api.Legacy.**"           # nor does anything in this namespace
+```
+
+This is the way to move to a generated client step by step: exclude the controllers a hand-written client still covers, and take them off the list one at a time.
+
+- **Prefer `exclude` for this.** `include` applies to DTOs as well: a list that names only controllers leaves their DTOs out, and the client then types them as `unknown` (warning `SW4002`). An `include` list has to cover the DTO namespaces too.
+- **The DTOs of an excluded controller go with it** when nothing else in the client uses them. A type is generated when something that is generated for the target references it: an operation, a hub method, or another generated type. The same holds for the types of a single action or hub method under `[ClientExclude]`.
+- **To keep such a type**, for example for a hand-written client that still uses it, put `[ClientInclude]` on it (for every target, or for the targets it names). An entry of the target's `include` list that is the type's full name, without a wildcard, does the same from the config (`"MyCompany.Api.Legacy.LegacyOrder"`; for a generic type the name without its type parameters). A type that is included explicitly in one of these two ways is generated whether or not something references it, as long as some action or hub method of the backend uses it.
+- **An `include` pattern with a wildcard keeps nothing by itself.** It says which types may be generated, not that they are wanted: a type `"MyCompany.**"` covers still goes when nothing generated references it.
+- `[ClientExclude]` on the controller does the same from the source, for every target, or for the targets it names.
+
+## Name collisions
+
+Generated types use the simple C# name (no namespace), and clients use the controller or hub class name. Two types from different namespaces can therefore end up with the same name, for example `A.Contracts.Item` and `B.Contracts.Item`. The same goes for two controllers or hubs with the same class name. SignWeave never renames anything on its own. Generation fails instead, with one error that lists every collision for the target:
+
+```
+Type name collision for target 'typescript': 'A.Contracts.Item' and 'B.Contracts.Item' would both be emitted as 'Item'. Rename one of them with [ClientRename("…")] (optionally scoped with Targets = …).
+```
+
+To fix it, rename one side, either for every target or only for the targets that clash:
+
+<!-- illustration: attribute syntax -->
+```csharp
+[ClientRename("LegacyItem")]                                   // all targets
+[ClientRename("LegacyItem", Targets = new[] { "typescript" })] // only the typescript target
+```
+
+The check runs per target after filters and renames, over the types that are generated for that target. So these are never reported:
+
+- an excluded type;
+- a type that nothing generated references: one that only an excluded controller or hub, an action or hub method under `[ClientExclude]`, a hub method that returns a stream, or a header or server-only parameter uses. This holds with an `include` list as well.
+
+A type that is included explicitly (`[ClientInclude]`, or an `include` entry that is its full name) is generated although nothing references it, and so it takes part. Some rules differ by target:
+
+- TypeScript (`typescript`, `vue`, `react`) can't overload by generic arity, so `Page` and `Page<T>` collide. The `dotnet` target allows both.
+- Names that the generator imports next to your types are reserved:
+  - TypeScript: `ApiError`, `HttpAdapter` and `RequestOptions` for types used in REST signatures (plus `Blob`, `FileResponse` and `FormData` once the client has files or forms), and `HubConnection` and `Unsubscribe` for types used in hub signatures.
+  - `dotnet`: `DateOnly` and `TimeOnly`, `FileResponse` and `FileUpload` for types used in REST signatures once the client has files or forms, and the `Microsoft.AspNetCore.SignalR.Client` type names for types used in hub signatures.
+
+## Target options (`options:`)
+
+Each target can carry options of its adapter. The `dotnet`, `vue` and `react` adapters have some; `typescript` has none.
+
+### `dotnet`
+
+```yaml
+targets:
+  - name: dotnet
+    options:
+      rootNamespace: MyCompany.Client # namespace + csproj/assembly name
+      clientName: MyCompany           # MyCompanyClient, AddMyCompanyClient(), ...
+```
+
+| Option | Default | Effect |
+|---|---|---|
+| `rootNamespace` | `<BackendName>.Client` | Root namespace of the generated client; also names the generated `*.csproj` and therefore the assembly/package. Must be dot-separated C# identifiers that are not keywords. |
+| `clientName` | `<BackendName>` (sanitized) | Prefix for the façade (`<Name>Client`, `I<Name>Client`), its options (`<Name>ClientOptions`) and the DI extension (`Add<Name>Client`). Must be a single C# identifier. |
+
+With MSBuild, the `RootNamespace`/`ClientName` metadata on the `SignWeaveBackend` item wins
+over these options, because it lives in the consuming project while `signweave.yaml` is shared
+by every project that generates from it.
+
+### `vue` and `react`
+
+```yaml
+targets:
+  - name: vue          # or react
+    options:
+      restWrappers: false   # no composables/use<Resource>Client.ts (react: hooks/use<Resource>Client.ts)
+```
+
+| Adapter | Option | Default | Effect |
+|---|---|---|---|
+| `vue` | `restWrappers` | `true` | `false` leaves the REST composables (`composables/use<Resource>Client.ts`) out. The hub composables (`composables/use<Hub>Hub.ts`) are generated either way. |
+| `react` | `restWrappers` | `true` | `false` leaves the REST hooks (`hooks/use<Resource>Client.ts`) out. The hub hooks (`hooks/use<Hub>Hub.ts`) are generated either way. |
+
+With `SignWeave.Build` the option is set in the `signweave.yaml` that the `Config` metadata names; there is no item metadata for it.
+
+A REST wrapper only holds `create<Resource>Client(adapter)` for a component. A project that
+creates its clients elsewhere, in stores for example, calls `create<Resource>Client` from
+`rest-client.ts` itself and has no use for one file per controller. Nothing else in the
+output changes, and nothing in it imports the wrappers. The next run deletes the wrapper
+files an earlier run wrote (see [Stale files](generated-output.md#stale-files-and-signweave-manifestjson)). For a backend without
+hubs the output is then that of the `typescript` adapter.
+
+### Validation
+
+Options are validated when the config loads: an unknown key, an empty value, a value that is a list or a
+mapping, an invalid name, a `restWrappers` that is not `true` or `false`, or options on a
+target whose adapter takes none (`typescript`) fail generation with an error.

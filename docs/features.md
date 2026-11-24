@@ -1,0 +1,140 @@
+[Documentation](README.md) › Feature overview
+
+# Feature overview
+
+What SignWeave 1.0.0-alpha.9 does, per target. The tables are derived from the code, its tests and the open issues, and they name what is missing.
+
+- **Yes:** supported and covered by tests.
+- **Partial:** works, with the gap the note names. A number such as #171 is the open issue for it in the SignWeave repository.
+- **No:** not supported yet; the issue is where it is planned.
+- **n/a:** does not apply to the target.
+
+Vue and React build on the TypeScript client: they generate the same `schema.ts`, `rest-client.ts` and `hub-client.ts` and add composables or hooks. Where the three columns agree, that is why.
+
+## REST
+
+| Feature | TypeScript | Vue | React | .NET | Notes |
+|---|---|---|---|---|---|
+| A typed client per controller | Yes | Yes | Yes | Yes | Controllers with attribute routing. `create<Controller>Client(adapter)`; in .NET `client.Rest.<Controller>`. |
+| A wrapper per controller for the framework | n/a | Yes | Yes | n/a | `use<Controller>Client`. Can be switched off with `restWrappers: false`. |
+| Actions and routes of a base controller | No | No | No | No | Not read (#47). |
+| Overloaded actions | Partial | Partial | Partial | Partial | Two actions of one name give duplicate members that do not compile (#58). |
+| Minimal APIs (`MapGet`, …) | No | No | No | No | Skipped without a warning (#60). |
+| Route tokens | Partial | Partial | Partial | Partial | `[controller]` is resolved, also with `routeOptions.lowercaseUrls`. `[action]` and `[area]` are written as they are (#57). |
+| Path parameters: constraints, optional and default-valued placeholders, catch-all placeholders | Partial | Partial | Partial | Partial | Values are percent-encoded, and a value that can never reach its route is refused. An optional placeholder behind a dot keeps the dot, and a placeholder the route cannot do without (`mid/{x?}/tail`) is still an optional parameter of the method, so a call without it fails at run time (#177). A complex type under `[ApiController]` whose name is in the route is taken for a path parameter (#172). |
+| Query parameters, with explicit binder names | Yes | Yes | Yes | Yes | |
+| Query objects (`[FromQuery]` on an object) | Yes | Yes | Yes | Yes | Members a flat query cannot carry are left out with `SW2007`. |
+| Enums, dates and numbers in a URL, as model binding reads them | Yes | Yes | Yes | Yes | |
+| `byte[]` as a path or query parameter | No | No | No | Yes | TypeScript sends one value per byte, which the server refuses (#171). |
+| JSON request bodies | Yes | Yes | Yes | Yes | |
+| Response arms from `Results<…>`, `ActionResult<T>` and `TypedResults` | Yes | Yes | Yes | Yes | A status-discriminated result; one arm returns the bare value. |
+| Response arms from `[ProducesResponseType]` | Partial | Partial | Partial | Partial | `[Produces(typeof(T))]` is not read as a response type (#204). Concrete MVC results such as `OkObjectResult` are typed as the any-type (#205). `[ProducesDefaultResponseType]` and API conventions are not read. |
+| The automatic 400 of `[ApiController]` model validation | No | No | No | No | No operation declares it (#214). In a result with several arms it arrives in the catch-all arm. A method with one arm throws for it, like for any status that is not 2xx. Next to a global 400 it is taken for that arm, whose body type is then the wrong one for it. |
+| Global arms (an error body declared for the whole API) | Yes | Yes | Yes | Yes | From MVC's global filters, or `responses.global`. |
+| `ProblemDetails` written by status code pages | Yes | Yes | Yes | Yes | |
+| The catch-all arm, with the body as text and as JSON | Yes | Yes | Yes | Yes | |
+| Error bodies that are not JSON (a proxy's answer) | Yes | Yes | Yes | Yes | The arm keeps its status and has no body. |
+| Aborting a call | Yes | Yes | Yes | Yes | `options.signal`; in .NET a `CancellationToken`. |
+| An HTTP layer that is ready to use | Yes | Yes | Yes | Partial | TypeScript family: `createHttpAdapter` on `fetch`, replaceable by an adapter of your own. .NET: the façade creates its `HttpClient` itself; `IHttpClientFactory` and message handlers of your own cannot be plugged in (#89). |
+| One entry point for all clients | No | No | No | Yes | .NET: the façade. TypeScript family: a client is created per controller (#88). |
+| Rate-limiter rejections (429, 503) as arms | No | No | No | No | They arrive in the catch-all arm (#120). |
+
+## SignalR
+
+| Feature | TypeScript | Vue | React | .NET | Notes |
+|---|---|---|---|---|---|
+| Typed hub methods | Yes | Yes | Yes | Yes | The public methods the hub class declares. |
+| Typed events | Yes | Yes | Yes | Yes | From `Hub<TClient>`, or `[HubReceiver]` on a plain `Hub`. |
+| Events declared with `[HubSendEvent]` | No | No | No | No | The attribute is not read (#63). |
+| Methods of a base hub, events of a base receiver interface | No | No | No | No | Dropped (#69). |
+| `[HubMethodName]` | No | No | No | No | The clients invoke the C# name (#174). |
+| Streams, from and to the server | No | No | No | No | A method that returns a stream is left out (`SW3002`), a stream parameter is untyped (`SW3003`) (#80). |
+| A payload type that contains an `IAsyncEnumerable<T>` | No | No | No | No | Typed as a list without a warning, although SignalR cannot send it (#175). |
+| Parameters named like a keyword | Partial | Partial | Partial | Partial | The generated client does not compile (#173). |
+| Building and owning the connection | n/a | Yes | Partial | Yes | TypeScript wraps a connection you build. Vue: `use<Hub>Hub`. React: the hook cannot start a connection that was created with `autoConnect: false` (#166). .NET: the façade, one connection per hub. |
+| Automatic reconnect | n/a | Yes | Yes | Yes | SignalR's `withAutomaticReconnect`. In .NET it can be switched off per hub. |
+| Lifecycle: start, stop, restart, state, events | n/a | Partial | Partial | Yes | Vue: `state`, `error`, `start`, `stop`. React: `state`, `error`. .NET: also `RestartAsync`, `ConnectionId`, `OnReconnecting`, `OnReconnected`, `OnClosed`. |
+| The hub's URL | n/a | n/a | n/a | Partial | You pass the URL in TypeScript, Vue and React. The .NET façade takes it from `MapHub<T>("literal")`; other forms give a wrong URL (#64), and it cannot be overridden (#79). |
+| Payload types with the hub's own JSON settings | Partial | Partial | Partial | Partial | Hub payloads are typed with the REST serializer's settings; `AddJsonProtocol` is detected but not applied (#62). Correct when both are configured alike. |
+| `[Authorize]` on a hub or a hub method | No | No | No | No | Not reflected in the clients (#46). |
+
+## Types and serialization
+
+| Feature | TypeScript | Vue | React | .NET | Notes |
+|---|---|---|---|---|---|
+| Records and classes, generics, collections, dictionaries | Yes | Yes | Yes | Yes | Interfaces in TypeScript, records in .NET. A generic type stays generic. |
+| Types from projects the backend references | Yes | Yes | Yes | Yes | |
+| Nullability, apart from optionality | Yes | Yes | Yes | Yes | `string?` is `string \| null`, also in collections and hub parameters. |
+| Request and response shapes | Yes | Yes | Yes | Partial | TypeScript family: a type that differs between the two is generated twice (`Customer`, `CustomerInput`). .NET: one record per type, and a record that is sent and received keeps every member. Known limitation: the .NET records drop the default values of the source type, so a caller passes every member (#223). |
+| Optional response fields from the ignore condition | Yes | Yes | Yes | n/a | .NET reads a missing key and `null` alike. |
+| Property naming policy | Partial | Partial | Partial | Partial | Detected from `AddJsonOptions`. Four policies of `JsonNamingPolicy` are recognised; others are mapped wrongly without a warning (#164). A call inside the options lambda that binds to a framework method can make the detector read unrelated methods of the same name (#186). Can be pinned in `signweave.yaml`. |
+| `[JsonPropertyName]`, `[JsonIgnore]` with its conditions, `[JsonRequired]`, `[JsonInclude]` | Yes | Yes | Yes | Yes | |
+| Property names that are not identifiers | Partial | Partial | Partial | Yes | `schema.ts` writes such a name without quotes (#210). |
+| String enums with the converter's naming policy and `[JsonStringEnumMemberName]` | Yes | Yes | Yes | Yes | Per property, per type and from the options, in System.Text.Json's order. |
+| Numeric enums | Partial | Partial | Partial | Yes | TypeScript emits a `const enum`, which does not compile under `erasableSyntaxOnly` or `isolatedModules` (#211). |
+| Polymorphism (`[JsonPolymorphic]`, `[JsonDerivedType]`) | Partial | Partial | Partial | Partial | A discriminated union with string discriminators. A variant that is itself polymorphic gives an unsound union (#67). |
+| `ProblemDetails` and its subclasses | Yes | Yes | Yes | Yes | Well-known types, generated whatever the filters say. |
+| `DateOnly`, `TimeOnly` | Yes | Yes | Yes | Partial | `string` in TypeScript. .NET: aliases of `DateTime` and `TimeSpan` on `netstandard2.0`, with another default wire format there. |
+| `byte[]` in a body | No | No | No | Yes | TypeScript types it `number[]`; the wire has a Base64 string (#171). |
+| Doc comments from XML docs | Partial | Partial | Partial | Partial | Summaries of types, actions and members are carried over, with `[Obsolete]`. .NET records lack the summaries of properties (#165). `<see cref>` is not rendered with the client's names (#167). The space between two adjacent inline elements is lost (#187). |
+| Renaming with `[ClientRename]` | Partial | Partial | Partial | Partial | Types, controllers and hubs. No effect on properties, actions and hub methods (#56). No rename key in `signweave.yaml` (#85). |
+| Mapping a type to a type of your own | No | No | No | No | (#86) |
+
+## Files
+
+| Feature | TypeScript | Vue | React | .NET | Notes |
+|---|---|---|---|---|---|
+| Uploads as `multipart/form-data` (`IFormFile`, `[FromForm]`, form DTOs) | Yes | Yes | Yes | Yes | One `form` argument. Nested objects in a form are left out with `SW2005`. |
+| Downloads as a file response | Yes | Yes | Yes | Yes | Name, content type and size from the headers; the body as a stream or, in TypeScript, as a `Blob`. Also as an arm of a result. |
+| Upload progress, raw request bodies, resumable transfers | No | No | No | No | (#185) |
+
+## Authorization
+
+| Feature | TypeScript | Vue | React | .NET | Notes |
+|---|---|---|---|---|---|
+| 401 and 403 arms from `[Authorize]`, a fallback policy and `RequireAuthorization` | Partial | Partial | Partial | Partial | For REST operations. Attributes that implement only `IAuthorizationRequirementData` are missed (#119). |
+| Sending a bearer token with REST requests | Yes | Yes | Yes | Yes | `headers` of the shipped adapter; `AccessTokenProvider` of the façade. |
+| Renewing a token after a 401 and repeating the request | Yes | Yes | Yes | No | `onUnauthorized` of the shipped adapter. In .NET the 401 is an arm, and renewing is your code. |
+| A bearer token for a hub connection | Yes | Yes | Yes | Yes | SignalR's `accessTokenFactory`, as an option in Vue and React. .NET: `AccessTokenProvider`, and `RestartAsync` after the token changed. |
+| Cookies, API keys | Yes | Yes | Yes | Yes | No option of their own: `credentials` and `headers`; `ConfigureHttpClient` in .NET. |
+| Policies, roles and schemes in the generated docs | No | No | No | No | (#121) |
+
+## Diagnostics
+
+These are the same for every target.
+
+| Feature | State | Notes |
+|---|---|---|
+| A warning with a stable code for everything that is approximated or left out | Yes | [All codes](diagnostics.md). |
+| Failing a run on warnings, and a warnings baseline | Yes | CLI. With `SignWeave.Build`, MSBuild's switches for the codes. |
+| Unknown and ineffective keys of `signweave.yaml` | Yes | `SW5001`, `SW5002`, with a suggestion. |
+| Name collisions | Yes | An error that lists every collision of the target. |
+| Explaining why something was included or left out | No | (#83) |
+
+## Build integration
+
+These are the same for every target.
+
+| Feature | State | Notes |
+|---|---|---|
+| Command-line tool | Yes | `signweave generate`. |
+| Generation as part of a build | Partial | `SignWeave.Build`. The extraction runs on every build of the project; it is not incremental (#75). |
+| Several clients from one backend, each with its filters | Yes | Targets in `signweave.yaml`; one load of the backend. |
+| Checking that committed files are up to date | Yes | `--check`, CLI only. |
+| Removing files that are no longer generated | Yes | Through `.signweave-manifest.json`. |
+| Only files that have content | Partial | A backend without hubs gets no hub file. `rest-client.ts` (TypeScript family) and `Rest/RestClients.cs` (.NET) are written although the target has no REST operation (#224). |
+| Byte-identical output for the same input, on every operating system | Yes | |
+| Pinning the package versions of the generated .NET project | No | They float (`8.0.*`) (#127). |
+| A project template for the build-integrated client project | No | (#82) |
+| Filters for single members in `signweave.yaml` | No | In the source with `[ClientExclude]`; not in the config (#84). |
+| Adapters from outside SignWeave | No | (#87) |
+| An OpenAPI document as input | No | (#90) |
+
+## Platforms
+
+| | |
+|---|---|
+| Running SignWeave | .NET 10 SDK. |
+| Generated TypeScript | Type-checked by SignWeave's tests under `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax` and `erasableSyntaxOnly`. The shipped adapter needs `fetch`, `AbortSignal` and `ReadableStream`: current browsers, Node.js 18 or later. |
+| Generated Vue and React code | Type-checked against Vue 3.5 and the React 19 types. |
+| Generated .NET client | `netstandard2.0`, `net8.0` and `net10.0`. |

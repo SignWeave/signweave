@@ -1,0 +1,287 @@
+[Documentation](../README.md) › Guides
+
+# Call an endpoint and handle its response arms
+
+An action can answer in more than one way: with its result, with a 404, with a validation error, with a 401 before it even runs. A generated method has a **response arm** for each status the operation is known to answer with, each typed with its own body, and a **catch-all arm** for every other status. This guide shows how to handle them.
+
+The backend of the examples:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Notebook.cs#types -->
+```csharp
+public sealed record Note(int Id, string Title, string? Text, NoteColor Color);
+
+public sealed record NoteDraft(string Title, string? Text = null, NoteColor Color = NoteColor.Plain);
+
+public enum NoteColor { Plain, Yellow, Red }
+
+public sealed record Page<T>(IReadOnlyList<T> Items, int Total);
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Notebook.cs#notes-actions -->
+```csharp
+[HttpGet("{id:int}")]
+public Results<Ok<Note>, NotFound<ProblemDetails>> Get(int id)
+    => notes.Get(id) is { } note
+        ? TypedResults.Ok(note)
+        : TypedResults.NotFound(new ProblemDetails { Title = $"There is no note {id}." });
+
+[HttpPost]
+public async Task<Results<Created<Note>, ValidationProblem>> Create(NoteDraft draft)
+{
+    if (string.IsNullOrWhiteSpace(draft.Title))
+        return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["title"] = ["A note needs a title."] });
+
+    var note = notes.Add(draft);
+    await hub.Clients.All.NoteChanged(note);
+    return TypedResults.Created($"/notes/{note.Id}", note);
+}
+```
+
+The controller is under `[Authorize]`, so every operation also has a 401 arm that no action declares ([where arms come from](../reference/responses.md)).
+
+## One arm or several
+
+- **An operation with one arm** returns its body and throws for a status that is not 2xx: `Promise<ServiceStatus>`, `Task<ServiceStatus>`. [Getting started](../getting-started.md) shows that case.
+- **An operation with several arms** returns a result that carries the status. It does not throw for a status; only for a failure without a response, such as a network error or an abort.
+
+`Get` above has three arms (200, 404, and 401 from `[Authorize]`), so it is the second kind.
+
+## TypeScript, Vue, React
+
+The result is a union of objects with a `status`. Rule out the catch-all arm first, then branch on the status:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#arms -->
+```ts
+export async function findNote(notes: NotesClient, id: number): Promise<Note | undefined> {
+    const result = await notes.get(id);
+
+    if (result.unexpected) {
+        // The catch-all arm: a status the operation does not declare, with the response's text.
+        throw new Error(`GET /notes/${id} answered ${result.status}: ${result.body}`);
+    }
+    switch (result.status) {
+        case 200:
+            return result.body;                                 // Note
+        case 404:
+            console.warn(result.body?.title ?? "Not found");    // ProblemDetails, if the 404 has one
+            return undefined;
+        case 401:
+            throw new Error("Sign in first.");
+    }
+}
+```
+
+- **`unexpected` comes first.** The catch-all arm has `status: number`, which overlaps every declared status. Once `result.unexpected` is ruled out, `result.status` narrows the union, and `result.body` has the type of that arm.
+- **The body of an error arm is optional** (`result.body?.title`). A proxy in front of the backend can answer the same status with plain text or nothing; the client then reports the status without a body instead of failing to parse it.
+- **The body of a 2xx arm is required.**
+
+An arm with a typed error body, here the validation errors of a 400:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#validation -->
+```ts
+export async function addNote(notes: NotesClient, title: string): Promise<Note | string[]> {
+    const result = await notes.create({ title, color: "yellow" });
+
+    if (!result.unexpected && result.status === 201) return result.body;
+    if (!result.unexpected && result.status === 400) {
+        // HttpValidationProblemDetails: the messages per field.
+        return result.body?.errors["title"] ?? ["The note was refused."];
+    }
+    throw new Error(`POST /notes answered ${result.status}`);
+}
+```
+
+`{ title, color: "yellow" }` is a `NoteDraft`: `text` and `color` have defaults in the backend, so a request may leave them out, and the enum is the string the server's converter writes.
+
+The Vue composables and the React hooks hand out this same client (`client.value.get(id)` in Vue), so the code is the same.
+
+## .NET
+
+The result is an abstract record `<Controller><Action>Result` with one nested record per status, and `Unexpected` as the catch-all arm:
+
+The .NET examples of this page are from one file with these `using` lines, next to the implicit usings of an SDK project. The types of the backend are in `Notebook.Client.Contracts`, the clients and result records in `Notebook.Client.Rest`:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#responses-usings -->
+```csharp
+using System.Text.Json;
+using Notebook.Client;
+using Notebook.Client.Contracts;
+using Notebook.Client.Rest;
+using Reporting.Client;
+using Reporting.Client.Rest;
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#arms -->
+```csharp
+public static async Task<Note?> FindNoteAsync(INotebookClient client, int id)
+{
+    switch (await client.Rest.Notes.GetAsync(id))
+    {
+        case NotesGetResult.Ok ok:
+            return ok.Value;                                            // Note
+        case NotesGetResult.NotFound notFound:
+            Console.WriteLine(notFound.Value?.Title ?? "Not found");    // ProblemDetails, if the 404 has one
+            return null;
+        case NotesGetResult.Unauthorized:
+            throw new InvalidOperationException("Sign in first.");
+        case NotesGetResult.Unexpected unexpected:
+            // The catch-all arm: a status the operation does not declare, with the response's text.
+            throw new InvalidOperationException($"GET /notes/{id} answered {unexpected.Status}: {unexpected.Body}");
+        default:
+            throw new InvalidOperationException();
+    }
+}
+```
+
+- The nested records are named after the status: `Ok`, `Created`, `NoContent`, `BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict` and so on ([the full list](../reference/responses.md#what-a-rest-method-returns)).
+- An arm with a body has it in `Value`. The body of an error arm is nullable, for the same reason as in TypeScript.
+
+As a `switch` expression, with the validation errors of the 400:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#validation -->
+```csharp
+public static async Task<(Note? Note, string[] Errors)> AddNoteAsync(INotebookClient client, string title)
+    => await client.Rest.Notes.CreateAsync(new NoteDraft(title, Text: null, Color: NoteColor.Yellow)) switch
+    {
+        NotesCreateResult.Created created => (created.Value, []),
+        // HttpValidationProblemDetails: the messages per field.
+        NotesCreateResult.BadRequest refused => (null, refused.Value?.Errors.GetValueOrDefault("title") ?? ["The note was refused."]),
+        var other => throw new InvalidOperationException($"POST /notes answered {other}"),
+    };
+```
+
+A .NET record takes a value for every member, also for one that has a default in the backend (`Text: null`).
+
+## The catch-all arm
+
+A status the operation does not declare (a 502 from a gateway, a 429 from a rate limiter) arrives in the catch-all arm with the response's text. When the response says it is JSON and the text parses, the parsed value is there as well, untyped:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#catch-all -->
+```ts
+export function describeUnexpected(result: { status: number; body: string; json?: unknown }): string {
+    // `body` is always the response's text. `json` is there as well when the response said it
+    // is JSON and the text parsed.
+    const error = result.json as { message?: string } | undefined;
+    return error?.message ?? `HTTP ${result.status}: ${result.body}`;
+}
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#catch-all -->
+```csharp
+public static string Describe(NotesGetResult.Unexpected unexpected)
+    // Body is always the response's text. Json is there as well when the response said it
+    // is JSON and the text parsed.
+    => unexpected.Json is { ValueKind: JsonValueKind.Object } json && json.TryGetProperty("message", out var message)
+        ? message.GetString() ?? ""
+        : $"HTTP {unexpected.Status}: {unexpected.Body}";
+```
+
+## A global arm
+
+Some errors are written by a middleware, not by an action: an exception handler that answers 500 with the application's error type, for example. Declare that once, as a response type among MVC's global filters, and every operation gets the arm:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Reporting.cs#global-arm -->
+```csharp
+public sealed record ErrorInfo(string Code, string Message);
+
+public static class Startup
+{
+    public static IMvcBuilder AddBackend(IServiceCollection services)
+        => services.AddControllers(options =>
+        {
+            // Every operation can answer 500 with an ErrorInfo: the middleware below writes it.
+            options.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(500));
+        });
+
+    public static void UseErrors(WebApplication app)
+        => app.Use(async (context, next) =>
+        {
+            try
+            {
+                await next(context);
+            }
+            catch (InvalidOperationException e)
+            {
+                context.Response.StatusCode = 500;
+                await context.Response.WriteAsJsonAsync(new ErrorInfo("failed", e.Message));
+            }
+        });
+}
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Reporting.cs#reports-controller -->
+```csharp
+[ApiController, Route("reports")]
+public sealed class ReportsController : ControllerBase
+{
+    [HttpGet("{id:int}")]
+    public ActionResult<Report> Get(int id)
+        => id == 13 ? throw new InvalidOperationException("Report 13 cannot be built.") : new Report(id, $"Report {id}");
+}
+```
+
+`Get` declares one response itself. With the global 500 it has two arms, so it returns a result:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#global-arm -->
+```ts
+export async function reportTitle(baseUrl: string, id: number): Promise<string> {
+    const reports = createReportsClient(createHttpAdapter({ baseUrl }));
+    const result = await reports.get(id);
+
+    if (result.unexpected) return `HTTP ${result.status}`;
+    if (result.status === 500) {
+        // The global arm: declared once for the whole API, typed with its body.
+        return `Failed: ${result.body?.message ?? "no details"}`;
+    }
+    return result.body.title;                                   // Report
+}
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#global-arm -->
+```csharp
+public static async Task<string> ReportTitleAsync(IReportingClient client, int id)
+    => await client.Rest.Reports.GetAsync(id) switch
+    {
+        ReportsGetResult.Ok ok => ok.Value.Title,                       // Report
+        // The global arm: declared once for the whole API, typed with its body.
+        ReportsGetResult.InternalServerError failed => $"Failed: {failed.Value?.Message ?? "no details"}",
+        ReportsGetResult.Unexpected unexpected => $"HTTP {unexpected.Status}",
+        _ => throw new InvalidOperationException(),
+    };
+```
+
+- A global arm is declared for error statuses (400 to 599). An arm the action declares itself for the same status wins.
+- A global 401 or 403 does not add an arm; it gives its body to the arm that authorization derives.
+- If the backend cannot declare it in code, `responses.global` in `signweave.yaml` says the same.
+
+The rules are in [One error body for the whole API](../reference/responses.md#one-error-body-for-the-whole-api).
+
+## Aborting a call
+
+TypeScript: every method takes the options of the call as its last parameter, and `signal` aborts the request.
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#abort -->
+```ts
+export async function listWithTimeout(notes: NotesClient, milliseconds: number) {
+    // The options of the call are the last parameter of every method.
+    return notes.list({}, { signal: AbortSignal.timeout(milliseconds) });
+}
+```
+
+.NET: every method takes a `CancellationToken`.
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#cancel -->
+```csharp
+public static async Task<NotesListResult> ListWithTimeoutAsync(INotebookClient client, TimeSpan timeout)
+{
+    // A CancellationToken is the last parameter of every method.
+    using var cancellation = new CancellationTokenSource(timeout);
+    var everything = new NoteFilter(Text: null, Color: null, Tags: null, Page: 1, PageSize: 20);
+    return await client.Rest.Notes.ListAsync(everything, cancellation.Token);
+}
+```
+
+## See also
+
+- [Responses](../reference/responses.md): where arms come from, error bodies, response annotations.
+- [Diagnostics](../diagnostics.md): `SW2001` and `SW2006` are the warnings for responses SignWeave could not read from an action.

@@ -11,7 +11,7 @@ A React 18+ frontend implementing five screens (Restaurants → Details → Chec
   dotnet pack src/SignWeave.Cli -c Release -o ./local-feed /p:Version=1.0.0-local
   dotnet tool install -g SignWeave.Cli --version 1.0.0-local --add-source ./local-feed --configfile eng/ci-tool-nuget.config
   ```
-  A released CLI works as well. It comes from GitHub Packages and has to be installed from outside the checkout (see [Getting the packages](../../../docs/quickstart.md#getting-the-packages)). The `gen-client` script generates strictly (`--warnings-as-errors` with the accepted warnings in `../../SampleBackend/signweave.warnings-baseline`, see `docs/diagnostics.md`), which needs SignWeave 1.0.0-alpha.3 or later.
+  A released CLI works as well. It comes from GitHub Packages and has to be installed from outside the checkout (see [Getting the packages](../../../docs/reference/cli-and-msbuild.md#getting-the-packages)). The `gen-client` script generates strictly (`--warnings-as-errors` with the accepted warnings in `../../SampleBackend/signweave.warnings-baseline`, see `docs/diagnostics.md`), which needs SignWeave 1.0.0-alpha.3 or later.
 
 > **Inside the SignWeave repo?** If you do not have the global tool installed you can substitute the `signweave generate` invocation with `dotnet run --project ../../../src/SignWeave.Cli -- generate ...`. See the `gen-client` script in `package.json` for the exact arguments.
 
@@ -60,7 +60,7 @@ SignWeave supports two generation paths:
 - **CLI path** (this frontend): `signweave generate` runs as an npm pre-hook. Works with any npm-first toolchain; requires the `SignWeave.Cli` global tool.
 - **MSBuild path** (`vanilla-ts` and `blazor` frontends): a `Client.csproj` generates during `dotnet build`. Outside this repository it does so with the `SignWeave.Build` package, whose task runs inside the build. Inside this repository it runs the CLI from source instead (see those READMEs).
 
-For a full comparison and quickstart guide, see [`../../../docs/quickstart.md`](../../../docs/quickstart.md).
+Both paths are described in [CLI and MSBuild](../../../docs/reference/cli-and-msbuild.md); [Getting started](../../../docs/getting-started.md) shows the first steps with a generated client.
 
 ## Notes
 

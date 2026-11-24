@@ -1,0 +1,108 @@
+// Runs every example of this folder against the example backends (DocsExamplesTests). Not shown
+// in the documentation.
+import { backendUrl } from "./backend-url";
+import { createAuthenticatedClients, signIn } from "./auth";
+import { attach, describeExport, downloadTo, readExport } from "./files";
+import { showStatus } from "./first-call";
+import { createAttachmentsClient, createNotesClient, createStatusClient } from "./generated/rest-client";
+import { createHttpAdapter } from "./generated/runtime/http-client";
+import type { Note } from "./generated/schema";
+import { watchNotes } from "./hub";
+import { createLibraryAdapter, type HttpLibrary } from "./own-adapter";
+import { yellowNotes } from "./query";
+import { addNote, describeUnexpected, findNote, listWithTimeout, reportTitle } from "./responses";
+
+function expect(condition: unknown, what: string): asserts condition {
+    if (!condition) throw new Error(`Example failed: ${what}`);
+}
+
+async function main(): Promise<void> {
+    // Every URL the examples request, to check what the documentation says is sent.
+    const urls: string[] = [];
+    const send = globalThis.fetch;
+    globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+        urls.push(input instanceof Request ? input.url : String(input));
+        return send(input, init);
+    }) as typeof fetch;
+
+    // Getting started.
+    const status = await showStatus(backendUrl);
+    expect(status === "Version 1.4.0, 0 notes", `first call: ${status}`);
+
+    // Signing in, and a client that sends the token.
+    expect((await signIn(backendUrl, "ann", "wrong")) === undefined, "a wrong password is the 401 arm");
+    const session = await signIn(backendUrl, "ann", "secret");
+    expect(session, "sign in");
+    const { notes } = createAuthenticatedClients(backendUrl, session);
+
+    // Response arms.
+    const added = await addNote(notes, "Milk");
+    expect(!Array.isArray(added) && added.color === "yellow", "the 201 arm");
+    const refused = await addNote(notes, " ");
+    expect(Array.isArray(refused) && refused[0] === "A note needs a title.", "the 400 arm");
+    expect((await findNote(notes, added.id))?.title === "Milk", "the 200 arm");
+    expect((await findNote(notes, 999)) === undefined, "the 404 arm");
+    const withoutToken = createNotesClient(createHttpAdapter({ baseUrl: backendUrl }));
+    expect(await findNote(withoutToken, added.id).then(() => false, (e: Error) => e.message === "Sign in first."), "the 401 arm");
+    expect(describeUnexpected({ status: 502, body: "Bad Gateway" }) === "HTTP 502: Bad Gateway", "the catch-all arm, text");
+    expect(describeUnexpected({ status: 500, body: "{}", json: { message: "down" } }) === "down", "the catch-all arm, JSON");
+
+    // A query object.
+    const yellow = await yellowNotes(notes, "mil");
+    expect(yellow.length === 1 && yellow[0]?.id === added.id, "the query object");
+    expect(urls.at(-1) === `${backendUrl}/notes?Text=mil&Color=Yellow&Tags=home&Tags=urgent&PageSize=50`, `the query: ${urls.at(-1)}`);
+
+    // The token expires: the next request is answered with 401, the session is renewed once,
+    // and the request is sent again.
+    await send(`${backendUrl}/test/expire-tokens`, { method: "POST" });
+    const before = urls.length;
+    const listed = await listWithTimeout(notes, 10_000);
+    expect(listed.status === 200, "a request after the token expired");
+    expect(urls.slice(before).map((url) => url.slice(backendUrl.length)).join(" ") === "/notes /session/refresh /notes", "one renewal, one repetition");
+
+    // Files.
+    const attachments = createAttachmentsClient(createHttpAdapter({ baseUrl: backendUrl }));
+    const attachment = await attach(attachments, new File(["hello"], "hello.txt", { type: "text/plain" }), "greeting");
+    expect(attachment.fileName === "hello.txt" && attachment.size === 5 && attachment.caption === "greeting", "the upload");
+    const exported = await readExport(attachments);
+    expect(exported.name === "attachments.csv" && exported.text === `${attachment.id},hello.txt,5`, "the download");
+    const described = await describeExport(attachments);
+    expect(described === "attachments.csv (text/csv, 13 bytes)", `the file response: ${described}`);
+    const chunks: Uint8Array[] = [];
+    const target = (): WritableStream<Uint8Array> => new WritableStream({ write: (chunk) => void chunks.push(chunk) });
+    expect(await downloadTo(attachments, attachment.id, target()), "the download as a stream");
+    expect(new TextDecoder().decode(chunks[0]) === "hello", "the streamed bytes");
+    expect(!(await downloadTo(attachments, 999, target())), "the 404 arm of a download");
+
+    // An adapter of one's own, on a library that is not fetch.
+    const library: HttpLibrary = {
+        async send(request) {
+            const answer = await send(backendUrl + request.url, {
+                method: request.method,
+                ...(request.headers && { headers: request.headers }),
+                ...(request.data !== undefined && { body: request.data }),
+            });
+            return { status: answer.status, headers: Object.fromEntries(answer.headers.entries()), data: await answer.blob() };
+        },
+    };
+    expect((await createStatusClient(createLibraryAdapter(library)).get()).version === "1.4.0", "an adapter of one's own");
+
+    // A global arm.
+    expect((await reportTitle(backendUrl, 1)) === "Report 1", "the 200 arm next to a global arm");
+    expect((await reportTitle(backendUrl, 13)) === "Failed: Report 13 cannot be built.", "the global arm");
+
+    // A hub.
+    const hubSession = await signIn(backendUrl, "ann", "secret");
+    expect(hubSession, "sign in for the hub");
+    const changes: Note[] = [];
+    const watching = await watchNotes(backendUrl, () => hubSession.accessToken, (note) => changes.push(note));
+    expect(watching.count === 1, "the hub method");
+    await addNote(notes, "Bread");
+    for (let i = 0; i < 100 && changes.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(changes[0]?.title === "Bread", "the hub event");
+    await watching.stop();
+
+    console.log("ALL EXAMPLES RAN");
+}
+
+void main();

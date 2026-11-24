@@ -7,7 +7,9 @@ import type { RestaurantSummary } from "../generated/schema";
 
 const lastError = inject<Ref<string | null>>("lastError")!;
 
+// docs:begin vue-client
 const { client } = useRestaurantsClient({ adapter });
+// docs:end vue-client
 const router = useRouter();
 
 const restaurants = ref<RestaurantSummary[]>([]);
@@ -20,6 +22,7 @@ function formatAddress(a: { line1: string; line2: string | null; city: string; p
     return parts.join(", ");
 }
 
+// docs:begin vue-call
 onMounted(async () => {
     try {
         const page = await client.value.list(10);
@@ -33,6 +36,7 @@ onMounted(async () => {
         loading.value = false;
     }
 });
+// docs:end vue-call
 </script>
 
 <template>

@@ -23,6 +23,7 @@
     <Project Path="tests/SignWeave.Build.Tests/SignWeave.Build.Tests.csproj" />
     <Project Path="tests/SignWeave.Cli.Tests/SignWeave.Cli.Tests.csproj" />
     <Project Path="tests/SignWeave.Config.Tests/SignWeave.Config.Tests.csproj" />
+    <Project Path="tests/SignWeave.Docs.Tests/SignWeave.Docs.Tests.csproj" />
     <Project Path="tests/SignWeave.Generators.DotNet.Tests/SignWeave.Generators.DotNet.Tests.csproj" />
     <Project Path="tests/SignWeave.Generators.React.Tests/SignWeave.Generators.React.Tests.csproj" />
     <Project Path="tests/SignWeave.Generators.TypeScript.Tests/SignWeave.Generators.TypeScript.Tests.csproj" />

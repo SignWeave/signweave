@@ -74,7 +74,8 @@ CI: `ci.yml` builds and tests on ubuntu-latest and windows-latest, `samples-e2e.
 - **`CONTEXT.md`**: the glossary. Use its terms (target, adapter, response arm, path value, wire name, …) in code, docs and issues, and add a term when a concept gets a name.
 - **`docs/adr/`**: the architecture decisions, indexed in `docs/adr/README.md`.
 - **`docs/diagnostics.md`**: every warning code (`SWnnnn`). A new code goes into `DiagnosticCatalog` and into this file; a test checks that they agree.
-- **`docs/quickstart.md`**: how the generated clients behave, for their users.
+- **`docs/`**: the user documentation, indexed in `docs/README.md`: `features.md` (what is supported per target), `getting-started.md`, `guides/` (one task each) and `reference/` (how a backend is mapped, configuration, CLI). A change to behaviour changes the page that describes it.
+- **`tests/SignWeave.Docs.Tests`**: the code examples of the documentation. They are regions (`docs:begin name` … `docs:end name`) of source files; `DocsSnippetTests` fails when a snippet in the Markdown differs from its region ("Documentation" in `CONTRIBUTING.md`). The TypeScript and .NET examples and the example backends live in this project, and `DocsExamplesTests` compiles and runs them against generated clients. The Vue, React and Blazor regions are in `samples/frontends`, which `samples-e2e` runs in a browser; Vue and React are not type-checked there.
 - **`CONTRIBUTING.md`**: build, tests, pull requests and the release workflow.
 
 ## When to write an ADR

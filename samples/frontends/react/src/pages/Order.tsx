@@ -32,10 +32,12 @@ function statusClass(s: OrderStatus): string {
 export default function Order() {
     const { id } = useParams<{ id: string }>();
     const ordersClient = useOrdersClient(adapter);
+    // docs:begin react-hub
     const { state, error, client } = useOrderTrackingHub({
         url: "/hubs/order-tracking",
         autoConnect: true,
     });
+    // docs:end react-hub
     const { setConnectionState, setLastError } = useCart();
 
     const [order, setOrder] = useState<OrderType | null>(null);
@@ -67,6 +69,7 @@ export default function Order() {
     // The subscribedRef guard prevents StrictMode's double-mount from
     // firing two subscribeToOrder + on*-handler registrations. The cleanup
     // below resets it so a real client recreation (reconnect) re-subscribes.
+    // docs:begin react-hub-events
     useEffect(() => {
         if (!client || !id || subscribedRef.current) return;
         subscribedRef.current = true;
@@ -92,6 +95,7 @@ export default function Order() {
             subscribedRef.current = false;
         };
     }, [client, id]);
+    // docs:end react-hub-events
 
 
     if (loading) {
