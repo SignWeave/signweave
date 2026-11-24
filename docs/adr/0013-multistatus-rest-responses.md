@@ -24,3 +24,7 @@ Rejected alternatives: a generic `OneOf<…>` type (structural arity limit, undi
 - **Breaking change** to generated REST output for multi-status operations (return type changes). Acceptable at alpha; surfaced via `feat!:`.
 - Generator method bodies and the sample/runtime adapters change (non-2xx no longer throws). Sample runtimes must be updated.
 - No IR structural change; `Responses` already modelled this. The mapping table must be maintained as new `HttpResults` types appear.
+
+## Amendment (#213): an action without a result answers 200
+
+A controller action that returns `void`, `Task` or `ValueTask` was given a `204` arm. MVC answers such an action with **200** and an empty body, with and without `[ApiController]` (`VoidActionStatusTests` asks a real pipeline); 204 is what `NoContent()` answers. With one arm nobody saw it, because the method returns nothing and accepts any success. Next to a second arm (a derived 401, a global arm) the real answer matched no arm and arrived in the catch-all arm. The arm is now `200` without a body.

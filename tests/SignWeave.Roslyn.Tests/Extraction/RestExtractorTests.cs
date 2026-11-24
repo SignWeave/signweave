@@ -156,24 +156,48 @@ public sealed class RestExtractorTests
         Assert.Null(resp.Type);
     }
 
-    [Fact]
-    public void Void_Returning_Endpoint_Returns_204()
+    [Theory]
+    [InlineData("public void Delete() { }")]
+    [InlineData("public Task Delete() => Task.CompletedTask;")]
+    [InlineData("public ValueTask Delete() => default;")]
+    public void An_Action_Without_A_Result_Answers_200_Without_A_Body(string action)
     {
-        var resource = ExtractFirst("""
+        // #213: MVC answers such an action with 200 and an empty body (VoidActionStatusTests).
+        // It was typed 204, which is what NoContent() answers, so next to a second arm the real
+        // answer matched none and arrived in the catch-all arm.
+        var resource = ExtractFirst($$"""
             using Microsoft.AspNetCore.Mvc;
             using System.Threading.Tasks;
             namespace Test;
             [ApiController]
             public sealed class WidgetsController : ControllerBase
             {
-                [HttpDelete] public Task Delete() => Task.CompletedTask;
+                [HttpDelete] {{action}}
             }
             """);
 
         var op = Assert.Single(resource.Operations);
         var resp = Assert.Single(op.Responses);
-        Assert.Equal(204, resp.StatusCode);
+        Assert.Equal(200, resp.StatusCode);
         Assert.Null(resp.Type);
+    }
+
+    [Fact]
+    public void An_Action_Without_A_Result_Under_Authorize_Has_A_200_Arm_Next_To_The_Derived_One()
+    {
+        var resource = ExtractFirst("""
+            using Microsoft.AspNetCore.Authorization;
+            using Microsoft.AspNetCore.Mvc;
+            using System.Threading.Tasks;
+            namespace Test;
+            [ApiController, Authorize]
+            public sealed class WidgetsController : ControllerBase
+            {
+                [HttpPost] public Task Reindex() => Task.CompletedTask;
+            }
+            """);
+
+        Assert.Equal([200, 401], Assert.Single(resource.Operations).Responses.Select(r => r.StatusCode));
     }
 
     [Fact]

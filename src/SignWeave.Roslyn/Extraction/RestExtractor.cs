@@ -363,11 +363,12 @@ internal static class RestExtractor
     {
         var unwrapped = UnwrapTaskLike(returnType);
 
-        // void / Task → 204.
+        // void / Task / ValueTask → 200 without a body. That is what MVC answers for a controller
+        // action without a result; 204 is what NoContent() answers (#213).
         if (unwrapped is null
             || (unwrapped is INamedTypeSymbol { SpecialType: SpecialType.System_Void }))
         {
-            return [new RestResponse { StatusCode = 204, Type = null, ContentType = null }];
+            return [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];
         }
 
         if (unwrapped is not INamedTypeSymbol named)
