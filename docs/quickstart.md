@@ -405,6 +405,30 @@ if (await items.GetAsync(id) is ItemsGetResult.NotFound notFound)
 
 The clients parse an error body only when the response's content type is JSON (`application/json`, `application/problem+json`, …) or absent, and they never throw for a declared error status. 2xx arms keep their required body.
 
+### A status the operation does not declare
+
+Every other status arrives in the catch-all arm, with the response's text in `body`. When the response's content type is JSON and the text parses, the arm also has the parsed value in `json` (ADR 0020), so an error object written by a middleware does not have to be parsed again:
+
+```ts
+const r = await items.get(id);
+if (r.unexpected) {
+    // r.body is always the text; r.json is there only for a JSON response.
+    const error = r.json as { code?: string } | undefined;
+    showMessage(error?.code ?? `HTTP ${r.status}`);
+}
+```
+
+```csharp
+if (await items.GetAsync(id) is ItemsGetResult.Unexpected unexpected)
+{
+    // unexpected.Body is always the text; unexpected.Json is null unless the response is JSON.
+    var code = unexpected.Json is { ValueKind: JsonValueKind.Object } json && json.TryGetProperty("code", out var value) ? value.GetString() : null;
+    ShowMessage(code ?? $"HTTP {unexpected.Status}");
+}
+```
+
+The value is not typed (`unknown`, `JsonElement?`). A response without a content type is not tried.
+
 ## Response annotations (`[ProducesResponseType]`)
 
 When the return type can't describe a response, SignWeave reads the same annotations as MVC's ApiExplorer (and therefore your OpenAPI document). Typical cases are a `ProblemHttpResult`, or an untyped `IActionResult`.

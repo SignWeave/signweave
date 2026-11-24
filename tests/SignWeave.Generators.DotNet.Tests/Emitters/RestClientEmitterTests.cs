@@ -262,7 +262,9 @@ public sealed class RestClientEmitterTests
         Assert.Contains("public abstract record ItemsGetResult", file.Contents);
         Assert.Contains("public sealed record Ok(ItemDto Value) : ItemsGetResult;", file.Contents);
         Assert.Contains("public sealed record NotFound : ItemsGetResult;", file.Contents);
-        Assert.Contains("public sealed record Unexpected(int Status, string Body) : ItemsGetResult;", file.Contents);
+        // The catch-all case keeps its two positional members; the JSON is a member next to them (#195).
+        Assert.Contains("public sealed record Unexpected(int Status, string Body) : ItemsGetResult\n", file.Contents);
+        Assert.Contains("public global::System.Text.Json.JsonElement? Json { get; init; }", file.Contents);
         Assert.Contains("global::System.Threading.Tasks.Task<ItemsGetResult>", file.Contents);
     }
 
@@ -400,7 +402,8 @@ public sealed class RestClientEmitterTests
         Assert.Contains("(int)response.StatusCode switch", file.Contents);
         Assert.Contains("200 => new ItemsGetResult.Ok(", file.Contents);
         Assert.Contains("404 => new ItemsGetResult.NotFound()", file.Contents);
-        Assert.Contains("_ => new ItemsGetResult.Unexpected((int)response.StatusCode, __body)", file.Contents);
+        Assert.Contains("_ => new ItemsGetResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },", file.Contents);
+        Assert.Contains("private static global::System.Text.Json.JsonElement? ReadUnexpectedJson(", file.Contents);
         Assert.DoesNotContain("EnsureSuccessStatusCode", file.Contents);
     }
 

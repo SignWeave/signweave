@@ -9,7 +9,16 @@ public abstract record FilesImageResult
 {
     public sealed record Ok(FileResponse Value) : FilesImageResult;
     public sealed record NotFound(ProblemDetails? Value) : FilesImageResult;
-    public sealed record Unexpected(int Status, string Body) : FilesImageResult;
+    public sealed record Unexpected(int Status, string Body) : FilesImageResult
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
 }
 
 /// <summary>The multipart form of <c>Files.Upload</c>.</summary>
@@ -52,7 +61,7 @@ public sealed class FilesClient : IFilesClient
         return (int)response.StatusCode switch
         {
             404 => new FilesImageResult.NotFound(TryReadJson<ProblemDetails>(response, __body, _json)),
-            _ => new FilesImageResult.Unexpected((int)response.StatusCode, __body),
+            _ => new FilesImageResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
     }
 
@@ -145,6 +154,30 @@ public sealed class FilesClient : IFilesClient
     }
 
     /// <summary>
+    /// Reads the body of a response whose status the operation does not declare as JSON, for
+    /// the catch-all case. It returns null unless the content type is JSON and the body parses;
+    /// a response without a content type is not tried. This never throws.
+    /// </summary>
+    private static global::System.Text.Json.JsonElement? ReadUnexpectedJson(global::System.Net.Http.HttpResponseMessage response, string body)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var isJson = mediaType is not null
+            && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+        if (!isJson)
+            return null;
+        try
+        {
+            using var document = global::System.Text.Json.JsonDocument.Parse(body);
+            return document.RootElement.Clone();
+        }
+        catch (global::System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// A path value that is a whole segment. Refuses a value that can never be a route value:
     /// none at all, and "." or "..", which a URL resolves as "this level" and "one level up"
     /// instead of sending them, so that the request would reach another route.
@@ -165,7 +198,16 @@ public abstract record ItemsCreateResult
     public sealed record Created(ItemDto Value) : ItemsCreateResult;
     public sealed record BadRequest(HttpValidationProblemDetails? Value) : ItemsCreateResult;
     public sealed record Conflict(ProblemDetails? Value) : ItemsCreateResult;
-    public sealed record Unexpected(int Status, string Body) : ItemsCreateResult;
+    public sealed record Unexpected(int Status, string Body) : ItemsCreateResult
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
 }
 
 public abstract record ItemsGetResult
@@ -173,7 +215,16 @@ public abstract record ItemsGetResult
     public sealed record Ok(ItemDto Value) : ItemsGetResult;
     public sealed record BadRequest(string? Value) : ItemsGetResult;
     public sealed record NotFound(ProblemDetails? Value) : ItemsGetResult;
-    public sealed record Unexpected(int Status, string Body) : ItemsGetResult;
+    public sealed record Unexpected(int Status, string Body) : ItemsGetResult
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
 }
 
 public interface IItemsClient
@@ -208,7 +259,7 @@ public sealed class ItemsClient : IItemsClient
             201 => new ItemsCreateResult.Created(global::System.Text.Json.JsonSerializer.Deserialize<ItemDto>(__body, _json)!),
             400 => new ItemsCreateResult.BadRequest(TryReadJson<HttpValidationProblemDetails>(response, __body, _json)),
             409 => new ItemsCreateResult.Conflict(TryReadJson<ProblemDetails>(response, __body, _json)),
-            _ => new ItemsCreateResult.Unexpected((int)response.StatusCode, __body),
+            _ => new ItemsCreateResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
     }
 
@@ -224,7 +275,7 @@ public sealed class ItemsClient : IItemsClient
             200 => new ItemsGetResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<ItemDto>(__body, _json)!),
             400 => new ItemsGetResult.BadRequest(TryReadJson<string>(response, __body, _json)),
             404 => new ItemsGetResult.NotFound(TryReadJson<ProblemDetails>(response, __body, _json)),
-            _ => new ItemsGetResult.Unexpected((int)response.StatusCode, __body),
+            _ => new ItemsGetResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
     }
 
@@ -259,6 +310,30 @@ public sealed class ItemsClient : IItemsClient
         catch (global::System.Text.Json.JsonException)
         {
             return default;
+        }
+    }
+
+    /// <summary>
+    /// Reads the body of a response whose status the operation does not declare as JSON, for
+    /// the catch-all case. It returns null unless the content type is JSON and the body parses;
+    /// a response without a content type is not tried. This never throws.
+    /// </summary>
+    private static global::System.Text.Json.JsonElement? ReadUnexpectedJson(global::System.Net.Http.HttpResponseMessage response, string body)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var isJson = mediaType is not null
+            && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+        if (!isJson)
+            return null;
+        try
+        {
+            using var document = global::System.Text.Json.JsonDocument.Parse(body);
+            return document.RootElement.Clone();
+        }
+        catch (global::System.Text.Json.JsonException)
+        {
+            return null;
         }
     }
 

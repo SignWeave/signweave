@@ -138,5 +138,66 @@ public sealed class ErrorArmRoundTripTests
         Assert.Equal("Unexpected", result.GetType().Name);
         Assert.Equal(502, result.GetType().GetProperty("Status")!.GetValue(result));
         Assert.Equal("<html>Bad Gateway</html>", result.GetType().GetProperty("Body")!.GetValue(result));
+        Assert.Null(result.GetType().GetProperty("Json")!.GetValue(result));
+    }
+
+    [Theory]
+    [InlineData("application/json")]
+    [InlineData("application/problem+json; charset=utf-8")]
+    public async Task An_Undeclared_Status_With_Json_Has_The_Parsed_Json_Next_To_Its_Text(string contentType)
+    {
+        // #195: the catch-all case handed a JSON error over as text only.
+        var result = await Get(Answer(HttpStatusCode.InternalServerError, contentType, """{"code":"boom"}"""));
+
+        Assert.Equal("Unexpected", result.GetType().Name);
+        Assert.Equal("""{"code":"boom"}""", result.GetType().GetProperty("Body")!.GetValue(result));
+        var json = Assert.IsType<JsonElement>(result.GetType().GetProperty("Json")!.GetValue(result));
+        Assert.Equal("boom", json.GetProperty("code").GetString());
+    }
+
+    [Theory]
+    [InlineData("text/plain", """{"looks":"like json"}""")]
+    [InlineData(null, "502")]
+    [InlineData("application/json", "<html>")]
+    [InlineData("application/json", "")]
+    public async Task An_Undeclared_Status_Without_Json_Has_No_Json(string? contentType, string body)
+    {
+        var result = await Get(Answer(HttpStatusCode.BadGateway, contentType, body));
+
+        Assert.Equal("Unexpected", result.GetType().Name);
+        Assert.Equal(body, result.GetType().GetProperty("Body")!.GetValue(result));
+        Assert.Null(result.GetType().GetProperty("Json")!.GetValue(result));
+    }
+
+    [Fact]
+    public async Task The_Catch_All_Case_Is_Equal_By_Status_And_Text_Whatever_Its_Json()
+    {
+        // A JsonElement has no value equality, so as a member of the record's equality it made
+        // two received values unequal, and a value built by hand unequal to a received one.
+        const string Body = """{"code":"boom"}""";
+        var first = await Get(Answer(HttpStatusCode.InternalServerError, "application/json", Body));
+        var second = await Get(Answer(HttpStatusCode.InternalServerError, "application/json", Body));
+        var built = Activator.CreateInstance(first.GetType(), 500, Body)!;
+
+        Assert.NotNull(first.GetType().GetProperty("Json")!.GetValue(first));
+        Assert.Equal(first, second);
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+        Assert.Equal(built, first);
+        Assert.Equal(built.GetHashCode(), first.GetHashCode());
+
+        Assert.NotEqual(first, await Get(Answer(HttpStatusCode.BadGateway, "application/json", Body)));
+        Assert.NotEqual(first, await Get(Answer(HttpStatusCode.InternalServerError, "application/json", """{"code":"other"}""")));
+    }
+
+    [Fact]
+    public async Task The_Catch_All_Case_Is_Still_Built_And_Taken_Apart_By_Its_Two_Members()
+    {
+        // Code written against the case before #195 keeps compiling: the constructor and the
+        // deconstruction have Status and Body only.
+        var result = await Get(Answer(HttpStatusCode.BadGateway, "text/html", "x"));
+        var type = result.GetType();
+
+        Assert.Equal([typeof(int), typeof(string)], Assert.Single(type.GetConstructors()).GetParameters().Select(p => p.ParameterType));
+        Assert.Equal(2, type.GetMethod("Deconstruct")!.GetParameters().Length);
     }
 }

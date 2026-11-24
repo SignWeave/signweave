@@ -105,6 +105,8 @@ internal static class RestClientEmitter
 
         if (HasLenientErrorArm(resource))
             AppendTryReadJson(sb);
+        if (resource.Operations.Any(op => op.Responses.Count >= 2))
+            AppendReadUnexpectedJson(sb);
 
         AppendPathChecks(sb, pathChecks);
 
@@ -138,6 +140,37 @@ internal static class RestClientEmitter
                     catch (global::System.Text.Json.JsonException)
                     {
                         return default;
+                    }
+                }
+
+            """);
+    }
+
+    /// <summary>The reader of the catch-all case's JSON (#195), emitted into each client class with a result type.</summary>
+    private static void AppendReadUnexpectedJson(StringBuilder sb)
+    {
+        sb.AppendLine("""
+                /// <summary>
+                /// Reads the body of a response whose status the operation does not declare as JSON, for
+                /// the catch-all case. It returns null unless the content type is JSON and the body parses;
+                /// a response without a content type is not tried. This never throws.
+                /// </summary>
+                private static global::System.Text.Json.JsonElement? ReadUnexpectedJson(global::System.Net.Http.HttpResponseMessage response, string body)
+                {
+                    var mediaType = response.Content.Headers.ContentType?.MediaType;
+                    var isJson = mediaType is not null
+                        && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                            || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+                    if (!isJson)
+                        return null;
+                    try
+                    {
+                        using var document = global::System.Text.Json.JsonDocument.Parse(body);
+                        return document.RootElement.Clone();
+                    }
+                    catch (global::System.Text.Json.JsonException)
+                    {
+                        return null;
                     }
                 }
 
@@ -262,7 +295,8 @@ internal static class RestClientEmitter
                 }
                 sb.AppendLine("),");
             }
-            sb.AppendLine($"            _ => new {unionName}.Unexpected((int){response}.StatusCode, {text}),");
+            // The catch-all case: the text, and the parsed JSON when the response is JSON (#195).
+            sb.AppendLine($"            _ => new {unionName}.Unexpected((int){response}.StatusCode, {text}) {{ Json = ReadUnexpectedJson({response}, {text}) }},");
             sb.AppendLine("        };");
         }
         else
@@ -703,7 +737,19 @@ internal static class RestClientEmitter
             else
                 sb.Append("    public sealed record ").Append(caseName).Append(" : ").Append(unionName).AppendLine(";");
         }
-        sb.Append("    public sealed record Unexpected(int Status, string Body) : ").Append(unionName).AppendLine(";");
+        // The catch-all case keeps its two positional members, so code that builds or deconstructs
+        // it keeps compiling; the JSON is a member next to them (#195, ADR 0020).
+        sb.Append("    public sealed record Unexpected(int Status, string Body) : ").AppendLine(unionName);
+        sb.AppendLine("    {");
+        sb.AppendLine("        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>");
+        sb.AppendLine("        public global::System.Text.Json.JsonElement? Json { get; init; }");
+        sb.AppendLine();
+        // A JsonElement has no value equality. Json is Body parsed, so status and text say it all.
+        sb.AppendLine("        /// <summary>Two values are equal when their status and their body text are; <see cref=\"Json\"/> is that text parsed.</summary>");
+        sb.AppendLine("        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);");
+        sb.AppendLine();
+        sb.AppendLine("        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));");
+        sb.AppendLine("    }");
         sb.AppendLine("}").AppendLine();
     }
 

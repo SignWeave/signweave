@@ -9,7 +9,16 @@ public abstract record AuthExpireResult
 {
     public sealed record Ok : AuthExpireResult;
     public sealed record Unauthorized : AuthExpireResult;
-    public sealed record Unexpected(int Status, string Body) : AuthExpireResult;
+    public sealed record Unexpected(int Status, string Body) : AuthExpireResult
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
 }
 
 public interface IAuthClient
@@ -42,7 +51,7 @@ public sealed class AuthClient : IAuthClient
         {
             200 => new AuthExpireResult.Ok(),
             401 => new AuthExpireResult.Unauthorized(),
-            _ => new AuthExpireResult.Unexpected((int)response.StatusCode, __body),
+            _ => new AuthExpireResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
     }
 
@@ -70,13 +79,46 @@ public sealed class AuthClient : IAuthClient
         return o;
     }
 
+    /// <summary>
+    /// Reads the body of a response whose status the operation does not declare as JSON, for
+    /// the catch-all case. It returns null unless the content type is JSON and the body parses;
+    /// a response without a content type is not tried. This never throws.
+    /// </summary>
+    private static global::System.Text.Json.JsonElement? ReadUnexpectedJson(global::System.Net.Http.HttpResponseMessage response, string body)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var isJson = mediaType is not null
+            && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+        if (!isJson)
+            return null;
+        try
+        {
+            using var document = global::System.Text.Json.JsonDocument.Parse(body);
+            return document.RootElement.Clone();
+        }
+        catch (global::System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
 }
 
 public abstract record NotificationsListResult
 {
     public sealed record Ok(global::System.Collections.Generic.IReadOnlyList<Notification> Value) : NotificationsListResult;
     public sealed record Unauthorized : NotificationsListResult;
-    public sealed record Unexpected(int Status, string Body) : NotificationsListResult;
+    public sealed record Unexpected(int Status, string Body) : NotificationsListResult
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
 }
 
 public interface INotificationsClient
@@ -105,7 +147,7 @@ public sealed class NotificationsClient : INotificationsClient
         {
             200 => new NotificationsListResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<global::System.Collections.Generic.IReadOnlyList<Notification>>(__body, _json)!),
             401 => new NotificationsListResult.Unauthorized(),
-            _ => new NotificationsListResult.Unexpected((int)response.StatusCode, __body),
+            _ => new NotificationsListResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
     }
 
@@ -117,6 +159,30 @@ public sealed class NotificationsClient : INotificationsClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
+    }
+
+    /// <summary>
+    /// Reads the body of a response whose status the operation does not declare as JSON, for
+    /// the catch-all case. It returns null unless the content type is JSON and the body parses;
+    /// a response without a content type is not tried. This never throws.
+    /// </summary>
+    private static global::System.Text.Json.JsonElement? ReadUnexpectedJson(global::System.Net.Http.HttpResponseMessage response, string body)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var isJson = mediaType is not null
+            && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+        if (!isJson)
+            return null;
+        try
+        {
+            using var document = global::System.Text.Json.JsonDocument.Parse(body);
+            return document.RootElement.Clone();
+        }
+        catch (global::System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
 }

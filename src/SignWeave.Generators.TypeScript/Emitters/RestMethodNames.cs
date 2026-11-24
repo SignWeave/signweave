@@ -32,7 +32,7 @@ internal sealed class RestMethodNames
         "await", "arguments", "eval",
         // Globals and imports a method calls; a parameter of the same name would hide them.
         "String", "JSON", "FormData", "undefined", QueryObjectFields.Base64Function, "ApiError", "hasPathValue", "pathPart", "pathRest", "pathSegment", "readFile",
-        "tryReadJson",
+        "readUnexpected", "tryReadJson",
     };
 
     private readonly HashSet<string> _taken = new(StringComparer.Ordinal);

@@ -2,17 +2,17 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { HttpAdapter } from "./runtime/http-adapter";
-import { ApiError } from "./runtime/http-adapter";
+import { ApiError, readUnexpected } from "./runtime/http-adapter";
 import type { LoginRequest, LoginResponse, Notification } from "./schema";
 
 export interface AuthClient {
-    expire(): Promise<{ status: 200; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; unexpected: true }>;
+    expire(): Promise<{ status: 200; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
     login(body: LoginRequest): Promise<LoginResponse>;
 }
 
 export function createAuthClient(adapter: HttpAdapter): AuthClient {
     return {
-        async expire(): Promise<{ status: 200; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; unexpected: true }> {
+        async expire(): Promise<{ status: 200; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 method: "POST",
                 path: `/auth/expire`,
@@ -20,7 +20,7 @@ export function createAuthClient(adapter: HttpAdapter): AuthClient {
             switch (response.status) {
                 case 200: return { status: 200 };
                 case 401: return { status: 401 };
-                default: return { status: response.status, body: await response.text(), unexpected: true };
+                default: return readUnexpected(response);
             }
         },
         async login(body: LoginRequest): Promise<LoginResponse> {
@@ -37,12 +37,12 @@ export function createAuthClient(adapter: HttpAdapter): AuthClient {
 }
 
 export interface NotificationsClient {
-    list(): Promise<{ status: 200; body: Notification[]; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; unexpected: true }>;
+    list(): Promise<{ status: 200; body: Notification[]; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
 export function createNotificationsClient(adapter: HttpAdapter): NotificationsClient {
     return {
-        async list(): Promise<{ status: 200; body: Notification[]; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; unexpected: true }> {
+        async list(): Promise<{ status: 200; body: Notification[]; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 method: "GET",
                 path: `/notifications`,
@@ -50,7 +50,7 @@ export function createNotificationsClient(adapter: HttpAdapter): NotificationsCl
             switch (response.status) {
                 case 200: return { status: 200, body: JSON.parse(await response.text()) as Notification[] };
                 case 401: return { status: 401 };
-                default: return { status: response.status, body: await response.text(), unexpected: true };
+                default: return readUnexpected(response);
             }
         },
     };

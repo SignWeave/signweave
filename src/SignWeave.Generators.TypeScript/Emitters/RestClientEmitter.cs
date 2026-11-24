@@ -261,7 +261,8 @@ internal static class RestClientEmitter
 
     /// <summary>
     /// The runtime values the client calls: ApiError (single-response operations), the path
-    /// helpers (path values), readFile (file arms) and tryReadJson (error arms with a JSON body).
+    /// helpers (path values), readFile (file arms), readUnexpected (the catch-all arm) and
+    /// tryReadJson (error arms with a JSON body).
     /// </summary>
     private static string BuildRuntimeImport(Model model, TypeNameResolver typeNames)
     {
@@ -271,6 +272,8 @@ internal static class RestClientEmitter
         names.AddRange(PathHelpers(model, typeNames));
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
             names.Add("readFile");
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2)))
+            names.Add("readUnexpected");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(IsLenientErrorArm))))
             names.Add("tryReadJson");
         return names.Count == 0 ? "" : "import { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
@@ -309,7 +312,8 @@ internal static class RestClientEmitter
         sb.AppendLine($"            switch ({response}.status) {{");
         foreach (var resp in op.Responses)
             sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, typeNames, names)).AppendLine();
-        sb.AppendLine($"                default: return {{ status: {response}.status, body: await {response}.text(), unexpected: true }};");
+        // The catch-all arm (ADR 0020): the text, and the parsed JSON when the response is JSON (#195).
+        sb.AppendLine($"                default: return readUnexpected({response});");
         sb.AppendLine("            }");
     }
 
@@ -636,7 +640,9 @@ internal static class RestClientEmitter
         // Catch-all (ADR 0020): its `status: number` overlaps every declared status, so checking
         // `status` alone can't narrow the union. The `unexpected` flag can: after
         // `if (!r.unexpected)`, `r.status` discriminates the declared arms.
-        parts.Add("{ status: number; body: string; unexpected: true }");
+        // `body` is the response's text whatever it is; `json` is there as well when the response
+        // says it is JSON and the text parses (#195).
+        parts.Add("{ status: number; body: string; json?: unknown; unexpected: true }");
         return string.Join(" | ", parts);
     }
 

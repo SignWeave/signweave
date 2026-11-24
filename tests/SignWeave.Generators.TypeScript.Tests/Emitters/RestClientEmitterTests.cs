@@ -523,12 +523,13 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         // Interface uses inline union
-        Assert.Contains("{ status: 200; body: ItemDto; unexpected?: false } | { status: 404; unexpected?: false } | { status: number; body: string; unexpected: true }", client);
+        Assert.Contains("{ status: 200; body: ItemDto; unexpected?: false } | { status: 404; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }", client);
         // Factory body has switch
         Assert.Contains("switch (response.status)", client);
         Assert.Contains("case 200: return { status: 200, body: JSON.parse(await response.text()) as ItemDto };", client);
         Assert.Contains("case 404: return { status: 404 };", client);
-        Assert.Contains("default: return { status: response.status, body: await response.text(), unexpected: true };", client);
+        // The catch-all arm (ADR 0020) is read by the runtime: the text, and the JSON when it is JSON (#195).
+        Assert.Contains("default: return readUnexpected(response);", client);
     }
 
     // ADR 0017 — merged arms: optional bodies and several bodies per status.
@@ -584,7 +585,7 @@ public sealed class RestClientEmitterTests
         Assert.Contains(
             "case 404: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }",
             client);
-        Assert.Contains("import { tryReadJson } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]

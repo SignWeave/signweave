@@ -2,11 +2,11 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { HttpAdapter } from "./runtime/http-adapter";
-import { ApiError, hasPathValue, pathRest, pathSegment, readFile, tryReadJson } from "./runtime/http-adapter";
+import { ApiError, hasPathValue, pathRest, pathSegment, readFile, readUnexpected, tryReadJson } from "./runtime/http-adapter";
 import type { CancelOrderRequest, CrossProjectPing, EnumWire, HttpValidationProblemDetails, ItemDto, Order, Page, PlaceOrderRequest, ProblemDetails, RestaurantDetails, RestaurantSummary, UploadReceipt } from "./schema";
 
 export interface FilesClient {
-    image(name: string): Promise<{ status: 200; body: Blob; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; unexpected: true }>;
+    image(name: string): Promise<{ status: 200; body: Blob; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
     report(): Promise<Blob>;
     upload(form: { file: Blob; title?: string | null }): Promise<UploadReceipt>;
     uploadDocument(form: { title?: string; attachment: Blob; tags?: string[] }): Promise<UploadReceipt>;
@@ -15,7 +15,7 @@ export interface FilesClient {
 
 export function createFilesClient(adapter: HttpAdapter): FilesClient {
     return {
-        async image(name: string): Promise<{ status: 200; body: Blob; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; unexpected: true }> {
+        async image(name: string): Promise<{ status: 200; body: Blob; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 method: "GET",
                 path: `/files/images/${pathSegment("name", name)}`,
@@ -23,7 +23,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
             switch (response.status) {
                 case 200: return { status: 200, body: await readFile(response) };
                 case 404: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }
-                default: return { status: response.status, body: await response.text(), unexpected: true };
+                default: return readUnexpected(response);
             }
         },
         async report(): Promise<Blob> {
@@ -75,13 +75,13 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
 
 export interface ItemsClient {
     /** Demonstrates the ProblemDetails error bodies (RFC 9457) in the generated clients: a validation failure (400, HttpValidationProblemDetails) and a conflict (409, ProblemDetails). */
-    create(body: ItemDto): Promise<{ status: 201; body: ItemDto; unexpected?: false } | { status: 400; body?: HttpValidationProblemDetails; unexpected?: false } | { status: 409; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; unexpected: true }>;
-    get(id: string): Promise<{ status: 200; body: ItemDto; unexpected?: false } | { status: 400; body?: string; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; unexpected: true }>;
+    create(body: ItemDto): Promise<{ status: 201; body: ItemDto; unexpected?: false } | { status: 400; body?: HttpValidationProblemDetails; unexpected?: false } | { status: 409; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
+    get(id: string): Promise<{ status: 200; body: ItemDto; unexpected?: false } | { status: 400; body?: string; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
 export function createItemsClient(adapter: HttpAdapter): ItemsClient {
     return {
-        async create(body: ItemDto): Promise<{ status: 201; body: ItemDto; unexpected?: false } | { status: 400; body?: HttpValidationProblemDetails; unexpected?: false } | { status: 409; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; unexpected: true }> {
+        async create(body: ItemDto): Promise<{ status: 201; body: ItemDto; unexpected?: false } | { status: 400; body?: HttpValidationProblemDetails; unexpected?: false } | { status: 409; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 method: "POST",
                 path: `/items`,
@@ -92,10 +92,10 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClient {
                 case 201: return { status: 201, body: JSON.parse(await response.text()) as ItemDto };
                 case 400: { const __body = await tryReadJson<HttpValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
                 case 409: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 409 } : { status: 409, body: __body }; }
-                default: return { status: response.status, body: await response.text(), unexpected: true };
+                default: return readUnexpected(response);
             }
         },
-        async get(id: string): Promise<{ status: 200; body: ItemDto; unexpected?: false } | { status: 400; body?: string; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; unexpected: true }> {
+        async get(id: string): Promise<{ status: 200; body: ItemDto; unexpected?: false } | { status: 400; body?: string; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 method: "GET",
                 path: `/items/${pathSegment("id", id)}`,
@@ -104,7 +104,7 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClient {
                 case 200: return { status: 200, body: JSON.parse(await response.text()) as ItemDto };
                 case 400: { const __body = await tryReadJson<string>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
                 case 404: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }
-                default: return { status: response.status, body: await response.text(), unexpected: true };
+                default: return readUnexpected(response);
             }
         },
     };

@@ -151,7 +151,7 @@ public sealed class SampleBackendGenerationTests
         Assert.Contains("{ status: 400; body?: HttpValidationProblemDetails; unexpected?: false }", client);
         Assert.Contains("{ status: 409; body?: ProblemDetails; unexpected?: false }", client);
         // catch-all always present
-        Assert.Contains("{ status: number; body: string; unexpected: true }", client);
+        Assert.Contains("{ status: number; body: string; json?: unknown; unexpected: true }", client);
         // switch present in factory
         Assert.Contains("switch (response.status)", client);
     }
