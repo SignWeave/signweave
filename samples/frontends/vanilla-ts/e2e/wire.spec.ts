@@ -123,12 +123,16 @@ test("a form upload sends files and values as multipart/form-data", async () => 
     // IFormFile + [FromForm], IFormFileCollection and a [FromForm] DTO (ADR 0026).
     const files = createFilesClient(backend);
 
+    // An upload is validated by [ApiController], so each method returns a result with the 400 arm (ADR 0035).
     const single = await files.upload({ file: new File(["hello"], "a.txt", { type: "text/plain" }), title: "Greeting" });
-    expect(single).toMatchObject({ fileName: "a.txt", contentType: "text/plain", length: 5, text: "hello", title: "Greeting" });
+    expect(single).toMatchObject({
+        status: 200,
+        body: { fileName: "a.txt", contentType: "text/plain", length: 5, text: "hello", title: "Greeting" },
+    });
 
     const many = await files.uploadMany({ files: [new File(["one"], "1.txt"), new File(["two"], "2.txt")] });
-    expect(many.map((r) => r.fileName)).toEqual(["1.txt", "2.txt"]);
+    expect(many).toMatchObject({ status: 200, body: [{ fileName: "1.txt" }, { fileName: "2.txt" }] });
 
     const document = await files.uploadDocument({ title: "Report", attachment: new File(["x"], "r.pdf"), tags: ["a", "b"] });
-    expect(document).toMatchObject({ fileName: "r.pdf", title: "Report", tags: ["a", "b"] });
+    expect(document).toMatchObject({ status: 200, body: { fileName: "r.pdf", title: "Report", tags: ["a", "b"] } });
 });
