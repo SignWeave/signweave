@@ -474,7 +474,8 @@ public sealed class QueryObjectTests
             "[HttpGet] public ActionResult<Dto> List([FromQuery] Blob blob) => default!;",
             "public sealed class Blob { public byte[]? Data { get; set; } }")).Parameters.Single();
 
-        Assert.Equal("Data:Byte[]?", Describe(parameter.QueryMembers!));
+        // One value (#171), not a collection of bytes.
+        Assert.Equal("Data:Bytes?", Describe(parameter.QueryMembers!));
     }
 
     // ── What is not a query object ──

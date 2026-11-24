@@ -43,6 +43,8 @@
     <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectEcho.cs" LogicalName="QueryObjectEcho.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\IntegerEnumEcho.cs" Link="Integration\Backends\IntegerEnumEcho.cs" />
     <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\IntegerEnumEcho.cs" LogicalName="IntegerEnumEcho.cs" />
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\BytesEcho.cs" Link="Integration\Backends\BytesEcho.cs" />
+    <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\BytesEcho.cs" LogicalName="BytesEcho.cs" />
     <!-- The backend of ErrorBodiesRoundTripTests, hosted with the test authentication scheme. -->
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\ErrorBodiesBackend.cs" Link="Integration\Backends\ErrorBodiesBackend.cs" />
     <EmbeddedResource Include="..\SignWeave.Generators.DotNet.Tests\Integration\ErrorBodiesBackend.cs" LogicalName="ErrorBodiesBackend.cs" />

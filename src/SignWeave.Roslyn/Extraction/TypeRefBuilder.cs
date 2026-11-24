@@ -30,6 +30,12 @@ internal static class TypeRefBuilder
         if (symbol is ITypeParameterSymbol typeParam)
             return new TypeParameterRef(typeParam.Name);
 
+        // Bytes (#171): System.Text.Json writes and reads a byte[], a ReadOnlyMemory<byte> and a
+        // Memory<byte> as one Base64 string, and model binding reads a byte[] from one Base64
+        // value. Every other collection of bytes (List<byte>, byte?[]) is an array of numbers.
+        if (IsBytes(symbol))
+            return new PrimitiveRef(PrimitiveKind.Bytes);
+
         // Arrays.
         if (symbol is IArrayTypeSymbol array)
         {
@@ -78,6 +84,15 @@ internal static class TypeRefBuilder
     /// <summary>Whether the model has a primitive for the type: a number, a string, a date, a <c>Guid</c> and the like.</summary>
     public static bool IsPrimitive(ITypeSymbol symbol)
         => ResolvePrimitive(symbol) is not null || (symbol is INamedTypeSymbol named && ResolvePrimitiveByFullName(named) is not null);
+
+    /// <summary>Whether the serializer writes the type as one Base64 string: <c>byte[]</c> and the two memory types of bytes.</summary>
+    public static bool IsBytes(ITypeSymbol symbol) => symbol switch
+    {
+        IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte } => true,
+        INamedTypeSymbol { TypeArguments: [{ SpecialType: SpecialType.System_Byte }] } named
+            => named.OriginalDefinition.ToDisplayString() is "System.ReadOnlyMemory<T>" or "System.Memory<T>",
+        _ => false,
+    };
 
     private static PrimitiveKind? ResolvePrimitive(ITypeSymbol symbol) => symbol.SpecialType switch
     {

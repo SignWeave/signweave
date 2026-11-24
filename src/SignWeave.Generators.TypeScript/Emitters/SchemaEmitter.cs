@@ -164,7 +164,7 @@ internal static class SchemaEmitter
         // where the type is received, and optional as that direction has it (ADR 0033).
         foreach (var field in allFields.Where(f => TypeShapes.IsIn(f, direction)))
         {
-            DocComments.Append(sb, field.XmlDoc, obsolete: null, indent: "    ");
+            DocComments.Append(sb, WithBytesNote(field.XmlDoc, field.Type), obsolete: null, indent: "    ");
             // A wire name is whatever the backend says, not always an identifier (#210).
             var nameOut = TsSyntax.Key(Naming.FieldName(field, propertyNaming));
             var typeExpr = EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds, direction);
@@ -181,6 +181,32 @@ internal static class SchemaEmitter
 
         sb.AppendLine("}").AppendLine();
     }
+
+    /// <summary>
+    /// The field's summary, with a sentence that says what a <c>string</c> holds where the
+    /// server has bytes (#171): the type alone would not tell them from any other text.
+    /// </summary>
+    private static string? WithBytesNote(string? summary, TypeRef type)
+    {
+        var note = type switch
+        {
+            PrimitiveRef { Kind: PrimitiveKind.Bytes } => "Bytes as Base64 text.",
+            _ when ContainsBytes(type) => "Each string is bytes as Base64 text.",
+            _ => null,
+        };
+        if (note is null)
+            return summary;
+        return string.IsNullOrWhiteSpace(summary) ? note : summary.TrimEnd() + " " + note;
+    }
+
+    private static bool ContainsBytes(TypeRef type) => type switch
+    {
+        PrimitiveRef { Kind: PrimitiveKind.Bytes } => true,
+        ArrayTypeRef array => ContainsBytes(array.Element),
+        ListTypeRef list => ContainsBytes(list.Element),
+        MapTypeRef map => ContainsBytes(map.Value),
+        _ => false,
+    };
 
     private static AdditionalProperties? FindAdditionalProperties(
         RecordType record,

@@ -156,6 +156,8 @@ internal static class FormFields
 
     private static ITypeSymbol? ElementOf(ITypeSymbol type) => type switch
     {
+        // A byte[] is one value, which form binding reads from one Base64 text (#171).
+        _ when TypeRefBuilder.IsBytes(type) => null,
         IArrayTypeSymbol array => array.ElementType,
         INamedTypeSymbol { SpecialType: SpecialType.System_String } => null,
         INamedTypeSymbol named => named.AllInterfaces.Prepend(named)

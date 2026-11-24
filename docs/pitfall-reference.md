@@ -114,7 +114,7 @@ Open: what an action answers is read from its signature and its annotations, not
 **SignWeave.** A value is written into a URL the way model binding reads it ([ADR 0029](adr/0029-url-values.md)), a query object is sent member by member under the keys model binding uses ([ADR 0031](adr/0031-query-objects.md)), and a path value that could never reach its route, such as `..`, is refused before the request ([ADR 0030](adr/0030-refused-path-values.md)).
 
 - Shown by: [`UrlValueRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/UrlValueRoundTripTests.cs) and [`QueryObjectRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/QueryObjectRoundTripTests.cs), which send generated requests to a real model binder.
-- Open: `byte[]` is `number[]` in TypeScript, although System.Text.Json writes it as a Base64 string, and a plain `byte[]` query or path parameter is sent as one value per byte (#171).
+- A `byte[]` is one Base64 text in JSON and in a URL alike, and that text is what a TypeScript caller holds: [`BytesPremiseTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/BytesPremiseTests.cs) asks the serializer and the model binder, and `BytesRoundTripTests` of both generators' tests send generated requests to them.
 
 ## 12. What a client sends is not what it receives
 

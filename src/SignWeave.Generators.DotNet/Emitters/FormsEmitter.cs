@@ -48,6 +48,8 @@ internal static class FormsEmitter
                 public static string Format(object value) => value switch
                 {
                     string text => text,
+                    // One Base64 text, which form binding reads a byte[] from.
+                    byte[] bytes => global::System.Convert.ToBase64String(bytes),
                     bool flag => flag ? "true" : "false",
                     global::System.DateTime date => date.ToString("O", Invariant),
                     global::System.DateTimeOffset date => date.ToString("O", Invariant),

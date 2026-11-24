@@ -48,6 +48,38 @@ public sealed class TypeRefBuilderTests
         Assert.False(arr.ElementNullable);
     }
 
+    [Theory]
+    [InlineData("byte[]")]
+    [InlineData("byte[]?")]
+    [InlineData("System.ReadOnlyMemory<byte>")]
+    [InlineData("System.Memory<byte>")]
+    [InlineData("System.ReadOnlyMemory<byte>?")]
+    public void Maps_What_The_Serializer_Writes_As_Base64_To_Bytes(string csharpType)
+    {
+        // #171: one Base64 string on the wire, not an array of numbers.
+        var typeRef = ResolveType($"{csharpType} Value");
+
+        Assert.Equal(PrimitiveKind.Bytes, Assert.IsType<PrimitiveRef>(typeRef).Kind);
+    }
+
+    [Theory]
+    [InlineData("byte?[]")]
+    [InlineData("sbyte[]")]
+    [InlineData("byte[,]")]
+    [InlineData("System.ReadOnlyMemory<int>")]
+    public void Does_Not_Map_Other_Arrays_And_Memory_Types_To_Bytes(string csharpType)
+        => Assert.IsNotType<PrimitiveRef>(ResolveType($"{csharpType} Value"));
+
+    [Theory]
+    [InlineData("System.Collections.Generic.List<byte>")]
+    [InlineData("System.Collections.Generic.IEnumerable<byte>")]
+    public void A_List_Of_Bytes_Stays_A_List_Of_Numbers(string csharpType)
+    {
+        var list = Assert.IsType<ListTypeRef>(ResolveType($"{csharpType} Value"));
+
+        Assert.Equal(PrimitiveKind.Byte, Assert.IsType<PrimitiveRef>(list.Element).Kind);
+    }
+
     [Fact]
     public void Maps_Array_With_Nullable_Element_Records_ElementNullable()
     {

@@ -621,7 +621,6 @@ internal static class RestClientEmitter
         var add = $"{names.Query}.Add(\"{key}=\" + {Escape}";
         var (element, elementNullable) = type switch
         {
-            _ when UrlValue.IsBytes(type) => (null, false),
             ListTypeRef list => (list.Element, list.ElementNullable),
             ArrayTypeRef array => (array.Element, array.ElementNullable),
             _ => (null, false),

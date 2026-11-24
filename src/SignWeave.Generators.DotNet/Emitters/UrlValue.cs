@@ -67,13 +67,8 @@ internal static class UrlValue
     public static string Unwrap(string value, TypeRef type, Model model)
         => IsValueType(type, model) ? value + ".Value" : value;
 
-    /// <summary>
-    /// A <c>byte[]</c>, which the extractor describes as an array of bytes. In a URL it is one
-    /// value, unlike every other array.
-    /// </summary>
-    public static bool IsBytes(TypeRef type)
-        => type is PrimitiveRef { Kind: PrimitiveKind.Bytes }
-            or ArrayTypeRef { Element: PrimitiveRef { Kind: PrimitiveKind.Byte }, ElementNullable: false };
+    /// <summary>A <c>byte[]</c>: in a URL it is one Base64 value, not a value per byte.</summary>
+    public static bool IsBytes(TypeRef type) => type is PrimitiveRef { Kind: PrimitiveKind.Bytes };
 
     /// <summary>
     /// Whether the text of a value of this type can be anything, including nothing at all or a

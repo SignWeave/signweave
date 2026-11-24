@@ -232,6 +232,14 @@ internal static class QueryObjects
                 continue;
             }
 
+            // The serializer writes a memory type of bytes like a byte[]; model binding does not
+            // bind it, as it binds no struct (#171).
+            if (MemoryParameters.IsMemoryOfBytes(property.Type))
+            {
+                Omit("is a memory type of bytes, which model binding does not bind", "Declare it as byte[], which is read from one Base64 value.");
+                continue;
+            }
+
             var hasSetter = parameter is not null || property.SetMethod is { DeclaredAccessibility: Accessibility.Public };
             var key = keyPrefix + (ExplicitName(bound) ?? property.Name);
             var typeRef = TypeRefBuilder.Build(property.Type, registry);
@@ -355,7 +363,6 @@ internal static class QueryObjects
     private static bool IsValue(TypeRef type, TypeRegistry registry) => type switch
     {
         PrimitiveRef { Kind: var kind } => kind != PrimitiveKind.Object,
-        ArrayTypeRef { Element: PrimitiveRef { Kind: PrimitiveKind.Byte }, ElementNullable: false } => true,
         NamedTypeRef named => registry.DefinitionFor(named.Target) is EnumType,
         _ => false,
     };

@@ -119,8 +119,8 @@ public sealed class RestClientUrlValueTests
     [Fact]
     public void A_Byte_Array_Is_One_Base64_Value_Not_A_Value_Per_Byte()
     {
-        // The extractor describes byte[] as an array of bytes; model binding reads one string.
-        var bytes = new ArrayTypeRef { Element = new PrimitiveRef(PrimitiveKind.Byte) };
+        // Model binding reads a byte[] from one string.
+        var bytes = new PrimitiveRef(PrimitiveKind.Bytes);
         var contents = Emit(Operation("Find", "find", Query("hash", bytes)));
 
         Assert.Contains($"query.Add(\"hash=\" + {Escape}(global::System.Convert.ToBase64String(hash)));", contents);

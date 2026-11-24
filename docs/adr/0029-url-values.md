@@ -41,7 +41,7 @@ ASP.NET Core reads route and query values with model binding, not with the JSON 
      - Every number passes and some name does not: the number is written (`{s:int}`, `{s:maxlength(1)}`, `{s:regex(^[[0-9]]+$)}`). Every name passes and some number does not: the name (`{s:alpha}`, `{s:minlength(2)}`, `{s:regex(^[[A-Z]])}`).
      - Where the constraints do not decide, the default stays: both forms pass, neither does, or it differs from member to member. A constraint the application registers itself is not known and counts as passed, and so does a `regex` whose pattern .NET cannot compile or match within a second.
      - A value without a member (a combination of flags, a number of a newer server) is written as its number whatever the route asks for.
-3. **A `byte[]` is one value.** The model describes it as an array of bytes, but model binding reads it from one Base64 string. Every other collection is one `name=value` pair per element.
+3. **A `byte[]` is one value.** The model describes it as an array of bytes (since #171 it does not: a `byte[]` is `PrimitiveKind.Bytes`, see the note at the end), but model binding reads it from one Base64 string. Every other collection is one `name=value` pair per element.
 4. **Every expression compiles on every target framework.** On netstandard2.0 `DateOnly` and `TimeOnly` are aliases of `DateTime` and `TimeSpan` (ADR 0005), so a `TimeOnly` is formatted through its ticks, which both types have. A `TimeSpan` that is not a time of day (negative, or a day and more) keeps its text, and the server refuses it.
 5. **The last row compiles for every type.** A type the table does not know is written as well as `Convert.ToString` can; it never breaks the build of the client.
 6. **A value is written under the name model binding reads it under** (#209, added later). An attribute can give a parameter another name than its own: `[FromQuery(Name = "q")] string term`, `[FromRoute(Name = "id")] int orderId`, `[ModelBinder(Name = …)]`.
@@ -80,3 +80,15 @@ ASP.NET Core reads route and query values with model binding, not with the JSON 
   - **Behind constraints only the names pass** (`{colour:alpha}`) an integer enum is sent by its member name from TypeScript as well, through a lookup from number to name. So behind a constraint that decides, both families send the same text.
   - A form field is written this way too. The .NET client still writes an enum in a form by its number, which form binding reads as well.
 - **A Base64 value or a URI with a `/` cannot be a plain path segment:** ASP.NET Core does not decode `%2F` in a route value (ADR 0028).
+
+## Addendum: bytes are one kind in the model, and Base64 text in TypeScript (#171)
+
+- **The model has a `byte[]` as `PrimitiveKind.Bytes`,** not as an array of bytes, and `ReadOnlyMemory<byte>` and `Memory<byte>` with it. `BytesPremiseTests` asks the real serializer and the real model binder:
+  - System.Text.Json writes and reads all three as one Base64 string and refuses an array of numbers for them; `List<byte>`, `IEnumerable<byte>` and `byte?[]` are arrays of numbers and stay collections in the model.
+  - Model binding reads a `byte[]` from one Base64 value in a path, a query and a form, and refuses a value per byte with 400. It has no binder for the two memory types: an action with such a parameter fails whatever is sent, so nothing a client sends for one is right. The new warning `SW2020` says so for a parameter; as a member of a query object such a type is left out with `SW2007`.
+- **The TypeScript family holds bytes as the Base64 text:** `string` in a type, a body, a response, a hub argument and a parameter, with a doc comment on a field. That one text is what every position needs: the JSON string and the URL value. It is written into a URL as it is.
+  - The plain `byte[]` path or query parameter, which went out as one value per byte, is right with that; so is a form field, which was one part per byte.
+  - The conversion of a `number[]` query member (`__base64`, ADR 0031 decision 5) is gone: nothing holds a `number[]` any more, and a caller-side conversion would only be needed for a type the client no longer has.
+- **The .NET client holds a `byte[]`** everywhere, which its serializer writes as Base64, and writes it into a URL and now into a form (`FormValues`) as Base64. A form field of bytes was one part per byte there too, in code that did not compile.
+- **A form field of bytes is a value, not a collection:** it is required where a value would be.
+- **Still true:** a Base64 text with a `/` is no path value (ADR 0028).

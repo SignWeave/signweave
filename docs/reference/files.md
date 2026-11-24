@@ -68,7 +68,7 @@ public static async Task<string> SaveExportAsync(INotebookClient client, string 
 - **Aborting** with `options.signal` also ends a download that is being read.
 - **A download you never read** keeps its connection until the response is garbage-collected; call `stream().cancel()` to let go of it at once.
 
-Content types come from `[ProducesResponseType(…, "image/png")]` or `[Produces("text/csv")]`; otherwise a file is `application/octet-stream`. A `byte[]` body stays JSON: System.Text.Json writes it as a base64 string.
+Content types come from `[ProducesResponseType(…, "image/png")]` or `[Produces("text/csv")]`; otherwise a file is `application/octet-stream`. A `byte[]` body stays JSON: System.Text.Json writes it as a Base64 string, which is a `string` in TypeScript and a `byte[]` in .NET. A `byte[]` form field is sent as its Base64 text, which form binding reads.
 
 **Cross-origin frontends** can read the file name only if the backend exposes the header: `policy.WithExposedHeaders("Content-Disposition")`. Without it, `fileName` is `undefined`.
 

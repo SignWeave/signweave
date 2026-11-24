@@ -407,6 +407,10 @@ internal static class RestExtractor
                 + "Send its values as separate form fields, or post JSON.");
         }
 
+        // Model binding has no binder for a memory type of bytes (#171).
+        foreach (var message in MemoryParameters.Unbound(method))
+            report?.Invoke(DiagnosticCatalog.MemoryTypeNotBound, message);
+
         // The controller's prefix has placeholders too, unless an absolute template replaces it.
         var routeParamNames = ExtractRouteParamNames(path.StartsWith('/') ? path : routePrefix + "/" + path);
 

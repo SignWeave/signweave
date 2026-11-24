@@ -69,7 +69,7 @@ public sealed class QueryObjectRoundTripTests
             // a record that is read through its setters
             await query.setterNamed({ search: "a", page: 2 });
             // a byte array, structs and members with another source
-            await query.places("north", { name: "n", at: { x: 1, y: 2 }, maybe: { x: 3, y: 4 }, data: [1, 2, 3], tenant: "t", region: "south" });
+            await query.places("north", { name: "n", at: { x: 1, y: 2 }, maybe: { x: 3, y: 4 }, data: "AQID", tenant: "t", region: "south" });
             // a member that is not sent has the key of a plain parameter
             await query.versions({ name: "n" }, "1.2");
             // a plain parameter with an explicit name next to an object
@@ -156,59 +156,14 @@ public sealed class QueryObjectRoundTripTests
     }
 
     [Fact]
-    public void A_Byte_Array_Is_Sent_As_One_Base64_Value()
+    public void A_Byte_Array_Is_Sent_As_The_Base64_Text_The_Caller_Holds()
     {
+        // #171: TypeScript has a byte[] as its Base64 text, which is the one value model binding
+        // reads. It is written as it is, where a number[] used to be converted.
         var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("Data: place?.data == null ? undefined : __base64(\"place.data\", place.data),", client);
-        Assert.Contains("function __base64(name: string, bytes: readonly number[]): string {", client);
-    }
-
-    [TypeScriptFact]
-    public void A_Byte_Array_With_A_Value_That_Is_No_Byte_Is_Refused_Before_The_Request()
-    {
-        // TypeScript has a byte[] as number[], which can hold what a byte cannot. Base64 of such
-        // a value would be another value's, or btoa would throw its own error.
-        const string BytesScript = """
-            import { createQueryClient } from "./rest-client";
-            import type { HttpAdapter } from "./runtime/http-adapter";
-
-            let sent = false;
-            const adapter: HttpAdapter = {
-                async request() {
-                    sent = true;
-                    return { status: 200, headers: { get: () => "application/json" }, text: async () => "[]", blob: async () => new Blob() };
-                },
-            };
-            const query = createQueryClient(adapter);
-
-            async function main(): Promise<void> {
-                for (const data of [[1, 256], [-1], [1.5], [Number.NaN], [0, 255]]) {
-                    sent = false;
-                    try {
-                        await query.places("north", { at: { x: 0, y: 0 }, data });
-                        console.log(`${JSON.stringify(data)} => sent: ${sent}`);
-                    } catch (error) {
-                        const kind = error instanceof RangeError ? "RangeError" : "another error";
-                        console.log(`${JSON.stringify(data)} => ${kind}: ${(error as Error).message} Sent: ${sent}.`);
-                    }
-                }
-            }
-
-            void main();
-            """;
-
-        var output = TypeScriptCheck.Run([.. Files.Value.Select(file => (file.RelativePath, file.Contents)), ("main.ts", BytesScript)], "main.ts");
-
-        Assert.Equal(
-            """
-            [1,256] => RangeError: The query value 'place.data' must be bytes, whole numbers from 0 to 255, but has 256. Sent: false.
-            [-1] => RangeError: The query value 'place.data' must be bytes, whole numbers from 0 to 255, but has -1. Sent: false.
-            [1.5] => RangeError: The query value 'place.data' must be bytes, whole numbers from 0 to 255, but has 1.5. Sent: false.
-            [null] => RangeError: The query value 'place.data' must be bytes, whole numbers from 0 to 255, but has NaN. Sent: false.
-            [0,255] => sent: true
-            """.ReplaceLineEndings("\n"),
-            output.ReplaceLineEndings("\n"));
+        Assert.Contains("Data: place?.data == null ? undefined : String(place.data),", client);
+        Assert.DoesNotContain("__base64", client);
     }
 
     [Fact]

@@ -27,11 +27,11 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | Query parameters, with explicit binder names | Yes | Yes | Yes | Yes | |
 | Query objects (`[FromQuery]` on an object) | Yes | Yes | Yes | Yes | Members a flat query cannot carry are left out with `SW2007`. |
 | Enums, dates and numbers in a URL, as model binding reads them | Yes | Yes | Yes | Yes | |
-| `byte[]` as a path or query parameter | No | No | No | Yes | TypeScript sends one value per byte, which the server refuses (#171). |
 | JSON request bodies | Yes | Yes | Yes | Yes | With `[FromBody]`, and inferred as `[ApiController]` infers it: a complex type, on every HTTP method. [Details](reference/routes-and-url-values.md#where-a-parameter-is-read-from). |
 | A request body on `GET` or `HEAD` | No | No | No | Partial | `fetch` cannot send one, so the operation is left out of the TypeScript family (`SW2013`). .NET sends it; not on .NET Framework. |
 | Parameters of a type the backend parses itself (`TryParse`, `IParsable<T>`, a type converter) | Yes | Yes | Yes | Yes | A `string` in the client: the text the type parses. |
 | Controllers without `[ApiController]` | Partial | Partial | Partial | Partial | A complex parameter without a source attribute is sent as the body on `POST`, `PUT` and `PATCH`, where the framework reads no body (#230). |
+| `byte[]` as a path or query parameter, a query member or a form field | Yes | Yes | Yes | Yes | One Base64 value, which is what model binding reads. TypeScript takes the Base64 text, .NET a `byte[]`. A Base64 text with a `/` cannot be a path value. |
 | Response arms from `Results<…>`, `ActionResult<T>` and `TypedResults` | Yes | Yes | Yes | Yes | A status-discriminated result; one arm returns the bare value. |
 | Response arms from `[ProducesResponseType]` | Partial | Partial | Partial | Partial | `[Produces(typeof(T))]` is not read as a response type (#204). Concrete MVC results such as `OkObjectResult` are typed as the any-type (#205). `[ProducesDefaultResponseType]` and API conventions are not read. |
 | The automatic 400 of `[ApiController]` model validation | No | No | No | No | No operation declares it (#214). In a result with several arms it arrives in the catch-all arm. A method with one arm throws for it, like for any status that is not 2xx. Next to a global 400 it is taken for that arm, whose body type is then the wrong one for it. |
@@ -80,7 +80,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | Polymorphism (`[JsonPolymorphic]`, `[JsonDerivedType]`) | Partial | Partial | Partial | Partial | A discriminated union with string discriminators. A variant that is itself polymorphic gives an unsound union (#67). |
 | `ProblemDetails` and its subclasses | Yes | Yes | Yes | Yes | Well-known types, generated whatever the filters say. |
 | `DateOnly`, `TimeOnly` | Yes | Yes | Yes | Partial | `string` in TypeScript. .NET: aliases of `DateTime` and `TimeSpan` on `netstandard2.0`, with another default wire format there. |
-| `byte[]` in a body | No | No | No | Yes | TypeScript types it `number[]`; the wire has a Base64 string (#171). |
+| `byte[]`, `ReadOnlyMemory<byte>`, `Memory<byte>` in a body | Yes | Yes | Yes | Yes | A Base64 string on the wire: `string` in TypeScript, with a doc comment that says so, `byte[]` in .NET. Other collections of bytes (`List<byte>`) are arrays of numbers. |
 | Doc comments from XML docs | Partial | Partial | Partial | Partial | Summaries of types, actions and members are carried over, with `[Obsolete]`. .NET records lack the summaries of properties (#165). `<see cref>` is not rendered with the client's names (#167). The space between two adjacent inline elements is lost (#187). |
 | Renaming with `[ClientRename]` | Partial | Partial | Partial | Partial | Types, controllers, hubs and actions. No effect on properties and hub methods (#56). No rename key in `signweave.yaml` (#85). |
 | Mapping a type to a type of your own | No | No | No | No | (#86) |
