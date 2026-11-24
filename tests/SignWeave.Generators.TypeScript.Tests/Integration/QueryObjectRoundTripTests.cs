@@ -130,7 +130,55 @@ public sealed class QueryObjectRoundTripTests
     {
         var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("Data: place?.data == null ? undefined : btoa(place.data.map((b) => String.fromCharCode(b)).join(\"\")),", client);
+        Assert.Contains("Data: place?.data == null ? undefined : __base64(\"place.data\", place.data),", client);
+        Assert.Contains("function __base64(name: string, bytes: readonly number[]): string {", client);
+    }
+
+    [TypeScriptFact]
+    public void A_Byte_Array_With_A_Value_That_Is_No_Byte_Is_Refused_Before_The_Request()
+    {
+        // TypeScript has a byte[] as number[], which can hold what a byte cannot. Base64 of such
+        // a value would be another value's, or btoa would throw its own error.
+        const string BytesScript = """
+            import { createQueryClient } from "./rest-client";
+            import type { HttpAdapter } from "./runtime/http-adapter";
+
+            let sent = false;
+            const adapter: HttpAdapter = {
+                async request() {
+                    sent = true;
+                    return { status: 200, headers: { get: () => "application/json" }, text: async () => "[]", blob: async () => new Blob() };
+                },
+            };
+            const query = createQueryClient(adapter);
+
+            async function main(): Promise<void> {
+                for (const data of [[1, 256], [-1], [1.5], [Number.NaN], [0, 255]]) {
+                    sent = false;
+                    try {
+                        await query.places("north", { at: { x: 0, y: 0 }, data });
+                        console.log(`${JSON.stringify(data)} => sent: ${sent}`);
+                    } catch (error) {
+                        const kind = error instanceof RangeError ? "RangeError" : "another error";
+                        console.log(`${JSON.stringify(data)} => ${kind}: ${(error as Error).message} Sent: ${sent}.`);
+                    }
+                }
+            }
+
+            void main();
+            """;
+
+        var output = TypeScriptCheck.Run([.. Files.Value.Select(file => (file.RelativePath, file.Contents)), ("main.ts", BytesScript)], "main.ts");
+
+        Assert.Equal(
+            """
+            [1,256] => RangeError: The query value 'place.data' must be bytes, whole numbers from 0 to 255, but has 256. Sent: false.
+            [-1] => RangeError: The query value 'place.data' must be bytes, whole numbers from 0 to 255, but has -1. Sent: false.
+            [1.5] => RangeError: The query value 'place.data' must be bytes, whole numbers from 0 to 255, but has 1.5. Sent: false.
+            [null] => RangeError: The query value 'place.data' must be bytes, whole numbers from 0 to 255, but has NaN. Sent: false.
+            [0,255] => sent: true
+            """.ReplaceLineEndings("\n"),
+            output.ReplaceLineEndings("\n"));
     }
 
     [Fact]

@@ -109,6 +109,7 @@ internal static class RestClientEmitter
         // The lookups the methods above call come first in the file.
         var declarations = new StringBuilder();
         lookups.AppendDeclarations(declarations);
+        fields.AppendDeclarations(declarations);
         return declarations.Append(sb).ToString();
     }
 
@@ -363,7 +364,7 @@ internal static class RestClientEmitter
             {
                 // A byte[] is one value (ADR 0029): model binding reads it from one Base64
                 // string, where a value per byte is refused. TypeScript has it as number[].
-                sb.Append($"btoa({plainValue}.map((b) => String.fromCharCode(b)).join(\"\")),").AppendLine();
+                sb.Append(fields.Base64(plainValue, plainValue)).AppendLine(",");
                 continue;
             }
 

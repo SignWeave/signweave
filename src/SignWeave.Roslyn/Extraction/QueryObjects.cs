@@ -44,6 +44,8 @@ internal static class QueryObjects
     private const string BindAsMembers = "Bind its values as members of their own, or post JSON.";
     private const string MakeItAClass = "Make it a class or a record class.";
     private const string NoParameter = "The generated client has no parameter for it.";
+    private const string NoConstructor = "has no constructor model binding can use: the action fails";
+    private const string GiveItAConstructor = "Give it a constructor without parameters, or make it a record with one constructor.";
 
     private static readonly HashSet<string> NameAttributes =
     [
@@ -86,6 +88,16 @@ internal static class QueryObjects
                 ExplicitName(parameter),
                 Members: [],
                 Omitted: [new OmittedQueryMember(parameter.Name, "is a struct, which model binding cannot bind from a query: the action fails", MakeItAClass)],
+                ReadKeys: []);
+        }
+
+        // Nor can it bind an object it cannot create: the action fails, with or without keys.
+        if (!CanBeCreated(type))
+        {
+            return new QueryObject(
+                ExplicitName(parameter),
+                Members: [],
+                Omitted: [new OmittedQueryMember(parameter.Name, NoConstructor, GiveItAConstructor)],
                 ReadKeys: []);
         }
 
@@ -249,6 +261,12 @@ internal static class QueryObjects
                 // The binder sets the members of a copy, which is lost: nothing of a struct is bound.
                 Omit("is a struct, whose members model binding does not set", MakeItAClass);
             }
+            else if (ObjectType(property.Type, registry) is { } uncreatable && !CanBeCreated(uncreatable))
+            {
+                // The binder fails as soon as a key is under the member; none must be, of any parameter.
+                readKeys.Add(key);
+                Omit(NoConstructor, GiveItAConstructor);
+            }
             else if (ObjectType(property.Type, registry) is { } nested)
             {
                 // Dot notation. Without a setter the binder sets the members of the object it finds.
@@ -295,6 +313,16 @@ internal static class QueryObjects
         var constructors = type.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).ToList();
         return constructors is [{ Parameters.Length: > 0 } only] ? only : null;
     }
+
+    /// <summary>
+    /// Whether model binding can create the object: through a public constructor without
+    /// parameters, or, for a record, through its only public constructor. A record with several
+    /// constructors that have parameters, and a class with none without, make the action fail.
+    /// </summary>
+    private static bool CanBeCreated(INamedTypeSymbol type)
+        => type.TypeKind != TypeKind.Class
+           || type.InstanceConstructors.Any(c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length == 0)
+           || BoundConstructor(type) is not null;
 
     /// <summary>Where the binder reads a member from when it is not the query, in words; else null.</summary>
     private static string? OtherSource(ISymbol symbol)

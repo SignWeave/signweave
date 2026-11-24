@@ -387,6 +387,53 @@ public sealed class QueryObjectTests
             result.Diagnostics.Where(d => d.Code == "SW2007").Select(d => $"{d.Subject}: {d.Message}"));
     }
 
+    private const string NoConstructor =
+        "has no constructor model binding can use: the action fails, so it is left out of the request. "
+        + "Give it a constructor without parameters, or make it a record with one constructor.";
+
+    [Theory]
+    // A record with two constructors that have parameters: the binder cannot choose.
+    [InlineData("public sealed record Odd(string? Search, int Page) { public Odd(string? search) : this(search, 3) { } }")]
+    // A class that is no record needs a constructor without parameters.
+    [InlineData("public sealed class Odd { public Odd(string? search) { Search = search; } public string? Search { get; set; } }")]
+    [InlineData("public sealed class Odd { private Odd() { } public string? Search { get; set; } }")]
+    public void An_Object_The_Binder_Cannot_Create_Sends_Nothing_And_Is_Reported(string type)
+    {
+        var result = Extract("[HttpGet] public ActionResult<Dto> List([FromQuery] Odd odd, [FromQuery] string? search = null) => default!;", type);
+
+        Assert.Equal("odd() | search", DescribeQuery(List(result)));
+        Assert.Equal(["Items.List: 'odd' " + NoConstructor], result.Diagnostics.Where(d => d.Code == "SW2007").Select(d => $"{d.Subject}: {d.Message}"));
+    }
+
+    [Theory]
+    [InlineData("public sealed class Fine { public Fine() { } public Fine(string? search) { Search = search; } public string? Search { get; set; } }")]
+    [InlineData("public sealed record Fine(string? Search) { public Fine() : this((string?)null) { } public Fine(int x) : this(\"a\") { } }")]
+    [InlineData("public sealed record Fine(string? Search);")]
+    [InlineData("public sealed class Fine { public string? Search { get; set; } }")]
+    public void An_Object_With_A_Constructor_The_Binder_Can_Use_Is_Expanded(string type)
+    {
+        var result = Extract("[HttpGet] public ActionResult<Dto> List([FromQuery] Fine fine) => default!;", type);
+
+        Assert.Equal("fine(Search:String?)", DescribeQuery(List(result)));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2007");
+    }
+
+    [Fact]
+    public void A_Member_The_Binder_Cannot_Create_Is_Left_Out_With_A_Warning()
+    {
+        // The binder fails as soon as a key is under the member, so none is sent; and the key
+        // counts for the prefix, so that no other parameter's key is under it either.
+        var result = Extract(
+            "[HttpGet] public ActionResult<Dto> List([FromQuery] Holder holder, [FromQuery] string? inner = null) => default!;",
+            """
+            public sealed record Odd(string? Search, int Page) { public Odd(string? search) : this(search, 3) { } }
+            public sealed class Holder { public string? Name { get; set; } public Odd? Inner { get; set; } }
+            """);
+
+        Assert.Equal("holder(holder.Name:String?) | inner", DescribeQuery(List(result)));
+        Assert.Equal(["Items.List: 'holder.Inner' " + NoConstructor], result.Diagnostics.Where(d => d.Code == "SW2007").Select(d => $"{d.Subject}: {d.Message}"));
+    }
+
     [Fact]
     public void A_Member_With_A_Binding_Source_Of_Its_Own_Is_Left_Out_With_A_Warning()
     {

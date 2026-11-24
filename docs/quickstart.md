@@ -311,7 +311,9 @@ await client.Rest.Items.ListAsync(new ItemFilter(Text: null, Page: 2, Order: Sor
 
 - **Keys** are the C# property names, or the explicit name on a property (`[FromQuery(Name = …)]`, `[BindProperty(Name = …)]`, `[ModelBinder(Name = …)]`). They are not the JSON wire names: model binding does not know the JSON naming policy. You pass the object as its generated type has it, in TypeScript with the wire names.
   - On a positional record put the name on the parameter (`record R([FromQuery(Name = "q")] string? Search)`). Model binding creates the record through its constructor and does not look at `[property: FromQuery(…)]`, and neither does the client.
-- **Values** are written as plain query values are: an enum by its C# member name, numbers and dates invariantly. A member that is `null` or `undefined` is left out. A collection of values is a repeated key, a nested object is dot notation, a `byte[]` one Base64 value.
+- **Values** are written in the form model binding reads: an enum by its C# member name, numbers and dates invariantly. A member that is `null` or `undefined` is left out. A collection of values is a repeated key, a nested object is dot notation.
+  - **A `byte[]` member** is one Base64 value. In TypeScript it is a `number[]`, and the client encodes it with the global `btoa`: browsers have it, and Node.js from version 16. An element that is no byte (not a whole number from 0 to 255) is refused with a `RangeError` before the request.
+  - A *plain* `byte[]` query or path parameter is not sent like that from TypeScript yet: it goes out as one value per byte, which the server refuses (#171).
 - **Prefix:** keys have no prefix, unless the query would be read wrongly without one. Then every key of the object gets the parameter's name in front (`filter.Page=2`):
   - the parameter has an explicit name (`[FromQuery(Name = "f")]` gives `f.Page=2`);
   - another query object or a plain query parameter of the action has the same key;
@@ -320,6 +322,7 @@ await client.Rest.Items.ListAsync(new ItemFilter(Text: null, Page: 2, Order: Sor
 - **Left out with warning `SW2007`:**
   - a collection of objects, a dictionary, an object that contains itself and a type without a known text: a flat query cannot carry them;
   - a struct: model binding does not bind one. As the `[FromQuery]` parameter itself a struct makes the action fail, so use a class or a record class;
+  - an object model binding cannot create: a record with several constructors that have parameters, or a class that is no record without a constructor without parameters. As the parameter itself it makes the action fail;
   - a member with a binding source of its own (`[FromHeader]`, `[FromRoute]`, `[FromBody]`, `[FromForm]`, `[FromServices]`): the server does not read it from the query.
 - **Only an explicit `[FromQuery]`** makes an object a query object.
 

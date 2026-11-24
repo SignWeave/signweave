@@ -293,4 +293,76 @@ public sealed class QueryObjectBindingTests : IAsyncLifetime
         Assert.True(response.IsSuccessStatusCode, $"GET {url} was answered with {(int)response.StatusCode}: {body}");
         return (await response.Content.ReadFromJsonAsync<string[]>())!;
     }
+
+    // ── Objects the binder cannot create ──
+
+    [Theory]
+    // A record with two constructors that have parameters, and a class with none without.
+    [InlineData("two?Search=a")]
+    [InlineData("two")]
+    [InlineData("only?Search=a")]
+    [InlineData("only")]
+    public async Task An_Object_Without_A_Constructor_The_Binder_Can_Use_Fails_The_Request(string url)
+        => Assert.NotNull(await Record.ExceptionAsync(() => _http.GetAsync("/creation/" + url)));
+
+    [Fact]
+    public async Task A_Class_With_A_Constructor_Without_Parameters_Among_Others_Is_Created_Through_It()
+        => Assert.Equal(["value.Search=a"], await Get("/creation/several?Search=a"));
+
+    [Fact]
+    public async Task A_Member_The_Binder_Cannot_Create_Fails_The_Request_Once_A_Key_Is_Under_It()
+    {
+        Assert.Equal(["value.Name=n"], await Get("/creation/holder?Name=n"));
+        Assert.NotNull(await Record.ExceptionAsync(() => _http.GetAsync("/creation/holder?Name=n&Inner.Search=a")));
+    }
+}
+
+/// <summary>A record with two public constructors that have parameters: the binder cannot choose.</summary>
+public sealed record TwoConstructors(string? Search, int Page)
+{
+    public TwoConstructors(string? search)
+        : this(search, 3)
+    {
+    }
+}
+
+/// <summary>A class, not a record, whose only constructor has parameters.</summary>
+public sealed class OnlyWithArguments(string? search)
+{
+    public string? Search { get; set; } = search;
+}
+
+public sealed class SeveralConstructors
+{
+    public SeveralConstructors()
+    {
+    }
+
+    public SeveralConstructors(string? search) => Search = search;
+
+    public string? Search { get; set; }
+}
+
+public sealed class CreationHolder
+{
+    public string? Name { get; set; }
+
+    public TwoConstructors? Inner { get; set; }
+}
+
+[Microsoft.AspNetCore.Mvc.ApiController]
+[Microsoft.AspNetCore.Mvc.Route("creation")]
+public sealed class CreationController : Microsoft.AspNetCore.Mvc.ControllerBase
+{
+    [Microsoft.AspNetCore.Mvc.HttpGet("two")]
+    public string[] Two([Microsoft.AspNetCore.Mvc.FromQuery] TwoConstructors value) => QueryObjectEcho.Echo.Of(("value", value));
+
+    [Microsoft.AspNetCore.Mvc.HttpGet("only")]
+    public string[] Only([Microsoft.AspNetCore.Mvc.FromQuery] OnlyWithArguments value) => QueryObjectEcho.Echo.Of(("value", value));
+
+    [Microsoft.AspNetCore.Mvc.HttpGet("several")]
+    public string[] Several([Microsoft.AspNetCore.Mvc.FromQuery] SeveralConstructors value) => QueryObjectEcho.Echo.Of(("value", value));
+
+    [Microsoft.AspNetCore.Mvc.HttpGet("holder")]
+    public string[] Holder([Microsoft.AspNetCore.Mvc.FromQuery] CreationHolder value) => QueryObjectEcho.Echo.Of(("value", value));
 }
