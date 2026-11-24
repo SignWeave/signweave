@@ -168,4 +168,33 @@ public sealed class ReactGeneratorTests
         Assert.All(files, f => Assert.DoesNotContain("@microsoft/signalr", f.Contents));
         Assert.All(files, f => Assert.DoesNotContain("hub-client", f.Contents));
     }
+
+    [Fact]
+    public void Without_Rest_Wrappers_The_Rest_Hooks_Are_Left_Out_And_The_Hub_Ones_Stay()
+    {
+        // #201: a project that keeps its clients elsewhere has no use for a wrapper around createXClient(adapter).
+        var files = ReactGenerator.Generate(BuildMinimalModel(), DefaultOptions with { RestWrappers = false });
+
+        Assert.DoesNotContain(files, f => f.RelativePath == "hooks/useRestaurantsClient.ts");
+        Assert.Contains(files, f => f.RelativePath == "hooks/useOrderHub.ts");
+        Assert.Contains(files, f => f.RelativePath == "rest-client.ts");
+        Assert.All(files, f => Assert.DoesNotContain("useRestaurantsClient", f.Contents));
+    }
+
+    [Fact]
+    public void Without_Rest_Wrappers_The_Remaining_Files_Are_Unchanged()
+    {
+        var with = ReactGenerator.Generate(BuildMinimalModel(), DefaultOptions);
+        var without = ReactGenerator.Generate(BuildMinimalModel(), DefaultOptions with { RestWrappers = false });
+
+        Assert.Equal(with.Where(f => f.RelativePath != "hooks/useRestaurantsClient.ts"), without);
+    }
+
+    [Fact]
+    public void Without_Rest_Wrappers_And_Without_Hubs_Only_The_TypeScript_Files_Remain()
+    {
+        var files = ReactGenerator.Generate(BuildMinimalModel() with { Hubs = [] }, DefaultOptions with { RestWrappers = false });
+
+        Assert.DoesNotContain(files, f => f.RelativePath.StartsWith("hooks/", StringComparison.Ordinal));
+    }
 }

@@ -115,6 +115,76 @@ public sealed class GenerateAgainstSampleBackendTests : IDisposable
         Assert.False(File.Exists(Path.Combine(outDir, "SampleBackendClient.cs")));
     }
 
+    [Theory]
+    [InlineData("vue", "composables")]
+    [InlineData("react", "hooks")]
+    public async Task RestWrappers_False_Leaves_The_Rest_Wrappers_Out_And_Removes_Those_Of_An_Earlier_Run(string adapter, string folder)
+    {
+        // #201, ADR 0024: the first run writes the REST wrappers; the second, with the option,
+        // no longer generates them, so the manifest of the first lets it delete them.
+        Directory.CreateDirectory(_outputDir);
+        var outDir = Path.Combine(_outputDir, "out");
+        var restWrapper = Path.Combine(outDir, folder, "useOrdersClient.ts");
+        var hubWrapper = Path.Combine(outDir, folder, "useOrderTrackingHub.ts");
+        var manifest = Path.Combine(outDir, ".signweave-manifest.json");
+
+        var firstErr = new StringWriter();
+        var firstExit = await GenerateCommand.RunAsync(new CliOptions
+        {
+            Project = LocateSampleBackendCsproj(),
+            Target = adapter,
+            Out = outDir,
+        }, new StringWriter(), firstErr);
+        Assert.True(firstExit == 0, $"exit {firstExit}\nstderr:\n{firstErr}");
+        Assert.True(File.Exists(restWrapper));
+        Assert.True(File.Exists(hubWrapper));
+        Assert.Contains($"{folder}/useOrdersClient.ts", await File.ReadAllTextAsync(manifest));
+        var hubWrapperBefore = await File.ReadAllTextAsync(hubWrapper);
+
+        var configPath = Path.Combine(_outputDir, "signweave.yaml");
+        await File.WriteAllTextAsync(configPath, $"targets:\n  - name: {adapter}\n    options:\n      restWrappers: false\n");
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exitCode = await GenerateCommand.RunAsync(new CliOptions
+        {
+            Project = LocateSampleBackendCsproj(),
+            Target = adapter,
+            Out = outDir,
+            Config = configPath,
+        }, stdout, stderr);
+
+        Assert.True(exitCode == 0, $"exit {exitCode}\nstderr:\n{stderr}");
+        Assert.False(File.Exists(restWrapper));
+        Assert.Contains("deleted " + restWrapper, stdout.ToString());
+        Assert.Equal([hubWrapper], Directory.GetFiles(Path.Combine(outDir, folder)));
+        Assert.Equal(hubWrapperBefore, await File.ReadAllTextAsync(hubWrapper));
+        Assert.True(File.Exists(Path.Combine(outDir, "rest-client.ts")));
+        var manifestAfter = await File.ReadAllTextAsync(manifest);
+        Assert.DoesNotContain("Client.ts", manifestAfter.Replace("rest-client.ts", string.Empty, StringComparison.Ordinal).Replace("hub-client.ts", string.Empty, StringComparison.Ordinal));
+        Assert.Contains($"{folder}/useOrderTrackingHub.ts", manifestAfter);
+    }
+
+    [Fact]
+    public async Task Generate_With_An_Invalid_RestWrappers_Value_Returns_Exit_Code_1()
+    {
+        Directory.CreateDirectory(_outputDir);
+        var configPath = Path.Combine(_outputDir, "signweave.yaml");
+        await File.WriteAllTextAsync(configPath, "targets:\n  - name: vue\n    options:\n      restWrappers: never\n");
+        var stderr = new StringWriter();
+
+        var exitCode = await GenerateCommand.RunAsync(new CliOptions
+        {
+            Project = LocateSampleBackendCsproj(),
+            Target = "vue",
+            Out = Path.Combine(_outputDir, "out"),
+            Config = configPath,
+        }, new StringWriter(), stderr);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("restWrappers", stderr.ToString());
+        Assert.False(Directory.Exists(Path.Combine(_outputDir, "out")));
+    }
+
     [Fact]
     public async Task Generate_With_Invalid_Target_Option_Returns_Exit_Code_1()
     {

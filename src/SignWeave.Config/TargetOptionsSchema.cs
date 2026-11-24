@@ -9,11 +9,15 @@ internal static class TargetOptionsSchema
 {
     private sealed record OptionRule(string Key, Func<string, bool> IsValid, string Expectation);
 
+    // One key for both adapters that add wrappers: REST composables (vue), REST hooks (react).
+    private static readonly OptionRule RestWrappers = new(
+        WrapperTargetOptions.RestWrappersKey, WrapperTargetOptions.IsBoolean, "true or false");
+
     private static readonly Dictionary<string, OptionRule[]> RulesByAdapter = new(StringComparer.Ordinal)
     {
         [Adapters.TypeScript] = [],
-        [Adapters.Vue] = [],
-        [Adapters.React] = [],
+        [Adapters.Vue] = [RestWrappers],
+        [Adapters.React] = [RestWrappers],
         [Adapters.DotNet] =
         [
             new(DotNetTargetOptions.RootNamespaceKey, CSharpNames.IsValidNamespace,
@@ -45,7 +49,7 @@ internal static class TargetOptionsSchema
             }
 
             if (value is not string text)
-                throw new ConfigException($"Option '{key}' on target '{name}' must be a string.");
+                throw new ConfigException($"Option '{key}' on target '{name}' has no single value, but must be {rule.Expectation}.");
 
             if (!rule.IsValid(text))
                 throw new ConfigException($"Option '{key}' on target '{name}' is '{text}', but must be {rule.Expectation}.");

@@ -237,7 +237,9 @@ The check runs per target after filters and renames, so an excluded type is neve
 
 ## Target options (`options:`)
 
-Each target can carry adapter-specific options. Only the `dotnet` adapter has options today:
+Each target can carry adapter-specific options. The `dotnet`, `vue` and `react` adapters have some; `typescript` has none.
+
+### `dotnet`
 
 ```yaml
 targets:
@@ -252,11 +254,38 @@ targets:
 | `rootNamespace` | `<BackendName>.Client` | Root namespace of the generated client; also names the generated `*.csproj` and therefore the assembly/package. Must be dot-separated C# identifiers that are not keywords. |
 | `clientName` | `<BackendName>` (sanitized) | Prefix for the façade (`<Name>Client`, `I<Name>Client`), its options (`<Name>ClientOptions`) and the DI extension (`Add<Name>Client`). Must be a single C# identifier. |
 
-Options are validated when the config loads: an unknown key, a non-string value, an invalid
-name, or options on a target whose adapter takes none (`typescript`, `vue`, `react`) fail
-generation with an error. With MSBuild, the `RootNamespace`/`ClientName` metadata on the
-`SignWeaveBackend` item wins over these options, because it lives in the consuming project
-while `signweave.yaml` is shared by every consumer.
+With MSBuild, the `RootNamespace`/`ClientName` metadata on the `SignWeaveBackend` item wins
+over these options, because it lives in the consuming project while `signweave.yaml` is shared
+by every consumer.
+
+### `vue` and `react`
+
+```yaml
+targets:
+  - name: vue          # or react
+    options:
+      restWrappers: false   # no composables/use<Resource>Client.ts (react: hooks/use<Resource>Client.ts)
+```
+
+| Adapter | Option | Default | Effect |
+|---|---|---|---|
+| `vue` | `restWrappers` | `true` | `false` leaves the REST composables (`composables/use<Resource>Client.ts`) out. The hub composables (`composables/use<Hub>Hub.ts`) are generated either way. |
+| `react` | `restWrappers` | `true` | `false` leaves the REST hooks (`hooks/use<Resource>Client.ts`) out. The hub hooks (`hooks/use<Hub>Hub.ts`) are generated either way. |
+
+With `SignWeave.Build` the option is set in the `signweave.yaml` that the `Config` metadata names; there is no item metadata for it.
+
+A REST wrapper only holds `create<Resource>Client(adapter)` for a component. A project that
+creates its clients elsewhere, in stores for example, calls `create<Resource>Client` from
+`rest-client.ts` itself and has no use for one file per controller. Nothing else in the
+output changes, and nothing in it imports the wrappers. The next run deletes the wrapper
+files an earlier run wrote (see "Stale files and `.signweave-manifest.json`"). For a backend without
+hubs the output is then that of the `typescript` adapter.
+
+### Validation
+
+Options are validated when the config loads: an unknown key, an empty value, a value that is a list or a
+mapping, an invalid name, a `restWrappers` that is not `true` or `false`, or options on a
+target whose adapter takes none (`typescript`) fail generation with an error.
 
 ## Route parameters
 
@@ -615,8 +644,8 @@ Every run writes `.signweave-manifest.json` into the output folder. It lists the
 | Target | Output | Runtime deps |
 |---|---|---|
 | `typescript` | `schema.ts`, `rest-client.ts`, `runtime/http-adapter.ts`; `hub-client.ts` when the backend has hubs | `@microsoft/signalr` (only with hubs) |
-| `vue` | All of the above + `composables/use<Resource>Client.ts` / `composables/use<Hub>Hub.ts` | `vue@^3`, `@microsoft/signalr` (only with hubs) |
-| `react` | All of the TS output + `hooks/use<Resource>Client.ts` / `hooks/use<Hub>Hub.ts` | `react@^18`, `@microsoft/signalr` (only with hubs) |
+| `vue` | All of the above + `composables/use<Resource>Client.ts` (unless `restWrappers: false`) / `composables/use<Hub>Hub.ts` | `vue@^3`, `@microsoft/signalr` (only with hubs) |
+| `react` | All of the TS output + `hooks/use<Resource>Client.ts` (unless `restWrappers: false`) / `hooks/use<Hub>Hub.ts` | `react@^18`, `@microsoft/signalr` (only with hubs) |
 | `dotnet` | A complete `*.Client.csproj` targeting `netstandard2.0` + `net8.0` + `net10.0` | `Microsoft.AspNetCore.SignalR.Client` (transitively) |
 
 ## Troubleshooting

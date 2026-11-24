@@ -64,7 +64,7 @@ public sealed class ConsumerConfigTests
 
         var ex = Assert.Throws<ConfigException>(() =>
             ConfigLoader.Parse("targets:\n  - name: web\n    adapter: vue\n    options:\n      rootNamespace: X\n"));
-        Assert.Contains("takes no options", ex.Message);
+        Assert.Contains("Known options for the vue adapter: restWrappers", ex.Message);
     }
 
     [Fact]

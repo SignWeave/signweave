@@ -18,6 +18,9 @@ internal sealed record RouteOptions
     public required string GeneratorVersion { get; init; }
     public string? RootNamespace { get; init; }
     public string? ClientName { get; init; }
+
+    /// <summary>The <c>restWrappers</c> target option of the vue and react adapters.</summary>
+    public bool RestWrappers { get; init; } = true;
 }
 
 internal static class TargetRouter
@@ -38,12 +41,14 @@ internal static class TargetRouter
             {
                 IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
+                RestWrappers = options.RestWrappers,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             Adapters.React => ReactGen.Generate(model, new ReactOptions
             {
                 IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
+                RestWrappers = options.RestWrappers,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             Adapters.DotNet => DotNetGen.Generate(model, new DotNetOptions

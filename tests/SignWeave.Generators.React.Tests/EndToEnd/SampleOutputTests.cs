@@ -57,5 +57,36 @@ public sealed class SampleOutputTests
             Generate(sample).Where(file => !IsHook(file)).Select(file => (file.RelativePath, file.Contents)));
     }
 
+    /// <summary>The target with <c>restWrappers: false</c> (#201).</summary>
+    private static IReadOnlyList<TsFile> GenerateWithoutRestWrappers(Sample sample)
+        => ReactGenerator.Generate(sample.Extract("react"), new GeneratorOptions
+        {
+            IrVersion = Sample.IrVersion,
+            GeneratorVersion = Sample.GeneratorVersion,
+            RestWrappers = false,
+        });
+
+    [Theory]
+    [InlineData("SampleBackend")]
+    [InlineData("SampleAuthBackend")]
+    public void Without_Rest_Wrappers_Only_The_Rest_Wrappers_Are_Missing(string backend)
+    {
+        var sample = Sample.Named(backend);
+        var all = Generate(sample);
+        var restWrappers = all.Where(file => IsHook(file) && file.RelativePath.EndsWith("Client.ts", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(restWrappers);
+
+        var without = GenerateWithoutRestWrappers(sample);
+
+        Assert.Equal(all.Except(restWrappers), without);
+        Assert.Contains(without, file => IsHook(file) && file.RelativePath.EndsWith("Hub.ts", StringComparison.Ordinal));
+    }
+
+    [TypeScriptTheory]
+    [InlineData("SampleBackend")]
+    [InlineData("SampleAuthBackend")]
+    public void Without_Rest_Wrappers_The_Output_Type_Checks(string backend)
+        => TypeScriptCheck.AssertTypeChecks(GenerateWithoutRestWrappers(Sample.Named(backend)).Select(file => (file.RelativePath, file.Contents)));
+
     private static bool IsHook(TsFile file) => file.RelativePath.StartsWith("hooks/", StringComparison.Ordinal);
 }

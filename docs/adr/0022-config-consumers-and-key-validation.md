@@ -32,6 +32,8 @@ Status: Accepted
    - A string that names neither a configured consumer nor an adapter is warning `SW5003`, with a "did you mean" for near misses.
 5. **Out of scope for now:** a typed declaration of consumers in source (`[assembly: ClientTarget(...)]`) and config-level renames (`[ClientRename]` remains the way).
 
+**Amendment (2026-11-24):** the `vue` and `react` adapters get their first target option, `restWrappers` (default `true`). With `false` the REST composables / REST hooks are not generated, the hub ones are; the files of an earlier run go the way of ADR 0024. It is checked like the `dotnet` options (#201).
+
 ## Consequences
 
 - **One config can describe every consumer of a backend,** including several on the same adapter, and generate all of them in one run.

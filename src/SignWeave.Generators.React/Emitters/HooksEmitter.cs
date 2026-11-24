@@ -11,8 +11,11 @@ internal static class HooksEmitter
     {
         var files = new List<TsFile>();
 
-        foreach (var resource in model.Rest)
-            files.Add(EmitRestHook(resource, options));
+        if (options.RestWrappers)
+        {
+            foreach (var resource in model.Rest)
+                files.Add(EmitRestHook(resource, options));
+        }
 
         foreach (var hub in model.Hubs)
             files.Add(EmitHubHook(hub, options));

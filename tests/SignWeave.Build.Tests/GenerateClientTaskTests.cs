@@ -245,6 +245,32 @@ public sealed class GenerateClientTaskTests : IDisposable
         Assert.Contains(second.Messages, m => m.Message!.Contains("deleted") && m.Message.Contains("hub-client.ts"));
     }
 
+    [Theory]
+    [InlineData("vue", "composables")]
+    [InlineData("react", "hooks")]
+    public void RestWrappers_False_In_The_Config_Leaves_The_Rest_Wrappers_Out(string adapter, string folder)
+    {
+        // #201: the target option reaches the generator through the task as it does through the CLI.
+        var configPath = WriteConfig($"targets:\n  - name: {adapter}\n    options:\n      restWrappers: false\n");
+        var outDir = Path.Combine(_outputDir, "out");
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask
+        {
+            BuildEngine = engine,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = adapter,
+            OutputDir = outDir,
+            Config = configPath,
+        };
+
+        Assert.True(task.Execute(), string.Join("\n", engine.Errors.Select(e => e.Message)));
+
+        Assert.Equal(
+            [Path.Combine(outDir, folder, "useOrderTrackingHub.ts")],
+            Directory.GetFiles(Path.Combine(outDir, folder)));
+        Assert.True(File.Exists(Path.Combine(outDir, "rest-client.ts")));
+    }
+
     private string WriteConfig(string yaml)
     {
         Directory.CreateDirectory(_outputDir);

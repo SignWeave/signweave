@@ -173,4 +173,33 @@ public sealed class VueGeneratorTests
         Assert.All(files, f => Assert.DoesNotContain("@microsoft/signalr", f.Contents));
         Assert.All(files, f => Assert.DoesNotContain("hub-client", f.Contents));
     }
+
+    [Fact]
+    public void Without_Rest_Wrappers_The_Rest_Composables_Are_Left_Out_And_The_Hub_Ones_Stay()
+    {
+        // #201: a project that keeps its clients elsewhere has no use for a wrapper around createXClient(adapter).
+        var files = VueGenerator.Generate(BuildMinimalModel(), DefaultOptions with { RestWrappers = false });
+
+        Assert.DoesNotContain(files, f => f.RelativePath == "composables/useRestaurantsClient.ts");
+        Assert.Contains(files, f => f.RelativePath == "composables/useOrderHub.ts");
+        Assert.Contains(files, f => f.RelativePath == "rest-client.ts");
+        Assert.All(files, f => Assert.DoesNotContain("useRestaurantsClient", f.Contents));
+    }
+
+    [Fact]
+    public void Without_Rest_Wrappers_The_Remaining_Files_Are_Unchanged()
+    {
+        var with = VueGenerator.Generate(BuildMinimalModel(), DefaultOptions);
+        var without = VueGenerator.Generate(BuildMinimalModel(), DefaultOptions with { RestWrappers = false });
+
+        Assert.Equal(with.Where(f => f.RelativePath != "composables/useRestaurantsClient.ts"), without);
+    }
+
+    [Fact]
+    public void Without_Rest_Wrappers_And_Without_Hubs_Only_The_TypeScript_Files_Remain()
+    {
+        var files = VueGenerator.Generate(BuildMinimalModel() with { Hubs = [] }, DefaultOptions with { RestWrappers = false });
+
+        Assert.DoesNotContain(files, f => f.RelativePath.StartsWith("composables/", StringComparison.Ordinal));
+    }
 }

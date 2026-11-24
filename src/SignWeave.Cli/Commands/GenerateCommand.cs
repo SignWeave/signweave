@@ -233,6 +233,7 @@ internal static class GenerateCommand
     private static List<(string RelativePath, string Contents)> Generate(Job job, ExtractionResult extraction, string sourceName, string version)
     {
         var dotnetOptions = DotNetTargetOptions.From(job.Block);
+        var wrapperOptions = WrapperTargetOptions.From(job.Block);
         return job.Adapter switch
         {
             Adapters.TypeScript => TsGenerator.Generate(extraction.Model, new TsOptions
@@ -254,12 +255,14 @@ internal static class GenerateCommand
             {
                 IrVersion = "0.1.0",
                 GeneratorVersion = version,
+                RestWrappers = wrapperOptions.RestWrappers,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             Adapters.React => ReactGen.Generate(extraction.Model, new ReactOptions
             {
                 IrVersion = "0.1.0",
                 GeneratorVersion = version,
+                RestWrappers = wrapperOptions.RestWrappers,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             _ => throw new InvalidOperationException($"unreachable: adapter '{job.Adapter}' was validated"),

@@ -11,8 +11,11 @@ internal static class ComposablesEmitter
     {
         var files = new List<TsFile>();
 
-        foreach (var resource in model.Rest)
-            files.Add(EmitRestComposable(resource, options));
+        if (options.RestWrappers)
+        {
+            foreach (var resource in model.Rest)
+                files.Add(EmitRestComposable(resource, options));
+        }
 
         foreach (var hub in model.Hubs)
             files.Add(EmitHubComposable(hub, options));

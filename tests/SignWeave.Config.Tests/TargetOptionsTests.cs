@@ -100,16 +100,93 @@ public sealed class TargetOptionsTests
     }
 
     [Theory]
-    [InlineData("typescript")]
-    [InlineData("vue")]
-    [InlineData("react")]
-    public void Rejects_Options_On_Adapters_Without_Options(string target)
+    [InlineData("rootNamespace: MyApp.Client")]
+    [InlineData("restWrappers: false")]
+    public void Rejects_Options_On_Adapters_Without_Options(string option)
     {
-        var yaml = $"targets:\n  - name: {target}\n    options:\n      rootNamespace: MyApp.Client\n";
+        var yaml = $"targets:\n  - name: typescript\n    options:\n      {option}\n";
 
         var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
-        Assert.Contains($"'{target}'", ex.Message);
+        Assert.Contains("'typescript'", ex.Message);
         Assert.Contains("no options", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("vue", "false", false)]
+    [InlineData("vue", "true", true)]
+    [InlineData("react", "false", false)]
+    [InlineData("react", "true", true)]
+    public void RestWrappers_Is_Exposed_Typed_For_Vue_And_React(string adapter, string value, bool expected)
+    {
+        // #201: the option leaves the REST composables / hooks out.
+        var yaml = $"targets:\n  - name: {adapter}\n    options:\n      restWrappers: {value}\n";
+
+        var cfg = ConfigLoader.Parse(yaml);
+
+        Assert.Equal(expected, WrapperTargetOptions.From(cfg.FindTarget(adapter)).RestWrappers);
+    }
+
+    [Fact]
+    public void RestWrappers_Defaults_To_True_When_Target_Or_Key_Is_Absent()
+    {
+        var cfg = ConfigLoader.Parse("targets:\n  - name: vue\n");
+
+        Assert.True(WrapperTargetOptions.From(cfg.FindTarget("vue")).RestWrappers);
+        Assert.True(WrapperTargetOptions.From(null).RestWrappers);
+    }
+
+    [Fact]
+    public void RestWrappers_Of_A_Consumer_Is_Checked_And_Read_Through_Its_Adapter()
+    {
+        var cfg = ConfigLoader.Parse("targets:\n  - name: web\n    adapter: react\n    options:\n      restWrappers: false\n");
+
+        Assert.False(WrapperTargetOptions.From(cfg.FindTarget("web")).RestWrappers);
+    }
+
+    [Theory]
+    [InlineData("vue", "no")]
+    [InlineData("vue", "0")]
+    [InlineData("react", "False")]
+    [InlineData("react", "\"\"")]
+    public void Rejects_A_RestWrappers_Value_That_Is_Not_True_Or_False(string adapter, string value)
+    {
+        var yaml = $"targets:\n  - name: {adapter}\n    options:\n      restWrappers: {value}\n";
+
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
+        Assert.Contains("restWrappers", ex.Message);
+        Assert.Contains($"'{adapter}'", ex.Message);
+        Assert.Contains("true or false", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("vue")]
+    [InlineData("react")]
+    public void Rejects_A_RestWrappers_Value_That_Is_A_Mapping(string adapter)
+    {
+        var yaml = $"targets:\n  - name: {adapter}\n    options:\n      restWrappers:\n        nested: value\n";
+
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
+        Assert.Contains("restWrappers", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("vue")]
+    [InlineData("react")]
+    public void Rejects_Unknown_Option_On_Vue_And_React_And_Lists_RestWrappers(string adapter)
+    {
+        var yaml = $"targets:\n  - name: {adapter}\n    options:\n      restWrapers: false\n";
+
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
+        Assert.Contains("restWrapers", ex.Message);
+        Assert.Contains($"Known options for the {adapter} adapter: restWrappers", ex.Message);
+    }
+
+    [Fact]
+    public void Rejects_RestWrappers_On_The_Dotnet_Adapter()
+    {
+        var ex = Assert.Throws<ConfigException>(
+            () => ConfigLoader.Parse("targets:\n  - name: dotnet\n    options:\n      restWrappers: false\n"));
+        Assert.Contains("unknown option 'restWrappers'", ex.Message);
     }
 
     [Fact]
@@ -141,7 +218,7 @@ public sealed class TargetOptionsTests
 
         var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
         Assert.Contains("rootNamespace", ex.Message);
-        Assert.Contains("string", ex.Message);
+        Assert.Contains("no single value", ex.Message);
     }
 
     [Theory]

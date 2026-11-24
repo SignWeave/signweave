@@ -77,6 +77,29 @@ public sealed class TargetRouterTests
         Assert.Equal(expected, resolved.ClientName);
     }
 
+    [Theory]
+    [InlineData("vue", "composables", true)]
+    [InlineData("vue", "composables", false)]
+    [InlineData("react", "hooks", true)]
+    [InlineData("react", "hooks", false)]
+    public void Vue_And_React_Use_RestWrappers_From_RouteOptions(string target, string folder, bool restWrappers)
+    {
+        var model = EmptyModel() with
+        {
+            Rest = [new RestResource { Name = "Items", RoutePrefix = "items", Operations = [], Filter = FilterMetadata.Empty }],
+        };
+
+        var files = TargetRouter.Route(target, model, new RouteOptions
+        {
+            SourceProjectName = "Test",
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            RestWrappers = restWrappers,
+        });
+
+        Assert.Equal(restWrappers, files.Any(f => f.RelativePath == $"{folder}/useItemsClient.ts"));
+    }
+
     [Fact]
     public void Unknown_Target_Throws()
     {

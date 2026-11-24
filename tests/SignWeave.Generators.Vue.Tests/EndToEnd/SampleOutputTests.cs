@@ -57,5 +57,36 @@ public sealed class SampleOutputTests
             Generate(sample).Where(file => !IsComposable(file)).Select(file => (file.RelativePath, file.Contents)));
     }
 
+    /// <summary>The target with <c>restWrappers: false</c> (#201).</summary>
+    private static IReadOnlyList<TsFile> GenerateWithoutRestWrappers(Sample sample)
+        => VueGenerator.Generate(sample.Extract("vue"), new GeneratorOptions
+        {
+            IrVersion = Sample.IrVersion,
+            GeneratorVersion = Sample.GeneratorVersion,
+            RestWrappers = false,
+        });
+
+    [Theory]
+    [InlineData("SampleBackend")]
+    [InlineData("SampleAuthBackend")]
+    public void Without_Rest_Wrappers_Only_The_Rest_Wrappers_Are_Missing(string backend)
+    {
+        var sample = Sample.Named(backend);
+        var all = Generate(sample);
+        var restWrappers = all.Where(file => IsComposable(file) && file.RelativePath.EndsWith("Client.ts", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(restWrappers);
+
+        var without = GenerateWithoutRestWrappers(sample);
+
+        Assert.Equal(all.Except(restWrappers), without);
+        Assert.Contains(without, file => IsComposable(file) && file.RelativePath.EndsWith("Hub.ts", StringComparison.Ordinal));
+    }
+
+    [TypeScriptTheory]
+    [InlineData("SampleBackend")]
+    [InlineData("SampleAuthBackend")]
+    public void Without_Rest_Wrappers_The_Output_Type_Checks(string backend)
+        => TypeScriptCheck.AssertTypeChecks(GenerateWithoutRestWrappers(Sample.Named(backend)).Select(file => (file.RelativePath, file.Contents)));
+
     private static bool IsComposable(TsFile file) => file.RelativePath.StartsWith("composables/", StringComparison.Ordinal);
 }
