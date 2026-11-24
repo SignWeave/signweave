@@ -206,8 +206,10 @@ internal static class GenerateCommand
             stdout.WriteLine($"wrote warnings baseline {target} ({diagnostics.Select(d => (d.Code, d.Subject)).Distinct().Count()} entries)");
         }
 
+        // A baseline that was just written is read back like any other, so the warnings in it are
+        // accepted whatever else is set: without one, --warnings-as-errors rejected them all (#178).
         IReadOnlyList<BaselineEntry>? baseline = null;
-        if (options.WarningsBaseline is { } path && !options.UpdateWarningsBaseline)
+        if (options.WarningsBaseline is { } path)
         {
             if (!File.Exists(path))
             {

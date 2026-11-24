@@ -60,6 +60,27 @@ public sealed class GenerateWarningsTests : IDisposable
     }
 
     [Fact]
+    public async Task Updating_The_Baseline_Accepts_What_It_Wrote_Also_With_Warnings_As_Errors()
+    {
+        // #178: the obvious way to refresh the file is to add --update-warnings-baseline to a
+        // command line that already has --warnings-as-errors.
+        var baseline = Path.Combine(_root, "signweave.warnings-baseline");
+
+        var (exit, _, stderr) = await GenerateAsync(new CliOptions
+        {
+            Out = OutDir(),
+            WarningsBaseline = baseline,
+            UpdateWarningsBaseline = true,
+            WarningsAsErrors = true,
+        });
+
+        Assert.Equal(0, exit);
+        Assert.Contains("SW2001 T.Get", File.ReadAllLines(baseline));
+        Assert.Contains("warning SW2001: T.Get: ", stderr);
+        Assert.True(Directory.Exists(OutDir()), "the run generates after writing the baseline");
+    }
+
+    [Fact]
     public async Task Baseline_Rejects_A_Warning_It_Does_Not_List()
     {
         var baseline = Path.Combine(_root, "signweave.warnings-baseline");
