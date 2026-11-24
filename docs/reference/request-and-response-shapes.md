@@ -71,4 +71,16 @@ export interface CustomerInput { name: string; note?: string | null; }    // sen
 
 **.NET:** one record per type. A record that is only sent has no property the server never reads, and a record that is only received none the server never writes. A record that is sent and received keeps all of them, so its constructor still takes a value for `Display`, which the server ignores.
 
-**Known limitation (#223):** the .NET records drop the default values of the source type. The constructor takes a value for every member, also for one the backend's type initialises (`Page = 1`) or declares with a default. Until that is fixed, pass the value the server would use.
+### Members a caller may leave out in .NET
+
+The members at the end of a record that a request may leave out have a default, so you can leave them out when you build it. The backend's `record NoteFilter(string? Text = null, int Page = 1, int Size = 20)` gives `new NoteFilter(Size: 50)`.
+
+- **Leaving a member out gives the server its own default,** as leaving the key out of the request would:
+  - **a nullable member** defaults to `null`, and a `null` there is not sent: the key is missing from the JSON body, and from a query or a form. The server applies whatever default it has, a constant, an initializer or what its constructor sets;
+  - **a value that is not nullable** (`int`, `bool`, an enum) defaults to the constant of the backend's type (`int Page = 1`) and is sent. Without a constant there it has no default.
+- **A text or a collection that is not nullable has no default** (`string Title = ""`, `List<string> Tags = []`): pass a value. An empty text is not the same as no key; in a query the server refuses it.
+- **No parameter is moved.** The order is the one of the backend's type, a base's members first, as it was before records had defaults. Only the members behind the last one that has to be given get a default; a member a request may leave out that stands before it is an ordinary argument. Arguments passed by position keep their meaning.
+- **You cannot send an explicit `null`** for a nullable member at the end of a record: it is left out. That matters where the backend's default is not `null` (`string? Hint = "none"`: the server has `"none"`, where a `null` in the body used to give it `null`), and where the backend tells a missing key from `null`.
+- **The constant is the one of the backend at generation time.** When the backend changes `Page = 1` to `Page = 2`, a client generated before still sends `1` for a member you left out. Regenerate, as for any other change of the contract.
+- **A record that is only received is unchanged.** The serializer builds it, and what a request may leave out says nothing about it.
+- **One case has no default although the backend has a constant:** a value the server may leave out of a response (see [Optional fields](#optional-fields)), in a record the client also reads. System.Text.Json fills a missing key with the parameter's default, so `Page = 1` would turn a `0` the server left out under `WhenWritingDefault` into a `1`.

@@ -123,4 +123,4 @@ Open: what an action answers is read from its signature and its annotations, not
 **SignWeave.** A type has a request shape and a response shape ([ADR 0033](adr/0033-request-and-response-shapes.md)). Where they differ and the type is used in both directions, the TypeScript family generates `Customer` (received) and `CustomerInput` (sent). The .NET client has one record per type.
 
 - Shown by: [`TypeDirectionTests`](../tests/SignWeave.Roslyn.Tests/Extraction/TypeDirectionTests.cs), [`RequestResponseShapeTests`](../tests/SignWeave.Generators.TypeScript.Tests/Emitters/RequestResponseShapeTests.cs) and [`ShapeConsistencyTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/ShapeConsistencyTests.cs).
-- Open: a .NET record has no default values for its members, so a caller passes a value also for a member the backend initialises (#223).
+- The members at the end of a .NET record that a request may leave out can be left out, and the server then applies its own default ([`RecordDefaultsRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/RecordDefaultsRoundTripTests.cs)). A member before one that must be given stays an argument.

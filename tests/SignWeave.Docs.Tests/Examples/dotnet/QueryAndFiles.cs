@@ -12,7 +12,7 @@ public static class QueryAndFiles
     public static async Task<IReadOnlyList<Note>> YellowNotesAsync(INotebookClient client, string text)
     {
         // GET notes?Text=…&Color=Yellow&Tags=home&Tags=urgent&Page=1&PageSize=50
-        var filter = new NoteFilter(Text: text, Color: NoteColor.Yellow, Tags: ["home", "urgent"], Page: 1, PageSize: 50);
+        var filter = new NoteFilter(Text: text, Color: NoteColor.Yellow, Tags: ["home", "urgent"], PageSize: 50);
 
         return await client.Rest.Notes.ListAsync(filter) is NotesListResult.Ok ok
             ? ok.Value.Items

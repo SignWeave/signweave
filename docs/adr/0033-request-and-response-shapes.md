@@ -149,3 +149,56 @@ Without an ignore condition System.Text.Json writes every property, a `null` as 
   - A member of a query object that model binding does not read although the serializer would (`[BindNever]`, a member with another binding source) stays in the type, as before (ADR 0031).
   - Public fields (`IncludeFields`, `[JsonInclude]` on a field) are no fields of the IR, as before.
 - **Risky:** a type that is sent to one endpoint and received from another, by callers that never do both, now has two names where it had one. That is the price of saying what each direction has; a type with one shape is unaffected.
+
+## Addendum: the members at the end of a .NET record that a request may leave out have a default (#223)
+
+Section 4 keeps one positional record per type, and its parameters had no defaults: a caller passed every member, also one the request shape treats as optional and a TypeScript caller leaves out.
+
+### Positional parameters with defaults, not `init` properties
+
+- **`init` properties** (`new NoteFilter { Size = 50 }`) would let a caller leave out any member in any order. They were not chosen:
+  - every existing `new X(a, b)` stops compiling, and so does every deconstruction;
+  - a member that must be given needs `required`, which is C# 11 with three polyfilled attributes on netstandard2.0 (ADR 0005, ADR 0006), and which System.Text.Json enforces when it *reads*: a response without the key would throw, where a missing key is read as `null` or the default today (section 4);
+  - without `required`, nothing would tell a caller which members a request needs.
+- **A default on a positional parameter** leaves the constructor's signature as it is: code that passes every argument compiles and runs as before, on every target framework.
+
+### No parameter is moved
+
+The parameters of a generated record keep the order they had: a base's first, then the record's own, in the order of the source. A caller who passes arguments by position, and one who deconstructs, gets the same members in the same places.
+
+- C# wants the parameters with a default behind those without. So **only the run at the end gets a default:** everything behind the last parameter that has to be given. A member a request may leave out that stands before such a parameter stays a plain argument.
+- Putting the members with a default last instead would have given every one of them a default, and was rejected: under `WhenWritingNull`, `record Plain(string Name, string? Remark, int Count)` would have become `Plain(string Name, int Count, string? Remark = null)`, and where two members that swap have one type the compiler does not notice. A member that becomes optional in the backend later would move again.
+- `RecordDefaultsTests` holds the order against what the generator emitted for a fixture before this change.
+
+### What a default has to be
+
+A caller who leaves a member out must get what a request without the key gets: **the server's own default, whatever it is.** `RecordDefaultsPremiseTests` asks a real `[ApiController]`, for a JSON body and for a query:
+
+| Member in the backend | Key left out | `null` sent |
+|---|---|---|
+| `string? Text` | `null` | `null` |
+| `string? Hint = "none"` | `"none"` | `null` |
+| `int? MaybeZero = 0`, `bool? MaybeFalse = false` | `0`, `false` | `null` |
+| `int? Limit { get; set; } = 5` | `5` | `null` |
+| `DateTime? At { get; set; } = <computed>` | the computed value | `null` |
+| `string? Made`, set in the constructor | the constructor's value | `null` |
+| `int Page = 1`, `Mood Mood = Mood.Loud` | `1`, `Loud` | refused (400) |
+| `string Title { get; set; } = ""` | `""` | refused (400); in a query `Title=` is refused too |
+
+A record is serialized as a whole, so "left out" needs a value that stands for it:
+
+- **A nullable member** (a value or a reference) defaults to `null`, and **a `null` there is not sent:** the generated property has `[JsonIgnore(Condition = WhenWritingNull)]`, so the key is missing from a JSON body, and a query or a form leaves out every `null` anyway. The server applies its default, constant or computed; the client does not have to know it. Sending the `null`, as before, would give the server `null` where it has `0`, `"none"` or a constructor's value.
+  - The price: a caller cannot send an explicit `null` for such a member any more. Where the server's default is `null`, nothing changes; where it is not, or where the server tells a missing key from `null`, `null` used to arrive and now the default does.
+  - The attribute works on every target framework: it is System.Text.Json 5 and later, and the generated project has version 8 for netstandard2.0.
+- **A value that is not nullable** cannot be absent. It defaults to **the constant of the source** (`int Page = 1`, an initializer `= 20`, an enum member) and is sent, which gives the server what it would have assumed. Without a constant in the source it has no default. The constant is the backend's at generation time: a client generated before the backend changed `Page = 1` still sends `1`.
+  - `FieldShape.DefaultValue` now also holds the constant of a property's initializer; `string.Empty` is read as `""`.
+  - **Not where the client would read it wrongly.** System.Text.Json fills a key that is missing in what it reads with the parameter's default. A value the server may leave out of a response (section 5) in a record the client also receives keeps a constant only if it is the type's own default: `Page = 1` would turn a `0` the server left out under `WhenWritingDefault` into a `1`. Such a member has no default, and the run starts behind it.
+- **A reference that is not nullable has no default** and stays an argument: `string Title = ""`, a collection `= []`. An empty text is not "left out": in a query the client would send `Title=`, which `[ApiController]` refuses as a missing value, and `null` is refused everywhere. A list has no constant a parameter could have.
+- **A record that is only received is unchanged:** nothing a request may leave out says anything about it.
+- **A derived record** has its base's parameters first, as before, and passes them on by position. A base's member has its attribute on the base, where it is at the end of the base's parameters; in a derived record whose own members follow it, it is an argument again, and its `null` is still not sent.
+
+### Not possible with this
+
+- A member a request may leave out that stands before one that must be given cannot be left out. For a class with settable properties the order is the declaration order of the backend.
+- A text or a list with a default in the backend is always an argument.
+- An explicit `null` for a nullable member at the end of a record cannot be sent.

@@ -1,0 +1,29 @@
+namespace DefaultsEcho.Client.Contracts;
+
+/// <summary>A derived record: its base's parameters come first.</summary>
+public sealed record Detail(int Id, string? Remark, string Name, int Level) : Entry(Id, Remark);
+
+/// <summary>A class with setters: its defaults are initializers, constant or not, and its constructor.</summary>
+public sealed record Draft(string Title, bool Pinned, global::System.Collections.Generic.IList<string> Tags, string? Note, int Size, int? Limit, global::System.DateTime? At, string? Made);
+
+public record Entry(int Id, string? Remark);
+
+/// <summary>A positional record: its defaults are constants of its parameters.</summary>
+public sealed record Filter(string Name, string? Text, int Page, int? MaybeZero, bool? MaybeFalse, string? Hint, Mood Mood, Mood? MaybeMood);
+
+public enum Mood
+{
+    Calm = 0,
+    Loud = 1,
+}
+
+/// <summary>Two members of one type next to each other, the first with a default.</summary>
+public sealed record Pair(string? First, string Second, string? Third);
+
+/// <summary>A member that must be given stands behind one that need not.</summary>
+public sealed record Plain(string Name, string? Remark, int Count);
+
+/// <summary>The same members, the one that need not be given last.</summary>
+public sealed record Tail(string Name, int Count, string? Remark);
+
+

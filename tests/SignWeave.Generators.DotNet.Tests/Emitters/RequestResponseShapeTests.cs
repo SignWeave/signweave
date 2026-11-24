@@ -36,7 +36,7 @@ public sealed class RequestResponseShapeTests
 
     [Fact]
     public void A_Record_That_Is_Only_Sent_Has_No_Property_The_Server_Never_Reads()
-        => Assert.Contains("public sealed record Paging(int Page, int Size);", Contracts);
+        => Assert.Contains("public sealed record Paging(int Page = 1, int Size = 20);", Contracts);
 
     [Fact]
     public void A_Record_That_Is_Only_Sent_Forwards_To_Its_Base_What_The_Base_Has_Left()

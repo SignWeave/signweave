@@ -54,6 +54,10 @@
     <EmbeddedResource Include="Integration\AppWideResponsesBackend.cs" LogicalName="AppWideResponsesBackend.cs" />
     <!-- Likewise the backend of BytesRoundTripTests. -->
     <EmbeddedResource Include="Integration\BytesEcho.cs" LogicalName="BytesEcho.cs" />
+    <!-- Likewise the backend of RecordDefaultsRoundTripTests, and what the generator emitted for it
+         before records had defaults: the order of the parameters is held to that (#223). -->
+    <EmbeddedResource Include="Integration\DefaultsEcho.cs" LogicalName="DefaultsEcho.cs" />
+    <EmbeddedResource Include="Fixtures\RecordParameterOrder.before-223.txt" LogicalName="RecordParameterOrder.before-223.txt" />
     <!-- Likewise the backend of ShapeConsistencyTests. -->
     <EmbeddedResource Include="Integration\ShapeEcho.cs" LogicalName="ShapeEcho.cs" />
   </ItemGroup>

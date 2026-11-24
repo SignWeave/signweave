@@ -61,7 +61,7 @@ public sealed class ContractsEmitterTests
 
         var file = ContractsEmitter.Emit(BuildModel(record), DefaultOptions);
 
-        Assert.Contains("public sealed record Foo(string Name, int? Quantity);", file.Contents);
+        Assert.Contains("public sealed record Foo(string Name, [property: global::System.Text.Json.Serialization.JsonIgnore(Condition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? Quantity = null);", file.Contents);
     }
 
     // #92 — plain (non-polymorphic) inheritance.
@@ -134,7 +134,7 @@ public sealed class ContractsEmitterTests
         var file = ContractsEmitter.Emit(BuildModel(problem, derived), DefaultOptions);
 
         Assert.Contains("""
-            public record ProblemDetails([property: global::System.Text.Json.Serialization.JsonPropertyName("title")] string? Title)
+            public record ProblemDetails([property: global::System.Text.Json.Serialization.JsonPropertyName("title")] [property: global::System.Text.Json.Serialization.JsonIgnore(Condition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Title = null)
             {
                 [global::System.Text.Json.Serialization.JsonExtensionData]
                 public global::System.Collections.Generic.Dictionary<string, global::System.Text.Json.JsonElement>? Extensions { get; init; }
@@ -197,7 +197,7 @@ public sealed class ContractsEmitterTests
 
         var file = ContractsEmitter.Emit(BuildModel(record), DefaultOptions);
 
-        Assert.Contains("public sealed record Page<T>(global::System.Collections.Generic.IReadOnlyList<T> Items, string? NextCursor);", file.Contents);
+        Assert.Contains("public sealed record Page<T>(global::System.Collections.Generic.IReadOnlyList<T> Items, [property: global::System.Text.Json.Serialization.JsonIgnore(Condition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? NextCursor = null);", file.Contents);
     }
 
     [Fact]

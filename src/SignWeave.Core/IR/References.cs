@@ -139,7 +139,13 @@ public sealed record FieldShape
     /// </summary>
     public bool MayBeOmittedByServer { get; init; }
 
-    /// <summary>Default value (if any) — only meaningful when !IsRequired.</summary>
+    /// <summary>
+    /// The constant the source gives the member where a payload has no key for it: the default
+    /// of a positional record's parameter (<c>int Page = 1</c>) or a property's initializer that
+    /// is a constant (<c>= 20</c>, <c>= ""</c>). Null where there is none, where it is
+    /// <c>null</c> or <c>default</c>, and where it is no constant (<c>= []</c>,
+    /// <c>= DateTime.UtcNow</c>, a value the constructor sets).
+    /// </summary>
     public object? DefaultValue { get; init; }
 
     public string? XmlDoc { get; init; }

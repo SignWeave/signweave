@@ -60,7 +60,7 @@ using Notebook.Client.Rest;
 public static async Task<IReadOnlyList<Note>> YellowNotesAsync(INotebookClient client, string text)
 {
     // GET notes?Text=…&Color=Yellow&Tags=home&Tags=urgent&Page=1&PageSize=50
-    var filter = new NoteFilter(Text: text, Color: NoteColor.Yellow, Tags: ["home", "urgent"], Page: 1, PageSize: 50);
+    var filter = new NoteFilter(Text: text, Color: NoteColor.Yellow, Tags: ["home", "urgent"], PageSize: 50);
 
     return await client.Rest.Notes.ListAsync(filter) is NotesListResult.Ok ok
         ? ok.Value.Items
@@ -68,7 +68,7 @@ public static async Task<IReadOnlyList<Note>> YellowNotesAsync(INotebookClient c
 }
 ```
 
-The record takes a value for every member, so `Page` is passed and sent as well. A member that is `null` is left out.
+`Page` is left out here, as a caller of the TypeScript client would leave it out. The record's parameter has the constant of the backend's type (`Page = 1`), and the client sends that value. A member that is `null` is left out of the query, and the server applies its own default.
 
 ## What cannot be sent
 

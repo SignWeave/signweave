@@ -141,7 +141,7 @@ As a `switch` expression, with the validation errors of the 400:
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#validation -->
 ```csharp
 public static async Task<(Note? Note, string[] Errors)> AddNoteAsync(INotebookClient client, string title)
-    => await client.Rest.Notes.CreateAsync(new NoteDraft(title, Text: null, Color: NoteColor.Yellow)) switch
+    => await client.Rest.Notes.CreateAsync(new NoteDraft(title, Color: NoteColor.Yellow)) switch
     {
         NotesCreateResult.Created created => (created.Value, []),
         // HttpValidationProblemDetails: the messages per field.
@@ -150,7 +150,7 @@ public static async Task<(Note? Note, string[] Errors)> AddNoteAsync(INotebookCl
     };
 ```
 
-A .NET record takes a value for every member, also for one that has a default in the backend (`Text: null`).
+`Text` may be left out of a request, so the record's parameter defaults to `null` and the call leaves it out; the client then sends no `text` key at all.
 
 ## The catch-all arm
 
@@ -276,7 +276,7 @@ public static async Task<NotesListResult> ListWithTimeoutAsync(INotebookClient c
 {
     // A CancellationToken is the last parameter of every method.
     using var cancellation = new CancellationTokenSource(timeout);
-    var everything = new NoteFilter(Text: null, Color: null, Tags: null, Page: 1, PageSize: 20);
+    var everything = new NoteFilter();
     return await client.Rest.Notes.ListAsync(everything, cancellation.Token);
 }
 ```

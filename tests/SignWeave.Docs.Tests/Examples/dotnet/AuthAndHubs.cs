@@ -41,7 +41,7 @@ public static class AuthAndHubs
     // docs:begin refresh
     public static async Task<NotesListResult> ListNotesAsync(INotebookClient client, SessionStore store)
     {
-        var everything = new NoteFilter(Text: null, Color: null, Tags: null, Page: 1, PageSize: 20);
+        var everything = new NoteFilter();
         var result = await client.Rest.Notes.ListAsync(everything);
         if (result is not NotesListResult.Unauthorized || store.Current is not { } expired)
             return result;

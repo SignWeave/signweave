@@ -366,6 +366,41 @@ internal static class TypeGraphWalker
         return fields;
     }
 
+    private static Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? Initializer(IPropertySymbol prop)
+        => prop.DeclaringSyntaxReferences
+            .Select(r => r.GetSyntax())
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax>()
+            .Select(d => d.Initializer?.Value)
+            .FirstOrDefault(v => v is not null);
+
+    /// <summary>
+    /// The value of an initializer where it is a constant; null for <c>null</c>, for
+    /// <c>default</c> and for anything that is computed. <c>string.Empty</c> is no constant to
+    /// the compiler and is read as the empty string it is.
+    /// </summary>
+    private static object? ReadInitializer(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax initializer, Compilation compilation)
+    {
+        var expression = initializer;
+        while (expression is Microsoft.CodeAnalysis.CSharp.Syntax.PostfixUnaryExpressionSyntax { RawKind: (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SuppressNullableWarningExpression } suppressed)
+            expression = suppressed.Operand;
+        while (expression is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
+            expression = parenthesized.Expression;
+
+        if (expression.RawKind is (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.DefaultLiteralExpression or (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.DefaultExpression)
+            return null;
+
+        // The tree is the compilation's own unless the type comes from another source project.
+        var model = compilation.SyntaxTrees.Contains(expression.SyntaxTree) ? compilation.GetSemanticModel(expression.SyntaxTree) : null;
+        if (model?.GetConstantValue(expression) is { HasValue: true, Value: var constant })
+            return constant;
+        if (expression.ToString() is "string.Empty" or "String.Empty" or "System.String.Empty")
+            return string.Empty;
+        if (model is null && expression is Microsoft.CodeAnalysis.CSharp.Syntax.LiteralExpressionSyntax literal)
+            return literal.Token.Value;
+
+        return null;
+    }
+
     private static FieldShape BuildFieldShape(
         IPropertySymbol prop,
         INamedTypeSymbol containingType,
@@ -405,6 +440,12 @@ internal static class TypeGraphWalker
             && NullabilityAnalyzer.FindPositionalRecordParameter(prop, containingType) is { HasExplicitDefaultValue: true } recordParam)
         {
             defaultValue = recordParam.ExplicitDefaultValue;
+        }
+        else if (Initializer(prop) is { } initializer)
+        {
+            // A property's initializer is the value the server has where a payload has no key
+            // (#223). A constant can be said by a client; anything else cannot.
+            defaultValue = ReadInitializer(initializer, compilation);
         }
 
         // A property-level enum converter beats the options and the enum's own format (ADR 0023).
