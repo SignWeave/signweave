@@ -60,6 +60,8 @@ public static async Task<string> ShowStatusAsync(INotebookClient client)
 | `<Root>.Options` | `<Name>ClientOptions`. |
 | `<Root>.Extensions` | `Add<Name>Client`. |
 
+**Names that are C# keywords.** A backend can call a type, a member, an enum member, a type parameter, a parameter or a controller `@class`, `@default` or `@event`. The client declares and uses such a name with its `@`, so it is the same identifier (`Status.@default`, `client.@event`), and the name on the wire is the one without the `@`. A name that is put together from one needs none: `eventClient`, `classResult`. A type named `file`, `required`, `scoped` or `record`, which C# refuses or warns about as a type's name, gets its `@` as well.
+
 ## Method names
 
 A method of a REST client or of a hub client has the name of its action or hub method with the suffix `Async`, once: `Get` is `GetAsync`, and an action that is called `GetAsync` already is `GetAsync` too, not `GetAsyncAsync`.

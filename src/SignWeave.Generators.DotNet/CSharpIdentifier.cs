@@ -9,6 +9,16 @@ internal static class CSharpIdentifier
     /// </summary>
     public static string Escape(string name) => Keywords.Contains(name) ? "@" + name : name;
 
+    /// <summary>
+    /// A type's name as it has to be written. Besides the keywords, a few contextual keywords
+    /// are no names for a type unless they are escaped: <c>file</c> (CS9056), <c>required</c>
+    /// (CS9029), <c>scoped</c> (CS9062) and <c>record</c> (CS8860). As the name of a parameter
+    /// or a member they need nothing.
+    /// </summary>
+    public static string EscapeTypeName(string name) => Keywords.Contains(name) || NoTypeNames.Contains(name) ? "@" + name : name;
+
+    private static readonly HashSet<string> NoTypeNames = new(StringComparer.Ordinal) { "file", "required", "scoped", "record" };
+
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {
         "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const",

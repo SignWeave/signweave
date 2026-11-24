@@ -139,7 +139,7 @@ internal static class ContractsEmitter
 
         if (record.TypeParameters.Count > 0)
         {
-            sb.Append('<').Append(string.Join(", ", record.TypeParameters.Select(p => p.Name))).Append('>');
+            sb.Append('<').Append(string.Join(", ", record.TypeParameters.Select(p => CSharpIdentifier.Escape(p.Name)))).Append('>');
         }
 
         // Derived records of polymorphic unions must forward the base record's own
@@ -202,7 +202,7 @@ internal static class ContractsEmitter
             sb.AppendLine("{");
             sb.AppendLine("    [global::System.Text.Json.Serialization.JsonExtensionData]");
             sb.Append("    public global::System.Collections.Generic.Dictionary<string, ").Append(valueType)
-              .Append(">? ").Append(extra.MemberName).AppendLine(" { get; init; }");
+              .Append(">? ").Append(CSharpIdentifier.Escape(extra.MemberName)).AppendLine(" { get; init; }");
             sb.AppendLine("}").AppendLine();
             return;
         }
@@ -314,7 +314,7 @@ internal static class ContractsEmitter
             DocComment.Append(sb, member.XmlDoc, indent: "    ");
             if (EnumMemberNames.For(member, enumType, stringEnumsEnabled) is { } memberName)
                 sb.Append("    [global::System.Text.Json.Serialization.JsonStringEnumMemberName(").Append(CSharpLiteral.String(memberName)).AppendLine(")]");
-            sb.Append("    ").Append(member.Name).Append(" = ").Append(enumType.NumberOf(member).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            sb.Append("    ").Append(CSharpIdentifier.Escape(member.Name)).Append(" = ").Append(enumType.NumberOf(member).ToString(System.Globalization.CultureInfo.InvariantCulture));
             sb.AppendLine(i < enumType.Members.Count - 1 ? "," : ",");
         }
         sb.AppendLine("}").AppendLine();

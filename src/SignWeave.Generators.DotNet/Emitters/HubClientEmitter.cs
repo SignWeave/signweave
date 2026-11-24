@@ -173,7 +173,7 @@ internal static class HubClientEmitter
             sb.AppendLine("    {");
             sb.AppendLine("        await EnsureStartedAsync(ct).ConfigureAwait(false);");
 
-            var argList = method.Parameters.Count == 0 ? "" : ", " + string.Join(", ", method.Parameters.Select(p => p.Name));
+            var argList = method.Parameters.Count == 0 ? "" : ", " + string.Join(", ", method.Parameters.Select(p => CSharpIdentifier.Escape(p.Name)));
             if (method.ReturnType is null)
                 sb.Append("        await _connection.InvokeAsync(\"").Append(method.InvocationName ?? method.Name).Append("\"").Append(argList).AppendLine(", ct).ConfigureAwait(false);");
             else
@@ -248,7 +248,7 @@ internal static class HubClientEmitter
         var typeExpr = CSharpTypeRenderer.Render(p.Type, typeNames);
         if (p.IsNullable)
             typeExpr += "?";
-        return $"{typeExpr} {p.Name}";
+        return $"{typeExpr} {CSharpIdentifier.Escape(p.Name)}";
     }
 
     private static string BuildParameterTypeWithNullability(HubParameter p, TypeNameResolver typeNames)

@@ -56,7 +56,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | `[HubMethodName]` | No | No | No | No | The clients invoke the C# name (#174). |
 | Streams, from and to the server | No | No | No | No | A method that returns a stream is left out (`SW3002`), a stream parameter is untyped (`SW3003`) (#80). |
 | A payload type that contains an `IAsyncEnumerable<T>` | No | No | No | No | Typed as a list without a warning, although SignalR cannot send it (#175). |
-| Parameters named like a keyword | Partial | Partial | Partial | Partial | The generated client does not compile (#173). |
+| Parameters named like a keyword | Partial | Partial | Partial | Partial | .NET: a C# keyword is written with its `@`; a parameter named `ct` still collides with the method's own. TypeScript: a reserved word (`delete`, `function`) does not compile (#173). |
 | Building and owning the connection | n/a | Yes | Partial | Yes | TypeScript wraps a connection you build. Vue: `use<Hub>Hub`. React: the hook cannot start a connection that was created with `autoConnect: false` (#166). .NET: the façade, one connection per hub. |
 | Automatic reconnect | n/a | Yes | Yes | Yes | SignalR's `withAutomaticReconnect`. In .NET it can be switched off per hub. |
 | Lifecycle: start, stop, restart, state, events | n/a | Partial | Partial | Yes | Vue: `state`, `error`, `start`, `stop`. React: `state`, `error`. .NET: also `RestartAsync`, `ConnectionId`, `OnReconnecting`, `OnReconnected`, `OnClosed`. |

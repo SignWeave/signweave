@@ -720,4 +720,120 @@ internal static class InlineBackends
             [HttpPost("more")] public More More(More more) => more;
         }
         """;
+
+    /// <summary>#235: every name a backend can give that is a C# keyword: types, members, enum members, parameters, type parameters, actions and hub methods.</summary>
+    public const string Keywords = """
+        using System.Text.Json;
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.SignalR;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddControllers();
+        }
+
+        [JsonConverter(typeof(JsonStringEnumConverter))]
+        public enum @enum { @default, @class, @event, await, var, record }
+
+        public enum @long : long { @short = 1, @ulong = 9007199254740993 }
+
+        public record @struct(string @namespace, int @int, @enum @enum, string await, @long @long = @long.@short, @enum @readonly = @enum.@event);
+
+        public class @class
+        {
+            public string? @public { get; set; }
+            public int @new { get; set; }
+            public @enum @default { get; set; } = @enum.@class;
+        }
+
+        public record @params<@in>(@in @out, List<@in> @ref);
+
+        public class @base
+        {
+            public string? @this { get; set; }
+            [JsonExtensionData] public Dictionary<string, JsonElement>? @object { get; set; }
+        }
+
+        [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+        [JsonDerivedType(typeof(@fixed), "fixed")]
+        [JsonDerivedType(typeof(@checked), "checked")]
+        public abstract record @abstract(string @virtual);
+        public record @fixed(string @virtual, int @lock) : @abstract(@virtual);
+        public record @checked(string @virtual, bool @is) : @abstract(@virtual);
+
+        public class @switch
+        {
+            public int @case { get; set; }
+            public string? @break { get; set; }
+            public @sizeof? @sizeof { get; set; }
+        }
+
+        public class @sizeof
+        {
+            public int @typeof { get; set; }
+        }
+
+        // Contextual keywords that are no type names since C# 9 and 11, unless they are escaped.
+        public record @file(string Name);
+        public record @required(int Count);
+        public record @scoped(@file @file, @required @required, @record @record);
+        public record @record(int Id);
+
+        public class @goto
+        {
+            public string @continue { get; set; } = "";
+            public int @do { get; set; }
+            public IFormFile? @extern { get; set; }
+        }
+
+        [ApiController, Route("api/kw")]
+        public class @eventController : ControllerBase
+        {
+            [HttpPost("echo")] public @struct @return(@struct @struct) => @struct;
+
+            [HttpGet("{class}/{await}")]
+            public string[] @while(int @class, string await, [FromQuery] @enum @default = @enum.@default, [FromQuery] string? @null = null, [FromQuery] int[]? @foreach = null)
+                => [$"while {@class} {await} {@default} {@null ?? "-"} {string.Join("+", @foreach ?? [])}"];
+
+            [HttpGet("q")] public string[] @for([FromQuery] @switch @switch) => [$"for {@switch.@case} {@switch.@break} {@switch.@sizeof?.@typeof}"];
+            [HttpPost("form")] public string[] @if([FromForm] @goto @goto) => [$"if {@goto.@continue} {@goto.@do}"];
+            [HttpPost("plain")] public string[] @is([FromForm] string @const, [FromForm] int @uint) => [$"is {@const} {@uint}"];
+            [HttpPost("generic")] public @params<@class> @using(@params<@class> @params) => @params;
+            [HttpPost("poly")] public @abstract @try(@abstract @catch) => @catch;
+            [HttpPost("base")] public @base @finally(@base @base) => @base;
+
+            [HttpGet("multi")]
+            [ProducesResponseType(typeof(@struct), 200), ProducesResponseType(typeof(@class), 404)]
+            public IActionResult @else() => NotFound(new @class { @public = "p" });
+
+            [HttpPost("types")] public @scoped ContextualTypes(@scoped value) => value;
+
+            // Contextual keywords: identifiers everywhere but in certain places.
+            [HttpGet("ctx")]
+            public string[] Contextual(
+                string var, string dynamic, string value, string from, string where, string select, string async, string nameof,
+                string when, string and, string or, string not, string global, string file, string record, string yield,
+                string partial, string get, string set, string init, string required, string scoped, string field, string with,
+                string on, string by, string unmanaged, string notnull, string managed, string args, string nint)
+                => [string.Join("", var, dynamic, value, from, where, select, async, nameof, when, and, or, not, global, file, record, yield,
+                    partial, get, set, init, required, scoped, field, with, on, by, unmanaged, notnull, managed, args, nint)];
+        }
+
+        public interface IReceiver
+        {
+            Task @event(@struct @struct, int @class);
+            Task @delegate();
+        }
+
+        public class @operatorHub : Hub<IReceiver>
+        {
+            public Task<@struct> @event(@struct @struct, string @params, string await) => Task.FromResult(@struct);
+            public Task @void(int @int) => Task.CompletedTask;
+        }
+        """;
 }

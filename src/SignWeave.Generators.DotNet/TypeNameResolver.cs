@@ -8,7 +8,9 @@ namespace SignWeave.Generators.DotNet;
 /// <c>[ClientRename]</c> resolved for the extraction target. An id without a definition (an
 /// external type) falls back to the simple name derived from the id. Every place that emits a
 /// type's identifier — declarations, references, <c>[JsonDerivedType]</c> variants and base
-/// types — must go through this resolver, or a rename silently fails to apply there.
+/// types — must go through this resolver, or a rename silently fails to apply there. The
+/// identifier is escaped where it is a keyword (<c>@class</c>); a name that is put together
+/// from it (<c>@classResult</c>) is still the name it would be without the <c>@</c>.
 /// </summary>
 internal sealed class TypeNameResolver
 {
@@ -22,6 +24,7 @@ internal sealed class TypeNameResolver
 
     public static TypeNameResolver For(Model model) => new(model.Types);
 
+    /// <summary>The type's name as it is written in C#: with an <c>@</c> where it is a keyword (#235).</summary>
     public string Resolve(TypeId id)
-        => _names.TryGetValue(id, out var name) ? name : Naming.TypeIdToCsName(id);
+        => CSharpIdentifier.EscapeTypeName(_names.TryGetValue(id, out var name) ? name : Naming.TypeIdToCsName(id));
 }

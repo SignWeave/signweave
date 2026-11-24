@@ -23,7 +23,7 @@ internal static class CSharpTypeRenderer
     {
         PrimitiveRef prim => RenderPrimitive(prim.Kind),
         NamedTypeRef named => RenderNamed(named, typeNames, ownedTypes),
-        TypeParameterRef tp => tp.Name,
+        TypeParameterRef tp => CSharpIdentifier.Escape(tp.Name),
         ArrayTypeRef arr => RenderArray(arr, typeNames, ownedTypes),
         ListTypeRef list => RenderList(list, typeNames, ownedTypes),
         MapTypeRef map => RenderMap(map, typeNames, ownedTypes),

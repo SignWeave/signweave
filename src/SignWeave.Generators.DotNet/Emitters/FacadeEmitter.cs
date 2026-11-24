@@ -151,7 +151,7 @@ internal static class FacadeEmitter
         sb.AppendLine();
         foreach (var resource in model.Rest)
         {
-            sb.Append("    public I").Append(resource.Name).Append("Client ").Append(resource.Name).Append(" => _").Append(LowerFirst(resource.Name)).AppendLine(".Value;");
+            sb.Append("    public I").Append(resource.Name).Append("Client ").Append(CSharpIdentifier.Escape(resource.Name)).Append(" => _").Append(LowerFirst(resource.Name)).AppendLine(".Value;");
         }
         sb.AppendLine("}");
         sb.AppendLine();
@@ -180,7 +180,7 @@ internal static class FacadeEmitter
 
         foreach (var hub in model.Hubs)
         {
-            sb.Append("    public I").Append(hub.Name).Append("HubClient ").Append(hub.Name).Append(" => _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(".Value;");
+            sb.Append("    public I").Append(hub.Name).Append("HubClient ").Append(CSharpIdentifier.Escape(hub.Name)).Append(" => _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(".Value;");
         }
         sb.AppendLine();
 
