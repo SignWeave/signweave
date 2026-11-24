@@ -239,12 +239,92 @@ public sealed class ResponseAnnotationTests
             [ApiController, Route("t")] public sealed class TController : ControllerBase
             {
                 [HttpGet, ProducesResponseType(200)]
-                public Results<Ok<Dto>, JsonHttpResult<ErrorDto>> Get() => default!;
+                public Results<Ok<Dto>, Ok<ErrorDto>> Get() => default!;
             }
             """);
 
         var ok = Assert.Single(Responses(result), r => r.StatusCode == 200);
         Assert.Equal(["Test.Dto", "Test.ErrorDto"], ok.BodyTypes.Select(t => Assert.IsType<NamedTypeRef>(t).Target.Value));
+    }
+
+    [Fact]
+    public void A_JsonHttpResult_Belongs_To_The_Status_An_Annotation_Names_Its_Type_For()
+    {
+        // #196: TypedResults.Json(value, statusCode: 401) has a status only known at run time.
+        // It was read as 200, which typed the 200 arm Dto | ErrorDto (SW2004).
+        var result = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpPost, ProducesResponseType<ErrorDto>(401)]
+                public Results<Ok<Dto>, JsonHttpResult<ErrorDto>> Get() => default!;
+            }
+            """);
+
+        var responses = Responses(result);
+        Assert.Equal([200, 401], responses.Select(r => r.StatusCode));
+        Assert.Equal("Test.Dto", Body(responses[0]));
+        Assert.Equal("Test.ErrorDto", Body(responses[1]));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code is "SW2001" or "SW2004");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(", ProducesResponseType<ProblemDetails>(401)")] // another type: says nothing about ErrorDto
+    [InlineData(", ProducesResponseType(200)")]                 // untyped: the declared success body, which is Dto
+    public void A_JsonHttpResult_No_Annotation_Names_Is_Not_Part_Of_The_Result_And_Warns(string annotation)
+    {
+        var result = Extract($$"""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpPost{{annotation}}]
+                public Results<Ok<Dto>, JsonHttpResult<ErrorDto>> Get() => default!;
+            }
+            """);
+
+        Assert.DoesNotContain(Responses(result), r => r.BodyTypes.Any(t => t is NamedTypeRef { Target.Value: "Test.ErrorDto" }));
+        Assert.Equal("Test.Dto", Body(Assert.Single(Responses(result), r => r.StatusCode == 200)));
+        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2001");
+        Assert.Equal("T.Get", warning.Subject);
+        Assert.Contains("JsonHttpResult<ErrorDto>", warning.Message);
+        Assert.Contains("[ProducesResponseType<ErrorDto>", warning.Message);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
+    }
+
+    [Fact]
+    public void A_JsonHttpResult_Named_For_Two_Statuses_Belongs_To_Both()
+    {
+        var result = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpPost, ProducesResponseType<ErrorDto>(401), ProducesResponseType<ErrorDto>(423)]
+                public Results<NoContent, JsonHttpResult<ErrorDto>> Get() => default!;
+            }
+            """);
+
+        Assert.Equal([204, 401, 423], Responses(result).Select(r => r.StatusCode));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2001");
+    }
+
+    [Fact]
+    public void A_Result_Of_Runtime_Statuses_Only_Has_The_Placeholder_Arm_Until_A_Success_Is_Annotated()
+    {
+        // Like an untyped result (#197): the type names no status, so 200 without a body
+        // stands in for "some success" until an annotation says which.
+        var bare = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [HttpGet] public JsonHttpResult<Dto> Get() => default!; }
+            """);
+        var only = Assert.Single(Responses(bare));
+        Assert.Equal(200, only.StatusCode);
+        Assert.Null(Body(only));
+        Assert.Single(bare.Diagnostics, d => d.Code == "SW2001");
+
+        var annotated = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [HttpGet, ProducesResponseType<Dto>(201), ProducesResponseType<ErrorDto>(409)] public Results<JsonHttpResult<Dto>, JsonHttpResult<ErrorDto>> Get() => default!; }
+            """);
+        Assert.Equal([201, 409], Responses(annotated).Select(r => r.StatusCode));
+        Assert.DoesNotContain(annotated.Diagnostics, d => d.Code is "SW2001" or "SW2006");
     }
 
     [Fact]

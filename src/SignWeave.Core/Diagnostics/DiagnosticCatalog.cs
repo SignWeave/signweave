@@ -14,8 +14,8 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor HttpJsonOptionsDiffer =
         new("SW1002", "IResult actions are serialized with HTTP JSON options that differ from AddJsonOptions");
 
-    public static readonly DiagnosticDescriptor ProblemHttpResultStatus =
-        new("SW2001", "ProblemHttpResult has a runtime status and is not part of the result type");
+    public static readonly DiagnosticDescriptor RuntimeStatusResult =
+        new("SW2001", "A result with a runtime status (ProblemHttpResult, JsonHttpResult<T>) is not part of the result type");
 
     public static readonly DiagnosticDescriptor FormFieldOmitted =
         new("SW2005", "A form member can't be sent as a form value and is left out of the form");
@@ -69,7 +69,7 @@ public static class DiagnosticCatalog
     [
         NoJsonRegistration,
         HttpJsonOptionsDiffer,
-        ProblemHttpResultStatus,
+        RuntimeStatusResult,
         ResponseBodiesMerged,
         FormFieldOmitted,
         UnknownSuccessResponse,

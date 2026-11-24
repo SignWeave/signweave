@@ -309,7 +309,7 @@ public sealed class GenerateClientTaskTests : IDisposable
         var task = new GenerateClientTask { BuildEngine = engine, BackendProject = "Backend.csproj", Target = "typescript", OutputDir = _outputDir };
 
         task.LogDiagnostics([new SignWeave.Core.Diagnostics.SignWeaveDiagnostic(
-            SignWeave.Core.Diagnostics.DiagnosticCatalog.ProblemHttpResultStatus, "Items.Create", "ProblemHttpResult has a runtime status …")]);
+            SignWeave.Core.Diagnostics.DiagnosticCatalog.RuntimeStatusResult, "Items.Create", "ProblemHttpResult has a runtime status …")]);
 
         var warning = Assert.Single(engine.Warnings);
         Assert.Equal("SW2001", warning.Code);

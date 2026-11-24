@@ -7,7 +7,7 @@ namespace SignWeave.Cli.Tests.Diagnostics;
 /// <summary>ADR 0021: --warnings-as-errors and the warnings baseline.</summary>
 public sealed class DiagnosticGateTests
 {
-    private static readonly SignWeaveDiagnostic Problem = new(DiagnosticCatalog.ProblemHttpResultStatus, "Items.Create", "ProblemHttpResult has a runtime status …");
+    private static readonly SignWeaveDiagnostic Problem = new(DiagnosticCatalog.RuntimeStatusResult, "Items.Create", "ProblemHttpResult has a runtime status …");
     private static readonly SignWeaveDiagnostic Merged = new(DiagnosticCatalog.ResponseBodiesMerged, "Items.Get", "status 200 declares …");
 
     [Fact]

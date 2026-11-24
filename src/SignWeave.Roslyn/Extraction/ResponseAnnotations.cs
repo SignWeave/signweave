@@ -73,6 +73,12 @@ internal static class ResponseAnnotations
             .Where(a => a.StatusCode is >= 200 and < 300 && a.Type is not null)
             .Select(a => a.Type!);
 
+    /// <summary>The types that annotations on the action or its controller chain name, for whatever status.</summary>
+    public static IEnumerable<ITypeSymbol> NamedTypes(IMethodSymbol action, INamedTypeSymbol controller)
+        => Annotations(action).Concat(ClassChain(controller).SelectMany(Annotations))
+            .Where(a => a.Type is not null)
+            .Select(a => a.Type!);
+
     /// <summary>
     /// The first content type of <c>[Produces]</c> on the action or its controller chain, or null.
     /// </summary>

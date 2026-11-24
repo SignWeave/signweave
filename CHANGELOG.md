@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### BREAKING
 - All targets (bug fix with a behavior change): an action that returns `IActionResult`, `ActionResult` or `IResult` and declares a success response with an annotation no longer has a 200 arm that nothing declares (ADR 0019). `[ProducesResponseType<Order>(201)]` on such an action gave the client a 201 arm and a 200 arm without a body, which the action never answers. The 200 arm is gone: code that handled it (`case 200`, `OrdersCreateResult.Ok`) no longer compiles and can be deleted, and an operation left with one arm returns its value directly instead of a result. When the annotations name error statuses only, the 200 arm and warning `SW2006` stay. (#197)
+- All targets (bug fix with a behavior change): a `JsonHttpResult<T>` (`TypedResults.Json(value, statusCode: …)`) is no longer read as a 200 response (ADR 0019). Its status is only known at run time, like that of a `ProblemHttpResult`. (#196)
+  - `Results<Ok<Session>, JsonHttpResult<LoginProblem>>` typed the 200 arm `Session | LoginProblem` (`JsonElement` in .NET), with warning `SW2004`. The 200 arm is `Session` again.
+  - When an annotation names the same type, `[ProducesResponseType<LoginProblem>(401)]`, the type is the body of that status only.
+  - Without such an annotation the type is not part of the result, its responses arrive in the catch-all arm, and warning `SW2001` says so. `SW2001` was worded for `ProblemHttpResult` and now covers both; the status argument at the call site is not read.
+  - **An action that returns `JsonHttpResult<T>` for a plain 200** has to say so: return `Ok<T>`, or annotate `[ProducesResponseType<T>(200)]`. Until then its client method returns nothing.
+  - A return type with runtime statuses only (`JsonHttpResult<T>`, `ProblemHttpResult`) keeps its 200 arm without a body only until an annotation declares a success status, like an untyped result (#197).
+  - `SignWeave.Core`: `DiagnosticCatalog.ProblemHttpResultStatus` is renamed to `RuntimeStatusResult`.
 
 ### Added
 - `vue`, `react` targets: the target option `restWrappers: false` leaves the REST composables (`composables/use<Resource>Client.ts`) and REST hooks (`hooks/use<Resource>Client.ts`) out, for projects that create their REST clients elsewhere, for example in stores. The hub composables and hub hooks are still generated. The default is `true`, and without the option the output is unchanged. The wrapper files of an earlier run are deleted by the next one (ADR 0024). An unknown option on a `vue` or `react` target now names `restWrappers` instead of saying that the adapter takes no options. See "Target options" in the quickstart and the amendment of ADR 0022. (#201)

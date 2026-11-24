@@ -258,16 +258,16 @@ internal static class RestExtractor
         // all merged by status (ADR 0017).
         // A file has no content type in its type; [Produces] can name one (ADR 0026).
         var binaryContentType = ResponseAnnotations.ProducedContentType(method, controller) ?? BinaryContentType;
-        var handlerArms = BuildResponses(method.ReturnType, registry, warn, binaryContentType);
+        var (handlerArms, isPlaceholder) = BuildResponses(method.ReturnType, registry, warn, binaryContentType);
         var annotatedArms = ResponseAnnotations.Read(
             method, controller, handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry, binaryContentType);
         var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
-        // The 200 arm of an untyped result is a placeholder. The action's body, which says what it
-        // really writes, is not read (ADR 0019), so only an annotation can say it (#192). Once one
-        // declares a success status, the placeholder goes: nothing declares it (#197).
-        var successIsUnknown = ReturnsUntypedResult(method.ReturnType);
+        // The 200 arm of a return type that names no status is a placeholder: an untyped result,
+        // or one whose statuses are only known at run time (#196). The action's body, which says
+        // what it really writes, is not read (ADR 0019), so only an annotation can say it (#192).
+        // Once one declares a success status, the placeholder goes: nothing declares it (#197).
         var successIsAnnotated = annotatedStatuses.Any(s => s is >= 200 and < 300);
-        if (successIsUnknown && successIsAnnotated)
+        if (isPlaceholder && successIsAnnotated)
             handlerArms = [];
         var responses = ResponseMerger.MergeByStatus(
             handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode))
@@ -275,7 +275,7 @@ internal static class RestExtractor
                 .Concat(AuthorizationArms.Derive(method, controller)),
             warn);
 
-        if (successIsUnknown && !successIsAnnotated)
+        if (ReturnsUntypedResult(method.ReturnType) && !successIsAnnotated)
         {
             report?.Invoke(
                 DiagnosticCatalog.UnknownSuccessResponse,
@@ -288,11 +288,29 @@ internal static class RestExtractor
         if (ReturnsProblemHttpResult(method.ReturnType) && !annotatedStatuses.Any(s => s >= 400))
         {
             report?.Invoke(
-                DiagnosticCatalog.ProblemHttpResultStatus,
+                DiagnosticCatalog.RuntimeStatusResult,
                 "ProblemHttpResult (TypedResults.Problem) has a status code that is only known at runtime, "
                 + "so it is not part of the generated result type and its responses arrive in the catch-all arm. "
                 + "For a fixed status, return a status-typed result such as NotFound<ProblemDetails> or Conflict<ProblemDetails>; "
                 + "otherwise declare the statuses with [ProducesResponseType<ProblemDetails>(…)].");
+        }
+
+        // A JsonHttpResult<T> (TypedResults.Json) has a runtime status too (#196). Its type belongs
+        // to the statuses an annotation names that type for; the constant statusCode argument at
+        // the call site is not read (ADR 0019).
+        var annotatedTypes = ResponseAnnotations.NamedTypes(method, controller).ToList();
+        foreach (var jsonBody in JsonHttpResultBodies(method.ReturnType))
+        {
+            if (annotatedTypes.Contains(jsonBody, SymbolEqualityComparer.Default))
+                continue;
+
+            var bodyName = jsonBody.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            report?.Invoke(
+                DiagnosticCatalog.RuntimeStatusResult,
+                $"JsonHttpResult<{bodyName}> (TypedResults.Json) has a status code that is only known at runtime, "
+                + "so it is not part of the generated result type and its responses arrive in the catch-all arm. "
+                + $"For status 200 return Ok<{bodyName}>, for another fixed status its status-typed result; "
+                + $"otherwise declare the statuses with [ProducesResponseType<{bodyName}>(…)].");
         }
 
         return new RestOperation
@@ -327,7 +345,20 @@ internal static class RestExtractor
 
     private const string BinaryContentType = "application/octet-stream";
 
-    private static IReadOnlyList<RestResponse> BuildResponses(
+    /// <summary>
+    /// The arms the return type declares. <c>IsPlaceholder</c> is true when it declares none
+    /// (an untyped result, or results whose status is only known at run time): the one arm is
+    /// then 200 without a body, standing in for a success nothing describes.
+    /// </summary>
+    private static (IReadOnlyList<RestResponse> Arms, bool IsPlaceholder) BuildResponses(
+        ITypeSymbol returnType, TypeRegistry registry, Action<string>? warn, string binaryContentType)
+    {
+        var arms = DeclaredResponses(returnType, registry, warn, binaryContentType);
+        return arms.Count > 0 ? (arms, false) : ([new RestResponse { StatusCode = 200, Type = null, ContentType = null }], true);
+    }
+
+    /// <summary>The arms the return type declares; none for a type that names no status.</summary>
+    private static IReadOnlyList<RestResponse> DeclaredResponses(
         ITypeSymbol returnType, TypeRegistry registry, Action<string>? warn, string binaryContentType)
     {
         var unwrapped = UnwrapTaskLike(returnType);
@@ -347,26 +378,18 @@ internal static class RestExtractor
         {
             // Two type-args mapping to the same status (e.g. Ok<T1> + Ok<T2>, NotFound +
             // NotFound<T>) merge into one arm (ADR 0017) instead of the first silently winning.
-            var responses = ResponseMerger.MergeByStatus(
+            return ResponseMerger.MergeByStatus(
                 named.TypeArguments
                     .OfType<INamedTypeSymbol>()
                     .Select(t => MapHttpResult(t, registry, warn, binaryContentType))
                     .Where(r => r is not null)
                     .Select(r => r!),
                 warn);
-            return responses.Count > 0
-                ? responses
-                : [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];
         }
 
         // Bare HttpResults type (Ok<T>, NotFound, etc.)
         if (named.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults")
-        {
-            var mapped = MapHttpResult(named, registry, warn, binaryContentType);
-            return mapped is not null
-                ? [mapped]
-                : [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];
-        }
+            return MapHttpResult(named, registry, warn, binaryContentType) is { } mapped ? [mapped] : [];
 
         // A file (an MVC FileResult, a Stream), also as ActionResult<T>'s T → 200/binary (ADR 0026).
         var value = named.OriginalDefinition.ToDisplayString() == "Microsoft.AspNetCore.Mvc.ActionResult<TValue>"
@@ -386,14 +409,9 @@ internal static class RestExtractor
             }];
         }
 
-        // IActionResult / ActionResult → 200/null (untyped).
-        var openName = named.OriginalDefinition.ToDisplayString();
-        if (openName is "Microsoft.AspNetCore.Mvc.IActionResult" or "Microsoft.AspNetCore.Mvc.ActionResult")
-            return [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];
-
-        // IResult (bare, untyped) → 200/null.
-        if (openName is "Microsoft.AspNetCore.Http.IResult")
-            return [new RestResponse { StatusCode = 200, Type = null, ContentType = null }];
+        // IActionResult / ActionResult / IResult (bare, untyped): no status at all.
+        if (ReturnsUntypedResult(named))
+            return [];
 
         // Plain T → 200/T.
         return [new RestResponse
@@ -430,7 +448,9 @@ internal static class RestExtractor
             "AcceptedAtRoute" => new RestResponse { StatusCode = 202, Type = bodyType, ContentType = contentType },
             "NoContent" => new RestResponse { StatusCode = 204, Type = null, ContentType = null },
             "EmptyHttpResult" => new RestResponse { StatusCode = 200, Type = null, ContentType = null },
-            "JsonHttpResult" => new RestResponse { StatusCode = 200, Type = bodyType, ContentType = contentType },
+            // JsonHttpResult<T> has a dynamic status as well (TypedResults.Json(value, statusCode: 401)):
+            // no arm of its own; an annotation that names T says which status carries it (#196).
+            "JsonHttpResult" => null,
             "BadRequest" => new RestResponse { StatusCode = 400, Type = bodyType, ContentType = contentType },
             // ProblemHttpResult has a dynamic status code (e.g. TypedResults.Problem() can return 400, 404, 500…);
             // it cannot be mapped to a static code, so drop it like StatusCodeHttpResult — but say so.
@@ -461,13 +481,22 @@ internal static class RestExtractor
     }
 
     private static bool ReturnsProblemHttpResult(ITypeSymbol returnType)
+        => HttpResultVariants(returnType).Any(t => t.Name == "ProblemHttpResult");
+
+    /// <summary>The <c>T</c> of every <c>JsonHttpResult&lt;T&gt;</c> the action returns, once each.</summary>
+    private static IEnumerable<ITypeSymbol> JsonHttpResultBodies(ITypeSymbol returnType)
+        => HttpResultVariants(returnType)
+            .Where(t => t.Name == "JsonHttpResult" && t.TypeArguments.Length == 1)
+            .Select(t => t.TypeArguments[0])
+            .Distinct<ITypeSymbol>(SymbolEqualityComparer.Default);
+
+    /// <summary>The <c>HttpResults</c> types the action returns: the one type, or the variants of <c>Results&lt;…&gt;</c>.</summary>
+    private static IEnumerable<INamedTypeSymbol> HttpResultVariants(ITypeSymbol returnType)
     {
         if (UnwrapTaskLike(returnType) is not INamedTypeSymbol named)
-            return false;
+            return [];
         var candidates = IsResultsUnion(named) ? named.TypeArguments.OfType<INamedTypeSymbol>() : [named];
-        return candidates.Any(t =>
-            t.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults"
-            && t.Name == "ProblemHttpResult");
+        return candidates.Where(t => t.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults");
     }
 
     /// <summary>Whether the action returns an <c>IResult</c> (TypedResults, Results&lt;…&gt;, Ok&lt;T&gt;, …), possibly in a Task.</summary>
