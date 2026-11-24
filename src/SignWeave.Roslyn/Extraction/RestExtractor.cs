@@ -262,15 +262,20 @@ internal static class RestExtractor
         var annotatedArms = ResponseAnnotations.Read(
             method, controller, handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry, binaryContentType);
         var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
+        // The 200 arm of an untyped result is a placeholder. The action's body, which says what it
+        // really writes, is not read (ADR 0019), so only an annotation can say it (#192). Once one
+        // declares a success status, the placeholder goes: nothing declares it (#197).
+        var successIsUnknown = ReturnsUntypedResult(method.ReturnType);
+        var successIsAnnotated = annotatedStatuses.Any(s => s is >= 200 and < 300);
+        if (successIsUnknown && successIsAnnotated)
+            handlerArms = [];
         var responses = ResponseMerger.MergeByStatus(
             handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode))
                 .Concat(annotatedArms)
                 .Concat(AuthorizationArms.Derive(method, controller)),
             warn);
 
-        // The 200 arm of an untyped result is a placeholder. The action's body, which says what it
-        // really writes, is not read (ADR 0019), so only an annotation can say it (#192).
-        if (ReturnsUntypedResult(method.ReturnType) && !annotatedStatuses.Any(s => s is >= 200 and < 300))
+        if (successIsUnknown && !successIsAnnotated)
         {
             report?.Invoke(
                 DiagnosticCatalog.UnknownSuccessResponse,

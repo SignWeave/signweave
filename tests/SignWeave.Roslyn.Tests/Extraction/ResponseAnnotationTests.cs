@@ -134,6 +134,68 @@ public sealed class ResponseAnnotationTests
         Assert.Equal(ProblemDetailsId, Body(responses[1]));
     }
 
+    [Theory]
+    [InlineData("IActionResult")]
+    [InlineData("ActionResult")]
+    [InlineData("IResult")]
+    [InlineData("System.Threading.Tasks.Task<IResult>")]
+    public void A_Success_Annotation_Replaces_The_Placeholder_Arm_Of_An_Untyped_Result(string returnType)
+    {
+        // #197: the 200 arm of an untyped result is a placeholder for "some success". Once an
+        // annotation says which success the action answers, no arm is left that nothing declares.
+        var result = Extract($$"""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpPost, ProducesResponseType<Dto>(201), ProducesResponseType<ErrorDto>(422)]
+                public {{returnType}} Get() => default!;
+            }
+            """);
+
+        var responses = Responses(result);
+        Assert.Equal([201, 422], responses.Select(r => r.StatusCode));
+        Assert.Equal("Test.Dto", Body(responses[0]));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2006");
+    }
+
+    [Fact]
+    public void A_Success_Annotation_On_The_Controller_Replaces_The_Placeholder_Arm_Too()
+    {
+        var result = Extract("""
+            [ApiController, Route("t"), ProducesResponseType(204)] public sealed class TController : ControllerBase
+            { [HttpDelete] public IActionResult Get() => default!; }
+            """);
+
+        Assert.Equal([204], Responses(result).Select(r => r.StatusCode));
+    }
+
+    [Fact]
+    public void Error_Annotations_Alone_Leave_The_Placeholder_Arm_And_Its_Warning()
+    {
+        // Nothing says what the action answers on success, so the client still expects 200
+        // without a body, and SW2006 still says so (#192).
+        var result = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [HttpGet, ProducesResponseType<ErrorDto>(404)] public IActionResult Get() => default!; }
+            """);
+
+        var responses = Responses(result);
+        Assert.Equal([200, 404], responses.Select(r => r.StatusCode));
+        Assert.Null(Body(responses[0]));
+        Assert.Single(result.Diagnostics, d => d.Code == "SW2006");
+    }
+
+    [Fact]
+    public void A_Typed_Result_Keeps_Its_Success_Arm_Next_To_Another_Annotated_Success()
+    {
+        // Only a placeholder goes: ActionResult<T> says itself that it answers 200 with T.
+        var result = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [HttpPost, ProducesResponseType<Dto>(201)] public ActionResult<Dto> Get() => default!; }
+            """);
+
+        Assert.Equal([200, 201], Responses(result).Select(r => r.StatusCode));
+    }
+
     [Fact]
     public void Untyped_Success_Annotation_Uses_The_Declared_Return_Type()
     {

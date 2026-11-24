@@ -422,6 +422,7 @@ public IActionResult Delete(Guid id) => ...;
 - **Where:** annotations on the action and on the controller (or its base classes) are read. For the same status, the action's annotation wins.
 - **Precedence over `Results<…>`:** for a status an annotation declares, the annotation replaces the arm from `Results<…>`.
 - **Untyped annotations:** a success status takes the declared return type. An error status takes `[ProducesErrorResponseType]`, otherwise `ProblemDetails` under `[ApiController]`.
+- **Untyped results:** `IActionResult`, `ActionResult` and `IResult` say nothing about success, so the client expects status 200 without a body (warning `SW2006`). An annotation for a success status replaces that 200: with `[ProducesResponseType<ItemDto>(201)]` the result has a 201 arm and no 200 arm. Annotations for error statuses alone leave it, and the warning.
 - **Not read:** `[ProducesDefaultResponseType]` and API conventions.
 
 ## The TypeScript `HttpAdapter`

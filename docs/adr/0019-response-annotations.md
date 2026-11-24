@@ -31,6 +31,7 @@ For both, ASP.NET's documented mechanism is response annotations such as `[Produ
      - otherwise `ProblemDetails` under `[ApiController]`;
      - otherwise no body.
 3. **Precedence, as in MVC's ApiExplorer.** For a status the annotations declare, the annotation replaces the arm derived from `Results<…>`. The result then merges with the authorization-derived arms by status (ADR 0017, ADR 0018).
+   **The placeholder arm of an untyped result (#197).** `IActionResult`, `ActionResult` and `IResult` get a 200 arm without a body, because their type declares no response at all. That arm is a placeholder for "some success", not a declaration. When an annotation declares a success status (2xx), the placeholder is dropped, whatever that status is: ApiExplorer reports only what the annotations declare. When the annotations name error statuses only, the placeholder stays and warning `SW2006` keeps reporting it, since nothing says what the action answers on success. A client without any success arm would be of no use.
 4. **`ProblemHttpResult`.** It still produces no arm of its own. The generation warning for it is reported only when no error-status annotation describes the operation; the warning points to both remedies.
 5. **Out of scope.**
    - `[ProducesDefaultResponseType]`: a typed catch-all arm has no representation yet.
