@@ -35,6 +35,12 @@ Three problems shared one cause: the generators wrote a fixed set of files and c
 - CLI only. The comparison is next to the code that writes (`GeneratedOutput`, linked into the MSBuild task as well), so `SignWeave.Build` can get a check later.
 - It replaces generating in CI and comparing with git, which writes into the working tree and depends on git's line-ending settings.
 
+**Amendment (#224): REST files only with a REST client.** Decision 2 covered the hub files and left their counterpart: a target without any REST client (a backend with hubs only, or a consumer that excludes every controller) still got `rest-client.ts`, a file of imports and helpers without a client, which did not even type-check under `noUnusedLocals`, and the two runtime files only it uses.
+
+- **TypeScript, Vue, React:** `rest-client.ts`, `runtime/http-adapter.ts` and `runtime/http-client.ts` are emitted only when the model has at least one REST client. The runtime files are the HTTP adapter of the REST clients; the hub client imports none of them. `schema.ts` is always emitted.
+- **.NET:** `Rest/RestClients.cs` is emitted only with a REST client: without one it was a namespace declaration and nothing else. The façade then has no `using` for that namespace. Its `Rest` group stays, empty, for the reason decision 2 gives for the `Hubs` group.
+- **A later run removes them** through the manifest (decision 3), like any file that is no longer generated.
+
 ## Consequences
 
 - **The generated surface matches the server for the target.** Nothing excluded or skipped leaves a shell behind, and renamed or removed clients disappear from disk on the next run.

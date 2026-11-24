@@ -24,13 +24,16 @@ public static class DotNetGenerator
             ContractsEmitter.Emit(model, options),
             AuthHandlerEmitter.Emit(model, options),
             OptionsEmitter.Emit(model, options),
-            RestClientEmitter.Emit(model, options),
             HubClientEmitter.Emit(model, options),
             FacadeEmitter.Emit(model, options),
             DiExtensionsEmitter.Emit(model, options),
             PolyfillsEmitter.Emit(model, options),
             ReadmeEmitter.Emit(model, options),
         ];
+        // Only with a REST client: the file would be a namespace with nothing in it (#224,
+        // ADR 0024). The façade keeps its empty Rest group, like its Hubs group without hubs.
+        if (model.Rest.Count > 0)
+            files = [.. files, RestClientEmitter.Emit(model, options)];
         // Only a client with downloads gets FileResponse, only one with forms Forms.cs (ADR 0024, ADR 0026).
         if (FileResponseEmitter.IsNeeded(model))
             files = [.. files, FileResponseEmitter.Emit(options)];

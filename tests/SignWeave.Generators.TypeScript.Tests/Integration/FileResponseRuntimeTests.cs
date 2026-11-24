@@ -137,7 +137,8 @@ public sealed class FileResponseRuntimeTests
             Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types = [],
             Hubs = [],
-            Rest = [],
+            // The runtime files are generated with a REST client only (#224).
+            Rest = [new RestResource { Name = "Files", RoutePrefix = "files", Operations = [], Filter = FilterMetadata.Empty }],
             Serialization = new SerializationContext
             {
                 Rest = new JsonContext { PropertyNaming = NamingConvention.CamelCase, DefaultEnumNaming = NamingConvention.AsWritten },

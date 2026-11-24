@@ -198,4 +198,17 @@ public sealed class ReactGeneratorTests
 
         Assert.DoesNotContain(files, f => f.RelativePath.StartsWith("hooks/", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Without_A_Rest_Client_There_Is_No_Rest_File_And_The_Hub_Wrappers_Stay()
+    {
+        // #224: a target with hubs only has no rest-client.ts and no HTTP runtime.
+        var files = ReactGenerator.Generate(BuildMinimalModel() with { Rest = [] }, DefaultOptions);
+
+        Assert.Equal(
+            ["hooks/useOrderHub.ts", "hub-client.ts", "schema.ts"],
+            files.Select(f => f.RelativePath).Order(StringComparer.Ordinal));
+        Assert.All(files, f => Assert.DoesNotContain("rest-client", f.Contents));
+        Assert.All(files, f => Assert.DoesNotContain("runtime/", f.Contents));
+    }
 }

@@ -66,6 +66,28 @@ public sealed class GenerateConsumersTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Run_Without_A_Rest_Operation_Removes_The_Rest_Files_An_Earlier_Run_Wrote()
+    {
+        // #224: once every controller is excluded, rest-client.ts and its runtime are no longer
+        // generated, and the manifest of the first run lets the second delete them.
+        var (firstExit, _, firstErr) = await GenerateAsync(new CliOptions { Config = WriteConfig(TwoVueConsumers), Target = "admin" });
+        Assert.True(firstExit == 0, firstErr);
+        var output = Path.Combine(_root, "clients", "admin");
+        Assert.True(File.Exists(Path.Combine(output, "rest-client.ts")));
+        Assert.True(File.Exists(Path.Combine(output, "runtime", "http-adapter.ts")));
+
+        var withoutControllers = TwoVueConsumers.Replace("    output: clients/admin", "    output: clients/admin\n    exclude: [\"**Controller\"]", StringComparison.Ordinal);
+        var (exit, stdout, stderr) = await GenerateAsync(new CliOptions { Config = WriteConfig(withoutControllers), Target = "admin" });
+
+        Assert.True(exit == 0, stderr);
+        Assert.False(File.Exists(Path.Combine(output, "rest-client.ts")));
+        Assert.False(Directory.Exists(Path.Combine(output, "runtime")));
+        Assert.False(Directory.Exists(Path.Combine(output, "composables")));
+        Assert.Contains("deleted " + Path.Combine(output, "rest-client.ts"), stdout);
+        Assert.True(File.Exists(Path.Combine(output, "schema.ts")));
+    }
+
+    [Fact]
     public async Task Target_Selects_One_Consumer_And_Its_Output()
     {
         var (exit, _, stderr) = await GenerateAsync(new CliOptions { Config = WriteConfig(TwoVueConsumers), Target = "admin" });

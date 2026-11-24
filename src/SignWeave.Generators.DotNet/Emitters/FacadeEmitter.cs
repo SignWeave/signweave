@@ -23,7 +23,9 @@ internal static class FacadeEmitter
         sb.Append("using ").Append(options.RootNamespace).AppendLine(".Auth;");
         sb.Append("using ").Append(options.RootNamespace).AppendLine(".Hubs;");
         sb.Append("using ").Append(options.RootNamespace).AppendLine(".Options;");
-        sb.Append("using ").Append(options.RootNamespace).AppendLine(".Rest;");
+        // Without a REST client no file declares the namespace (#224).
+        if (model.Rest.Count > 0)
+            sb.Append("using ").Append(options.RootNamespace).AppendLine(".Rest;");
         sb.AppendLine();
 
         AppendInterface(sb, projectName);

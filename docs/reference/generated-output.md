@@ -8,7 +8,7 @@ What a run writes, per adapter, and how files that are no longer generated are r
 
 | Adapter | Output | What your project needs |
 |---|---|---|
-| `typescript` | `schema.ts`, `rest-client.ts`, `runtime/http-adapter.ts`, `runtime/http-client.ts`; `hub-client.ts` when the backend has hubs | `@microsoft/signalr` (only with hubs) |
+| `typescript` | `schema.ts`; `rest-client.ts`, `runtime/http-adapter.ts` and `runtime/http-client.ts` when the target has a REST client; `hub-client.ts` when the backend has hubs | `@microsoft/signalr` (only with hubs) |
 | `vue` | All of the above + `composables/use<Resource>Client.ts` (unless `restWrappers: false`) / `composables/use<Hub>Hub.ts` | `vue` 3, `@microsoft/signalr` (only with hubs) |
 | `react` | All of the TS output + `hooks/use<Resource>Client.ts` (unless `restWrappers: false`) / `hooks/use<Hub>Hub.ts` | `react` 18 or later, `@microsoft/signalr` (only with hubs) |
 | `dotnet` | A complete `*.Client.csproj` targeting `netstandard2.0` + `net8.0` + `net10.0` | Nothing: the generated project references its packages itself ([The .NET client](dotnet-client.md#what-the-project-needs)) |
@@ -41,7 +41,7 @@ What a run writes, per adapter, and how files that are no longer generated are r
 | `Internal/…`, `Directory.Build.props`, `NuGet.config`, `README.md` | Polyfills for `netstandard2.0`, build settings that keep the project independent of the folder it is in, and a README for the client's users. |
 
 - **A generated file starts with a line that names the SignWeave version.** It has no timestamp: the same input gives the same bytes, with LF line endings on every operating system.
-- **A file without content is mostly not generated.** A backend without hubs has no `hub-client.ts`, and a controller or hub without anything a client can call gets no client. The REST files are an exception today: `rest-client.ts`, and `Rest/RestClients.cs` in .NET, are written also when the target has no REST operation, for a backend with hubs only or with every controller excluded (#224).
+- **A file without content is not generated.** A backend without hubs has no `hub-client.ts`, and a controller or hub without anything a client can call gets no client. A target without a REST client (a backend with hubs only, or every controller excluded) has no `rest-client.ts` and no `runtime/` folder, and no `Rest/RestClients.cs` in .NET. The .NET client keeps `Hubs/HubClients.cs` and the façade's `Rest` and `Hubs` groups in any case ([ADR 0024](../adr/0024-generated-output-lifecycle.md)).
 - **Do not edit generated files.** The next run overwrites them. Hand-written files can live in the same folder.
 
 ## Stale files and `.signweave-manifest.json`
