@@ -418,7 +418,7 @@ internal static class RestExtractor
 
         foreach (var param in method.Parameters)
         {
-            if (form?.Parameters.Contains(param) == true || ServerOnlyFilter.IsServerOnly(param))
+            if (form?.Parameters.Contains(param) == true || ServerOnlyFilter.IsServerOnly(param) || ServerOnlyFilter.IsInjectedService(param))
                 continue;
 
             // [FromBody]?

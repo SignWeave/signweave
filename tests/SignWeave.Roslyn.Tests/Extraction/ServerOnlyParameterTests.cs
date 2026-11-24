@@ -19,6 +19,16 @@ public sealed class ServerOnlyParameterTests
             using Microsoft.Extensions.DependencyInjection;
             namespace Test;
             public interface IClock { }
+            public abstract class ClockBase { }
+            public sealed class Clock { }
+            public sealed record Item(int Id);
+            [System.Text.Json.Serialization.JsonPolymorphic]
+            [System.Text.Json.Serialization.JsonDerivedType(typeof(Circle), "circle")]
+            public abstract record Shape;
+            public sealed record Circle(int Radius) : Shape;
+            [System.Text.Json.Serialization.JsonDerivedType(typeof(Cat), "cat")]
+            public interface IAnimal { }
+            public sealed record Cat(string Name) : IAnimal;
             [ApiController, Route("t")] public sealed class TController : ControllerBase
             {
                 {{action}}
@@ -45,6 +55,41 @@ public sealed class ServerOnlyParameterTests
             """).Model.Rest.Single().Operations.Single();
 
         Assert.Equal(["id"], operation.Parameters.Select(p => p.Name));
+    }
+
+    [Theory]
+    // #229: since .NET 7 a registered service is injected without [FromServices]. An interface
+    // or an abstract class cannot come from a request, so it is a service.
+    [InlineData("[HttpGet] public int Get(IClock clock, int n) => 1;", "n", false)]
+    [InlineData("[HttpPost] public int Post(IClock clock, Item item) => 1;", "", true)]
+    [InlineData("[HttpPost] public int Post(Item item, ClockBase clock) => 1;", "", true)]
+    [InlineData("[HttpGet(\"{clock}\")] public int Get(IClock? clock, int n) => 1;", "n", false)]
+    // A type the serializer can create is a parameter: a collection interface, a polymorphic base.
+    [InlineData("[HttpPost] public int Post(System.Collections.Generic.IReadOnlyList<int> ids) => 1;", "", true)]
+    [InlineData("[HttpPost] public int Post(System.Collections.Generic.IDictionary<string, int> map) => 1;", "", true)]
+    [InlineData("[HttpPost] public int Post(Shape shape) => 1;", "", true)]
+    [InlineData("[HttpPost] public int Post(IAnimal animal) => 1;", "", true)]
+    // An attribute that names a source says the value comes from the request.
+    [InlineData("[HttpGet] public int Get([FromQuery] IClock clock) => 1;", "clock", false)]
+    [InlineData("[HttpPost] public int Post([FromBody] IClock clock) => 1;", "", true)]
+    [InlineData("[HttpGet] public int Get([FromHeader(Name = \"X-Clock\")] IClock clock, int n) => 1;", "clock,n", false)]
+    // A concrete class is not told from a contract; the container's registrations are not read.
+    [InlineData("[HttpPost] public int Post(Clock clock) => 1;", "", true)]
+    public void An_Interface_Or_Abstract_Class_Without_A_Source_Is_A_Service(string action, string parameters, bool hasBody)
+    {
+        var operation = Extract(action).Model.Rest.Single().Operations.Single();
+
+        Assert.Equal(parameters, string.Join(",", operation.Parameters.Select(p => p.Name)));
+        Assert.Equal(hasBody, operation.Body is not null);
+    }
+
+    [Fact]
+    public void A_Service_Is_Not_The_Body_Next_To_The_Real_One()
+    {
+        // The first complex parameter used to win: "body: unknown" for the service.
+        var operation = Extract("[HttpPost] public int Post(IClock clock, Item item) => 1;").Model.Rest.Single().Operations.Single();
+
+        Assert.Equal(new SignWeave.Core.IR.TypeId("Test.Item"), Assert.IsType<SignWeave.Core.IR.NamedTypeRef>(operation.Body!.Type).Target);
     }
 
     [Fact]

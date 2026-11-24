@@ -100,6 +100,14 @@ A route placeholder (`{id}`) in an action's template, or in the controller's `[R
 
 **Not covered yet:** an optional placeholder behind a dot (`{name}.{ext?}`) keeps the dot without a value, and a placeholder the route cannot do without (`mid/{x?}/tail`) is still an optional parameter of the method (#177).
 
+## What is a parameter of the client method
+
+A parameter of an action is a parameter of the client method when a request supplies its value.
+
+- **Supplied by the framework, never by a request:** `CancellationToken`, `HttpContext`, `HttpRequest`, `HttpResponse`, `ClaimsPrincipal`, and a parameter with `[FromServices]` or `[FromKeyedServices]`. They are not in the client method.
+- **A service that is injected without an attribute:** since .NET 7 a registered service needs no `[FromServices]`. A parameter whose type is an interface or an abstract class, without a polymorphism declaration (`[JsonPolymorphic]`, `[JsonDerivedType]`) and without an attribute that names a source, is taken for one: neither the serializer nor model binding can create such a type, so a request cannot supply it. Collection interfaces (`IReadOnlyList<T>`, `IDictionary<,>`) are parameters like any other.
+- **Not recognised:** a service of a concrete class, such as a `DbContext`. The container's registrations are not read, so such a parameter is taken for a parameter of the request (#229). Mark it `[FromServices]`.
+
 ## Lower-case paths (`routeOptions.lowercaseUrls`)
 
 A [route token](#route-tokens) is replaced by a name as it is written, so `[Route("api/[controller]")]` on `OrdersController` gives `/api/Orders`. ASP.NET Core matches paths without regard to case, so that works. If the backend sets `RouteOptions.LowercaseUrls` and you want the client to send the paths the backend generates itself (the ones in its OpenAPI document, its logs and its redirects), mirror the setting:

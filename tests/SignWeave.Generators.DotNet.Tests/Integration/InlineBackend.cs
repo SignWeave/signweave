@@ -127,6 +127,8 @@ internal sealed class InlineBackend : IAsyncDisposable
             parts.ApplicationParts.Clear();
             parts.ApplicationParts.Add(new AssemblyPart(assembly));
         });
+        // A backend registers its own services in a static Startup.Configure(IServiceCollection).
+        assembly.GetTypes().SingleOrDefault(t => t.Name == "Startup")?.GetMethod("Configure")?.Invoke(null, [builder.Services]);
         configure?.Invoke(builder.Services);
 
         var app = builder.Build();
