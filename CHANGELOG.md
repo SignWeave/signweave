@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### BREAKING
+- `dotnet`: the client method of an action whose name ends with `Async` has one suffix. `public Task<Item> GetAsync(int id)` became `GetAsyncAsync`; it is `GetAsync` now. (#228)
+  - **To adapt:** rename the calls: `client.Items.GetAsyncAsync(id)` is `client.Items.GetAsync(id)`. Methods of actions without the suffix are unchanged, and so are the types named after an action (`ItemsFindAsyncResult`).
+  - **Two actions of one controller that differ only in the suffix** (`Get` and `GetAsync`) would be one method name. Generation fails with the name-collision error; give one of them another name with `[ClientRename]`, which can be scoped to `dotnet`.
+  - **Hub methods follow the same rule:** `Task JoinAsync(string room)` of a hub is `JoinAsync` in the hub client, where it was `JoinAsyncAsync`. The hub is invoked under the method's own name, as before.
+  - `typescript`, `vue`, `react`: unchanged; a method has the action's name as it is (`getAsync`).
+
 ### Fixed
 - All targets: an action's route is what its `[Route]` and HTTP method attributes make together (ADR 0028, addendum). Only the first HTTP method attribute was read and a `[Route]` on the action was ignored, so `[HttpGet, Route("first")] First()` was requested at the controller's route. (#227)
   - **`[Route]` gives the template, the attribute without one the HTTP method:** `[HttpGet, Route("first")]` is `GET …/first`. `[AcceptVerbs]` is read, with its `Route`. A template that starts with `/` or `~/` replaces the controller's route, as before.

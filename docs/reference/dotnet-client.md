@@ -60,6 +60,13 @@ public static async Task<string> ShowStatusAsync(INotebookClient client)
 | `<Root>.Options` | `<Name>ClientOptions`. |
 | `<Root>.Extensions` | `Add<Name>Client`. |
 
+## Method names
+
+A method of a REST client or of a hub client has the name of its action or hub method with the suffix `Async`, once: `Get` is `GetAsync`, and an action that is called `GetAsync` already is `GetAsync` too, not `GetAsyncAsync`.
+
+- **Two actions of one controller that differ only in the suffix** (`Get` and `GetAsync`) would be one method. Generation fails with the name-collision error; give one of them another name with `[ClientRename]`, which can be scoped to this target (`Targets = new[] { "dotnet" }`).
+- **The types named after an action keep its name:** the result record of `FindAsync` is `<Controller>FindAsyncResult`.
+- **A hub is invoked under the method's own name,** whatever the client method is called.
 ## The façade and its options
 
 - **`client.Rest.<Controller>`** is the REST client of one controller, **`client.Hubs.<Hub>`** the client of one hub. Both are created on first use.

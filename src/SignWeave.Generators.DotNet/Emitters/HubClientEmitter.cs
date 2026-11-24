@@ -47,7 +47,7 @@ internal static class HubClientEmitter
         {
             DocComment.Append(sb, method.XmlDoc, indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
-            sb.Append("    ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(method.Name).Append("Async(");
+            sb.Append("    ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(MethodName(method)).Append('(');
             sb.Append(BuildHubParameterList(method, typeNames, includeCancellationToken: true));
             sb.AppendLine(");");
         }
@@ -167,7 +167,7 @@ internal static class HubClientEmitter
             // The implementation carries [Obsolete] too, so call sites typed as the
             // concrete client class (not just the interface) also get CS0618/CS0619.
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
-            sb.Append("    public async ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(method.Name).Append("Async(");
+            sb.Append("    public async ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(MethodName(method)).Append('(');
             sb.Append(BuildHubParameterList(method, typeNames, includeCancellationToken: true));
             sb.AppendLine(")");
             sb.AppendLine("    {");
@@ -220,6 +220,13 @@ internal static class HubClientEmitter
         sb.AppendLine("}");
         sb.AppendLine();
     }
+
+    /// <summary>
+    /// The client method of a hub method: its name with the suffix <c>Async</c>, once (#228),
+    /// as for a REST operation. The hub is invoked under the method's own name.
+    /// </summary>
+    private static string MethodName(HubMethod method)
+        => method.Name.EndsWith("Async", StringComparison.Ordinal) ? method.Name : method.Name + "Async";
 
     private static string BuildServerMethodReturnType(HubMethod method, TypeNameResolver typeNames)
     {

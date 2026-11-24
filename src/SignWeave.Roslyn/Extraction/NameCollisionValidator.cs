@@ -138,6 +138,7 @@ internal static class NameCollisionValidator
             target, "Client", "controllers", rest.Select(r => (r.SourceName, r.Resource.Name + "Client"))));
         collisions.AddRange(ClientCollisions(
             target, "Hub client", "hubs", hubs.Select(h => (h.SourceName, h.Hub.Name + "HubClient"))));
+        collisions.AddRange(OperationCollisions(target, family, rest));
 
         if (collisions.Count == 0)
             return;
@@ -249,6 +250,55 @@ internal static class NameCollisionValidator
                 + $"Rename {(sources.Count == 2 ? "one" : "all but one")} of them with " + Hint);
         }
     }
+
+    /// <summary>
+    /// Two operations of one resource that would be one method of its client. The families name
+    /// a method differently: TypeScript writes the first letter in lower case, and .NET adds the
+    /// suffix <c>Async</c> unless the name ends with it (#228), so there <c>Get</c> and
+    /// <c>GetAsync</c> are the same method.
+    /// </summary>
+    private static IEnumerable<(string EmittedName, string Message)> OperationCollisions(
+        string target, TargetFamily family, IReadOnlyList<(string SourceName, RestResource Resource)> rest)
+    {
+        foreach (var (sourceName, resource) in rest)
+        {
+            foreach (var group in resource.Operations.GroupBy(op => MethodKey(family, op.Name), StringComparer.Ordinal))
+            {
+                var operations = group
+                    .Select(op => $"{op.Method.ToString().ToUpperInvariant()} {(op.Path.StartsWith('/') ? op.Path : (resource.RoutePrefix + "/" + op.Path).Trim('/'))}")
+                    .Order(StringComparer.Ordinal)
+                    .ToList();
+                // Different names that are one method. Overloads, which share their name, are not
+                // told apart here.
+                if (group.Select(op => op.Name).Distinct(StringComparer.Ordinal).Count() < 2)
+                    continue;
+
+                var emittedName = MethodName(family, group.First().Name);
+                yield return (resource.Name + "." + emittedName,
+                    $"Operation name collision for target '{target}': the actions of '{sourceName}' for {JoinQuoted(operations)} would "
+                    + $"{(operations.Count == 2 ? "both" : "all")} be emitted as '{emittedName}'. "
+                    + $"Give {(operations.Count == 2 ? "one" : "all but one")} of them another name with " + Hint);
+            }
+        }
+    }
+
+    /// <summary>What two operation names must differ in for the family; an unknown target has every family's rules.</summary>
+    private static string MethodKey(TargetFamily family, string name)
+    {
+        if (family != TargetFamily.TypeScript && name.EndsWith("Async", StringComparison.Ordinal))
+            name = name[..^"Async".Length];
+        if (family != TargetFamily.DotNet && name.Length > 0)
+            name = char.ToLowerInvariant(name[0]) + name[1..];
+        return name;
+    }
+
+    /// <summary>The method's name as the family writes it; the operation's name for an unknown target.</summary>
+    private static string MethodName(TargetFamily family, string name) => family switch
+    {
+        TargetFamily.TypeScript => name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name[1..],
+        TargetFamily.DotNet => name.EndsWith("Async", StringComparison.Ordinal) ? name : name + "Async",
+        _ => name,
+    };
 
     private static TargetFamily FamilyOf(string adapter) => adapter switch
     {

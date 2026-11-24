@@ -113,6 +113,32 @@ public sealed class HubClientEmitterTests
     }
 
     [Fact]
+    public void A_Hub_Method_Named_With_The_Async_Suffix_Has_It_Once()
+    {
+        // #228: the same rule as for a REST operation. The hub is still invoked under its C# name.
+        var hub = new HubContract
+        {
+            Name = "Rooms",
+            RoutePath = "/hubs/rooms",
+            ServerMethods =
+            [
+                new HubMethod { Name = "JoinAsync", Parameters = [], ReturnType = null, Filter = FilterMetadata.Empty },
+                new HubMethod { Name = "Leave", Parameters = [], ReturnType = null, Filter = FilterMetadata.Empty },
+            ],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        };
+
+        var file = HubClientEmitter.Emit(BuildModel(hub), DefaultOptions);
+
+        Assert.Contains("global::System.Threading.Tasks.Task JoinAsync(global::System.Threading.CancellationToken ct = default);", file.Contents);
+        Assert.Contains("public async global::System.Threading.Tasks.Task JoinAsync(", file.Contents);
+        Assert.Contains("public async global::System.Threading.Tasks.Task LeaveAsync(", file.Contents);
+        Assert.Contains("await _connection.InvokeAsync(\"JoinAsync\", ct).ConfigureAwait(false);", file.Contents);
+        Assert.DoesNotContain("AsyncAsync", file.Contents);
+    }
+
+    [Fact]
     public void Emits_Typed_InvokeAsync_When_Server_Method_Has_Return_Type()
     {
         var hub = new HubContract

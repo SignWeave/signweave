@@ -52,7 +52,7 @@ internal static class RestClientEmitter
         {
             DocComment.Append(sb, op.XmlDoc, indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
-            sb.Append("    ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(op.Name).Append("Async(");
+            sb.Append("    ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(MethodName(op)).Append('(');
             sb.Append(BuildParameterList(op, typeNames, resource));
             sb.AppendLine(");");
         }
@@ -192,7 +192,7 @@ internal static class RestClientEmitter
         // The implementation carries [Obsolete] too, so call sites typed as the
         // concrete client class (not just the interface) also get CS0618/CS0619.
         ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
-        sb.Append("    public async ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(op.Name).Append("Async(");
+        sb.Append("    public async ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(MethodName(op)).Append('(');
         sb.Append(BuildParameterList(op, typeNames, resource));
         sb.AppendLine(")");
         sb.AppendLine("    {");
@@ -625,6 +625,13 @@ internal static class RestClientEmitter
         RestMethod.Patch => "new global::System.Net.Http.HttpMethod(\"PATCH\")",
         _ => "global::System.Net.Http.HttpMethod." + method,
     };
+
+    /// <summary>
+    /// The client method of an operation: its name with the suffix <c>Async</c>, once (#228). An
+    /// action that is named <c>GetAsync</c> already is <c>GetAsync</c>, not <c>GetAsyncAsync</c>.
+    /// </summary>
+    private static string MethodName(RestOperation op)
+        => op.Name.EndsWith("Async", StringComparison.Ordinal) ? op.Name : op.Name + "Async";
 
     private static string BuildUnionTypeName(RestResource resource, RestOperation op) =>
         resource.Name + op.Name + "Result";
