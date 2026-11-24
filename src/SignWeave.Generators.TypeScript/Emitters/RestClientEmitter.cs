@@ -464,6 +464,15 @@ internal static class RestClientEmitter
                 continue;
             }
 
+            // A placeholder nothing fills that the route matches without is never sent, and
+            // neither is the "/" or the "." before it (#177).
+            if (slot.IsLeftOutAlways)
+            {
+                if (sb[^1] == slot.Separator[0])
+                    sb.Length--;
+                continue;
+            }
+
             // The runtime helpers encode the value and refuse one that can never be a route
             // value (ADR 0030). They get the parameter's name as the backend has it. Alone in
             // its segment a value could be a dot segment; next to other text it cannot.
@@ -479,13 +488,15 @@ internal static class RestClientEmitter
                 continue;
             }
 
-            var slash = sb[^1] == '/';
-            if (slash)
+            // What is left out with the value: the "/" before a segment, or the "." before a
+            // placeholder that ends its segment behind a dot (#177).
+            var separated = sb[^1] == slot.Separator[0];
+            if (separated)
                 sb.Length--;
             // A value for a later segment needs one here; then the helper refuses the missing one.
             helpers.Add("hasPathValue");
             var hasValue = string.Join(" || ", slot.Later.Select(later => ParameterOf(later)!).Prepend(p).Select(x => $"hasPathValue({names.Parameter(x)})"));
-            sb.Append("${").Append(hasValue).Append(" ? ").Append(slash ? "\"/\" + " : "").Append(value).Append(" : \"\"}");
+            sb.Append("${").Append(hasValue).Append(" ? ").Append(separated ? $"\"{slot.Separator}\" + " : "").Append(value).Append(" : \"\"}");
         }
         return sb.Append('`').ToString();
     }

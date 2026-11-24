@@ -230,7 +230,7 @@ public sealed class InferredBindingSourceTests
     [InlineData("[HttpPost(\"{item}\")] public void Post([FromRoute] Item item) { }", "Path:item")]
     [InlineData("[HttpGet] public void Get([FromQuery] Item item) { }", "Query:item")]
     [InlineData("[HttpGet(\"{ids}\")] public void Get([FromRoute] int[] ids) { }", "Path:ids")]
-    [InlineData("[HttpPut(\"{data}\")] public void Put([FromBody] byte[] data) { }", "Body")]
+    [InlineData("[HttpPut] public void Put([FromBody] byte[] data) { }", "Body")]
     public void An_Attribute_That_Names_The_Source_Decides(string action, string expected)
     {
         var result = ExtractResult(action);

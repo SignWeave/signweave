@@ -367,12 +367,27 @@ internal static class RestClientEmitter
         var slots = RouteTemplate.Slots(parts, part => ParameterOf(part) is not null, part => MayHaveNoValue(part, ParameterOf(part)!));
 
         var path = new StringBuilder();
+        // The same without a hole, where the path is a plain literal whose braces are not doubled.
+        var plain = new StringBuilder();
         var interpolated = false;
         for (var i = 0; i < parts.Count; i++)
         {
             if (slots[i] is not { } slot)
             {
                 path.Append(EscapeForInterpolatedStringLiteral(parts[i].Text));
+                plain.Append(parts[i].Text);
+                continue;
+            }
+
+            // A placeholder nothing fills that the route matches without is never sent, and
+            // neither is the "/" or the "." before it (#177).
+            if (slot.IsLeftOutAlways)
+            {
+                if (path.Length > 0 && path[^1] == slot.Separator[0])
+                {
+                    path.Length--;
+                    plain.Length--;
+                }
                 continue;
             }
 
@@ -380,12 +395,14 @@ internal static class RestClientEmitter
             var value = BuildSegmentExpression(names, slot, p, model, pathChecks);
             if (slot.CanBeLeftOut)
             {
-                var slash = path.Length > 0 && path[^1] == '/';
-                if (slash)
+                // What is left out with the value: the "/" before a segment, or the "." before a
+                // placeholder that ends its segment behind a dot (#177).
+                var separated = path.Length > 0 && path[^1] == slot.Separator[0];
+                if (separated)
                     path.Length--;
                 // A value for a later segment needs one here; then the expression refuses null.
                 var noValue = string.Join(" && ", slot.Later.Select(later => ParameterOf(later)!).Prepend(p).Select(HasNoValue));
-                value = $"{noValue} ? string.Empty : {(slash ? "\"/\" + " : "")}{value}";
+                value = $"{noValue} ? string.Empty : {(separated ? $"\"{slot.Separator}\" + " : "")}{value}";
             }
 
             var segment = names.Segment(p);
@@ -399,7 +416,7 @@ internal static class RestClientEmitter
         if (interpolated)
             sb.Append("$\"").Append(path).Append('"');
         else
-            sb.Append('"').Append(EscapeForStringLiteral(fullPath)).Append('"');
+            sb.Append('"').Append(EscapeForStringLiteral(plain.ToString())).Append('"');
         sb.AppendLine(";");
     }
 

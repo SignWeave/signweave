@@ -83,9 +83,14 @@ A route placeholder (`{id}`) in an action's template, or in the controller's `[R
 | `drafts/{id?}` with `string? id = null` | `draft()` | `/drafts` |
 | | `draft("x")` | `/drafts/x` |
 | `pages/{page=1}` with `int page` | `page(2)` | `/pages/2` |
+| `files/{name}.{ext?}` with `string? ext = null` | `file("report")` | `/files/report` |
+| | `file("report", "txt")` | `/files/report.txt` |
 
 - **Catch-all placeholder:** the value is the rest of the path, so the `/` between its segments stay and each segment is encoded.
-- **Optional and default-valued segments:** the segment is left out when the caller passes no value. That needs a parameter the caller *can* leave out (nullable, or with a default value); a non-nullable one is always sent. ASP.NET Core matches a missing segment only at the end of the path, so a segment that something follows needs a value (`mid/{x?}/tail`), and of several optional segments at the end an earlier one needs a value when a later one has one.
+- **Optional and default-valued segments:** the segment is left out when the caller passes no value. That needs a parameter the caller *can* leave out (nullable, or with a default value); a non-nullable one is always sent. ASP.NET Core matches a missing segment only at the end of the path, and of several optional segments at the end an earlier one needs a value when a later one has one.
+- **A parameter the route needs is required:** where the route does not match without the value (`mid/{x?}/tail`, `def/{x=1}/tail`, `typed/{name}.{ext=txt}`), the parameter is a required one of the client method, although the action declares it optional: `mid(x: string | null)`, in .NET `MidAsync(string? x)`. Whether it admits `null` is the action's business and stays; a call with `null` is refused, as below.
+- **An optional placeholder behind a dot** (`files/{name}.{ext?}`) is left out together with the dot: without a value for `ext` the request is `/files/report`, which ASP.NET Core matches, and not `/files/report.`, which it does not. That holds wherever the segment stands (`docs/{name}.{ext?}/meta`). The value before the dot is then its segment alone and is checked like one: `.` and `..` are refused for it.
+- **A placeholder the action has no parameter for** is left out where the route matches without it: `fmt/{id}.{format?}` for `Get(int id)` is requested as `/fmt/5`, and so is an optional or default-valued segment at the end. Where the route needs it, for example a `{tenant}` in the controller's `[Route]` that the action reads from the route data, it is sent as written, and warning `SW2012` says so. Give the action a parameter of that name.
 - **Order:** parameters without a default come first, so an optional path parameter follows the required ones and the body.
 - **Explicit names:** a parameter keeps its C# name in the client method, and its value goes where model binding reads it. `[FromRoute(Name = "id")] int orderId` fills `{id}`, and `[FromQuery(Name = "q")] string term` is sent as `?q=…`.
   - `[ModelBinder(Name = …)]` says no source. Under `[ApiController]` the framework then decides by the parameter's own name: a placeholder of that name makes it a route value, anything else a query value, read under the explicit name. A plain controller looks the explicit name up in the route, then in the query. The clients send what the framework reads.
@@ -97,8 +102,6 @@ A route placeholder (`{id}`) in an action's template, or in the controller's `[R
   - No value (`null`, `undefined`, empty) for a segment the route needs.
   - `.` or `..` as a whole segment, also as one segment of a catch-all value: a URL resolves them instead of sending them. As part of a segment they are sent (`v{version}` with `..` is `v..`).
   - A leading `/` in a catch-all value that starts the path (`{**rest}` without a prefix): it would name another root, or another host.
-
-**Not covered yet:** an optional placeholder behind a dot (`{name}.{ext?}`) keeps the dot without a value, and a placeholder the route cannot do without (`mid/{x?}/tail`) is still an optional parameter of the method (#177).
 
 ## What is a parameter of the client method
 

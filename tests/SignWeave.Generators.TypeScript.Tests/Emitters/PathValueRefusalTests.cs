@@ -120,10 +120,10 @@ public sealed class PathValueRefusalTests
             await attempt("hidden profile", () => things.hidden("profile"));
             await attempt("hidden .", () => things.hidden("."));
             await attempt("mid a", () => things.mid("a"));
-            await attempt("mid none", () => things.mid());
+            await attempt("mid none", () => things.mid(null));
             await attempt("mid empty", () => things.mid(""));
             await attempt("default 2", () => things.default("2"));
-            await attempt("default none", () => things.default());
+            await attempt("default none", () => things.default(null));
             await attempt("two none", () => things.two());
             await attempt("two a", () => things.two("a"));
             await attempt("two a 7", () => things.two("a", 7));

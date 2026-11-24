@@ -41,8 +41,8 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor RouteTokenUnresolved =
         new("SW2011", "A route token has no known value; the action is left out of the client");
 
-    public static readonly DiagnosticDescriptor BodyParameterNamedInRoute =
-        new("SW2012", "A parameter named like a route placeholder is read from the body; the placeholder is sent as written");
+    public static readonly DiagnosticDescriptor PlaceholderWithoutValue =
+        new("SW2012", "Nothing fills a route placeholder the route needs; it is sent as written");
 
     public static readonly DiagnosticDescriptor BodyOnGet =
         new("SW2013", "An action reads a parameter from the body of a GET or HEAD request");
@@ -111,7 +111,7 @@ public static class DiagnosticCatalog
         AppResponseSettingUnreadable,
         IndistinguishableActions,
         RouteTokenUnresolved,
-        BodyParameterNamedInRoute,
+        PlaceholderWithoutValue,
         BodyOnGet,
         FurtherRoutes,
         ActionWithoutHttpMethod,

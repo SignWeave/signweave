@@ -388,4 +388,41 @@ internal static class InlineBackends
         """ + TextActions + """
         }
         """;
+
+    /// <summary>#177: optional and default-valued placeholders, and where the route matches without them.</summary>
+    public const string OptionalPlaceholders = """
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        [ApiController, Route("o")]
+        public class FilesController : ControllerBase
+        {
+            // An optional placeholder behind a dot: left out together with the dot, wherever it stands.
+            [HttpGet("files/{name}.{ext?}")] public string[] File(string name, string? ext = null) => [$"File {name} {ext ?? "-"}"];
+            [HttpGet("docs/{name}.{ext?}/meta")] public string[] Meta(string name, string? ext = null) => [$"Meta {name} {ext ?? "-"}"];
+            [HttpGet("parts/{a}.{b}.{c?}")] public string[] Parts(string a, string b, string? c = null) => [$"Parts {a} {b} {c ?? "-"}"];
+
+            // A default value behind a dot: the route needs the value.
+            [HttpGet("typed/{name}.{ext=txt}")] public string[] Typed(string name, string? ext = null) => [$"Typed {name} {ext ?? "-"}"];
+
+            // Not the end of the path: the route needs the segment.
+            [HttpGet("mid/{x?}/tail")] public string[] Mid(string? x = null) => [$"Mid {x ?? "-"}"];
+            [HttpGet("def/{x=1}/tail")] public string[] Def(int x = 1) => [$"Def {x}"];
+
+            // The end of the path: left out without a value.
+            [HttpGet("two/{a?}/{b?}")] public string[] Two(string? a = null, string? b = null) => [$"Two {a ?? "-"} {b ?? "-"}"];
+            [HttpGet("last/{x=7}")] public string[] Last(int x = 1) => [$"Last {x}"];
+
+            // An optional placeholder for a parameter that is none.
+            [HttpGet("int/{id?}")] public string[] Int(int id) => [$"Int {id}"];
+            [HttpGet("str/{id?}")] public string[] Str(string id) => [$"Str {id}"];
+
+            // A placeholder the action has no parameter for: it reads the route value itself, or not at all.
+            [HttpGet("fmt/{id}.{format?}")] public string[] Fmt(int id) => [$"Fmt {id} {RouteData.Values["format"] ?? "-"}"];
+            [HttpGet("paged/{id}/{page?}")] public string[] Paged(int id) => [$"Paged {id} {RouteData.Values["page"] ?? "-"}"];
+            [HttpGet("sized/{id}/{size=10}")] public string[] Sized(int id) => [$"Sized {id} {RouteData.Values["size"]}"];
+            [HttpGet("lang/{culture}/hello")] public string[] Lang() => [$"Lang {RouteData.Values["culture"]}"];
+        }
+        """;
 }

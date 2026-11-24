@@ -33,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `dotnet`: a JSON body is sent on `GET`, `DELETE`, `HEAD` and `OPTIONS` too. The body parameter of such a method, also one with an explicit `[FromBody]`, was in the signature and never sent.
   - **To adapt:** the argument stays, its position can change: a body comes after the required path and query parameters. Calls of an operation that is left out have to go; they could not succeed. Controllers without `[ApiController]` keep their rules, but for the `string` above.
 
+- All targets (bug fix with a behavior change): a path parameter the route cannot do without is a required parameter, and an optional placeholder behind a dot is left out together with the dot (ADR 0030, addendum). (#177)
+  - **Required where the route needs the value.** For `mid/{x?}/tail`, `def/{x=1}/tail` and `typed/{name}.{ext=txt}` ASP.NET Core does not match the route without the value, although the action declares the parameter optional. The clients refused such a call at run time (since #160); now the signature says it: `mid(x?: string | null)` is `mid(x: string | null)`, and `DefAsync(int? x = null)` is `DefAsync(int x)`. The parameter therefore moves in front of the optional ones and of the body. To adapt: pass the value; a call that passed it by position after other arguments has to be reordered.
+  - **`files/{name}.{ext?}` without a value for `ext` requests `files/report`,** not `files/report.`, which ASP.NET Core answers with a 404. That holds wherever the segment stands (`docs/{name}.{ext?}/meta`). The value before the dot is then its segment alone, so `.` and `..` are refused for it like for any whole segment.
+  - A placeholder at the end of the path (`opt/{id?}`, `last/{page=1}`) is unchanged: it stays optional and is left out without a value.
+  - **A placeholder the action has no parameter for** is left out where the route matches without it: `fmt/{id}.{format?}` for `Get(int id)` requests `fmt/5`, not `fmt/5.{format?}`, and likewise an optional or default-valued segment at the end. Where the route needs it (`{tenant}/items` with the tenant read from the route data), it is still sent as written, and the warning `SW2012` now says so.
+
 ### Added
 - `signweave.yaml`: `routeOptions.suppressAsyncSuffixInActionNames` (default `true`), for a backend that sets `MvcOptions.SuppressAsyncSuffixInActionNames = false`. It decides what the `[action]` route token stands for (see Fixed, #57).
 

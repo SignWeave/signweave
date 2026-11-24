@@ -142,15 +142,34 @@ internal static class RouteConstraints
 /// </param>
 /// <param name="StartsPath">Nothing but "/" stands before the placeholder.</param>
 /// <param name="CanBeLeftOut">
-/// The route matches without this segment: the caller may pass no value, and nothing that is
-/// always sent comes after it. ASP.NET Core matches an optional or default-valued segment that
-/// is missing only at the end of the path.
+/// The route matches without this placeholder, and the caller may pass no value. That is so in
+/// two places (#177):
+/// <list type="bullet">
+///   <item>a placeholder that is a whole segment, when nothing that is always sent comes after
+///   it: ASP.NET Core matches an optional or default-valued segment that is missing only at
+///   the end of the path;</item>
+///   <item>an optional placeholder behind a dot that ends its segment (<c>{name}.{ext?}</c>),
+///   wherever the segment stands: the framework matches the segment without the dot and it.</item>
+/// </list>
+/// Any other placeholder that shares its segment is needed, a default-valued one too.
 /// </param>
 /// <param name="Later">
-/// The placeholders after this one, when it can be left out. All of them can be left out too,
-/// and this one only together with them: a value for a later one needs a value here.
+/// The placeholders after this one that it can only be left out together with: a value for a
+/// later segment needs a value here. Empty for a placeholder behind a dot.
 /// </param>
-internal sealed record RouteSlot(RoutePart Part, bool CanBeDotSegment, bool StartsPath, bool CanBeLeftOut, IReadOnlyList<RoutePart> Later);
+/// <param name="Separator">
+/// For a placeholder that can be left out, the text before it that is left out with it: "/"
+/// for a segment, "." for a placeholder behind a dot. ASP.NET Core does not match
+/// <c>files/report.</c> for <c>files/{name}.{ext?}</c>.
+/// </param>
+/// <param name="IsLeftOutAlways">
+/// No parameter fills the placeholder, and the route matches without it: it is never sent, and
+/// neither is its <paramref name="Separator"/>. A placeholder without a parameter that the route
+/// needs has no slot and is sent as written.
+/// </param>
+internal sealed record RouteSlot(
+    RoutePart Part, bool CanBeDotSegment, bool StartsPath, bool CanBeLeftOut, IReadOnlyList<RoutePart> Later, string Separator = "/",
+    bool IsLeftOutAlways = false);
 
 /// <summary>
 /// Reads the placeholders of an ASP.NET Core route template (#153): <c>{name}</c>, constraints
@@ -198,36 +217,101 @@ internal static class RouteTemplate
     }
 
     /// <summary>
-    /// The slot of every part of a parsed template, in the same order; null for a part that takes
-    /// no path value.
+    /// The slot of every part of a parsed template, in the same order; null for a part that is
+    /// sent as written: literal text, and a placeholder without a parameter that the route needs.
     /// </summary>
     /// <param name="parts">The parsed template.</param>
-    /// <param name="takesValue">Whether a placeholder is filled by a path parameter. One that is not stays as written.</param>
+    /// <param name="takesValue">
+    /// Whether a placeholder is filled by a path parameter. One that is not is never sent where
+    /// the route matches without it (<see cref="RouteSlot.IsLeftOutAlways"/>), and stays as
+    /// written where it does not.
+    /// </param>
     /// <param name="mayHaveNoValue">
-    /// Whether the caller may pass no value for a placeholder: its kind is optional, default-valued
-    /// or catch-all, and its parameter admits null.
+    /// Whether the caller may pass no value for a placeholder that takes one: its kind is
+    /// optional, default-valued or catch-all, and its parameter admits null.
     /// </param>
     public static IReadOnlyList<RouteSlot?> Slots(IReadOnlyList<RoutePart> parts, Func<RoutePart, bool> takesValue, Func<RoutePart, bool> mayHaveNoValue)
     {
         bool IsSlot(RoutePart part) => part.ParameterName is not null && takesValue(part);
-        bool IsAlwaysSent(RoutePart part) => IsSlot(part) ? !mayHaveNoValue(part) : part.Text.Any(c => c != '/');
+        bool IsWholeSegment(int i) => RestOfSegment(parts, i) is { Length: 0 };
+
+        // The placeholders nothing fills that the route matches without (#177): an optional one
+        // behind a dot, and a segment at the end of the path with nothing behind it that is, or
+        // may be, sent. Decided from the end, since it depends on what follows.
+        var dropped = new bool[parts.Count];
+        for (var i = parts.Count - 1; i >= 0; i--)
+        {
+            var part = parts[i];
+            if (part.ParameterName is null || takesValue(part))
+                continue;
+
+            dropped[i] = IsOptionalBehindDot(parts, i)
+                || ((part.IsOptional || part.HasDefault || part.IsCatchAll)
+                    && IsWholeSegment(i)
+                    && Enumerable.Range(i + 1, parts.Count - i - 1).All(j => dropped[j] || IsSeparatorOfDropped(j)));
+        }
+
+        // The "/" between segments, and the "." before a placeholder that is dropped with it.
+        bool IsSeparatorOfDropped(int j) => parts[j].ParameterName is null
+            && (parts[j].Text.All(c => c == '/') || (parts[j].Text == "." && j + 1 < parts.Count && dropped[j + 1]));
+
+        // An optional placeholder behind a dot that is left out without a value (#177): the
+        // caller may pass none, or it never has one.
+        bool IsLeftOutBehindDot(int i) => IsOptionalBehindDot(parts, i) && (dropped[i] || (IsSlot(parts[i]) && mayHaveNoValue(parts[i])));
+        bool IsAlwaysSent(int i)
+        {
+            if (dropped[i])
+                return false;
+            if (IsSlot(parts[i]))
+                return !(IsLeftOutBehindDot(i) || (IsWholeSegment(i) && mayHaveNoValue(parts[i])));
+            // Text, and a placeholder that is sent as written. The dot before a placeholder
+            // that is left out goes with it.
+            return parts[i].Text.Any(c => c != '/') && !(parts[i].Text == "." && i + 1 < parts.Count && IsLeftOutBehindDot(i + 1));
+        }
 
         var slots = new RouteSlot?[parts.Count];
         for (var i = 0; i < parts.Count; i++)
         {
+            if (dropped[i])
+            {
+                slots[i] = new RouteSlot(
+                    parts[i], CanBeDotSegment: false, StartsPath: false, CanBeLeftOut: true, Later: [],
+                    Separator: IsOptionalBehindDot(parts, i) ? "." : "/", IsLeftOutAlways: true);
+                continue;
+            }
+
             if (!IsSlot(parts[i]))
                 continue;
 
-            var canBeLeftOut = mayHaveNoValue(parts[i]) && !parts.Skip(i + 1).Any(IsAlwaysSent);
+            var behindDot = IsLeftOutBehindDot(i);
+            var later = Enumerable.Range(i + 1, parts.Count - i - 1);
+            var canBeLeftOut = behindDot || (IsWholeSegment(i) && mayHaveNoValue(parts[i]) && !later.Any(IsAlwaysSent));
+            // Without the placeholder behind its dot, this one is its segment alone.
+            var alone = i + 2 < parts.Count && parts[i + 1].Text == "." && IsLeftOutBehindDot(i + 2)
+                ? RestOfSegment(parts.Take(i + 1).ToList(), i)
+                : RestOfSegment(parts, i);
             slots[i] = new RouteSlot(
                 parts[i],
-                CanBeDotSegment: RestOfSegment(parts, i) is { } rest && rest.All(c => c == '.'),
+                CanBeDotSegment: alone is not null && alone.All(c => c == '.'),
                 StartsPath: parts.Take(i).All(part => part.ParameterName is null && part.Text.All(c => c == '/')),
                 canBeLeftOut,
-                Later: canBeLeftOut ? parts.Skip(i + 1).Where(IsSlot).ToList() : []);
+                Later: canBeLeftOut && !behindDot ? later.Where(j => IsSlot(parts[j]) && !IsLeftOutBehindDot(j)).Select(j => parts[j]).ToList() : [],
+                Separator: behindDot ? "." : "/");
         }
         return slots;
     }
+
+    /// <summary>
+    /// Whether the placeholder at <paramref name="index"/> is optional, ends its segment and
+    /// stands behind a dot that follows another placeholder: <c>{name}.{ext?}</c>. That is the
+    /// one place where ASP.NET Core accepts an optional placeholder that shares its segment.
+    /// </summary>
+    private static bool IsOptionalBehindDot(IReadOnlyList<RoutePart> parts, int index)
+        => parts[index].IsOptional
+            && index >= 2
+            && parts[index - 1] is { ParameterName: null, Text: "." }
+            && parts[index - 2].ParameterName is not null
+            && (index + 1 == parts.Count || (parts[index + 1].ParameterName is null && parts[index + 1].Text.StartsWith('/')));
 
     /// <summary>
     /// The text that shares a path segment with the placeholder at <paramref name="index"/>, or

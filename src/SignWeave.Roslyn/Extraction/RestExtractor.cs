@@ -419,6 +419,7 @@ internal static class RestExtractor
         (IParameterSymbol Parameter, bool IsInferred)? bodyParameter = null;
         // What is reported for an inferred body, once it is known that the operation stays.
         var unfilled = new List<string>();
+        var reportedPlaceholders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var param in method.Parameters)
         {
@@ -459,6 +460,7 @@ internal static class RestExtractor
                 var typeName = param.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
                 if (routeParamNames.TryGetValue(param.Name, out var placeholder))
                 {
+                    reportedPlaceholders.Add(placeholder);
                     unfilled.Add(
                         $"'{param.Name}' is read from the request body, not from the route: [ApiController] reads a parameter of a complex type ({typeName}) "
                         + $"from the body, whatever its name. Nothing fills the placeholder '{{{placeholder}}}', so it is sent as written. "
@@ -538,12 +540,13 @@ internal static class RestExtractor
                 return null;
         }
         foreach (var message in unfilled)
-            report?.Invoke(DiagnosticCatalog.BodyParameterNamedInRoute, message);
+            report?.Invoke(DiagnosticCatalog.PlaceholderWithoutValue, message);
 
         // Parameters whose value cannot reach the action as their own are no parameters of the
         // client method, and a placeholder nothing fills gets a value where one is at hand (#209).
         var unreachable = ReachTheRoute(parameters, queryBindings, routeParamNames, report);
         queryBindings.RemoveAll(b => unreachable.Contains(b.Index));
+        RequireWhatTheRouteNeeds(parameters, unreachable, FullRoute(routePrefix, path), reportedPlaceholders, report);
 
         // A query object's keys get the parameter's name as prefix only where model binding
         // would otherwise read them wrongly, which depends on the other query parameters.
@@ -1047,6 +1050,59 @@ internal static class RestExtractor
         }
 
         return unreachable;
+    }
+
+    /// <summary>
+    /// Makes a parameter required whose value the route cannot do without (#177): one that fills
+    /// a placeholder the route does not match without, wherever the action lets the caller pass
+    /// none. <c>mid/{x?}/tail</c> is another route than <c>mid/tail</c>, so <c>string? x = null</c>
+    /// there is no optional parameter of the client method. Which placeholders those are is
+    /// decided by <see cref="RouteTemplate.Slots"/>, as in the emitters, which refuse a missing
+    /// value for them at run time (ADR 0030).
+    /// </summary>
+    private static void RequireWhatTheRouteNeeds(
+        List<RestParameter> parameters, HashSet<int> unreachable, string route, HashSet<string> reportedPlaceholders, Action<SignWeaveDescriptor, string>? report)
+    {
+        var parts = RouteTemplate.Parse(route);
+        // The parameter whose value is written into the placeholder; -1 for none.
+        int IndexOf(RoutePart part)
+        {
+            for (var i = 0; i < parameters.Count; i++)
+            {
+                var p = parameters[i];
+                var fills = p.Location == RestParameterLocation.Path
+                    ? RouteTemplate.Names(part, p.BinderName ?? p.Name)
+                    : p.FillsPlaceholder is { } filled && RouteTemplate.Names(part, filled);
+                if (fills && !unreachable.Contains(i))
+                    return i;
+            }
+            return -1;
+        }
+
+        var slots = RouteTemplate.Slots(
+            parts,
+            takesValue: part => IndexOf(part) >= 0,
+            mayHaveNoValue: part => (part.IsOptional || part.HasDefault || part.IsCatchAll)
+                && parameters[IndexOf(part)] is var p && (p.IsNullable || !p.IsRequired));
+        foreach (var slot in slots)
+        {
+            if (slot is { CanBeLeftOut: false } && IndexOf(slot.Part) is var index && !parameters[index].IsRequired)
+                parameters[index] = parameters[index] with { IsRequired = true };
+        }
+
+        // A placeholder nothing fills. Where the route matches without it, the clients leave it
+        // out. Where it does not, it is sent as written (ADR 0028), which reaches the route
+        // with a value nobody chose: that is reported, once per placeholder.
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (parts[i].ParameterName is { } name && slots[i] is null && reportedPlaceholders.Add(name))
+            {
+                report?.Invoke(
+                    DiagnosticCatalog.PlaceholderWithoutValue,
+                    $"Nothing fills the placeholder '{{{name}}}' of the route '{route}': the action has no parameter for it, and the route does not match without it. "
+                    + "It is sent as written. Give the action a parameter of that name, or take the placeholder out of the template.");
+            }
+        }
     }
 
     /// <summary>

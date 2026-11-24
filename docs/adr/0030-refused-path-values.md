@@ -62,3 +62,22 @@ Two more values leave the route in the same way:
   - .NET: path values with free text and path parameters that admit null change, and a client class with such a value gains the checks it calls.
 - **Query values are not affected.** They are not part of the path.
 - **A value with a `/` in a plain segment is still sent as `%2F`,** which ASP.NET Core does not decode (ADR 0028). That is a wrong value for the action, not another route.
+
+## Addendum (2026-11-24): a placeholder behind a dot, and parameters the route needs
+
+Decision 2 says a segment can be left out only at the end of the path. Two things were missing (#177); `OptionalPlaceholderRoundTripTests` pins what ASP.NET Core does.
+
+1. **An optional placeholder behind a dot is left out together with the dot.** For `files/{name}.{ext?}` the framework matches `files/report` with `ext` absent and does not match `files/report.`, which is what the clients requested. It is the one place where the framework accepts an optional placeholder that shares its segment: at the segment's end, behind a single dot that follows another placeholder. `RouteSlot.Separator` says what goes with a value that is left out: `/` or `.`.
+2. **Such a placeholder can be left out wherever its segment stands:** `docs/{name}.{ext?}/meta` matches `docs/a/meta`. It takes no part in the rule that a segment is left out only together with every later one.
+3. **Without it, the placeholder before the dot is its segment alone,** so that value is checked like a whole segment and must not be `.` or `..` (decision 3), also in a call that passes the second value.
+4. **A default value does not make a part of a segment one the route matches without.** `typed/{name}.{ext=txt}` does not match `typed/q`. Any placeholder that shares its segment, other than the optional one behind a dot, is needed.
+5. **A path parameter the route needs is a required parameter.** For `mid/{x?}/tail`, `def/{x=1}/tail` and `typed/{name}.{ext=txt}` the action lets the caller pass no value and the route does not match without one. The clients refused such a call when it was made; now the extractor sets `RestParameter.IsRequired` from the same analysis (`RouteTemplate.Slots`), so the signature says it and the call does not compile. Whether the parameter admits null is unchanged, and null is still refused at run time.
+
+6. **A placeholder without a parameter that the route matches without is left out,** with the `/` or the `.` before it: `fmt/{id}.{format?}` for an action that has no `format` parameter is requested as `fmt/5`, where the clients sent `fmt/5.{format?}`, and the server took the placeholder's own text for the value. The same holds for an optional, default-valued or catch-all segment at the end of the path that no parameter fills. Before a segment whose parameter may have a value it stays, since that value needs it.
+7. **A placeholder without a parameter that the route needs is sent as written,** as ADR 0028 decided, and is now reported with `SW2012`: the request reaches the route with a value nobody chose.
+
+Consequences:
+
+- **Breaking:** such a parameter is no longer optional and so stands before the optional ones and the body in the signature. .NET: `MidAsync(string? x = null)` is `MidAsync(string? x)`, `DefAsync(int? x = null)` is `DefAsync(int x)`.
+- **A request that got a 404 now reaches the action:** `files/report.` is `files/report`.
+- **`.` and `..` are refused for the value before an optional placeholder behind a dot,** also together with a second value, where `..` + `.txt` would have been a possible path.
