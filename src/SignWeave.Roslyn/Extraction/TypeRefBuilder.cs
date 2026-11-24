@@ -75,6 +75,10 @@ internal static class TypeRefBuilder
         };
     }
 
+    /// <summary>Whether the model has a primitive for the type: a number, a string, a date, a <c>Guid</c> and the like.</summary>
+    public static bool IsPrimitive(ITypeSymbol symbol)
+        => ResolvePrimitive(symbol) is not null || (symbol is INamedTypeSymbol named && ResolvePrimitiveByFullName(named) is not null);
+
     private static PrimitiveKind? ResolvePrimitive(ITypeSymbol symbol) => symbol.SpecialType switch
     {
         SpecialType.System_Boolean => PrimitiveKind.Boolean,

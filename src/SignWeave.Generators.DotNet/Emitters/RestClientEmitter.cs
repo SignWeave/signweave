@@ -225,6 +225,14 @@ internal static class RestClientEmitter
         var send = $"        var {response} = await {http}.SendAsync({request}{completion}, {ct}).ConfigureAwait(false);";
         switch (op.Method)
         {
+            // A JSON body on a method that usually has none (#172): the action reads it all the
+            // same, so it is sent. HttpClient's GetAsync and DeleteAsync take no content.
+            case RestMethod.Get or RestMethod.Delete or RestMethod.Head or RestMethod.Options when op.Body is not null:
+                sb.AppendLine($"        var {content} = new global::System.Net.Http.ByteArrayContent(global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes({names.Body}, {json}));");
+                sb.AppendLine($"        {content}.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue(\"application/json\");");
+                sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url}) {{ Content = {content} }};");
+                sb.AppendLine(send);
+                break;
             case RestMethod.Get:
                 sb.AppendLine($"        var {response} = await {http}.GetAsync({url}{completion}, {ct}).ConfigureAwait(false);");
                 break;

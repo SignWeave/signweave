@@ -260,4 +260,132 @@ internal static class InlineBackends
             [HttpGet] public string[] All() => ["lower"];
         }
         """;
+
+    /// <summary>
+    /// #172: types the framework reads from one text with the backend's own code, and a model
+    /// binder of the backend's own. Part of <see cref="InferredBinding"/> and of the facts about it.
+    /// </summary>
+    public const string BindingTypes = """
+        public record Item(int Id);
+
+        public enum Kind
+        {
+            One,
+            Two,
+        }
+
+        // Read from one text: a TryParse method.
+        public class Tag
+        {
+            public string Text = "";
+
+            public static bool TryParse(string? text, out Tag tag)
+            {
+                tag = new Tag { Text = text ?? "" };
+                return true;
+            }
+        }
+
+        // IParsable<T>, implemented explicitly: no public method says so.
+        public class Code : IParsable<Code>
+        {
+            public string Text = "";
+
+            static Code IParsable<Code>.Parse(string s, IFormatProvider? provider) => new() { Text = s };
+
+            static bool IParsable<Code>.TryParse(string? s, IFormatProvider? provider, out Code result)
+            {
+                result = new() { Text = s ?? "" };
+                return true;
+            }
+        }
+
+        // A type converter.
+        [System.ComponentModel.TypeConverter(typeof(ColourConverter))]
+        public class Colour
+        {
+            public string Text = "";
+        }
+
+        public class ColourConverter : System.ComponentModel.TypeConverter
+        {
+            public override bool CanConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, Type sourceType) => sourceType == typeof(string);
+
+            public override object? ConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object value)
+                => new Colour { Text = (string)value };
+        }
+
+        // A model binder of the backend's own: the value under the parameter's name, in upper case.
+        public class UpperBinder : Microsoft.AspNetCore.Mvc.ModelBinding.IModelBinder
+        {
+            public Task BindModelAsync(Microsoft.AspNetCore.Mvc.ModelBinding.ModelBindingContext context)
+            {
+                var text = (context.ValueProvider.GetValue(context.ModelName).FirstValue ?? "nothing").ToUpperInvariant();
+                var model = Activator.CreateInstance(context.ModelType)!;
+                context.ModelType.GetField("Text")!.SetValue(model, text);
+                context.Result = Microsoft.AspNetCore.Mvc.ModelBinding.ModelBindingResult.Success(model);
+                return Task.CompletedTask;
+            }
+        }
+
+        public class Label
+        {
+            public string Text = "";
+        }
+
+        [ModelBinder(typeof(UpperBinder))]
+        public class Marked
+        {
+            public string Text = "";
+        }
+
+        """;
+
+    /// <summary>#172: actions with the parameters of <see cref="BindingTypes"/>, none of which names a source.</summary>
+    public const string TextActions = """
+            // Read from one text: the route when the name is there, else the query.
+            [HttpGet("tag/{tag}")] public string[] ByTag(Tag tag) => [$"ByTag {tag.Text}"];
+            [HttpPost("tag")] public string[] PostTag(Tag tag) => [$"PostTag {tag.Text}"];
+            [HttpGet("code/{code}")] public string[] ByCode(Code code) => [$"ByCode {code.Text}"];
+            [HttpPost("code")] public string[] PostCode(Code code) => [$"PostCode {code.Text}"];
+            [HttpGet("colour/{colour}")] public string[] ByColour(Colour colour) => [$"ByColour {colour.Text}"];
+            [HttpPost("colour")] public string[] PostColour(Colour colour) => [$"PostColour {colour.Text}"];
+
+            // A model binder of its own: the binder is the source, never the body.
+            [HttpPost("label/{label}")] public string[] ByLabel([ModelBinder(typeof(UpperBinder))] Label label) => [$"ByLabel {label.Text}"];
+            [HttpPost("label")] public string[] PostLabel([ModelBinder(typeof(UpperBinder))] Label label) => [$"PostLabel {label.Text}"];
+            [HttpPost("marked")] public string[] PostMarked(Marked marked) => [$"PostMarked {marked.Text}"];
+
+        """;
+
+    /// <summary>#172: where <c>[ApiController]</c> reads a parameter from that names no source.</summary>
+    public const string InferredBinding = """
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        """ + BindingTypes + """
+        [ApiController, Route("api")]
+        public class ThingsController : ControllerBase
+        {
+            // A complex type whose name is in the route.
+            [HttpPut("blobs/{data}")] public string[] Put(byte[] data) => [$"Put {data.Length} bytes"];
+            [HttpPost("named/{item}")] public string[] Named(Item item) => [$"Named {item.Id}"];
+
+            // A complex type on a method that usually has no body.
+            [HttpGet("search")] public string[] Search(Item item) => [$"Search {item.Id}"];
+            [HttpGet("many")] public string[] Many(int[] ids) => [$"Many {string.Join("+", ids)}"];
+            [HttpGet("explicit")] public string[] Explicit([FromBody] Item item) => [$"Explicit {item.Id}"];
+            [HttpDelete("gone")] public string[] Gone(Item item) => [$"Gone {item.Id}"];
+
+            // Next to a value from the route.
+            [HttpPost("save/{id}")] public string[] Save(int id, Item item) => [$"Save {id} {item.Id}"];
+
+            // A type the framework converts from a string: the route, else the query.
+            [HttpGet("kind/{kind}")] public string[] ByKind(Kind kind) => [$"ByKind {kind}"];
+            [HttpPost("kind")] public string[] PostKind(Kind kind) => [$"PostKind {kind}"];
+
+        """ + TextActions + """
+        }
+        """;
 }

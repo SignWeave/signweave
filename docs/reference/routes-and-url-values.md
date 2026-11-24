@@ -108,6 +108,23 @@ A parameter of an action is a parameter of the client method when a request supp
 - **A service that is injected without an attribute:** since .NET 7 a registered service needs no `[FromServices]`. A parameter whose type is an interface or an abstract class, without a polymorphism declaration (`[JsonPolymorphic]`, `[JsonDerivedType]`) and without an attribute that names a source, is taken for one: neither the serializer nor model binding can create such a type, so a request cannot supply it. Collection interfaces (`IReadOnlyList<T>`, `IDictionary<,>`) are parameters like any other.
 - **Not recognised:** a service of a concrete class, such as a `DbContext`. The container's registrations are not read, so such a parameter is taken for a parameter of the request (#229). Mark it `[FromServices]`.
 
+### Where a parameter is read from
+
+An attribute that names a source decides: `[FromRoute]`, `[FromQuery]`, `[FromHeader]`, `[FromBody]`, `[FromForm]`. Without one, a controller with `[ApiController]` (on the class, a base class or the assembly) lets the framework infer the source, and the client sends the value where the framework reads it:
+
+| The parameter | Read from | In the client method |
+|---|---|---|
+| has a complex type | the request body, on every HTTP method, also when its name is a route placeholder | the body |
+| has another type, and its name is a route placeholder | the route | a path parameter |
+| anything else | the query | a query parameter |
+
+- **Complex** is what MVC calls complex: a type it cannot convert from one string. Classes, records, arrays (`byte[]` among them), collections, tuples and `object` are complex. Not complex are an enum, the simple types of the base class library (numbers, `string`, `Guid`, `Version`, the date and time types, `Uri`), and a type the backend's own code parses, as below.
+- **A type the backend parses itself is a `string` in the client:** one with a public static `TryParse(string, out T)` (with or without an `IFormatProvider`), one that implements `IParsable<T>` (an explicit implementation counts), and one with a `[TypeConverter]` on itself or a base class. The framework hands the text of the route or query value to that code, and only it knows which texts it takes, so the caller passes that text. This holds with and without `[ApiController]`.
+- **A model binder of its own** (`[ModelBinder(typeof(X))]` on the parameter, on its type or on a base of the type) is the parameter's source. Such a parameter is never an inferred body; it is the path or query parameter it would be otherwise.
+- **A body whose name is a route placeholder:** for `[HttpPost("{item}")] Save(Item item)` the client sends `item` as the body. Nothing fills the placeholder then, and it is sent as written (`/items/{item}`), which the route still matches; warning `SW2012` says so. Put `[FromRoute]` on the parameter to read it from the route.
+- **A body on `GET` or `HEAD`:** `[HttpGet] Search(Filter filter)` and `[HttpGet] Get(int[] ids)` read a body, and so does an explicit `[FromBody]` there. A browser cannot send one: `fetch` refuses a body on these methods. In `typescript`, `vue` and `react` such an operation is left out of the client. The .NET client keeps it and sends the body; on .NET Framework `HttpClient` refuses that too. Warning `SW2013` reports the action for every target. Read the parameter from the query (`[FromQuery]`) instead.
+- **Without `[ApiController]`** the framework infers nothing and never reads a body without `[FromBody]`. The clients do not follow that yet: a complex parameter without an attribute is sent as the body on `POST`, `PUT` and `PATCH` (#230). Say `[FromBody]` or `[FromQuery]`.
+
 ## Lower-case paths (`routeOptions.lowercaseUrls`)
 
 A [route token](#route-tokens) is replaced by a name as it is written, so `[Route("api/[controller]")]` on `OrdersController` gives `/api/Orders`. ASP.NET Core matches paths without regard to case, so that works. If the backend sets `RouteOptions.LowercaseUrls` and you want the client to send the paths the backend generates itself (the ones in its OpenAPI document, its logs and its redirects), mirror the setting:

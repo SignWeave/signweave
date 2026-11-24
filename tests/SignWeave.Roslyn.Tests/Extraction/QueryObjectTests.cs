@@ -480,7 +480,8 @@ public sealed class QueryObjectTests
     // ── What is not a query object ──
 
     [Theory]
-    [InlineData("[HttpGet] public ActionResult<Dto> List(Filter filter) => default!;")]
+    // Without an attribute [ApiController] reads an object from the body, on every HTTP method (#172).
+    [InlineData("[HttpDelete] public ActionResult<Dto> List(Filter filter) => default!;")]
     [InlineData("[HttpPost] public ActionResult<Dto> List(Filter filter) => default!;")]
     [InlineData("[HttpPost] public ActionResult<Dto> List([FromBody] Filter filter) => default!;")]
     [InlineData("[HttpGet] public ActionResult<Dto> List([FromQuery] List<Sorting> sorts) => default!;")]

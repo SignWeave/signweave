@@ -43,6 +43,14 @@ internal sealed class InlineBackend : IAsyncDisposable
             .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
             .ToList());
 
+    // An assembly that is loaded from memory is not found by its name, which is how the
+    // framework looks up a type that an attribute names as text: the converter of a
+    // [TypeConverter]. The backends are handed out here.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Assembly> Loaded = new(StringComparer.Ordinal);
+
+    static InlineBackend()
+        => AppDomain.CurrentDomain.AssemblyResolve += (_, args) => Loaded.TryGetValue(args.Name, out var assembly) ? assembly : null;
+
     private readonly WebApplication _app;
 
     private InlineBackend(WebApplication app)
@@ -119,6 +127,7 @@ internal sealed class InlineBackend : IAsyncDisposable
         var emitted = Compile(source).Emit(image);
         Xunit.Assert.True(emitted.Success, "The backend could not be emitted:\n" + string.Join("\n", emitted.Diagnostics));
         var assembly = Assembly.Load(image.ToArray());
+        Loaded[assembly.FullName!] = assembly;
 
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();

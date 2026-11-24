@@ -415,6 +415,10 @@ internal static class RestExtractor
         // The query parameters as model binding reads them: their keys, and the objects among them.
         var queryBindings = new List<(int Index, string BinderName, QueryObject? Object)>();
         RestBody? body = null;
+        // The parameter the body is, and whether [ApiController] inferred that or [FromBody] says it.
+        (IParameterSymbol Parameter, bool IsInferred)? bodyParameter = null;
+        // What is reported for an inferred body, once it is known that the operation stays.
+        var unfilled = new List<string>();
 
         foreach (var param in method.Parameters)
         {
@@ -424,6 +428,7 @@ internal static class RestExtractor
             // [FromBody]?
             if (HasAttribute(param, FromBodyAttributeFullName))
             {
+                bodyParameter = (param, IsInferred: false);
                 body = new RestBody
                 {
                     Type = TypeRefBuilder.Build(param.Type, registry),
@@ -444,6 +449,31 @@ internal static class RestExtractor
             // The name model binding reads the value under: an explicit one, else the parameter's (#209).
             var binderName = QueryObjects.ExplicitName(param) ?? param.Name;
 
+            // Implicit, under [ApiController] (#172): the framework infers the source in this
+            // order, whatever the HTTP method. A complex type is read from the body, also when
+            // the parameter's name is a placeholder of the route.
+            // A parameter with a model binder of its own has that for its source, and the
+            // binder reads the route and the query, so nothing is inferred for it.
+            if (location is null && isApiController && !HasOwnModelBinder(param) && ComplexTypes.IsComplex(param.Type))
+            {
+                var typeName = param.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+                if (routeParamNames.TryGetValue(param.Name, out var placeholder))
+                {
+                    unfilled.Add(
+                        $"'{param.Name}' is read from the request body, not from the route: [ApiController] reads a parameter of a complex type ({typeName}) "
+                        + $"from the body, whatever its name. Nothing fills the placeholder '{{{placeholder}}}', so it is sent as written. "
+                        + "Add [FromRoute] to read the parameter from the route, or take the placeholder out of the template.");
+                }
+
+                bodyParameter ??= (param, IsInferred: true);
+                body ??= new RestBody
+                {
+                    Type = TypeRefBuilder.Build(param.Type, registry),
+                    ContentType = "application/json",
+                };
+                continue;
+            }
+
             // Implicit: route-template name match → Path. Which name is matched depends on the
             // controller (#209): [ApiController] decides the source by the parameter's own name
             // and then reads under the explicit one; a plain controller has no source and looks
@@ -451,8 +481,8 @@ internal static class RestExtractor
             if (location is null && routeParamNames.Contains(isApiController ? param.Name : binderName))
                 location = RestParameterLocation.Path;
 
-            // Implicit: complex type on body-friendly methods → body.
-            if (location is null && IsComplexType(param.Type) && IsBodyMethod(httpMethod.Value))
+            // Implicit, on a controller without [ApiController]: complex type on body-friendly methods → body.
+            if (location is null && !isApiController && IsComplexType(param.Type) && IsBodyMethod(httpMethod.Value))
             {
                 body ??= new RestBody
                 {
@@ -465,21 +495,50 @@ internal static class RestExtractor
             // Default: Query.
             location ??= RestParameterLocation.Query;
 
+            // A type the framework parses from one text with the backend's own code (TryParse,
+            // IParsable<T>, a type converter) is that text for a client: a string (#172).
+            var isText = ComplexTypes.IsReadFromText(param.Type);
+
             // An object under an explicit [FromQuery] is sent member by member (#29, ADR 0031).
             if (location == RestParameterLocation.Query)
-                queryBindings.Add((parameters.Count, binderName, QueryObjects.Read(param, registry)));
+                queryBindings.Add((parameters.Count, binderName, isText ? null : QueryObjects.Read(param, registry)));
 
             parameters.Add(new RestParameter
             {
                 Name = param.Name,
                 BinderName = binderName == param.Name ? null : binderName,
-                Type = TypeRefBuilder.Build(param.Type, registry),
+                Type = isText ? new PrimitiveRef(PrimitiveKind.String) : TypeRefBuilder.Build(param.Type, registry),
                 Location = location.Value,
                 IsRequired = NullabilityAnalyzer.IsRequired(param),
                 IsNullable = NullabilityAnalyzer.IsNullable(param),
                 DefaultValue = param.HasExplicitDefaultValue ? param.ExplicitDefaultValue : null,
             });
         }
+
+        // A body on GET or HEAD (#172). The framework reads it, a browser cannot send it: fetch
+        // refuses a body on these methods. The TypeScript family has no method that could work,
+        // so the operation is left out there; the .NET client sends the body.
+        if (bodyParameter is var (bodyOf, isInferred) && httpMethod.Value is RestMethod.Get or RestMethod.Head)
+        {
+            var verb = httpMethod.Value.ToString().ToUpperInvariant();
+            var typeName = bodyOf.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            var why = isInferred
+                ? $"[ApiController] reads a parameter of a complex type ({typeName}) from the body, whatever the HTTP method"
+                : "[FromBody] says so";
+            var keepsIt = filter.Adapter == SignWeave.Config.Adapters.DotNet;
+            report?.Invoke(
+                DiagnosticCatalog.BodyOnGet,
+                $"The action reads '{bodyOf.Name}' from the body of a {verb} request: {why}. The server answers a request without that body with an error, "
+                + $"and a browser cannot send one: fetch refuses a body on GET and HEAD. "
+                + (keepsIt
+                    ? "The .NET client sends the body; on .NET Framework HttpClient refuses it too, so there the method throws. "
+                    : "The operation is left out of the client. ")
+                + "Read the parameter from the query or the route ([FromQuery], [FromRoute]), or use another HTTP method.");
+            if (!keepsIt)
+                return null;
+        }
+        foreach (var message in unfilled)
+            report?.Invoke(DiagnosticCatalog.BodyParameterNamedInRoute, message);
 
         // Parameters whose value cannot reach the action as their own are no parameters of the
         // client method, and a placeholder nothing fills gets a value where one is at hand (#209).
@@ -825,6 +884,42 @@ internal static class RestExtractor
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Whether the parameter, or its type, names a model binder of its own:
+    /// <c>[ModelBinder(typeof(X))]</c> or <c>[ModelBinder(BinderType = typeof(X))]</c>. The
+    /// framework's source for such a parameter is the binder, never the body (#172).
+    /// </summary>
+    private static bool HasOwnModelBinder(IParameterSymbol param)
+    {
+        const string ModelBinder = "Microsoft.AspNetCore.Mvc.ModelBinderAttribute";
+        static bool Is(INamedTypeSymbol? type)
+        {
+            for (var current = type; current is not null; current = current.BaseType)
+            {
+                if (current.ToDisplayString() == ModelBinder)
+                    return true;
+            }
+            return false;
+        }
+
+        static bool NamesBinder(AttributeData attribute)
+            => Is(attribute.AttributeClass)
+                && (attribute.ConstructorArguments.Any(a => a.Kind == TypedConstantKind.Type && a.Value is not null)
+                    || attribute.NamedArguments.Any(n => n.Key == "BinderType" && n.Value.Value is not null));
+
+        if (InheritedAttributes.Of(param).Any(NamesBinder))
+            return true;
+
+        // On the type, where it applies to every parameter of that type; inherited by a derived type.
+        var type = param.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlying] } ? underlying : param.Type;
+        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
+        {
+            if (current.GetAttributes().Any(NamesBinder))
+                return true;
+        }
+        return false;
     }
 
     private static bool IsBodyMethod(RestMethod method) => method is RestMethod.Post or RestMethod.Put or RestMethod.Patch;

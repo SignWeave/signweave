@@ -95,9 +95,20 @@ public sealed class ServerOnlyParameterTests
     [Fact]
     public void Other_Framework_Types_Are_Ordinary_Parameters()
     {
+        var result = Extract("""[HttpGet] public int Get([FromQuery] HostString host) => 1;""");
+
+        Assert.Equal(["host"], result.Model.Rest.Single().Operations.Single().Parameters.Select(p => p.Name));
+        Assert.Contains(result.Diagnostics, d => d.Code == "SW4002");
+    }
+
+    [Fact]
+    public void A_Framework_Type_With_A_Type_Converter_Is_Its_Text()
+    {
+        // #172: PathString has a type converter, so the framework reads it from one string.
         var result = Extract("""[HttpGet] public int Get([FromQuery] PathString path) => 1;""");
 
-        Assert.Equal(["path"], result.Model.Rest.Single().Operations.Single().Parameters.Select(p => p.Name));
-        Assert.Contains(result.Diagnostics, d => d.Code == "SW4002");
+        var parameter = Assert.Single(result.Model.Rest.Single().Operations.Single().Parameters);
+        Assert.Equal(new SignWeave.Core.IR.PrimitiveRef(SignWeave.Core.IR.PrimitiveKind.String), parameter.Type);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW4002");
     }
 }
