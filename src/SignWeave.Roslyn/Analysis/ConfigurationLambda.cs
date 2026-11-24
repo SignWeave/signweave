@@ -13,13 +13,23 @@ internal static class ConfigurationLambda
 {
     /// <summary>
     /// The body of <paramref name="lambda"/>, then the bodies of the helpers it calls, one level
-    /// deep: a method or local function the call binds to, or, when the semantic model cannot
-    /// bind it (an incomplete reference set), every method, local function and lambda-valued
-    /// variable of that name in the compilation. Empty when the argument is not a lambda.
+    /// deep. Empty when the argument is not a lambda.
+    /// <list type="bullet">
+    ///   <item>A call that binds to a method or local function of the source: its body.</item>
+    ///   <item>A call of a lambda-valued variable (it binds to the delegate's <c>Invoke</c>): the
+    ///   lambda assigned to that variable.</item>
+    ///   <item>A call that binds to anything else, a method of the framework or of a package
+    ///   (<c>options.Converters.Add(…)</c>, <c>options.Filters.Add(…)</c>): nothing. It is no
+    ///   helper of the backend, and a source method that happens to have its name is not what
+    ///   is called (#186).</item>
+    ///   <item>A call the semantic model cannot bind (an incomplete reference set): every
+    ///   method, local function and lambda-valued variable of that name in the compilation.</item>
+    /// </list>
     /// </summary>
     /// <remarks>
-    /// The name fallback can pick up a same-named helper in another file. That is accepted: two
-    /// helpers of one name with conflicting settings in one project are implausible.
+    /// The name fallback can pick up a same-named helper in another file. That is accepted for
+    /// a call that does not bind: two helpers of one name with conflicting settings in one
+    /// project are implausible, and without it a build with missing references detects nothing.
     /// </remarks>
     public static IEnumerable<SyntaxNode> Bodies(ExpressionSyntax lambda, SemanticModel semanticModel)
         => LambdaBody(lambda) is { } body ? WithHelpers(body, semanticModel) : [];
@@ -82,26 +92,33 @@ internal static class ConfigurationLambda
 
         foreach (var nestedInvocation in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
         {
-            var resolvedAny = false;
-            if (semanticModel.GetSymbolInfo(nestedInvocation).Symbol is IMethodSymbol { DeclaringSyntaxReferences.Length: > 0 } method)
+            if (semanticModel.GetSymbolInfo(nestedInvocation).Symbol is IMethodSymbol method)
             {
-                foreach (var syntaxRef in method.DeclaringSyntaxReferences)
+                // The call binds: only what it binds to is followed, and only in the source.
+                var declarations = method.MethodKind == MethodKind.DelegateInvoke
+                    ? DelegateDeclarations(nestedInvocation, semanticModel)
+                    : method.DeclaringSyntaxReferences;
+                foreach (var declaration in declarations)
                 {
-                    if (CallableBody(syntaxRef.GetSyntax()) is { } helperBody)
-                    {
-                        resolvedAny = true;
+                    if (CallableBody(declaration.GetSyntax()) is { } helperBody)
                         yield return helperBody;
-                    }
                 }
-            }
-
-            if (resolvedAny)
                 continue;
+            }
 
             foreach (var helperBody in BodiesByName(nestedInvocation, semanticModel.Compilation))
                 yield return helperBody;
         }
     }
+
+    /// <summary>
+    /// Where the variable is declared whose value a delegate call runs:
+    /// <c>configure(o.X)</c> for <c>Action&lt;T&gt; configure = o =&gt; …;</c>, a local or a field.
+    /// </summary>
+    private static IEnumerable<SyntaxReference> DelegateDeclarations(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
+        => semanticModel.GetSymbolInfo(invocation.Expression).Symbol is (ILocalSymbol or IFieldSymbol) and { } variable
+            ? variable.DeclaringSyntaxReferences
+            : [];
 
     private static IEnumerable<SyntaxNode> BodiesByName(InvocationExpressionSyntax invocation, Compilation compilation)
     {
@@ -138,9 +155,13 @@ internal static class ConfigurationLambda
         }
     }
 
-    /// <summary>The block or expression body of a method or local function declaration.</summary>
+    /// <summary>
+    /// The block or expression body of a method or local function declaration, or the body of
+    /// the lambda a variable is initialized with.
+    /// </summary>
     private static SyntaxNode? CallableBody(SyntaxNode node) => node switch
     {
+        VariableDeclaratorSyntax { Initializer.Value: { } value } => LambdaBody(value),
         MethodDeclarationSyntax { Body: { } body } => body,
         MethodDeclarationSyntax { ExpressionBody.Expression: { } expression } => expression,
         LocalFunctionStatementSyntax { Body: { } body } => body,

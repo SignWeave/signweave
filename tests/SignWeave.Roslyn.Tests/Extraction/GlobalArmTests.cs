@@ -395,4 +395,20 @@ public sealed class GlobalArmTests
         Assert.Contains(result.Model.Types, t => t.Name == "ProblemDetails");
         Assert.DoesNotContain(result.Diagnostics, d => d.Code is "SW5004" or "SW4002");
     }
+
+    [Fact]
+    public void A_Framework_Call_In_The_Options_Lambda_Does_Not_Pull_In_A_Source_Method_Of_That_Name()
+    {
+        // #186: options.Filters.Add(…) binds to the framework's FilterCollection.Add. A method
+        // of the backend that is also called Add, and adds a response type to some other
+        // collection, is no helper of the lambda.
+        var result = Extract(
+            "services.AddControllers(options => options.Filters.Add(new Microsoft.AspNetCore.Mvc.RequireHttpsAttribute()));",
+            helpers: """
+                private static readonly FilterCollection Unused = new();
+                public static void Add() => Unused.Add(new ProducesResponseTypeAttribute(typeof(ErrorInfo), 500));
+                """);
+
+        Assert.Equal(["200:Order"], Arms(result, "Get"));
+    }
 }

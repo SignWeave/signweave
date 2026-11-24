@@ -161,6 +161,7 @@ internal static class JsonOptionsDetector
             return;
 
         // The lambda's own body, then the helpers it delegates to (e.g. `o => ConfigureJson(o.X)`).
+        // A call into the framework (`o.X.Converters.Add(…)`) is no helper and is not followed (#186).
         foreach (var body in ConfigurationLambda.Bodies(invocation.ArgumentList.Arguments[0].Expression, semanticModel))
             AbsorbBody(body, findings);
     }

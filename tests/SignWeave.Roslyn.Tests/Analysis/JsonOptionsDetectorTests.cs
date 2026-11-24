@@ -607,4 +607,119 @@ public sealed class JsonOptionsDetectorTests
         Assert.True(context.Rest.StringEnumsEnabled);
         Assert.Single(warnings); // only the SignalR surface warns (no SignalR registration present)
     }
+
+    // ── #186: a call is followed only when it goes to a method of the backend's source ──
+
+    private const string UnrelatedAdd = """
+        public sealed class Registry
+        {
+            private readonly System.Text.Json.JsonSerializerOptions _other = new();
+
+            // Not what the lambda calls: Converters.Add is the framework's.
+            public void Add()
+            {
+                _other.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower;
+                _other.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
+                _other.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.SnakeCaseLower));
+            }
+        }
+
+        public sealed class OwnConverter : System.Text.Json.Serialization.JsonConverter<int>
+        {
+            public override int Read(ref System.Text.Json.Utf8JsonReader reader, System.Type typeToConvert, System.Text.Json.JsonSerializerOptions options) => 0;
+            public override void Write(System.Text.Json.Utf8JsonWriter writer, int value, System.Text.Json.JsonSerializerOptions options) { }
+        }
+        """;
+
+    [Fact]
+    public void A_Call_That_Binds_To_A_Framework_Method_Does_Not_Pull_In_A_Source_Method_Of_That_Name()
+    {
+        // o.JsonSerializerOptions.Converters.Add(…) binds to ICollection<JsonConverter>.Add, a
+        // metadata symbol. The name fallback took every source method named Add for a helper.
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new OwnConverter()));
+            builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new OwnConverter()));
+            builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new OwnConverter()));
+
+            """ + UnrelatedAdd);
+        // CS8805: top-level statements in a library, as in the other tests of this class.
+        Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error && d.Id != "CS8805"));
+
+        var (context, warnings) = JsonOptionsDetector.Detect(compilation);
+
+        // The framework's defaults for a registration without a policy (ADR 0015), not the
+        // settings of the unrelated method.
+        Assert.Equal(NamingConvention.CamelCase, context.Rest.PropertyNaming);
+        Assert.False(context.Rest.StringEnumsEnabled);
+        Assert.Equal(IgnoreCondition.Never, context.Rest.DefaultIgnoreCondition);
+        Assert.Equal(NamingConvention.CamelCase, context.SignalR.PropertyNaming);
+        Assert.False(context.SignalR.StringEnumsEnabled);
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public void A_Call_That_Binds_To_A_Source_Method_Is_Still_Followed_Next_To_A_Framework_Call()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o =>
+            {
+                o.JsonSerializerOptions.Converters.Add(new OwnConverter());
+                Naming.Apply(o.JsonSerializerOptions);
+            });
+
+            public static class Naming
+            {
+                public static void Apply(JsonSerializerOptions o) => o.PropertyNamingPolicy = JsonNamingPolicy.KebabCaseLower;
+            }
+
+            """ + UnrelatedAdd);
+        // CS8805: top-level statements in a library, as in the other tests of this class.
+        Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error && d.Id != "CS8805"));
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.KebabCase, context.Rest.PropertyNaming);
+        Assert.False(context.Rest.StringEnumsEnabled);
+    }
+
+    [Fact]
+    public void A_Lambda_Valued_Variable_Is_Followed_Through_Its_Binding_And_Not_By_Its_Name()
+    {
+        // The call binds to the delegate's Invoke, a metadata symbol. The lambda it runs is the
+        // one assigned to the variable that is called, not any variable of that name.
+        var compilation = CompilationFixture.Build("""
+            using System;
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+
+            var builder = WebApplication.CreateBuilder(args);
+            Action<JsonSerializerOptions> configure = o => o.PropertyNamingPolicy = JsonNamingPolicy.KebabCaseLower;
+            builder.Services.AddControllers().AddJsonOptions(o => configure(o.JsonSerializerOptions));
+
+            public static class Elsewhere
+            {
+                public static void Run()
+                {
+                    Action<JsonSerializerOptions> configure = o => o.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+                    configure(new JsonSerializerOptions());
+                }
+            }
+            """);
+        // CS8805: top-level statements in a library, as in the other tests of this class.
+        Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error && d.Id != "CS8805"));
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(NamingConvention.KebabCase, context.Rest.PropertyNaming);
+    }
 }
