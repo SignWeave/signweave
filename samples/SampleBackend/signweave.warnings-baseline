@@ -4,3 +4,5 @@
 # Ping.Forget is IActionResult without an annotation on purpose: the sample shows what a client
 # makes of an action that says nothing about its responses.
 SW2006 Ping.Forget
+# The health check is a minimal API endpoint on purpose: no client calls it.
+SW2021 MinimalApis

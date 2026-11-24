@@ -97,6 +97,10 @@ public static class SymbolExtractor
         warnings.AddRange(jsonWarnings.Where(w => (w.Descriptor != DiagnosticCatalog.NoJsonRegistration && w.Descriptor != DiagnosticCatalog.NamingPolicyUnreadable)
             || (w.Subject.StartsWith("serialization.signalR", StringComparison.Ordinal) ? discovery.Hubs.Count > 0 : discovery.Controllers.Count > 0)));
 
+        // Minimal API endpoints are not read; a backend that has some is told so, once (#60).
+        if (Analysis.MinimalApiDetector.Report(compilation) is { } minimalApis)
+            warnings.Add(minimalApis);
+
         var registry = new TypeRegistry();
         var filter = new FilterContext(options.Target, options.Config);
 

@@ -94,6 +94,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What changes:** an operation under such an attribute, on the action, the controller or a base class, gains `{ status: 401 }` and `{ status: 403 }` (`Unauthorized`, `Forbidden`). One that returned a bare value returns a status-discriminated result. `[AllowAnonymous]` removes both, as before.
   - **To adapt:** handle the two arms where the call took the value or caught the exception.
   - An attribute of the backend's own that implements `IAuthorizeData` without deriving from `AuthorizeAttribute` was read already and is unchanged: 401 and 403.
+- All targets: a backend with minimal API endpoints gets the new warning `SW2021`. Such endpoints (`app.MapGet(…)`, `MapPost`, `MapPut`, `MapDelete`, `MapPatch`, `MapMethods`, `Map` with a handler, also on a `MapGroup`) were skipped without a word, so a backend that mixes them with controllers got an incomplete client and was not told. They are still not read. (#60)
+  - **One warning per run,** with the subject `MinimalApis`: how many endpoints there are, and the first three with their HTTP method and route, e.g. `GET /healthz, POST /api/notes, GET /api/v2/notes/{id:int} and 2 more`. The generated output is unchanged.
+  - **It fails a run with `--warnings-as-errors`,** and a run with a warnings baseline that does not have it. To adapt: add the line `SW2021 MinimalApis` to the baseline for endpoints no client calls, such as a health check, or move the endpoints a client is to call into a controller.
 
 ### Added
 - `signweave.yaml`: `responses.invalidModelState` (`validation` | `all` | `none`) says which operations of a controller with `[ApiController]` get the 400 arm of automatic model validation. It replaces what is detected in the backend's source (see BREAKING, #214).
