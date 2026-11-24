@@ -38,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **`files/{name}.{ext?}` without a value for `ext` requests `files/report`,** not `files/report.`, which ASP.NET Core answers with a 404. That holds wherever the segment stands (`docs/{name}.{ext?}/meta`). The value before the dot is then its segment alone, so `.` and `..` are refused for it like for any whole segment.
   - A placeholder at the end of the path (`opt/{id?}`, `last/{page=1}`) is unchanged: it stays optional and is left out without a value.
   - **A placeholder the action has no parameter for** is left out where the route matches without it: `fmt/{id}.{format?}` for `Get(int id)` requests `fmt/5`, not `fmt/5.{format?}`, and likewise an optional or default-valued segment at the end. Where the route needs it (`{tenant}/items` with the tenant read from the route data), it is still sent as written, and the warning `SW2012` now says so.
+- `typescript`, `vue`, `react`: an enum the server writes as a number is a const object and a type of the same name, where it was a `const enum`: `export const Priority = { Low: 0, High: 1 } as const; export type Priority = (typeof Priority)[keyof typeof Priority];`. A `const enum` is error TS1294 under `erasableSyntaxOnly` and cannot be inlined across files under `isolatedModules` and `verbatimModuleSyntax`. `Priority.Low` and the type `Priority` work as before. (#211, addendum to ADR 0023)
+  - **To adapt:**
+    - import the name as a value where you use its members: `import { Priority } from "./schema"`, not `import type`;
+    - the type is the union of the members' numbers, so a `number` is no longer assignable to it: check or cast a number that comes from elsewhere (`value as Priority`);
+    - a member is no type of its own: write `typeof Priority.Low` where you wrote `Priority.Low` as a type.
+  - **A `[Flags]` enum is typed `number`,** because a combination of flags is the number of no member. The model marks such an enum with `EnumType.IsFlags`.
+  - The members' doc comments are carried over to the object.
 
 ### Added
 - `signweave.yaml`: `routeOptions.suppressAsyncSuffixInActionNames` (default `true`), for a backend that sets `MvcOptions.SuppressAsyncSuffixInActionNames = false`. It decides what the `[action]` route token stands for (see Fixed, #57).

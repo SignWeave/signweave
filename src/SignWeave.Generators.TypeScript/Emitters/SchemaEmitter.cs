@@ -258,12 +258,21 @@ internal static class SchemaEmitter
                 break;
 
             case IntegerEnumWireFormat:
-                sb.Append("export const enum ").Append(name).AppendLine(" {");
+                // A const object for the names and a type for the numbers (#211, ADR 0023): callers
+                // write `Priority.Low` as with an enum, and nothing in it needs more than erasing
+                // the types, which a `const enum` does (erasableSyntaxOnly, isolatedModules).
+                sb.Append("export const ").Append(name).AppendLine(" = {");
                 foreach (var member in enumType.Members)
                 {
-                    sb.Append("    ").Append(member.Name).Append(" = ").Append(member.IntegerValue).AppendLine(",");
+                    DocComments.Append(sb, member.XmlDoc, obsolete: null, indent: "    ");
+                    sb.Append("    ").Append(TsSyntax.Key(member.Name)).Append(": ")
+                      .Append(member.IntegerValue.ToString(System.Globalization.CultureInfo.InvariantCulture)).AppendLine(",");
                 }
-                sb.AppendLine("}").AppendLine();
+                sb.AppendLine("} as const;");
+                DocComments.Append(sb, enumType.XmlDoc, enumType.Obsolete);
+                // A combination of flags is the number of no member, so a flags enum is any number.
+                sb.Append("export type ").Append(name).Append(" = ")
+                  .Append(enumType.IsFlags ? "number" : $"(typeof {name})[keyof typeof {name}]").AppendLine(";").AppendLine();
                 break;
         }
     }

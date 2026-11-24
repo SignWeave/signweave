@@ -36,7 +36,7 @@ System.Text.Json picks an enum converter in this order:
    - A property-level string converter writes names as written (explicit names first).
    - A subclass there is taken as written with `SW4003`, since a naming policy at property level isn't supported.
 4. **TypeScript:**
-   - A string enum is the union of its wire names; an integer enum is a `const enum`.
+   - A string enum is the union of its wire names; an integer enum is a `const enum` (replaced by a const object and a type, see the addendum of #211 below).
    - A field whose override differs from the enum's own format is typed as the literal union of the values on the wire at that field: the names as written, or the integer values.
 5. **.NET:**
    - The client mirrors the server. A string enum gets the type-level string converter; the options converter, when the backend registers one, still takes precedence with its policy.
@@ -53,3 +53,26 @@ System.Text.Json picks an enum converter in this order:
   - a field with a property-level converter changes its type in TypeScript.
   - Both used to be wrong on the wire.
 - **The STJ 9 dependency appears only where it's needed.**
+
+## Addendum: an integer enum in TypeScript is a const object and a type (#211)
+
+Decision 4 made an integer enum a `const enum`. That is not erasable syntax:
+
+- Under `erasableSyntaxOnly`, which Node's type stripping needs and newer project templates set, it is error TS1294.
+- Under `isolatedModules` and `verbatimModuleSyntax`, which Vite and esbuild projects use, a `const enum` of another file cannot be inlined, and bundlers treat it differently.
+
+**An integer enum is emitted as a const object for the names and a type for the numbers:**
+
+```ts
+export const Priority = {
+    Low: 0,
+    High: 1,
+} as const;
+export type Priority = (typeof Priority)[keyof typeof Priority];
+```
+
+- **`Priority.Low` and the type `Priority` keep working** for a caller. The object exists at run time, so the name is imported as a value where its members are used.
+- **The type is the union of the members' numbers.** A switch over the members is exhaustive, and a number that is no member is refused, where a numeric enum accepted every `number`. Two members with one number are two names of it; a negative number is a literal like any other.
+- **A `[Flags]` enum is typed `number`.** A combination (`Access.Read | Access.Write`) is the number of no member, so the union of the members would refuse what the server sends and reads. The IR says which enums these are: `EnumType.IsFlags` (IR addition). The object with the names is emitted all the same.
+- **Generated code never names a member.** The lookups for URL values (ADR 0029) are maps from and to the literals, and a field with a property-level converter is a union of literals, so nothing else in the output changes.
+- **Not kept:** a member as a type of its own (`Priority.Low` in a type position), which an enum has and an object does not; `typeof Priority.Low` says the same.

@@ -12,12 +12,7 @@ namespace SignWeave.Generators.TypeScript.Tests.Integration;
 /// </summary>
 public sealed class EnumRouteConstraintRoundTripTests
 {
-    // schema.ts declares an enum that is a number as a `const enum`, which the compiler refuses
-    // under erasableSyntaxOnly. That is not what these tests are about, so the enum is made an
-    // ambient declaration here, which that option allows.
-    private static readonly Lazy<IReadOnlyList<EmittedFile>> Files = new(() => RecordedRequests.Generate("IntegerEnumEcho.cs")
-        .Select(file => new EmittedFile(file.RelativePath, file.Contents.Replace("export const enum", "export declare const enum")))
-        .ToList());
+    private static readonly Lazy<IReadOnlyList<EmittedFile>> Files = new(() => RecordedRequests.Generate("IntegerEnumEcho.cs"));
 
     private const string Script = """
         import { createColoursClient } from "./rest-client";

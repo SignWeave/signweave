@@ -80,6 +80,13 @@ public sealed record EnumType : TypeDefinition
     public required EnumWireFormat WireFormat { get; init; }
 
     public required IReadOnlyList<EnumMember> Members { get; init; }
+
+    /// <summary>
+    /// The enum has <c>[Flags]</c>: a value is a combination of members, so it need not be the
+    /// number of one. An adapter whose type for an integer enum admits only the members' numbers
+    /// has to admit any number here (#211).
+    /// </summary>
+    public bool IsFlags { get; init; }
 }
 
 /// <summary>A discriminated union (polymorphic hierarchy with a tag property).</summary>

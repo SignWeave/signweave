@@ -15,6 +15,18 @@ The JSON a backend writes depends on how its serializers are configured, so Sign
 
 - **No registration at all** (no `AddControllers`, `AddControllersWithViews`, `AddMvc` or `AddJsonOptions` in the project SignWeave reads) is warning `SW1001` for REST: the names are then taken as written in C#. The same holds for SignalR without `AddSignalR` or `AddJsonProtocol`.
 - **Naming policies:** `CamelCase`, `SnakeCaseLower`, `KebabCaseLower` and `SnakeCaseUpper` of `JsonNamingPolicy` are recognised. Another policy, or one of your own, is not, and is mapped wrongly without a warning (#164); pin the policy as described below.
+- **An enum the server writes as a number** is, in TypeScript, a const object with the member names and a type of the same name with their numbers:
+
+  <!-- illustration: the generated form of an enum that is a number on the wire -->
+  ```ts
+  export const Priority = {
+      Low: 0,
+      High: 1,
+  } as const;
+  export type Priority = (typeof Priority)[keyof typeof Priority];
+  ```
+
+  A caller writes `Priority.Low` and types a value as `Priority`, as with an enum; it imports the name with `import { Priority }`, not `import type`, to use the members. Nothing in it needs more than erasing the types, so it compiles under `erasableSyntaxOnly`, `isolatedModules` and `verbatimModuleSyntax`. A `[Flags]` enum is typed `number`, because a combination of flags is the number of no member. The .NET client has a plain `enum`.
 - **A wire name that is no identifier** (`x-id`, `1st`, every multi-word name under a kebab-case policy) is a quoted key in the TypeScript types, `"created-at": string`, which a caller reads as `item["created-at"]`. The same holds for a discriminator's property name. The .NET record keeps the C# name and carries the wire name in `[JsonPropertyName]`, or leaves it to the naming policy of its serializer options.
 - **Hub payloads are typed with the REST settings.** What `AddJsonProtocol` configures is detected but not applied yet (#62). Configure both serializers alike, as below.
 

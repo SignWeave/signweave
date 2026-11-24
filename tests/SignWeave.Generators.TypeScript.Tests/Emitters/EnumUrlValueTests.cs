@@ -117,12 +117,5 @@ public sealed class EnumUrlValueTests
 
     [TypeScriptFact]
     public void The_Client_Type_Checks()
-    {
-        // schema.ts declares an enum that is a number as a `const enum`, which the compiler
-        // refuses under erasableSyntaxOnly. That is not what this test is about, so the enums
-        // are made ambient declarations here, which that option allows.
-        var files = Files.Value.Select(file => (file.RelativePath, file.Contents.Replace("export const enum", "export declare const enum")));
-
-        TypeScriptCheck.AssertTypeChecks(files);
-    }
+        => TypeScriptCheck.AssertTypeChecks(Files.Value.Select(file => (file.RelativePath, file.Contents)));
 }

@@ -223,7 +223,7 @@ public sealed class SchemaEmitterTests
     }
 
     [Fact]
-    public void SchemaEmitter_Emits_Const_Enum_For_IntegerEnumWireFormat()
+    public void SchemaEmitter_Emits_Const_Object_For_IntegerEnumWireFormat()
     {
         var enumType = new EnumType
         {
@@ -241,12 +241,13 @@ public sealed class SchemaEmitterTests
 
         var file = SchemaEmitter.Emit(BuildModel(enumType), DefaultOptions);
 
-        Assert.Contains("export const enum Priority {", file.Contents);
-        Assert.Contains("Low = 0,", file.Contents);
+        Assert.Contains("export const Priority = {", file.Contents);
+        Assert.Contains("Low: 0,", file.Contents);
+        Assert.Contains("export type Priority = (typeof Priority)[keyof typeof Priority];", file.Contents);
     }
 
     [Fact]
-    public void Emits_Integer_Enum_As_Const_Enum()
+    public void Emits_Integer_Enum_As_Const_Object_And_Type()
     {
         var enumType = new EnumType
         {
@@ -263,9 +264,10 @@ public sealed class SchemaEmitterTests
 
         var file = SchemaEmitter.Emit(BuildModel(enumType), DefaultOptions);
 
-        Assert.Contains("export const enum Status {", file.Contents);
-        Assert.Contains("Off = 0,", file.Contents);
-        Assert.Contains("On = 1,", file.Contents);
+        Assert.Contains("export const Status = {", file.Contents);
+        Assert.Contains("Off: 0,", file.Contents);
+        Assert.Contains("On: 1,", file.Contents);
+        Assert.DoesNotContain("enum Status", file.Contents);
     }
 
     [Fact]

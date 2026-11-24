@@ -135,7 +135,7 @@ public sealed class RequestResponseShapeTests
     public void Every_Emitted_Type_Is_Named_By_A_Signature_Or_By_Another_Emitted_Type()
     {
         // No shape is emitted that nothing emitted references, an explicit include aside.
-        var declared = System.Text.RegularExpressions.Regex.Matches(Schema, @"export (?:interface|type|const enum) (\w+)").Select(m => m.Groups[1].Value).ToList();
+        var declared = System.Text.RegularExpressions.Regex.Matches(Schema, @"export (?:interface|type|const) (\w+)").Select(m => m.Groups[1].Value).ToList();
         var others = RestClient + HubClient;
 
         foreach (var name in declared.Where(n => n is not ("Audit" or "AuditInput")))

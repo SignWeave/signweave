@@ -33,10 +33,10 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 **On the wire.** Without a `JsonStringEnumConverter`, System.Text.Json writes `PlayerStatus.Online` as `1`. A client type with the member names as strings does not match that.
 
-**SignWeave.** Where no string converter applies, the enum is numeric in the model ([ADR 0015](adr/0015-json-detector-framework-defaults.md)). TypeScript gets an enum with the numbers (`Online = 1`), .NET a plain `enum`.
+**SignWeave.** Where no string converter applies, the enum is numeric in the model ([ADR 0015](adr/0015-json-detector-framework-defaults.md)). TypeScript gets a const object with the numbers (`PlayerStatus.Online` is `1`) and a type that is the union of them, .NET a plain `enum`.
 
 - Shown by: [`EnumConverterTests`](../tests/SignWeave.Roslyn.Tests/Extraction/EnumConverterTests.cs), and the `asNumber` field of the sample type [`EnumWire`](../samples/SampleBackend/Ping/EnumWire.cs).
-- Open: the TypeScript enum is a `const enum`, which does not compile under `erasableSyntaxOnly` or `isolatedModules` (#211).
+- The TypeScript form is erasable syntax: it compiles under `erasableSyntaxOnly`, `isolatedModules` and `verbatimModuleSyntax` ([`ErasableEnumTests`](../tests/SignWeave.Generators.TypeScript.Tests/Emitters/ErasableEnumTests.cs)).
 
 ## 4. A polymorphic type needs its discriminator
 

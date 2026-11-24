@@ -506,6 +506,7 @@ internal static class TypeGraphWalker
             Filter = filter.ToMetadata(decision),
             WireFormat = wireFormat,
             Members = members,
+            IsFlags = enumSymbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute"),
         };
     }
 

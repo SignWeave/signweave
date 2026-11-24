@@ -437,7 +437,8 @@
           IntegerValue: 2,
           WireName: clothing
         }
-      ]
+      ],
+      IsFlags: false
     },
     {
       $type: RecordType,
@@ -946,7 +947,8 @@
           IntegerValue: 5,
           WireName: cancelled
         }
-      ]
+      ],
+      IsFlags: false
     },
     {
       $type: RecordType,
@@ -1230,7 +1232,8 @@
           WireName: pick-up,
           ExplicitWireName: pick-up
         }
-      ]
+      ],
+      IsFlags: false
     },
     {
       $type: RecordType,

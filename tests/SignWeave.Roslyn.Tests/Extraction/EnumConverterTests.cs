@@ -144,4 +144,36 @@ public sealed class EnumConverterTests
         Assert.Equal(new StringEnumWireFormat(NamingConvention.CamelCase), Enum(result, "Level").WireFormat);
         Assert.Equal(["e-mail", "sms"], Enum(result, "Channel").Members.Select(m => m.WireName));
     }
+
+    [Fact]
+    public void A_Flags_Enum_Is_Marked_As_One()
+    {
+        // #211: a combination of flags is the number of no member, which an adapter that types
+        // an integer enum by its members' numbers has to know.
+        var compilation = CompilationFixture.Build("""
+            using System;
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+
+            [Flags] public enum Access { None = 0, Read = 1, Write = 2 }
+            public enum Priority { Low, High }
+            public sealed record Job(Access Access, Priority Priority);
+
+            [ApiController, Route("j")]
+            public sealed class JobsController : ControllerBase
+            {
+                [HttpGet] public ActionResult<Job> Get() => default!;
+            }
+            """);
+        var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "Test",
+            Target = "typescript",
+        });
+
+        Assert.True(Enum(result, "Access").IsFlags);
+        Assert.False(Enum(result, "Priority").IsFlags);
+    }
 }

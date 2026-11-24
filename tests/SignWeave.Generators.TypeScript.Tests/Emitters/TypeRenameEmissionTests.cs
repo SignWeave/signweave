@@ -82,9 +82,10 @@ public sealed class TypeRenameEmissionTests
 
         Assert.Contains("export interface PlayerProfile {", schema);
         Assert.Contains(": TsRank;", schema);
-        Assert.Contains("export const enum TsRank {", schema);
+        Assert.Contains("export const TsRank = {", schema);
+        Assert.Contains("export type TsRank = ", schema);
         Assert.DoesNotContain("interface Profile ", schema);
-        Assert.DoesNotContain("enum Rank ", schema);
+        Assert.DoesNotContain(" Rank ", schema);
 
         Assert.Contains("import type { PlayerProfile } from \"./schema\";", client);
         Assert.Contains("get(options?: RequestOptions): Promise<PlayerProfile>;", client);
@@ -98,7 +99,7 @@ public sealed class TypeRenameEmissionTests
         var schema = ExtractAndGenerate(RenamedBackendSource, "react")["schema.ts"];
 
         Assert.Contains("export interface PlayerProfile {", schema);
-        Assert.Contains("export const enum Rank {", schema);
+        Assert.Contains("export const Rank = {", schema);
         Assert.Contains(": Rank;", schema);
         Assert.DoesNotContain("TsRank", schema);
         Assert.DoesNotContain("NetRank", schema);
