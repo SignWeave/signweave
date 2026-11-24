@@ -1,3 +1,4 @@
+using SignWeave.Core.Diagnostics;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -44,8 +45,9 @@ public static class ConfigLoader
 
             ValidateTargets(config);
             ValidateSerialization(config);
+            var responseWarnings = ValidateResponses(config);
 
-            return config with { Diagnostics = ConfigKeyValidator.Check(yaml) };
+            return config with { Diagnostics = [.. ConfigKeyValidator.Check(yaml), .. responseWarnings] };
         }
         catch (ConfigException)
         {
@@ -105,6 +107,47 @@ public static class ConfigLoader
                 $"Target '{target.Name}' is named after an adapter but uses adapter '{target.Adapter}'. "
                 + "Give it a name that is not an adapter id.");
         }
+    }
+
+    /// <summary>
+    /// An entry of <c>responses.global</c> (ADR 0032) must declare something: a type, and at
+    /// least one HTTP status, each for one type only. Whether the backend has the type is known
+    /// only at extraction, which reports an unknown name as SW5004. A status that is no error
+    /// status (4xx, 5xx) is no global arm: it has no effect, which is the returned SW5002.
+    /// </summary>
+    private static List<SignWeaveDiagnostic> ValidateResponses(SignWeaveConfig config)
+    {
+        var warnings = new List<SignWeaveDiagnostic>();
+        var seen = new HashSet<int>();
+        var entries = config.Responses?.Global ?? [];
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            var path = $"responses.global[{i}]";
+            if (string.IsNullOrWhiteSpace(entry?.Type))
+                throw new ConfigException($"{path} needs a 'type': the full name of the body type, e.g. MyApp.ApiError.");
+            if (entry.Statuses is not { Count: > 0 })
+                throw new ConfigException($"{path} needs at least one status in 'statuses', e.g. [400, 500].");
+
+            foreach (var status in entry.Statuses)
+            {
+                if (status is < 100 or > 599)
+                    throw new ConfigException($"{path}: {status} is not an HTTP status (100 to 599).");
+                if (!seen.Add(status))
+                    throw new ConfigException($"{path}: status {status} is declared twice in responses.global; a status has one body.");
+            }
+
+            var notErrors = entry.Statuses.Where(s => !GlobalResponseConfig.IsErrorStatus(s)).ToList();
+            if (notErrors.Count > 0)
+            {
+                warnings.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.IneffectiveConfigKey,
+                    $"{path}.statuses",
+                    $"{string.Join(", ", notErrors)} {(notErrors.Count == 1 ? "is no error status" : "are no error statuses")} and {(notErrors.Count == 1 ? "has" : "have")} no effect: "
+                    + "a global arm is declared for 400 to 599 only. What an operation answers on success is declared by its action."));
+            }
+        }
+        return warnings;
     }
 
     /// <summary>

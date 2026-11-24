@@ -99,7 +99,16 @@ public static class SymbolExtractor
         var registry = new TypeRegistry();
         var filter = new FilterContext(options.Target, options.Config);
 
-        var seedTypes = CollectSeedTypes(discovery);
+        // What the backend answers app-wide (ADR 0032). Without a controller no operation exists
+        // that it could apply to, so nothing is read and nothing is reported.
+        var appResponses = discovery.Controllers.Count > 0
+            ? Analysis.AppResponsesDetector.Detect(compilation, options.Config?.Responses, warnings)
+            : Analysis.AppResponses.None;
+
+        // A global arm's body is a response type like any other, although no action names it.
+        var seedTypes = CollectSeedTypes(discovery)
+            .Concat(appResponses.Global.Where(g => g.Type is not null).SelectMany(g => CollectNamedTypes(g.Type!)))
+            .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation, filter, ownedAssemblies, warnings);
 
         // Extracting REST/Hub also registers their parameter/return types via TypeRefBuilder,
@@ -109,7 +118,7 @@ public static class SymbolExtractor
         var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls ?? false;
         var httpJsonOperations = new List<string>();
         var restBySource = discovery.Controllers
-            .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(c, registry, filter, lowercaseUrls, warnings, httpJsonOperations)))
+            .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(c, registry, filter, lowercaseUrls, warnings, httpJsonOperations, appResponses)))
             .Where(r => r.Resource is not null)
             .Select(r => (r.SourceName, Resource: r.Resource!))
             // A controller left without operations for this target emits no client at all (#118).

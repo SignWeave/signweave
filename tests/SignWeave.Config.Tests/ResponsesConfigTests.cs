@@ -1,0 +1,88 @@
+using Xunit;
+
+namespace SignWeave.Config.Tests;
+
+/// <summary>
+/// The <c>responses</c> block of signweave.yaml (ADR 0032): what the backend answers app-wide,
+/// for backends where SignWeave cannot detect it in the source.
+/// </summary>
+public sealed class ResponsesConfigTests
+{
+    [Fact]
+    public void Global_Declares_A_Type_By_Its_Full_Name_And_The_Statuses_It_Is_Written_For()
+    {
+        var config = ConfigLoader.Parse("""
+            responses:
+              global:
+                - type: MyApp.ErrorInfo
+                  statuses: [400, 404, 500]
+                - type: MyApp.AuthError
+                  statuses: [401, 403]
+            """);
+
+        var global = config.Responses!.Global!;
+        Assert.Equal(["MyApp.ErrorInfo", "MyApp.AuthError"], global.Select(g => g.Type));
+        Assert.Equal([400, 404, 500], global[0].Statuses);
+        Assert.Empty(config.Diagnostics);
+    }
+
+    [Fact]
+    public void Without_The_Key_Nothing_Is_Declared_And_An_Empty_List_Declares_None()
+    {
+        Assert.Null(ConfigLoader.Parse("targets: []").Responses);
+        Assert.Null(ConfigLoader.Parse("responses: {}").Responses!.Global);
+        Assert.Empty(ConfigLoader.Parse("responses:\n  global: []").Responses!.Global!);
+    }
+
+    [Theory]
+    [InlineData("- statuses: [400]", "needs a 'type'")]
+    [InlineData("- type: MyApp.ErrorInfo", "needs at least one status")]
+    [InlineData("- type: MyApp.ErrorInfo\n    statuses: []", "needs at least one status")]
+    [InlineData("- type: MyApp.ErrorInfo\n    statuses: [99]", "99 is not an HTTP status")]
+    [InlineData("- type: MyApp.ErrorInfo\n    statuses: [600]", "600 is not an HTTP status")]
+    [InlineData("- type: MyApp.ErrorInfo\n    statuses: [400, 400]", "status 400 is declared twice")]
+    [InlineData("- type: MyApp.ErrorInfo\n    statuses: [400]\n  - type: MyApp.Other\n    statuses: [400]", "status 400 is declared twice")]
+    public void An_Entry_That_Declares_Nothing_Usable_Fails_The_Load(string entries, string expected)
+    {
+        var yaml = "responses:\n  global:\n  " + entries;
+
+        var error = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
+
+        Assert.Contains("responses.global", error.Message);
+        Assert.Contains(expected, error.Message);
+    }
+
+    [Fact]
+    public void A_Status_That_Is_No_Error_Status_Has_No_Effect_And_Is_Reported()
+    {
+        // A global arm is an error arm (ADR 0032): 4xx and 5xx.
+        var config = ConfigLoader.Parse("""
+            responses:
+              global:
+                - type: MyApp.ErrorInfo
+                  statuses: [202, 400, 302]
+            """);
+
+        var warning = Assert.Single(config.Diagnostics);
+        Assert.Equal("SW5002", warning.Code);
+        Assert.Equal("responses.global[0].statuses", warning.Subject);
+        Assert.Contains("202, 302", warning.Message);
+        Assert.Contains("400 to 599", warning.Message);
+    }
+
+    [Fact]
+    public void An_Unknown_Key_Is_Reported_With_Its_Path()
+    {
+        var config = ConfigLoader.Parse("""
+            responses:
+              globl: []
+              global:
+                - type: MyApp.ErrorInfo
+                  statuses: [400]
+                  statusses: [404]
+            """);
+
+        Assert.Contains(config.Diagnostics, d => d.Code == "SW5001" && d.Subject == "responses.globl" && d.Message.Contains("'global'"));
+        Assert.Contains(config.Diagnostics, d => d.Code == "SW5001" && d.Subject == "responses.global[0].statusses" && d.Message.Contains("'statuses'"));
+    }
+}

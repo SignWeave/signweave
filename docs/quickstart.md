@@ -429,6 +429,42 @@ if (await items.GetAsync(id) is ItemsGetResult.Unexpected unexpected)
 
 The value is not typed (`unknown`, `JsonElement?`). A response without a content type is not tried.
 
+## One error body for the whole API
+
+When a middleware writes your errors (an exception handler that answers 400, 404 or 500 with one error type, an authorization result handler that writes 403), no action shows it. Declare it once, the way ASP.NET Core itself is told: as a response type among MVC's global filters (ADR 0032). ApiExplorer, and with it your OpenAPI document, reads the same declaration.
+
+```csharp
+builder.Services.AddControllers(options =>
+{
+    options.Filters.Add(new ProducesResponseTypeAttribute(typeof(ErrorInfo), 400));
+    options.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(401));
+    options.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(403));
+    options.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(500));
+});
+```
+
+- **Every operation gets these arms** (global arms), typed with the declared body: `{ status: 400; body?: ErrorInfo }`, `BadRequest(ErrorInfo? Value)`.
+- **401 and 403 are different:** they never add an arm. They give their body to the arm that `[Authorize]` derives (see above), so an anonymous operation has no 401 or 403 arm, and an operation under a plain `[Authorize]` has a typed 401 and no 403.
+- **Error statuses only:** a global arm is declared for 400 to 599. A response type added globally for another status is not applied (warning `SW2009`).
+- **An arm the action declares itself wins:** for a status in its return type (`BadRequest<OwnError>`) or in an annotation on the action or its controller, the global declaration does not apply. Nothing is merged. One exception: an action under `[Authorize]` that answers 401 or 403 itself without a body (`UnauthorizedHttpResult`, `ForbidHttpResult`) shares the arm of the middleware's 401 or 403, which has the global body.
+- **A global 400 claims every 400 of an operation,** also the automatic validation response of `[ApiController]`, which is a `ValidationProblemDetails` and would be read as the global type. If the backend keeps that response, give it the same type (`ApiBehaviorOptions.InvalidModelStateResponseFactory`) or leave 400 out of the global declaration for now (#214).
+- **Every operation then returns a status-discriminated result, never a bare value.** An operation that returned `Promise<Order>` / `Task<Order>` and threw on an error status returns a result with a 200 arm and the global arms. A global 401 or 403 alone does not have this effect.
+- **Detected where it is written:** in the options lambda of `AddControllers`, `AddControllersWithViews`, `AddMvc`, `AddMvcOptions` or `Configure<MvcOptions>`, also in a helper method the lambda calls, with a constant status; `Filters.Insert` is read like `Filters.Add`. A filter SignWeave finds but cannot read is warning `SW2009`, for example one built elsewhere, or a subclass of the attribute that takes anything but a type and a status. Not followed, without a warning: a method group (`AddControllers(Configure)`) and a helper of a helper. A condition around the call is not evaluated: the filter counts as added.
+- **A type named `ApiError`** clashes with the TypeScript runtime's own `ApiError` (see [Name collisions](#name-collisions)); name it otherwise or use `[ClientRename]`.
+
+If the backend declares it in a way SignWeave cannot see, or not at all, say the same in `signweave.yaml`. The key replaces the detection, and an empty list declares that there is none:
+
+```yaml
+responses:
+  global:
+    - type: MyApp.Errors.ErrorInfo        # the full name of the type
+      statuses: [400, 401, 403, 500]
+```
+
+A type name the backend does not have is warning `SW5004`, and so is a generic type, which cannot be named. A status that is no error status has no effect (warning `SW5002`).
+
+A note for backends that also publish OpenAPI: with a global response type, ApiExplorer no longer reports the 200 of an action that returns `ActionResult<T>` without an annotation of its own. SignWeave's clients keep that arm.
+
 ## Response annotations (`[ProducesResponseType]`)
 
 When the return type can't describe a response, SignWeave reads the same annotations as MVC's ApiExplorer (and therefore your OpenAPI document). Typical cases are a `ProblemHttpResult`, or an untyped `IActionResult`.

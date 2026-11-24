@@ -42,8 +42,10 @@ internal static class RestExtractor
         FilterContext filter,
         bool lowercaseUrls = false,
         ICollection<SignWeaveDiagnostic>? diagnostics = null,
-        ICollection<string>? httpJsonOperations = null)
+        ICollection<string>? httpJsonOperations = null,
+        AppResponses? appResponses = null)
     {
+        appResponses ??= AppResponses.None;
         // Apply filter: skip excluded controllers entirely.
         var decision = filter.Resolve(controller);
         if (!decision.IsIncluded)
@@ -72,13 +74,14 @@ internal static class RestExtractor
                 continue;
 
             var operationLabel = $"{name}.{member.Name}";
-            var operation = TryBuildOperation(member, controller, registry, controllerSegment, routePrefix, lowercaseUrls, filter, decision,
+            var built = TryBuildOperation(member, controller, registry, controllerSegment, routePrefix, lowercaseUrls, filter, decision, appResponses,
                 report: diagnostics is null ? null : (descriptor, message) => diagnostics.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
-            if (operation is not null)
+            if (built is var (operation, writesBody))
             {
                 operations.Add(operation);
                 // An IResult writes its body with the HTTP JSON options, not AddJsonOptions (#138, ADR 0025).
-                if (ReturnsHttpResult(member.ReturnType) && operation.Responses.Any(r => r.BodyTypes.Count > 0))
+                // Only the bodies the action writes itself count: a global arm's body is not its own.
+                if (ReturnsHttpResult(member.ReturnType) && writesBody)
                     httpJsonOperations?.Add(operationLabel);
             }
         }
@@ -94,7 +97,11 @@ internal static class RestExtractor
         };
     }
 
-    private static RestOperation? TryBuildOperation(
+    /// <summary>
+    /// The operation of an action, or null when the method is none or is excluded.
+    /// <c>WritesBody</c> says whether an arm the action declares itself has a body.
+    /// </summary>
+    private static (RestOperation Operation, bool WritesBody)? TryBuildOperation(
         IMethodSymbol method,
         INamedTypeSymbol controller,
         TypeRegistry registry,
@@ -103,6 +110,7 @@ internal static class RestExtractor
         bool lowercaseUrls,
         FilterContext filter,
         FilterDecision classDecision,
+        AppResponses appResponses,
         Action<SignWeaveDescriptor, string>? report)
     {
         // ResponseMerger and BuildResponses only ever report merged bodies (SW2004).
@@ -269,11 +277,16 @@ internal static class RestExtractor
         var successIsAnnotated = annotatedStatuses.Any(s => s is >= 200 and < 300);
         if (isPlaceholder && successIsAnnotated)
             handlerArms = [];
-        var responses = ResponseMerger.MergeByStatus(
-            handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode))
-                .Concat(annotatedArms)
-                .Concat(AuthorizationArms.Derive(method, controller)),
-            warn);
+        var ownArms = handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode)).Concat(annotatedArms).ToList();
+        // What is declared once for the whole API (ADR 0032) comes last: it types the derived
+        // 401/403 arms and adds the global arms, for the statuses the action does not declare.
+        var arms = GlobalArms.Apply(
+            ownArms,
+            AuthorizationArms.Derive(method, controller),
+            appResponses.Global,
+            () => ResponseAnnotations.DefaultErrorBody(method, controller, registry),
+            registry);
+        var responses = ResponseMerger.MergeByStatus(arms, warn);
 
         if (ReturnsUntypedResult(method.ReturnType) && !successIsAnnotated)
         {
@@ -313,7 +326,7 @@ internal static class RestExtractor
                 + $"otherwise declare the statuses with [ProducesResponseType<{bodyName}>(…)].");
         }
 
-        return new RestOperation
+        var operation = new RestOperation
         {
             Name = method.Name,
             Method = httpMethod.Value,
@@ -341,6 +354,7 @@ internal static class RestExtractor
             Obsolete = ObsoleteReader.Read(method),
             Filter = filter.ToMetadata(operationDecision),
         };
+        return (operation, ownArms.Any(a => a.BodyTypes.Count > 0));
     }
 
     private const string BinaryContentType = "application/octet-stream";

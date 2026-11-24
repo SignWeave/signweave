@@ -32,6 +32,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor ParameterUnreachable =
         new("SW2008", "A parameter's value cannot reach the action as its own");
 
+    public static readonly DiagnosticDescriptor AppResponseSettingUnreadable =
+        new("SW2009", "An app-wide response setting was found in the source but could not be read");
+
     public static readonly DiagnosticDescriptor HubCancellationToken =
         new("SW3001", "CancellationToken on a hub method that does not return a stream");
 
@@ -59,6 +62,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor UnknownTargetName =
         new("SW5003", "A Targets string names no configured consumer and no adapter");
 
+    public static readonly DiagnosticDescriptor UnknownConfigType =
+        new("SW5004", "A type named in signweave.yaml is not a type of the backend");
+
     public static readonly DiagnosticDescriptor ProjectLoadFailure =
         new("SW9001", "The project could not be loaded completely");
 
@@ -75,6 +81,7 @@ public static class DiagnosticCatalog
         UnknownSuccessResponse,
         QueryMemberOmitted,
         ParameterUnreachable,
+        AppResponseSettingUnreadable,
         HubCancellationToken,
         HubStreamResult,
         HubStreamParameter,
@@ -84,6 +91,7 @@ public static class DiagnosticCatalog
         UnknownConfigKey,
         IneffectiveConfigKey,
         UnknownTargetName,
+        UnknownConfigType,
         ProjectLoadFailure,
         ProjectLoadWarning,
     ];

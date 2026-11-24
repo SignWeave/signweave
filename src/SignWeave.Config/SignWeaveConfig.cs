@@ -22,6 +22,12 @@ public sealed record SignWeaveConfig
     public RouteOptions? RouteOptions { get; init; }
 
     /// <summary>
+    /// What the backend answers app-wide, outside its actions (ADR 0032). A key in here
+    /// replaces what SignWeave detects in the backend's source for that setting.
+    /// </summary>
+    public ResponsesConfig? Responses { get; init; }
+
+    /// <summary>
     /// Warnings about the file itself — unknown (SW5001) or ineffective (SW5002) keys — reported
     /// together with the extraction's diagnostics (ADR 0021, ADR 0022).
     /// </summary>

@@ -148,7 +148,7 @@ internal static class ResponseAnnotations
     /// the controller chain or the assembly; otherwise <c>ProblemDetails</c> under
     /// <c>[ApiController]</c>; otherwise none.
     /// </summary>
-    private static TypeRef? DefaultErrorBody(IMethodSymbol action, INamedTypeSymbol controller, TypeRegistry registry)
+    public static TypeRef? DefaultErrorBody(IMethodSymbol action, INamedTypeSymbol controller, TypeRegistry registry)
     {
         var holders = new ISymbol[] { action }.Concat(ClassChain(controller)).Append(controller.ContainingAssembly);
         foreach (var attribute in holders.SelectMany(h => h.GetAttributes()))

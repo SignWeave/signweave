@@ -46,6 +46,10 @@
     <EmbeddedResource Include="Integration\QueryObjectEcho.cs" LogicalName="QueryObjectEcho.cs" />
     <!-- And the backend of EnumRouteConstraintRoundTripTests. -->
     <EmbeddedResource Include="Integration\IntegerEnumEcho.cs" LogicalName="IntegerEnumEcho.cs" />
+    <!-- Likewise the backend of GlobalResponseFilterTests. -->
+    <EmbeddedResource Include="Integration\GlobalResponsesBackend.cs" LogicalName="GlobalResponsesBackend.cs" />
+    <!-- Likewise the backend of ErrorBodiesRoundTripTests. -->
+    <EmbeddedResource Include="Integration\ErrorBodiesBackend.cs" LogicalName="ErrorBodiesBackend.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -72,6 +72,10 @@ _Avoid_: explicit arm, declared response
 A response arm that SignWeave adds from endpoint metadata, for a response the action never returns itself (e.g. a 401 from an authentication requirement).
 _Avoid_: injected arm, middleware arm, synthetic arm
 
+**Global arm**:
+An error arm (4xx, 5xx) that every operation has because the backend declares its status and body once for the whole API, not per action.
+_Avoid_: default arm, common arm, shared error
+
 **Catch-all arm**:
 The arm that receives every status the operation does not declare, with its body left untyped.
 _Avoid_: default arm, fallback arm
