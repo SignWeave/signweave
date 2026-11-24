@@ -175,10 +175,10 @@ internal static class HubClientEmitter
 
             var argList = method.Parameters.Count == 0 ? "" : ", " + string.Join(", ", method.Parameters.Select(p => p.Name));
             if (method.ReturnType is null)
-                sb.Append("        await _connection.InvokeAsync(\"").Append(method.Name).Append("\"").Append(argList).AppendLine(", ct).ConfigureAwait(false);");
+                sb.Append("        await _connection.InvokeAsync(\"").Append(method.InvocationName ?? method.Name).Append("\"").Append(argList).AppendLine(", ct).ConfigureAwait(false);");
             else
                 sb.Append("        return await _connection.InvokeAsync<").Append(CSharpTypeRenderer.Render(method.ReturnType, typeNames)).Append(">(\"")
-                  .Append(method.Name).Append("\"").Append(argList).AppendLine(", ct).ConfigureAwait(false);");
+                  .Append(method.InvocationName ?? method.Name).Append("\"").Append(argList).AppendLine(", ct).ConfigureAwait(false);");
 
             sb.AppendLine("    }");
             sb.AppendLine();
@@ -196,7 +196,7 @@ internal static class HubClientEmitter
                 sb.Append(string.Join(", ", method.Parameters.Select(p => BuildParameterTypeWithNullability(p, typeNames))));
                 sb.Append('>');
             }
-            sb.Append("(\"").Append(method.Name).AppendLine("\", handler);");
+            sb.Append("(\"").Append(method.InvocationName ?? method.Name).AppendLine("\", handler);");
             sb.AppendLine("        return new HandlerSubscription(underlying);");
             sb.AppendLine("    }");
             sb.AppendLine();

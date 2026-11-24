@@ -86,6 +86,12 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor EnumConverterNamingUnknown =
         new("SW4003", "The naming policy of a custom enum converter could not be read; names are taken as written");
 
+    public static readonly DiagnosticDescriptor PropertyRenameNotApplied =
+        new("SW4004", "A [ClientRename] on a property is not applied");
+
+    public static readonly DiagnosticDescriptor AttributeWithoutEffect =
+        new("SW4005", "A SignWeave attribute stands where it has no effect");
+
     public static readonly DiagnosticDescriptor UnknownConfigKey =
         new("SW5001", "Unknown key in signweave.yaml");
 
@@ -132,6 +138,8 @@ public static class DiagnosticCatalog
         ExtensionDataConflict,
         DanglingTypeReference,
         EnumConverterNamingUnknown,
+        PropertyRenameNotApplied,
+        AttributeWithoutEffect,
         UnknownConfigKey,
         IneffectiveConfigKey,
         UnknownTargetName,

@@ -139,6 +139,7 @@ internal static class NameCollisionValidator
         collisions.AddRange(ClientCollisions(
             target, "Hub client", "hubs", hubs.Select(h => (h.SourceName, h.Hub.Name + "HubClient"))));
         collisions.AddRange(OperationCollisions(target, family, rest));
+        collisions.AddRange(RenameCollisions(target, family, types, rest, hubs));
 
         if (collisions.Count == 0)
             return;
@@ -282,6 +283,106 @@ internal static class NameCollisionValidator
         }
     }
 
+    /// <summary>
+    /// The clashes a <c>[ClientRename]</c> causes beyond the operations of a resource, which
+    /// <see cref="OperationCollisions"/> has (#56): two members of a hub's client, two members
+    /// of one record, two members of one form. Two members that have one name without any
+    /// rename are not this check's business; it reports what a rename brought about, since the
+    /// attribute is what the user can change.
+    /// </summary>
+    private static IEnumerable<(string EmittedName, string Message)> RenameCollisions(
+        string target,
+        TargetFamily family,
+        IReadOnlyList<TypeDefinition> types,
+        IReadOnlyList<(string SourceName, RestResource Resource)> rest,
+        IReadOnlyList<(string SourceName, HubContract Hub)> hubs)
+    {
+        // A hub member's emitted name per family. A method is named like an operation's (the
+        // first letter in lower case in TypeScript, one "Async" in .NET, #228); a subscription
+        // is "on" or "On" and the event's name.
+        var families = family == TargetFamily.Unknown ? [TargetFamily.TypeScript, TargetFamily.DotNet] : new[] { family };
+        static string Method(TargetFamily f, string name) => MethodName(f, name);
+        static string Event(TargetFamily f, string name) => f == TargetFamily.TypeScript ? "on" + name : "On" + name;
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var (source, hub) in hubs)
+        {
+            foreach (var f in families)
+            {
+                var members = hub.ServerMethods.Select(m => (Key: Method(f, m.Name), m.Name, Method: m, Kind: "method"))
+                    .Concat(hub.ReceiverMethods.Select(m => (Key: Event(f, m.Name), m.Name, Method: m, Kind: "event")));
+                foreach (var group in members.GroupBy(m => m.Key, StringComparer.Ordinal).Where(g => g.Count() > 1 && g.Any(m => m.Method.InvocationName is not null)))
+                {
+                    var sources = group.Select(m => $"{source}.{m.Method.InvocationName ?? m.Name} ({m.Kind})").Order(StringComparer.Ordinal).ToList();
+                    var names = group.Select(m => m.Name).Distinct(StringComparer.Ordinal).ToList();
+                    var message = MemberMessage(target, "Hub member", "members", sources, names.Count == 1 && group.Select(m => m.Kind).Distinct().Count() == 1 ? names[0] : group.Key, $"the client of '{source}'");
+                    if (reported.Add(message))
+                        yield return (group.Key, message);
+                }
+            }
+        }
+
+        // Members of a record, the inherited ones included: a derived record has its base's.
+        var records = types.OfType<RecordType>().ToDictionary(r => r.Id.Value, StringComparer.Ordinal);
+        foreach (var record in records.Values)
+        {
+            var members = new List<(string Owner, FieldShape Field)>();
+            var chain = new List<RecordType>();
+            for (var current = record; current is not null && !chain.Contains(current);)
+            {
+                chain.Insert(0, current);
+                current = current.BaseType is { } baseId ? records.GetValueOrDefault(baseId.Value) : null;
+            }
+            foreach (var owner in chain)
+            {
+                foreach (var field in owner.Fields)
+                {
+                    // A field a derived record redeclares is the base's property (ADR 0033).
+                    if (!members.Any(m => m.Field.Name == field.Name))
+                        members.Add((owner.Id.Value, field));
+                }
+            }
+
+            foreach (var group in members.GroupBy(m => m.Field.ClientName ?? m.Field.Name, StringComparer.Ordinal))
+            {
+                var renamed = group.Any(m => m.Field.ClientName is not null);
+                // Only where this record is the one that brings the two together.
+                if (!renamed || !group.Any(m => m.Owner == record.Id.Value))
+                    continue;
+
+                var sources = group.Select(m => $"{m.Owner}.{m.Field.Name}").Order(StringComparer.Ordinal).ToList();
+                if (sources.Count > 1)
+                {
+                    var message = MemberMessage(target, "Member", "properties", sources, group.Key, $"the record '{record.Name}'");
+                    if (reported.Add(message))
+                        yield return (group.Key, message);
+                }
+                else if (group.Key == record.Name)
+                {
+                    yield return (group.Key,
+                        $"Member name collision for target '{target}': the property '{sources[0]}' would be emitted as '{group.Key}', the name of its "
+                        + "record, which a member cannot have. Change the name its [ClientRename] gives it.");
+                }
+            }
+        }
+
+        // Members of a form's record: one per form key, named after the key or by a rename.
+        foreach (var (_, resource) in rest)
+        {
+            foreach (var op in resource.Operations.Where(op => op.Form is { IsRaw: false }))
+            {
+                foreach (var group in op.Form!.Fields.GroupBy(field => field.ClientName ?? FormMemberName(field.Name), StringComparer.Ordinal)
+                    .Where(g => g.Count() > 1 && g.Any(field => field.ClientName is not null)))
+                {
+                    var sources = group.Select(field => $"the form key '{field.Name}'").Order(StringComparer.Ordinal).ToList();
+                    yield return (group.Key,
+                        $"Member name collision for target '{target}': {string.Join(" and ", sources)} of {resource.Name}.{op.Name} would both be the member "
+                        + $"'{group.Key}' of the form's record. Change the name a [ClientRename] gives one of them.");
+                }
+            }
+        }
+    }
+
     /// <summary>What two operation names must differ in for the family; an unknown target has every family's rules.</summary>
     private static string MethodKey(TargetFamily family, string name)
     {
@@ -299,6 +400,19 @@ internal static class NameCollisionValidator
         TargetFamily.DotNet => name.EndsWith("Async", StringComparison.Ordinal) ? name : name + "Async",
         _ => name,
     };
+
+    private static string MemberMessage(string target, string kind, string sourceKind, IReadOnlyList<string> sources, string name, string where)
+        => $"{kind} name collision for target '{target}': {sourceKind} {JoinQuoted(sources)} would "
+           + $"{(sources.Count == 2 ? "both" : "all")} be emitted as '{name}' in {where}. A [ClientRename] causes this; change the name it gives, "
+           + "or scope it with Targets = ….";
+
+    /// <summary>A form key as the .NET client names the member for it: <c>the-file</c> is <c>TheFile</c>.</summary>
+    private static string FormMemberName(string key)
+    {
+        var parts = System.Text.RegularExpressions.Regex.Split(key, "[^A-Za-z0-9]+").Where(p => p.Length > 0);
+        var name = string.Concat(parts.Select(p => char.ToUpperInvariant(p[0]) + p[1..]));
+        return name.Length == 0 || char.IsDigit(name[0]) ? "_" + name : name;
+    }
 
     private static TargetFamily FamilyOf(string adapter) => adapter switch
     {

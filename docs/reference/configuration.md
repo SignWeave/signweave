@@ -54,7 +54,7 @@ responses:
 - **A key in `serialization.rest` or `responses` replaces what SignWeave detects** in the backend's source for that setting. Leave it out to keep the detection.
 - **Two keys are read and ignored** (warning `SW5002`): `sourceProject` and `targets[].extends`. Delete them.
 - **An invalid value fails the run:** a target without a `name`, a duplicate name, an adapter that does not exist, an unknown value of a `serialization` or `responses` key, a wrong target option.
-- **There is no rename key.** Rename a type, a controller or a hub with `[ClientRename]` in the source (#85).
+- **There is no rename key.** Rename with `[ClientRename]` in the source (#85); [what it renames](#what-clientrename-renames) is below.
 
 ## Targets: `name`, `adapter`, `output`
 
@@ -110,7 +110,27 @@ In those attributes, a `Targets` string matches one target by its name, or every
 
 For renames, the most specific wins: a rename for the target beats a rename for its adapter, which beats an untargeted one. Matching is case-sensitive. A string that matches nothing (`"Admin"`, `"TypeScript"`) is warning `SW5003`.
 
-`[ClientRename]` renames a type, a controller, a hub or an action. On an action it names the client method, which also takes the action out of the [naming of overloads](routes-and-url-values.md#overloaded-actions); a rename to the name of another method of the same client fails generation with the name-collision error. On a property or a hub method it has no effect yet (#56).
+### What `[ClientRename]` renames
+
+The attribute gives a name in the generated client. It never changes what is on the wire: the route, the method name SignalR uses and the JSON property name stay what the server reads and writes.
+
+| On | It names | In the clients |
+|---|---|---|
+| a controller, a hub | the client | `[ClientRename("Articles")]` on `ItemsController` gives `ArticlesClient` and `createArticlesClient`. |
+| a record, a class, a struct, an enum | the generated type, and its `Input` type in TypeScript | `Article`, `ArticleInput`. |
+| an action | the client method | `[ClientRename("FetchItem")]` on `Get` gives `fetchItem(…)` in TypeScript and `FetchItemAsync(…)` in .NET. The request is the same. A renamed action is taken out of the [naming of overloads](routes-and-url-values.md#overloaded-actions). |
+| a hub method | the client method | `fetchCount()` invokes the hub's `GetCount`. |
+| a method of a hub's receiver interface | the subscription | `onItemArrived(…)` in TypeScript and `OnItemArrived(…)` in .NET listen to `Pushed`. |
+| a property of a type | the member, **in .NET only** | The record has the property under the new name with a `[JsonPropertyName]` that says the wire name: `[property: JsonPropertyName("title")] string DisplayLabel`. |
+| a property of a form's DTO | the member of the form's record, **in .NET only** | `new UploadsSendForm(Caption: …)`; the form key stays `title`. |
+
+- **The name is used as you write it,** with what the target does to every method name: TypeScript lowers the first letter, .NET appends `Async` unless the name ends with it already (`Fetch` and `FetchAsync` both give `FetchAsync`). Give each target its own form with `Targets` where one spelling does not fit both.
+- **A property is not renamed in TypeScript, Vue and React.** A TypeScript type is the JSON the client parses and writes, in REST bodies and in hub payloads, so a member's name is its wire name; another name would need a mapping of every payload in both directions. A rename that applies to such a target is warning `SW4004`. Scope it to the .NET targets (`Targets = new[] { "dotnet" }`) to say that this is what you want, or change the wire name itself with `[JsonPropertyName]`.
+- **A new name has to be an identifier:** a letter or `_`, then letters, digits and `_`, and no keyword of the target's language. `[ClientRename("fetch-item")]` or `[ClientRename("class")]` is not applied, on whatever it stands, and warning `SW4005` says why.
+- **A rename onto a name that is taken is an error,** like two types of one name ([Name collisions](#name-collisions)): two operations of a controller's client (also with a name the [naming of overloads](routes-and-url-values.md#overloaded-actions) gives), two members of a hub's client, two members of a record (its base's members count), two members of a form. Generation stops and names both. In TypeScript `List` and `list` are one method, because the first letter is lowered.
+- **In a hub payload a property is renamed only where both serializers agree on its wire name.** A renamed member says its wire name explicitly. When `AddJsonOptions` and the hub's JSON protocol name it differently (`first_name` and `firstName`), that one name would be wrong in a hub payload, so the rename is not applied on a type a hub sends or receives, with warning `SW4004`. A member with a `[JsonPropertyName]` has one name everywhere and is renamed.
+- **Anywhere else the attribute has no effect, and warning `SW4005` says so:** on an interface, on a method that is no action, no method a hub declares itself and no method of a receiver interface, and on a property that is no member of a generated type (a property of a controller, a static or ignored one). `[ClientInclude]` and `[ClientExclude]` on a property are reported the same way: a type has its members on every target; `[JsonIgnore]` keeps one off the wire.
+- **A type nothing references is not generated,** and an attribute on it or on its properties is unused, not reported.
 
 ### Leaving out single controllers and hubs
 

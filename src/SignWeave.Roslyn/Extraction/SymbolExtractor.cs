@@ -144,6 +144,14 @@ public static class SymbolExtractor
             .OrderBy(h => h.Hub.Name, StringComparer.Ordinal)
             .ToList();
 
+        // What resolving the attributes had to say: a new name that cannot be one, a form member
+        // the target cannot rename (#56).
+        warnings.AddRange(filter.Diagnostics);
+
+        // Every extractor has asked about the symbols it reads; an attribute on any other one has
+        // no effect, which is said instead of passed over (#56).
+        AttributeEffects.Check(ownedAssemblies ?? (IEnumerable<IAssemblySymbol>)[compilation.Assembly], filter, discovery, warnings);
+
         // A type is emitted when something emitted references it, or when it is included
         // explicitly (#176). This comes before the well-known types and the collision check,
         // which are both about what is emitted for this target.
@@ -159,6 +167,10 @@ public static class SymbolExtractor
         TypeDirectionAnalysis.Apply(
             registry, filter.TargetName, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub),
             globalArmTypes.Select(registry.GetOrCreateId), warnings);
+
+        // A renamed member of a hub payload has one explicit wire name, which is wrong for one
+        // surface where the two serializers name it differently (#56).
+        HubPayloadRenames.Apply(registry, hubsBySource.Select(h => h.Hub), serialization, warnings);
 
         var types = registry.SnapshotOrdered();
 

@@ -11,7 +11,13 @@ internal enum FormFieldKind
 }
 
 /// <summary>One form value as the server binds it.</summary>
-internal sealed record FormField(string Name, FormFieldKind Kind, ITypeSymbol Type, bool IsRequired, bool IsNullable);
+/// <param name="Name">The form key.</param>
+/// <param name="Kind">A value, a file or several files.</param>
+/// <param name="Type">The type of the parameter or the property.</param>
+/// <param name="IsRequired">Whether the form needs the key.</param>
+/// <param name="IsNullable">Whether the value may be null.</param>
+/// <param name="Property">The property of the form's DTO the field comes from; null for a parameter of the action.</param>
+internal sealed record FormField(string Name, FormFieldKind Kind, ITypeSymbol Type, bool IsRequired, bool IsNullable, IPropertySymbol? Property = null);
 
 /// <summary>
 /// The form an action binds: its fields, whether it takes the whole form (<c>IFormCollection</c>),
@@ -119,11 +125,11 @@ internal static class FormFields
             var nullable = NullabilityAnalyzer.IsNullable(property);
             var required = NullabilityAnalyzer.IsRequired(property, dto) && !nullable;
             if (FileKind(property.Type) is { } fileKind)
-                fields.Add(new FormField(name, fileKind, property.Type, fileKind == FormFieldKind.File && required, nullable));
+                fields.Add(new FormField(name, fileKind, property.Type, fileKind == FormFieldKind.File && required, nullable, property));
             else if (IsComplex(property.Type) || (IsCollection(property.Type) && IsComplex(ElementOf(property.Type)!)))
                 omitted.Add(property.Name);
             else
-                fields.Add(new FormField(name, FormFieldKind.Value, property.Type, required && !IsCollection(property.Type), nullable));
+                fields.Add(new FormField(name, FormFieldKind.Value, property.Type, required && !IsCollection(property.Type), nullable, property));
         }
     }
 

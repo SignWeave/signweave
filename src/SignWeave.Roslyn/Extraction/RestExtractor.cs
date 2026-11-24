@@ -643,7 +643,9 @@ internal static class RestExtractor
 
         var operation = new RestOperation
         {
-            // [ClientRename] on the action names the client method (#58).
+            // [ClientRename] on the action names the client method (#58, #56), and such an action
+            // is no overload of its method's name any more (ADR 0028, decision 9). A new name that
+            // cannot be one was taken back by the filter, so the action is named like any other.
             Name = operationDecision.RenamedTo ?? method.Name,
             Method = httpMethod.Value,
             Path = path,
@@ -655,6 +657,7 @@ internal static class RestExtractor
                 Fields = form.Fields.Select(f => new RestFormField
                 {
                     Name = f.Name,
+                    ClientName = f.Property is null ? null : filter.ResolveFormMember(f.Property),
                     Type = f.Kind switch
                     {
                         FormFieldKind.File => new BinaryRef(),

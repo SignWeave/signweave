@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using SignWeave.Config;
+using SignWeave.Core.Diagnostics;
 using SignWeave.Core.IR;
 using SignWeave.Roslyn.Analysis;
 
@@ -9,6 +10,15 @@ internal sealed class FilterContext
 {
     private readonly string _targetName;
     private readonly TargetConfig? _targetConfig;
+
+    // What was asked about, for AttributeEffects: an attribute on a symbol nothing asked about
+    // has no effect (#56).
+    private readonly HashSet<ISymbol> _read = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<ISymbol, bool> _typeInclusion = new(SymbolEqualityComparer.Default);
+    private readonly HashSet<ISymbol> _refusedRenames = new(SymbolEqualityComparer.Default);
+
+    /// <summary>What resolving the attributes found to say (SW4004, SW4005); the extractor takes it over.</summary>
+    public List<SignWeaveDiagnostic> Diagnostics { get; } = [];
 
     /// <param name="targetName">The consumer to extract for, or an adapter id (ADR 0022).</param>
     /// <param name="config">The parsed <c>signweave.yaml</c>, if any.</param>
@@ -32,8 +42,103 @@ internal sealed class FilterContext
     {
         var attributes = AttributeReader.Read(symbol);
         var fullName = symbol.OriginalDefinition.ToDisplayString(SymbolDisplayFormat);
-        return FilterResolver.Resolve(attributes, fullName, _targetConfig, _targetName, Adapter);
+        var decision = WithUsableRename(FilterResolver.Resolve(attributes, fullName, _targetConfig, _targetName, Adapter), symbol, "type");
+        _typeInclusion[symbol.OriginalDefinition] = decision.IsIncluded;
+        return decision;
     }
+
+    /// <summary>
+    /// The decision without a new name that cannot be one for this target (#56): a name that is
+    /// no identifier or is a keyword is not applied, and SW4005 says why. The attribute takes
+    /// any string, and the client would not compile with it.
+    /// </summary>
+    private FilterDecision WithUsableRename(FilterDecision decision, ISymbol symbol, string kind)
+        => decision.RenamedTo is { } name && !IsUsable(name, symbol, kind) ? decision with { RenamedTo = null } : decision;
+
+    private bool IsUsable(string name, ISymbol symbol, string kind)
+    {
+        if (RenameNames.WhyNot(name, Adapter) is not { } why)
+            return true;
+
+        if (_refusedRenames.Add(symbol.OriginalDefinition))
+        {
+            Diagnostics.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.AttributeWithoutEffect,
+                SubjectOf(symbol),
+                $"[ClientRename(\"{name}\")] is not applied for the target '{_targetName}': '{name}' {why}. The {kind} keeps its name."));
+        }
+
+        return false;
+    }
+
+    private static string SubjectOf(ISymbol symbol)
+        => symbol is INamedTypeSymbol ? symbol.ToDisplayString() : $"{symbol.ContainingType.ToDisplayString()}.{symbol.Name}";
+
+    /// <summary>
+    /// Whether a property of a type can have a client-side name of its own (#56). The TypeScript
+    /// family cannot give it one: its types are the JSON the client parses and writes
+    /// (<c>JSON.parse(text) as T</c>, <c>JSON.stringify(body)</c>), in REST bodies and in hub
+    /// payloads alike, so a member's name is its wire name, and another name would need a
+    /// mapping of every payload in both directions. The .NET client has <c>[JsonPropertyName]</c>.
+    /// </summary>
+    public bool RenamesProperties => Adapter is not (Adapters.TypeScript or Adapters.Vue or Adapters.React);
+
+    /// <summary>
+    /// What the SignWeave attributes on a property of a type ask for this target: the name from
+    /// a <c>[ClientRename]</c> that applies to it, and whether an include or an exclude stands
+    /// there, which has no effect on a property.
+    /// </summary>
+    public (string? RenamedTo, bool HasIncludeOrExclude) ResolveProperty(IPropertySymbol property)
+    {
+        _read.Add(property.OriginalDefinition);
+        var attributes = AttributeReader.Read(property);
+        if (attributes is null)
+            return (null, false);
+
+        var renamedTo = FilterResolver.Resolve(attributes, property.Name, target: null, _targetName, Adapter).RenamedTo;
+        if (renamedTo is not null && !IsUsable(renamedTo, property, "member"))
+            renamedTo = null;
+        return (renamedTo, attributes.HasInclude || attributes.HasExclude);
+    }
+
+    /// <summary>
+    /// The name a member of a form's DTO has in a client that has a form type of its own, from a
+    /// <c>[ClientRename]</c> on the property (#56); null where it keeps the name its form key
+    /// gives it. The form key is never changed. The .NET client has a record for a form; the
+    /// TypeScript family takes an object whose keys are the form keys, so the rename is not
+    /// applied there and SW4004 says so. An include or an exclude has no effect, as on any
+    /// property.
+    /// </summary>
+    public string? ResolveFormMember(IPropertySymbol property)
+    {
+        var first = !WasRead(property);
+        var (renamedTo, hasIncludeOrExclude) = ResolveProperty(property);
+        var subject = SubjectOf(property);
+        if (hasIncludeOrExclude && first)
+        {
+            Diagnostics.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.AttributeWithoutEffect,
+                subject,
+                "[ClientInclude] and [ClientExclude] have no effect on a property: a form has the members the server binds, on every target."));
+        }
+
+        if (renamedTo is null || RenamesProperties)
+            return renamedTo;
+
+        Diagnostics.Add(new SignWeaveDiagnostic(
+            DiagnosticCatalog.PropertyRenameNotApplied,
+            subject,
+            $"[ClientRename(\"{renamedTo}\")] is not applied for the target '{_targetName}': a TypeScript client takes a form as an object whose keys are the "
+            + "form keys the server binds. Scope the rename to the targets that apply it (Targets = new[] { \"dotnet\" })."));
+        return null;
+    }
+
+    /// <summary>Whether <see cref="ResolveMember"/> or <see cref="ResolveProperty"/> was asked about the member.</summary>
+    public bool WasRead(ISymbol member) => _read.Contains(member.OriginalDefinition);
+
+    /// <summary>Whether the type is included for this target; null when nothing asked about it.</summary>
+    public bool? InclusionOf(INamedTypeSymbol type)
+        => _typeInclusion.TryGetValue(type.OriginalDefinition, out var included) ? included : null;
 
     /// <summary>
     /// Resolves the <see cref="FilterDecision"/> for a member (a controller action or a hub
@@ -56,6 +161,7 @@ internal sealed class FilterContext
     /// </remarks>
     public FilterDecision ResolveMember(ISymbol member, FilterDecision classDecision)
     {
+        _read.Add(member.OriginalDefinition);
         var attributes = AttributeReader.Read(member);
 
         // No member-level SignWeave attribute → inherit the class inclusion. The member keeps
@@ -63,10 +169,12 @@ internal sealed class FilterContext
         if (attributes is null)
             return classDecision with { RenamedTo = null };
 
+        var kind = member.ContainingType.TypeKind == TypeKind.Interface ? "event" : "method";
+
         // The member carries its own SignWeave attribute. Resolve it in isolation from config
         // (see remarks): only its attribute arms and the default apply.
         var fullName = member.OriginalDefinition.ToDisplayString(SymbolDisplayFormat);
-        var memberDecision = FilterResolver.Resolve(attributes, fullName, target: null, _targetName, Adapter);
+        var memberDecision = WithUsableRename(FilterResolver.Resolve(attributes, fullName, target: null, _targetName, Adapter), member, kind);
 
         // An explicit include/exclude that applies to THIS target wins. Anything else (a
         // rename-only attribute, or an include/exclude scoped to other targets) inherits the

@@ -181,9 +181,14 @@ internal static class HubExtractor
                 returnRef = TypeRefBuilder.Build(unwrapped, registry);
         }
 
+        // A [ClientRename] names the client's method. SignalR still calls the method by its own
+        // name, which is what the client invokes or subscribes to (#56).
+        var clientName = methodDecision.RenamedTo is { } renamed && renamed != method.Name ? renamed : null;
+
         return new HubMethod
         {
-            Name = method.Name,
+            Name = clientName ?? method.Name,
+            InvocationName = clientName is null ? null : method.Name,
             Parameters = parameters,
             ReturnType = returnRef,
             XmlDoc = XmlDocReader.GetSummary(method),

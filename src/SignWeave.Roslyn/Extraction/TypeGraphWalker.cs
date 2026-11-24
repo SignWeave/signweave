@@ -82,7 +82,7 @@ internal static class TypeGraphWalker
         if (!decision.IsIncluded)
             return;
 
-        var fields = BuildOwnFields(type, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings, ignoreCondition);
+        var fields = BuildOwnFields(type, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition);
 
         // Base record reference. A base the client can express as a named type becomes BaseType.
         // A base it can't — excluded for this target, or generic (BaseType carries no type
@@ -119,7 +119,7 @@ internal static class TypeGraphWalker
                 break;
             }
 
-            flattenedLevels.Add(BuildOwnFields(baseRecord, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings, ignoreCondition));
+            flattenedLevels.Add(BuildOwnFields(baseRecord, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition));
             extensionData ??= ExtensionDataMembers(baseRecord).FirstOrDefault();
         }
 
@@ -321,7 +321,7 @@ internal static class TypeGraphWalker
                 if (held is (false, false) || JsonMemberAccess.Of(member, type) == held)
                     continue;
 
-                fields.Add(BuildFieldShape(member, current, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings, ignoreCondition));
+                fields.Add(BuildFieldShape(member, current, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition));
             }
         }
 
@@ -343,6 +343,7 @@ internal static class TypeGraphWalker
         Queue<INamedTypeSymbol> queue,
         HashSet<string> seenSymbols,
         Compilation compilation,
+        FilterContext filter,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
         ICollection<SignWeaveDiagnostic>? warnings,
         IgnoreCondition ignoreCondition)
@@ -359,7 +360,7 @@ internal static class TypeGraphWalker
             if (JsonMemberAccess.Of(member, deserialized) is (false, false))
                 continue;
 
-            fields.Add(BuildFieldShape(member, type, deserialized, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings, ignoreCondition));
+            fields.Add(BuildFieldShape(member, type, deserialized, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition));
         }
 
         return fields;
@@ -373,6 +374,7 @@ internal static class TypeGraphWalker
         Queue<INamedTypeSymbol> queue,
         HashSet<string> seenSymbols,
         Compilation compilation,
+        FilterContext filter,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
         ICollection<SignWeaveDiagnostic>? warnings,
         IgnoreCondition ignoreCondition)
@@ -420,9 +422,43 @@ internal static class TypeGraphWalker
             }
         }
 
+        // The SignWeave attributes on the property (#56). A rename is the member's name in a
+        // client that has names of its own; where the target has none, it is not applied and
+        // says so. An include or an exclude has no effect on a property: a type has its members
+        // on every target.
+        var subject = $"{prop.ContainingType.ToDisplayString()}.{prop.Name}";
+        var (renamedTo, hasIncludeOrExclude) = filter.ResolveProperty(prop);
+        string? clientName = null;
+        if (renamedTo is not null && renamedTo != prop.Name)
+        {
+            if (filter.RenamesProperties)
+            {
+                clientName = renamedTo;
+            }
+            else
+            {
+                warnings?.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.PropertyRenameNotApplied,
+                    subject,
+                    $"[ClientRename(\"{renamedTo}\")] is not applied for the target '{filter.TargetName}': a TypeScript type is the JSON the client "
+                    + "parses and writes, so a member's name is its wire name, and another name would need a mapping of every payload. "
+                    + "Scope the rename to the targets that apply it (Targets = new[] { \"dotnet\" }), or change the wire name itself with [JsonPropertyName]."));
+            }
+        }
+
+        if (hasIncludeOrExclude)
+        {
+            warnings?.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.AttributeWithoutEffect,
+                subject,
+                "[ClientInclude] and [ClientExclude] have no effect on a property: a type has the members the server reads and writes, on every target. "
+                + "Use [JsonIgnore] to keep a property off the wire."));
+        }
+
         return new FieldShape
         {
             Name = prop.Name,
+            ClientName = clientName,
             Type = typeRef,
             EnumWireFormat = enumFormat,
             IsNullable = NullabilityAnalyzer.IsNullable(prop),

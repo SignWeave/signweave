@@ -82,7 +82,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | `DateOnly`, `TimeOnly` | Yes | Yes | Yes | Partial | `string` in TypeScript. .NET: aliases of `DateTime` and `TimeSpan` on `netstandard2.0`, with another default wire format there. |
 | `byte[]`, `ReadOnlyMemory<byte>`, `Memory<byte>` in a body | Yes | Yes | Yes | Yes | A Base64 string on the wire: `string` in TypeScript, with a doc comment that says so, `byte[]` in .NET. Other collections of bytes (`List<byte>`) are arrays of numbers. |
 | Doc comments from XML docs | Partial | Partial | Partial | Partial | Summaries of types, actions and members are carried over, with `[Obsolete]`. .NET records lack the summaries of properties (#165). `<see cref>` is not rendered with the client's names (#167). The space between two adjacent inline elements is lost (#187). |
-| Renaming with `[ClientRename]` | Partial | Partial | Partial | Partial | Types, controllers, hubs and actions. No effect on properties and hub methods (#56). No rename key in `signweave.yaml` (#85). |
+| Renaming with `[ClientRename]` | Partial | Partial | Partial | Yes | Types, controllers, hubs, actions, hub methods and receiver events on every target. A property only in .NET (also of a form's DTO): a TypeScript type has the wire names, so the rename is not applied there and warning `SW4004` says so. In .NET not on a hub payload's member whose wire name differs between REST and the hub. No rename key in `signweave.yaml` (#85). |
 | Mapping a type to a type of your own | No | No | No | No | (#86) |
 
 ## Files

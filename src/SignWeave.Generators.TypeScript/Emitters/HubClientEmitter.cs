@@ -123,10 +123,12 @@ internal static class HubClientEmitter
             sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : TypeRenderer.Render(method.ReturnType, typeNames)).Append("> {");
             sb.AppendLine();
             var args = method.Parameters.Count == 0 ? "" : ", " + string.Join(", ", method.Parameters.Select(p => p.Name));
+            // SignalR calls the method by its own name, whatever the client calls it (#56).
+            var target = TsSyntax.Quoted(method.InvocationName ?? method.Name);
             if (method.ReturnType is null)
-                sb.Append("            return connection.invoke(\"").Append(method.Name).Append("\"").Append(args).AppendLine(");");
+                sb.Append("            return connection.invoke(").Append(target).Append(args).AppendLine(");");
             else
-                sb.Append("            return connection.invoke<").Append(TypeRenderer.Render(method.ReturnType, typeNames)).Append(">(\"").Append(method.Name).Append("\"").Append(args).AppendLine(");");
+                sb.Append("            return connection.invoke<").Append(TypeRenderer.Render(method.ReturnType, typeNames)).Append(">(").Append(target).Append(args).AppendLine(");");
             sb.AppendLine("        },");
         }
 
@@ -147,8 +149,9 @@ internal static class HubClientEmitter
                 return $"{p.Name}: {typeExpr}{nullSuffix}";
             })));
             sb.Append(") => handler(").Append(handlerArgs).AppendLine(");");
-            sb.Append("            connection.on(\"").Append(method.Name).AppendLine("\", wrapped);");
-            sb.Append("            return () => connection.off(\"").Append(method.Name).AppendLine("\", wrapped);");
+            var target = TsSyntax.Quoted(method.InvocationName ?? method.Name);
+            sb.Append("            connection.on(").Append(target).AppendLine(", wrapped);");
+            sb.Append("            return () => connection.off(").Append(target).AppendLine(", wrapped);");
             sb.AppendLine("        },");
         }
 

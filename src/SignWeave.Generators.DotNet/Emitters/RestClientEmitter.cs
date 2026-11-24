@@ -572,7 +572,7 @@ internal static class RestClientEmitter
         {
             // A query object (ADR 0031) adds one pair per member that is not null. The object
             // itself is checked whatever the signature says: nothing keeps a caller from passing null.
-            AppendQueryMembers(sb, "        ", names, parameter, members, model);
+            AppendQueryMembers(sb, "        ", names, parameter, q.Type, members, model);
             return;
         }
 
@@ -585,16 +585,17 @@ internal static class RestClientEmitter
     /// there: each value under its own key, a nested object member by member.
     /// </summary>
     private static void AppendQueryMembers(
-        StringBuilder sb, string indent, RestMethodNames names, string holder, IReadOnlyList<RestQueryMember> members, Model model)
+        StringBuilder sb, string indent, RestMethodNames names, string holder, TypeRef owner, IReadOnlyList<RestQueryMember> members, Model model)
     {
         sb.AppendLine($"{indent}if ({holder} is not null)");
         sb.AppendLine($"{indent}{{");
         foreach (var member in members)
         {
-            var value = holder + "." + CSharpIdentifier.Escape(member.Field);
+            // A member names its field by the C# name; the record may have it under a client name (#56).
+            var value = holder + "." + CSharpIdentifier.Escape(FieldNames.Of(owner, member.Field, model));
             if (member.Members is { } nested)
             {
-                AppendQueryMembers(sb, indent + "    ", names, value, nested, model);
+                AppendQueryMembers(sb, indent + "    ", names, value, member.Type, nested, model);
                 continue;
             }
 
@@ -689,7 +690,7 @@ internal static class RestClientEmitter
     {
         var fields = op.Form!.Fields;
         var members = fields.Where(IsMandatory).Concat(fields.Where(f => !IsMandatory(f)))
-            .Select(f => FormFieldType(f, typeNames) + " " + FormMemberName(f.Name) + (IsMandatory(f) ? "" : " = null"));
+            .Select(f => FormFieldType(f, typeNames) + " " + FormMemberName(f) + (IsMandatory(f) ? "" : " = null"));
         sb.Append("/// <summary>The multipart form of <c>").Append(resource.Name).Append('.').Append(op.Name).AppendLine("</c>.</summary>");
         sb.Append("public sealed record ").Append(FormRecordName(resource, op)).Append('(').Append(string.Join(", ", members)).AppendLine(");");
         sb.AppendLine();
@@ -707,6 +708,9 @@ internal static class RestClientEmitter
         };
         return IsMandatory(field) || type.EndsWith('?') ? type : type + "?";
     }
+
+    /// <summary>The member of the form's record for a field: its client name where a <c>[ClientRename]</c> gives it one (#56), else the name its form key gives it.</summary>
+    private static string FormMemberName(RestFormField field) => field.ClientName ?? FormMemberName(field.Name);
 
     /// <summary>A form key as a C# member name: <c>file</c> → <c>File</c>, <c>x-trace</c> → <c>XTrace</c>.</summary>
     private static string FormMemberName(string key)
@@ -730,7 +734,7 @@ internal static class RestClientEmitter
         foreach (var field in form.Fields)
         {
             var key = CSharpLiteral.String(field.Name);
-            var value = names.Form + "." + FormMemberName(field.Name);
+            var value = names.Form + "." + FormMemberName(field);
             var text = "new global::System.Net.Http.StringContent(FormValues.Format({0}))";
             switch (field.Type)
             {

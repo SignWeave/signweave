@@ -2,6 +2,7 @@ using System.Text;
 using Scriban;
 using Scriban.Runtime;
 using SignWeave.Core.IR;
+using SignWeave.WireNaming;
 
 namespace SignWeave.Generators.DotNet.Emitters;
 
@@ -81,7 +82,7 @@ internal static class ContractsEmitter
             switch (type)
             {
                 case RecordType record:
-                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds, shapes);
+                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds, shapes, model.Serialization.Rest.PropertyNaming);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, stringEnumsEnabled, typeNames);
@@ -103,7 +104,8 @@ internal static class ContractsEmitter
         IReadOnlyDictionary<string, RecordType> recordsById,
         TypeNameResolver typeNames,
         HashSet<TypeId> ownedIds,
-        TypeShapes shapes)
+        TypeShapes shapes,
+        NamingConvention propertyNaming)
     {
         DocComment.Append(sb, record.XmlDoc, indent: "");
         ObsoleteRendering.AppendAttribute(sb, record.Obsolete, indent: "");
@@ -156,8 +158,8 @@ internal static class ContractsEmitter
         // A field the record redeclares because the server reads it otherwise for this record
         // (ADR 0033) is the base's property where the base has it: there is one record per type.
         var forwardedNames = baseFields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
-        var allParameters = baseFields.Select(f => RenderRecordParameter(f, typeNames, ownedIds, forwarded: true))
-            .Concat(FieldsOf(record, shapes).Where(f => !forwardedNames.Contains(f.Name)).Select(f => RenderRecordParameter(f, typeNames, ownedIds, forwarded: false)))
+        var allParameters = baseFields.Select(f => RenderRecordParameter(f, typeNames, ownedIds, forwarded: true, propertyNaming))
+            .Concat(FieldsOf(record, shapes).Where(f => !forwardedNames.Contains(f.Name)).Select(f => RenderRecordParameter(f, typeNames, ownedIds, forwarded: false, propertyNaming)))
             .ToList();
         if (allParameters.Count > 0)
         {
@@ -172,7 +174,7 @@ internal static class ContractsEmitter
         {
             sb.Append(" : ").Append(typeNames.Resolve(new TypeId(baseTypeId)));
             if (baseFields.Count > 0)
-                sb.Append('(').Append(string.Join(", ", baseFields.Select(f => f.Name))).Append(')');
+                sb.Append('(').Append(string.Join(", ", baseFields.Select(FieldNames.Of))).Append(')');
         }
 
         // Additional properties (ADR 0016) become a [JsonExtensionData] member on the declaring
@@ -229,7 +231,8 @@ internal static class ContractsEmitter
         _ => record.Fields,
     };
 
-    private static string RenderRecordParameter(FieldShape field, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, bool forwarded)
+    private static string RenderRecordParameter(
+        FieldShape field, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, bool forwarded, NamingConvention propertyNaming)
     {
         var typeExpr = CSharpTypeRenderer.Render(field.Type, typeNames, ownedIds);
         // A property-level enum converter on the server beats the options; mirror it (ADR 0023).
@@ -247,10 +250,15 @@ internal static class ContractsEmitter
 
         // A server-side [JsonPropertyName] fixes the wire name; without the attribute the
         // client's naming policy would rename the member and the value would never bind.
-        if (field.WireName is not null && !forwarded)
-            return $"[property: global::System.Text.Json.Serialization.JsonPropertyName({CSharpLiteral.String(field.WireName)})] {enumConverter}{typeExpr} {field.Name}";
+        // A property with a client name of its own (#56) says its wire name as well: the name the
+        // server's naming policy gives the property's own name, which the client's policy would
+        // no longer arrive at from the new one.
+        var name = FieldNames.Of(field);
+        var wireName = field.WireName ?? (field.ClientName is null ? null : JsonNaming.Apply(field.Name, propertyNaming));
+        if (wireName is not null && !forwarded)
+            return $"[property: global::System.Text.Json.Serialization.JsonPropertyName({CSharpLiteral.String(wireName)})] {enumConverter}{typeExpr} {name}";
 
-        return $"{enumConverter}{typeExpr} {field.Name}";
+        return $"{enumConverter}{typeExpr} {name}";
     }
 
     private static void AppendEnum(StringBuilder sb, EnumType enumType, bool stringEnumsEnabled, TypeNameResolver typeNames)

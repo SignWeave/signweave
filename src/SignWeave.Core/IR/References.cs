@@ -148,6 +148,15 @@ public sealed record FieldShape
     public string? WireName { get; init; }
 
     /// <summary>
+    /// The member's name in a client that has names of its own for its members, from a
+    /// <c>[ClientRename]</c> on the property (#56); null where the member keeps
+    /// <see cref="Name"/>. It never changes the wire name: an adapter that applies it says the
+    /// wire name explicitly. An adapter whose types mirror the wire (the TypeScript family) has
+    /// no member name apart from the wire name; the extractor sets none for such a target.
+    /// </summary>
+    public string? ClientName { get; init; }
+
+    /// <summary>
     /// The enum wire format at this use site when a property-level <c>[JsonConverter]</c> sets one,
     /// which beats both the options and the enum's own format (ADR 0023); null otherwise.
     /// A property-level string converter always writes member names as written.

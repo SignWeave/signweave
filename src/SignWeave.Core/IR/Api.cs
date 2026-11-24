@@ -161,6 +161,13 @@ public sealed record RestFormField
     public required string Name { get; init; }
 
     /// <summary>
+    /// The member's name in a client that has a form type of its own, from a
+    /// <c>[ClientRename]</c> on the property of the form's DTO (#56); null where the member is
+    /// named after the form key. The form key is <see cref="Name"/> either way.
+    /// </summary>
+    public string? ClientName { get; init; }
+
+    /// <summary>
     /// <see cref="BinaryRef"/> for a file, an <see cref="ArrayTypeRef"/> of it for several files,
     /// otherwise a scalar or a collection of scalars.
     /// </summary>
@@ -231,7 +238,15 @@ public sealed record HubContract
 
 public sealed record HubMethod
 {
+    /// <summary>The method's name in the client: the source name, or its <c>[ClientRename]</c> (#56).</summary>
     public required string Name { get; init; }
+
+    /// <summary>
+    /// The name SignalR calls the method by, where it is not <see cref="Name"/>: the source name
+    /// of a renamed hub method or receiver event. Null otherwise. A client invokes and
+    /// subscribes under <c>InvocationName ?? Name</c>.
+    /// </summary>
+    public string? InvocationName { get; init; }
 
     public required IReadOnlyList<HubParameter> Parameters { get; init; }
 
