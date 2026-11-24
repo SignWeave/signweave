@@ -125,7 +125,7 @@ public sealed class RestExtractorTests
         var resource = ExtractFirst("""
             using Microsoft.AspNetCore.Mvc;
             namespace Test;
-            [ApiController]
+            [ApiController, Route("api")]
             public sealed class WidgetsController : ControllerBase
             {
                 public string Helper() => "x";
@@ -143,7 +143,7 @@ public sealed class RestExtractorTests
         var resource = ExtractFirst("""
             using Microsoft.AspNetCore.Mvc;
             namespace Test;
-            [ApiController]
+            [ApiController, Route("api")]
             public sealed class WidgetsController : ControllerBase
             {
                 [HttpGet] public IActionResult Get() => Ok();
@@ -169,7 +169,7 @@ public sealed class RestExtractorTests
             using Microsoft.AspNetCore.Mvc;
             using System.Threading.Tasks;
             namespace Test;
-            [ApiController]
+            [ApiController, Route("api")]
             public sealed class WidgetsController : ControllerBase
             {
                 [HttpDelete] {{action}}
@@ -190,7 +190,7 @@ public sealed class RestExtractorTests
             using Microsoft.AspNetCore.Mvc;
             using System.Threading.Tasks;
             namespace Test;
-            [ApiController, Authorize]
+            [ApiController, Authorize, Route("api")]
             public sealed class WidgetsController : ControllerBase
             {
                 [HttpPost] public Task Reindex() => Task.CompletedTask;

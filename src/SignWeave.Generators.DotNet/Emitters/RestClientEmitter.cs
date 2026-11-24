@@ -205,7 +205,9 @@ internal static class RestClientEmitter
         var (url, request, response, content) = (names.Url, names.Request, names.Response, names.Content);
 
         var pathParams = op.Parameters.Where(p => IsPathValue(p)).ToList();
-        var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
+        // An object whose members go into a form (#230) is no part of the query.
+        var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query && !p.MembersInForm).ToList();
+        var formObjects = op.Parameters.Where(p => p is { MembersInForm: true, QueryMembers: not null }).ToList();
 
         AppendPath(sb, names, Combine(resource.RoutePrefix, op.Path), pathParams, model, pathChecks);
 
@@ -246,7 +248,20 @@ internal static class RestClientEmitter
                 break;
             case RestMethod.Post or RestMethod.Put or RestMethod.Patch when op.Form is not null:
                 AppendFormContent(sb, names, op.Form);
+                // The members of an object next to the form's own fields: one form.
+                foreach (var p in formObjects)
+                    AppendQueryMembers(sb, "        ", names, CSharpIdentifier.Escape(p.Name), p.Type, p.QueryMembers!, model, content);
                 sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url}) {{ Content = {content} }};");
+                sb.AppendLine(send);
+                break;
+            case RestMethod.Post or RestMethod.Put or RestMethod.Patch when formObjects.Count > 0:
+                // An object's members as form fields, under the keys of a query object (#230).
+                // A form without a part is no body: ASP.NET Core refuses an empty multipart form.
+                sb.AppendLine($"        var {content} = new global::System.Net.Http.MultipartFormDataContent();");
+                foreach (var p in formObjects)
+                    AppendQueryMembers(sb, "        ", names, CSharpIdentifier.Escape(p.Name), p.Type, p.QueryMembers!, model, content);
+                sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url});");
+                sb.AppendLine($"        if (global::System.Linq.Enumerable.Any({content})) {request}.Content = {content};");
                 sb.AppendLine(send);
                 break;
             case RestMethod.Post:
@@ -584,8 +599,10 @@ internal static class RestClientEmitter
     /// Adds the pairs of a query object's members (ADR 0031), inside a check that the object is
     /// there: each value under its own key, a nested object member by member.
     /// </summary>
+    /// <remarks>With <c>form</c>, the members are added to that form content as fields (#230), not to the query.</remarks>
     private static void AppendQueryMembers(
-        StringBuilder sb, string indent, RestMethodNames names, string holder, TypeRef owner, IReadOnlyList<RestQueryMember> members, Model model)
+        StringBuilder sb, string indent, RestMethodNames names, string holder, TypeRef owner, IReadOnlyList<RestQueryMember> members, Model model,
+        string? form = null)
     {
         sb.AppendLine($"{indent}if ({holder} is not null)");
         sb.AppendLine($"{indent}{{");
@@ -595,13 +612,15 @@ internal static class RestClientEmitter
             var value = holder + "." + CSharpIdentifier.Escape(FieldNames.Of(owner, member.Field, model));
             if (member.Members is { } nested)
             {
-                AppendQueryMembers(sb, indent + "    ", names, value, member.Type, nested, model);
+                AppendQueryMembers(sb, indent + "    ", names, value, member.Type, nested, model, form);
                 continue;
             }
 
             // A reference is checked even where the record does not admit null: a null member is left out.
             var canBeNull = member.IsNullable || !UrlValue.IsValueType(member.Type, model);
-            AppendQueryValue(sb, indent + "    ", names, global::System.Uri.EscapeDataString(member.Key), value, member.Type, canBeNull, model);
+            AppendQueryValue(
+                sb, indent + "    ", names, global::System.Uri.EscapeDataString(member.Key), value, member.Type, canBeNull, model,
+                form is null ? null : (form, member.Key));
         }
         sb.AppendLine($"{indent}}}");
     }
@@ -610,8 +629,13 @@ internal static class RestClientEmitter
     /// Adds the <c>key=value</c> pair of one value, or one pair per element for a collection.
     /// A value that is null adds nothing.
     /// </summary>
+    /// <remarks>
+    /// With <c>formField</c>, the value is added to that form content as the field of that key
+    /// (#230), not to the query. The text is the same: model binding reads both alike.
+    /// </remarks>
     private static void AppendQueryValue(
-        StringBuilder sb, string indent, RestMethodNames names, string key, string value, TypeRef type, bool canBeNull, Model model)
+        StringBuilder sb, string indent, RestMethodNames names, string key, string value, TypeRef type, bool canBeNull, Model model,
+        (string Content, string Key)? formField = null)
     {
         const string Escape = "global::System.Uri.EscapeDataString";
         if (canBeNull)
@@ -620,7 +644,9 @@ internal static class RestClientEmitter
             indent += "    ";
         }
 
-        var add = $"{names.Query}.Add(\"{key}=\" + {Escape}";
+        string Add(string text) => formField is var (form, field)
+            ? $"{form}.Add(new global::System.Net.Http.StringContent({text}), {CSharpLiteral.String(field)});"
+            : $"{names.Query}.Add(\"{key}=\" + {Escape}({text}));";
         var (element, elementNullable) = type switch
         {
             ListTypeRef list => (list.Element, list.ElementNullable),
@@ -630,7 +656,7 @@ internal static class RestClientEmitter
         if (element is null)
         {
             var unwrapped = canBeNull ? UrlValue.Unwrap(value, type, model) : value;
-            sb.AppendLine($"{indent}{add}({UrlValue.Text(unwrapped, type, model)}));");
+            sb.AppendLine($"{indent}{Add(UrlValue.Text(unwrapped, type, model))}");
             return;
         }
 
@@ -639,7 +665,7 @@ internal static class RestClientEmitter
         // adds no pair; a null element adds an empty value.
         var text = elementNullable ? UrlValue.TextOrEmpty(names.Item, element, model) : UrlValue.Text(names.Item, element, model);
         sb.AppendLine($"{indent}foreach (var {names.Item} in {value})");
-        sb.AppendLine($"{indent}    {add}({text}));");
+        sb.AppendLine($"{indent}    {Add(text)}");
     }
 
     private static bool IsEnumType(NamedTypeRef named, Model model) => UrlValue.IsEnum(named, model);

@@ -90,4 +90,55 @@ A placeholder's name is not enough to make a parameter a path parameter (#172). 
 4. **A parameter with a model binder of its own is never an inferred body.** `[ModelBinder(typeof(X))]`, on the parameter, on its type or on a base of the type, makes the binder the parameter's source (`Custom` in ApiExplorer), and a binder reads the route and the query. Such a parameter is the path or query parameter it would be without inference. `[ModelBinder(Name = …)]` names a key, not a binder, and changes nothing here.
 5. **The placeholder such a body leaves without a value stays as written** (decision 7), and `SW2012` reports it: the request still matches the route, with the placeholder's text as the route value nobody reads.
 6. **An operation that needs a body on `GET` or `HEAD` is left out of the TypeScript family.** `fetch` refuses a body on these methods (a `TypeError` before anything is sent), so no generated method could work in a browser, whatever the HTTP adapter does with the rest. That holds for an inferred body and for an explicit `[FromBody]` alike. The .NET client keeps the operation and sends the body, which `HttpClient` does on .NET and refuses on .NET Framework. `SW2013` reports the action for every target and says which of the two happened.
-7. **A controller without `[ApiController]` keeps the extractor's former rules:** the route name first, then a body for a complex type on `POST`, `PUT` and `PATCH`. The framework infers nothing there and never reads the body without `[FromBody]`; that difference is not part of this change.
+7. **A controller without `[ApiController]` keeps the extractor's former rules:** the route name first, then a body for a complex type on `POST`, `PUT` and `PATCH`. The framework infers nothing there and never reads the body without `[FromBody]`; that difference is not part of this change. *(Superseded by #230, see the next addendum.)*
+
+## Addendum (2026-11-24): without `[ApiController]` no parameter is a body unless it says so
+
+On a controller without `[ApiController]` the extractor took a complex parameter without a source attribute for the JSON body on `POST`, `PUT` and `PATCH`, and for one route or query value elsewhere (#230). `PlainControllerBindingRoundTripTests` pins what the framework does with such a parameter:
+
+- **It never reads the body.** `POST` with `{"page":7}` for `Create(Filter filter)` gives the action a `Filter` with its defaults, on `POST`, `PUT` and `PATCH` alike. ApiExplorer lists the object's members with the source `ModelBinding`, and `Body` only for `[FromBody]`.
+- **It binds an object member by member,** on every HTTP method, from the value providers in their order: a form (when the request has one), the route, the query. The keys are those of a `[FromQuery]` object (ADR 0031), with the same prefix rule (`filter.Page=2`), and the object is created without any key.
+- **A form is read like the query, for every kind of member:**
+
+  | Member | Key | From the query | From a form |
+  |---|---|---|---|
+  | a number, a text | `Page=2` | bound | bound |
+  | a nested object | `Sort.Field=name` | bound | bound |
+  | a collection of values | `Numbers=1&Numbers=2` | bound | bound |
+  | an enum, also nullable | `Kind=Two`, `Kind=1` | bound | bound |
+  | `DateTime`, `DateOnly`, `Guid` | `When=2026-01-02T03:04:05.0000000Z` | bound | bound |
+  | a `byte[]` | `Data=AQID` | bound | bound |
+  | an explicit name (`[ModelBinder(Name = "q")]`) | `q=s` | bound | bound |
+  | a member that is left out | no key | its default | its default |
+  | next to a file (`IFormFile file`) | the same form | n/a | bound, and so is the file |
+
+  Both `multipart/form-data` and `application/x-www-form-urlencoded` are read. **A multipart form without any part is refused:** the parameter is null and the model state invalid. A request without a body is read as no key.
+- **The form is asked before the route, the route before the query.** For `item/{id}` and `Member(Item item)` the binder takes `Item.Id` from the route value, whatever the query says, but from the form when the form has the key. The same holds for the route values every action has: for `Audit(AuditEntry entry)` with members `Action` and `Controller`, `?Action=deleted` binds `Action = "Audit"`. Behind the prefix (`entry.Action=deleted`) the query is read.
+- **A route value with the parameter's own name is taken for the prefix** (`named/{filter}`): only keys behind it are read, in a form as well. So is a key of a plain parameter: for `Mixed(Filter filter, int page)` a form field `Page` is read by both.
+- **A collection of values is a repeated key, a `byte[]` one Base64 value,** from the query or the route; a JSON body for them is not read. A collection of objects and a dictionary are read from indexed keys (`items[0].Id=1`, `map[a]=1`), and `object` from nothing.
+- **A value** (an enum, a number) is read from the route or the query on `POST` as well; `[FromBody]` is read from the body as everywhere.
+- **`[Bind(Prefix = "p")]` is the prefix,** and nothing is read without it. `[Bind("Page", "Text")]` names the members that are bound; the others keep their defaults whatever is sent.
+- **An attribute that implements `IApiBehaviorMetadata` is an `[ApiController]`,** without deriving from it: the framework infers the body, and ApiExplorer says `Body`.
+- **An action without a route template anywhere is not attribute-routed.** `[HttpPost] Edit(Item item)` on a controller without a route attribute is reached at `/Home/Edit` through `MapControllerRoute`, and `POST /` reaches the default action of that route, another one. A template on the action, also an empty one (`[HttpGet("")]`), is an attribute route.
+
+1. **Complex is what MVC calls complex here too** (decision 2 above), and a parameter with a model binder of its own is what it was (decision 4).
+2. **An object stays one parameter of the client method, sent member by member** under the keys of a query object: `RestParameter.QueryMembers`. It is never a path parameter; a placeholder with its name stays without a value and is sent as written (decision 7 of the ADR, `SW2012`).
+3. **On a method that has a body the members are form fields; elsewhere they are the query.** `RestParameter.MembersInForm` (IR addition) says which.
+   - **Why a form on `POST`, `PUT` and `PATCH`:** an action like `Login(LoginModel model)` would otherwise put a password into the URL, where access logs and proxies keep it, and a long object would make a long URL. A form is what a browser sends to such an action and what the binder asks first, so no route value gets in its way.
+   - **The form is `multipart/form-data`,** the body the form uploads already use (ADR 0026): one way to send a form in each client family, the HTTP adapter's contract (`string | FormData`) stays as it is, and a file of the same action is a part of the same form. The values are written as for the query (ADR 0029).
+   - **Without any part there is no body,** since the framework refuses an empty multipart form.
+   - **Next to a `[FromBody]` parameter** the JSON is the body and the object stays in the query: a request has one body.
+   - **`GET`, `DELETE`, `HEAD` and `OPTIONS` keep the query:** `fetch` refuses a body on `GET` and `HEAD`, and one rule for the methods without a body is easier to know than two.
+4. **A route value counts as a key of another parameter** when the prefix is decided (ADR 0031, decision 4), for such an object only; a `[FromQuery]` object is read from the query alone. For an object in the query every route value counts: the placeholders, `action`, `controller`, and `area` under `[Area]`. For an object in a form only a route value with the parameter's own name counts, because the form is read first.
+5. **A collection of values and a `byte[]`** are the path or query parameter they were on `GET`, now on every method.
+6. **What neither a query nor a form carries is left out, with the new warning `SW2030`:** a collection of objects, a dictionary, `object`, an abstract type. The client method has no parameter for it, and the warning names `[FromBody]` and `[ApiController]` as what makes it a body. Indexed keys are not generated yet, as for a member of a query object (`SW2007`) or of a form (`SW2005`).
+7. **`[Bind(Prefix = …)]` on the parameter is an explicit name; `[Bind("A", "B")]`, on the parameter or the type, limits what is sent to those members.** The other members stay in the generated type: it is the type of the backend, which other operations and responses use, and a member the binder never reads is not sent without a warning (ADR 0031, decision 6).
+8. **`[ApiController]` is recognised by `IApiBehaviorMetadata`,** which is what the framework asks for.
+9. **An action attribute routing does not reach is left out.** With an HTTP method attribute it looked like an action a client calls and was generated at the controller's route, which is not where it is; the new warning `SW2031` says that conventional routes are not read. Without one it is left out silently, as before (first addendum, decision 3): the actions of a controller that serves views would otherwise each be a warning.
+
+Consequences:
+
+- **Breaking for clients of such controllers:** the `body` parameter of the method becomes a parameter with the action parameter's name, in the place of a query parameter; the argument is the same object. What was sent before was not read. An enum or a type the backend parses on `POST`, `PUT` or `PATCH` moves from the body to the query.
+- **A controller that reads the request body itself** (not through model binding) gets a form where it got JSON. `[FromBody]` or `[ApiController]` says that the object is the JSON body.
+- **A form the action also reads for other parameters** shares its keys with the object, like two query parameters do; the prefix rule covers a plain parameter of the same key, not a field of a `[FromForm]` DTO.
+- **Not read:** `[Bind(Prefix = …)]` on the type, and a route value of an attribute derived from `RouteValueAttribute` other than `[Area]`.

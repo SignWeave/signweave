@@ -74,6 +74,12 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor BoundControllerProperty =
         new("SW2022", "A controller property is bound from the request; the client has no parameter for it");
 
+    public static readonly DiagnosticDescriptor ParameterWithoutSourceOmitted =
+        new("SW2030", "A parameter of a controller without [ApiController] names no source and cannot be sent as query values; it is left out");
+
+    public static readonly DiagnosticDescriptor ConventionalRouteNotRead =
+        new("SW2031", "An action that only a conventional route reaches is left out of the client");
+
     public static readonly DiagnosticDescriptor HubCancellationToken =
         new("SW3001", "CancellationToken on a hub method that does not return a stream");
 
@@ -143,6 +149,8 @@ public static class DiagnosticCatalog
         MemoryTypeNotBound,
         MinimalApisNotRead,
         BoundControllerProperty,
+        ParameterWithoutSourceOmitted,
+        ConventionalRouteNotRead,
         HubCancellationToken,
         HubStreamResult,
         HubStreamParameter,

@@ -127,7 +127,27 @@ An attribute that names a source decides: `[FromRoute]`, `[FromQuery]`, `[FromHe
 - **A model binder of its own** (`[ModelBinder(typeof(X))]` on the parameter, on its type or on a base of the type) is the parameter's source. Such a parameter is never an inferred body; it is the path or query parameter it would be otherwise.
 - **A body whose name is a route placeholder:** for `[HttpPost("{item}")] Save(Item item)` the client sends `item` as the body. Nothing fills the placeholder then, and it is sent as written (`/items/{item}`), which the route still matches; warning `SW2012` says so. Put `[FromRoute]` on the parameter to read it from the route.
 - **A body on `GET` or `HEAD`:** `[HttpGet] Search(Filter filter)` and `[HttpGet] Get(int[] ids)` read a body, and so does an explicit `[FromBody]` there. A browser cannot send one: `fetch` refuses a body on these methods. In `typescript`, `vue` and `react` such an operation is left out of the client. The .NET client keeps it and sends the body; on .NET Framework `HttpClient` refuses that too. Warning `SW2013` reports the action for every target. Read the parameter from the query (`[FromQuery]`) instead.
-- **Without `[ApiController]`** the framework infers nothing and never reads a body without `[FromBody]`. The clients do not follow that yet: a complex parameter without an attribute is sent as the body on `POST`, `PUT` and `PATCH` (#230). Say `[FromBody]` or `[FromQuery]`.
+
+**Without `[ApiController]`** the framework infers nothing, and it never reads a body without `[FromBody]`. A parameter that names no source is bound from a form, the route and the query, in that order, on every HTTP method. `[ApiController]` is the attribute itself, one derived from it, or any attribute that implements `IApiBehaviorMetadata`, on the class, a base class or the assembly.
+
+| The parameter | Read from | In the client method |
+|---|---|---|
+| is an object (a class or a record with members) | its members, each from a form, the route or the query | one parameter; its members are sent as form fields on `POST`, `PUT` and `PATCH`, and as a [query object](#query-objects-fromquery-on-an-object) on the other methods |
+| is a value, a collection of values or a `byte[]`, and its name is a route placeholder | the route | a path parameter |
+| is a value, a collection of values or a `byte[]` otherwise | the query | a query parameter |
+| is a collection of objects, a dictionary or `object` | indexed keys, or nothing | left out, with warning `SW2030` |
+
+- **An object is sent member by member,** under the keys and with the prefix rule of a `[FromQuery]` object, and it stays one parameter of the method (`create(filter)`, `CreateAsync(filter)`). A JSON body would not be read: the action would get an object with its defaults.
+  - **On `POST`, `PUT` and `PATCH` the members are the fields of a `multipart/form-data` body.** That keeps a password or a long text out of the URL, and the form is what the binder asks first. An object without any value to send has no body at all, because ASP.NET Core refuses a multipart form without a part.
+  - **On `GET`, `DELETE` and the other methods they are the query.**
+  - **Next to a `[FromBody]` parameter** the JSON is the body, and the object stays in the query.
+  - **Next to a file** (`IFormFile file, Meta meta`) the members are fields of the same form.
+  - **A member a flat form or query cannot carry** is left out, with `SW2005` for a form and `SW2007` for a query.
+- **A route value is read before the query,** but after a form. Where the object is in the query and the route has a value with the name of one of its members, the client sends the object behind its prefix (`item.Id=7`), where the binder reads the query. That holds for a placeholder (`item/{id}` for `Save(Item item)`) and for the route values every action has: `action`, `controller`, and `area` under `[Area]`. A route value with the parameter's own name is taken for the prefix by the binder, in a form as well. A placeholder nothing fills is sent as written, with warning `SW2012`.
+- **`[Bind]`:** `[Bind(Prefix = "p")]` is the prefix, like an explicit name. `[Bind("Page", "Text")]`, on the parameter or on the type, names the members the binder sets; the client sends only those. The others stay members of the generated type, which other operations use too.
+- **What neither carries** is no parameter of the client method, and `SW2030` names it. Put `[FromBody]` on the parameter, or `[ApiController]` on the controller, to have it read from the JSON body.
+- **No automatic 400:** such a controller runs the action with an invalid model state, so its operations get no validation arm (ADR 0035), whether the object is in a form or in the query.
+- **Conventional routes are not read.** An action without a route template on itself, its controller or a base class is reached only through `MapControllerRoute`, which is in the application's code. It is left out of the client, with warning `SW2031` when it has an HTTP method attribute. A template counts when it is there, also an empty one (`[HttpGet("")]`).
 
 ## Lower-case paths (`routeOptions.lowercaseUrls`)
 
@@ -200,4 +220,4 @@ public static async Task<IReadOnlyList<Note>> YellowNotesAsync(INotebookClient c
   - a struct: model binding does not bind one. As the `[FromQuery]` parameter itself a struct makes the action fail, so use a class or a record class;
   - an object model binding cannot create: a record with several constructors that have parameters, or a class that is no record without a constructor without parameters. As the parameter itself it makes the action fail;
   - a member with a binding source of its own (`[FromHeader]`, `[FromRoute]`, `[FromBody]`, `[FromForm]`, `[FromServices]`): the server does not read it from the query.
-- **Only an explicit `[FromQuery]`** makes an object a query object.
+- **Only an explicit `[FromQuery]`** makes an object a query object under `[ApiController]`. On a controller without it, an object that names no source is one as well ([Where a parameter is read from](#where-a-parameter-is-read-from)).

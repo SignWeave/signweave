@@ -16,7 +16,20 @@ internal sealed record OmittedQueryMember(string Path, string Reason, string Adv
 /// is decided on these: the binder reads a key whether or not the client meant it for the object.
 /// </param>
 internal sealed record QueryObject(
-    string? ExplicitName, IReadOnlyList<RestQueryMember> Members, IReadOnlyList<OmittedQueryMember> Omitted, IReadOnlyList<string> ReadKeys);
+    string? ExplicitName, IReadOnlyList<RestQueryMember> Members, IReadOnlyList<OmittedQueryMember> Omitted, IReadOnlyList<string> ReadKeys)
+{
+    /// <summary>
+    /// The object names no source, on a controller without <c>[ApiController]</c> (#230): the
+    /// binder asks the route for every key before it asks the query.
+    /// </summary>
+    public bool ReadsRoute { get; init; }
+
+    /// <summary>
+    /// The members are sent in a form, which the binder asks before the route: a route value
+    /// with a member's key does not get in the way, one with the parameter's name still does.
+    /// </summary>
+    public bool SentInForm { get; init; }
+}
 
 /// <summary>
 /// Reads an object an action binds from the query with <c>[FromQuery]</c> (#29, ADR 0031): the
@@ -40,6 +53,7 @@ internal static class QueryObjects
     private const string FromQueryAttribute = "Microsoft.AspNetCore.Mvc.FromQueryAttribute";
     private const string BindNeverAttribute = "Microsoft.AspNetCore.Mvc.ModelBinding.BindNeverAttribute";
     private const string TypeConverterAttribute = "System.ComponentModel.TypeConverterAttribute";
+    private const string BindAttribute = "Microsoft.AspNetCore.Mvc.BindAttribute";
 
     private const string BindAsMembers = "Bind its values as members of their own, or post JSON.";
     private const string MakeItAClass = "Make it a class or a record class.";
@@ -72,9 +86,27 @@ internal static class QueryObjects
     /// The query object <paramref name="parameter"/> binds, or null when it is not one: it has
     /// no <c>[FromQuery]</c>, or its type is not an object the client has a type for.
     /// </summary>
-    public static QueryObject? Read(IParameterSymbol parameter, TypeRegistry registry)
+    /// <param name="parameter">The action's parameter.</param>
+    /// <param name="registry">The types of the model.</param>
+    /// <param name="withoutSource">
+    /// The parameter names no source and its controller has no <c>[ApiController]</c> (#230):
+    /// the binder reads its members from the form, the route and the query, as it reads those of
+    /// a <c>[FromQuery]</c> object from the query alone.
+    /// </param>
+    public static QueryObject? Read(IParameterSymbol parameter, TypeRegistry registry, bool withoutSource = false)
+        => ReadObject(parameter, registry, withoutSource) is { } read ? read with { ReadsRoute = withoutSource } : null;
+
+    /// <summary>
+    /// Whether a query carries the type as one value or as a repeated key: a value with a known
+    /// text, a <c>byte[]</c>, an enum, or a collection of those.
+    /// </summary>
+    public static bool IsValueOrValues(ITypeSymbol type, TypeRegistry registry)
+        => TypeRefBuilder.Build(type, registry) is var reference
+           && (IsValue(reference, registry) || (ElementOf(reference) is { } element && IsValue(element, registry)));
+
+    private static QueryObject? ReadObject(IParameterSymbol parameter, TypeRegistry registry, bool withoutSource)
     {
-        if (!InheritedAttributes.Of(parameter).Any(a => a.AttributeClass?.ToDisplayString() == FromQueryAttribute)
+        if ((!withoutSource && !InheritedAttributes.Of(parameter).Any(a => a.AttributeClass?.ToDisplayString() == FromQueryAttribute))
             || ObjectType(parameter.Type, registry) is not { } type)
         {
             return null;
@@ -103,7 +135,7 @@ internal static class QueryObjects
 
         var omitted = new List<OmittedQueryMember>();
         var readKeys = new List<string>();
-        var members = Members(type, registry, keyPrefix: "", path: parameter.Name, [type], omitted, readKeys, listed: true);
+        var members = Members(type, registry, keyPrefix: "", path: parameter.Name, [type], omitted, readKeys, listed: true, BoundMembers(parameter) ?? BoundMembers(type));
         return new QueryObject(ExplicitName(parameter), members, omitted, readKeys);
     }
 
@@ -125,7 +157,15 @@ internal static class QueryObjects
     /// </list>
     /// Keys are compared without regard to case, as the binder compares them.
     /// </remarks>
-    public static IReadOnlyList<string?> Prefixes(IReadOnlyList<(string Name, string BinderName, QueryObject? Object)> parameters)
+    /// <param name="parameters">The query parameters of the action.</param>
+    /// <param name="routeKeys">
+    /// The names of the route's placeholders. An object that names no source
+    /// (<see cref="QueryObject.ReadsRoute"/>) reads a key from the route before the query, so a
+    /// placeholder is a claim on its keys like another parameter's: behind its prefix the object
+    /// is read from the query.
+    /// </param>
+    public static IReadOnlyList<string?> Prefixes(
+        IReadOnlyList<(string Name, string BinderName, QueryObject? Object)> parameters, IReadOnlyCollection<string>? routeKeys = null)
     {
         // What each parameter claims of the query: a plain parameter its key, an object with an
         // explicit name that name, any other object the keys the binder reads for it and its own
@@ -151,7 +191,12 @@ internal static class QueryObjects
 
             var needed = queryObject.ExplicitName is not null
                 || queryObject.ReadKeys.Any(key => IsUnder(key, name))
-                || claims.Where((_, other) => other != i).SelectMany(c => c).Any(theirs => claims[i].Any(mine => IsUnder(mine, theirs) || IsUnder(theirs, mine)));
+                || claims.Where((_, other) => other != i).SelectMany(c => c)
+                    .Any(theirs => claims[i].Any(mine => IsUnder(mine, theirs) || IsUnder(theirs, mine)))
+                // The route is read before the query, but after a form: there only a route value
+                // that is the parameter's name, which the binder takes for the prefix, counts.
+                || (queryObject.ReadsRoute && (routeKeys ?? []).Any(theirs =>
+                    (queryObject.SentInForm ? [name] : claims[i]).Any(mine => IsUnder(mine, theirs) || IsUnder(theirs, mine))));
             prefixes.Add(needed ? binderName : null);
         }
 
@@ -187,9 +232,10 @@ internal static class QueryObjects
     /// False inside a member the client's type does not have: nothing is sent and nothing is
     /// reported there, but the binder still reads the keys.
     /// </param>
+    /// <param name="include">The only members of this object the binder sets (<c>[Bind("A", "B")]</c>); null for all.</param>
     private static List<RestQueryMember> Members(
         INamedTypeSymbol type, TypeRegistry registry, string keyPrefix, string path, IReadOnlyList<INamedTypeSymbol> around,
-        List<OmittedQueryMember> omitted, List<string> readKeys, bool listed)
+        List<OmittedQueryMember> omitted, List<string> readKeys, bool listed, IReadOnlySet<string>? include = null)
     {
         // The client's type has the fields of the record and of its bases. A property that is
         // not one of them ([JsonIgnore], extension data) cannot be passed, so it is not sent.
@@ -215,6 +261,10 @@ internal static class QueryObjects
             var parameter = constructor?.Parameters.FirstOrDefault(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase));
             ISymbol bound = parameter is null ? property : parameter;
             if (bound.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == BindNeverAttribute))
+                continue;
+
+            // [Bind("A", "B")] on the parameter or the type: no other member is bound at all.
+            if (include is not null && !include.Contains(property.Name))
                 continue;
 
             var inClient = listed && fields.Contains(property.Name);
@@ -399,12 +449,31 @@ internal static class QueryObjects
 
     /// <summary>
     /// The name model binding reads a parameter or a property under when an attribute gives it
-    /// one (<c>[FromQuery(Name = …)]</c> and the like), or null. For a query object that is the
-    /// prefix of its members' keys.
+    /// one (<c>[FromQuery(Name = …)]</c> and the like, <c>[Bind(Prefix = …)]</c>), or null. For
+    /// a query object that is the prefix of its members' keys.
     /// </summary>
     public static string? ExplicitName(ISymbol symbol)
         => InheritedAttributes.Of(symbol)
-            .Where(a => a.AttributeClass is { } c && NameAttributes.Contains(c.ToDisplayString()))
-            .Select(a => a.NamedArguments.FirstOrDefault(n => n.Key == "Name").Value.Value as string)
+            .Select(a => a.AttributeClass?.ToDisplayString() is not { } name ? null
+                : NameAttributes.Contains(name) ? a.NamedArguments.FirstOrDefault(n => n.Key == "Name").Value.Value as string
+                : name == BindAttribute ? a.NamedArguments.FirstOrDefault(n => n.Key == "Prefix").Value.Value as string
+                : null)
             .FirstOrDefault(n => !string.IsNullOrEmpty(n));
+
+    /// <summary>
+    /// The members <c>[Bind("A", "B")]</c> on a parameter or a type lets the binder set, by
+    /// property name; null without such a list. A name may be several, separated by commas.
+    /// </summary>
+    private static IReadOnlySet<string>? BoundMembers(ISymbol symbol)
+    {
+        var attributes = symbol is IParameterSymbol ? InheritedAttributes.Of(symbol) : symbol.GetAttributes();
+        var names = attributes
+            .Where(a => a.AttributeClass?.ToDisplayString() == BindAttribute)
+            .SelectMany(a => a.ConstructorArguments)
+            .SelectMany(argument => argument.Kind == TypedConstantKind.Array ? argument.Values.Select(v => v.Value) : [argument.Value])
+            .OfType<string>()
+            .SelectMany(name => name.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .ToHashSet(StringComparer.Ordinal);
+        return names.Count == 0 ? null : names;
+    }
 }

@@ -33,7 +33,7 @@ public sealed class DefaultConfigurationRoundTripTests
         using var content = new MemoryStream("hello"u8.ToArray());
         var form = client.Create("MixedUploadForm", client.Create("FileUpload", content, "a.txt", null), "T");
 
-        Assert.Equal("POST /d/upload → MixedUploadResult.Ok Upload a.txt 5 T", await client.CallAsync(backend, "MixedClient", "UploadAsync", form));
+        Assert.Equal("POST /d/upload {file=@a.txt&title=T} → MixedUploadResult.Ok Upload a.txt 5 T", await client.CallAsync(backend, "MixedClient", "UploadAsync", form));
     }
 
     [Fact]

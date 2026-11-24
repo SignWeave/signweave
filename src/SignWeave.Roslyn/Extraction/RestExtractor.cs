@@ -378,11 +378,24 @@ internal static class RestExtractor
             .Select(r => r with { Template = r.Template.StartsWith("~/", StringComparison.Ordinal) ? r.Template[1..] : r.Template })
             .ToList();
 
-        // Conventional routing is not read: without a template on the action or the controller
-        // and without an HTTP method attribute the method is none of the client's, as before.
-        var hasAttributeRoute = routes.RawPrefix.Length > 0 || actionRoutes.Any(r => r.Template.Length > 0);
-        if (actionRoutes.All(r => r.Method is null) && !hasAttributeRoute)
+        // Conventional routing is not read (#230): without a template on the action, the
+        // controller or a base class, attribute routing does not reach the action, and where a
+        // conventional route does is in the application's code. A template counts when it is
+        // there, also an empty one. An action with an HTTP method attribute looks like one a
+        // client calls and is reported; any other is none of the client's, silently as before.
+        if (ControllerActions.RoutePrefix(controller) is null && !ControllerActions.HasTemplate(method))
+        {
+            if (actionRoutes.Any(r => r.Method is not null) && filter.ResolveMember(method, classDecision).IsIncluded)
+            {
+                report?.Invoke(
+                    DiagnosticCatalog.ConventionalRouteNotRead,
+                    "The action has no route template, and neither has its controller or a base class, so only a conventional route "
+                    + "(MapControllerRoute, e.g. {controller}/{action}) reaches it. Conventional routes are not read: the action is left out of the client. "
+                    + "Give the controller or the action a route attribute ([Route(\"…\")], [HttpPost(\"…\")]).");
+            }
+
             return null;
+        }
 
         // Apply the method-level filter: a [ClientExclude] on this action (or an inherited
         // class-level exclude) skips it entirely — mirroring how an excluded controller returns
@@ -470,6 +483,8 @@ internal static class RestExtractor
 
         // The controller's prefix has placeholders too, unless an absolute template replaces it.
         var routeParamNames = ExtractRouteParamNames(path.StartsWith('/') ? path : routePrefix + "/" + path);
+        // The route values every action has besides its placeholders (#230).
+        string[] routeValues = HasArea(controller) ? ["action", "controller", "area"] : ["action", "controller"];
 
         var routeParts = RouteTemplate.Parse(path.StartsWith('/') ? path : routePrefix + "/" + path);
         var isApiController = IsApiController(controller);
@@ -543,23 +558,39 @@ internal static class RestExtractor
                 continue;
             }
 
+            // Implicit, on a controller without [ApiController] (#230): the framework infers
+            // nothing and never reads the body. It binds an object member by member from a
+            // form, the route and the query, in that order. A client sends the members of a
+            // query object (ADR 0031): in a form where the method has a body, else in the query.
+            QueryObject? withoutSource = null;
+            if (location is null && !isApiController && !HasOwnModelBinder(param) && ComplexTypes.IsComplex(param.Type))
+            {
+                withoutSource = QueryObjects.Read(param, registry, withoutSource: true);
+                if (withoutSource is not null)
+                {
+                    // An object is never one route value: a placeholder of its name is its prefix.
+                    location = RestParameterLocation.Query;
+                }
+                else if (!QueryObjects.IsValueOrValues(param.Type, registry))
+                {
+                    // Indexed keys, or nothing a query can say. The type stays in the model.
+                    var typeName = param.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+                    report?.Invoke(
+                        DiagnosticCatalog.ParameterWithoutSourceOmitted,
+                        $"'{param.Name}' ({typeName}) is no parameter of the client method. The controller has no [ApiController], so the framework reads "
+                        + "a parameter that names no source from the form, the route and the query, and never from the body; "
+                        + "a query cannot carry this type (a collection of objects, a dictionary, or a type without members to send). "
+                        + "Add [FromBody] to the parameter, or [ApiController] to the controller, to have it read from the JSON body.");
+                    continue;
+                }
+            }
+
             // Implicit: route-template name match → Path. Which name is matched depends on the
             // controller (#209): [ApiController] decides the source by the parameter's own name
             // and then reads under the explicit one; a plain controller has no source and looks
             // the explicit name up in the route first.
             if (location is null && routeParamNames.Contains(isApiController ? param.Name : binderName))
                 location = RestParameterLocation.Path;
-
-            // Implicit, on a controller without [ApiController]: complex type on body-friendly methods → body.
-            if (location is null && !isApiController && IsComplexType(param.Type) && IsBodyMethod(httpMethod.Value))
-            {
-                body ??= new RestBody
-                {
-                    Type = TypeRefBuilder.Build(param.Type, registry),
-                    ContentType = "application/json",
-                };
-                continue;
-            }
 
             // Default: Query.
             location ??= RestParameterLocation.Query;
@@ -569,7 +600,7 @@ internal static class RestExtractor
             var isText = ComplexTypes.IsReadFromText(param.Type);
 
             // An object under an explicit [FromQuery] is sent member by member (#29, ADR 0031).
-            var queryObject = location == RestParameterLocation.Query && !isText ? QueryObjects.Read(param, registry) : null;
+            var queryObject = location == RestParameterLocation.Query && !isText ? withoutSource ?? QueryObjects.Read(param, registry) : null;
             if (location == RestParameterLocation.Query)
                 queryBindings.Add((parameters.Count, binderName, queryObject));
 
@@ -623,9 +654,23 @@ internal static class RestExtractor
         queryBindings.RemoveAll(b => unreachable.Contains(b.Index));
         RequireWhatTheRouteNeeds(parameters, unreachable, FullRoute(routePrefix, path), reportedPlaceholders, report);
 
+        // An object that names no source goes into a form where the request can have one (#230):
+        // on POST, PUT and PATCH, unless a [FromBody] parameter is the body already. A form keeps
+        // what a login or a long text holds out of the URL, and the binder asks it first.
+        var formCarriesObjects = body is null && httpMethod.Value is RestMethod.Post or RestMethod.Put or RestMethod.Patch;
+        if (formCarriesObjects)
+        {
+            for (var i = 0; i < queryBindings.Count; i++)
+            {
+                if (queryBindings[i].Object is { ReadsRoute: true } inForm)
+                    queryBindings[i] = queryBindings[i] with { Object = inForm with { SentInForm = true } };
+            }
+        }
+
         // A query object's keys get the parameter's name as prefix only where model binding
         // would otherwise read them wrongly, which depends on the other query parameters.
-        var prefixes = QueryObjects.Prefixes(queryBindings.Select(b => (parameters[b.Index].Name, b.BinderName, b.Object)).ToList());
+        var prefixes = QueryObjects.Prefixes(
+            queryBindings.Select(b => (parameters[b.Index].Name, b.BinderName, b.Object)).ToList(), [.. routeParamNames, .. routeValues]);
         for (var i = 0; i < queryBindings.Count; i++)
         {
             if (queryBindings[i].Object is not { } queryObject)
@@ -635,9 +680,19 @@ internal static class RestExtractor
             parameters[index] = parameters[index] with
             {
                 QueryMembers = prefixes[i] is { } prefix ? QueryObjects.WithPrefix(queryObject.Members, prefix) : queryObject.Members,
+                MembersInForm = queryObject.SentInForm,
             };
             foreach (var member in queryObject.Omitted)
             {
+                // The same members a flat query cannot carry, a flat form cannot either (SW2005).
+                if (queryObject.SentInForm)
+                {
+                    report?.Invoke(
+                        DiagnosticCatalog.FormFieldOmitted,
+                        $"'{member.Path}' {member.Reason.Replace("query", "form", StringComparison.Ordinal)}, so it is left out of the form. {member.Advice}");
+                    continue;
+                }
+
                 report?.Invoke(
                     DiagnosticCatalog.QueryMemberOmitted,
                     $"'{member.Path}' {member.Reason}, so it is left out of the request. {member.Advice}");
@@ -992,33 +1047,6 @@ internal static class RestExtractor
         return type;
     }
 
-    private static bool IsComplexType(ITypeSymbol type)
-    {
-        // Treat anything that ISN'T a primitive-mapped scalar as complex.
-        if (type.SpecialType is not SpecialType.None)
-            return false;
-
-        if (type is INamedTypeSymbol named)
-        {
-            var fullName = named.OriginalDefinition.ToDisplayString();
-            if (fullName is "System.Guid" or "System.Uri"
-                or "System.DateTime" or "System.DateTimeOffset"
-                or "System.DateOnly" or "System.TimeOnly" or "System.TimeSpan")
-            {
-                return false;
-            }
-
-            // Nullable<T> of a primitive is still scalar.
-            if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
-                && named.TypeArguments.Length == 1)
-            {
-                return IsComplexType(named.TypeArguments[0]);
-            }
-        }
-
-        return true;
-    }
-
     /// <summary>
     /// Whether the parameter, or its type, names a model binder of its own:
     /// <c>[ModelBinder(typeof(X))]</c> or <c>[ModelBinder(BinderType = typeof(X))]</c>. The
@@ -1055,7 +1083,23 @@ internal static class RestExtractor
         return false;
     }
 
-    private static bool IsBodyMethod(RestMethod method) => method is RestMethod.Post or RestMethod.Put or RestMethod.Patch;
+
+    /// <summary>Whether the controller, or a base class, has an <c>[Area]</c>: its actions then have the route value <c>area</c>.</summary>
+    private static bool HasArea(INamedTypeSymbol controller)
+    {
+        for (INamedTypeSymbol? type = controller; type is not null; type = type.BaseType)
+        {
+            foreach (var attribute in type.GetAttributes())
+            {
+                for (var current = attribute.AttributeClass; current is not null; current = current.BaseType)
+                {
+                    if (current.ToDisplayString() == "Microsoft.AspNetCore.Mvc.AreaAttribute")
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
 
     /// <summary>
     /// Whether <c>[ApiController]</c> applies to the controller: on the class, on a base class
@@ -1064,8 +1108,13 @@ internal static class RestExtractor
     private static bool IsApiController(INamedTypeSymbol controller)
     {
         const string ApiControllerAttribute = "Microsoft.AspNetCore.Mvc.ApiControllerAttribute";
+        // What the framework asks for is the interface (#230): an attribute of the application's
+        // own that implements it is an [ApiController] without deriving from it.
+        const string ApiBehaviorMetadata = "Microsoft.AspNetCore.Mvc.Infrastructure.IApiBehaviorMetadata";
         static bool Has(ISymbol symbol) => symbol.GetAttributes().Any(a =>
         {
+            if (a.AttributeClass?.AllInterfaces.Any(i => i.ToDisplayString() == ApiBehaviorMetadata) == true)
+                return true;
             for (var type = a.AttributeClass; type is not null; type = type.BaseType)
             {
                 if (type.ToDisplayString() == ApiControllerAttribute)

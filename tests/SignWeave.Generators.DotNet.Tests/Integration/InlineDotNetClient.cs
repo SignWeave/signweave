@@ -147,10 +147,21 @@ internal sealed class InlineDotNetClient
     {
         public string? Sent { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Sent = $"{request.Method} {request.RequestUri!.PathAndQuery}";
-            return base.SendAsync(request, cancellationToken);
+            // A form is shown behind the URL, e.g. {Page=2&file=@a.bin}: a file by its name.
+            if (request.Content is MultipartFormDataContent form)
+            {
+                var parts = new List<string>();
+                foreach (var part in form)
+                {
+                    var disposition = part.Headers.ContentDisposition!;
+                    parts.Add(disposition.Name!.Trim('"') + "=" + (disposition.FileName is { } file ? "@" + file.Trim('"') : await part.ReadAsStringAsync(cancellationToken)));
+                }
+                Sent += " {" + string.Join("&", parts) + "}";
+            }
+            return await base.SendAsync(request, cancellationToken);
         }
     }
 }

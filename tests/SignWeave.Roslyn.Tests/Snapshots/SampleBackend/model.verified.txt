@@ -1946,7 +1946,8 @@
                 Kind: String
               },
               IsRequired: true,
-              IsNullable: false
+              IsNullable: false,
+              MembersInForm: false
             }
           ],
           Responses: [
@@ -2326,7 +2327,8 @@
                 Kind: Guid
               },
               IsRequired: true,
-              IsNullable: false
+              IsNullable: false,
+              MembersInForm: false
             }
           ],
           Responses: [
@@ -2411,7 +2413,8 @@
                 Kind: Guid
               },
               IsRequired: true,
-              IsNullable: false
+              IsNullable: false,
+              MembersInForm: false
             }
           ],
           Body: {
@@ -2473,7 +2476,8 @@
                 Kind: Guid
               },
               IsRequired: true,
-              IsNullable: false
+              IsNullable: false,
+              MembersInForm: false
             }
           ],
           Responses: [
@@ -2515,7 +2519,8 @@
               Location: Query,
               IsRequired: false,
               IsNullable: false,
-              DefaultValue: 20
+              DefaultValue: 20,
+              MembersInForm: false
             },
             {
               Name: cursor,
@@ -2525,7 +2530,8 @@
               },
               Location: Query,
               IsRequired: false,
-              IsNullable: true
+              IsNullable: true,
+              MembersInForm: false
             }
           ],
           Responses: [
@@ -2643,7 +2649,8 @@
                 Kind: String
               },
               IsRequired: true,
-              IsNullable: false
+              IsNullable: false,
+              MembersInForm: false
             }
           ],
           Responses: [
@@ -2715,7 +2722,8 @@
                 Kind: String
               },
               IsRequired: true,
-              IsNullable: false
+              IsNullable: false,
+              MembersInForm: false
             }
           ],
           Responses: [
@@ -2745,7 +2753,8 @@
                 Kind: String
               },
               IsRequired: false,
-              IsNullable: true
+              IsNullable: true,
+              MembersInForm: false
             }
           ],
           Responses: [
@@ -2860,7 +2869,8 @@
                 Kind: Guid
               },
               IsRequired: true,
-              IsNullable: false
+              IsNullable: false,
+              MembersInForm: false
             }
           ],
           Responses: [
@@ -2902,7 +2912,8 @@
               Location: Query,
               IsRequired: false,
               IsNullable: false,
-              DefaultValue: 20
+              DefaultValue: 20,
+              MembersInForm: false
             },
             {
               Name: cursor,
@@ -2912,7 +2923,8 @@
               },
               Location: Query,
               IsRequired: false,
-              IsNullable: true
+              IsNullable: true,
+              MembersInForm: false
             }
           ],
           Responses: [

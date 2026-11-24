@@ -254,13 +254,15 @@ public sealed class InferredBindingSourceTests
     }
 
     [Theory]
-    // Without [ApiController] the framework infers no source; the extractor's rules for such a
-    // controller are as they were.
+    // Without [ApiController] the framework infers no source and reads no body (#230): an
+    // object is bound member by member, which is a query object on every HTTP method, and
+    // never one route value. A value is read from the route when its name is there.
     [InlineData("[HttpPut(\"{data}\")] public void Put(byte[] data) { }", "Path:data")]
-    [InlineData("[HttpPost(\"{item}\")] public void Post(Item item) { }", "Path:item")]
     [InlineData("[HttpGet] public void Get(Item item) { }", "Query:item")]
-    [InlineData("[HttpPost] public void Post(Item item) { }", "Body")]
-    public void A_Controller_Without_ApiController_Keeps_Its_Rules(string action, string expected)
+    [InlineData("[HttpPost] public void Post(Item item) { }", "Query:item")]
+    [InlineData("[HttpPost] public void Post(int[] ids) { }", "Query:ids")]
+    [InlineData("[HttpPost] public void Post([FromBody] Item item) { }", "Body")]
+    public void A_Controller_Without_ApiController_Reads_No_Body_Without_FromBody(string action, string expected)
     {
         var result = ExtractResult(action, apiController: false);
 

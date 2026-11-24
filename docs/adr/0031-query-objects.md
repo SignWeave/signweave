@@ -62,6 +62,7 @@ What the query has to look like is decided by model binding, not by the JSON opt
 9. **Only an object under an explicit `[FromQuery]` is a query object.** That is a class or a record the model has a record for, which is not abstract. A collection of objects or a dictionary as the parameter itself is not one and stays as it was.
    - **A struct as the parameter itself is a query object without members.** The action fails whatever is sent, so the client sends nothing for it, where it used to send the struct's `ToString()`, and `SW2007` says that the action cannot be called. A struct that model binding reads from one value (a type converter, `TryParse`) is a plain value and stays one.
    - **So is an object the binder cannot create:** nothing is sent, and `SW2007` says why. How `[ApiController]` infers the source of a parameter without an attribute is not changed (#172).
+   - *(Added by #230, see the addendum of ADR 0028:)* on a controller without `[ApiController]` an object that names no source is sent member by member as well, under the same keys: as a query object on the methods without a body, and as form fields on `POST`, `PUT` and `PATCH` (`RestParameter.MembersInForm`). A route value counts as a key when its prefix is decided, and `[Bind]` names its prefix and the members that are sent.
 
 ## Consequences
 

@@ -119,6 +119,13 @@ internal static class ControllerActions
     }
 
     /// <summary>
+    /// Whether one of the action's route attributes names a template, also an empty one
+    /// (<c>[HttpGet("")]</c>): then attribute routing reaches the action whatever its controller has.
+    /// </summary>
+    public static bool HasTemplate(IMethodSymbol action)
+        => RouteSource(action).GetAttributes().Where(IsRouteTemplate).Any(a => Template(a) is not null);
+
+    /// <summary>
     /// The template of a route attribute; null when it names none: the constructor's string of
     /// <c>[Route]</c> and <c>[HttpGet]</c> and the like, the <c>Route</c> of <c>[AcceptVerbs]</c>.
     /// </summary>

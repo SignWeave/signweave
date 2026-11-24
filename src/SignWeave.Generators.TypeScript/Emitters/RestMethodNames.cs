@@ -59,6 +59,7 @@ internal sealed class RestMethodNames
         Response = Take("response");
         FormData = Take("__form");
         FormValue = Take("__value");
+        HasFormParts = Take("__hasParts");
         Text = Take("__text");
         ErrorBody = Take("__body");
     }
@@ -75,6 +76,9 @@ internal sealed class RestMethodNames
     public string Options { get; }
 
     public string Response { get; }
+
+    /// <summary>Whether the <c>FormData</c> of an object's members has a part (#230).</summary>
+    public string HasFormParts { get; }
 
     /// <summary>The <c>FormData</c> built from the form parameter.</summary>
     public string FormData { get; }

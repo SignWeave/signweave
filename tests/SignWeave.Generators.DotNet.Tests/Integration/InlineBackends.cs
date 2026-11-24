@@ -836,4 +836,160 @@ internal static class InlineBackends
             public Task @void(int @int) => Task.CompletedTask;
         }
         """;
+
+    /// <summary>#230: a controller without <c>[ApiController]</c>, whose parameters name no source.</summary>
+    public const string PlainBinding = """
+        using Microsoft.AspNetCore.Builder;
+        using Microsoft.AspNetCore.Hosting;
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddControllers();
+                services.AddSingleton<IStartupFilter, ConventionalRoutes>();
+            }
+        }
+
+        // The conventional route of an MVC application, for the controller that has no route attribute.
+        public sealed class ConventionalRoutes : IStartupFilter
+        {
+            public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+            {
+                app.UseRouting();
+                app.UseEndpoints(endpoints => endpoints.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}"));
+                next(app);
+            };
+        }
+
+        public class Sort
+        {
+            public string? Field { get; set; }
+            public bool Desc { get; set; }
+        }
+
+        public class Filter
+        {
+            public int Page { get; set; }
+            public string? Text { get; set; }
+            public Sort? Sort { get; set; }
+            public List<string>? Tags { get; set; }
+        }
+
+        public record Item(int Id, string? Name = null);
+
+        public enum Kind { One, Two }
+
+        // Every kind of member a query object sends.
+        public class Full
+        {
+            public int Page { get; set; }
+            public string? Text { get; set; }
+            public Sort? Sort { get; set; }
+            public List<int>? Numbers { get; set; }
+            public Kind Kind { get; set; }
+            public Kind? Other { get; set; }
+            public DateTime When { get; set; }
+            public DateOnly? Day { get; set; }
+            public Guid? Id { get; set; }
+            public byte[]? Data { get; set; }
+            [ModelBinder(Name = "q")] public string? Search { get; set; }
+        }
+
+        public class LoginModel
+        {
+            public string Email { get; set; } = "";
+            public string Password { get; set; } = "";
+        }
+
+        // Members named like the route values every action has.
+        public class AuditEntry
+        {
+            public string? Action { get; set; }
+            public string? Controller { get; set; }
+            public string? Note { get; set; }
+        }
+
+        // What makes the framework infer a body is the interface, not the attribute's base class.
+        [AttributeUsage(AttributeTargets.Class)]
+        public sealed class ApiBehaviourAttribute : Attribute, Microsoft.AspNetCore.Mvc.Infrastructure.IApiBehaviorMetadata
+        {
+        }
+
+        [ApiBehaviour, Route("api/behaved")]
+        public class BehavedController : ControllerBase
+        {
+            [HttpPost("create")] public string[] Create(Filter filter) => [$"Behaved {filter?.Page} {filter?.Text ?? "-"}"];
+        }
+
+        // No route attribute anywhere: reached through the conventional route only.
+        public class HomeController : ControllerBase
+        {
+            public string[] Index() => ["Index"];
+            [HttpPost] public string[] Edit(Item item) => [$"Edit {item?.Id}"];
+            // A template, also an empty one, is an attribute route.
+            [HttpGet("")] public string[] Root() => ["Root"];
+        }
+
+        // ApiExplorer describes a plain controller only when it is asked to.
+        [Route("api/plain"), ApiExplorerSettings(IgnoreApi = false)]
+        public class PlainController : ControllerBase
+        {
+            private static string Show(Filter? f) => f is null ? "null" : $"{f.Page} {f.Text ?? "-"} {f.Sort?.Field ?? "-"} {string.Join("+", f.Tags ?? [])}";
+            private string Valid => ModelState.IsValid ? "" : " invalid";
+
+            // An object, on every HTTP method.
+            [HttpGet("search")] public string[] Search(Filter filter) => [$"Search {Show(filter)}{Valid}"];
+            [HttpPost("create")] public string[] Create(Filter filter) => [$"Create {Show(filter)}{Valid}"];
+            [HttpPut("put/{id}")] public string[] Put(int id, Filter filter) => [$"Put {id} {Show(filter)}{Valid}"];
+            [HttpPatch("patch")] public string[] Patch(Filter filter) => [$"Patch {Show(filter)}{Valid}"];
+            [HttpDelete("del")] public string[] Delete(Filter filter) => [$"Delete {Show(filter)}{Valid}"];
+            [HttpPost("opt")] public string[] Opt(Filter? filter = null) => [$"Opt {Show(filter)}{Valid}"];
+            [HttpPost("rec")] public string[] Rec(Item item) => [$"Rec {item?.Id} {item?.Name ?? "-"}{Valid}"];
+
+            // The route has a value of a member's name, or of the parameter's.
+            [HttpPost("item/{id}")] public string[] Member(Item item) => [$"Member {item?.Id} {item?.Name ?? "-"}{Valid}"];
+            [HttpPost("named/{filter}")] public string[] Named(Filter filter) => [$"Named {Show(filter)}{Valid}"];
+
+            // Two objects, and an object next to a value.
+            [HttpPost("two")] public string[] Two(Filter first, Item second) => [$"Two {Show(first)} | {second?.Id} {second?.Name ?? "-"}{Valid}"];
+            [HttpPost("mixed")] public string[] Mixed(Filter filter, int page) => [$"Mixed {Show(filter)} | {page}{Valid}"];
+
+            // Collections of values, and what is no object with members.
+            [HttpPost("list")] public string[] List(List<string> names) => [$"List {string.Join("+", names ?? [])}{Valid}"];
+            [HttpGet("many")] public string[] Many(int[] ids) => [$"Many {string.Join("+", ids ?? [])}{Valid}"];
+            [HttpPost("bytes")] public string[] Bytes(byte[] data) => [$"Bytes {data?.Length.ToString() ?? "null"}{Valid}"];
+            [HttpPost("objs")] public string[] Objs(List<Item> items) => [$"Objs {string.Join("+", (items ?? []).Select(i => i.Id))}{Valid}"];
+            [HttpPost("dict")] public string[] Dict(Dictionary<string, int> map) => [$"Dict {string.Join("+", (map ?? []).Select(e => e.Key + "=" + e.Value))}{Valid}"];
+            [HttpPost("any")] public string[] Any(object anything) => [$"Any {anything?.GetType().Name ?? "null"}{Valid}"];
+
+            // Every kind of member, in the query, in a form, and next to a file.
+            private static string ShowFull(Full? f) => f is null ? "null"
+                : $"{f.Page} {f.Text ?? "-"} {f.Sort?.Field ?? "-"}/{f.Sort?.Desc.ToString() ?? "-"} {string.Join("+", f.Numbers ?? [])} {f.Kind} {f.Other?.ToString() ?? "-"} "
+                  + $"{f.When:O} {f.Day?.ToString("O") ?? "-"} {f.Id?.ToString() ?? "-"} {(f.Data is null ? "-" : Convert.ToHexString(f.Data))} {f.Search ?? "-"}";
+            [HttpGet("full")] public string[] GetFull(Full full) => [$"GetFull {ShowFull(full)}{Valid}"];
+            [HttpPost("full")] public string[] PostFull(Full full) => [$"PostFull {ShowFull(full)}{Valid}"];
+            [HttpPut("upload")] public string[] Upload(IFormFile file, Full full) => [$"Upload {file?.FileName}:{file?.Length} {ShowFull(full)}{Valid}"];
+            [HttpPost("login")] public string[] Login(LoginModel model) => [$"Login {model.Email} {model.Password}{Valid}"];
+
+            // Members named like the route values "action" and "controller".
+            [HttpGet("audit")] public string[] Audit(AuditEntry entry) => [$"Audit {entry.Action} {entry.Controller} {entry.Note}{Valid}"];
+            [HttpPost("audit")] public string[] PostAudit(AuditEntry entry) => [$"PostAudit {entry.Action} {entry.Controller} {entry.Note}{Valid}"];
+
+            // [Bind]: a prefix, and the members that are bound at all.
+            [HttpGet("bound")] public string[] Bound([Bind(Prefix = "p")] Filter filter) => [$"Bound {Show(filter)}{Valid}"];
+            [HttpGet("some")] public string[] Some([Bind("Page", "Text")] Filter filter) => [$"Some {Show(filter)}{Valid}"];
+            [HttpPost("some")] public string[] PostSome([Bind("Page,Text")] Filter filter) => [$"PostSome {Show(filter)}{Valid}"];
+
+            // What is converted from one text, and an explicit source.
+            [HttpPost("kind")] public string[] PostKind(Kind kind) => [$"PostKind {kind}{Valid}"];
+            [HttpPost("body")] public string[] Body([FromBody] Item item) => [$"Body {item?.Id}{Valid}"];
+            [HttpPost("both/{id}")] public string[] Both(int id, [FromBody] Item item, Filter filter) => [$"Both {id} {item?.Id} | {Show(filter)}{Valid}"];
+        }
+        """;
 }

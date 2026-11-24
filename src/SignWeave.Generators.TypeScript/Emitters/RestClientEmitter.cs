@@ -179,7 +179,9 @@ internal static class RestClientEmitter
         QueryObjectFields fields)
     {
         var pathParams = op.Parameters.Where(p => IsPathValue(p)).ToList();
-        var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query).ToList();
+        // An object whose members go into a form (#230) is no part of the query.
+        var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query && !p.MembersInForm).ToList();
+        var formObjects = op.Parameters.Where(p => p is { MembersInForm: true, QueryMembers.Count: > 0 }).ToList();
 
         // Build path with substitution.
         var fullPath = "/" + Combine(resource.RoutePrefix, op.Path);
@@ -187,11 +189,28 @@ internal static class RestClientEmitter
 
         // A query object none of whose members can be sent is a parameter the method never
         // reads, which a consumer's compiler may refuse (noUnusedParameters).
-        foreach (var q in queryParams.Where(q => q.QueryMembers is { Count: 0 }))
+        foreach (var q in op.Parameters.Where(q => q.QueryMembers is { Count: 0 }))
             sb.Append("            void ").Append(names.Parameter(q)).AppendLine(";");
 
         if (op.Form is { IsRaw: false } form)
             AppendFormData(sb, form, names, lookups);
+
+        // An object's members as form fields, under the keys of a query object (#230): into the
+        // form the operation has, or one of their own. A form without a part is no body:
+        // ASP.NET Core refuses an empty multipart form.
+        var formData = op.Form is { IsRaw: true } ? names.Form : names.FormData;
+        if (formObjects.Count > 0)
+        {
+            if (op.Form is null)
+                sb.AppendLine($"            const {formData} = new FormData();");
+            foreach (var p in formObjects)
+                AppendFormMembers(sb, p.QueryMembers!, p.Type, names.Parameter(p), formData, names, lookups, fields);
+            if (op.Form is null)
+            {
+                sb.AppendLine($"            let {names.HasFormParts} = false as boolean;");
+                sb.AppendLine($"            {formData}.forEach(() => {{ {names.HasFormParts} = true; }});");
+            }
+        }
 
         var response = names.Response;
         sb.Append("            const ").Append(response).Append(" = await ").Append(names.Adapter).Append(".request({");
@@ -227,6 +246,10 @@ internal static class RestClientEmitter
         {
             // No Content-Type: the platform sets multipart/form-data with its boundary (ADR 0026).
             sb.Append("                body: ").Append(op.Form.IsRaw ? names.Form : names.FormData).AppendLine(",");
+        }
+        else if (formObjects.Count > 0)
+        {
+            sb.AppendLine($"                ...({names.HasFormParts} ? {{ body: {formData} }} : {{}}),");
         }
 
         // The per-call options (ADR 0034). Without a signal the request has no such member:
@@ -396,6 +419,40 @@ internal static class RestClientEmitter
             };
             sb.Append(element is null ? lookups.Text(member.Type, plainValue) : $"{plainValue}.map((v) => {lookups.Text(element, "v")})");
             sb.AppendLine(",");
+        }
+    }
+
+    /// <summary>
+    /// Appends the members of an object to a <c>FormData</c> (#230): what
+    /// <see cref="AppendQueryMembers"/> writes into the query, as form fields under the same
+    /// keys. A member that is null or undefined is left out, a collection is a repeated key.
+    /// </summary>
+    private static void AppendFormMembers(
+        StringBuilder sb, IReadOnlyList<RestQueryMember> members, TypeRef owner, string holder, string data,
+        RestMethodNames names, EnumMemberLookups lookups, QueryObjectFields fields)
+    {
+        foreach (var member in members)
+        {
+            // Every link is optional, as for the query: the declared types guarantee nothing at run time.
+            var value = holder + TsSyntax.OptionalAccess(fields.PropertyName(owner, member.Field));
+            if (member.Members is { } nested)
+            {
+                AppendFormMembers(sb, nested, member.Type, value, data, names, lookups, fields);
+                continue;
+            }
+
+            var key = Quoted(member.Key);
+            var element = member.Type switch
+            {
+                ListTypeRef list => list.Element,
+                ArrayTypeRef array => array.Element,
+                _ => null,
+            };
+            var each = names.FormValue;
+            // The value is read once: an expression with ?. is not narrowed by a check of its own.
+            sb.AppendLine(element is null
+                ? $"            for (const {each} of [{value}]) if ({each} != null) {data}.append({key}, {lookups.Text(member.Type, each)});"
+                : $"            for (const {each} of {value} ?? []) {data}.append({key}, {lookups.Text(element, each)});");
         }
     }
 

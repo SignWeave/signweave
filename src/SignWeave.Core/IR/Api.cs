@@ -99,6 +99,14 @@ public sealed record RestParameter
     /// under the parameter's own name. Null for a parameter that is one value.
     /// </summary>
     public IReadOnlyList<RestQueryMember>? QueryMembers { get; init; }
+
+    /// <summary>
+    /// The members of <see cref="QueryMembers"/> are sent as the fields of a form body, under the
+    /// same keys, and not in the query (#230): an object that names no source, on a controller
+    /// without <c>[ApiController]</c> and a method that has a body. Model binding reads a form
+    /// like the query, and before it. False for a query object.
+    /// </summary>
+    public bool MembersInForm { get; init; }
 }
 
 /// <summary>

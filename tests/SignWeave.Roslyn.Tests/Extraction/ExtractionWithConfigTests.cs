@@ -30,7 +30,7 @@ public sealed class ExtractionWithConfigTests
 
             public sealed record VisibleDto(int Y);
 
-            [ApiController]
+            [ApiController, Route("api")]
             public sealed class WidgetsController : ControllerBase
             {
                 [HttpGet] public ActionResult<VisibleDto> GetVisible() => default!;
@@ -66,7 +66,7 @@ public sealed class ExtractionWithConfigTests
             using Microsoft.AspNetCore.Mvc;
             namespace Test
             {
-                [ApiController]
+                [ApiController, Route("api")]
                 public sealed class Api : ControllerBase
                 {
                     [HttpGet] public ActionResult<Test.Contracts.PublicDto> A() => default!;
@@ -172,7 +172,7 @@ public sealed class ExtractionWithConfigTests
             [ClientRename("PlayerProfile")]
             public sealed record Profile(string Name);
 
-            [ApiController]
+            [ApiController, Route("api")]
             public sealed class PlayersController : ControllerBase
             {
                 [HttpGet] public ActionResult<Profile> Get() => default!;
@@ -196,7 +196,7 @@ public sealed class ExtractionWithConfigTests
             public sealed record A(int X);
             public sealed record B(int Y);
 
-            [ApiController]
+            [ApiController, Route("api")]
             public sealed class C : ControllerBase
             {
                 [HttpGet] public ActionResult<A> GetA() => default!;
@@ -229,7 +229,7 @@ public sealed class ExtractionWithConfigTests
             using Microsoft.AspNetCore.Mvc;
             namespace Test;
             public sealed record Foo(int X);
-            [ApiController]
+            [ApiController, Route("api")]
             public sealed class FooController : ControllerBase
             {
                 [HttpGet] public ActionResult<Foo> Get() => default!;
@@ -286,7 +286,7 @@ public sealed class ExtractionWithConfigTests
 
             public sealed record JobResult(JobStatus Status);
 
-            [ApiController]
+            [ApiController, Route("api")]
             public sealed class InvokesController : ControllerBase
             {
                 [HttpGet] public ActionResult<JobResult> Get() => default!;
@@ -319,7 +319,7 @@ public sealed class ExtractionWithConfigTests
 
             public sealed record Foo(int X);
 
-            [ApiController]
+            [ApiController, Route("api")]
             public sealed class FooController : ControllerBase
             {
                 [HttpGet] public ActionResult<Foo> Get() => default!;
