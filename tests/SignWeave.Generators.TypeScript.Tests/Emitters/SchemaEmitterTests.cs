@@ -96,10 +96,12 @@ public sealed class SchemaEmitterTests
         // Contract-additive convention (#30): a DTO member appended with a C#
         // default (IsRequired = false, DefaultValue captured) must emit as
         // `member?: T` so existing consumer object literals keep type-checking.
+        // That is about what a client sends (ADR 0033): in the request shape.
         var record = new RecordType
         {
             Id = new TypeId("Test.MessageSentEvent"),
             Name = "MessageSentEvent",
+            Directions = TypeDirections.Sent,
             Filter = FilterMetadata.Empty,
             SourceKind = RecordSourceKind.Record,
             Fields =
@@ -128,6 +130,50 @@ public sealed class SchemaEmitterTests
 
         Assert.Contains("MessageId: string;", file.Contents);
         Assert.Contains("SenderName?: string | null;", file.Contents);
+    }
+
+    [Fact]
+    public void Emits_Defaulted_Member_As_Present_In_A_Received_Type()
+    {
+        // #200, ADR 0033: the server always writes the key, so a reader has no `undefined`.
+        var record = new RecordType
+        {
+            Id = new TypeId("Test.MessageSentEvent"),
+            Name = "MessageSentEvent",
+            Directions = TypeDirections.Received,
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields =
+            [
+                new FieldShape { Name = "SenderName", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = false, IsNullable = true, Filter = FilterMetadata.Empty },
+                new FieldShape { Name = "Hint", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = true, IsNullable = true, MayBeOmittedByServer = true, Filter = FilterMetadata.Empty },
+            ],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(record), DefaultOptions);
+
+        Assert.Contains("    SenderName: string | null;", file.Contents);
+        Assert.Contains("    Hint?: string | null;", file.Contents);
+        Assert.DoesNotContain("MessageSentEventInput", file.Contents);
+    }
+
+    [Fact]
+    public void A_Type_Without_A_Known_Direction_Is_Taken_As_Used_In_Both()
+    {
+        // A model that was not extracted says nothing about directions (ADR 0033).
+        var record = new RecordType
+        {
+            Id = new TypeId("Test.Note"),
+            Name = "Note",
+            Filter = FilterMetadata.Empty,
+            SourceKind = RecordSourceKind.Record,
+            Fields = [new FieldShape { Name = "Text", Type = new PrimitiveRef(PrimitiveKind.String), IsRequired = false, IsNullable = true, Filter = FilterMetadata.Empty }],
+        };
+
+        var file = SchemaEmitter.Emit(BuildModel(record), DefaultOptions);
+
+        Assert.Contains("export interface Note {\n    Text: string | null;\n}", file.Contents.ReplaceLineEndings("\n"));
+        Assert.Contains("export interface NoteInput {\n    Text?: string | null;\n}", file.Contents.ReplaceLineEndings("\n"));
     }
 
     [Fact]
@@ -434,6 +480,8 @@ public sealed class SchemaEmitterTests
             Type = new PrimitiveRef(kind),
             IsRequired = false,
             IsNullable = true,
+            // As the catalog of well-known types has it: the server leaves out a null member (ADR 0033).
+            MayBeOmittedByServer = true,
             Filter = FilterMetadata.Empty,
         };
 
@@ -441,6 +489,7 @@ public sealed class SchemaEmitterTests
         {
             Id = new TypeId("Microsoft.AspNetCore.Mvc.ProblemDetails"),
             Name = "ProblemDetails",
+            Directions = TypeDirections.Received,
             Filter = FilterMetadata.Empty,
             SourceKind = RecordSourceKind.Class,
             Fields = [Optional("Title", "title", PrimitiveKind.String), Optional("Status", "status", PrimitiveKind.Int32)],
@@ -450,6 +499,7 @@ public sealed class SchemaEmitterTests
         {
             Id = new TypeId("Microsoft.AspNetCore.Http.HttpValidationProblemDetails"),
             Name = "HttpValidationProblemDetails",
+            Directions = TypeDirections.Received,
             Filter = FilterMetadata.Empty,
             SourceKind = RecordSourceKind.Class,
             BaseType = problem.Id,

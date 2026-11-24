@@ -6,8 +6,11 @@ namespace SignWeave.Core.IR;
 /// <b>response shape</b> what it receives (<see cref="TypeDirections.Received"/>).
 /// <list type="bullet">
 ///   <item>A field is in the request shape when the server reads it, and optional there when a
-///   payload does not need its key.</item>
-///   <item>A field is in the response shape when the server writes it.</item>
+///   payload does not need its key. The request shape never demands a key the response shape
+///   of the same type may lack, unless the backend requires it explicitly: the server reads a
+///   member it leaves out as the very null or default it left out.</item>
+///   <item>A field is in the response shape when the server writes it, and optional there only
+///   when the server may leave its key out.</item>
 ///   <item>A type <see cref="HasTwoShapes">has two shapes</see> when it is used in both
 ///   directions and the two differ: in a field, or in a type a field refers to.</item>
 /// </list>
@@ -119,7 +122,9 @@ public sealed class TypeShapes
 
     /// <summary>Whether the field's key may be absent in a payload of <paramref name="direction"/>.</summary>
     public static bool IsOptionalIn(FieldShape field, TypeDirections direction)
-        => !field.IsRequired;
+        => direction == TypeDirections.Sent
+            ? !field.IsRequired || (field.MayBeOmittedByServer && !field.IsExplicitlyRequired)
+            : field.MayBeOmittedByServer;
 
     /// <summary>
     /// Whether the type a reference to <paramref name="id"/> means has a request shape that

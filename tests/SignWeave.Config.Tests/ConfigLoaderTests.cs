@@ -80,6 +80,35 @@ public sealed class ConfigLoaderTests
         Assert.Contains("bogusCase", ex.Message);
     }
 
+    [Theory]
+    [InlineData("never", IgnoreCondition.Never)]
+    [InlineData("whenWritingNull", IgnoreCondition.WhenWritingNull)]
+    [InlineData("WhenWritingDefault", IgnoreCondition.WhenWritingDefault)]
+    public void Parse_Serialization_Rest_DefaultIgnoreCondition_Resolves(string value, IgnoreCondition expected)
+    {
+        var cfg = ConfigLoader.Parse($"serialization:\n  rest:\n    defaultIgnoreCondition: {value}\n");
+
+        Assert.Equal(expected, cfg.Serialization!.Rest!.ResolveDefaultIgnoreCondition());
+        Assert.Empty(cfg.Diagnostics);
+    }
+
+    [Fact]
+    public void Unset_DefaultIgnoreCondition_Resolves_To_Null()
+        => Assert.Null(ConfigLoader.Parse("serialization:\n  rest:\n    propertyNaming: camelCase\n").Serialization!.Rest!.ResolveDefaultIgnoreCondition());
+
+    [Theory]
+    [InlineData("rest")]
+    [InlineData("signalR")]
+    public void Parse_Rejects_Unrecognised_DefaultIgnoreCondition_Value(string surface)
+    {
+        // `always` and the two directional conditions are no default the serializer acts on.
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse($"serialization:\n  {surface}:\n    defaultIgnoreCondition: always\n"));
+
+        Assert.Contains("defaultIgnoreCondition", ex.Message);
+        Assert.Contains("'always'", ex.Message);
+        Assert.Contains("never, whenWritingNull, whenWritingDefault", ex.Message);
+    }
+
     [Fact]
     public void Parse_Rejects_Unrecognised_SignalR_EnumNaming_Value()
     {

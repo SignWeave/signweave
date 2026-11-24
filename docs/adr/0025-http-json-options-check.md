@@ -31,6 +31,8 @@ Two option sets that differ make the API itself inconsistent: an `IResult` actio
 - **Model both sets** (two REST contexts in the IR, a context per operation for request and response). A DTO used under both sets would need two generated shapes whenever they differ, because the TypeScript client has no runtime conversion. That is a large IR and output change, and it would turn a backend inconsistency into a supported feature, while request bodies would still use the MVC set.
 - **Pick a set per surface** (e.g. the HTTP set when every action returns `IResult`). This is wrong for request bodies and breaks once a single action uses the other style.
 
+**Amendment (2026-11-24):** the comparison includes the ignore condition (`DefaultIgnoreCondition`), which decides which keys a response always has (ADR 0033).
+
 ## Consequences
 
 - **A mismatch surfaces at generation time** instead of as a wrong value at runtime. With `--warnings-as-errors` it fails the run.

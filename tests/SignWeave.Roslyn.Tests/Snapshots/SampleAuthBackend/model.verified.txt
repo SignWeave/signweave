@@ -29,8 +29,10 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsExplicitlyRequired: false,
           IsReadByServer: true,
           IsWrittenByServer: true,
+          MayBeOmittedByServer: false,
           Filter: {}
         },
         {
@@ -41,8 +43,10 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsExplicitlyRequired: false,
           IsReadByServer: true,
           IsWrittenByServer: true,
+          MayBeOmittedByServer: false,
           Filter: {}
         }
       ],
@@ -71,8 +75,10 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsExplicitlyRequired: false,
           IsReadByServer: true,
           IsWrittenByServer: true,
+          MayBeOmittedByServer: false,
           Filter: {}
         },
         {
@@ -83,8 +89,10 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsExplicitlyRequired: false,
           IsReadByServer: true,
           IsWrittenByServer: true,
+          MayBeOmittedByServer: false,
           Filter: {}
         }
       ],
@@ -113,8 +121,10 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsExplicitlyRequired: false,
           IsReadByServer: true,
           IsWrittenByServer: true,
+          MayBeOmittedByServer: false,
           Filter: {}
         },
         {
@@ -125,8 +135,10 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsExplicitlyRequired: false,
           IsReadByServer: true,
           IsWrittenByServer: true,
+          MayBeOmittedByServer: false,
           Filter: {}
         },
         {
@@ -137,8 +149,10 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsExplicitlyRequired: false,
           IsReadByServer: true,
           IsWrittenByServer: true,
+          MayBeOmittedByServer: false,
           Filter: {}
         },
         {
@@ -149,8 +163,10 @@
           },
           IsNullable: false,
           IsRequired: true,
+          IsExplicitlyRequired: false,
           IsReadByServer: true,
           IsWrittenByServer: true,
+          MayBeOmittedByServer: false,
           Filter: {}
         }
       ],
@@ -360,14 +376,12 @@
     Rest: {
       PropertyNaming: CamelCase,
       DefaultEnumNaming: CamelCase,
-      IgnoreNullValues: false,
       IgnoreReadOnlyProperties: false,
       StringEnumsEnabled: true
     },
     SignalR: {
       PropertyNaming: CamelCase,
       DefaultEnumNaming: CamelCase,
-      IgnoreNullValues: false,
       IgnoreReadOnlyProperties: false,
       StringEnumsEnabled: true
     }

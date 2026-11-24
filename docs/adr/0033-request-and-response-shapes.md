@@ -21,14 +21,17 @@ ADR 0002 keeps nullability and optionality apart. It does not say whose optional
 - **Per field** (`FieldShape`), next to `IsNullable` and `IsRequired`, which stay orthogonal:
   - `IsReadByServer`: the server reads the field from a payload it receives.
   - `IsWrittenByServer`: the server writes the field into a payload it sends.
+  - `MayBeOmittedByServer`: the server may leave the field's key out of a payload it sends.
   - `IsRequired` keeps its meaning and is now named for what it is: the key must be present in a payload the server reads.
+  - `IsExplicitlyRequired`: the backend says so itself (`required`, `[Required]`, `[JsonRequired]`), and the server refuses a payload without the key. Where `IsRequired` is true without it, nothing says otherwise and the member has no default; the server reads such a member as its default when the key is missing.
 - **Per type** (`TypeDefinition.Directions`): `Sent`, `Received`, both, or `None` when no position names the type (section 6).
 - **Two shapes** follow from these, and `TypeShapes` in `SignWeave.Core` derives them for every adapter:
   - the **request shape** has the fields the server reads, optional where `IsRequired` is false;
-  - the **response shape** has the fields the server writes. When a field is optional there is section 5.
+  - the **response shape** has the fields the server writes, optional where `MayBeOmittedByServer` is true (section 5).
   - A type **has two shapes** when it is used in both directions and the two differ, in a field or in a type a field refers to.
 - **The IR names no emitted type.** What an adapter makes of two shapes is its business (sections 3 and 4).
 - A property the server neither reads nor writes is no field, as a `[JsonIgnore]` property was no field before.
+- **Per surface** (`JsonContext.DefaultIgnoreCondition`): the ignore condition of the serializer's options, `Never`, `WhenWritingNull` or `WhenWritingDefault`. It replaces `IgnoreNullValues`, which nothing ever set.
 
 ### 2. What "the server reads" and "the server writes" mean is what the framework does
 
@@ -65,7 +68,7 @@ ADR 0002 keeps nullability and optionality apart. It does not say whose optional
 - **A type used in one direction only keeps its name** with that direction's shape. A type whose two shapes are the same is emitted once.
 - **A position names the shape of its direction.** A request body, a path or query parameter, a form member and a parameter of an invoked hub method name the request shape; a response body, a hub method's result and a receiver event's parameter the response shape. The same holds inside a type: a field of `CustomerInput` whose type has two shapes refers to that type's `Input`, also as an element, a dictionary value, a type argument (`Page<CustomerInput>`) or a variant of a union (`FigureInput = … & CircleInput | …`).
 - **A generic type** is emitted twice only for a difference of its own (`EnvelopeInput<T>`); otherwise it takes the `Input` type as its argument.
-- **What was received can be sent back without a cast,** wherever that is sound: a value of the response shape is assignable to the request shape of the same type, because the request shape has no field the response shape lacks and requires no key the response shape may leave out. A type-check test holds this (`RequestResponseShapeTests`), for nested types, generic types and unions too. Where the server may leave out a key a request needs, the assignment is an error, and rightly so.
+- **What was received can be sent back without a cast:** a value of the response shape is assignable to the request shape of the same type. The request shape has no field the response shape lacks, and it requires no key the response shape may leave out (section 5). The one exception is the backend's own: a member it requires explicitly and leaves out when it writes (`required string? Code` under `WhenWritingNull`); there the assignment is an error, and rightly so, because the server would refuse the request. Type-check tests hold this (`RequestResponseShapeTests`, `ResponseOptionalityTests`, `ShapeEchoTypeCheckTests`), for nested types, generic types and unions, and under each ignore condition.
 - **`[ClientRename]` renames both shapes:** the request shape is the renamed name with `Input`.
 - **`<Name>Input` is an emitted identifier like any other.** When it is the name of another emitted type, generation fails with the name-collision error (#54), which names the type and says that its request shape is what clashes. `[ClientRename]` on either type resolves it. Nothing is renamed automatically.
 
@@ -78,7 +81,38 @@ ADR 0002 keeps nullability and optionality apart. It does not say whose optional
 
 ### 5. Response shape: a field is optional only if the server can leave it out
 
-Decided here, implemented with #200: a field of the response shape is optional only where the serializer's ignore condition, or a `[JsonIgnore(Condition = …)]` on the property, lets the server leave the key out. Until then the response shape keeps the optionality of the request shape.
+Without an ignore condition System.Text.Json writes every property, a `null` as `null` (`JsonMemberPremiseTests`). So this is the default, without a switch: `string? Note { get; set; }` is `note: string | null` in a response, and `note?: string | null` in a request.
+
+- **What lets the server leave a key out:**
+  - the options' `DefaultIgnoreCondition`: `WhenWritingNull` for a field that can be `null`, `WhenWritingDefault` for that and for a value type, whose default is left out (`count?: number`);
+  - `[JsonIgnore(Condition = WhenWritingNull / WhenWritingDefault)]` on the property, by the same rule.
+- **A condition on the property wins over the options,** also `Never`, `WhenReading` and `WhenWriting`: with any of them the options' condition does not apply to the property.
+- **Nullability is unchanged.** A field left out when `null` keeps `| null`: the two flags stay orthogonal (ADR 0002), although a key that is present is then never `null`.
+- **Nullability is taken from the annotation.** A reference type that is annotated as never null is never left out.
+  - **Without annotations** (nullable reference types switched off) nothing says that a reference is never null, and the server leaves it out when it is: such a member may be left out under `WhenWritingNull`. How its nullability is typed is not changed by this.
+  - **A member whose type is a type parameter** (`T Extra` in `Envelope<T>`) may be left out under `WhenWritingDefault`, since the model has one record for every type argument, and under `WhenWritingNull` unless the parameter is constrained to a value type.
+- **The request shape never demands a key the response shape of the same type may lack,** unless the member is explicitly required (`required`, `[Required]`, `[JsonRequired]`; `FieldShape.IsExplicitlyRequired`). `record Memo(string Name, string? Text)` under `WhenWritingNull` is `text?: string | null` both ways, and one type.
+  - **The premise** (`RequestKeyPremiseTests`, against a real `[ApiController]`): a request without the key is accepted and read as the null or default the server left out.
+
+    | Member the server may leave out | Request without the key |
+    |---|---|
+    | nullable (`string?`, `int?`), as a property or a parameter of a positional record | accepted, read as `null` |
+    | value type (`int`, `bool`, `Guid`) under `WhenWritingDefault` | accepted, read as the default |
+    | reference without nullable annotations | accepted, read as `null`, not validated |
+    | type parameter (`T`), whatever the type argument | accepted, read as the default of the argument |
+    | the same with `required`, `[JsonRequired]` or `[Required]` | **refused** (400) |
+    | with an initializer or a parameter default (`int Size = 20`) | accepted, but read as **that value**, not as the default the server left out |
+
+  - **Where it is not accepted,** the key stays required: the explicitly required members. Such a type keeps two shapes under an ignore condition, and what was received is not assignable to what is sent.
+  - **Where it is read as another value** the member was optional in a request before, so nothing changes; but a round trip through a client turns a `0` the server left out into the initializer's value. That is the backend's contract, not the client's typing.
+  - A reference that is annotated as never null is refused when its key is missing (`[ApiController]` validation); the server never leaves it out, so the rule does not touch it.
+  - `IsRequired` itself is unchanged; the rule is `TypeShapes.IsOptionalIn`, which every adapter that has two shapes uses.
+- **Well-known types:** the members of `ProblemDetails` stay optional. ASP.NET Core declares each with `WhenWritingNull`, so they are left out under any options; `errors` is always written.
+- **Detection** works like the detection of the naming policy (ADR 0009, ADR 0015): an assignment to `DefaultIgnoreCondition` in the options lambda of `AddJsonOptions`, `AddJsonProtocol` and the HTTP JSON options, also in a helper the lambda calls. Unset, it is `Never`, the framework default.
+  - The options accept `WhenReading` and `WhenWriting` and do nothing with them, and refuse `Always`; all three are read as `Never`.
+  - **Config override:** `serialization.rest.defaultIgnoreCondition: never | whenWritingNull | whenWritingDefault` wins over detection (ADR 0022: an unknown value is a config error). It says nothing about names, so it does not silence `SW1001`.
+- **The HTTP JSON options** (ADR 0025) are compared in this too: when their ignore condition differs from the one of `AddJsonOptions`, `SW1002` names the `IResult` operations whose responses have other keys than the client's types say.
+- **Hubs:** a type a hub sends follows the same rule with the REST context, as the type graph is built with it for hub payloads today (enum formats too). The condition of `AddJsonProtocol` is detected and recorded in the IR's SignalR context, and applied to nothing yet; the `serialization.signalR.*` keys are still not wired (#62).
 
 ### 6. Directions come from where a type is reachable
 
@@ -102,11 +136,15 @@ Decided here, implemented with #200: a field of the response shape is optional o
 ## Consequences
 
 - **Easier:** a caller no longer makes up values the server ignores, and the generated types say what is on the wire in each direction.
-- **Breaking** for the TypeScript family wherever a type that is sent and received has a property the server never reads: the parameter type becomes `…Input`. Code that passes a received value keeps compiling; code that names the parameter's type has to name the `Input` type, and an object literal must drop the properties that are gone.
+- **Breaking** for the TypeScript family wherever a type that is sent and received has a property the server never reads, or a field a request may leave out: the parameter type becomes `…Input`. Code that passes a received value keeps compiling; code that names the parameter's type has to name the `Input` type, and an object literal must drop the properties that are gone.
+- **Breaking** for readers of a response: an optional field becomes a present one (`note?: string | null` to `note: string | null`). Reading code keeps compiling. Code that builds a received type by hand, a test fixture or a mock, has to write every key; that also holds for a member the backend appends with a default, which is optional in the request shape only (#30).
+- **Many types have an `Input` type under the default options:** every type that is sent and received and has a member a request may leave out and the server always writes: one with a default, an initializer or a nullable type. That is the common case for a class with settable properties, and no case at all for a positional record without defaults, which is why the sample backends' clients did not change.
+- **Fewer under an ignore condition:** with `WhenWritingNull` a nullable member is optional both ways, with `WhenWritingDefault` a value type too. A twin is left for a member the server never reads or never writes, for an explicitly required member the server may leave out, and for a member with a default or an initializer that the server still always writes (`int Size = 20` under `WhenWritingNull`).
 - **Breaking** beyond the shapes: the TypeScript family no longer emits an interface for a base that no position names, and a polymorphic base of which only single variants are named loses its union and the other variants.
 - **Harder:** an adapter that names a type has to know the direction of the position. In the TypeScript adapter `TypeNameResolver` and `TypeRenderer` take it; a position that forgets it names the response shape.
 - **Not modelled:**
   - `JsonSerializerOptions.PreferredObjectCreationHandling` and `IgnoreReadOnlyProperties` are not detected; only the attributes on a property or a type are. With `IgnoreReadOnlyProperties` a getter-only value or object is not written, a getter-only collection still is.
+  - An ignore condition set where the detector does not look (a `JsonSerializerContext`, a contract resolver modifier, an options object built elsewhere) is not seen; the config override is for that.
   - A type used both as a JSON body and as a query object has one request shape: a getter-only collection that only model binding reads is part of it.
   - A member of a query object that model binding does not read although the serializer would (`[BindNever]`, a member with another binding source) stays in the type, as before (ADR 0031).
   - Public fields (`IncludeFields`, `[JsonInclude]` on a field) are no fields of the IR, as before.

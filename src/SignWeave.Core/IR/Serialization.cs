@@ -22,9 +22,33 @@ public sealed record JsonContext
     /// </summary>
     public required NamingConvention DefaultEnumNaming { get; init; }
 
-    public bool IgnoreNullValues { get; init; }
+    /// <summary>
+    /// When the serializer leaves a property out of what it writes
+    /// (<c>JsonSerializerOptions.DefaultIgnoreCondition</c>). A <c>[JsonIgnore(Condition = …)]</c>
+    /// on a property wins over it; what both come to for a field is
+    /// <see cref="FieldShape.MayBeOmittedByServer"/> (ADR 0033).
+    /// </summary>
+    public IgnoreCondition DefaultIgnoreCondition { get; init; }
 
     public bool IgnoreReadOnlyProperties { get; init; }
 
     public bool StringEnumsEnabled { get; init; }
+}
+
+/// <summary>
+/// When the serializer leaves a property out of the JSON it writes. Only the conditions that
+/// are about a value: <c>Always</c>, <c>WhenReading</c> and <c>WhenWriting</c> say whether a
+/// property is read or written at all (<see cref="FieldShape.IsReadByServer"/>,
+/// <see cref="FieldShape.IsWrittenByServer"/>).
+/// </summary>
+public enum IgnoreCondition
+{
+    /// <summary>Every property is written, a <c>null</c> as <c>null</c>.</summary>
+    Never,
+
+    /// <summary>A property whose value is <c>null</c> is left out.</summary>
+    WhenWritingNull,
+
+    /// <summary>A property whose value is <c>null</c> or its value type's default is left out.</summary>
+    WhenWritingDefault,
 }

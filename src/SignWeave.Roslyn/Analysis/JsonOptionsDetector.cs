@@ -24,7 +24,10 @@ internal static class JsonOptionsDetector
     /// REST surface. When <c>serialization.rest.enumNaming</c> is set it overrides the
     /// detected REST enum-naming policy with the same precedence, and additionally forces
     /// string (not numeric) enum emission — pinning a naming policy implies the enum is
-    /// meant to be serialized as a string. SignalR detection is unaffected by either override.
+    /// meant to be serialized as a string. When <c>serialization.rest.defaultIgnoreCondition</c>
+    /// is set it overrides the detected <c>DefaultIgnoreCondition</c> (ADR 0033); it says
+    /// nothing about names, so it does not suppress the fallback warning. SignalR detection is
+    /// unaffected by every override.
     /// </param>
     public static (SerializationContext Context, IReadOnlyList<SignWeaveDiagnostic> Warnings) Detect(
         Compilation compilation,
@@ -86,13 +89,15 @@ internal static class JsonOptionsDetector
             "REST (AddJsonOptions)",
             warnings,
             overrides?.Rest?.ResolvePropertyNaming(),
-            overrides?.Rest?.ResolveEnumNaming());
+            overrides?.Rest?.ResolveEnumNaming(),
+            overrides?.Rest?.ResolveDefaultIgnoreCondition());
         var signalRContext = BuildJsonContext(
             signalR,
             "SignalR (AddJsonProtocol)",
             warnings,
             propertyNamingOverride: null,
-            enumNamingOverride: null);
+            enumNamingOverride: null,
+            ignoreConditionOverride: null);
 
         // The HTTP JSON options always exist; unconfigured they hold the web defaults
         // (camelCase properties, numeric enums), like the MVC options.
@@ -102,6 +107,7 @@ internal static class JsonOptionsDetector
                 PropertyNaming = http.PropertyNaming ?? NamingConvention.CamelCase,
                 DefaultEnumNaming = http.EnumNaming ?? NamingConvention.AsWritten,
                 StringEnumsEnabled = http.HasStringEnumConverter,
+                DefaultIgnoreCondition = http.IgnoreCondition ?? IgnoreCondition.Never,
             }
             : null;
 
@@ -147,6 +153,11 @@ internal static class JsonOptionsDetector
             {
                 if (TryReadJsonNamingPolicy(assignment.Right, out var naming))
                     findings.PropertyNaming = naming;
+            }
+            else if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "DefaultIgnoreCondition" }
+                && TryReadIgnoreCondition(assignment.Right, out var condition))
+            {
+                findings.IgnoreCondition = condition;
             }
         }
 
@@ -215,6 +226,35 @@ internal static class JsonOptionsDetector
         return false;
     }
 
+    /// <summary>
+    /// Reads <c>JsonIgnoreCondition.X</c>. Only the two conditions about a value change what the
+    /// serializer writes; it accepts <c>WhenReading</c> and <c>WhenWriting</c> in its options
+    /// and ignores them there, and refuses <c>Always</c> (JsonMemberPremiseTests).
+    /// </summary>
+    private static bool TryReadIgnoreCondition(ExpressionSyntax expr, out IgnoreCondition condition)
+    {
+        condition = IgnoreCondition.Never;
+        if (expr is not MemberAccessExpressionSyntax { Expression: var owner, Name.Identifier.ValueText: var member })
+            return false;
+
+        var enumName = owner switch
+        {
+            IdentifierNameSyntax id => id.Identifier.ValueText,
+            MemberAccessExpressionSyntax inner => inner.Name.Identifier.ValueText,
+            _ => null,
+        };
+        if (enumName != "JsonIgnoreCondition")
+            return false;
+
+        condition = member switch
+        {
+            "WhenWritingNull" => IgnoreCondition.WhenWritingNull,
+            "WhenWritingDefault" => IgnoreCondition.WhenWritingDefault,
+            _ => IgnoreCondition.Never,
+        };
+        return true;
+    }
+
     private static NamingConvention MapPolicy(string memberName) => memberName switch
     {
         "CamelCase" => NamingConvention.CamelCase,
@@ -229,7 +269,8 @@ internal static class JsonOptionsDetector
         string surfaceLabel,
         List<SignWeaveDiagnostic> warnings,
         NamingConvention? propertyNamingOverride,
-        NamingConvention? enumNamingOverride)
+        NamingConvention? enumNamingOverride,
+        IgnoreCondition? ignoreConditionOverride)
     {
         // A config override is the explicit escape hatch: it wins over detection and
         // suppresses the fallback warning, since the user has pinned the policy.
@@ -254,6 +295,8 @@ internal static class JsonOptionsDetector
             // serialized as a string — mirroring how a detected `new JsonStringEnumConverter(naming)`
             // sets both HasStringEnumConverter and EnumNaming together.
             StringEnumsEnabled = enumNamingOverride is not null || findings.HasStringEnumConverter,
+            // The framework default is Never: the web defaults write every property.
+            DefaultIgnoreCondition = ignoreConditionOverride ?? findings.IgnoreCondition ?? IgnoreCondition.Never,
         };
     }
 
@@ -266,6 +309,7 @@ internal static class JsonOptionsDetector
     {
         public NamingConvention? PropertyNaming;
         public NamingConvention? EnumNaming;
+        public IgnoreCondition? IgnoreCondition;
         public bool RegistrationFound;
         public bool HasStringEnumConverter;
     }

@@ -20,11 +20,12 @@ namespace SignWeave.Generators.DotNet.Tests.Integration;
 /// rule one of them has and the other lacks shows up.
 /// <para>
 /// The types are those of <c>ShapeEcho.cs</c>, compiled into this assembly and extracted from the
-/// same source. For each of them:
+/// same source. For each of them and each ignore condition:
 /// </para>
 /// <list type="bullet">
 ///   <item><b>Written:</b> instances are serialized with the real serializer. Every key is a
-///   field the model says the server writes.</item>
+///   field the model says the server writes, and a field whose key is missing is one the model
+///   says the server may leave out.</item>
 ///   <item><b>Read:</b> a payload with a changed value for every member is posted to the real
 ///   controller. A field the model says the server reads comes back changed, one it does not
 ///   read comes back as the server computed it.</item>
@@ -39,7 +40,8 @@ public sealed class ShapeConsistencyTests
     private static readonly Guid SomeId = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
     /// <summary>The ignore conditions the backend is hosted and extracted with.</summary>
-    public static TheoryData<JsonIgnoreCondition> Conditions => [JsonIgnoreCondition.Never];
+    public static TheoryData<JsonIgnoreCondition> Conditions
+        => [JsonIgnoreCondition.Never, JsonIgnoreCondition.WhenWritingNull, JsonIgnoreCondition.WhenWritingDefault];
 
     /// <summary>
     /// One action of the controller: its route, the type it takes and answers, an instance with a
@@ -83,7 +85,7 @@ public sealed class ShapeConsistencyTests
 
     [Theory]
     [MemberData(nameof(Conditions))]
-    public void Every_Key_The_Server_Writes_Is_A_Field_The_Model_Says_It_Writes(JsonIgnoreCondition condition)
+    public void Every_Key_The_Server_Writes_Is_A_Field_And_Every_Missing_Key_May_Be_Left_Out(JsonIgnoreCondition condition)
     {
         var model = Extract(condition);
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = condition };
@@ -101,6 +103,13 @@ public sealed class ShapeConsistencyTests
                     Assert.True(
                         fields.Any(f => Key(f) == key && f.IsWrittenByServer),
                         $"{what}\nThe server writes '{key}', which the model has no written field for.");
+                }
+
+                foreach (var field in fields.Where(f => f.IsWrittenByServer && !written.ContainsKey(Key(f))))
+                {
+                    Assert.True(
+                        field.MayBeOmittedByServer,
+                        $"{what}\nThe server left out '{Key(field)}', which the model says it always writes.");
                 }
 
                 foreach (var field in fields.Where(f => !f.IsWrittenByServer))
@@ -129,7 +138,9 @@ public sealed class ShapeConsistencyTests
             foreach (var field in fields.Where(f => f.IsWrittenByServer && payload[Key(f)] is JsonValue))
             {
                 var sent = payload[Key(field)]!.ToJsonString();
-                var back = read[Key(field)]?.ToJsonString();
+                // The answer is written with the ignore condition: a changed value that happens
+                // to be a default (a flag turned off) is left out there, and was read all the same.
+                var back = read[Key(field)]?.ToJsonString() ?? (field.MayBeOmittedByServer && sent is "false" or "0" ? sent : null);
                 if (field.IsReadByServer)
                     Assert.True(sent == back, $"{what}\nThe model says the server reads '{Key(field)}', but {sent} came back as {back}.");
                 else
@@ -167,7 +178,7 @@ public sealed class ShapeConsistencyTests
 
         foreach (var sample in Samples)
         {
-            foreach (var field in FieldsOf(model, sample.Full.GetType()).Where(IsRequiredExplicitly))
+            foreach (var field in FieldsOf(model, sample.Full.GetType()).Where(f => f.IsExplicitlyRequired))
             {
                 var payload = Minimal(model, sample);
                 Assert.True(payload.Remove(Key(field)), $"The minimal payload of {sample.Route} has no '{Key(field)}'.");
@@ -189,15 +200,6 @@ public sealed class ShapeConsistencyTests
 
     /// <summary>Whether the request shape may leave the field's key out.</summary>
     private static bool IsOptionalInRequest(FieldShape field) => TypeShapes.IsOptionalIn(field, TypeDirections.Sent);
-
-    /// <summary>
-    /// Whether the backend itself says that a request needs the key: the required modifier,
-    /// <c>[JsonRequired]</c> or <c>[Required]</c>. A member that is required only because nothing
-    /// says otherwise (a value type, a parameter of a record) is read as its default when its
-    /// key is missing (<c>RequestKeyPremiseTests</c>).
-    /// </summary>
-    private static bool IsRequiredExplicitly(FieldShape field)
-        => field.IsRequired && field.Name is "Key" or "Code" or "Mark" or "Payload";
 
     private static string Key(FieldShape field) => field.WireName ?? JsonNamingPolicy.CamelCase.ConvertName(field.Name);
 
@@ -288,13 +290,16 @@ public sealed class ShapeConsistencyTests
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         Assert.True(errors.Count == 0, "The backend does not compile for extraction:\n" + string.Join("\n", errors));
 
-        Assert.Equal(JsonIgnoreCondition.Never, condition);
+        // The backend takes its condition as an argument, which detection cannot read; the
+        // config says it, as a backend with options built elsewhere would.
+        var config = SignWeave.Config.ConfigLoader.Parse($"serialization:\n  rest:\n    defaultIgnoreCondition: {condition}\n");
         return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
             IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "ShapeEcho",
             Target = "typescript",
+            Config = config,
         }).Model;
     }
 }

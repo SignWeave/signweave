@@ -64,6 +64,14 @@ internal static class NullabilityAnalyzer
     }
 
     /// <summary>
+    /// True if the backend itself says that a payload needs the key (rules 1 and 2 of
+    /// <see cref="IsRequired(IPropertySymbol, INamedTypeSymbol)"/>): the server refuses a request
+    /// without it. A member that is required by rule 3 or 5 is read as its default when its key
+    /// is missing (ADR 0033).
+    /// </summary>
+    public static bool IsExplicitlyRequired(IPropertySymbol prop) => prop.IsRequired || HasRequiredAttribute(prop);
+
+    /// <summary>
     /// True if a parameter must be supplied by the caller (no default value).
     /// </summary>
     public static bool IsRequired(IParameterSymbol param) => !param.HasExplicitDefaultValue;

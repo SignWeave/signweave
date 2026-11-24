@@ -177,6 +177,8 @@ public sealed class JsonMemberPremiseTests
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
         Assert.Equal("""{"never":null,"notRead":"initial"}""", JsonSerializer.Serialize(new Ignores { Never = null, NotRead = "initial" }, options));
+        // Any condition on the property switches the one of the options off, also WhenReading.
+        Assert.Equal("""{"never":null,"notRead":null}""", JsonSerializer.Serialize(new Ignores { Never = null, NotRead = null }, options));
 
         // And without one in the options, the property's own condition leaves its key out.
         Assert.Equal("""{"never":null,"notRead":null}""", Write(new Ignores { Never = null, NotRead = null }));

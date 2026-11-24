@@ -29,6 +29,9 @@ internal static class HttpJsonOptions
             differences.Add($"property names are {rest.PropertyNaming} via AddJsonOptions but {httpResults.PropertyNaming} via the HTTP JSON options");
         if (EnumFormat(rest) != EnumFormat(httpResults))
             differences.Add($"enums are {EnumFormat(rest)} via AddJsonOptions but {EnumFormat(httpResults)} via the HTTP JSON options");
+        // A key the client's type always has is missing from those responses, or the reverse (ADR 0033).
+        if (rest.DefaultIgnoreCondition != httpResults.DefaultIgnoreCondition)
+            differences.Add($"the ignore condition is {rest.DefaultIgnoreCondition} via AddJsonOptions but {httpResults.DefaultIgnoreCondition} via the HTTP JSON options");
         if (differences.Count == 0)
             return;
 

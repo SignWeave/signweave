@@ -49,7 +49,7 @@ public sealed class ReactGeneratorTests
     public void Schema_Emits_Defaulted_Member_As_Optional()
     {
         // Contract-additive convention (#30): a DTO member with a C# default
-        // (IsRequired = false) must emit as `member?: T` in schema.ts.
+        // (IsRequired = false) must emit as `member?: T` in schema.ts, in what a client sends (ADR 0033).
         var model = BuildMinimalModel() with
         {
             Types =
@@ -58,6 +58,7 @@ public sealed class ReactGeneratorTests
                 {
                     Id = new TypeId("Test.MessageSentEvent"),
                     Name = "MessageSentEvent",
+                    Directions = TypeDirections.Sent,
                     Filter = FilterMetadata.Empty,
                     SourceKind = RecordSourceKind.Record,
                     Fields =

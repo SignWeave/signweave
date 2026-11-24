@@ -87,7 +87,8 @@ public enum CollectionShape
 /// <para>
 /// A field also says in which shape of its record it is (ADR 0033):
 /// <see cref="IsReadByServer"/> puts it into the request shape, <see cref="IsWrittenByServer"/>
-/// into the response shape. Both are independent of the two flags above.
+/// into the response shape, where <see cref="MayBeOmittedByServer"/> makes it optional. All
+/// three are independent of the two flags above.
 /// </para>
 /// </summary>
 public sealed record FieldShape
@@ -106,6 +107,16 @@ public sealed record FieldShape
     public bool IsRequired { get; init; }
 
     /// <summary>
+    /// True if the backend itself says that a request needs the key: the <c>required</c>
+    /// modifier, <c>[Required]</c> or <c>[JsonRequired]</c>. The server then refuses a payload
+    /// without it. It implies <see cref="IsRequired"/>, which is also true where nothing says
+    /// otherwise and the member has no default (a value type, a parameter of a record); such a
+    /// key the server does not insist on, and the request shape does not demand it where the
+    /// response shape may lack it (ADR 0033).
+    /// </summary>
+    public bool IsExplicitlyRequired { get; init; }
+
+    /// <summary>
     /// True if the server reads the field from a payload it receives: the serializer when it
     /// reads JSON, or model binding when the record is a query object. False for a property the
     /// server only computes or only writes, such as a getter-only one; such a field is not part
@@ -118,6 +129,15 @@ public sealed record FieldShape
     /// reads; such a field is not part of the record's response shape (ADR 0033).
     /// </summary>
     public bool IsWrittenByServer { get; init; } = true;
+
+    /// <summary>
+    /// True if the server may leave the key out of a payload it sends, because an ignore
+    /// condition of the serializer applies to the field: the field is optional in the record's
+    /// response shape (ADR 0033). False for a field the server always writes, whatever its
+    /// value. It is to the response shape what <see cref="IsRequired"/> is to the request shape,
+    /// and as independent of <see cref="IsNullable"/>.
+    /// </summary>
+    public bool MayBeOmittedByServer { get; init; }
 
     /// <summary>Default value (if any) — only meaningful when !IsRequired.</summary>
     public object? DefaultValue { get; init; }

@@ -105,6 +105,17 @@ public sealed class HttpJsonOptionsTests
     }
 
     [Fact]
+    public void A_Differing_Ignore_Condition_Warns_Too()
+    {
+        // ADR 0033: the client's types say which keys a response always has, from AddJsonOptions.
+        var registration = "services.AddControllers();\nservices.ConfigureHttpJsonOptions(o => o.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull);";
+
+        var warning = Assert.Single(Extract(registration).Diagnostics, d => d.Code == "SW1002");
+
+        Assert.Contains("the ignore condition is Never via AddJsonOptions but WhenWritingNull via the HTTP JSON options", warning.Message);
+    }
+
+    [Fact]
     public void Differing_Options_Without_IResult_Operations_Do_Not_Warn()
     {
         var actions = """[HttpGet("classic")] public ActionResult<Paint> Classic() => new Paint(Color.Red);""";

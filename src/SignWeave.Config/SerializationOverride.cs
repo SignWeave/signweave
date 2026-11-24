@@ -14,6 +14,12 @@ public sealed record SurfaceOverride
     public string? EnumNaming { get; init; }
 
     /// <summary>
+    /// The serializer's <c>DefaultIgnoreCondition</c>: <c>never</c>, <c>whenWritingNull</c> or
+    /// <c>whenWritingDefault</c> (ADR 0033).
+    /// </summary>
+    public string? DefaultIgnoreCondition { get; init; }
+
+    /// <summary>
     /// Resolves <see cref="PropertyNaming"/> to a <see cref="NamingConvention"/>.
     /// Returns <c>null</c> when unset (no override; detection is left untouched).
     /// Throws <see cref="ConfigException"/> for an unrecognised value.
@@ -30,6 +36,27 @@ public sealed record SurfaceOverride
     /// </summary>
     public NamingConvention? ResolveEnumNaming()
         => NamingConventionOverride.Resolve(EnumNaming, "enumNaming");
+
+    /// <summary>
+    /// Resolves <see cref="DefaultIgnoreCondition"/>. Returns <c>null</c> when unset (no
+    /// override; detection is left untouched). Throws <see cref="ConfigException"/> for an
+    /// unrecognised value. Matching ignores case.
+    /// </summary>
+    public IgnoreCondition? ResolveDefaultIgnoreCondition()
+    {
+        if (string.IsNullOrWhiteSpace(DefaultIgnoreCondition))
+            return null;
+
+        return DefaultIgnoreCondition.Trim().ToLowerInvariant() switch
+        {
+            "never" => IgnoreCondition.Never,
+            "whenwritingnull" => IgnoreCondition.WhenWritingNull,
+            "whenwritingdefault" => IgnoreCondition.WhenWritingDefault,
+            _ => throw new ConfigException(
+                $"Unrecognised serialization defaultIgnoreCondition override '{DefaultIgnoreCondition}'. "
+                + "Expected one of: never, whenWritingNull, whenWritingDefault."),
+        };
+    }
 }
 
 /// <summary>

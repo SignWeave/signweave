@@ -105,12 +105,16 @@ What a type has where it is sent: the fields the server reads, each optional whe
 _Avoid_: input shape, write model
 
 **Response shape**:
-What a type has where it is received: the fields the server writes.
+What a type has where it is received: the fields the server writes, each optional only where an ignore condition lets the server leave its key out.
 _Avoid_: output shape, read model
 
 **Input type**:
 The second type the TypeScript family emits for a type that is used in both directions and whose two shapes differ. It has the request shape and the type's name with the suffix `Input`; the type's own name has the response shape.
 _Avoid_: request type (a type that is only sent keeps its name), DTO
+
+**Ignore condition**:
+The serializer's rule for leaving a property out of the JSON it writes: never, when the value is `null`, or when it is `null` or its value type's default. It comes from the serializer's options or from the property itself, and makes a field optional in the response shape.
+_Avoid_: null handling, skip nulls
 
 **Wire name**:
 The name a property or an enum member has in the JSON the server writes. It is the C# name unless a naming policy or an explicit name on the member changes it.

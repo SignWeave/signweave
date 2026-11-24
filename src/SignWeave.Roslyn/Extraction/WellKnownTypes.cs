@@ -24,7 +24,8 @@ internal static class WellKnownTypes
         [ProblemDetails] = filter => Define(filter, ProblemDetails, baseType: null,
             fields:
             [
-                // RFC 9457 members: fixed lowercase JSON names (ASP.NET Core 8.0.3+), all optional.
+                // RFC 9457 members: fixed lowercase JSON names (ASP.NET Core 8.0.3+), all optional,
+                // in a response too: each carries [JsonIgnore(Condition = WhenWritingNull)] (ADR 0033).
                 Member("Type", "type", PrimitiveKind.String),
                 Member("Title", "title", PrimitiveKind.String),
                 Member("Status", "status", PrimitiveKind.Int32),
@@ -123,6 +124,7 @@ internal static class WellKnownTypes
         Type = new PrimitiveRef(kind),
         IsRequired = false,
         IsNullable = true,
+        MayBeOmittedByServer = true,
         Filter = FilterMetadata.Empty,
     };
 }

@@ -32,7 +32,10 @@ internal static class JsonMemberAccess
     private const string CreationHandlingAttribute = "System.Text.Json.Serialization.JsonObjectCreationHandlingAttribute";
 
     // The values of System.Text.Json.Serialization.JsonIgnoreCondition.
+    private const int IgnoreNever = 0;
     private const int IgnoreAlways = 1;
+    private const int IgnoreWhenWritingDefault = 2;
+    private const int IgnoreWhenWritingNull = 3;
     private const int IgnoreWhenWriting = 4;
     private const int IgnoreWhenReading = 5;
 
@@ -59,6 +62,46 @@ internal static class JsonMemberAccess
                 : IsConstructorParameter(property, type) || IsPopulated(property, type));
 
         return (isRead, isWritten);
+    }
+
+    /// <summary>
+    /// Whether the serializer may leave the property's key out of what it writes (ADR 0033): the
+    /// condition on the property, else the one of the options, applies to a value the property
+    /// can have. Any other condition on the property, <c>Never</c> included, switches the
+    /// options' condition off.
+    /// <list type="bullet">
+    ///   <item><c>WhenWritingNull</c> leaves out a <c>null</c>, so it needs a member that can
+    ///   be null: a nullable one; a reference without nullable annotations (nullable reference
+    ///   types switched off), of which nothing says that it is never null; a member whose type
+    ///   is a type parameter, unless that is constrained to a value type.</item>
+    ///   <item><c>WhenWritingDefault</c> also leaves out the default of a value type, and so
+    ///   that of any type parameter.</item>
+    /// </list>
+    /// </summary>
+    /// <param name="property">A property the serializer writes.</param>
+    /// <param name="isNullable">Whether its value may be <c>null</c> by its type.</param>
+    /// <param name="defaultCondition">The condition of the serializer's options.</param>
+    public static bool MayBeOmitted(IPropertySymbol property, bool isNullable, Core.IR.IgnoreCondition defaultCondition)
+    {
+        var condition = IgnoreCondition(property) switch
+        {
+            null => defaultCondition,
+            IgnoreWhenWritingNull => Core.IR.IgnoreCondition.WhenWritingNull,
+            IgnoreWhenWritingDefault => Core.IR.IgnoreCondition.WhenWritingDefault,
+            IgnoreNever or _ => Core.IR.IgnoreCondition.Never,
+        };
+
+        var type = property.Type;
+        var canBeNull = isNullable
+            || (type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.None)
+            || type is ITypeParameterSymbol { HasValueTypeConstraint: false, HasUnmanagedTypeConstraint: false };
+
+        return condition switch
+        {
+            Core.IR.IgnoreCondition.WhenWritingNull => canBeNull,
+            Core.IR.IgnoreCondition.WhenWritingDefault => canBeNull || type.IsValueType || type is ITypeParameterSymbol,
+            _ => false,
+        };
     }
 
     /// <summary>

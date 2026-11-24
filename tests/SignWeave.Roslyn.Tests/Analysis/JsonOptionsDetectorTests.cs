@@ -184,6 +184,88 @@ public sealed class JsonOptionsDetectorTests
         Assert.False(context.Rest.StringEnumsEnabled);
     }
 
+    // ── DefaultIgnoreCondition (#200, ADR 0033) ──
+
+    [Theory]
+    [InlineData("o.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull", IgnoreCondition.WhenWritingNull)]
+    [InlineData("o.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault", IgnoreCondition.WhenWritingDefault)]
+    [InlineData("o.JsonSerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull", IgnoreCondition.WhenWritingNull)]
+    [InlineData("o.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.Never", IgnoreCondition.Never)]
+    // Accepted by the serializer and without an effect there (JsonMemberPremiseTests).
+    [InlineData("o.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWriting", IgnoreCondition.Never)]
+    [InlineData("o.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase", IgnoreCondition.Never)]
+    public void Detects_The_Default_Ignore_Condition_For_Rest(string assignment, IgnoreCondition expected)
+    {
+        var compilation = CompilationFixture.Build($$"""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o => {{assignment}});
+            """);
+
+        var (context, _) = JsonOptionsDetector.Detect(compilation);
+
+        Assert.Equal(expected, context.Rest.DefaultIgnoreCondition);
+        Assert.Equal(IgnoreCondition.Never, context.SignalR.DefaultIgnoreCondition);
+    }
+
+    [Fact]
+    public void Detects_The_Default_Ignore_Condition_Per_Surface_And_In_A_Helper()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o => Configure(o.JsonSerializerOptions));
+            builder.Services.AddSignalR().AddJsonProtocol(o =>
+                o.PayloadSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault);
+            builder.Services.ConfigureHttpJsonOptions(o =>
+                o.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull);
+
+            static void Configure(JsonSerializerOptions options)
+            {
+                options.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+            }
+            """);
+
+        var detection = JsonOptionsDetector.DetectAll(compilation);
+
+        Assert.Equal(IgnoreCondition.WhenWritingNull, detection.Context.Rest.DefaultIgnoreCondition);
+        Assert.Equal(IgnoreCondition.WhenWritingDefault, detection.Context.SignalR.DefaultIgnoreCondition);
+        Assert.Equal(IgnoreCondition.WhenWritingNull, detection.HttpResults!.DefaultIgnoreCondition);
+    }
+
+    [Fact]
+    public void Rest_DefaultIgnoreCondition_Override_Beats_Detection_And_Leaves_The_Naming_Warning_Alone()
+    {
+        var configured = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+            using System.Text.Json.Serialization;
+
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllers().AddJsonOptions(o =>
+                o.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull);
+            """);
+        var never = new SerializationOverride { Rest = new SurfaceOverride { DefaultIgnoreCondition = "never" } };
+
+        Assert.Equal(IgnoreCondition.Never, JsonOptionsDetector.Detect(configured, never).Context.Rest.DefaultIgnoreCondition);
+
+        // Pinning the ignore condition says nothing about names: without a registration SW1001 stays.
+        var unconfigured = CompilationFixture.Build("var x = 1;");
+        var whenNull = new SerializationOverride { Rest = new SurfaceOverride { DefaultIgnoreCondition = "whenWritingNull" } };
+        var (context, warnings) = JsonOptionsDetector.Detect(unconfigured, whenNull);
+
+        Assert.Equal(IgnoreCondition.WhenWritingNull, context.Rest.DefaultIgnoreCondition);
+        Assert.Contains(warnings, w => w.Subject == "serialization.rest");
+    }
+
     [Fact]
     public void Detects_CamelCase_Property_Naming_For_Rest_From_Standard_AddJsonOptions_Pattern()
     {

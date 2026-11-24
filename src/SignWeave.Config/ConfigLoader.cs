@@ -168,5 +168,7 @@ public static class ConfigLoader
         config.Serialization?.Rest?.ResolveEnumNaming();
         config.Serialization?.SignalR?.ResolvePropertyNaming();
         config.Serialization?.SignalR?.ResolveEnumNaming();
+        config.Serialization?.Rest?.ResolveDefaultIgnoreCondition();
+        config.Serialization?.SignalR?.ResolveDefaultIgnoreCondition();
     }
 }

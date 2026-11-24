@@ -52,7 +52,7 @@ internal static class TypeGraphWalker
                     break;
 
                 case TypeKind.Class or TypeKind.Struct when current.IsRecord || current.TypeKind is TypeKind.Class or TypeKind.Struct:
-                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, own);
+                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, own, serialization.Rest.DefaultIgnoreCondition);
                     break;
             }
 
@@ -74,14 +74,15 @@ internal static class TypeGraphWalker
         Compilation compilation,
         FilterContext filter,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
-        ICollection<SignWeaveDiagnostic>? warnings)
+        ICollection<SignWeaveDiagnostic>? warnings,
+        IgnoreCondition ignoreCondition)
     {
         // Apply filter: skip excluded types entirely.
         var decision = filter.Resolve(type);
         if (!decision.IsIncluded)
             return;
 
-        var fields = BuildOwnFields(type, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings);
+        var fields = BuildOwnFields(type, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings, ignoreCondition);
 
         // Base record reference. A base the client can express as a named type becomes BaseType.
         // A base it can't — excluded for this target, or generic (BaseType carries no type
@@ -118,7 +119,7 @@ internal static class TypeGraphWalker
                 break;
             }
 
-            flattenedLevels.Add(BuildOwnFields(baseRecord, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings));
+            flattenedLevels.Add(BuildOwnFields(baseRecord, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings, ignoreCondition));
             extensionData ??= ExtensionDataMembers(baseRecord).FirstOrDefault();
         }
 
@@ -128,7 +129,7 @@ internal static class TypeGraphWalker
         // facts; adapters let a record's field win over a base's field of the same name.
         var redeclared = namedBase is null || WellKnownTypes.Contains(namedBase)
             ? []
-            : RedeclaredFields(type, namedBase, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings);
+            : RedeclaredFields(type, namedBase, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition);
 
         var additionalProperties = ResolveAdditionalProperties(type, extensionData, namedBase, warnings);
 
@@ -285,7 +286,8 @@ internal static class TypeGraphWalker
         Compilation compilation,
         FilterContext filter,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
-        ICollection<SignWeaveDiagnostic>? warnings)
+        ICollection<SignWeaveDiagnostic>? warnings,
+        IgnoreCondition ignoreCondition)
     {
         var fields = new List<FieldShape>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -319,7 +321,7 @@ internal static class TypeGraphWalker
                 if (held is (false, false) || JsonMemberAccess.Of(member, type) == held)
                     continue;
 
-                fields.Add(BuildFieldShape(member, current, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings));
+                fields.Add(BuildFieldShape(member, current, type, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings, ignoreCondition));
             }
         }
 
@@ -342,7 +344,8 @@ internal static class TypeGraphWalker
         HashSet<string> seenSymbols,
         Compilation compilation,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
-        ICollection<SignWeaveDiagnostic>? warnings)
+        ICollection<SignWeaveDiagnostic>? warnings,
+        IgnoreCondition ignoreCondition)
     {
         var fields = new List<FieldShape>();
         foreach (var member in type.GetMembers().OfType<IPropertySymbol>())
@@ -356,7 +359,7 @@ internal static class TypeGraphWalker
             if (JsonMemberAccess.Of(member, deserialized) is (false, false))
                 continue;
 
-            fields.Add(BuildFieldShape(member, type, deserialized, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings));
+            fields.Add(BuildFieldShape(member, type, deserialized, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings, ignoreCondition));
         }
 
         return fields;
@@ -371,7 +374,8 @@ internal static class TypeGraphWalker
         HashSet<string> seenSymbols,
         Compilation compilation,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
-        ICollection<SignWeaveDiagnostic>? warnings)
+        ICollection<SignWeaveDiagnostic>? warnings,
+        IgnoreCondition ignoreCondition)
     {
         var typeRef = TypeRefBuilder.Build(prop.Type, registry);
         var access = JsonMemberAccess.Of(prop, deserialized);
@@ -423,8 +427,10 @@ internal static class TypeGraphWalker
             EnumWireFormat = enumFormat,
             IsNullable = NullabilityAnalyzer.IsNullable(prop),
             IsRequired = NullabilityAnalyzer.IsRequired(prop, containingType),
+            IsExplicitlyRequired = NullabilityAnalyzer.IsExplicitlyRequired(prop),
             IsReadByServer = access.IsRead,
             IsWrittenByServer = access.IsWritten,
+            MayBeOmittedByServer = access.IsWritten && JsonMemberAccess.MayBeOmitted(prop, NullabilityAnalyzer.IsNullable(prop), ignoreCondition),
             DefaultValue = defaultValue,
             XmlDoc = XmlDocReader.GetSummary(prop),
             WireName = wireName,
