@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-alpha.7] - 2026-11-24
+
 ### Added
 - Warning `SW2006` for an action that returns `IActionResult`, `ActionResult` or `IResult` and declares no success response. The client expected status 200 without a body for it and still does, but what the action really writes (a body, a file, a 204) was lost without a word. The warning names the operation and the ways to declare the response. A run with `--warnings-as-errors` or a warnings baseline fails on it until the response is declared or the warning is accepted in the baseline. (#192)
 
