@@ -588,7 +588,20 @@ internal static class RestExtractor
         // Once one declares a success status, the placeholder goes: nothing declares it (#197).
         var successIsAnnotated = annotatedStatuses.Any(s => s is >= 200 and < 300);
         if (isPlaceholder && successIsAnnotated)
+        {
             handlerArms = [];
+        }
+        else if (isPlaceholder && ResponseAnnotations.ProducedSuccessType(method, controller) is { } produced)
+        {
+            // [Produces(typeof(T))] says what the placeholder's success writes (#204). Only
+            // there: a return type that declares its response is what the server writes,
+            // whatever the attribute names. The status stays the placeholder's, which a result
+            // class may have said (CreatedResult: 201).
+            handlerArms = [FileResponses.IsFile(produced)
+                ? handlerArms[0] with { Type = new BinaryRef(), ContentType = binaryContentType }
+                : handlerArms[0] with { Type = TypeRefBuilder.Build(produced, registry), ContentType = "application/json" }];
+            successIsAnnotated = true;
+        }
         var ownArms = handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode)).Concat(annotatedArms).ToList();
         // What is declared once for the whole API (ADR 0032) comes last: it types the derived
         // 401/403 arms and adds the global arms, for the statuses the action does not declare.

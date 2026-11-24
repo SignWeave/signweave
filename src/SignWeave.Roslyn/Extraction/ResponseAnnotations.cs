@@ -6,7 +6,8 @@ namespace SignWeave.Roslyn.Extraction;
 /// <summary>
 /// Reads the response annotations MVC's ApiExplorer reads (ADR 0019): <c>[ProducesResponseType]</c>
 /// (every constructor form, and the generic <c>[ProducesResponseType&lt;T&gt;]</c>) on the action and
-/// on the controller and its base classes, plus <c>[ProducesErrorResponseType]</c>. They describe
+/// on the controller and its base classes, plus <c>[ProducesErrorResponseType]</c>, and the type
+/// of a <c>[Produces(typeof(T))]</c> for an untyped result. They describe
 /// responses the return type can't: a <c>ProblemHttpResult</c>'s runtime status, or the
 /// statuses of an untyped <c>IActionResult</c>.
 /// </summary>
@@ -16,6 +17,7 @@ internal static class ResponseAnnotations
     private const string ProducesResponseTypeOfT = "Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute<T>";
     private const string ProducesErrorResponseType = "Microsoft.AspNetCore.Mvc.ProducesErrorResponseTypeAttribute";
     private const string Produces = "Microsoft.AspNetCore.Mvc.ProducesAttribute";
+    private const string ProducesOfT = "Microsoft.AspNetCore.Mvc.ProducesAttribute<T>";
     private const string ApiController = "Microsoft.AspNetCore.Mvc.ApiControllerAttribute";
     private static readonly TypeId ProblemDetailsId = new("Microsoft.AspNetCore.Mvc.ProblemDetails");
 
@@ -85,9 +87,50 @@ internal static class ResponseAnnotations
     public static string? ProducedContentType(IMethodSymbol action, INamedTypeSymbol controller)
         => new ISymbol[] { action }.Concat(ClassChain(controller))
             .SelectMany(s => InheritedAttributes.Of(s))
-            .Where(a => a.AttributeClass?.ToDisplayString() == Produces)
-            .Select(a => a.ConstructorArguments.FirstOrDefault(c => c.Kind != TypedConstantKind.Array && c.Value is string).Value as string)
+            .Where(a => a.AttributeClass?.OriginalDefinition.ToDisplayString() is Produces or ProducesOfT)
+            .Select(ProducesContentType)
             .FirstOrDefault(c => !string.IsNullOrEmpty(c));
+
+    /// <summary>
+    /// The type of <c>[Produces(typeof(T))]</c>, <c>[Produces("…", Type = typeof(T))]</c> or
+    /// <c>[Produces&lt;T&gt;]</c> on the action, else on its controller chain (#204); null without
+    /// one. It says what an untyped result writes on success and nothing else: the attribute
+    /// changes neither the status nor the body the server writes, so it is no annotation that
+    /// could replace what a return type declares.
+    /// </summary>
+    /// <remarks>
+    /// Null as well when the attribute names a content type that is no JSON
+    /// (<c>[Produces("text/plain", Type = typeof(string))]</c>): the body is then not what a
+    /// client parses.
+    /// </remarks>
+    public static ITypeSymbol? ProducedSuccessType(IMethodSymbol action, INamedTypeSymbol controller)
+    {
+        foreach (var attribute in new ISymbol[] { action }.Concat(ClassChain(controller)).SelectMany(s => InheritedAttributes.Of(s)))
+        {
+            if (attribute.AttributeClass?.OriginalDefinition.ToDisplayString() is not (Produces or ProducesOfT)
+                || ProducedType(attribute) is not { SpecialType: not SpecialType.System_Void } type)
+            {
+                continue;
+            }
+
+            var contentTypes = attribute.ConstructorArguments
+                .SelectMany(argument => argument.Kind == TypedConstantKind.Array ? argument.Values.Select(v => v.Value) : [argument.Value])
+                .OfType<string>()
+                .ToList();
+            return contentTypes.All(IsJson) ? type : null;
+        }
+        return null;
+    }
+
+    private static bool IsJson(string contentType)
+    {
+        var mediaType = contentType.Split(';')[0].Trim();
+        return mediaType.EndsWith("/json", StringComparison.OrdinalIgnoreCase) || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The first content type a <c>[Produces]</c> names, or null.</summary>
+    private static string? ProducesContentType(AttributeData attribute)
+        => attribute.ConstructorArguments.FirstOrDefault(c => c.Kind != TypedConstantKind.Array && c.Value is string).Value as string;
 
     /// <summary>The types the annotations name, so the type-graph walker can emit them.</summary>
     public static IEnumerable<ITypeSymbol> ReferencedTypes(IMethodSymbol action, INamedTypeSymbol controller)
@@ -134,9 +177,9 @@ internal static class ResponseAnnotations
     {
         if (attribute.AttributeClass is not { } attributeClass)
             return null;
-        if (attributeClass.OriginalDefinition.ToDisplayString() == ProducesResponseTypeOfT)
+        if (attributeClass.OriginalDefinition.ToDisplayString() is ProducesResponseTypeOfT or ProducesOfT)
             return attributeClass.TypeArguments[0];
-        if (attributeClass.ToDisplayString() != ProducesResponseType)
+        if (attributeClass.ToDisplayString() is not (ProducesResponseType or Produces))
             return null;
 
         return attribute.NamedArguments.FirstOrDefault(n => n.Key == "Type").Value.Value as ITypeSymbol

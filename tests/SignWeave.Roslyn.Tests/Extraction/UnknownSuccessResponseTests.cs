@@ -37,6 +37,10 @@ public sealed class UnknownSuccessResponseTests
     [InlineData("[HttpGet, ProducesResponseType(204)] public IActionResult Export() => NoContent();")]
     [InlineData("[HttpGet, ProducesResponseType(typeof(Item), 200)] public IActionResult Export() => Ok(new Item(1));")]
     [InlineData("[HttpGet, ProducesResponseType<Item>(201)] public IResult Export() => Results.Created();")]
+    // #204: the type of [Produces] is the type of the 200 response.
+    [InlineData("[HttpGet, Produces(typeof(Item))] public IActionResult Export() => Ok(new Item(1));")]
+    [InlineData("[HttpGet, Produces<Item>] public IActionResult Export() => Ok(new Item(1));")]
+    [InlineData("""[HttpGet, Produces("application/json", Type = typeof(Item))] public IActionResult Export() => Ok(new Item(1));""")]
     public void A_Success_Annotation_Says_What_The_Action_Writes(string action)
     {
         Assert.Empty(Warnings(action));
@@ -52,6 +56,57 @@ public sealed class UnknownSuccessResponseTests
         Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2006");
         var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses, r => r.StatusCode == 200);
         Assert.Null(arm.Type);
+    }
+
+    [Theory]
+    [InlineData("[HttpGet, Produces(typeof(Item))] public IActionResult Export() => Ok(new Item(1));", "")]
+    [InlineData("[HttpGet, Produces<Item>] public IActionResult Export() => Ok(new Item(1));", "")]
+    [InlineData("[HttpGet] public IActionResult Export() => Ok(new Item(1));", ", Produces(typeof(Item))")]
+    public void The_Type_Of_Produces_Is_The_Body_Of_The_200_Arm(string action, string controllerAttributes)
+    {
+        var result = Extract(action, controllerAttributes);
+
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2006");
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
+        Assert.Equal(200, arm.StatusCode);
+        Assert.Equal("Test.Item", Assert.IsType<SignWeave.Core.IR.NamedTypeRef>(arm.Type).Target.Value);
+        Assert.Contains(result.Model.Types, t => t.Name == "Item");
+    }
+
+    [Theory]
+    // A return type that says its response wins over [Produces], wherever the attribute is.
+    [InlineData("[HttpGet, Produces(typeof(Other))] public ActionResult<Item> Export() => new Item(1);", "", 200, "Test.Item")]
+    [InlineData("[HttpGet] public ActionResult<Item> Export() => new Item(1);", ", Produces(typeof(Other))", 200, "Test.Item")]
+    [InlineData("[HttpGet] public Item Export() => new Item(1);", ", Produces(typeof(Other))", 200, "Test.Item")]
+    [InlineData("[HttpGet] public void Export() { }", ", Produces(typeof(Other))", 200, null)]
+    [InlineData("[HttpGet] public Task Export() => Task.CompletedTask;", ", Produces(typeof(Other))", 200, null)]
+    [InlineData("[HttpGet] public Ok<Item> Export() => TypedResults.Ok(new Item(1));", ", Produces(typeof(Other))", 200, "Test.Item")]
+    // [ProducesResponseType] for a success status wins, whatever the order.
+    [InlineData("[HttpGet, Produces(typeof(Other)), ProducesResponseType<Item>(200)] public IActionResult Export() => Ok(new Item(1));", "", 200, "Test.Item")]
+    [InlineData("[HttpGet, ProducesResponseType<Item>(201), Produces(typeof(Other))] public IActionResult Export() => Ok(new Item(1));", "", 201, "Test.Item")]
+    [InlineData("[HttpGet, ProducesResponseType(204)] public IActionResult Export() => NoContent();", ", Produces(typeof(Other))", 204, null)]
+    // The action's attribute wins over the controller's.
+    [InlineData("[HttpGet, Produces(typeof(Item))] public IActionResult Export() => Ok(new Item(1));", ", Produces(typeof(Other))", 200, "Test.Item")]
+    public void Produces_Is_The_Type_Of_An_Untyped_Result_Only(string action, string controllerAttributes, int status, string? body)
+    {
+        var result = Extract(action, controllerAttributes);
+
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2006");
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
+        Assert.Equal(status, arm.StatusCode);
+        Assert.Equal(body, (arm.Type as SignWeave.Core.IR.NamedTypeRef)?.Target.Value);
+    }
+
+    [Fact]
+    public void Produces_For_A_Body_That_Is_No_Json_Declares_No_Response()
+    {
+        Assert.Single(Warnings("""[HttpGet, Produces("text/plain", Type = typeof(string))] public IActionResult Export() => Ok("x");"""));
+    }
+
+    [Fact]
+    public void Produces_With_Content_Types_Alone_Declares_No_Response()
+    {
+        Assert.Single(Warnings("""[HttpGet, Produces("application/json")] public IActionResult Export() => Ok(new Item(1));"""));
     }
 
     [Fact]
@@ -94,6 +149,7 @@ public sealed class UnknownSuccessResponseTests
             namespace Test;
 
             public sealed record Item(int Id);
+            public sealed record Other(string Name);
 
             [ApiController, Route("items"){{controllerAttributes}}]
             public sealed class ItemsController : ControllerBase

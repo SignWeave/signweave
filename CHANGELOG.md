@@ -69,6 +69,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **A value that is not nullable** (`int`, `bool`, an enum) defaults to the constant of the backend's type (`int Page = 1`, an initializer `= 20`) and is sent. A text or a collection that is not nullable (`string Title = ""`, `= []`) has no default and stays an argument.
   - `FieldShape.DefaultValue` also holds the constant of a property's initializer.
 
+- All targets (bug fix with a behavior change): `[Produces(typeof(T))]`, `[Produces("…", Type = typeof(T))]` and `[Produces<T>]` on an action or its controller say what an untyped result writes on success (ADR 0019, addendum). Only the attribute's content types were read, so `[HttpGet, Produces(typeof(Item))] public IActionResult Get()` had a 200 arm without a body and warning `SW2006`. (#204)
+  - **What changes:** such an operation returns `Promise<Item>` / `Task<Item>` where it returned nothing, and `SW2006` no longer names it.
+  - **Only for an untyped result** (`IActionResult`, `ActionResult`, `IResult`, a result class that does not say its body). An action whose return type says its response is unchanged, also under a `[Produces(typeof(T))]` on its controller: the server writes what the action returns. `[ProducesResponseType]` for a success status wins over `[Produces]`.
+  - **To adapt:** use the value the method now returns; code that ignored the result keeps compiling. Remove the operation's `SW2006` entry from a warnings baseline. `[Produces("application/json")]` without a type declares nothing, as before, and neither does a `[Produces]` for a content type that is no JSON.
+
 ### Added
 - `signweave.yaml`: `routeOptions.suppressAsyncSuffixInActionNames` (default `true`), for a backend that sets `MvcOptions.SuppressAsyncSuffixInActionNames = false`. It decides what the `[action]` route token stands for (see Fixed, #57).
 

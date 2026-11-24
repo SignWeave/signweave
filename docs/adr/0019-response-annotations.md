@@ -22,6 +22,13 @@ For both, ASP.NET's documented mechanism is response annotations such as `[Produ
    - `[ProducesErrorResponseType]` from the action, the controller chain or the assembly.
 
    For a status declared on both the action and the controller, the action wins.
+
+   **The type of `[Produces]` (#204).** `[Produces(typeof(T))]`, `[Produces("…", Type = typeof(T))]` and `[Produces<T>]` name a type as well, and ApiExplorer reports it as the 200 response of every action the attribute is on. It is not read as an annotation, because the wire does not follow it (`ProducesTypeTests` asks a real ApiExplorer and a real pipeline):
+   - The attribute changes neither the status nor the body. With `[Produces(typeof(Other))]` on a controller, ApiExplorer reports `200: Other` for `ActionResult<Item>`, for `void` and for `NoContentResult`, and the server still writes an `Item`, an empty 200 and a 204. Reading it as an annotation made the client parse a body that is not there, or as another type.
+   - **So the type applies only to the placeholder arm of an untyped result** (below): `IActionResult` with `[Produces(typeof(Item))]` has the body `Item` and no `SW2006`. A return type that declares its response wins. A result class that says its status but not its body (`CreatedResult`) keeps the status, with the type as its body.
+   - The action's attribute wins over the controller's.
+   - **`[ProducesResponseType]` for a success status wins over `[Produces]`,** whatever their order: it names a status and a type, and it is an annotation. ApiExplorer takes whichever of the two is written later; a client must not depend on the order of attributes.
+   - A `[Produces]` that names content types only declares nothing, and neither does one that names a content type that is no JSON (`[Produces("text/plain", Type = typeof(string))]`): that body is not what a client parses.
 2. **What an annotation's body is.**
    - **Typed:** the annotation's type.
    - **Explicitly `typeof(void)`:** no body.
