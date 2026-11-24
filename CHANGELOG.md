@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-alpha.9] - 2026-11-24
+
 ### BREAKING
 - `typescript`, `vue`, `react`: a file download is a `FileResponse` instead of a `Blob` (ADR 0034). A `Blob` is in memory as a whole and says nothing about the file's size. `FileResponse` has `fileName`, `contentType`, `size`, and the body through `stream()` or `blob()`, read once and not before you ask. A file arm of a multi-status result is `{ status: 200; body: FileResponse }`. (#219)
   - **To adapt:** `const blob = await files.report()` becomes `const blob = await (await files.report()).blob()`. That is the same `Blob` as before, a `File` with the server's name where the response has one. The name is also `fileName`, without a `File` check.
