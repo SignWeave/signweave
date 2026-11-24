@@ -111,16 +111,17 @@ internal static class ContractsEmitter
         // Polymorphic base: prepend [JsonPolymorphic] + [JsonDerivedType] attributes.
         if (unionByBaseId.TryGetValue(record.Id.Value, out var union))
         {
-            sb.Append("[global::System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = \"")
-              .Append(union.Discriminator.PropertyName).AppendLine("\")]");
+            // Both are whatever the backend's attributes say, so they are escaped (#210).
+            sb.Append("[global::System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = ")
+              .Append(CSharpLiteral.String(union.Discriminator.PropertyName)).AppendLine(")]");
 
             foreach (var variant in union.Variants)
             {
                 sb.Append("[global::System.Text.Json.Serialization.JsonDerivedType(typeof(")
                   .Append(typeNames.Resolve(variant.Target))
-                  .Append("), \"")
-                  .Append(variant.Discriminator)
-                  .AppendLine("\")]");
+                  .Append("), ")
+                  .Append(CSharpLiteral.String(variant.Discriminator))
+                  .AppendLine(")]");
             }
         }
 

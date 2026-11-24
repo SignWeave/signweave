@@ -75,4 +75,76 @@ public sealed class WireNameRoundTripTests
         Assert.Equal("a", dtoType.GetProperty("DisplayName")!.GetValue(dto));
         Assert.Contains("\"user_id\":7", json);
     }
+
+    /// <summary>
+    /// #210: a wire name that is no identifier, and a discriminator that needs escaping, reach
+    /// the generated record as the exact text, under a kebab-case policy as well.
+    /// </summary>
+    [Fact]
+    public void A_Wire_Name_That_Is_No_Identifier_Is_Carried_Exactly()
+    {
+        var compilation = SourceCompilation.Build("""
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace MyApp;
+
+            public static class Startup
+            {
+                public static void Configure(IServiceCollection services)
+                    => services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.KebabCaseLower);
+            }
+
+            public sealed record Item(
+                [property: JsonPropertyName("x-id")] string Id,
+                [property: JsonPropertyName("1st")] int First,
+                [property: JsonPropertyName("say \"hi\"")] string? Quoted,
+                string PlainName);
+
+            [JsonPolymorphic(TypeDiscriminatorPropertyName = "@kind \"k\"")]
+            [JsonDerivedType(typeof(Circle), "round \"one\"")]
+            public abstract record Figure(string Label);
+            public sealed record Circle(string Label, double Radius) : Figure(Label);
+
+            [ApiController, Route("items")]
+            public sealed class ItemsController : ControllerBase
+            {
+                [HttpPost] public ActionResult<Item> Create(Item item) => default!;
+                [HttpPost("figure")] public ActionResult<Figure> Draw(Figure figure) => default!;
+            }
+            """);
+        var model = SignWeave.Roslyn.Extraction.SymbolExtractor.ExtractFromCompilation(compilation, new SignWeave.Roslyn.Extraction.ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "MyApp",
+            Target = "dotnet",
+        }).Model;
+        var contracts = ContractsEmitter.Emit(model, new GeneratorOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            RootNamespace = "Test.Generated",
+            EmitBanner = false,
+        });
+        var assembly = GeneratedCodeCompiler.Compile([contracts]);
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.KebabCaseLower };
+
+        var itemType = assembly.GetType("Test.Generated.Contracts.Item", throwOnError: true)!;
+        const string ItemJson = """{"x-id":"a","1st":1,"say \u0022hi\u0022":"q","plain-name":"p"}""";
+        var item = JsonSerializer.Deserialize(ItemJson, itemType, options)!;
+        Assert.Equal("a", itemType.GetProperty("Id")!.GetValue(item));
+        Assert.Equal(1, itemType.GetProperty("First")!.GetValue(item));
+        Assert.Equal("q", itemType.GetProperty("Quoted")!.GetValue(item));
+        Assert.Equal("p", itemType.GetProperty("PlainName")!.GetValue(item));
+        Assert.Equal(ItemJson, JsonSerializer.Serialize(item, itemType, options));
+
+        var figureType = assembly.GetType("Test.Generated.Contracts.Figure", throwOnError: true)!;
+        const string FigureJson = """{"@kind \u0022k\u0022":"round \u0022one\u0022","radius":2,"label":"l"}""";
+        var figure = JsonSerializer.Deserialize(FigureJson, figureType, options)!;
+        Assert.Equal("Circle", figure.GetType().Name);
+        Assert.Equal(FigureJson, JsonSerializer.Serialize(figure, figureType, options));
+    }
 }

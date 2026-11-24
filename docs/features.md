@@ -74,7 +74,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | Optional response fields from the ignore condition | Yes | Yes | Yes | n/a | .NET reads a missing key and `null` alike. |
 | Property naming policy | Partial | Partial | Partial | Partial | Detected from `AddJsonOptions`. Four policies of `JsonNamingPolicy` are recognised; others are mapped wrongly without a warning (#164). A call inside the options lambda that binds to a framework method can make the detector read unrelated methods of the same name (#186). Can be pinned in `signweave.yaml`. |
 | `[JsonPropertyName]`, `[JsonIgnore]` with its conditions, `[JsonRequired]`, `[JsonInclude]` | Yes | Yes | Yes | Yes | |
-| Property names that are not identifiers | Partial | Partial | Partial | Yes | `schema.ts` writes such a name without quotes (#210). |
+| Property names that are not identifiers | Yes | Yes | Yes | Yes | A wire name such as `x-id`, or one a kebab-case policy produces, is a quoted key in TypeScript (`item["x-id"]`) and a `[JsonPropertyName]` in .NET. |
 | String enums with the converter's naming policy and `[JsonStringEnumMemberName]` | Yes | Yes | Yes | Yes | Per property, per type and from the options, in System.Text.Json's order. |
 | Numeric enums | Partial | Partial | Partial | Yes | TypeScript emits a `const enum`, which does not compile under `erasableSyntaxOnly` or `isolatedModules` (#211). |
 | Polymorphism (`[JsonPolymorphic]`, `[JsonDerivedType]`) | Partial | Partial | Partial | Partial | A discriminated union with string discriminators. A variant that is itself polymorphic gives an unsound union (#67). |

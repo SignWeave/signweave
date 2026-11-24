@@ -88,11 +88,5 @@ public sealed class QueryObjectEmitterTests
 
     [TypeScriptFact]
     public void The_Client_Type_Checks()
-    {
-        // schema.ts writes a property whose wire name is no identifier without quotes, which
-        // is not valid TypeScript. That is not what this test is about, so the name is quoted here.
-        var files = Files.Value.Select(file => (file.RelativePath, file.Contents.Replace("    x-id?:", "    \"x-id\"?:")));
-
-        TypeScriptCheck.AssertTypeChecks(files);
-    }
+        => TypeScriptCheck.AssertTypeChecks(Files.Value.Select(file => (file.RelativePath, file.Contents)));
 }

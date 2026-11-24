@@ -380,7 +380,7 @@ internal static class RestClientEmitter
             // Every link is optional: at run time the declared types guarantee nothing, and a
             // member that is null or undefined is left out, like a plain query value.
             var property = fields.PropertyName(owner, member.Field);
-            var guardedValue = guarded + "?" + (IsIdentifier(property) ? "." + property : ".[" + Quoted(property) + "]");
+            var guardedValue = guarded + TsSyntax.OptionalAccess(property);
             var plainValue = plain + Access(property);
             if (member.Members is { } nested)
             {
@@ -603,36 +603,15 @@ internal static class RestClientEmitter
         }
     }
 
-    private static bool IsIdentifier(string name)
-        => name.Length > 0 && (char.IsLetter(name[0]) || name[0] is '_' or '$') && name.All(c => char.IsLetterOrDigit(c) || c is '_' or '$');
+    private static string Key(string name) => TsSyntax.Key(name);
 
-    private static string Key(string name) => IsIdentifier(name) ? name : Quoted(name);
-
-    private static string Access(string name) => IsIdentifier(name) ? "." + name : "[" + Quoted(name) + "]";
+    private static string Access(string name) => TsSyntax.Access(name);
 
     /// <summary>
     /// A key or a property name as a TypeScript string literal. A key is whatever an attribute
     /// of the backend says (<c>[FromQuery(Name = "a\"b")]</c>), so it is escaped (#209).
     /// </summary>
-    private static string Quoted(string text)
-    {
-        var sb = new StringBuilder("\"");
-        foreach (var c in text)
-        {
-            sb.Append(c switch
-            {
-                '\\' => "\\\\",
-                '"' => "\\\"",
-                '\n' => "\\n",
-                '\r' => "\\r",
-                '\t' => "\\t",
-                // Control characters, and the two line separators a JavaScript string literal cannot hold.
-                _ when char.IsControl(c) || c is (char)0x2028 or (char)0x2029 => "\\" + $"u{(int)c:x4}",
-                _ => c.ToString(),
-            });
-        }
-        return sb.Append('"').ToString();
-    }
+    private static string Quoted(string text) => TsSyntax.Quoted(text);
 
     /// <summary>
     /// Whether the parameter's value is written into the path: a path parameter, or a parameter

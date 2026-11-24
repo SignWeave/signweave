@@ -15,6 +15,7 @@ The JSON a backend writes depends on how its serializers are configured, so Sign
 
 - **No registration at all** (no `AddControllers`, `AddControllersWithViews`, `AddMvc` or `AddJsonOptions` in the project SignWeave reads) is warning `SW1001` for REST: the names are then taken as written in C#. The same holds for SignalR without `AddSignalR` or `AddJsonProtocol`.
 - **Naming policies:** `CamelCase`, `SnakeCaseLower`, `KebabCaseLower` and `SnakeCaseUpper` of `JsonNamingPolicy` are recognised. Another policy, or one of your own, is not, and is mapped wrongly without a warning (#164); pin the policy as described below.
+- **A wire name that is no identifier** (`x-id`, `1st`, every multi-word name under a kebab-case policy) is a quoted key in the TypeScript types, `"created-at": string`, which a caller reads as `item["created-at"]`. The same holds for a discriminator's property name. The .NET record keeps the C# name and carries the wire name in `[JsonPropertyName]`, or leaves it to the naming policy of its serializer options.
 - **Hub payloads are typed with the REST settings.** What `AddJsonProtocol` configures is detected but not applied yet (#62). Configure both serializers alike, as below.
 
 ## `TypedResults` and `Results<…>` in controllers: two JSON option sets

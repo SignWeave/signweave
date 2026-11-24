@@ -165,7 +165,8 @@ internal static class SchemaEmitter
         foreach (var field in allFields.Where(f => TypeShapes.IsIn(f, direction)))
         {
             DocComments.Append(sb, field.XmlDoc, obsolete: null, indent: "    ");
-            var nameOut = Naming.FieldName(field, propertyNaming);
+            // A wire name is whatever the backend says, not always an identifier (#210).
+            var nameOut = TsSyntax.Key(Naming.FieldName(field, propertyNaming));
             var typeExpr = EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds, direction);
             var optionalMark = TypeShapes.IsOptionalIn(field, direction) ? "?" : "";
             var nullSuffix = field.IsNullable ? " | null" : "";
@@ -238,7 +239,7 @@ internal static class SchemaEmitter
             (IntegerEnumWireFormat, _) => string.Join(" | ", enumType.Members.Select(m => m.IntegerValue)),
             // A property-level string converter writes the names as written, explicit names first.
             (StringEnumWireFormat, StringEnumWireFormat { Naming: NamingConvention.AsWritten }) => null,
-            (StringEnumWireFormat, _) => string.Join(" | ", enumType.Members.Select(m => $"\"{m.ExplicitWireName ?? m.Name}\"")),
+            (StringEnumWireFormat, _) => string.Join(" | ", enumType.Members.Select(m => TsSyntax.Quoted(m.ExplicitWireName ?? m.Name))),
             _ => null,
         };
     }
@@ -252,7 +253,7 @@ internal static class SchemaEmitter
         {
             case StringEnumWireFormat:
                 sb.Append("export type ").Append(name).Append(" = ");
-                sb.Append(string.Join(" | ", enumType.Members.Select(m => $"\"{m.WireName}\"")));
+                sb.Append(string.Join(" | ", enumType.Members.Select(m => TsSyntax.Quoted(m.WireName))));
                 sb.AppendLine(";").AppendLine();
                 break;
 
@@ -279,7 +280,7 @@ internal static class SchemaEmitter
         {
             sb.AppendLine();
             sb.Append(first ? "    " : "    | ");
-            sb.Append("({ ").Append(union.Discriminator.PropertyName).Append(": \"").Append(variant.Discriminator).Append("\" } & ");
+            sb.Append("({ ").Append(TsSyntax.Key(union.Discriminator.PropertyName)).Append(": ").Append(TsSyntax.Quoted(variant.Discriminator)).Append(" } & ");
             sb.Append(typeNames.Resolve(variant.Target, direction));
             sb.Append(')');
             first = false;
