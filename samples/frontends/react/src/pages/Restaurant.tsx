@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate } from "react-router";
 import { useRestaurantsClient } from "../generated/hooks/useRestaurantsClient";
 import { adapter } from "../adapter";
 import { formatPrice } from "../utils/formatPrice";

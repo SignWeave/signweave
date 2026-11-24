@@ -6,7 +6,7 @@ A minimal Vite + TypeScript frontend for the SignWeave Delivery sample, consumin
 ## Prerequisites
 
 - **.NET 10 SDK** — required by `Client.csproj`, which runs the generator, and by the backend.
-- **Node.js 18 or later** — required by Vite 5 and the dev server.
+- **Node.js 20.19 or later, or 22.12 or later** — for the Vite dev server (Vite 8)
 
 The commands below are run from this folder (`samples/frontends/vanilla-ts`).
 

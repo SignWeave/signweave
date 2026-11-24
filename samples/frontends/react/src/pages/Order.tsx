@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate } from "react-router";
 import { HubConnectionState } from "@microsoft/signalr";
 import { useOrderTrackingHub } from "../generated/hooks/useOrderTrackingHub";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";

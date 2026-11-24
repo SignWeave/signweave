@@ -1,4 +1,4 @@
-import { Routes, Route, NavLink } from "react-router-dom";
+import { Routes, Route, NavLink } from "react-router";
 import { CartProvider } from "./context/CartContext";
 import CartWidget from "./components/CartWidget";
 import ConnectionDot from "./components/ConnectionDot";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { useRestaurantsClient } from "../generated/hooks/useRestaurantsClient";
 import { adapter } from "../adapter";
 import type { RestaurantSummary } from "../generated/schema";
