@@ -8,7 +8,7 @@ The project exists because a client for an ASP.NET API has to match what is on t
 
 ## Status
 
-**Alpha.** `1.0.0-alpha.N` releases are published to this repository's GitHub Packages registry; nuget.org is switched off until the project leaves alpha (versions up to alpha.5 are there). The current version is in `Directory.Build.props`, the history in `CHANGELOG.md`. The API surface and the generated output may still change incompatibly before `1.0.0`.
+**Beta.** `1.0.0-beta.N` releases are published to this repository's GitHub Packages registry; nuget.org is switched off for now (versions up to alpha.5 are there). The current version is in `Directory.Build.props`, the history in `CHANGELOG.md`. The API surface and the generated output may still change incompatibly before `1.0.0`.
 
 All four v1 targets are implemented and tested end to end against the sample backends: TypeScript (base), Vue 3 composables, React 18+ hooks, and .NET (one csproj multi-targeted to netstandard2.0 + net8.0 + net10.0, ADR 0005).
 

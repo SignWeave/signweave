@@ -37,7 +37,7 @@
        into BeforeTargets="CoreCompile" automatically.
        ──────────────────────────────────────────────────────────────────── -->
   <ItemGroup Condition="'$(SignWeaveAsRepoConsumer)' != 'true'">
-    <PackageReference Include="SignWeave.Build" Version="1.0.0-alpha.9" />
+    <PackageReference Include="SignWeave.Build" Version="1.0.0-beta.1" />
   </ItemGroup>
 
   <!-- ────────────────────────────────────────────────────────────────────────

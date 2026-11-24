@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.1] - 2026-11-24
+
 ### Changed
 - `dotnet`: the `README.md` of a generated client describes that client. It shows the façade (`Add<Name>Client`, `<Name>ClientOptions`, `client.Rest`, `client.Hubs`) with the client's own names, lists its REST and hub clients, its namespaces, its options and the hub lifecycle, each only if the client has it, and names all three target frameworks. It used to show manual `HttpClient` and `HubConnectionBuilder` wiring with the names of the sample backend, and two target frameworks. The generated file changes; nothing else in the output does. (#78)
 - CLI: the help of `signweave generate` says "target" where it said "consumer", as the glossary does. Nothing else about the command changes. (#78)

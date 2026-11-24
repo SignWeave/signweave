@@ -2,7 +2,7 @@
 
 # Feature overview
 
-What SignWeave 1.0.0-alpha.9 does, per target. The tables are derived from the code, its tests and the open issues, and they name what is missing.
+What SignWeave 1.0.0-beta.1 does, per target. The tables are derived from the code, its tests and the open issues, and they name what is missing.
 
 - **Yes:** supported and covered by tests.
 - **Partial:** works, with the gap the note names. A number such as #171 is the open issue for it in the SignWeave repository.

@@ -1,6 +1,6 @@
 # SignWeave documentation
 
-SignWeave reads the C# source of an ASP.NET Core backend and generates typed clients for its REST API and its SignalR hubs: for TypeScript, Vue, React and .NET. This is the documentation of version 1.0.0-alpha.9.
+SignWeave reads the C# source of an ASP.NET Core backend and generates typed clients for its REST API and its SignalR hubs: for TypeScript, Vue, React and .NET. This is the documentation of version 1.0.0-beta.1.
 
 ## Overview
 
