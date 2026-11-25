@@ -24,6 +24,9 @@ internal static class NameCollisionValidator
 {
     private const string Hint = "[ClientRename(\"…\")] (optionally scoped with Targets = …).";
 
+    /// <summary>The hint for a type, a controller or a hub, which the target's renames can rename too (#85).</summary>
+    private const string TypeHint = "[ClientRename(\"…\")] (optionally scoped with Targets = …), or an entry in the target's renames in signweave.yaml.";
+
     /// <summary>What the TypeScript family puts behind a type's name for its request shape (ADR 0033).</summary>
     private const string RequestSuffix = "Input";
 
@@ -218,7 +221,7 @@ internal static class NameCollisionValidator
                 if (family != TargetFamily.DotNet && TypeScriptNames.WhyNotATypeName(name, declarations.GetValueOrDefault(sources[0])) is { } why)
                 {
                     yield return (emittedName,
-                        $"Type name collision for target '{target}': '{sources[0]}' would be emitted as '{name}', which is {why}. Rename it with " + Hint);
+                        $"Type name collision for target '{target}': '{sources[0]}' would be emitted as '{name}', which is {why}. Rename it with " + TypeHint);
                 }
                 continue;
             }
@@ -235,14 +238,14 @@ internal static class NameCollisionValidator
         if (sources.Count == 1)
         {
             return message + $"{quoted} would be emitted as '{emittedName}', which clashes with {clash!.Description}. "
-                + "Rename it with " + Hint;
+                + "Rename it with " + TypeHint;
         }
 
         message += $"{quoted} would {(sources.Count == 2 ? "both" : "all")} be emitted as '{emittedName}'";
         if (clash is not null)
-            return message + $", which also clashes with {clash.Description}. Rename them with " + Hint;
+            return message + $", which also clashes with {clash.Description}. Rename them with " + TypeHint;
 
-        return message + $". Rename {(sources.Count == 2 ? "one" : "all but one")} of them with " + Hint;
+        return message + $". Rename {(sources.Count == 2 ? "one" : "all but one")} of them with " + TypeHint;
     }
 
     private static IEnumerable<(string EmittedName, string Message)> ClientCollisions(
@@ -260,7 +263,7 @@ internal static class NameCollisionValidator
             yield return (group.Key,
                 $"{kind} name collision for target '{target}': {sourceKind} {JoinQuoted(sources)} would "
                 + $"{(sources.Count == 2 ? "both" : "all")} be emitted as '{group.Key}'. "
-                + $"Rename {(sources.Count == 2 ? "one" : "all but one")} of them with " + Hint);
+                + $"Rename {(sources.Count == 2 ? "one" : "all but one")} of them with " + TypeHint);
         }
     }
 

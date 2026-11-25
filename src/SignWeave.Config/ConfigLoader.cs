@@ -62,8 +62,13 @@ public static class ConfigLoader
     private static void ValidateTargets(SignWeaveConfig config)
     {
         var seenNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var target in config.Targets)
+        for (var i = 0; i < config.Targets.Count; i++)
         {
+            // A key without entries (renames:) reads as null.
+            if (config.Targets[i].Renames is null)
+                config.Targets[i] = config.Targets[i] with { Renames = [] };
+            var target = config.Targets[i];
+
             if (string.IsNullOrWhiteSpace(target.Name))
                 throw new ConfigException("Every target must declare a non-empty 'name'.");
 
@@ -72,6 +77,36 @@ public static class ConfigLoader
 
             ValidateAdapter(target);
             TargetOptionsSchema.Validate(target);
+            ValidateRenames(target);
+        }
+    }
+
+    /// <summary>
+    /// <c>renames</c> (#85): every key names one type by its full name, and every entry gives a
+    /// name. Whether the backend has the type, and whether the name can be one for the target's
+    /// language, is known at extraction (SW5004, SW5002), as for a <c>[ClientRename]</c>.
+    /// </summary>
+    private static void ValidateRenames(TargetConfig target)
+    {
+        var seen = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, name) in target.Renames)
+        {
+            var path = $"targets[{target.Name}].renames";
+            if (string.IsNullOrWhiteSpace(key))
+                throw new ConfigException($"{path} has an empty key; a key is the full name of a type, e.g. MyApp.Contracts.OrderDto.");
+            if (key.IndexOfAny(['*', '?']) >= 0)
+            {
+                throw new ConfigException(
+                    $"{path}: '{key}' is a pattern; a rename names one type by its full name, e.g. MyApp.Contracts.OrderDto. "
+                    + "A pattern would give several types one name.");
+            }
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ConfigException($"{path}: '{key}' has no new name; write the name the type has in the client, e.g. '{key}: Order'.");
+
+            var typeName = TargetConfig.TypeNameKey(key);
+            if (seen.TryGetValue(typeName, out var first))
+                throw new ConfigException($"{path}: '{first}' and '{key}' name the same type, {typeName}; keep one of them.");
+            seen[typeName] = key;
         }
     }
 

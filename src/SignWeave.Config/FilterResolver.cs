@@ -31,7 +31,7 @@ public static class FilterResolver
             {
                 IsIncluded = false,
                 Reason = "Attribute:ClientExclude",
-                RenamedTo = ResolveRename(attributes, targetName, adapter),
+                RenamedTo = ResolveRename(attributes, targetName, adapter, target, fullTypeName),
             };
         }
 
@@ -42,7 +42,7 @@ public static class FilterResolver
             {
                 IsIncluded = true,
                 Reason = "Attribute:ClientInclude",
-                RenamedTo = ResolveRename(attributes, targetName, adapter),
+                RenamedTo = ResolveRename(attributes, targetName, adapter, target, fullTypeName),
             };
         }
 
@@ -57,7 +57,7 @@ public static class FilterResolver
                     {
                         IsIncluded = false,
                         Reason = "Config:Exclude",
-                        RenamedTo = ResolveRename(attributes, targetName, adapter),
+                        RenamedTo = ResolveRename(attributes, targetName, adapter, target, fullTypeName),
                     };
                 }
             }
@@ -81,7 +81,7 @@ public static class FilterResolver
                     {
                         IsIncluded = false,
                         Reason = "Config:NotInIncludeSet",
-                        RenamedTo = ResolveRename(attributes, targetName, adapter),
+                        RenamedTo = ResolveRename(attributes, targetName, adapter, target, fullTypeName),
                     };
                 }
 
@@ -92,7 +92,7 @@ public static class FilterResolver
                 {
                     IsIncluded = true,
                     Reason = named ? "Config:IncludeByName" : "Config:Include",
-                    RenamedTo = ResolveRename(attributes, targetName, adapter),
+                    RenamedTo = ResolveRename(attributes, targetName, adapter, target, fullTypeName),
                 };
             }
         }
@@ -102,7 +102,7 @@ public static class FilterResolver
         {
             IsIncluded = true,
             Reason = "Default",
-            RenamedTo = ResolveRename(attributes, targetName, adapter),
+            RenamedTo = ResolveRename(attributes, targetName, adapter, target, fullTypeName),
         };
     }
 
@@ -120,12 +120,22 @@ public static class FilterResolver
         return false;
     }
 
-    private static string? ResolveRename(AttributeInfo? attributes, string targetName, string adapter)
+    /// <summary>
+    /// The new name for the symbol: its <c>[ClientRename]</c>, else the target's <c>renames</c>
+    /// entry for <paramref name="fullTypeName"/> (#85, ADR 0004 addendum). Null without either.
+    /// </summary>
+    private static string? ResolveRename(AttributeInfo? attributes, string targetName, string adapter, TargetConfig? target, string fullTypeName)
+        => AttributeRename(attributes, targetName, adapter) ?? target?.RenameOf(fullTypeName)?.Name;
+
+    /// <summary>
+    /// The name a <c>[ClientRename]</c> gives the symbol for the target, or null. The most
+    /// specific wins: a rename for this consumer, then for its adapter, then an untargeted one.
+    /// </summary>
+    public static string? AttributeRename(AttributeInfo? attributes, string targetName, string adapter)
     {
         if (attributes is null)
             return null;
 
-        // Most specific wins: a rename for this consumer, then for its adapter, then an untargeted one.
         return attributes.Renames.FirstOrDefault(r => r.Targets.Contains(targetName, StringComparer.Ordinal))?.NewName
             ?? attributes.Renames.FirstOrDefault(r => r.Targets.Contains(adapter, StringComparer.Ordinal))?.NewName
             ?? attributes.Renames.FirstOrDefault(r => r.Targets.Count == 0)?.NewName;

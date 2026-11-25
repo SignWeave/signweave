@@ -13,6 +13,8 @@ targets:                          # the clients to generate
     output: ../web/src/api        # default output folder, relative to this file
     include: ["MyCompany.Api.**"] # types that may be generated; empty: all
     exclude: ["MyCompany.Api.Admin.**"]   # types that are left out; wins over include
+    renames:                      # new names for this target, by full type name
+      MyCompany.Api.Contracts.OrderDto: Order
     options:                      # target options, per adapter
       restWrappers: false
 
@@ -42,6 +44,7 @@ responses:
 |---|---|---|
 | `targets[].name`, `adapter`, `output` | One generated client: its name, its adapter and where it goes. | [Targets](#targets-name-adapter-output) |
 | `targets[].include`, `exclude` | Which types, controllers and hubs the target has. | [Filters](#filters-include-and-exclude) |
+| `targets[].renames` | New names of types, controllers and hubs for the target, the counterpart to `[ClientRename]`. | [Renames](#renames-in-the-config-renames) |
 | `targets[].options` | Settings of the target's adapter. | [Target options](#target-options-options) |
 | `routeOptions.lowercaseUrls` | Lower-case paths, as the backend generates them. | [Routes](routes-and-url-values.md#lower-case-paths-routeoptionslowercaseurls) |
 | `routeOptions.suppressAsyncSuffixInActionNames` | Whether the `[action]` route token is the method's name without a trailing `Async`. `true` by default, as in ASP.NET Core; set it to `false` for a backend that turns the MVC option off. | [Route tokens](routes-and-url-values.md#route-tokens) |
@@ -55,8 +58,8 @@ responses:
 - **Keys are case-sensitive camelCase.** An unknown key is warning `SW5001`, with a suggestion for a near miss; it has no effect.
 - **A key in `serialization.rest` or `responses` replaces what SignWeave detects** in the backend's source for that setting. Leave it out to keep the detection.
 - **Two keys are read and ignored** (warning `SW5002`): `sourceProject` and `targets[].extends`. Delete them.
-- **An invalid value fails the run:** a target without a `name`, a duplicate name, an adapter that does not exist, an unknown value of a `serialization` or `responses` key, a wrong target option.
-- **There is no rename key.** Rename with `[ClientRename]` in the source (#85); [what it renames](#what-clientrename-renames) is below.
+- **An invalid value fails the run:** a target without a `name`, a duplicate name, an adapter that does not exist, an unknown value of a `serialization` or `responses` key, a wrong target option, a `renames` entry that is a pattern or has no name.
+- **Renames** are `[ClientRename]` in the source or a target's `renames` ([what a rename renames](#what-clientrename-renames), [renames in the config](#renames-in-the-config-renames)).
 
 ## Targets: `name`, `adapter`, `output`
 
@@ -134,6 +137,29 @@ The attribute gives a name in the generated client. It never changes what is on 
 - **Anywhere else the attribute has no effect, and warning `SW4005` says so:** on an interface, on a method that is no action, no hub method a client can invoke and no method of a receiver interface, and on a property that is no member of a generated type (a property of a controller, a static or ignored one). `[ClientInclude]` and `[ClientExclude]` on a property are reported the same way: a type has its members on every target; `[JsonIgnore]` keeps one off the wire.
 - **A type nothing references is not generated,** and an attribute on it or on its properties is unused, not reported.
 
+### Renames in the config: `renames`
+
+A target's `renames` gives a type, a controller or a hub a new name for that target, without touching the backend's source: for a type you cannot or do not want to annotate, or a name one client team wants for its code ([ADR 0004, addendum](../adr/0004-filter-precedence.md#addendum-renames-in-the-config-85)).
+
+```yaml
+targets:
+  - name: typescript
+    renames:
+      MyCompany.Orders.ItemDto: OrderItem          # a type
+      MyCompany.Legacy.Contracts.Item: LegacyItem  # one side of a name collision
+      MyCompany.Api.Outer.Inner: InnerCode         # a nested type; Outer+Inner works too
+      MyCompany.Api.Page: Paged                    # Page<T>: every Page<X> is Paged<X>; "Page<T>" works too
+      MyCompany.Api.ItemsController: Articles      # a controller: ArticlesClient, createArticlesClient
+  - name: dotnet                                   # keeps the source names
+```
+
+- **A key is the full name of one type**, as the `include` and `exclude` patterns name it: the namespace, the containing types and the name, without type parameters. A pattern (`*`) is refused when the file is loaded, as are a key without a name and two keys for the same type.
+- **It renames what a type-level `[ClientRename]` renames:** the generated type (in TypeScript its `Input` type too), or the client of a controller or a hub. Members (an action, a hub method, a property) are renamed with the attribute only: a property's name is its wire name in TypeScript ([above](#what-clientrename-renames)).
+- **`[ClientRename]` wins.** Where an attribute renames the type for the target, the entry has no effect, and warning `SW5002` names the entry and the attribute.
+- **The name goes through the checks the attribute's does:** a name that is no identifier, or a keyword of the target's language, is not applied (warning `SW5002`), and a name that another type, controller or hub has is a [name collision](#name-collisions).
+- **An entry that names no type of the backend renames nothing:** warning `SW5004`, with the nearest name. An entry for a type of the backend that the target's client does not have (excluded, or referenced by nothing) is not reported, as an attribute on such a type is not.
+- **Per target only.** Each target has its own `renames`; a type keeps its name for the targets that do not list it.
+
 ### Leaving out single controllers and hubs
 
 A pattern is matched against the full name of a type, so it can name one controller or hub as well as a namespace:
@@ -159,7 +185,7 @@ This is the way to move to a generated client step by step: exclude the controll
 Generated types use the simple C# name (no namespace), and clients use the controller or hub class name. Two types from different namespaces can therefore end up with the same name, for example `A.Contracts.Item` and `B.Contracts.Item`. The same goes for two controllers or hubs with the same class name. SignWeave never renames anything on its own. Generation fails instead, with one error that lists every collision for the target:
 
 ```
-Type name collision for target 'typescript': 'A.Contracts.Item' and 'B.Contracts.Item' would both be emitted as 'Item'. Rename one of them with [ClientRename("…")] (optionally scoped with Targets = …).
+Type name collision for target 'typescript': 'A.Contracts.Item' and 'B.Contracts.Item' would both be emitted as 'Item'. Rename one of them with [ClientRename("…")] (optionally scoped with Targets = …), or an entry in the target's renames in signweave.yaml.
 ```
 
 To fix it, rename one side, either for every target or only for the targets that clash:
@@ -169,6 +195,8 @@ To fix it, rename one side, either for every target or only for the targets that
 [ClientRename("LegacyItem")]                                   // all targets
 [ClientRename("LegacyItem", Targets = new[] { "typescript" })] // only the typescript target
 ```
+
+or, without touching the source, in the target's [`renames`](#renames-in-the-config-renames): `B.Contracts.Item: LegacyItem`. Two actions or hub methods of one name are renamed with the attribute only.
 
 The check runs per target after filters and renames, over the types that are generated for that target. So these are never reported:
 

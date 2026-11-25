@@ -11,7 +11,7 @@ namespace SignWeave.Roslyn.Tests.Extraction;
 /// </summary>
 public sealed class ReservedTypeNameTests
 {
-    private const string Hint = "[ClientRename(\"…\")] (optionally scoped with Targets = …).";
+    private const string Hint = "[ClientRename(\"…\")] (optionally scoped with Targets = …), or an entry in the target's renames in signweave.yaml.";
 
     [Theory]
     [InlineData("typescript", "@class", "a word TypeScript reserves")]

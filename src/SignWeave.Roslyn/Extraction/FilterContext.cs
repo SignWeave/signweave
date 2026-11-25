@@ -42,10 +42,85 @@ internal sealed class FilterContext
     {
         var attributes = AttributeReader.Read(symbol);
         var fullName = symbol.OriginalDefinition.ToDisplayString(SymbolDisplayFormat);
-        var decision = WithUsableRename(FilterResolver.Resolve(attributes, fullName, _targetConfig, _targetName, Adapter), symbol, "type");
+        var decision = FilterResolver.Resolve(attributes, fullName, _targetConfig, _targetName, Adapter);
+
+        // The target's renames entry, which a [ClientRename] for the target wins over (#85).
+        var attributeRename = FilterResolver.AttributeRename(attributes, _targetName, Adapter);
+        var entry = _targetConfig?.RenameOf(fullName);
+        if (entry is { } matched)
+        {
+            _matchedRenames.Add(matched.Key);
+            if (attributeRename is not null && attributeRename != matched.Name && _reportedRenames.Add(matched.Key))
+            {
+                Diagnostics.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.IneffectiveConfigKey,
+                    RenamePath(matched.Key),
+                    $"has no effect: [ClientRename(\"{attributeRename}\")] on {fullName} renames it for the target '{_targetName}', and the attribute wins over the config. "
+                    + "Delete the entry, or the attribute."));
+            }
+        }
+
+        decision = attributeRename is null && entry is { } configured
+            ? WithUsableConfigRename(decision, configured.Key)
+            : WithUsableRename(decision, symbol, "type");
         _typeInclusion[symbol.OriginalDefinition] = decision.IsIncluded;
         return decision;
     }
+
+    // The keys of the target's renames that named a type something asked about, and those
+    // already reported (#85).
+    private readonly HashSet<string> _matchedRenames = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _reportedRenames = new(StringComparer.Ordinal);
+
+    private string RenamePath(string key) => $"targets[{_targetName}].renames.{key}";
+
+    /// <summary>
+    /// The decision without a name from the target's renames that cannot be one for this target:
+    /// the checks a <c>[ClientRename]</c> goes through (#56), reported as an entry without effect (#85).
+    /// </summary>
+    private FilterDecision WithUsableConfigRename(FilterDecision decision, string key)
+    {
+        if (decision.RenamedTo is not { } name || RenameNames.WhyNot(name, Adapter, isType: true) is not { } why)
+            return decision;
+
+        if (_reportedRenames.Add(key))
+            Diagnostics.Add(new SignWeaveDiagnostic(DiagnosticCatalog.IneffectiveConfigKey, RenamePath(key), $"has no effect: '{name}' {why}. The type keeps its name."));
+        return decision with { RenamedTo = null };
+    }
+
+    /// <summary>
+    /// SW5004 for each key of the target's renames that named nothing something asked about and
+    /// is no type of the backend's own projects either (#85). A type of the backend that the
+    /// client does not have is not reported, as a <c>[ClientRename]</c> on it is not (#176).
+    /// </summary>
+    public void ReportUnmatchedRenames(IEnumerable<IAssemblySymbol> owned, ICollection<SignWeaveDiagnostic> warnings)
+    {
+        var unmatched = _targetConfig?.Renames.Keys.Where(key => !_matchedRenames.Contains(key)).ToList() ?? [];
+        if (unmatched.Count == 0)
+            return;
+
+        var names = owned.SelectMany(assembly => TypeNames(assembly.GlobalNamespace)).ToHashSet(StringComparer.Ordinal);
+        foreach (var key in unmatched)
+        {
+            var typeName = TargetConfig.TypeNameKey(key);
+            if (names.Contains(typeName))
+                continue;
+
+            var suggestion = Spelling.Suggest(typeName, names);
+            warnings.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.UnknownConfigType,
+                RenamePath(key),
+                $"the backend has no type '{key}', so the entry renames nothing. Write the type's full name, with its namespace and containing types."
+                + (suggestion is null ? string.Empty : $" Did you mean '{suggestion}'?")));
+        }
+    }
+
+    private static IEnumerable<string> TypeNames(INamespaceSymbol ns)
+        => ns.GetTypeMembers().SelectMany(NestedTypes).Select(t => t.ToDisplayString(SymbolDisplayFormat))
+            .Concat(ns.GetNamespaceMembers().SelectMany(TypeNames));
+
+    private static IEnumerable<INamedTypeSymbol> NestedTypes(INamedTypeSymbol type)
+        => type.GetTypeMembers().SelectMany(NestedTypes).Prepend(type);
 
     /// <summary>
     /// The decision without a new name that cannot be one for this target (#56): a name that is

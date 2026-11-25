@@ -34,8 +34,8 @@ public sealed record FilterDecision
     public IReadOnlyList<string> Tags { get; init; } = [];
 
     /// <summary>
-    /// Target-language identifier override from <c>[ClientRename]</c> (or config-level
-    /// rename in a future extension). Null when the symbol keeps its source name.
+    /// Target-language identifier override from <c>[ClientRename]</c>, or from the target's
+    /// <c>renames</c> in <c>signweave.yaml</c> (#85). Null when the symbol keeps its source name.
     /// </summary>
     public string? RenamedTo { get; init; }
 }

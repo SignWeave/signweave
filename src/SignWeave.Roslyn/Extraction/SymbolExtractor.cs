@@ -212,6 +212,9 @@ public static class SymbolExtractor
         // no effect, which is said instead of passed over (#56).
         AttributeEffects.Check(ownedAssemblies ?? (IEnumerable<IAssemblySymbol>)[compilation.Assembly], filter, discovery, warnings);
 
+        // A renames entry of the target that names no type of the backend renames nothing (#85).
+        filter.ReportUnmatchedRenames(ownedAssemblies ?? (IEnumerable<IAssemblySymbol>)[compilation.Assembly], warnings);
+
         // A type is emitted when something emitted references it, or when it is included
         // explicitly (#176). This comes before the well-known types and the collision check,
         // which are both about what is emitted for this target.
