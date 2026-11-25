@@ -115,7 +115,7 @@ public sealed class VueGeneratorTests
         Assert.Contains("import { HubConnectionBuilder, HubConnectionState, type HubConnection } from \"@microsoft/signalr\";", composable);
         Assert.Contains("import { createOrderHubClient, type OrderHubClient } from \"../hub-client\";", composable);
         Assert.Contains("export function useOrderHub(options: UseOrderHubOptions)", composable);
-        Assert.Contains("onScopeDispose(() => void connection.stop());", composable);
+        Assert.Contains("onScopeDispose(() => void stop());", composable);
         Assert.Contains("client.value = createOrderHubClient(connection);", composable);
     }
 

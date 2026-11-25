@@ -22,28 +22,49 @@ export function useNotificationsHub(options: UseNotificationsHubOptions) {
         options.accessTokenFactory ? { accessTokenFactory: options.accessTokenFactory } : {},
     ).withAutomaticReconnect();
     const connection: HubConnection = builder.build();
+    let starting: Promise<void> | null = null;
+    let stopping = false;
 
     connection.onreconnecting(() => { state.value = HubConnectionState.Reconnecting; });
     connection.onreconnected(() => { state.value = HubConnectionState.Connected; });
     connection.onclose((err?: Error) => {
         state.value = HubConnectionState.Disconnected;
-        error.value = err ?? null;
+        client.value = null;
+        error.value = stopping ? null : err ?? null;
     });
 
-    const start = async () => {
-        try {
-            await connection.start();
-            state.value = HubConnectionState.Connected;
-            client.value = createNotificationsHubClient(connection);
-        } catch (e) {
-            error.value = e as Error;
-            state.value = HubConnectionState.Disconnected;
-        }
+    const start = (): Promise<void> => {
+        if (starting) return starting;
+        if (connection.state !== HubConnectionState.Disconnected) return Promise.resolve();
+        stopping = false;
+        state.value = HubConnectionState.Connecting;
+        error.value = null;
+        const run = async (): Promise<void> => {
+            try {
+                await connection.start();
+                state.value = HubConnectionState.Connected;
+                client.value = createNotificationsHubClient(connection);
+            } catch (e) {
+                state.value = HubConnectionState.Disconnected;
+                if (!stopping) error.value = e as Error;
+            }
+        };
+        const pending: Promise<void> = run().finally(() => {
+            if (starting === pending) starting = null;
+        });
+        starting = pending;
+        return pending;
+    };
+
+    const stop = async (): Promise<void> => {
+        stopping = true;
+        client.value = null;
+        await connection.stop();
     };
 
     if (options.autoConnect !== false) void start();
 
-    onScopeDispose(() => void connection.stop());
+    onScopeDispose(() => void stop());
 
-    return { state, error, client, start, stop: () => connection.stop() };
+    return { state, error, client, start, stop };
 }

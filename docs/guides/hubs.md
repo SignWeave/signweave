@@ -107,7 +107,7 @@ watch(hubClient, (c, _previous, onCleanup) => {
 });
 ```
 
-- The composable returns `{ state, error, client, start, stop }`. `state` is the connection's `HubConnectionState`.
+- The composable returns `{ state, error, client, start, stop }`. `state` is the connection's `HubConnectionState`, `Connecting` while it starts. After `stop()` the client is `null` again, which ends the `watch` above with its cleanup.
 - With `autoConnect: false` the connection starts when you call `start()`; by default it starts at once.
 - `accessTokenFactory` in the options is passed to SignalR ([sign in and send a bearer token](authentication.md)).
 
@@ -154,8 +154,8 @@ useEffect(() => {
 }, [client, id]);
 ```
 
-- The hook returns `{ state, error, client }`. The connection is built again when `options.url` changes.
-- With `autoConnect: false` the hook has no way to start the connection yet (#166). Leave it at its default.
+- The hook returns `{ state, error, client, start, stop }`, as the Vue composable does, with the same meaning: `client` is `null` after `stop()`, a second `start()` while one runs is that start, and a stop during a start is no error. The connection is built again when `options.url` changes.
+- With `autoConnect: false` the connection starts when you call `start()`, or once `autoConnect` becomes `true`, for example after the user signed in. After the token changed, `stop()` and `start()` connect with the new one.
 
 ## .NET
 

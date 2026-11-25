@@ -107,7 +107,7 @@ public sealed class ReactGeneratorTests
         var files = ReactGenerator.Generate(BuildMinimalModel(), DefaultOptions);
         var hook = files.First(f => f.RelativePath == "hooks/useOrderHub.ts").Contents;
 
-        Assert.Contains("import { useEffect, useRef, useState } from \"react\";", hook);
+        Assert.Contains("import { useCallback, useEffect, useRef, useState } from \"react\";", hook);
         Assert.Contains("const [state, setState] = useState<HubConnectionState>(HubConnectionState.Disconnected);", hook);
         Assert.Contains("setClient(createOrderHubClient(connection));", hook);
         Assert.Contains("return () => {", hook);
@@ -155,7 +155,7 @@ public sealed class ReactGeneratorTests
         var files = ReactGenerator.Generate(BuildMinimalModel(), DefaultOptions);
         var hook = files.First(f => f.RelativePath == "hooks/useOrderHub.ts").Contents;
 
-        Assert.Contains("options.accessTokenFactory ? { accessTokenFactory: options.accessTokenFactory } : {},", hook);
+        Assert.Contains("hasToken ? { accessTokenFactory: () => tokenRef.current?.() ?? \"\" } : {},", hook);
     }
 
     [Fact]

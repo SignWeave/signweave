@@ -72,7 +72,8 @@ public sealed class SampleBackendReactGenerationTests
     {
         var hook = ReadFile("hooks/useOrderTrackingHub.ts");
 
-        Assert.Contains("import { useEffect, useRef, useState } from \"react\";", hook);
+        Assert.Contains("import { useCallback, useEffect, useRef, useState } from \"react\";", hook);
+        Assert.Contains("return { state, error, client, start, stop };", hook);
         Assert.Contains("import { HubConnectionBuilder, HubConnectionState, type HubConnection } from \"@microsoft/signalr\";", hook);
         Assert.Contains("import { createOrderTrackingHubClient, type OrderTrackingHubClient } from \"../hub-client\";", hook);
         Assert.Contains("export function useOrderTrackingHub(options: UseOrderTrackingHubOptions)", hook);

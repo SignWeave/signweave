@@ -3,7 +3,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 {{ end -}}
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HubConnectionBuilder, HubConnectionState, type HubConnection } from "@microsoft/signalr";
 import { create{{ hub_name }}HubClient, type {{ hub_name }}HubClient } from "../hub-client";
 
@@ -21,41 +21,82 @@ export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
     const [error, setError] = useState<Error | null>(null);
     const [client, setClient] = useState<{{ hub_name }}HubClient | null>(null);
     const connectionRef = useRef<HubConnection | null>(null);
+    const startRef = useRef<Promise<void> | null>(null);
+    const stoppingRef = useRef(false);
+{{~ # The connection asks for the token of the latest render whenever it connects, so a start after the token changed sends the new one. ~}}
+    const tokenRef = useRef(options.accessTokenFactory);
+    tokenRef.current = options.accessTokenFactory;
+    const hasToken = options.accessTokenFactory !== undefined;
 
     useEffect(() => {
 {{~ # An absent accessTokenFactory is left out, not passed as undefined: exactOptionalPropertyTypes rejects that. ~}}
         const connection = new HubConnectionBuilder().withUrl(
             options.url,
-            options.accessTokenFactory ? { accessTokenFactory: options.accessTokenFactory } : {},
+            hasToken ? { accessTokenFactory: () => tokenRef.current?.() ?? "" } : {},
         ).withAutomaticReconnect().build();
         connectionRef.current = connection;
 
         connection.onreconnecting(() => setState(HubConnectionState.Reconnecting));
         connection.onreconnected(() => setState(HubConnectionState.Connected));
         connection.onclose((err?: Error) => {
+            if (connectionRef.current !== connection) return;
             setState(HubConnectionState.Disconnected);
-            setError(err ?? null);
+            setClient(null);
+            setError(stoppingRef.current ? null : err ?? null);
         });
 
-        const autoConnect = options.autoConnect !== false;
-        let cancelled = false;
+        return () => {
+            connectionRef.current = null;
+            startRef.current = null;
+            setClient(null);
+            setState(HubConnectionState.Disconnected);
+            void connection.stop();
+        };
+    }, [options.url, hasToken]);
 
-        if (autoConnect) {
-            connection.start().then(() => {
-                if (cancelled) return;
+{{~ # Starts the connection. A start while one is under way is that start: it resolves when the connection is up. A start of a connection that is up does nothing. ~}}
+    const start = useCallback((): Promise<void> => {
+        const connection = connectionRef.current;
+        if (!connection) return Promise.resolve();
+        if (startRef.current) return startRef.current;
+        if (connection.state !== HubConnectionState.Disconnected) return Promise.resolve();
+        stoppingRef.current = false;
+        setState(HubConnectionState.Connecting);
+        setError(null);
+        const run = async (): Promise<void> => {
+            try {
+                await connection.start();
+                if (connectionRef.current !== connection) return;
                 setState(HubConnectionState.Connected);
                 setClient(create{{ hub_name }}HubClient(connection));
-            }).catch((e: unknown) => {
-                if (cancelled) return;
-                setError(e as Error);
-            });
-        }
-
-        return () => {
-            cancelled = true;
-            connection.stop();
+            } catch (e) {
+                if (connectionRef.current !== connection) return;
+                setState(HubConnectionState.Disconnected);
+{{~ # A stop the caller asked for ends a start with SignalR's abort error, which is no error of the connection. ~}}
+                if (!stoppingRef.current) setError(e as Error);
+            }
         };
-    }, [options.url]);
+        const pending: Promise<void> = run().finally(() => {
+            if (startRef.current === pending) startRef.current = null;
+        });
+        startRef.current = pending;
+        return pending;
+    }, []);
 
-    return { state, error, client };
+{{~ # Stops the connection, also one that is starting. A stopped connection has no client. ~}}
+    const stop = useCallback(async (): Promise<void> => {
+        const connection = connectionRef.current;
+        if (!connection) return;
+        stoppingRef.current = true;
+        setClient(null);
+        await connection.stop();
+    }, []);
+
+{{~ # Connects when autoConnect is or becomes true, and again with a new connection for a new URL. ~}}
+    const autoConnect = options.autoConnect !== false;
+    useEffect(() => {
+        if (autoConnect) void start();
+    }, [autoConnect, start, options.url, hasToken]);
+
+    return { state, error, client, start, stop };
 }

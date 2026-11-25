@@ -11,6 +11,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Verify.Xunit" />
@@ -37,6 +38,12 @@
   <ItemGroup>
     <!-- Helpers shared by the generator test projects. -->
     <Compile Include="..\Shared\**\*.cs" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- A hosted hub for the test that runs the composable (#166). -->
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\InlineBackend.cs" Link="Integration\Backends\InlineBackend.cs" />
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\HubBackends.cs" Link="Integration\Backends\HubBackends.cs" />
   </ItemGroup>
 
 </Project>

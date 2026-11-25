@@ -76,7 +76,7 @@ public sealed class SampleBackendVueGenerationTests
         Assert.Contains("import { HubConnectionBuilder, HubConnectionState, type HubConnection } from \"@microsoft/signalr\";", composable);
         Assert.Contains("import { createOrderTrackingHubClient, type OrderTrackingHubClient } from \"../hub-client\";", composable);
         Assert.Contains("export function useOrderTrackingHub(options: UseOrderTrackingHubOptions)", composable);
-        Assert.Contains("onScopeDispose(() => void connection.stop());", composable);
+        Assert.Contains("onScopeDispose(() => void stop());", composable);
         Assert.Contains("client.value = createOrderTrackingHubClient(connection);", composable);
     }
 

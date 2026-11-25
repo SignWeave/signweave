@@ -41,8 +41,14 @@ export async function watchNotes(baseUrl: string, token: () => string, onChange:
 | `accessTokenFactory` | Passed to SignalR, which calls it when it connects: return the bearer token. |
 | `autoConnect` | `false`: do not connect at once. Default `true`. |
 
-- **Vue** returns `{ state, error, client, start, stop }`. `client` is a `ShallowRef` that is `null` until the connection is started, so attach handlers in a `watch` on it.
-- **React** returns `{ state, error, client }`. `client` is `null` until the connection is started. The connection is rebuilt when `options.url` changes. With `autoConnect: false` the hook has no way to start the connection yet (#166).
+- **Both** return `{ state, error, client, start, stop }`, with one meaning:
+  - `state` is the connection's `HubConnectionState`: `Disconnected`, `Connecting` while `start()` runs, `Connected`, `Reconnecting`.
+  - `client` is set while the connection is up (also while it reconnects), and `null` before the first start, after `stop()` and after the connection closed; attach handlers where it becomes set, and detach them where it becomes `null`.
+  - `start()` resolves when the connection is up. A `start()` while one is under way is that start (the same promise); a `start()` of a connection that is up does nothing.
+  - `stop()` stops the connection, also one that is starting; such a start then resolves without an `error`, since a stop the caller asked for is none. `error` holds what made the last start fail, or what closed the connection.
+  - The connection asks for the token when it connects, so `stop()` and `start()` connect with a token that changed.
+- **Vue**: `client`, `state` and `error` are refs. With `autoConnect: false` the connection starts when you call `start()`.
+- **React**: with `autoConnect: false` the connection starts when you call `start()`, or when `autoConnect` becomes `true`. The connection asks the `accessTokenFactory` of the latest render. A new `url` builds a new connection.
 
 From the Vue sample:
 
