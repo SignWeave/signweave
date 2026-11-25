@@ -40,7 +40,9 @@ internal sealed class InlineHubClient
     /// <summary>The façade, <c>BackendClient.cs</c>.</summary>
     public string Facade => Files.Single(f => f.RelativePath == "BackendClient.cs").Contents.Replace("\r\n", "\n", StringComparison.Ordinal);
 
-    public static InlineHubClient Generate(string source)
+    /// <param name="source">The backend.</param>
+    /// <param name="config">The <c>signweave.yaml</c> of the backend, for what it has to say itself.</param>
+    public static InlineHubClient Generate(string source, SignWeave.Config.SignWeaveConfig? config = null)
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(source), new ExtractionOptions
         {
@@ -48,7 +50,7 @@ internal sealed class InlineHubClient
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "dotnet",
-            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
+            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(config),
         });
         var files = DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {

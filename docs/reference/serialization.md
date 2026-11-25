@@ -121,6 +121,8 @@ keeps detection unchanged for it. `defaultIgnoreCondition` is the serializer's
 [Optional fields](request-and-response-shapes.md#optional-fields)), wins over detection in the same way, and does not
 suppress that warning, because it says nothing about names.
 
+`PascalCase` and `asWritten` differ for a name that is not declared with an upper-case first letter: `asWritten` is the C# name (`id` stays `id`), `PascalCase` that name with its first letter in upper case (`id` is `Id`), which is what a policy of your own writes that capitalises names (`SW1003` suggests the override for it). System.Text.Json has no such policy, so the .NET client declares one (`Internal/PascalCaseNamingPolicy.cs`) and its JSON options and hub connections use it; the TypeScript types have the same names (#238).
+
 `serialization.signalR` has the same three keys, with the same precedence, for the hubs' options
 (`AddJsonProtocol`, [Hubs](#hubs-addjsonprotocol)); a naming key there ends `SW1001` for SignalR.
 Each block says nothing about the other surface:

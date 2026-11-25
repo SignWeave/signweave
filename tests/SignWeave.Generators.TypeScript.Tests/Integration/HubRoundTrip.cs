@@ -27,9 +27,16 @@ internal static class HubRoundTrip
     /// <param name="source">The backend.</param>
     /// <param name="imports">The script's imports, e.g. of <c>./hub-client</c>.</param>
     /// <param name="body">The statements of the script.</param>
-    public static async Task<string[]> RunAsync(string source, string imports, string body)
+    public static Task<string[]> RunAsync(string source, string imports, string body) => RunAsync(source, null, imports, body);
+
+    /// <summary>The same for a backend whose <c>signweave.yaml</c> says something itself.</summary>
+    /// <param name="source">The backend.</param>
+    /// <param name="config">The backend's <c>signweave.yaml</c>.</param>
+    /// <param name="imports">The script's imports, e.g. of <c>./hub-client</c>.</param>
+    /// <param name="body">The statements of the script.</param>
+    public static async Task<string[]> RunAsync(string source, SignWeave.Config.SignWeaveConfig? config, string imports, string body)
     {
-        var files = RecordedRequests.Generate(InlineBackend.Compile(source));
+        var files = RecordedRequests.Generate(InlineBackend.Compile(source), config);
         await using var backend = await InlineBackend.HostAsync(source, listen: true);
         var script = $$"""
             import { HubConnectionBuilder, LogLevel, type HubConnection } from "@microsoft/signalr";

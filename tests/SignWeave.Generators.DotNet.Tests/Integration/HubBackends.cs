@@ -503,6 +503,63 @@ internal static class HubBackends
         """ + OrderPayloads;
 
     /// <summary>
+    /// #238: a naming policy of the backend's own that SignWeave cannot evaluate (<c>SW1003</c>)
+    /// and that writes PascalCase, for controllers and hubs alike, properties and enum members;
+    /// <c>serialization.*.propertyNaming: PascalCase</c> says so. Some members are declared in
+    /// another case, which the policy changes.
+    /// </summary>
+    public const string PascalCase = Prelude + """
+        using System.Text.Json;
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Mvc;
+
+        public sealed class UpperFirst : JsonNamingPolicy
+        {
+            public override string ConvertName(string name) => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
+        }
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddControllers().AddJsonOptions(o =>
+                {
+                    o.JsonSerializerOptions.PropertyNamingPolicy = new UpperFirst();
+                    o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(new UpperFirst()));
+                });
+                services.AddSignalR().AddJsonProtocol(o =>
+                {
+                    o.PayloadSerializerOptions.PropertyNamingPolicy = new UpperFirst();
+                    o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(new UpperFirst()));
+                });
+            }
+
+            public static void Map(WebApplication app) => app.MapHub<NotesHub>("/hubs/notes");
+        }
+
+        public enum Mood { calm, Busy }
+
+        public record Note(string id, string Title, Mood mood, Mood Other);
+
+        [ApiController, Route("api/notes")]
+        public class NotesController : ControllerBase
+        {
+            [HttpPost] public Note Echo(Note note) => note;
+        }
+
+        public interface INoteEvents
+        {
+            Task Noted(Note note);
+        }
+
+        public class NotesHub : Hub<INoteEvents>
+        {
+            public Task Announce() => Clients.Caller.Noted(new Note("n-1", "first", Mood.calm, Mood.Busy));
+            public Note Echo(Note note) => note;
+        }
+        """;
+
+    /// <summary>
     /// #67: a polymorphic hierarchy whose variant is polymorphic itself, with a discriminator
     /// property of its own and a value of its own; reached through the fields of a payload, and
     /// as a hub method's result and an event's parameter, which SignalR writes by the value's

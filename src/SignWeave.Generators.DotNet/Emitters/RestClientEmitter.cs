@@ -11,7 +11,7 @@ internal static class RestClientEmitter
 {
     public static EmittedFile Emit(Model model, GeneratorOptions options)
     {
-        var body = BuildBody(model);
+        var body = BuildBody(model, options.RootNamespace);
         var template = TemplateLoader.Load("rest_clients");
 
         var ctx = new TemplateContext();
@@ -26,7 +26,7 @@ internal static class RestClientEmitter
         return new EmittedFile("Rest/RestClients.cs", template.Render(ctx));
     }
 
-    private static string BuildBody(Model model)
+    private static string BuildBody(Model model, string rootNamespace)
     {
         var sb = new StringBuilder();
         var typeNames = TypeNameResolver.For(model);
@@ -39,7 +39,7 @@ internal static class RestClientEmitter
             foreach (var op in resource.Operations.Where(o => o.Form is { IsRaw: false }))
                 AppendFormRecord(sb, resource, op, typeNames);
             AppendInterface(sb, resource, typeNames);
-            AppendClass(sb, resource, model, typeNames);
+            AppendClass(sb, resource, model, typeNames, rootNamespace);
         }
         return sb.ToString();
     }
@@ -59,10 +59,10 @@ internal static class RestClientEmitter
         sb.AppendLine("}").AppendLine();
     }
 
-    private static void AppendClass(StringBuilder sb, RestResource resource, Model model, TypeNameResolver typeNames)
+    private static void AppendClass(StringBuilder sb, RestResource resource, Model model, TypeNameResolver typeNames, string rootNamespace)
     {
-        var propertyPolicyExpr = BuildJsonPolicyExpr(model.Serialization.Rest.PropertyNaming);
-        var enumPolicyExpr = BuildJsonPolicyExpr(model.Serialization.Rest.DefaultEnumNaming);
+        var propertyPolicyExpr = NamingPolicies.Expression(model.Serialization.Rest.PropertyNaming, rootNamespace);
+        var enumPolicyExpr = NamingPolicies.Expression(model.Serialization.Rest.DefaultEnumNaming, rootNamespace);
         var useDefaultsHelper = propertyPolicyExpr != "null"
             || model.Serialization.Rest.StringEnumsEnabled;
 
@@ -326,16 +326,6 @@ internal static class RestClientEmitter
 
             """);
     }
-
-    private static string BuildJsonPolicyExpr(NamingConvention naming) => naming switch
-    {
-        NamingConvention.CamelCase => "global::System.Text.Json.JsonNamingPolicy.CamelCase",
-        NamingConvention.SnakeCase => "global::System.Text.Json.JsonNamingPolicy.SnakeCaseLower",
-        NamingConvention.KebabCase => "global::System.Text.Json.JsonNamingPolicy.KebabCaseLower",
-        NamingConvention.ScreamingSnakeCase => "global::System.Text.Json.JsonNamingPolicy.SnakeCaseUpper",
-        NamingConvention.ScreamingKebabCase => "global::System.Text.Json.JsonNamingPolicy.KebabCaseUpper",
-        _ => "null", // PascalCase / AsWritten → .NET default (no policy applied)
-    };
 
     private static void AppendMethodBody(
         StringBuilder sb, RestResource resource, RestOperation op, Model model, TypeNameResolver typeNames, ISet<string> pathChecks)

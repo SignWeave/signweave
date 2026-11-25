@@ -39,6 +39,9 @@ public static class DotNetGenerator
             files = [.. files, FileResponseEmitter.Emit(options)];
         if (FormsEmitter.IsNeeded(model))
             files = [.. files, FormsEmitter.Emit(options)];
+        // Only a client whose backend writes PascalCase names gets the policy for them (#238).
+        if (NamingPolicies.NeedsPascalCase(model))
+            files = [.. files, NamingPolicies.EmitPascalCase(options)];
         return files;
     }
 }

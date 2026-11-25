@@ -29,9 +29,9 @@ internal static class FacadeEmitter
         sb.AppendLine();
 
         AppendInterface(sb, projectName);
-        AppendFacadeClass(sb, projectName, model);
+        AppendFacadeClass(sb, projectName, model, options.RootNamespace);
         AppendRestGroup(sb, projectName, model);
-        AppendHubGroup(sb, projectName, model);
+        AppendHubGroup(sb, projectName, model, options.RootNamespace);
 
         return new EmittedFile($"{projectName}Client.cs", sb.ToString());
     }
@@ -46,7 +46,7 @@ internal static class FacadeEmitter
         sb.AppendLine();
     }
 
-    private static void AppendFacadeClass(StringBuilder sb, string projectName, Model model)
+    private static void AppendFacadeClass(StringBuilder sb, string projectName, Model model, string rootNamespace)
     {
         sb.Append("public sealed class ").Append(projectName).Append("Client : I").Append(projectName).AppendLine("Client");
         sb.AppendLine("{");
@@ -69,7 +69,7 @@ internal static class FacadeEmitter
         sb.AppendLine();
         sb.AppendLine("        _json = new global::System.Lazy<global::System.Text.Json.JsonSerializerOptions>(() =>");
         sb.AppendLine("        {");
-        AppendJsonOptionsBuilder(sb, model);
+        AppendJsonOptionsBuilder(sb, model, rootNamespace);
         sb.AppendLine("        });");
         sb.AppendLine();
         sb.Append("        _rest = new global::System.Lazy<").Append(projectName).Append("RestClients>(() => new ").Append(projectName).AppendLine("RestClients(_http, _json.Value));");
@@ -100,10 +100,10 @@ internal static class FacadeEmitter
         sb.AppendLine();
     }
 
-    private static void AppendJsonOptionsBuilder(StringBuilder sb, Model model)
+    private static void AppendJsonOptionsBuilder(StringBuilder sb, Model model, string rootNamespace)
     {
-        var propertyExpr = JsonPolicyExpr(model.Serialization.Rest.PropertyNaming);
-        var enumExpr = JsonPolicyExpr(model.Serialization.Rest.DefaultEnumNaming);
+        var propertyExpr = NamingPolicies.Expression(model.Serialization.Rest.PropertyNaming, rootNamespace);
+        var enumExpr = NamingPolicies.Expression(model.Serialization.Rest.DefaultEnumNaming, rootNamespace);
 
         sb.AppendLine("            var o = new global::System.Text.Json.JsonSerializerOptions");
         sb.AppendLine("            {");
@@ -122,7 +122,7 @@ internal static class FacadeEmitter
     /// as the server's has without <c>AddJsonProtocol</c>; only what differs is set. A hub's
     /// <c>Configure</c> in the options runs afterwards and can change them further.
     /// </summary>
-    private static void AppendHubJsonProtocol(StringBuilder sb, JsonContext signalR)
+    private static void AppendHubJsonProtocol(StringBuilder sb, JsonContext signalR, string rootNamespace)
     {
         if (signalR.PropertyNaming == NamingConvention.CamelCase && !signalR.StringEnumsEnabled)
             return;
@@ -130,24 +130,14 @@ internal static class FacadeEmitter
         sb.AppendLine("        builder = global::Microsoft.Extensions.DependencyInjection.JsonProtocolDependencyInjectionExtensions.AddJsonProtocol(builder, protocol =>");
         sb.AppendLine("        {");
         if (signalR.PropertyNaming != NamingConvention.CamelCase)
-            sb.Append("            protocol.PayloadSerializerOptions.PropertyNamingPolicy = ").Append(JsonPolicyExpr(signalR.PropertyNaming)).AppendLine(";");
+            sb.Append("            protocol.PayloadSerializerOptions.PropertyNamingPolicy = ").Append(NamingPolicies.Expression(signalR.PropertyNaming, rootNamespace)).AppendLine(";");
         if (signalR.StringEnumsEnabled)
         {
             sb.Append("            protocol.PayloadSerializerOptions.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(")
-              .Append(JsonPolicyExpr(signalR.DefaultEnumNaming)).AppendLine("));");
+              .Append(NamingPolicies.Expression(signalR.DefaultEnumNaming, rootNamespace)).AppendLine("));");
         }
         sb.AppendLine("        });");
     }
-
-    private static string JsonPolicyExpr(NamingConvention naming) => naming switch
-    {
-        NamingConvention.CamelCase => "global::System.Text.Json.JsonNamingPolicy.CamelCase",
-        NamingConvention.SnakeCase => "global::System.Text.Json.JsonNamingPolicy.SnakeCaseLower",
-        NamingConvention.KebabCase => "global::System.Text.Json.JsonNamingPolicy.KebabCaseLower",
-        NamingConvention.ScreamingSnakeCase => "global::System.Text.Json.JsonNamingPolicy.SnakeCaseUpper",
-        NamingConvention.ScreamingKebabCase => "global::System.Text.Json.JsonNamingPolicy.KebabCaseUpper",
-        _ => "null",
-    };
 
     private static void AppendRestGroup(StringBuilder sb, string projectName, Model model)
     {
@@ -180,7 +170,7 @@ internal static class FacadeEmitter
         sb.AppendLine();
     }
 
-    private static void AppendHubGroup(StringBuilder sb, string projectName, Model model)
+    private static void AppendHubGroup(StringBuilder sb, string projectName, Model model, string rootNamespace)
     {
         sb.Append("public sealed class ").Append(projectName).AppendLine("HubClients : global::System.IAsyncDisposable");
         sb.AppendLine("{");
@@ -228,7 +218,7 @@ internal static class FacadeEmitter
             sb.AppendLine("                        return token ?? string.Empty;");
             sb.AppendLine("                    };");
             sb.AppendLine("            });");
-            AppendHubJsonProtocol(sb, model.Serialization.SignalR);
+            AppendHubJsonProtocol(sb, model.Serialization.SignalR, rootNamespace);
             sb.Append("        if (_options.").Append(hub.Name).AppendLine("Hub.AutoReconnect)");
             sb.AppendLine("            builder = builder.WithAutomaticReconnect();");
             sb.Append("        _options.").Append(hub.Name).AppendLine("Hub.Configure?.Invoke(builder);");
