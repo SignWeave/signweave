@@ -402,6 +402,31 @@ internal static class HubBackends
         }
         """;
 
+    /// <summary>
+    /// #173: parameters named like a keyword of C# or TypeScript, or like a name the generated
+    /// hub clients declare themselves.
+    /// </summary>
+    public const string ParameterNames = Prelude + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<OddHub>("/hubs/odd");
+        }
+
+        public interface IOddClient
+        {
+            Task Removed(string delete, string function, string handler, string @class, string wrapped);
+        }
+
+        public class OddHub : Hub<IOddClient>
+        {
+            public Task<string> Send(string @event, string @class, string @default) => Task.FromResult($"{@event} {@class} {@default}");
+            public Task<string> Remove(string delete, string function, string connection, string arguments) => Task.FromResult($"{delete} {function} {connection} {arguments}");
+            public Task<string> Find(string ct, string _connection, string EnsureStartedAsync, string ct_) => Task.FromResult($"{ct} {_connection} {EnsureStartedAsync} {ct_}");
+            public Task Emit() => Clients.Caller.Removed("d", "f", "h", "c", "w");
+        }
+        """;
+
     /// <summary>#69: a method that hides one of a base hub with <c>new</c>.</summary>
     public const string Hiding = Prelude + """
         public static class Startup

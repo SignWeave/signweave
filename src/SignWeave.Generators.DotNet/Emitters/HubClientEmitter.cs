@@ -167,18 +167,20 @@ internal static class HubClientEmitter
             // The implementation carries [Obsolete] too, so call sites typed as the
             // concrete client class (not just the interface) also get CS0618/CS0619.
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
+            var names = new HubMethodNames(method);
             sb.Append("    public async ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(MethodName(method)).Append('(');
             sb.Append(BuildHubParameterList(method, typeNames, includeCancellationToken: true));
             sb.AppendLine(")");
             sb.AppendLine("    {");
-            sb.AppendLine("        await EnsureStartedAsync(ct).ConfigureAwait(false);");
+            sb.Append("        await ").Append(names.EnsureStarted).Append('(').Append(names.CancellationToken).AppendLine(").ConfigureAwait(false);");
 
             var argList = method.Parameters.Count == 0 ? "" : ", " + string.Join(", ", method.Parameters.Select(p => CSharpIdentifier.Escape(p.Name)));
             if (method.ReturnType is null)
-                sb.Append("        await _connection.InvokeAsync(\"").Append(method.InvocationName ?? method.Name).Append("\"").Append(argList).AppendLine(", ct).ConfigureAwait(false);");
+                sb.Append("        await ").Append(names.Connection).Append(".InvokeAsync(\"").Append(method.InvocationName ?? method.Name).Append("\"").Append(argList)
+                  .Append(", ").Append(names.CancellationToken).AppendLine(").ConfigureAwait(false);");
             else
-                sb.Append("        return await _connection.InvokeAsync<").Append(CSharpTypeRenderer.Render(method.ReturnType, typeNames)).Append(">(\"")
-                  .Append(method.InvocationName ?? method.Name).Append("\"").Append(argList).AppendLine(", ct).ConfigureAwait(false);");
+                sb.Append("        return await ").Append(names.Connection).Append(".InvokeAsync<").Append(CSharpTypeRenderer.Render(method.ReturnType, typeNames)).Append(">(\"")
+                  .Append(method.InvocationName ?? method.Name).Append("\"").Append(argList).Append(", ").Append(names.CancellationToken).AppendLine(").ConfigureAwait(false);");
 
             sb.AppendLine("    }");
             sb.AppendLine();
@@ -239,8 +241,33 @@ internal static class HubClientEmitter
     {
         var parts = method.Parameters.Select(p => BuildParameterDecl(p, typeNames)).ToList();
         if (includeCancellationToken)
-            parts.Add("global::System.Threading.CancellationToken ct = default");
+            parts.Add($"global::System.Threading.CancellationToken {new HubMethodNames(method).CancellationToken} = default");
         return string.Join(", ", parts);
+    }
+
+    /// <summary>
+    /// The names a generated hub method uses next to the hub method's parameters (#173), each of
+    /// which steps aside for a parameter of its name: the cancellation token (<c>ct</c>, else
+    /// <c>__ct</c>), and the field and the method it calls, which <c>this.</c> reaches past such a
+    /// parameter. A method without one is generated as before.
+    /// </summary>
+    private sealed class HubMethodNames
+    {
+        public HubMethodNames(HubMethod method)
+        {
+            var taken = method.Parameters.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+            CancellationToken = "ct";
+            while (!taken.Add(CancellationToken))
+                CancellationToken = "_" + (CancellationToken.StartsWith('_') ? "" : "_") + CancellationToken;
+            Connection = taken.Contains("_connection") ? "this._connection" : "_connection";
+            EnsureStarted = taken.Contains("EnsureStartedAsync") ? "this.EnsureStartedAsync" : "EnsureStartedAsync";
+        }
+
+        public string CancellationToken { get; }
+
+        public string Connection { get; }
+
+        public string EnsureStarted { get; }
     }
 
     private static string BuildParameterDecl(HubParameter p, TypeNameResolver typeNames)

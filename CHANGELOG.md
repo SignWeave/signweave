@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `dotnet`: a hub's URL in the façade's options, `<Hub>Hub.Path` and `<Hub>Hub.Url` of `HubClientOptions` (ADR 0008, addendum). `Path` replaces the path read from the backend's `MapHub` call, behind `BaseAddress`; `Url` replaces both, for a hub on another host or behind a reverse proxy's prefix. Without them the façade connects as before. A hub whose path could not be read (`SW3007`) needs one of them. The TypeScript family takes the URL from the caller already. (#79)
 
+### Fixed
+- All targets: a hub method or an event whose parameter is named like a keyword or like a name of the generated client compiles (ADR 0008, addendum). .NET: a keyword gets its `@` in every hub position, and the method's own cancellation token is `__ct` where a parameter is called `ct`; a parameter `_connection` or `EnsureStartedAsync` no longer hides what the method calls. TypeScript: a reserved word (`delete`, `function`, `class`, `arguments`) and `connection` (and `handler` in an event) get a trailing underscore (`delete_`). Arguments are passed by position, so calls are unchanged. (#173)
 
 ## [1.0.0-beta.2] - 2026-11-25
 

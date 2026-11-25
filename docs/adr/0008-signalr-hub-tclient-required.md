@@ -117,3 +117,11 @@ The façade built each hub's URL as `BaseAddress` plus the path that was read, w
 1. **`HubClientOptions` gains `string? Path` and `Uri? Url`** (generated-output addition). The URL is `Url` (a relative one resolved against `BaseAddress`), else `BaseAddress` and `Path ?? <the path that was read>`, joined with one `/`; a path segment of `BaseAddress` stays. The defaults are null, so a façade without them connects as before. The token and the other per-hub options apply to every URL alike.
 2. **A hub whose path was not read (`SW3007`)** throws when its connection is built unless one of the two is set, and the message names them.
 3. **Not added:** a hub-to-path key in `signweave.yaml`. The option is set where the client is configured, which is where the URL of a deployment is known.
+
+## Addendum (2026-11-25): parameter names a client cannot write as they are (#173)
+
+A hub method's or an event's parameter was written with its name everywhere. `SendAsync(string event, …)` and `remove(delete: string)` did not compile, `FindAsync(string ct, CancellationToken ct = default)` declared `ct` twice, and a TypeScript parameter `connection` or an event's `handler` hid what the generated method calls. `HubParameterNameRoundTripTests` shows that SignalR passes the arguments by position, so a parameter's name is the client's alone.
+
+1. **.NET:** every parameter is written with `CSharpIdentifier` (a keyword with its `@`, #235). The names the method adds step aside, as in a REST method (#159): the cancellation token is `ct`, else `__ct`; the field `_connection` and the method `EnsureStartedAsync` are reached with `this.` past a parameter of their name. A receiver event's handler is a delegate type and names no parameter.
+2. **TypeScript:** a reserved word (strict mode's included, with `await`, `arguments` and `eval`) and a name the generated method uses itself (`connection`; in an event also `handler`) gets a trailing underscore, and more until no other parameter has it, in the interface and in the factory alike. The rule is stable: it depends on the parameter's name only. Reserved words in other positions (a type's name) are #243.
+3. **The Vue composable and the React hook** declare no names in the hub client's methods, so nothing is renamed there.
