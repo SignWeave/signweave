@@ -249,6 +249,8 @@ internal static class GenerateCommand
                 GeneratorVersion = version,
                 RootNamespace = dotnetOptions.RootNamespace ?? $"{sourceName}.Client",
                 ClientName = dotnetOptions.ClientName,
+                PackageVersions = dotnetOptions.PackageVersions,
+                CentralPackageManagement = dotnetOptions.CentralPackageManagement,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             Adapters.Vue => VueGen.Generate(extraction.Model, new VueOptions

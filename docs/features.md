@@ -135,7 +135,7 @@ These are the same for every target.
 | Removing files that are no longer generated | Yes | Through `.signweave-manifest.json`. |
 | Only files that have content | Yes | A backend without hubs gets no hub file, and a target without a REST client no `rest-client.ts` with its runtime files (TypeScript family) and no `Rest/RestClients.cs` (.NET). |
 | Byte-identical output for the same input, on every operating system | Yes | |
-| Pinning the package versions of the generated .NET project | No | They float (`8.0.*`) (#127). |
+| Pinning the package versions of the generated .NET project | Yes | They float by default (`8.0.*`), for the patches; pinned per package with `packageVersions`, or taken from the repository's `Directory.Packages.props` with `centralPackageManagement: true`; a lock file works as for any project (#127). |
 | A project template for the build-integrated client project | No | (#82) |
 | Filters for single members in `signweave.yaml` | No | In the source with `[ClientExclude]`; not in the config (#84). |
 | Adapters from outside SignWeave | No | (#87) |

@@ -65,6 +65,65 @@ public sealed class CsprojEmitterTests
     }
 
     [Fact]
+    public void Every_Version_Floats_By_Default()
+    {
+        var file = CsprojEmitter.Emit(EmptyModel(), DefaultOptions);
+
+        // #127: a floating version takes the patches of its line without a release of SignWeave.
+        Assert.Equal(5, file.Contents.Split("Version=\"8.0.*\"").Length - 1);
+    }
+
+    [Fact]
+    public void Without_The_Options_The_Project_Is_What_It_Was()
+    {
+        // #127 adds options; the default output is the project of 1.0.0-beta.2, byte for byte.
+        var file = CsprojEmitter.Emit(EmptyModel(), DefaultOptions);
+
+        Assert.Contains("""
+              <ItemGroup>
+                <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="8.0.*" />
+                <!-- Explicit deps for the facade + DI extension. They're transitively pulled
+                     by SignalR.Client today, but we don't want to silently break if a future
+                     SignalR version drops them or a consumer prunes transitive references. -->
+                <PackageReference Include="Microsoft.Extensions.Options" Version="8.0.*" />
+            """.Replace("\r\n", "\n", StringComparison.Ordinal), file.Contents, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_Version_Of_PackageVersions_Replaces_The_Generators()
+    {
+        var file = CsprojEmitter.Emit(EmptyModel(), DefaultOptions with
+        {
+            PackageVersions = new Dictionary<string, string> { ["Microsoft.AspNetCore.SignalR.Client"] = "8.0.11", ["System.Text.Json"] = "[8.0.5]" },
+        });
+
+        Assert.Contains("<PackageReference Include=\"Microsoft.AspNetCore.SignalR.Client\" Version=\"8.0.11\" />", file.Contents);
+        Assert.Contains("<PackageReference Include=\"System.Text.Json\" Version=\"[8.0.5]\" />", file.Contents);
+        Assert.Contains("<PackageReference Include=\"Microsoft.Extensions.Options\" Version=\"8.0.*\" />", file.Contents);
+    }
+
+    [Fact]
+    public void Central_Package_Management_Names_No_Version_And_Is_Switched_On()
+    {
+        var options = DefaultOptions with { CentralPackageManagement = true };
+        var file = CsprojEmitter.Emit(EmptyModel(), options);
+        var props = DirectoryBuildPropsEmitter.Emit(EmptyModel(), options);
+
+        Assert.Contains("<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>", file.Contents);
+        Assert.Contains("<PackageReference Include=\"Microsoft.AspNetCore.SignalR.Client\" />", file.Contents);
+        Assert.DoesNotContain("Version=", file.Contents, StringComparison.Ordinal);
+        Assert.DoesNotContain("ManagePackageVersionsCentrally", props.Contents, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Every_Package_Config_Takes_A_Version_For_Has_A_Default()
+    {
+        Assert.Equal(
+            SignWeave.Config.DotNetTargetOptions.Packages.Order(StringComparer.Ordinal),
+            PackageReferences.Of(EmptyModel(), DefaultOptions).Select(r => r.Id).Distinct().Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void Honors_RootNamespace_Option()
     {
         var file = CsprojEmitter.Emit(EmptyModel(), new GeneratorOptions

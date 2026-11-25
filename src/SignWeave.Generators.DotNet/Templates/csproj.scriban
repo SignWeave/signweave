@@ -8,29 +8,29 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+{{- if central }}
+    <!-- The package versions are the PackageVersion items of the Directory.Packages.props
+         of the repository this project is in (centralPackageManagement: true). -->
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+{{- else }}
     <!-- The generated client declares its own PackageReference versions, so it
          must not participate in a consumer repo's Central Package Management. -->
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+{{- end }}
   </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="8.0.*" />
+{{- for group in groups }}
+{{ if group.framework == "net8.0" }}
+  <!-- [JsonStringEnumMemberName] needs System.Text.Json 9; net10.0 has it in the box. -->
+{{- end }}
+  <ItemGroup{{ if group.framework }} Condition="'$(TargetFramework)' == '{{ group.framework }}'"{{ end }}>
+{{- for reference in group.references }}
+    <PackageReference Include="{{ reference.id }}"{{ if reference.version }} Version="{{ reference.version }}"{{ end }} />
+{{- if reference.id == "Microsoft.AspNetCore.SignalR.Client" }}
     <!-- Explicit deps for the facade + DI extension. They're transitively pulled
          by SignalR.Client today, but we don't want to silently break if a future
          SignalR version drops them or a consumer prunes transitive references. -->
-    <PackageReference Include="Microsoft.Extensions.Options" Version="8.0.*" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.*" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
-    <PackageReference Include="System.Text.Json" Version="{{ if enum_member_names }}9.0.*{{ else }}8.0.*{{ end }}" />
-    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="{{ if enum_member_names }}9.0.*{{ else }}8.0.*{{ end }}" />
-  </ItemGroup>
-{{- if enum_member_names }}
-
-  <!-- [JsonStringEnumMemberName] needs System.Text.Json 9; net10.0 has it in the box. -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
-    <PackageReference Include="System.Text.Json" Version="9.0.*" />
+{{- end }}
+{{- end }}
   </ItemGroup>
 {{- end }}
 

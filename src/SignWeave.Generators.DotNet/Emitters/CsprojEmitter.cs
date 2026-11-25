@@ -13,8 +13,16 @@ internal static class CsprojEmitter
         var ctx = new TemplateContext();
         var so = new ScriptObject();
         so["root_namespace"] = options.RootNamespace;
-        // [JsonStringEnumMemberName] needs System.Text.Json 9 (ADR 0023); otherwise stay on 8.
-        so["enum_member_names"] = EnumMemberNames.AnyIn(model);
+        so["central"] = options.CentralPackageManagement;
+        // One item group per framework condition, in the order of the references (#127).
+        so["groups"] = PackageReferences.Of(model, options)
+            .GroupBy(r => r.Framework)
+            .Select(g => new ScriptObject
+            {
+                ["framework"] = g.Key,
+                ["references"] = g.Select(r => new ScriptObject { ["id"] = r.Id, ["version"] = r.Version }).ToList(),
+            })
+            .ToList();
         ctx.PushGlobal(so);
 
         return new EmittedFile($"{options.RootNamespace}.csproj", template.Render(ctx));

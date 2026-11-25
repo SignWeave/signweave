@@ -141,6 +141,7 @@ public sealed class GenerateClientTaskTests : IDisposable
                 options:
                   rootNamespace: Yaml.Client
                   clientName: YamlName
+                  centralPackageManagement: true
             """);
         var outDir = Path.Combine(_outputDir, "out");
 
@@ -161,6 +162,8 @@ public sealed class GenerateClientTaskTests : IDisposable
         var facade = File.ReadAllText(Path.Combine(outDir, "YamlNameClient.cs"));
         Assert.Contains("namespace Meta.Client;", facade);
         Assert.True(File.Exists(Path.Combine(outDir, "Meta.Client.csproj")));
+        // #127
+        Assert.Contains("<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>", File.ReadAllText(Path.Combine(outDir, "Meta.Client.csproj")));
     }
 
     [Fact]

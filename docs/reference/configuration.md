@@ -204,12 +204,16 @@ targets:
     options:
       rootNamespace: MyCompany.Client # namespace + csproj/assembly name
       clientName: MyCompany           # MyCompanyClient, AddMyCompanyClient(), ...
+      packageVersions:                # versions of the generated csproj's packages
+        Microsoft.AspNetCore.SignalR.Client: 8.0.11
 ```
 
 | Option | Default | Effect |
 |---|---|---|
 | `rootNamespace` | `<BackendName>.Client` | Root namespace of the generated client; also names the generated `*.csproj` and therefore the assembly/package. Must be dot-separated C# identifiers that are not keywords. |
 | `clientName` | `<BackendName>` (sanitized) | Prefix for the façade (`<Name>Client`, `I<Name>Client`), its options (`<Name>ClientOptions`) and the DI extension (`Add<Name>Client`). Must be a single C# identifier. |
+| `packageVersions` | the generator's floating versions, `8.0.*` ([What the project needs](dotnet-client.md#what-the-project-needs)) | A mapping of a package the generated project references to the `Version` it gets: `Microsoft.AspNetCore.SignalR.Client`, `Microsoft.Extensions.Options`, `Microsoft.Extensions.DependencyInjection.Abstractions`, `System.Text.Json`, `Microsoft.Bcl.AsyncInterfaces` (in any case). A version (`8.0.11`), a floating version (`8.0.*`) or a range (`"[8.0.11]"`, `"[8.0.1, 9.0)"`; quote it in YAML). A package that is not listed keeps the generator's version. |
+| `centralPackageManagement` | `false` | `true`: the generated project names no versions and sets `ManagePackageVersionsCentrally` to `true`, so the versions are the `PackageVersion` items of the `Directory.Packages.props` of the repository it is generated into; that file needs one for each package above. Cannot be combined with `packageVersions`. |
 
 With MSBuild, the `RootNamespace`/`ClientName` metadata on the `SignWeaveBackend` item wins
 over these options, because it lives in the consuming project while `signweave.yaml` is shared
@@ -241,5 +245,5 @@ hubs the output is then that of the `typescript` adapter.
 ### Validation
 
 Options are validated when the config loads: an unknown key, an empty value, a value that is a list or a
-mapping, an invalid name, a `restWrappers` that is not `true` or `false`, or options on a
+mapping, an invalid name, a `restWrappers` or `centralPackageManagement` that is not `true` or `false`, a `packageVersions` that is no mapping, names a package the project does not reference or gives no version, `packageVersions` together with `centralPackageManagement: true`, or options on a
 target whose adapter takes none (`typescript`) fail generation with an error.

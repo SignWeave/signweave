@@ -94,6 +94,8 @@ public sealed class GenerateAgainstSampleBackendTests : IDisposable
                 options:
                   rootNamespace: Contoso.Client
                   clientName: Contoso
+                  packageVersions:
+                    Microsoft.AspNetCore.SignalR.Client: 8.0.11
             """);
         var outDir = Path.Combine(_outputDir, "out");
         var stdout = new StringWriter();
@@ -113,6 +115,8 @@ public sealed class GenerateAgainstSampleBackendTests : IDisposable
         Assert.Contains("namespace Contoso.Client;", facade);
         Assert.Contains("public sealed class ContosoClient : IContosoClient", facade);
         Assert.False(File.Exists(Path.Combine(outDir, "SampleBackendClient.cs")));
+        // #127
+        Assert.Contains("<PackageReference Include=\"Microsoft.AspNetCore.SignalR.Client\" Version=\"8.0.11\" />", await File.ReadAllTextAsync(Path.Combine(outDir, "Contoso.Client.csproj")));
     }
 
     [Theory]

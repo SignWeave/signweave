@@ -222,9 +222,9 @@ public sealed class EnumWireRoundTripTests
     }
 
     [Theory]
-    [InlineData(true, "9.0.*")]
-    [InlineData(false, "8.0.*")]
-    public void Client_Project_Takes_System_Text_Json_9_Only_When_Member_Names_Are_Emitted(bool memberNames, string version)
+    [InlineData(true, "9.0.*", "9.0.*")]
+    [InlineData(false, "8.0.*", "8.0.*")]
+    public void Client_Project_Takes_System_Text_Json_9_Only_When_Member_Names_Are_Emitted(bool memberNames, string version, string asyncInterfaces)
     {
         var shipping = memberNames ? Shipping : Shipping with { Members = [Shipping.Members[0], Shipping.Members[1]] };
         var csproj = CsprojEmitter.Emit(ModelOf(optionsConvertEnums: true, shipping), new GeneratorOptions
@@ -236,7 +236,7 @@ public sealed class EnumWireRoundTripTests
 
         Assert.Contains($"<PackageReference Include=\"System.Text.Json\" Version=\"{version}\" />", csproj);
         // STJ 9 requires Microsoft.Bcl.AsyncInterfaces 9 on netstandard2.0 (NU1605 otherwise).
-        Assert.Contains($"<PackageReference Include=\"Microsoft.Bcl.AsyncInterfaces\" Version=\"{version}\" />", csproj);
+        Assert.Contains($"<PackageReference Include=\"Microsoft.Bcl.AsyncInterfaces\" Version=\"{asyncInterfaces}\" />", csproj);
         Assert.Equal(memberNames, csproj.Contains("'$(TargetFramework)' == 'net8.0'", StringComparison.Ordinal));
     }
 }

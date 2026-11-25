@@ -115,6 +115,7 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
                 RootNamespace = rootNamespace,
                 ClientName = clientName,
                 RestWrappers = WrapperTargetOptions.From(consumer).RestWrappers,
+                DotNet = DotNetTargetOptions.From(consumer),
             });
 
             // Idempotent: unchanged files and an unchanged manifest are not rewritten. Files the

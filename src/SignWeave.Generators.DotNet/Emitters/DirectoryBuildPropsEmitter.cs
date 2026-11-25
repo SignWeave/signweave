@@ -26,10 +26,17 @@ internal static class DirectoryBuildPropsEmitter
         + "  </PropertyGroup>\n"
         + "</Project>\n";
 
+    // With central package management the versions come from the repository's
+    // Directory.Packages.props, which MSBuild imports on its own; the csproj switches it on (#127).
+    private const string CentralContent =
+        "<Project>\n"
+        + "  <!-- Isolate the generated client from properties inherited from the consumer's repo.\n"
+        + "       Its package versions come from the repository's Directory.Packages.props. -->\n"
+        + "</Project>\n";
+
     public static EmittedFile Emit(Model model, GeneratorOptions options)
     {
         _ = model;
-        _ = options;
-        return new EmittedFile("Directory.Build.props", Content);
+        return new EmittedFile("Directory.Build.props", options.CentralPackageManagement ? CentralContent : Content);
     }
 }

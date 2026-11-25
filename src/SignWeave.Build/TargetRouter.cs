@@ -21,6 +21,9 @@ internal sealed record RouteOptions
 
     /// <summary>The <c>restWrappers</c> target option of the vue and react adapters.</summary>
     public bool RestWrappers { get; init; } = true;
+
+    /// <summary>The <c>packageVersions</c> and <c>centralPackageManagement</c> target options of the dotnet adapter (#127).</summary>
+    public DotNetTargetOptions DotNet { get; init; } = new();
 }
 
 internal static class TargetRouter
@@ -57,6 +60,8 @@ internal static class TargetRouter
                 GeneratorVersion = options.GeneratorVersion,
                 RootNamespace = options.RootNamespace ?? $"{options.SourceProjectName}.Client",
                 ClientName = options.ClientName,
+                PackageVersions = options.DotNet.PackageVersions,
+                CentralPackageManagement = options.DotNet.CentralPackageManagement,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             _ => throw new ArgumentException($"Unknown target '{target}'. Supported: typescript, dotnet, vue, react.", nameof(target)),
