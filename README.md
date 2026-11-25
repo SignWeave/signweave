@@ -96,7 +96,9 @@ signweave generate --project path/to/Backend.csproj --target typescript --out pa
 Everything is under [`docs/`](docs/README.md):
 
 - **[Getting started](docs/getting-started.md)**: from an existing backend to the first typed call, for TypeScript, Vue, React and .NET.
+- **[What SignWeave is for](docs/use-cases.md)**: where it fits, where it does not, and what adopting it costs.
 - **[Feature overview](docs/features.md)**: what is supported for which target, what is partial, what is planned.
+- **[Frequently asked questions](docs/faq.md)**: short answers, with links to the details.
 - **Guides**: [response arms](docs/guides/responses.md), [query objects](docs/guides/query-objects.md), [files](docs/guides/files.md), [hubs](docs/guides/hubs.md), [signing in and bearer tokens](docs/guides/authentication.md), [gating CI](docs/guides/ci.md), [moving over step by step](docs/guides/migration.md).
 - **[Reference](docs/README.md#reference)**: `signweave.yaml`, the CLI and MSBuild, diagnostics, and how each part of a backend is mapped.
 - **[Architecture decision records](docs/adr/README.md)**: why it behaves as it does.

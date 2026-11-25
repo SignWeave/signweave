@@ -10,7 +10,7 @@ import type { Note } from "./generated/schema";
 import { watchNotes } from "./hub";
 import { createLibraryAdapter, type HttpLibrary } from "./own-adapter";
 import { yellowNotes } from "./query";
-import { addNote, describeUnexpected, findNote, listWithTimeout, reportTitle } from "./responses";
+import { addNote, describeUnexpected, findNote, listWithTimeout, noteTitle, reportTitle, ResultError, valueOrThrow } from "./responses";
 
 function expect(condition: unknown, what: string): asserts condition {
     if (!condition) throw new Error(`Example failed: ${what}`);
@@ -44,6 +44,14 @@ async function main(): Promise<void> {
     expect((await findNote(notes, 999)) === undefined, "the 404 arm");
     const withoutToken = createNotesClient(createHttpAdapter({ baseUrl: backendUrl }));
     expect(await findNote(withoutToken, added.id).then(() => false, (e: Error) => e.message === "Sign in first."), "the 401 arm");
+    // "Just the value or throw": a helper of the project's own (the FAQ).
+    expect((await noteTitle(notes, added.id)) === "Milk", "valueOrThrow: the body of the 2xx arm");
+    const missing: unknown = await noteTitle(notes, 999).then(() => undefined, (e: unknown) => e);
+    expect(missing instanceof ResultError && missing.result.status === 404, "valueOrThrow: the 404 arm throws");
+    const denied: unknown = await noteTitle(withoutToken, added.id).then(() => undefined, (e: unknown) => e);
+    expect(denied instanceof ResultError && denied.result.status === 401, "valueOrThrow: the 401 arm throws");
+    const firstPage = await valueOrThrow(notes.list({}));
+    expect(firstPage.total === 1 && firstPage.items[0]?.title === "Milk", "valueOrThrow: the 2xx body keeps its type");
     expect(describeUnexpected({ status: 502, body: "Bad Gateway" }) === "HTTP 502: Bad Gateway", "the catch-all arm, text");
     expect(describeUnexpected({ status: 500, body: "{}", json: { message: "down" } }) === "down", "the catch-all arm, JSON");
 

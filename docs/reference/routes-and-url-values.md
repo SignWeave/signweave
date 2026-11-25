@@ -33,7 +33,7 @@ An action's route is what attribute routing makes of its `[Route]` and its HTTP 
 - **`[Route]` gives the template,** and the HTTP method attributes without a template of their own give the method. A template that starts with `/` or `~/` replaces the controller's route.
 - **Several routes, one method:** an action has one client method, for its first route in the order of the attributes that has an HTTP method. The other routes reach the same action. Warning `SW2014` names the routes the client does not call.
 - **No HTTP method:** ASP.NET Core answers every method for such an action, and nothing says which one a client is to send. The action is left out, with warning `SW2015`. Add `[HttpGet]`, `[HttpPost]` or the attribute of the method it is for; mark a public method that is no action `[NonAction]`.
-- **Conventional routing** (`MapControllerRoute`) is not read: an action that no attribute route reaches is not part of a client, without a warning.
+- **Conventional routing** (`MapControllerRoute`) is not read: an action that no attribute route reaches is not part of a client. Warning `SW2031` names it when it has an HTTP method attribute ([below](#where-a-parameter-is-read-from)).
 
 ### Overloaded actions
 

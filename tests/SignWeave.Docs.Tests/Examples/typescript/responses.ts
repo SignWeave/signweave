@@ -65,3 +65,41 @@ export async function reportTitle(baseUrl: string, id: number): Promise<string> 
     return result.body.title;                                   // Report
 }
 // docs:end global-arm
+
+// docs:begin value-or-throw
+/** A result of a generated method, as far as this helper looks at it. */
+type AnyResult = { status: number; body?: unknown; unexpected?: boolean };
+
+/** The arms of a result that have a 2xx status. */
+type Success<R> = R extends { status: infer S extends number; unexpected?: false }
+    ? (`${S}` extends `2${number}` ? R : never)
+    : never;
+
+/** The body of such an arm; undefined for an arm without one. */
+type Value<A> = A extends unknown ? ("body" extends keyof A ? A["body"] : undefined) : never;
+
+/** Thrown for every arm that is not a 2xx arm; `result` is that arm. */
+export class ResultError extends Error {
+    readonly result: AnyResult;
+
+    constructor(result: AnyResult) {
+        super(`HTTP ${result.status}`);
+        this.name = "ResultError";
+        this.result = result;
+    }
+}
+
+/** The body of the 2xx arm, or a ResultError for any other arm. */
+export async function valueOrThrow<R extends AnyResult>(call: Promise<R>): Promise<Value<Success<R>>> {
+    const result = await call;
+    if (result.unexpected || result.status < 200 || result.status > 299) throw new ResultError(result);
+    return result.body as Value<Success<R>>;
+}
+// docs:end value-or-throw
+
+// docs:begin value-or-throw-use
+export async function noteTitle(notes: NotesClient, id: number): Promise<string> {
+    const note = await valueOrThrow(notes.get(id));     // Note; a 404, a 401 or any other status throws
+    return note.title;
+}
+// docs:end value-or-throw-use

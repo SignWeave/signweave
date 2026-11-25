@@ -13,8 +13,8 @@ namespace SignWeave.Docs.Tests;
 /// a region's text.
 /// </para>
 /// <para>
-/// In the guides every code example has to be a snippet. In the reference and the README a block
-/// may instead be marked as an illustration, <c>&lt;!-- illustration: what it shows --&gt;</c>:
+/// In the guides every code example has to be a snippet. In the reference, the README, the FAQ
+/// and the page on use cases a block may instead be marked as an illustration, <c>&lt;!-- illustration: what it shows --&gt;</c>:
 /// source that shows a pattern, or an excerpt of generated output, which no region can provide.
 /// </para>
 /// </summary>
@@ -73,6 +73,8 @@ public sealed partial class DocsSnippetTests
             .Select(file => (File: file, Illustrations: false))
             .Concat(Directory.EnumerateFiles(Path.Combine(Root, "docs", "reference"), "*.md")
                 .Append(Path.Combine(Root, "README.md"))
+                .Append(Path.Combine(Root, "docs", "faq.md"))
+                .Append(Path.Combine(Root, "docs", "use-cases.md"))
                 .Select(file => (File: file, Illustrations: true)))
             .ToList();
 

@@ -1,0 +1,198 @@
+[Documentation](README.md) › Frequently asked questions
+
+# Frequently asked questions
+
+Short answers to what new users ask, each with a link to the page that has the detail. Whether SignWeave fits your project at all is the subject of [What SignWeave is for](use-cases.md).
+
+- [Getting started](#getting-started)
+- [Generated code](#generated-code)
+- [Requests](#requests)
+- [Responses and errors](#responses-and-errors)
+- [Authentication](#authentication)
+- [SignalR](#signalr)
+- [Build and CI](#build-and-ci)
+- [Troubleshooting](#troubleshooting)
+
+## Getting started
+
+### Which .NET and Node.js versions do I need?
+
+Generating needs the **.NET 10 SDK**: the tool and the build task run on .NET 10. Generating does not need Node.js. The generated TypeScript adapter needs `fetch`, `AbortSignal` and `ReadableStream`, which current browsers and Node.js 18 or later have. The Vue code is for Vue 3 and the React code for React 18 or later. The generated .NET client targets `netstandard2.0`, `net8.0` and `net10.0`. See [Platforms](features.md#platforms).
+
+### Where do I get the packages?
+
+From the GitHub Packages registry of the SignWeave repository, not from nuget.org. The registry asks for a token of an account with read access to that repository, also on a build server. nuget.org has the versions up to 1.0.0-alpha.5 only, so name the version when you install. See [Getting the packages](reference/cli-and-msbuild.md#getting-the-packages).
+
+### Why does generation need the backend built?
+
+SignWeave reads the backend's own source, but it reads the projects the backend references from their compiled assemblies. Without a build those are missing, and the run reports warning `SW9001` or `SW9002` and may give an incomplete client. Run `dotnet build` for the backend once before the first run, and in CI before every run. See [Project loading](diagnostics.md#project-loading-sw9xxx).
+
+### Does it work with minimal APIs?
+
+No. Endpoints mapped with `MapGet`, `MapPost` and the like are not read; only controllers and hubs are. A backend that has such endpoints gets warning `SW2021`, once, with their number and the first routes, and no client method for any of them. Move the endpoints a client calls into a controller, or call them by hand, and accept `SW2021 MinimalApis` in the warnings baseline for the rest, such as a health check. No issue is open for reading minimal APIs.
+
+### Does it work with Nuxt?
+
+Not tested: there is no Nuxt sample and no test with Nuxt, and no issue is open for it. What can be said from the generated code: the `vue` output is plain TypeScript that imports `vue` and, for hubs, `@microsoft/signalr`, and the shipped adapter needs `fetch`. Two things to watch when code runs on a server as well. `baseUrl: ""` means the page's own origin, which a server does not have, so pass the backend's address there. And a hub composable connects as soon as it is called; pass `autoConnect: false` and call `start()` in the browser. See [Getting started with Vue](getting-started.md#vue) and [Hub clients](reference/hub-clients.md).
+
+### Does it work with API versioning?
+
+There is no support made for it, and no issue is open for it. A version that is written into the route (`api/v1/orders`) is part of the path like any other text. A version placeholder (`v{version:apiVersion}`) that no parameter of the action fills is sent as written, with warning `SW2012`. Of two actions with the same HTTP method and route that only an API version tells apart, the first has a client method and the others have none (`SW2017`). See [Overloaded actions](reference/routes-and-url-values.md#overloaded-actions).
+
+## Generated code
+
+### Is it safe to edit generated files?
+
+No. Every run writes every generated file again, so an edit is lost with the next run, and `--check` reports the file as changed. Hand-written files can live in the same folder: a run only deletes files it wrote itself, which it tracks in `.signweave-manifest.json`. To change what is generated, change the backend, use the attributes `[ClientRename]`, `[ClientInclude]` and `[ClientExclude]`, or set a key in `signweave.yaml`. See [Generated output](reference/generated-output.md).
+
+### What is an `Input` type?
+
+The TypeScript, Vue and React clients generate a type twice when it is sent and received and the two shapes differ. `Customer` is what you receive, `CustomerInput` is what you send. They differ when the server writes a property it never reads, such as a computed one, or when a key may be left out of a request but is always in a response. What you received can be sent back without a cast. The .NET client has one record per type. See [Request and response shapes](reference/request-and-response-shapes.md).
+
+### Why is a response field `T | null` and not optional?
+
+Because the server writes the key. System.Text.Json writes a `null` property as `"note": null`; it does not leave the key out. So `string? Note` is `note: string | null` in what you receive, and a check for `undefined` would never be true. The field is optional only where the server can leave the key out, through an ignore condition such as `DefaultIgnoreCondition = WhenWritingNull`. In a request the same field is optional (`note?: string | null`), because the server reads a payload without the key. See [Optional fields](reference/request-and-response-shapes.md#optional-fields).
+
+### Why is my enum a number? Why is it a string?
+
+The client has the enum as the server writes it. Without a string converter System.Text.Json writes a number, so the enum is a const object with numbers in TypeScript and a plain `enum` in .NET. With a `JsonStringEnumConverter` (in the options, on the enum or on a property) it is a union of the wire names, in the converter's naming policy: `"nextDay"` under camelCase, not `"NextDay"`. If the server writes names and the client has numbers, the converter is registered where SignWeave cannot see it; `serialization.rest.enumNaming` in `signweave.yaml` then says that the enums are strings, and in which policy. See [Serialization settings](reference/serialization.md#what-is-detected).
+
+### Why is `byte[]` a string?
+
+System.Text.Json writes and reads a `byte[]` as one Base64 string, not as an array of numbers. So in TypeScript the type is `string`, and it holds the Base64 text; convert with `atob` and `btoa`. The same holds for `ReadOnlyMemory<byte>` and `Memory<byte>`, and for a `byte[]` in a query or a form. The .NET client has a `byte[]`. Other collections of bytes, such as `List<byte>`, are arrays of numbers. See [Serialization settings](reference/serialization.md#what-is-detected).
+
+### Why did a type disappear from `schema.ts`?
+
+A type is generated when something that is generated references it: an operation, a hub method or another generated type. When you exclude the controller or the action that used it, or the action no longer uses it, the type goes with it. To keep it, put `[ClientInclude]` on the type, or name it with its full name in the target's `include` list. If the type is still referenced but typed `unknown`, that is warning `SW4002`: the type is outside the `include` list, excluded, or comes from a package. See [Leaving out single controllers and hubs](reference/configuration.md#leaving-out-single-controllers-and-hubs).
+
+### How do I leave a controller or a type out?
+
+In the configuration, with a pattern in the target's `exclude` list that matches the full name: one class (`MyCompany.Api.OrdersController`) or a namespace (`MyCompany.Internal.**`). In the source, with `[ClientExclude]` on a controller, a hub, an action, a hub method or a type, for every target or for the targets it names. A single property cannot be left out of a type: `[JsonIgnore]` keeps it off the wire, and a filter for members in `signweave.yaml` does not exist yet (#84). See [Filters](reference/configuration.md#filters-include-and-exclude).
+
+## Requests
+
+### Why are my paths capitalised?
+
+`[Route("api/[controller]")]` on `OrdersController` gives `/api/Orders`: the token is replaced by the class name as it is written. ASP.NET Core matches paths without regard to case, so the request arrives. If the backend sets `RouteOptions.LowercaseUrls` and you want the same paths in the client, set `routeOptions.lowercaseUrls: true` in `signweave.yaml`; the setting is not detected from `Program.cs`. See [Lower-case paths](reference/routes-and-url-values.md#lower-case-paths-routeoptionslowercaseurls).
+
+### How do I abort a request?
+
+In TypeScript every generated REST method takes the options of the call as its last parameter, and `signal` aborts the request: `notes.list({}, { signal: AbortSignal.timeout(5000) })`. An aborted call throws what `fetch` throws. In .NET every method takes a `CancellationToken` as its last parameter. See [Aborting a call](guides/responses.md#aborting-a-call).
+
+### Can I use my own HTTP library, such as axios?
+
+Yes. The TypeScript clients send through an `HttpAdapter`, an interface with one method, and nothing imports the shipped adapter unless you do. Implement it on your library and pass it to `create<Controller>Client`. Three things matter: a status that is not 2xx has to come back as a response, not as an exception; the response has to report its real `Content-Type`; and a `FormData` body has to go out without a `Content-Type` of yours. See [Writing your own adapter](reference/http-adapter.md#writing-your-own-adapter), which has an example for a library that is not `fetch`.
+
+### How do I send a header that an action reads with `[FromHeader]`?
+
+Not through the method yet: a `[FromHeader]` parameter is not a parameter of the client method (#240). Until then, send the header for every request of an adapter: `headers` of `createHttpAdapter` in TypeScript, `ConfigureHttpClient` in the options of the .NET façade. A client is created per controller, so a controller that needs another header can get an adapter of its own. See [The TypeScript HTTP adapter](reference/http-adapter.md) and [The .NET client](reference/dotnet-client.md#the-façade-and-its-options).
+
+## Responses and errors
+
+### Why does a call return `{ status, body }` instead of the value?
+
+Because the operation can answer in more than one way. An operation with one response arm returns its value and throws for a status that is not 2xx. An operation with several arms returns a result that carries the status, and does not throw for a status: each arm has its own typed body, and the compiler makes you look at the 404 or the 401. In TypeScript, rule out the catch-all arm first (`if (result.unexpected) …`), then `result.status` narrows the type of `result.body`. In .NET the result is a record with one nested record per status. See [Call an endpoint and handle its response arms](guides/responses.md).
+
+### How do I get "just the value or throw"?
+
+SignWeave generates no helper for that. In TypeScript a project writes it once; this is the project's own code, not part of the generated output:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#value-or-throw -->
+```ts
+/** A result of a generated method, as far as this helper looks at it. */
+type AnyResult = { status: number; body?: unknown; unexpected?: boolean };
+
+/** The arms of a result that have a 2xx status. */
+type Success<R> = R extends { status: infer S extends number; unexpected?: false }
+    ? (`${S}` extends `2${number}` ? R : never)
+    : never;
+
+/** The body of such an arm; undefined for an arm without one. */
+type Value<A> = A extends unknown ? ("body" extends keyof A ? A["body"] : undefined) : never;
+
+/** Thrown for every arm that is not a 2xx arm; `result` is that arm. */
+export class ResultError extends Error {
+    readonly result: AnyResult;
+
+    constructor(result: AnyResult) {
+        super(`HTTP ${result.status}`);
+        this.name = "ResultError";
+        this.result = result;
+    }
+}
+
+/** The body of the 2xx arm, or a ResultError for any other arm. */
+export async function valueOrThrow<R extends AnyResult>(call: Promise<R>): Promise<Value<Success<R>>> {
+    const result = await call;
+    if (result.unexpected || result.status < 200 || result.status > 299) throw new ResultError(result);
+    return result.body as Value<Success<R>>;
+}
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#value-or-throw-use -->
+```ts
+export async function noteTitle(notes: NotesClient, id: number): Promise<string> {
+    const note = await valueOrThrow(notes.get(id));     // Note; a 404, a 401 or any other status throws
+    return note.title;
+}
+```
+
+Use it for a method that returns a result; a method with one arm returns its value already. In .NET the same is one pattern match per call, as in the guides: `await client.Rest.Notes.ListAsync(filter) is NotesListResult.Ok ok ? ok.Value : throw …`. See [Send a query object](guides/query-objects.md#net) for that line in context.
+
+### Why does my method have a 400 arm I never declared, and how do I switch it off?
+
+A controller with `[ApiController]` answers a request that model binding refuses with a 400 and a `ValidationProblemDetails`, before the action runs. SignWeave derives that arm for the operations whose request is validated: those with a body, a form, a query object, a required text or a validation attribute. Such a method returns a result even when the action declares one response. `responses.invalidModelState: none` in `signweave.yaml` removes the arm everywhere; the 400 then arrives as an exception or in the catch-all arm. A backend that sets `SuppressModelStateInvalidFilter = true` gets no arm without the key. See [400 from model validation](reference/responses.md#400-from-model-validation).
+
+### How do I download a large file without holding it in memory?
+
+A download returns a file response when the headers are in, and nothing of the body is read until you ask. In TypeScript, `blob()` holds the whole file in memory; `stream()` gives the body as a stream, for example `await file.stream().pipeTo(target)`. In .NET, `FileResponse.Content` is a stream; copy it to its target and dispose the `FileResponse`. Uploads have no streaming or progress API yet (#185). See [Upload and download a file](guides/files.md#download).
+
+## Authentication
+
+### How do I send a bearer token and refresh it after a 401?
+
+TypeScript, Vue and React: the shipped adapter takes `headers`, a function that is asked for every request, and `onUnauthorized`, which is called when a response is 401. Renew the token there and resolve to `true`: the request is sent once more with fresh headers. Requests that fail at the same time share one call. Use an adapter without a token for the client that signs in and renews. .NET: `AccessTokenProvider` in the options gives the token for every request; there is no counterpart to `onUnauthorized`, so renew and call again when you get the 401 arm. See [Sign in and send a bearer token](guides/authentication.md).
+
+### Why does my method have a 401 arm I never declared?
+
+The action, its controller or a base class is under `[Authorize]`, or the backend requires authorization for its controllers with a fallback policy or `RequireAuthorization`. The middleware answers 401 before the action runs, so no action declares it; SignWeave derives the arm. A policy or a role adds a 403 arm, and `[AllowAnonymous]` removes both. See [401 and 403 from `[Authorize]`](reference/responses.md#401-and-403-from-authorize).
+
+## SignalR
+
+### How do I give a hub connection its token?
+
+A hub connection does not use the HTTP adapter. In TypeScript the token goes to SignalR when you build the connection: `withUrl(url, { accessTokenFactory })`. The Vue composable and the React hook take `accessTokenFactory` as an option. The .NET façade uses `AccessTokenProvider` for hubs as well; a connection reads its token when it connects, so call `RestartAsync()` after the token changed. `[Authorize]` on a hub is not reflected in the clients (#46). See [Subscribe to a hub](guides/hubs.md).
+
+### Why does my hub client have no events?
+
+Events are the methods of the hub's receiver interface: `TClient` of `Hub<TClient>`, or the interface that `[HubReceiver(typeof(…))]` names on a plain `Hub`. A plain `Hub` without either gets a client with its methods and no events. `[HubSendEvent]` is not read yet (#63), and events of a base receiver interface are dropped (#69). See [What is read from a hub](reference/hub-clients.md#what-is-read-from-a-hub).
+
+### Can I call a streaming hub method?
+
+Not through the generated client yet (#80). A hub method that returns a stream is left out, with warning `SW3002`; the hub's other methods are generated. A stream parameter is untyped, with `SW3003`. Call such a method with SignalR's own API on a connection of yours. See [Streams](reference/hub-clients.md#streams).
+
+## Build and CI
+
+### How do I check in CI that the committed client is current?
+
+Build the backend, then run the command that generates with `--check`. It writes nothing, compares what it would write with the output folder, and exits with 1 when a file is changed, missing or stale. Use the same SignWeave version as locally, for example pinned as a local tool: a generated file names the version that wrote it. `--check` is a flag of the CLI; `SignWeave.Build` has no counterpart. See [Is the committed client up to date?](reference/cli-and-msbuild.md#is-the-committed-client-up-to-date---check).
+
+### What does warning SWxxxx mean, and how do I accept one in CI?
+
+A warning says that the client is less complete or less exact than the server at one place: an action whose response could not be read, a member that cannot be sent. Every code is in [Diagnostics](diagnostics.md), with what to do about it. By default a run succeeds with warnings. `--warnings-as-errors` fails it on any warning. `--warnings-baseline <file>` accepts the warnings the file lists, one `CODE subject` per line, and fails on any other; `--update-warnings-baseline` writes the file from the current warnings. With `SignWeave.Build`, use MSBuild's `MSBuildWarningsAsErrors` and `MSBuildWarningsAsMessages` with the codes. See [Gate CI](guides/ci.md#warnings).
+
+## Troubleshooting
+
+### Why does `--check` fail although nothing changed?
+
+The output names the reason. Files that differ `(only the line that names the tool version)` were written by another SignWeave version: use the same version locally and in CI. Files that differ `(only line endings: CRLF on disk, LF generated)` were converted by git on checkout: add a `.gitattributes` line such as `path/to/generated/** text eol=lf`. A backend that was not built before the run can differ too. See [`--check`](reference/cli-and-msbuild.md#is-the-committed-client-up-to-date---check).
+
+### Why do the property names in the client have the wrong case?
+
+SignWeave reads the naming policy from the calls that configure the backend's serializer (`AddControllers`, `AddJsonOptions`). If they are in another project than the one `--project` names, it finds none, takes the names as written in C# and reports warning `SW1001`. A policy class of your own cannot be evaluated either (`SW1003`). In both cases, say what the server does with `serialization.rest.propertyNaming` in `signweave.yaml`. A controller action that returns `TypedResults` writes with the HTTP JSON options instead; configure both alike (`SW1002`). See [Serialization settings](reference/serialization.md).
+
+## See also
+
+- [What SignWeave is for, and what it is not for](use-cases.md)
+- [Feature overview](features.md): every gap, with its issue.
+- [Troubleshooting](reference/troubleshooting.md): messages of the tool and what to do.

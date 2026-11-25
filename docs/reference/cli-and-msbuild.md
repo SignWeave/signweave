@@ -6,7 +6,7 @@ SignWeave runs in two ways: as a command-line tool (`SignWeave.Cli`), and as a t
 
 ## Getting the packages
 
-While SignWeave is in alpha, its packages are published to the GitHub Packages registry of the `SignWeave/signweave` repository, not to nuget.org. The packages are private: you need read access to the repository, and NuGet needs a token even to install.
+While SignWeave is a pre-release, its packages are published to the GitHub Packages registry of the `SignWeave/signweave` repository, not to nuget.org. The packages are private: you need read access to the repository, and NuGet needs a token even to install.
 
 1. Create a personal access token (classic) with the `read:packages` scope, for a GitHub account that has read access to the repository.
 2. Add the source once per machine, from a directory **outside a SignWeave checkout**:

@@ -4,8 +4,10 @@ SignWeave reads the C# source of an ASP.NET Core backend and generates typed cli
 
 ## Overview
 
+- **[What SignWeave is for, and what it is not for](use-cases.md):** where it fits, where it does not, how it compares with other ways to get a client, and what adopting it costs.
 - **[Feature overview](features.md):** what is supported for which target, what is partial, and what is planned.
 - **[Pitfall reference](pitfall-reference.md):** where a client's types typically differ from what is on the wire, and what SignWeave does about each case.
+- **[Frequently asked questions](faq.md):** short answers to what new users ask, each with a link to the page that has the detail.
 - **[Glossary](../CONTEXT.md):** the words these pages use: target, adapter, response arm, query object, wire name and the others.
 
 ## Getting started
