@@ -7,8 +7,8 @@ namespace SignWeave.Roslyn.Extraction;
 
 /// <summary>
 /// Maps a <see cref="HubDiscovery"/> to a <see cref="HubContract"/>: hub class
-/// → ServerMethods (public methods declared on the hub itself), and optional
-/// receiver interface → ReceiverMethods (every interface method).
+/// → ServerMethods (the methods SignalR lets a client invoke, inherited ones included), and
+/// optional receiver interface → ReceiverMethods (its methods and those of its base interfaces).
 /// </summary>
 internal static class HubExtractor
 {
@@ -69,7 +69,7 @@ internal static class HubExtractor
             if (left.Contains(member))
                 continue;
 
-            var built = BuildHubMethod(member, registry, filter, classDecision, warnings: warnings);
+            var built = BuildHubMethod(member, registry, filter, classDecision, warnings: warnings, hub: hub);
             if (built is not null)
                 methods.Add(built);
         }
@@ -78,32 +78,78 @@ internal static class HubExtractor
     }
 
     /// <summary>
-    /// The methods of a hub a client can invoke, in the order of their declarations: the public
-    /// instance methods the hub class declares, without the overrides of the lifecycle methods
-    /// of <c>Hub</c>.
+    /// The methods of a hub a client can invoke, as SignalR finds them (<c>HubReflectionHelper</c>,
+    /// #69): the public instance methods of the hub class and of its base classes up to
+    /// <c>Hub</c>, an overridden method once, in its most derived form. Left out are an override of
+    /// a method of <c>object</c> (<c>ToString</c>) or of <c>Hub</c> (<c>OnConnectedAsync</c>), and
+    /// the implementation of <c>IDisposable.Dispose</c>. A method hidden with <c>new</c> stays, as
+    /// it does for SignalR, which then sees two methods of one name.
     /// </summary>
+    /// <remarks>Derived classes first, each in the order of its declarations.</remarks>
     internal static IReadOnlyList<IMethodSymbol> InvocableMethods(INamedTypeSymbol hub)
     {
         var methods = new List<IMethodSymbol>();
-        foreach (var member in hub.GetMembers().OfType<IMethodSymbol>())
+        var overridden = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+        var dispose = DisposeImplementation(hub);
+        for (var type = hub; type is not null && !IsSignalRHub(type); type = type.BaseType)
         {
-            if (member.MethodKind != MethodKind.Ordinary)
-                continue;
-            if (member.IsStatic || member.DeclaredAccessibility != Accessibility.Public)
-                continue;
-            // Only methods declared on this hub class — not inherited from Hub<T>.
-            if (!SymbolEqualityComparer.Default.Equals(member.ContainingType, hub))
-                continue;
-            // Skip overrides of Hub/Hub<T> lifecycle methods (OnConnectedAsync, OnDisconnectedAsync).
-            // Chain-walk rather than name-match so the filter is general and doesn't exclude a
-            // user method that happens to share a lifecycle name but is NOT an override.
-            if (member.IsOverride && IsHubLifecycleOverride(member))
-                continue;
+            foreach (var member in type.GetMembers().OfType<IMethodSymbol>())
+            {
+                if (member.MethodKind != MethodKind.Ordinary)
+                    continue;
+                if (member.IsStatic || member.DeclaredAccessibility != Accessibility.Public)
+                    continue;
+                // A more derived class overrides it: SignalR calls that one.
+                if (overridden.Contains(member.OriginalDefinition))
+                    continue;
+                for (var o = member.OverriddenMethod; o is not null; o = o.OverriddenMethod)
+                    overridden.Add(o.OriginalDefinition);
+                // Chain-walk rather than name-match, so a method that happens to have the name of
+                // a lifecycle method without overriding it stays.
+                if (RootDefinition(member).ContainingType is { } root
+                    && (root.SpecialType == SpecialType.System_Object || IsSignalRHub(root)))
+                {
+                    continue;
+                }
+                if (dispose is not null && SymbolEqualityComparer.Default.Equals(member.OriginalDefinition, dispose.OriginalDefinition))
+                    continue;
 
-            methods.Add(member);
+                methods.Add(member);
+            }
         }
         return methods;
     }
+
+    /// <summary><c>Microsoft.AspNetCore.SignalR.Hub</c> or <c>Hub&lt;T&gt;</c>.</summary>
+    private static bool IsSignalRHub(INamedTypeSymbol type)
+        => type.OriginalDefinition.ToDisplayString() is "Microsoft.AspNetCore.SignalR.Hub" or "Microsoft.AspNetCore.SignalR.Hub<T>";
+
+    /// <summary>The method a method overrides at the top of the chain, or the method itself.</summary>
+    private static IMethodSymbol RootDefinition(IMethodSymbol method)
+    {
+        var root = method;
+        while (root.OverriddenMethod is { } next)
+            root = next;
+        return root;
+    }
+
+    /// <summary>The hub's implementation of <c>IDisposable.Dispose</c>, which SignalR does not call.</summary>
+    private static IMethodSymbol? DisposeImplementation(INamedTypeSymbol hub)
+    {
+        var disposable = hub.AllInterfaces.FirstOrDefault(i => i.SpecialType == SpecialType.System_IDisposable);
+        return disposable?.GetMembers("Dispose").OfType<IMethodSymbol>().FirstOrDefault() is { } dispose
+            ? hub.FindImplementationForInterfaceMember(dispose) as IMethodSymbol
+            : null;
+    }
+
+    /// <summary>
+    /// The events of a receiver interface: its methods and those of the interfaces it extends,
+    /// which SignalR's typed client implements all alike (#69).
+    /// </summary>
+    internal static IEnumerable<IMethodSymbol> ReceiverMethods(INamedTypeSymbol receiverInterface)
+        => new[] { receiverInterface }.Concat(receiverInterface.AllInterfaces)
+            .SelectMany(i => i.GetMembers().OfType<IMethodSymbol>())
+            .Where(m => m.MethodKind == MethodKind.Ordinary);
 
     /// <summary>
     /// The name SignalR calls a hub method or sends an event by: the name of its
@@ -141,43 +187,12 @@ internal static class HubExtractor
             + "is in the client. Give each method a name of its own, with another method name or [HubMethodName].");
     }
 
-    /// <summary>
-    /// Returns <see langword="true"/> when <paramref name="method"/> overrides (directly or
-    /// transitively) a method declared on <c>Microsoft.AspNetCore.SignalR.Hub</c> or
-    /// <c>Microsoft.AspNetCore.SignalR.Hub&lt;T&gt;</c>.
-    /// Chain-walks <see cref="IMethodSymbol.OverriddenMethod"/> rather than matching on name
-    /// so that a user-defined method named <c>OnConnectedAsync</c> that is NOT an override is
-    /// not filtered.
-    /// </summary>
-    private static bool IsHubLifecycleOverride(IMethodSymbol method)
-    {
-        var current = method.OverriddenMethod;
-        while (current is not null)
-        {
-            var containingDisplay = current.ContainingType.OriginalDefinition.ToDisplayString();
-            // The non-generic "Hub" arm catches every real case: OnConnected/DisconnectedAsync are
-            // declared on Hub, so a Hub<T> subclass's override still chains to "...SignalR.Hub". The
-            // "Hub<T>" arm is defensive/forward-looking should a future SignalR declare a virtual
-            // method on Hub<T> itself.
-            if (containingDisplay is "Microsoft.AspNetCore.SignalR.Hub"
-                                  or "Microsoft.AspNetCore.SignalR.Hub<T>")
-            {
-                return true;
-            }
-            current = current.OverriddenMethod;
-        }
-        return false;
-    }
-
     private static IReadOnlyList<HubMethod> ExtractReceiverMethods(
         INamedTypeSymbol receiverInterface, TypeRegistry registry, FilterContext filter, FilterDecision classDecision)
     {
         var methods = new List<HubMethod>();
-        foreach (var member in receiverInterface.GetMembers().OfType<IMethodSymbol>())
+        foreach (var member in ReceiverMethods(receiverInterface))
         {
-            if (member.MethodKind != MethodKind.Ordinary)
-                continue;
-
             var built = BuildHubMethod(member, registry, filter, classDecision, forceVoidReturn: true);
             if (built is not null)
                 methods.Add(built);
@@ -188,7 +203,7 @@ internal static class HubExtractor
 
     private static HubMethod? BuildHubMethod(
         IMethodSymbol method, TypeRegistry registry, FilterContext filter, FilterDecision classDecision,
-        bool forceVoidReturn = false, ICollection<SignWeaveDiagnostic>? warnings = null)
+        bool forceVoidReturn = false, ICollection<SignWeaveDiagnostic>? warnings = null, INamedTypeSymbol? hub = null)
     {
         // Apply the method-level filter: a [ClientExclude] on this hub method (or an inherited
         // class-level exclude) skips it entirely — mirroring how an excluded hub returns null.
@@ -202,7 +217,7 @@ internal static class HubExtractor
         // streams those.
         if (!forceVoidReturn && ResultStreamItem(method) is not null)
         {
-            warnings?.Add(BuildStreamResultDiagnostic(method));
+            warnings?.Add(BuildStreamResultDiagnostic(hub, method));
             return null;
         }
 
@@ -219,7 +234,7 @@ internal static class HubExtractor
                 // (Receiver-interface methods — forceVoidReturn — are client-side handlers, not
                 // server hub methods, so the injection rule does not apply to them.)
                 if (!forceVoidReturn && ServerOnlyFilter.IsCancellationToken(param))
-                    warnings?.Add(BuildCancellationTokenDiagnostic(method));
+                    warnings?.Add(BuildCancellationTokenDiagnostic(hub, method));
 
                 continue;
             }
@@ -229,7 +244,7 @@ internal static class HubExtractor
             // it would be sent as an argument, and SignalR counts a stream as none.
             var isStream = !forceVoidReturn && StreamItem(param.Type, orDerivedChannel: false) is not null;
             if (isStream)
-                warnings?.Add(BuildStreamParameterDiagnostic(method, param));
+                warnings?.Add(BuildStreamParameterDiagnostic(hub, method, param));
 
             parameters.Add(new HubParameter
             {
@@ -265,10 +280,20 @@ internal static class HubExtractor
         };
     }
 
-    private static SignWeaveDiagnostic BuildCancellationTokenDiagnostic(IMethodSymbol method)
+    /// <summary>
+    /// The hub a warning about a method is for: the hub that is generated, also for a method it
+    /// has from a base hub, so that two hubs of one base have warnings of their own (#69).
+    /// </summary>
+    private static string HubName(INamedTypeSymbol? hub, IMethodSymbol method) => (hub ?? method.ContainingType).Name;
+
+    /// <summary>Where an inherited method is declared, for the message: <c> (declared in BaseHub)</c>.</summary>
+    private static string DeclaredIn(INamedTypeSymbol? hub, IMethodSymbol method)
+        => hub is not null && !SymbolEqualityComparer.Default.Equals(hub, method.ContainingType) ? $" (declared in {method.ContainingType.Name})" : "";
+
+    private static SignWeaveDiagnostic BuildCancellationTokenDiagnostic(INamedTypeSymbol? hub, IMethodSymbol method)
     {
-        var hubName = method.ContainingType.Name;
-        return new SignWeaveDiagnostic(DiagnosticCatalog.HubCancellationToken, $"{hubName}.{method.Name}", $"Hub method '{hubName}.{method.Name}' declares a CancellationToken parameter but does "
+        var hubName = HubName(hub, method);
+        return new SignWeaveDiagnostic(DiagnosticCatalog.HubCancellationToken, $"{hubName}.{method.Name}", $"Hub method '{hubName}.{method.Name}'{DeclaredIn(hub, method)} declares a CancellationToken parameter but does "
              + "not return a stream. SignalR injects a CancellationToken only into a hub method that returns a "
              + "stream; everywhere else it treats the parameter as a client wire "
              + "argument, so the generated client omits it and the server expects one more argument than the "
@@ -276,24 +301,24 @@ internal static class HubExtractor
              + "Context.ConnectionAborted inside the method instead.");
     }
 
-    private static SignWeaveDiagnostic BuildStreamResultDiagnostic(IMethodSymbol method)
+    private static SignWeaveDiagnostic BuildStreamResultDiagnostic(INamedTypeSymbol? hub, IMethodSymbol method)
     {
-        var hubName = method.ContainingType.Name;
+        var hubName = HubName(hub, method);
         return new SignWeaveDiagnostic(
             DiagnosticCatalog.HubStreamResult,
             $"{hubName}.{method.Name}",
-            $"Hub method '{hubName}.{method.Name}' returns a stream. The generated clients cannot call such a method yet, "
+            $"Hub method '{hubName}.{method.Name}'{DeclaredIn(hub, method)} returns a stream. The generated clients cannot call such a method yet, "
             + $"so it is left out of the client. Call it on a SignalR connection by the name SignalR knows it by: connection.stream(\"{InvocationName(method)}\", ...) "
             + $"in TypeScript, StreamAsync<T>(\"{InvocationName(method)}\", ...) or StreamAsChannelAsync<T> in .NET.");
     }
 
-    private static SignWeaveDiagnostic BuildStreamParameterDiagnostic(IMethodSymbol method, IParameterSymbol parameter)
+    private static SignWeaveDiagnostic BuildStreamParameterDiagnostic(INamedTypeSymbol? hub, IMethodSymbol method, IParameterSymbol parameter)
     {
-        var hubName = method.ContainingType.Name;
+        var hubName = HubName(hub, method);
         return new SignWeaveDiagnostic(
             DiagnosticCatalog.HubStreamParameter,
             $"{hubName}.{method.Name}",
-            $"Parameter '{parameter.Name}' of hub method '{hubName}.{method.Name}' is a stream. The generated clients have no "
+            $"Parameter '{parameter.Name}' of hub method '{hubName}.{method.Name}'{DeclaredIn(hub, method)} is a stream. The generated clients have no "
             + "type for a stream yet, so the parameter is untyped. Pass the SignalR client's stream object: a signalR.Subject "
             + "in TypeScript, an IAsyncEnumerable<T> or a ChannelReader<T> in .NET.");
     }

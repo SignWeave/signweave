@@ -123,4 +123,78 @@ internal static class HubBackends
             public Task<int> Ping() => Task.FromResult(1);
         }
         """;
+
+    /// <summary>
+    /// #69: methods a hub has from its base classes, and events a receiver interface has from
+    /// the interfaces it extends.
+    /// </summary>
+    public const string Inheritance = Prelude + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+
+            public static void Map(WebApplication app)
+            {
+                app.MapHub<DerivedHub>("/hubs/derived");
+                app.MapHub<PlainHub>("/hubs/plain");
+            }
+        }
+
+        public interface ICommonEvents
+        {
+            Task Notice(string text);
+        }
+
+        public interface IDerivedEvents : ICommonEvents
+        {
+            Task Tick(int n);
+        }
+
+        public abstract class BaseHub<T> : Hub<T> where T : class, ICommonEvents
+        {
+            public Task<string> Join(string group) => Task.FromResult("join " + group);
+            public virtual Task<string> Greet() => Task.FromResult("base greet");
+            public abstract Task<string> Shape();
+            [HubMethodName("named")] public Task<string> WithName() => Task.FromResult("named");
+            [ClientExclude] public Task<string> Skipped() => Task.FromResult("skipped");
+            public static Task<string> Static() => Task.FromResult("static");
+            protected Task<string> Protected() => Task.FromResult("protected");
+            internal Task<string> Internal() => Task.FromResult("internal");
+            public override string ToString() => "base";
+            public Task Announce(string text) => Clients.Caller.Notice(text);
+        }
+
+        public class DerivedHub : BaseHub<IDerivedEvents>
+        {
+            public Task<int> Ping() => Task.FromResult(1);
+            public override Task<string> Greet() => Task.FromResult("derived greet");
+            public override Task<string> Shape() => Task.FromResult("derived shape");
+            public Task Count(int n) => Clients.Caller.Tick(n);
+        }
+
+        public class PlainHub : Hub
+        {
+            public Task<int> Ping() => Task.FromResult(2);
+        }
+        """;
+
+    /// <summary>#69: a method that hides one of a base hub with <c>new</c>.</summary>
+    public const string Hiding = Prelude + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<HidingHub>("/hubs/hiding");
+        }
+
+        public abstract class PlainBase : Hub
+        {
+            public Task<string> Hidden() => Task.FromResult("base hidden");
+        }
+
+        public class HidingHub : PlainBase
+        {
+            public new Task<string> Hidden() => Task.FromResult("derived hidden");
+            public Task<int> Ping() => Task.FromResult(1);
+        }
+        """;
 }

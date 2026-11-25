@@ -165,7 +165,7 @@ A hub connection does not use the HTTP adapter. In TypeScript the token goes to 
 
 ### Why does my hub client have no events?
 
-Events are the methods of the hub's receiver interface: `TClient` of `Hub<TClient>`, or the interface that `[HubReceiver(typeof(…))]` names on a plain `Hub`. A plain `Hub` without either gets a client with its methods and no events. `[HubSendEvent]` is not read yet (#63), and events of a base receiver interface are dropped (#69). See [What is read from a hub](reference/hub-clients.md#what-is-read-from-a-hub).
+Events are the methods of the hub's receiver interface: `TClient` of `Hub<TClient>`, or the interface that `[HubReceiver(typeof(…))]` names on a plain `Hub`. A plain `Hub` without either gets a client with its methods and no events. `[HubSendEvent]` is not read yet (#63); the events of the interfaces a receiver interface extends are events too. See [What is read from a hub](reference/hub-clients.md#what-is-read-from-a-hub).
 
 ### Can I call a streaming hub method?
 

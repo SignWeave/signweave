@@ -63,7 +63,7 @@ internal static class AttributeEffects
                     case IMethodSymbol { MethodKind: MethodKind.Ordinary } method when Renames(method):
                         warnings.Add(Diagnostic(
                             $"{type.ToDisplayString()}.{method.Name}",
-                            "[ClientRename] has no effect on this method: it is no controller action, no method a hub declares itself and no "
+                            "[ClientRename] has no effect on this method: it is no controller action, no method a client can invoke on a hub and no "
                             + "method of a hub's receiver interface, so no client has a method for it."));
                         break;
 

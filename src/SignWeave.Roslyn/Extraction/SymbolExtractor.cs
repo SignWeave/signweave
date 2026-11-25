@@ -273,13 +273,8 @@ public static class SymbolExtractor
 
         foreach (var hub in discovery.Hubs)
         {
-            foreach (var method in hub.HubClass.GetMembers().OfType<IMethodSymbol>())
+            foreach (var method in HubExtractor.InvocableMethods(hub.HubClass))
             {
-                if (method.MethodKind != MethodKind.Ordinary)
-                    continue;
-                if (!SymbolEqualityComparer.Default.Equals(method.ContainingType, hub.HubClass))
-                    continue;
-
                 foreach (var type in HubExtractor.SignatureTypes(method))
                     foreach (var n in CollectNamedTypes(type))
                         if (seen.Add(n))
@@ -292,11 +287,8 @@ public static class SymbolExtractor
                     if (seen.Add(n))
                         yield return n;
 
-                foreach (var method in hub.ReceiverInterface.GetMembers().OfType<IMethodSymbol>())
+                foreach (var method in HubExtractor.ReceiverMethods(hub.ReceiverInterface))
                 {
-                    if (method.MethodKind != MethodKind.Ordinary)
-                        continue;
-
                     foreach (var param in method.Parameters)
                         foreach (var n in CollectNamedTypes(param.Type))
                             if (seen.Add(n))

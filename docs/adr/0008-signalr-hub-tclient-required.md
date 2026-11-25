@@ -47,3 +47,23 @@ Note (state of 1.0.0-alpha.9): the first two paths are implemented. `[HubSendEve
 2. **The client method keeps the C# name** (or its rename). A method name is the client's API, and a wire name such as `"ticks"` or `"order-changed"` need not be an identifier.
 3. **Two methods of one name, compared as SignalR compares them, are left out, with `SW3004`.** SignalR does not start such a hub, so neither could be called, and two client methods of one name do not compile in TypeScript. The hub's other methods are generated.
 4. **A warning that suggests a call of SignalR's own** (`SW3002`) names the method by its invocation name.
+
+## Addendum (2026-11-25): methods of a base hub, events of a base interface (#69)
+
+Only the methods the hub class declared itself were read, and only the receiver interface's own methods, so the methods of a base hub and the events of an interface the receiver interface extends were missing. `HubInheritanceRoundTripTests` pins what SignalR does (`HubReflectionHelper`):
+
+| The hub | SignalR |
+|---|---|
+| a public instance method of a base class, generic (`BaseHub<T> : Hub<T>`) or abstract | calls it |
+| an override (`override Greet()`) | calls the most derived one, under the one name |
+| `[ClientExclude]` on a method | calls it: the attribute is the client's |
+| static, protected, internal | does not call it |
+| an override of `ToString`, `GetHashCode`; `Dispose`, `OnConnectedAsync`, `OnDisconnectedAsync` of `Hub` | does not call it |
+| `new Task<string> Hidden()` over a base hub's `Hidden()` | refuses the hub: reflection lists both, "Duplicate definitions of 'Hidden'" |
+| an event of `ICommonEvents`, which `IDerivedEvents` of `Hub<IDerivedEvents>` extends | sends it under its name |
+
+1. **The server methods are what SignalR finds:** the public instance methods of the hub class and of its base classes up to `Hub`/`Hub<T>`, an overridden method once in its most derived form, without an override of a method of `object` or of `Hub` and without the implementation of `IDisposable.Dispose`. A method hidden with `new` is a second method of its name, so the rule of `SW3004` (addendum above) leaves both out. The IR is unchanged.
+2. **The events are the methods of the receiver interface and of every interface it extends.**
+3. **Attributes are read where they stand:** `[ClientRename]`, `[ClientExclude]` and `[HubMethodName]` on a method of a base hub or a base interface apply to it as on the hub's own.
+4. **The types of an inherited method's signature are generated** like those of the hub's own methods.
+5. **A warning about an inherited method (`SW3001` to `SW3003`) has the generated hub in its subject** (`FirstHub.Wait`, "declared in BaseHub"), so two hubs of one base have warnings of their own in a baseline.
