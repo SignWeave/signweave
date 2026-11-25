@@ -33,11 +33,11 @@ public sealed class HubOnlyBackendTests
 
     [Theory]
     [MemberData(nameof(WithoutRest))]
-    public void Without_A_Rest_Operation_Only_The_Schema_And_The_Hub_Client_Are_Generated(string source, string? yaml)
+    public void Without_A_Rest_Operation_Only_The_Schema_The_Hub_Client_And_The_Entry_Point_Are_Generated(string source, string? yaml)
     {
         var files = Generate(source, yaml);
 
-        Assert.Equal(["hub-client.ts", "schema.ts"], files.Select(f => f.RelativePath).Order(StringComparer.Ordinal));
+        Assert.Equal(["client.ts", "hub-client.ts", "schema.ts"], files.Select(f => f.RelativePath).Order(StringComparer.Ordinal));
         Assert.All(files, f => Assert.DoesNotContain("rest-client", f.Contents));
         Assert.All(files, f => Assert.DoesNotContain("runtime/", f.Contents));
     }
@@ -53,7 +53,7 @@ public sealed class HubOnlyBackendTests
         var files = Generate(HubOnlyBackend.WithController);
 
         Assert.Equal(
-            ["hub-client.ts", "rest-client.ts", "runtime/http-adapter.ts", "runtime/http-client.ts", "schema.ts"],
+            ["client.ts", "hub-client.ts", "rest-client.ts", "runtime/http-adapter.ts", "runtime/http-client.ts", "schema.ts"],
             files.Select(f => f.RelativePath).Order(StringComparer.Ordinal));
     }
 }

@@ -55,9 +55,22 @@ Run the command again whenever the backend changes. A change that breaks a calle
 
 ### TypeScript
 
-The output is plain TypeScript: `schema.ts` with the types, `rest-client.ts` with one client per controller, `hub-client.ts` with one per hub, and a small runtime ([generated output](reference/generated-output.md)).
+The output is plain TypeScript: `schema.ts` with the types, `rest-client.ts` with one client per controller, `hub-client.ts` with one per hub, a small runtime, and `client.ts`, the entry point over all of them ([generated output](reference/generated-output.md)).
 
-A REST client sends its requests through an HTTP adapter. `createHttpAdapter` is the one SignWeave generates, built on `fetch`; it takes the backend's base URL, and later your token:
+The way in is `create<Backend>Client`, named after the backend project. Create it once for the application, with the backend's base URL and later your token; it has one client per controller under `rest` and one shared connection per hub under `hubs`:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/entry.ts#entry-first-call -->
+```ts
+import { createNotebookClient } from "./generated/client";
+
+export async function showStatusOnce(baseUrl: string): Promise<string> {
+    const client = createNotebookClient({ baseUrl });    // one per application
+    const status = await client.rest.status.get();       // ServiceStatus
+    return `Version ${status.version}, ${status.notes} notes`;
+}
+```
+
+Its options and the hubs are in [The TypeScript entry point](reference/typescript-client.md). Where the backend has hubs, `client.ts` imports `@microsoft/signalr`, so the entry point brings SignalR into the bundle even for REST calls only; the per-controller clients below do not. Underneath, each REST client sends its requests through an HTTP adapter. `createHttpAdapter` is the one SignWeave generates, built on `fetch`, and the entry point creates one for all its clients; a client can also be created on an adapter of its own:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/first-call.ts#first-call -->
 ```ts
@@ -87,24 +100,31 @@ export async function showStatus(baseUrl: string): Promise<string> {
 
 ### Vue
 
-Generate with `--target vue`. The output is the TypeScript client plus one composable per controller and per hub, under `composables/`.
+Generate with `--target vue`. The output is the TypeScript client plus, under `composables/`, a plugin that provides the entry point to the application and one composable per controller and per hub.
 
-Create the adapter once for the application:
+Create the client once and install it with the plugin:
 
-<!-- snippet: samples/frontends/vue/src/adapter.ts#vue-adapter -->
+<!-- snippet: samples/frontends/vue/src/main.ts#vue-entry -->
 ```ts
-import { createHttpAdapter } from "./generated/runtime/http-client";
+import { createApp } from "vue";
+import { createSampleBackendClient } from "./generated/client";
+import { SampleBackendClientPlugin } from "./generated/composables/useSampleBackendClient";
+import App from "./App.vue";
+import router from "./router";
+import "./styles.css";
 
-// The adapter SignWeave generates, on the page's own origin (the dev server proxies to the
-// backend). One instance for the whole app: every composable gets the same one.
-export const adapter = createHttpAdapter({ baseUrl: "" });
+const app = createApp(App).use(router);
+// One client for the application, on the page's own origin (the dev server proxies to the
+// backend). The composables take it when they are called without an adapter or a URL.
+app.use(SampleBackendClientPlugin, createSampleBackendClient({ baseUrl: "" }));
+app.mount("#app");
 ```
 
-In a component, the composable of a controller gives you its client:
+In a component, the composable of a controller gives you its client, the one of the provided entry point:
 
 <!-- snippet: samples/frontends/vue/src/views/Restaurants.vue#vue-client -->
 ```ts
-const { client } = useRestaurantsClient({ adapter });
+const { client } = useRestaurantsClient();
 ```
 
 <!-- snippet: samples/frontends/vue/src/views/Restaurants.vue#vue-call -->
@@ -124,32 +144,45 @@ onMounted(async () => {
 });
 ```
 
-- `client` is a `Ref` of the same client the TypeScript target generates, so everything in the guides about calling a method holds for `client.value`.
-- A project that creates its clients elsewhere, in stores for example, can call `createRestaurantsClient(adapter)` from `rest-client.ts` itself and switch the REST composables off ([`restWrappers`](reference/configuration.md#vue-and-react)).
-- Hubs: `useOrderTrackingHub({ url })` builds and owns the connection; see [Subscribe to a hub](guides/hubs.md).
+- `client` is a `Ref` of the same client the TypeScript target generates (`rest.restaurants` of the provided entry point), so everything in the guides about calling a method holds for `client.value`.
+- `useSampleBackendClient()` returns the provided entry point itself, for its `adapter` or its hubs; it throws when none is provided. `provideSampleBackendClient(client)` provides one in a component's `setup()` instead of the whole application. Code outside a component, such as a Pinia store's action, cannot inject it: pass the client in, or import it from the module that creates it ([outside a component](reference/typescript-client.md#vue)). `app.unmount()` stops its hub connections.
+- `useRestaurantsClient({ adapter })` still creates a client on an adapter of its own, without the plugin. A project that creates its clients elsewhere, in stores for example, can call `createRestaurantsClient(adapter)` from `rest-client.ts` itself and switch the REST composables off ([`restWrappers`](reference/configuration.md#vue-and-react)).
+- Hubs: `useOrderTrackingHub()` follows the provided client's shared connection; see [Subscribe to a hub](guides/hubs.md).
 
 These snippets are from the Vue sample, [`samples/frontends/vue`](../samples/frontends/vue/README.md).
 
 ### React
 
-Generate with `--target react`. The output is the TypeScript client plus one hook per controller and per hub, under `hooks/`.
+Generate with `--target react`. The output is the TypeScript client plus, under `hooks/`, a provider of the entry point and one hook per controller and per hub.
 
-Create the adapter once, outside your components, so that its identity is stable:
+Create the client once, outside your components, and render the application inside its provider:
 
-<!-- snippet: samples/frontends/react/src/adapter.ts#react-adapter -->
-```ts
-import { createHttpAdapter } from "./generated/runtime/http-client";
+<!-- snippet: samples/frontends/react/src/main.tsx#react-entry -->
+```tsx
+import { createSampleBackendClient } from "./generated/client";
+import { SampleBackendClientProvider } from "./generated/hooks/useSampleBackendClient";
 
-// The adapter SignWeave generates, on the page's own origin (the dev server proxies to the
-// backend). One instance for the whole app: the hooks memoise their client on it.
-export const adapter = createHttpAdapter({ baseUrl: "" });
+// One client for the application, on the page's own origin (the dev server proxies to the
+// backend), created once and not in a render. The hooks take it when they are called without an
+// adapter or a URL.
+const client = createSampleBackendClient({ baseUrl: "" });
+
+createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+        <SampleBackendClientProvider client={client}>
+            <HashRouter>
+                <App />
+            </HashRouter>
+        </SampleBackendClientProvider>
+    </StrictMode>
+);
 ```
 
-In a component, the hook of a controller returns its client, memoised on the adapter:
+In a component, the hook of a controller returns its client, the one of the provided entry point:
 
 <!-- snippet: samples/frontends/react/src/pages/Restaurants.tsx#react-call -->
 ```tsx
-const client = useRestaurantsClient(adapter);
+const client = useRestaurantsClient();
 const [restaurants, setRestaurants] = useState<RestaurantSummary[]>([]);
 const [loading, setLoading] = useState(true);
 const navigate = useNavigate();
@@ -162,8 +195,9 @@ useEffect(() => {
 }, [client]);
 ```
 
-- The hook returns the same client the TypeScript target generates, so everything in the guides about calling a method holds for it.
-- Hubs: `useOrderTrackingHub({ url })` builds and owns the connection; see [Subscribe to a hub](guides/hubs.md).
+- The hook returns the same client the TypeScript target generates (`rest.restaurants` of the provided entry point), so everything in the guides about calling a method holds for it.
+- `useSampleBackendClient()` returns the provided entry point itself; it throws outside the provider. `useRestaurantsClient(adapter)` still creates a client on an adapter of its own, memoised on it, without a provider.
+- Hubs: `useOrderTrackingHub()` follows the provided client's shared connection; see [Subscribe to a hub](guides/hubs.md).
 
 These snippets are from the React sample, [`samples/frontends/react`](../samples/frontends/react/README.md).
 

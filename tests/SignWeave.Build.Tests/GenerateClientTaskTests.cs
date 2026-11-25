@@ -269,8 +269,9 @@ public sealed class GenerateClientTaskTests : IDisposable
         Assert.True(task.Execute(), string.Join("\n", engine.Errors.Select(e => e.Message)));
 
         Assert.Equal(
-            [Path.Combine(outDir, folder, "useOrderTrackingHub.ts")],
-            Directory.GetFiles(Path.Combine(outDir, folder)));
+            // The entry point's provide/inject or context (#88) is no REST wrapper and stays.
+            [Path.Combine(outDir, folder, "useOrderTrackingHub.ts"), Path.Combine(outDir, folder, "useSampleBackendClient.ts")],
+            Directory.GetFiles(Path.Combine(outDir, folder)).Order(StringComparer.Ordinal));
         Assert.True(File.Exists(Path.Combine(outDir, "rest-client.ts")));
     }
 

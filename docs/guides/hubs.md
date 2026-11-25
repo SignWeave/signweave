@@ -24,7 +24,35 @@ The Vue and React examples are from the sample frontends, whose hub reports the 
 
 ## TypeScript
 
-`create<Hub>HubClient` wraps a SignalR connection that you build and start yourself:
+The entry point (`create<Backend>Client` in `client.ts`) has one connection per hub under `hubs`, which every part of the application shares. It is created when the hub is first used, and you start it:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/entry.ts#entry-hub -->
+```ts
+export async function watchNotesShared(client: NotebookClient, onChange: (note: Note) => void) {
+    const hub = client.hubs.notes;                           // one connection, whoever asks for it
+    const unsubscribe = hub.client.onNoteChanged(onChange);  // subscribe before or after the start
+    await hub.start();                                       // a start while one runs is that start
+    const count = await hub.client.countNotes();
+    return { count, unsubscribe };
+}
+```
+
+- `hub.client` is the typed client of the hub on that connection. `start()` and `stop()` are the connection's, for everyone who uses it: a start of a connection that is up does nothing, and a page that only subscribes ends its subscriptions, not the connection. `client.stop()` stops every hub connection of the entry point.
+- `state`, `error` and `connectionId` say where the connection is; `onStateChanged(listener)` calls the listener on every change and returns the function that ends it.
+- The URL is the path read from the backend's `MapHub` call behind `baseUrl`; `hubs: { notes: { path } }` or `{ url }` in the options replace it, as the .NET client's options do. The connection reconnects by itself (`autoReconnect`, on by default), and `configure` or `configureHubs` change its builder ([The TypeScript entry point](../reference/typescript-client.md)).
+
+The token of `accessTokenFactory` is asked for whenever the connection connects. After it changed, connect again:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/entry.ts#entry-restart -->
+```ts
+export async function afterSignIn(client: NotebookClient): Promise<string> {
+    // A connection reads its token when it connects. After the token changed, connect again:
+    await client.hubs.notes.restart();
+    return client.hubs.notes.state;                          // "Connected"
+}
+```
+
+Without the entry point, `create<Hub>HubClient` wraps a SignalR connection that you build and start yourself:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/hub.ts#hub -->
 ```ts
@@ -59,103 +87,95 @@ export async function watchNotes(baseUrl: string, token: () => string, onChange:
 
 ## Vue
 
-`use<Hub>Hub` builds the connection, with SignalR's automatic reconnect, and stops it when the component's scope ends:
+`use<Hub>Hub()` follows the shared connection of the entry point that the application provides ([getting started](../getting-started.md#vue)); it starts the connection, and leaves it running when the component's scope ends:
 
 <!-- snippet: samples/frontends/vue/src/views/Order.vue#vue-hub -->
 ```ts
-const { client: hubClient, state: hubState, start } = useOrderTrackingHub({
-    url: "/hubs/order-tracking",
-    autoConnect: false,
-});
+// The connection of the provided client, shared by every page; it stays when the page is left.
+const { client: hubClient, state: hubState, start } = useOrderTrackingHub({ autoConnect: false });
 ```
 
-`client` is `null` until the connection is started, so the handlers are attached in a `watch` on it:
+On the shared connection `client` is there from the start, whether the connection is up or not. Register the handlers in `setup()`; a handler stays across reconnects and restarts, and every handler registered through the composable's client is removed when the component's scope ends. A call of a hub method needs the connection up, so it goes where `state` becomes `Connected`:
 
 <!-- snippet: samples/frontends/vue/src/views/Order.vue#vue-hub-events -->
 ```ts
-watch(hubClient, (c, _previous, onCleanup) => {
-    if (!c) return;
-
-    void c.subscribeToOrder(props.id);
-
-    const unsubStatus = c.onOrderStatusChanged((orderId, newStatus) => {
-        if (orderId !== props.id || !order.value) return;
-        order.value = { ...order.value, status: newStatus };
-        if (!isCancellable(newStatus)) {
-            showCancelInput.value = false;
-        }
-    });
-
-    const unsubDriver = c.onDriverLocationUpdated((orderId, location) => {
-        if (orderId !== props.id) return;
-        const ts = new Date().toLocaleTimeString();
-        driverLocationText.value = `Driver is at ${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}, updated ${ts}`;
-    });
-
-    const unsubCancelled = c.onOrderCancelled((orderId, reason) => {
-        if (orderId !== props.id || !order.value) return;
-        order.value = { ...order.value, status: "cancelled" };
-        cancelReason.value = reason;
+// The client of the shared connection is there from the start. A handler registered through it
+// stays across reconnects and restarts, and is removed when the page is left.
+hubClient.value.onOrderStatusChanged((orderId, newStatus) => {
+    if (orderId !== props.id || !order.value) return;
+    order.value = { ...order.value, status: newStatus };
+    if (!isCancellable(newStatus)) {
         showCancelInput.value = false;
-    });
-
-    onCleanup(() => {
-        unsubStatus();
-        unsubDriver();
-        unsubCancelled();
-    });
+    }
 });
+
+hubClient.value.onDriverLocationUpdated((orderId, location) => {
+    if (orderId !== props.id) return;
+    const ts = new Date().toLocaleTimeString();
+    driverLocationText.value = `Driver is at ${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}, updated ${ts}`;
+});
+
+hubClient.value.onOrderCancelled((orderId, reason) => {
+    if (orderId !== props.id || !order.value) return;
+    order.value = { ...order.value, status: "cancelled" };
+    cancelReason.value = reason;
+    showCancelInput.value = false;
+});
+
+// A call needs the connection up: the page asks for its order's events whenever it connects.
+// The connection may be up already when the page opens, hence immediate.
+watch(hubState, (s) => {
+    connectionState.value = s;
+    if (s === HubConnectionState.Connected) void hubClient.value.subscribeToOrder(props.id);
+}, { immediate: true });
 ```
 
-- The composable returns `{ state, error, client, start, stop }`. `state` is the connection's `HubConnectionState`, `Connecting` while it starts. After `stop()` the client is `null` again, which ends the `watch` above with its cleanup.
+- The composable returns `{ state, error, client, start, stop }`. `state` is the connection's `HubConnectionState`, `Connecting` while it starts; it is the only thing that tells whether the connection is up. On the shared connection `stop()` stops it for every component; a component that only leaves does not call it.
 - With `autoConnect: false` the connection starts when you call `start()`; by default it starts at once.
-- `accessTokenFactory` in the options is passed to SignalR ([sign in and send a bearer token](authentication.md)).
+- The token is the entry point's `accessTokenFactory`, asked for whenever the connection connects; after it changed, `useSampleBackendClient().hubs.orderTracking.restart()` connects with the new one ([sign in and send a bearer token](authentication.md)).
+- `useOrderTrackingHub({ url, accessTokenFactory })` builds a connection of the composable's own instead, as before the entry point: with SignalR's automatic reconnect, stopped when the component's scope ends, without a provided client. Its `client` is `null` until the connection is up, so handlers go into a `watch` on it. A `url` and a token belong together: without a `url` neither `accessTokenFactory` is taken nor a `url` that may be `undefined`, so the mode cannot change unnoticed.
 
 ## React
 
-`use<Hub>Hub` builds the connection in an effect and stops it when the component unmounts:
+`use<Hub>Hub()` follows the shared connection of the entry point that the provider holds ([getting started](../getting-started.md#react)); it starts the connection, and leaves it running when the component unmounts:
 
 <!-- snippet: samples/frontends/react/src/pages/Order.tsx#react-hub -->
 ```tsx
-const { state, error, client } = useOrderTrackingHub({
-    url: "/hubs/order-tracking",
-    autoConnect: true,
-});
+// The connection of the provided client, shared by every page; it stays when the page unmounts.
+const { state, error, client } = useOrderTrackingHub({ autoConnect: true });
 ```
 
-`client` is `null` until the connection is started:
+On the shared connection `client` is there from the first render and keeps its identity. Register each handler in an effect and return the unsubscribe it gives as the effect's cleanup; a handler stays across reconnects and restarts, and whatever is still registered through the hook's client is removed when the component unmounts. A call of a hub method needs the connection up, so it depends on `state`:
 
 <!-- snippet: samples/frontends/react/src/pages/Order.tsx#react-hub-events -->
 ```tsx
+// The client of the shared connection is there from the first render and keeps its identity.
+// Each handler is registered in an effect whose cleanup is the unsubscribe it returns; it
+// stays across reconnects and restarts.
 useEffect(() => {
-    if (!client || !id || subscribedRef.current) return;
-    subscribedRef.current = true;
-
-    void client.subscribeToOrder(id);
-
-    const unsub1 = client.onOrderStatusChanged((_orderId, newStatus) => {
+    const unsubStatus = client.onOrderStatusChanged((_orderId, newStatus) => {
         setOrder(prev => (prev ? { ...prev, status: newStatus } : prev));
     });
-
-    const unsub2 = client.onDriverLocationUpdated((_orderId, location) => {
-        setDriverLocation(location);
-    });
-
-    const unsub3 = client.onOrderCancelled((_orderId, _reason) => {
+    const unsubDriver = client.onDriverLocationUpdated((_orderId, location) => setDriverLocation(location));
+    const unsubCancelled = client.onOrderCancelled(() => {
         setOrder(prev => (prev ? { ...prev, status: "cancelled" } : prev));
     });
-
     return () => {
-        unsub1();
-        unsub2();
-        unsub3();
-        subscribedRef.current = false;
+        unsubStatus();
+        unsubDriver();
+        unsubCancelled();
     };
-}, [client, id]);
+}, [client]);
+
+// A call needs the connection up: the page asks for its order's events whenever it connects.
+useEffect(() => {
+    if (state === HubConnectionState.Connected && id) void client.subscribeToOrder(id);
+}, [client, state, id]);
 ```
 
-- The hook returns `{ state, error, client, start, stop }`, as the Vue composable does, with the same meaning: `client` is `null` after `stop()`, a second `start()` while one runs is that start, and a stop during a start is no error. The connection is built again when `options.url` changes.
-- With `autoConnect: false` the connection starts when you call `start()`, or once `autoConnect` becomes `true`, for example after the user signed in. After the token changed, `stop()` and `start()` connect with the new one.
+- The hook returns `{ state, error, client, start, stop }`, as the Vue composable does, with the same meaning: `state` tells whether the connection is up (from the first render, also on a connection that is up already), a second `start()` while one runs is that start, and a stop during a start is no error. On the shared connection `stop()` stops it for every component.
+- With `autoConnect: false` the connection starts when you call `start()`, or once `autoConnect` becomes `true`, for example after the user signed in. After the token changed, `useSampleBackendClient().hubs.orderTracking.restart()` connects with the new one.
+- `useOrderTrackingHub({ url, accessTokenFactory })` builds a connection of the hook's own instead, as before the entry point: stopped when the component unmounts, built again when `url` changes, without a provider.
 
 ## .NET
 

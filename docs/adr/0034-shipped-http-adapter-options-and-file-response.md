@@ -59,7 +59,7 @@ The last two change the shape of generated methods. They had to be settled befor
 ### Left to other issues
 
 - **#185:** upload progress (which needs `XMLHttpRequest`), raw uploads (`body: Blob`), and the guided layer for large files. With raw bodies comes the request whose body cannot be sent again; it will not be repeated after a 401.
-- **#88:** one entry point for all clients, a Vue plugin with `provide`/`inject`, shared hub connections. Until then a client is created per controller and takes its adapter, so an API with anonymous and authenticated endpoints uses two adapters.
+- **#88:** one entry point for all clients, a Vue plugin with `provide`/`inject`, shared hub connections. Until then a client is created per controller and takes its adapter, so an API with anonymous and authenticated endpoints uses two adapters. (Note: done in ADR 0037.)
 - **Hub connections** do not use the adapter. A hub's token still comes from its `accessTokenFactory`.
 
 ## Consequences

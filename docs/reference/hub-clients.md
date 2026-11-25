@@ -4,7 +4,7 @@
 
 A hub gets a typed client: one method per hub method, and one `on…` method per event: a method of the hub's receiver interface (`Hub<TClient>`, or `[HubReceiver(typeof(…))]` on a plain `Hub`), or an event a `[HubSendEvent]` on the hub declares.
 
-**TypeScript.** `create<Hub>HubClient(connection)` wraps a SignalR `HubConnection` that you build and start. An `on…` method returns a function that ends the subscription.
+**TypeScript.** The entry point (`create<Backend>Client`) has one shared connection per hub under `hubs`, with its typed client, `start`, `stop`, `restart` and its state ([The TypeScript entry point](typescript-client.md#hubs)). Underneath, `create<Hub>HubClient(connection)` wraps a SignalR `HubConnection`, and you can build and start one yourself. An `on…` method returns a function that ends the subscription.
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/hub.ts#hub -->
 ```ts
@@ -33,31 +33,30 @@ export async function watchNotes(baseUrl: string, token: () => string, onChange:
 }
 ```
 
-**Vue and React.** `use<Hub>Hub(options)` builds the connection, with SignalR's automatic reconnect, and stops it when the component's scope ends.
+**Vue and React.** `use<Hub>Hub(options)` without a `url` follows the shared connection of the provided entry point (the Vue plugin or `provide<Backend>Client`, the React provider): it shows its state and starts it, and leaves it running when the component's scope ends or the component unmounts. With a `url` it builds a connection of its own, with SignalR's automatic reconnect, and stops it when the component's scope ends.
 
 | Option | Meaning |
 |---|---|
-| `url` | The hub's URL, as you would pass it to `withUrl`. |
-| `accessTokenFactory` | Passed to SignalR, which calls it when it connects: return the bearer token. |
+| `url` | The hub's URL, as you would pass it to `withUrl`, for a connection of the wrapper's own. Without it, the shared connection; then a client has to be provided, or the wrapper throws. |
+| `accessTokenFactory` | For a connection of the wrapper's own: passed to SignalR, which calls it when it connects. The shared connection asks the entry point's. |
 | `autoConnect` | `false`: do not connect at once. Default `true`. |
 
 - **Both** return `{ state, error, client, start, stop }`, with one meaning:
   - `state` is the connection's `HubConnectionState`: `Disconnected`, `Connecting` while `start()` runs, `Connected`, `Reconnecting`.
-  - `client` is set while the connection is up (also while it reconnects), and `null` before the first start, after `stop()` and after the connection closed; attach handlers where it becomes set, and detach them where it becomes `null`.
+  - `client` of the shared connection is there from the start and keeps its identity: an `on…` handler registered through it at any time stays across reconnects and restarts, and every handler registered through it is removed when the component's scope ends or the component unmounts (the composable and the hook hand out a view of `hubs.<hub>.client` that keeps them, `trackedHubClient` of `client.ts`). `client` of a connection of the wrapper's own is set while the connection is up (also while it reconnects), and `null` before the first start, after `stop()` and after the connection closed; attach handlers where it becomes set, and detach them where it becomes `null`.
   - `start()` resolves when the connection is up. A `start()` while one is under way is that start (the same promise); a `start()` of a connection that is up does nothing.
   - `stop()` stops the connection, also one that is starting; such a start then resolves without an `error`, since a stop the caller asked for is none. `error` holds what made the last start fail, or what closed the connection.
-  - The connection asks for the token when it connects, so `stop()` and `start()` connect with a token that changed.
+  - The connection asks for the token when it connects, so `stop()` and `start()` connect with a token that changed; on the shared connection the entry point's `restart()` does it in one.
+  - On the shared connection `start()` and `stop()` are the connection's, for every component that uses it. Whether it is up is said by `state` only, from the first render on.
 - **Vue**: `client`, `state` and `error` are refs. With `autoConnect: false` the connection starts when you call `start()`.
-- **React**: with `autoConnect: false` the connection starts when you call `start()`, or when `autoConnect` becomes `true`. The connection asks the `accessTokenFactory` of the latest render. A new `url` builds a new connection.
+- **React**: with `autoConnect: false` the connection starts when you call `start()`, or when `autoConnect` becomes `true`. The connection of the hook's own asks the `accessTokenFactory` of the latest render, and a new `url` builds a new one.
 
 From the Vue sample:
 
 <!-- snippet: samples/frontends/vue/src/views/Order.vue#vue-hub -->
 ```ts
-const { client: hubClient, state: hubState, start } = useOrderTrackingHub({
-    url: "/hubs/order-tracking",
-    autoConnect: false,
-});
+// The connection of the provided client, shared by every page; it stays when the page is left.
+const { client: hubClient, state: hubState, start } = useOrderTrackingHub({ autoConnect: false });
 ```
 
 **.NET.** `client.Hubs.<Hub>` connects by itself: the first call of a hub method starts the connection. Subscribe before that. An `On…` method returns an `IDisposable` that ends the subscription.
@@ -101,12 +100,12 @@ public class ChatHub : Hub
     }
 }
 ```
-- **The route**, for the .NET façade: the path of the `MapHub<THub>(…)` call, with or without its options lambda, as a constant (a literal, a `const`, a constant concatenation, `nameof`), behind the constant prefixes of the route groups it is called on (`app.MapGroup("/rt").MapHub<THub>("/x")`, in one chain, through local variables, nested, from a helper of the backend that returns a group in one expression), behind the path of a branch (`app.Map("/branch", b => b.UseEndpoints(e => …))` serves the hub at `/branch/…` only), in `UseEndpoints(e => …)` and in a helper method that takes the endpoint builder, through the calls of the helper; also in a project the backend references. Only calls in the code that runs at startup count: the program, a class named `…Startup`, and the methods they call. A path gets a leading `/`. A hub mapped at several paths is served at each; the façade uses the first call in the source, with warning `SW3009`.
+- **The route**, for the .NET façade and the TypeScript entry point: the path of the `MapHub<THub>(…)` call, with or without its options lambda, as a constant (a literal, a `const`, a constant concatenation, `nameof`), behind the constant prefixes of the route groups it is called on (`app.MapGroup("/rt").MapHub<THub>("/x")`, in one chain, through local variables, nested, from a helper of the backend that returns a group in one expression), behind the path of a branch (`app.Map("/branch", b => b.UseEndpoints(e => …))` serves the hub at `/branch/…` only), in `UseEndpoints(e => …)` and in a helper method that takes the endpoint builder, through the calls of the helper; also in a project the backend references. Only calls in the code that runs at startup count: the program, a class named `…Startup`, and the methods they call. A path gets a leading `/`. A hub mapped at several paths is served at each; the façade uses the first call in the source, with warning `SW3009`.
   - **A call whose path cannot be read** (a `static readonly` field, an interpolated string, a route parameter such as `{tenant}`, a group that is a field, a local builder assigned twice, `MapWhen`) gives the hub no URL, and warning `SW3007` says why. The URL is not guessed: set `<Hub>Hub.Path` or `<Hub>Hub.Url` in the façade's options, or the façade throws when it builds the connection.
-  - **The URL in the façade's options:** `<Hub>Hub.Path` replaces the path that was read, behind `BaseAddress`; `<Hub>Hub.Url` replaces both, for a hub on another host or behind a reverse proxy's prefix ([.NET client options](dotnet-client.md)). This is what the TypeScript family does in every case: `create<Hub>HubClient` wraps a connection you build with the URL, and `use<Hub>Hub` takes it as `url`.
-  - **No `MapHub` call at all:** the façade assumes `/hubs/{name}` (the hub's name without `Hub`, lower case), with warning `SW3008`.
+  - **The URL in the façade's options:** `<Hub>Hub.Path` replaces the path that was read, behind `BaseAddress`; `<Hub>Hub.Url` replaces both, for a hub on another host or behind a reverse proxy's prefix ([.NET client options](dotnet-client.md)). The TypeScript entry point has the same in `hubs.<hub>.path` and `hubs.<hub>.url`, resolved by the same rules ([The TypeScript entry point](typescript-client.md#hubs)); `create<Hub>HubClient` wraps a connection you build with the URL, and `use<Hub>Hub` with a `url` takes it as it is.
+  - **No `MapHub` call at all:** the façade and the entry point assume `/hubs/{name}` (the hub's name without `Hub`, lower case), with warning `SW3008`.
   - **`UsePathBase("/base")`** is not added: the hub is served with and without the base, so the path without it reaches it.
-  - Both warnings are for .NET targets only; the TypeScript family takes the URL from the caller.
+  - The warnings `SW3007`, `SW3008` and `SW3009` are reported for every target; for the TypeScript family since its entry point resolves hub URLs (#88). A hub whose path could not be read is still in the entry point's `hubs`: its `start()` rejects with a `TypeError` that says to set `hubs.<hub>.path` or `.url`, and `error` holds it; with one of them set it connects.
 - **The names on the wire:** a client invokes a hub method and subscribes to an event under the name SignalR knows it by: the name of its `[HubMethodName]`, else the C# name with an `Async` suffix it may have (SignalR strips nothing). SignalR reads the attribute on a hub method and on a method of the receiver interface alike, and inherited: an override without one is called by the name of the method it overrides. The client method keeps the C# name (or its `[ClientRename]`), with the target's casing and the `Async` suffix of .NET.
 - **Two hub methods of one name**, by overloading, by hiding a method of a base hub with `new`, or by a `[HubMethodName]` another method has (the case does not count), make SignalR refuse the hub when it is mapped, so the application does not start. None of them is in the client, and warning `SW3004` names them.
 - **A generic hub method and a parameter passed by reference** (`out`, `ref`, `in`, `ref readonly`) make SignalR refuse the hub when it is mapped as well (#253): such a method is not in the client, and warning `SW3004` names it.
@@ -123,7 +122,7 @@ public class ChatHub : Hub
 ## Streams
 
 - **A REST action that returns `IAsyncEnumerable<T>`** sends a JSON array, and the client reads it whole: `T[]` in TypeScript, `IEnumerable<T>` in .NET.
-- **A hub method that returns a stream** (`IAsyncEnumerable<T>`, `ChannelReader<T>`) is left out of the generated hub clients, with warning `SW3002`; they cannot call one yet. The hub's other methods are generated. Call it on a SignalR connection, as below. The plain TypeScript and .NET hub clients are built around a connection you already have; the Vue composable, the React hook and the .NET façade keep theirs to themselves, so with those it takes a connection of your own.
+- **A hub method that returns a stream** (`IAsyncEnumerable<T>`, `ChannelReader<T>`) is left out of the generated hub clients, with warning `SW3002`; they cannot call one yet. The hub's other methods are generated. Call it on a SignalR connection, as below. The plain TypeScript and .NET hub clients are built around a connection you already have, and the TypeScript entry point hands out the shared one as `hubs.<hub>.connection`; the Vue composable with a `url` of its own, the React hook with one and the .NET façade keep theirs to themselves, so with those it takes a connection of your own.
 - **A result or an event's argument that contains a stream** (`record Feed(IAsyncEnumerable<int> Items)`, `IAsyncEnumerable<int>[]`, an event `Tick(IAsyncEnumerable<int> items)`) cannot be sent by a hub: the JSON hub protocol serializes synchronously, the hub throws and closes the connection. Such a method or event is left out, with warning `SW3021`. In a hub method's parameter such a member is a list, which the hub reads; a controller writes it as an array too.
 - **A hub method that takes a stream** is generated, with that parameter untyped (`unknown`, `object`) and warning `SW3003`. Pass the SignalR client's stream object: a `signalR.Subject` in TypeScript, an `IAsyncEnumerable<T>` or a `ChannelReader<T>` in .NET.
 - **The type of a stream's items is not generated for the stream's sake.** No generated signature names it, so it is in the client only when something else there uses it. For the raw call, type the item yourself, or put `[ClientInclude]` on the item type in the backend (or name it in the target's `include` list): then it is generated and you can write `connection.stream<Item>(…)` / `StreamAsync<Item>(…)` with it.

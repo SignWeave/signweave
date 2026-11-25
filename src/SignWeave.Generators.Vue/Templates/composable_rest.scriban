@@ -3,15 +3,31 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 {{ end -}}
-import { ref, type Ref } from "vue";
+import { ref, hasInjectionContext, inject, type Ref } from "vue";
 import { create{{ resource_name }}Client, type {{ resource_name }}Client } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
+import type { {{ root }}Client } from "../client";
+import { {{ root }}ClientKey } from "./use{{ root }}Client";
 
+/** A client of its own, on an adapter of yours. */
 export interface Use{{ resource_name }}ClientOptions {
     adapter: HttpAdapter;
 }
 
-export function use{{ resource_name }}Client(options: Use{{ resource_name }}ClientOptions) {
-    const client: Ref<{{ resource_name }}Client> = ref(create{{ resource_name }}Client(options.adapter));
+/** rest.{{ member }} of the provided {{ root }}Client. */
+export function use{{ resource_name }}Client(): { client: Ref<{{ resource_name }}Client> };
+/** A client of its own, on the adapter of the options. */
+export function use{{ resource_name }}Client(options: Use{{ resource_name }}ClientOptions): { client: Ref<{{ resource_name }}Client> };
+export function use{{ resource_name }}Client(options?: Use{{ resource_name }}ClientOptions): { client: Ref<{{ resource_name }}Client> } {
+    if (options !== undefined) {
+        const client: Ref<{{ resource_name }}Client> = ref(create{{ resource_name }}Client(options.adapter));
+        return { client };
+    }
+    if (!hasInjectionContext())
+        throw new Error("use{{ resource_name }}Client() can only be called in a component's setup() or inside app.runWithContext().");
+    const provided = inject<{{ root }}Client | null>({{ root }}ClientKey, null);
+    if (provided === null)
+        throw new Error("{{ no_client_rest }}");
+    const client: Ref<{{ resource_name }}Client> = ref(provided.rest.{{ member }});
     return { client };
 }

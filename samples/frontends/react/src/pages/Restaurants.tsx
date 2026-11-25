@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useRestaurantsClient } from "../generated/hooks/useRestaurantsClient";
-import { adapter } from "../adapter";
 import type { RestaurantSummary } from "../generated/schema";
 
 export default function Restaurants() {
     // docs:begin react-call
-    const client = useRestaurantsClient(adapter);
+    const client = useRestaurantsClient();
     const [restaurants, setRestaurants] = useState<RestaurantSummary[]>([]);
     const [loading, setLoading] = useState(true);
     const navigate = useNavigate();

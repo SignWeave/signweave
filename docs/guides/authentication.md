@@ -68,9 +68,52 @@ export function createAuthenticatedClients(baseUrl: string, current: Session) {
 - **`false` hands the 401 to the caller,** as the 401 arm of the result. Return it when the session is over. Throw only for what the caller should see as a failure.
 - **A request is repeated at most once.**
 
-In Vue and React the adapter is the same; pass it to the composables and hooks ([getting started](../getting-started.md#vue)).
+### One token for REST and the hubs
 
-A hub connection does not use the adapter. Its token goes to SignalR:
+The entry point, `create<Backend>Client`, takes the token once, as a function, and gives it to every REST request and to every hub connection. Its other options are those of `createHttpAdapter`:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/entry.ts#entry-auth -->
+```ts
+export function createClient(baseUrl: string, store: SessionStore): NotebookClient {
+    // Renewing the session needs no token, so its client gets an adapter of its own.
+    const session = createSessionClient(createHttpAdapter({ baseUrl }));
+
+    return createNotebookClient({
+        baseUrl,
+        // Asked for every REST request, and by a hub connection whenever it connects.
+        accessTokenFactory: () => store.current?.accessToken,
+        // Called when a REST response is 401, as in createHttpAdapter.
+        onUnauthorized: async () => {
+            const refreshToken = store.current?.refreshToken;
+            if (refreshToken === undefined) return false;
+            const renewed = await session.refresh({ refreshToken });
+            if (renewed.unexpected || renewed.status !== 200) return false;    // the session is over
+            store.current = renewed.body;
+            return true;                                                        // the request is sent once more
+        },
+    });
+}
+```
+
+- `accessTokenFactory` returns the token, or `null`, `undefined` or `""` for none. A REST request gets it as `Authorization: Bearer …` unless it has an `Authorization` header of its own (a header parameter); it wins over one from `headers`.
+- A hub connection asks for it whenever it connects: at `start()`, at `restart()` and when it reconnects by itself. A connection that is up keeps the token it connected with, so after signing in again call `client.hubs.<hub>.restart()` ([Subscribe to a hub](hubs.md#typescript)).
+- With an `adapter` of your own in the options, the token is added to its requests the same way; `headers`, `credentials` and `onUnauthorized` are then the adapter's business and are refused next to it.
+
+In Vue and React the application provides this client once, and the composables and hooks take the token from it. The `auth-vue` sample reads it from its store:
+
+<!-- snippet: samples/frontends/auth-vue/src/main.ts#auth-vue-entry -->
+```ts
+// The token of the pinia store, for the REST requests and the hub alike. It is asked for when a
+// request is sent and whenever the hub connects, so a token set after signing in is the one sent.
+// There is no onUnauthorized: this backend cannot renew a token, so a 401 goes to the caller,
+// which sends the user to the login page (pages/Inbox.vue).
+app.use(SampleAuthBackendClientPlugin, createSampleAuthBackendClient({
+    baseUrl: "",
+    accessTokenFactory: () => useAuthStore(pinia).getToken(),
+}));
+```
+
+Without the entry point, a hub connection does not use the adapter. Its token goes to SignalR:
 
 - TypeScript: `withUrl(url, { accessTokenFactory })`, as in [Subscribe to a hub](hubs.md#typescript).
 - Vue and React: the `accessTokenFactory` option of `use<Hub>Hub({ url, accessTokenFactory })`.

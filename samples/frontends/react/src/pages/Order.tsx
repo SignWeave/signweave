@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router";
 import { HubConnectionState } from "@microsoft/signalr";
 import { useOrderTrackingHub } from "../generated/hooks/useOrderTrackingHub";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
-import { adapter } from "../adapter";
 import { formatPrice } from "../utils/formatPrice";
 import { useCart } from "../context/CartContext";
 import type { Order as OrderType, OrderStatus, DriverLocation } from "../generated/schema";
@@ -31,19 +30,16 @@ function statusClass(s: OrderStatus): string {
 
 export default function Order() {
     const { id } = useParams<{ id: string }>();
-    const ordersClient = useOrdersClient(adapter);
+    const ordersClient = useOrdersClient();
     // docs:begin react-hub
-    const { state, error, client } = useOrderTrackingHub({
-        url: "/hubs/order-tracking",
-        autoConnect: true,
-    });
+    // The connection of the provided client, shared by every page; it stays when the page unmounts.
+    const { state, error, client } = useOrderTrackingHub({ autoConnect: true });
     // docs:end react-hub
     const { setConnectionState, setLastError } = useCart();
 
     const [order, setOrder] = useState<OrderType | null>(null);
     const [driverLocation, setDriverLocation] = useState<DriverLocation | null>(null);
     const [loading, setLoading] = useState(true);
-    const subscribedRef = useRef(false);
     const navigate = useNavigate();
 
     // Sync hub state into CartContext so header dot updates
@@ -65,36 +61,29 @@ export default function Order() {
             .finally(() => setLoading(false));
     }, [ordersClient, id]);
 
-    // Subscribe to hub events when client is ready.
-    // The subscribedRef guard prevents StrictMode's double-mount from
-    // firing two subscribeToOrder + on*-handler registrations. The cleanup
-    // below resets it so a real client recreation (reconnect) re-subscribes.
     // docs:begin react-hub-events
+    // The client of the shared connection is there from the first render and keeps its identity.
+    // Each handler is registered in an effect whose cleanup is the unsubscribe it returns; it
+    // stays across reconnects and restarts.
     useEffect(() => {
-        if (!client || !id || subscribedRef.current) return;
-        subscribedRef.current = true;
-
-        void client.subscribeToOrder(id);
-
-        const unsub1 = client.onOrderStatusChanged((_orderId, newStatus) => {
+        const unsubStatus = client.onOrderStatusChanged((_orderId, newStatus) => {
             setOrder(prev => (prev ? { ...prev, status: newStatus } : prev));
         });
-
-        const unsub2 = client.onDriverLocationUpdated((_orderId, location) => {
-            setDriverLocation(location);
-        });
-
-        const unsub3 = client.onOrderCancelled((_orderId, _reason) => {
+        const unsubDriver = client.onDriverLocationUpdated((_orderId, location) => setDriverLocation(location));
+        const unsubCancelled = client.onOrderCancelled(() => {
             setOrder(prev => (prev ? { ...prev, status: "cancelled" } : prev));
         });
-
         return () => {
-            unsub1();
-            unsub2();
-            unsub3();
-            subscribedRef.current = false;
+            unsubStatus();
+            unsubDriver();
+            unsubCancelled();
         };
-    }, [client, id]);
+    }, [client]);
+
+    // A call needs the connection up: the page asks for its order's events whenever it connects.
+    useEffect(() => {
+        if (state === HubConnectionState.Connected && id) void client.subscribeToOrder(id);
+    }, [client, state, id]);
     // docs:end react-hub-events
 
 

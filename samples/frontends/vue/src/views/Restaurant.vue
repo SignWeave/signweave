@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, inject, type Ref } from "vue";
 import { useRestaurantsClient } from "../generated/composables/useRestaurantsClient";
-import { adapter } from "../adapter";
 import { formatPrice } from "../utils/formatPrice";
 import type { RestaurantDetails, MenuItem } from "../generated/schema";
 import type { CartItem, RestaurantAddress } from "../state/cart";
@@ -14,7 +13,7 @@ const cart = inject<Ref<CartItem[]>>("cart")!;
 const lastRestaurantAddress = inject<Ref<RestaurantAddress | null>>("lastRestaurantAddress")!;
 const lastRestaurantId = inject<Ref<string | null>>("lastRestaurantId")!;
 
-const { client } = useRestaurantsClient({ adapter });
+const { client } = useRestaurantsClient();
 
 const restaurant = ref<RestaurantDetails | null>(null);
 const loading = ref(true);

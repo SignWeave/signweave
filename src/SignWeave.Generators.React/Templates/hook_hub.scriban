@@ -3,22 +3,68 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 {{ end -}}
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { HubConnectionBuilder, HubConnectionState, type HubConnection } from "@microsoft/signalr";
 import { create{{ hub_name }}HubClient, type {{ hub_name }}HubClient } from "../hub-client";
+import { trackedHubClient } from "../client";
+import { {{ root }}ClientContext } from "./use{{ root }}Client";
 
+/** A connection of the hook's own, which it stops when the component unmounts. */
 export interface Use{{ hub_name }}HubOptions {
     url: string;
     accessTokenFactory?: () => string | Promise<string>;
     autoConnect?: boolean;
 }
 
+/**
+ * hubs.{{ member }} of the {{ root }}Client of the nearest {{ root }}ClientProvider: one connection
+ * for every component, which the client's options configure (its token included) and which stays
+ * when the component unmounts.
+ */
+export interface UseShared{{ hub_name }}HubOptions {
+    autoConnect?: boolean;
+    /** Only a connection of the hook's own has a URL of its own. */
+    url?: never;
+    /** The shared connection asks the client's accessTokenFactory. */
+    accessTokenFactory?: never;
+}
+
+/** What use{{ hub_name }}Hub returns. */
+export interface Use{{ hub_name }}HubResult<TClient> {
+    /** The connection's state: Connecting from the call of start() until it is up. */
+    state: HubConnectionState;
+    /** What the last start failed with or what closed the connection; null otherwise. */
+    error: Error | null;
+    /**
+     * The hub's client. Of the shared connection it is there from the first render and keeps its
+     * identity: register an on… handler in an effect and return what it returns as the cleanup;
+     * it stays across reconnects and restarts, and whatever is left is removed when the component
+     * unmounts. Of a connection of the hook's own it is null until the connection is up.
+     */
+    client: TClient;
+    start: () => Promise<void>;
+    stop: () => Promise<void>;
+}
+
 {{ if connect_doc != "" -}}
 /** {{ connect_doc }} */
 {{ end -}}
-export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
-    const [state, setState] = useState<HubConnectionState>(HubConnectionState.Disconnected);
-    const [error, setError] = useState<Error | null>(null);
+export function use{{ hub_name }}Hub(options?: UseShared{{ hub_name }}HubOptions): Use{{ hub_name }}HubResult<{{ hub_name }}HubClient>;
+export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions): Use{{ hub_name }}HubResult<{{ hub_name }}HubClient | null>;
+export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions | UseShared{{ hub_name }}HubOptions = {}): Use{{ hub_name }}HubResult<{{ hub_name }}HubClient | null> {
+    const provided = useContext({{ root }}ClientContext);
+    if (options.url === undefined && provided === null)
+        throw new Error("{{ no_client_hub }}");
+    const shared = options.url === undefined && provided !== null ? provided.hubs.{{ member }} : null;
+    const sharedRef = useRef(shared);
+    sharedRef.current = shared;
+{{~ # The handlers registered through this hook's client, removed when the component unmounts. ~}}
+    const tracked = useMemo(() => (shared === null ? null : trackedHubClient(shared.client)), [shared]);
+    useEffect(() => () => tracked?.dispose(), [tracked]);
+
+{{~ # Mounted on a shared connection that is up, the first render says so. ~}}
+    const [state, setState] = useState<HubConnectionState>(() => shared?.state ?? HubConnectionState.Disconnected);
+    const [error, setError] = useState<Error | null>(() => shared?.error ?? null);
     const [client, setClient] = useState<{{ hub_name }}HubClient | null>(null);
     const connectionRef = useRef<HubConnection | null>(null);
     const startRef = useRef<Promise<void> | null>(null);
@@ -28,10 +74,23 @@ export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
     tokenRef.current = options.accessTokenFactory;
     const hasToken = options.accessTokenFactory !== undefined;
 
+{{~ # The shared connection: the hook shows its state, and leaves it running when the component unmounts. ~}}
     useEffect(() => {
+        if (shared === null) return;
+        const show = (current: HubConnectionState, failure: Error | undefined): void => {
+            setState(current);
+            setError(failure ?? null);
+        };
+        show(shared.state, shared.error);
+        return shared.onStateChanged(show);
+    }, [shared]);
+
+    useEffect(() => {
+        const url = options.url;
+        if (url === undefined) return;
 {{~ # An absent accessTokenFactory is left out, not passed as undefined: exactOptionalPropertyTypes rejects that. ~}}
         const connection = new HubConnectionBuilder().withUrl(
-            options.url,
+            url,
             hasToken ? { accessTokenFactory: () => tokenRef.current?.() ?? "" } : {},
         ).withAutomaticReconnect().build();
         connectionRef.current = connection;
@@ -54,8 +113,10 @@ export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
         };
     }, [options.url, hasToken]);
 
-{{~ # Starts the connection. A start while one is under way is that start: it resolves when the connection is up. A start of a connection that is up does nothing. ~}}
+{{~ # Starts the connection. A start while one is under way is that start: it resolves when the connection is up. A start of a connection that is up does nothing. The shared connection's start reports a failure in error, as the hook's own does. ~}}
     const start = useCallback((): Promise<void> => {
+        const hub = sharedRef.current;
+        if (hub) return hub.start().catch(() => undefined);
         const connection = connectionRef.current;
         if (!connection) return Promise.resolve();
         if (startRef.current) return startRef.current;
@@ -83,8 +144,13 @@ export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
         return pending;
     }, []);
 
-{{~ # Stops the connection, also one that is starting. A stopped connection has no client. ~}}
+{{~ # Stops the connection, also one that is starting; the shared one for every component. A stopped connection has no client. ~}}
     const stop = useCallback(async (): Promise<void> => {
+        const hub = sharedRef.current;
+        if (hub) {
+            await hub.stop();
+            return;
+        }
         const connection = connectionRef.current;
         if (!connection) return;
         stoppingRef.current = true;
@@ -92,11 +158,11 @@ export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
         await connection.stop();
     }, []);
 
-{{~ # Connects when autoConnect is or becomes true, and again with a new connection for a new URL. ~}}
+{{~ # Connects when autoConnect is or becomes true, and again with a new connection for a new URL or another shared one. ~}}
     const autoConnect = options.autoConnect !== false;
     useEffect(() => {
         if (autoConnect) void start();
-    }, [autoConnect, start, options.url, hasToken]);
+    }, [autoConnect, start, options.url, hasToken, shared]);
 
-    return { state, error, client, start, stop };
+    return { state, error, client: tracked === null ? client : tracked.client, start, stop };
 }

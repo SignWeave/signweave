@@ -97,8 +97,9 @@ public sealed class ReactGeneratorTests
         var files = ReactGenerator.Generate(BuildMinimalModel(), DefaultOptions);
         var hook = files.First(f => f.RelativePath == "hooks/useRestaurantsClient.ts").Contents;
 
-        Assert.Contains("import { useMemo } from \"react\";", hook);
-        Assert.Contains("return useMemo(() => createRestaurantsClient(adapter), [adapter]);", hook);
+        Assert.Contains("import { useContext, useMemo } from \"react\";", hook);
+        Assert.Contains("if (adapter) return createRestaurantsClient(adapter);", hook);
+        Assert.Contains("}, [adapter, provided]);", hook);
     }
 
     [Fact]
@@ -107,8 +108,8 @@ public sealed class ReactGeneratorTests
         var files = ReactGenerator.Generate(BuildMinimalModel(), DefaultOptions);
         var hook = files.First(f => f.RelativePath == "hooks/useOrderHub.ts").Contents;
 
-        Assert.Contains("import { useCallback, useEffect, useRef, useState } from \"react\";", hook);
-        Assert.Contains("const [state, setState] = useState<HubConnectionState>(HubConnectionState.Disconnected);", hook);
+        Assert.Contains("import { useCallback, useContext, useEffect, useMemo, useRef, useState } from \"react\";", hook);
+        Assert.Contains("const [state, setState] = useState<HubConnectionState>(() => shared?.state ?? HubConnectionState.Disconnected);", hook);
         Assert.Contains("setClient(createOrderHubClient(connection));", hook);
         Assert.Contains("return () => {", hook);
         Assert.Contains("connection.stop();", hook);
@@ -192,11 +193,12 @@ public sealed class ReactGeneratorTests
     }
 
     [Fact]
-    public void Without_Rest_Wrappers_And_Without_Hubs_Only_The_TypeScript_Files_Remain()
+    public void Without_Rest_Wrappers_And_Without_Hubs_Only_The_TypeScript_Files_And_The_Entry_Point_Remain()
     {
         var files = ReactGenerator.Generate(BuildMinimalModel() with { Hubs = [] }, DefaultOptions with { RestWrappers = false });
 
-        Assert.DoesNotContain(files, f => f.RelativePath.StartsWith("hooks/", StringComparison.Ordinal));
+        // The context of the entry point (#88) is no REST wrapper.
+        Assert.Equal(["hooks/useTestClient.ts"], files.Select(f => f.RelativePath).Where(p => p.StartsWith("hooks/", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -206,7 +208,7 @@ public sealed class ReactGeneratorTests
         var files = ReactGenerator.Generate(BuildMinimalModel() with { Rest = [] }, DefaultOptions);
 
         Assert.Equal(
-            ["hooks/useOrderHub.ts", "hub-client.ts", "schema.ts"],
+            ["client.ts", "hooks/useOrderHub.ts", "hooks/useTestClient.ts", "hub-client.ts", "schema.ts"],
             files.Select(f => f.RelativePath).Order(StringComparer.Ordinal));
         Assert.All(files, f => Assert.DoesNotContain("rest-client", f.Contents));
         Assert.All(files, f => Assert.DoesNotContain("runtime/", f.Contents));

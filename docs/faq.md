@@ -41,6 +41,10 @@ There is no support made for it, and no issue is open for it. A version that is 
 
 ## Generated code
 
+### Where do I configure the base URL, the token and the hubs once for the whole app?
+
+In the entry point, `create<Backend>Client(options)` in `client.ts`, named after the backend project: one adapter and one token for every REST client (`client.rest.<controller>`) and one shared connection per hub (`client.hubs.<hub>`), with the hub URLs read from the backend. Vue installs it with `app.use(<Backend>ClientPlugin, client)`, React with `<Backend>ClientProvider client={client}`; the composables and hooks called without an adapter or a URL take it from there. Create it once per application and, with server-side rendering, once per request. The per-controller factories and the composables with an adapter or a URL keep working as before. See [The TypeScript entry point](reference/typescript-client.md).
+
 ### Is it safe to edit generated files?
 
 No. Every run writes every generated file again, so an edit is lost with the next run, and `--check` reports the file as changed. Hand-written files can live in the same folder: a run only deletes files it wrote itself, which it tracks in `.signweave-manifest.json`. To change what is generated, change the backend, use the attributes `[ClientRename]`, `[ClientInclude]` and `[ClientExclude]`, or set a key in `signweave.yaml`. See [Generated output](reference/generated-output.md).
@@ -151,7 +155,7 @@ A download returns a file response when the headers are in, and nothing of the b
 
 ### How do I send a bearer token and refresh it after a 401?
 
-TypeScript, Vue and React: the shipped adapter takes `headers`, a function that is asked for every request, and `onUnauthorized`, which is called when a response is 401. Renew the token there and resolve to `true`: the request is sent once more with fresh headers. Requests that fail at the same time share one call. Use an adapter without a token for the client that signs in and renews. .NET: `AccessTokenProvider` in the options gives the token for every request; there is no counterpart to `onUnauthorized`, so renew and call again when you get the 401 arm. See [Sign in and send a bearer token](guides/authentication.md).
+TypeScript, Vue and React: the entry point `create<Backend>Client` takes `accessTokenFactory`, asked for every REST request and whenever a hub connects, next to the shipped adapter's options. The shipped adapter takes `headers`, a function that is asked for every request, and `onUnauthorized`, which is called when a response is 401. Renew the token there and resolve to `true`: the request is sent once more with fresh headers. Requests that fail at the same time share one call. Use an adapter without a token for the client that signs in and renews. .NET: `AccessTokenProvider` in the options gives the token for every request; there is no counterpart to `onUnauthorized`, so renew and call again when you get the 401 arm. See [Sign in and send a bearer token](guides/authentication.md).
 
 ### Why does my method have a 401 arm I never declared?
 
@@ -161,7 +165,7 @@ The action, its controller or a base class is under `[Authorize]`, or the backen
 
 ### How do I give a hub connection its token?
 
-A hub connection does not use the HTTP adapter. In TypeScript the token goes to SignalR when you build the connection: `withUrl(url, { accessTokenFactory })`. The Vue composable and the React hook take `accessTokenFactory` as an option. The .NET façade uses `AccessTokenProvider` for hubs as well; a connection reads its token when it connects, so call `RestartAsync()` after the token changed. What `[Authorize]` on a hub requires is in the hub client's doc comments; a connection the server refuses fails to start with 401 or 403 (`refusedStatus(error)` in TypeScript, `HttpRequestException.StatusCode` in .NET), see [Hub clients](reference/hub-clients.md#what-is-read-from-a-hub). See [Subscribe to a hub](guides/hubs.md).
+With the TypeScript entry point, `accessTokenFactory` in its options serves the REST requests and every hub connection, which asks for it whenever it connects; after the token changed, `client.hubs.<hub>.restart()` connects again. The Vue composable and the React hook without a `url` use that connection. Without the entry point a hub connection does not use the HTTP adapter: the token goes to SignalR when you build the connection, `withUrl(url, { accessTokenFactory })`, and the Vue composable and the React hook with a `url` take `accessTokenFactory` as an option. The .NET façade uses `AccessTokenProvider` for hubs as well; a connection reads its token when it connects, so call `RestartAsync()` after the token changed. What `[Authorize]` on a hub requires is in the hub client's doc comments; a connection the server refuses fails to start with 401 or 403 (`refusedStatus(error)` in TypeScript, `HttpRequestException.StatusCode` in .NET), see [Hub clients](reference/hub-clients.md#what-is-read-from-a-hub). See [Subscribe to a hub](guides/hubs.md).
 
 ### Why does my hub client have no events?
 

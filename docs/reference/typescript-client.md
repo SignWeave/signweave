@@ -1,0 +1,131 @@
+[Documentation](../README.md) › Reference
+
+# The TypeScript entry point
+
+`client.ts` has one function that creates every client of the backend from one set of options: `create<Backend>Client(options)`. It is the counterpart to the .NET façade ([ADR 0037](../adr/0037-typescript-client-entry-point.md), after [ADR 0012](../adr/0012-dotnet-unified-client-facade.md)). The Vue and React adapters add a plugin and a context provider on top of it. The per-controller and per-hub factories stay as they are, and the entry point is built from them.
+
+## Names
+
+The names follow the backend project, as the .NET façade's do: the project `SampleBackend` gets `createSampleBackendClient`, `SampleBackendClient` and `SampleBackendClientOptions`. A character that is no letter, digit or `_` is dropped (`My.Shop` is `MyShop`), and the first letter is upper case.
+
+Where a controller or a hub already has the name the entry point would take, `Api` is appended until none has: a backend `Orders` with an `OrdersController` gets `createOrdersApiClient`, since `createOrdersClient` and `composables/useOrdersClient.ts` are the controller's.
+
+## The options
+
+| Option | Meaning |
+|---|---|
+| `baseUrl` | What stands in front of every path, for REST and the hubs: `"https://api.example.com"`, `"/backend"`, or `""` for the page's own origin. No query, no fragment. Required. |
+| `accessTokenFactory` | The bearer token, or `null`, `undefined` or `""` for none. Asked for every REST request without an `Authorization` header of its own (a header parameter), where it wins over one of `headers`, and by a hub connection whenever it connects. |
+| `headers`, `credentials`, `onUnauthorized` | As in [`createHttpAdapter`](http-adapter.md), for the REST requests. |
+| `adapter` | An [HTTP adapter of yours](http-adapter.md#writing-your-own-adapter) in place of the shipped one. The token is added to its requests; `headers`, `credentials` and `onUnauthorized` are refused next to it with a `TypeError`, since they are the adapter's business. |
+| `hubs` | Per hub, by its name in `hubs`: `path`, `url`, `autoReconnect`, `configure`; see below. Only when the backend has hubs. |
+| `configureHubs` | Changes the builder of every hub's connection, after the hub's own `configure`: logging, the protocol, the transport. |
+
+The keys are only there where the backend has what they are for: without hubs `hubs`, `configureHubs` and the hub types are left out, and `client.ts` does not import `@microsoft/signalr`; without REST, the HTTP options are left out.
+
+**The bundle:** where the backend has hubs, `client.ts` imports `HubConnectionBuilder` from `@microsoft/signalr`, so an application that uses the entry point has SignalR in its bundle even if it only calls REST. An application that wants REST alone from such a backend creates its clients with `create<Controller>Client(createHttpAdapter(…))` of `rest-client.ts` and `runtime/http-client.ts`, which import nothing of SignalR.
+
+## What it returns
+
+<!-- illustration: an excerpt of the generated client.ts of the sample backend -->
+```ts
+export interface SampleBackendClient {
+    readonly adapter: HttpAdapter;
+    readonly rest: {
+        readonly orders: restClients.OrdersClient;
+        readonly restaurants: restClients.RestaurantsClient;
+        // … one per controller
+    };
+    readonly hubs: {
+        readonly orderTracking: SharedHub<hubClients.OrderTrackingHubClient>;
+    };
+    stop(): Promise<void>;
+}
+```
+
+- **`adapter`** is the HTTP adapter every REST client sends through, with the token; for a client you create yourself with `create<Controller>Client(client.adapter)`.
+- **`rest`** has one client per controller, by its name with a lower-case first letter. They are the clients of `rest-client.ts`, created once.
+- **`hubs`** has one connection per hub, created when the hub is first used and the same object for every later use. Nothing connects before `start()`.
+- **`stop()`** stops every hub connection the client has created. They can be started again.
+
+There is no singleton: two calls create two clients with nothing in common. Create one per application, and on a server one per request.
+
+## Hubs
+
+`client.hubs.<hub>` is a `SharedHub` ([Subscribe to a hub](../guides/hubs.md#typescript)):
+
+| Member | Meaning |
+|---|---|
+| `client` | The typed client of the hub on the shared connection. Subscribe at any time; invoke once the connection is up. |
+| `connection` | The SignalR connection, for what the typed client has no member for, such as a [stream](hub-clients.md#streams). Start and stop it through the `SharedHub`. |
+| `state`, `error`, `connectionId` | The connection's `HubConnectionState` (`Connecting` from the call of `start()` until it is up), what it last failed to start or closed with, and its id while it is up. |
+| `start()` | Connects, asking for the token now. A start while one is under way is that start; a start of a connection that is up does nothing. It rejects with the error the connection failed with, and resolves when `stop()` ends it. |
+| `stop()` | Stops the connection, also one that is starting, for every consumer. |
+| `restart()` | `stop()` and `start()`: connects with the current token. |
+| `onStateChanged(listener)` | Calls the listener with the state and the error whenever either changes; returns the function that ends it. |
+
+The URL of the connection is found as the .NET façade finds it:
+
+- `url` of the hub's options, if it is set. A relative one is resolved against `baseUrl` where that is an absolute URL, as a link is; otherwise the browser resolves it against the page.
+- Else `baseUrl` and the hub's `path`, or the path read from the backend's `MapHub` call ([The route](hub-clients.md#what-is-read-from-a-hub)), joined with one `/`. A `path` that is empty, names a host (`//host/…`) or is an absolute URL is refused with a `TypeError` that says to set `url` instead.
+- A hub whose path could not be read (warning `SW3007`) has none. It is in `hubs` all the same, so a component that uses it can be created; its `start()` rejects with a `TypeError` that says to set `hubs.<hub>.path` or `.url`, and `error` holds it. A hub without a `MapHub` call is assumed at `/hubs/{name}` (warning `SW3008`), and of several calls the first counts (`SW3009`), as for the .NET façade.
+
+The connection reconnects by itself unless `autoReconnect` is `false`. `configure` changes its builder before it is built.
+
+## Two modes, two shapes
+
+Each composable and hook has the shape it had before the entry point, and a second one for the provided client. They are overloads, so an option that belongs to one mode is a compile error in the other, instead of being dropped:
+
+<!-- illustration: the signatures of the generated Vue composables of a hub and a controller -->
+```ts
+export interface UseOrderTrackingHubOptions { url: string; accessTokenFactory?: () => string | Promise<string>; autoConnect?: boolean }
+export interface UseSharedOrderTrackingHubOptions { autoConnect?: boolean; url?: never; accessTokenFactory?: never }
+export function useOrderTrackingHub(options?: UseSharedOrderTrackingHubOptions): UseOrderTrackingHubResult<OrderTrackingHubClient>;
+export function useOrderTrackingHub(options: UseOrderTrackingHubOptions): UseOrderTrackingHubResult<OrderTrackingHubClient | null>;
+
+export function useOrdersClient(): { client: Ref<OrdersClient> };
+export function useOrdersClient(options: UseOrdersClientOptions): { client: Ref<OrdersClient> };   // { adapter: HttpAdapter }
+```
+
+- `useOrderTrackingHub({ accessTokenFactory })` without a `url`, `useOrderTrackingHub({ url: maybeUndefined })` and `useOrdersClient({ adapter: maybeUndefined })` do not compile, as before the entry point; the shared connection takes the token of the client's options.
+- **The client of the shared connection is never `null`.** It is a view of `hubs.<hub>.client` (`trackedHubClient` of `client.ts`): its `on…` methods register on the shared connection, where a handler stays across reconnects and restarts, and every handler still registered through it is removed when the component goes. `state` alone says whether the connection is up. The client of a connection of the wrapper's own stays `null` until it is up, as before.
+- React has the same overloads with `useOrderTrackingHub(…)` returning `{ state, error, client, start, stop }` as values, and `useOrdersClient()` / `useOrdersClient(adapter)`.
+
+## Vue
+
+The `vue` adapter adds `composables/use<Backend>Client.ts`:
+
+| Export | Meaning |
+|---|---|
+| `<Backend>ClientPlugin` | `app.use(<Backend>ClientPlugin, create<Backend>Client(…))` provides the client to the whole application. A third argument `{ stopHubsOnUnmount: false }` keeps its hub connections running when the application is unmounted, for a client that several applications share; by default `app.unmount()` stops them (with `app.onUnmount`, Vue 3.5 and later; with an older Vue call `client.stop()` after `app.unmount()`). |
+| `provide<Backend>Client(client)` | Provides it to the component that calls it in `setup()`, and to its descendants. |
+| `use<Backend>Client()` | The provided client. Throws when it is called outside `setup()` (and outside `app.runWithContext()`), and when none is provided. |
+| `<Backend>ClientKey` | The injection key. |
+
+- `use<Controller>Client()` returns `rest.<controller>` of the provided client; `use<Controller>Client({ adapter })` creates a client of its own, as before.
+- `use<Hub>Hub()` follows `hubs.<hub>`: its state and its error, and `start()` and `stop()` are the shared connection's. When the component's scope ends, its handlers are removed and the connection stays. `use<Hub>Hub({ url })` builds a connection of its own, as before.
+- Without a provided client these composables throw an error that names the composable that was called.
+- **Outside a component** (an action of a Pinia option store, a router guard, a module of its own) there is no injection context, so `use<Backend>Client()` throws there. Pass the client in, call it inside `app.runWithContext(() => …)`, or import the client from the module that creates it (`main.ts`, where it is given to the plugin): one module that creates the client per application is no singleton of the generated code.
+
+The Vue sample installs the plugin in [`main.ts`](../../samples/frontends/vue/src/main.ts) ([getting started](../getting-started.md#vue)).
+
+## React
+
+The `react` adapter adds `hooks/use<Backend>Client.ts`:
+
+| Export | Meaning |
+|---|---|
+| `<Backend>ClientProvider` | `<Backend>ClientProvider client={…}` provides the client to the components inside it. Create the client once, not in a render. |
+| `use<Backend>Client()` | The client of the nearest provider. Throws when there is none. |
+| `<Backend>ClientContext` | The context, `null` outside a provider. |
+
+- `use<Controller>Client()` returns `rest.<controller>` of the provided client; `use<Controller>Client(adapter)` creates a client of its own, memoised on the adapter, as before.
+- `use<Hub>Hub()` follows `hubs.<hub>`, as in Vue. Its `state` is the connection's from the first render, also on a connection that is up already. Register a handler in an effect and return what `on…` returns as the cleanup; what is left is removed when the component unmounts, and the connection stays. `use<Hub>Hub({ url })` builds a connection of its own, as before.
+- Without a provider these hooks throw an error that names the hook that was called.
+
+The React sample renders its application inside the provider in [`main.tsx`](../../samples/frontends/react/src/main.tsx) ([getting started](../getting-started.md#react)).
+
+## See also
+
+- [Sign in and send a bearer token](../guides/authentication.md#one-token-for-rest-and-the-hubs): `accessTokenFactory` and `onUnauthorized` together.
+- [The .NET client](dotnet-client.md): the façade this entry point mirrors.

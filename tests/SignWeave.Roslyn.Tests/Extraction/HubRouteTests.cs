@@ -115,14 +115,32 @@ public sealed class HubRouteTests
     }
 
     [Theory]
+    [InlineData("typescript")]
+    [InlineData("vue")]
+    [InlineData("react")]
+    public void The_TypeScript_Family_Gets_SW3007_And_SW3009_As_Its_Entry_Point_Resolves_The_Url(string target)
+    {
+        var unread = Extract("app.MapHub<XHub>(P.ReadOnly);", target: target);
+        Assert.Null(Assert.Single(unread.Model.Hubs).RoutePath);
+        Assert.Contains("The generated client has no URL for the hub", Assert.Single(unread.Diagnostics, d => d.Code == "SW3007").Message, StringComparison.Ordinal);
+
+        var twice = Extract("""app.MapHub<XHub>("/one"); app.MapHub<XHub>("/two");""", target: target);
+        Assert.Contains("the generated client connects to '/one'", Assert.Single(twice.Diagnostics, d => d.Code == "SW3009").Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("dotnet", true)]
-    [InlineData("typescript", false)]
-    public void A_Hub_Without_A_MapHub_Call_Is_Assumed_At_Hubs_Name_With_SW3008_For_DotNet(string target, bool reported)
+    [InlineData("typescript", true)]
+    [InlineData("vue", true)]
+    [InlineData("react", true)]
+    public void A_Hub_Without_A_MapHub_Call_Is_Assumed_At_Hubs_Name_With_SW3008_For_Every_Target(string target, bool reported)
     {
         var result = Extract("", target: target);
 
         Assert.Equal("/hubs/x", Assert.Single(result.Model.Hubs).RoutePath);
         Assert.Equal(reported, result.Diagnostics.Any(d => d.Code == "SW3008" && d.Subject == "XHub"));
+        // #88: the TypeScript entry point resolves the URL as the .NET façade does; the text names neither alone.
+        Assert.Contains("so the generated client assumes the hub at '/hubs/x'", result.Diagnostics.Single(d => d.Code == "SW3008").Message, StringComparison.Ordinal);
     }
 
     [Fact]

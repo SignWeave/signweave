@@ -8,9 +8,9 @@ What a run writes, per adapter, and how files that are no longer generated are r
 
 | Adapter | Output | What your project needs |
 |---|---|---|
-| `typescript` | `schema.ts`; `rest-client.ts`, `runtime/http-adapter.ts` and `runtime/http-client.ts` when the target has a REST client; `hub-client.ts` when the backend has hubs | `@microsoft/signalr` (only with hubs) |
-| `vue` | All of the above + `composables/use<Resource>Client.ts` (unless `restWrappers: false`) / `composables/use<Hub>Hub.ts` | `vue` 3, `@microsoft/signalr` (only with hubs) |
-| `react` | All of the TS output + `hooks/use<Resource>Client.ts` (unless `restWrappers: false`) / `hooks/use<Hub>Hub.ts` | `react` 18 or later, `@microsoft/signalr` (only with hubs) |
+| `typescript` | `schema.ts`; `rest-client.ts`, `runtime/http-adapter.ts` and `runtime/http-client.ts` when the target has a REST client; `hub-client.ts` when the backend has hubs; `client.ts`, the entry point, when it has either | `@microsoft/signalr` (only with hubs) |
+| `vue` | All of the above + `composables/use<Backend>Client.ts` / `composables/use<Resource>Client.ts` (unless `restWrappers: false`) / `composables/use<Hub>Hub.ts` | `vue` 3, `@microsoft/signalr` (only with hubs) |
+| `react` | All of the TS output + `hooks/use<Backend>Client.ts` / `hooks/use<Resource>Client.ts` (unless `restWrappers: false`) / `hooks/use<Hub>Hub.ts` | `react` 18 or later, `@microsoft/signalr` (only with hubs) |
 | `dotnet` | A complete `*.Client.csproj` targeting `netstandard2.0` + `net8.0` + `net10.0` | Nothing: the generated project references its packages itself ([The .NET client](dotnet-client.md#what-the-project-needs)) |
 
 ## The files
@@ -24,8 +24,9 @@ What a run writes, per adapter, and how files that are no longer generated are r
 | `hub-client.ts` | Per hub an interface `<Hub>HubClient` and a factory `create<Hub>HubClient(connection)`. Only when the backend has hubs. |
 | `runtime/http-adapter.ts` | The `HttpAdapter` contract, `RequestOptions`, `FileResponse`, `ApiError` and the helpers the client uses. |
 | `runtime/http-client.ts` | `createHttpAdapter`, the [adapter SignWeave ships](http-adapter.md). |
+| `client.ts` | The [entry point](typescript-client.md): `create<Backend>Client(options)`, its options, and `SharedHub`. It imports `@microsoft/signalr` only when the backend has hubs. |
 
-**`vue`** and **`react`** add one wrapper per controller and per hub to that: `composables/use<Controller>Client.ts` and `composables/use<Hub>Hub.ts` for Vue, `hooks/…` with the same names for React. The REST wrappers can be switched off ([`restWrappers`](configuration.md#vue-and-react)).
+**`vue`** and **`react`** add the entry point's provide/inject (`composables/use<Backend>Client.ts`: the plugin, `provide<Backend>Client`, `use<Backend>Client`) or context (`hooks/use<Backend>Client.ts`: `<Backend>ClientProvider`, `use<Backend>Client`), and one wrapper per controller and per hub: `composables/use<Controller>Client.ts` and `composables/use<Hub>Hub.ts` for Vue, `hooks/…` with the same names for React. The REST wrappers can be switched off ([`restWrappers`](configuration.md#vue-and-react)).
 
 **`dotnet`**
 

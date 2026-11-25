@@ -64,7 +64,7 @@ public sealed class HubInheritanceTests
         Assert.Equal(["Notice", "Tick"], hub.ReceiverMethods.Select(m => m.Name));
         // The type of an inherited method's signature is generated.
         Assert.Contains(result.Model.Types, t => t.Name == "Item");
-        Assert.DoesNotContain(result.Diagnostics, d => d.Code.StartsWith("SW3", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code.StartsWith("SW3", StringComparison.Ordinal) && d.Code != "SW3008");
     }
 
     [Fact]
@@ -90,8 +90,8 @@ public sealed class HubInheritanceTests
                 "SW3001 FirstHub.Wait", "SW3001 SecondHub.Wait", "SW3002 FirstHub.Count", "SW3002 SecondHub.Count",
                 "SW3003 FirstHub.Upload", "SW3003 SecondHub.Upload",
             ],
-            result.Diagnostics.Where(d => d.Code.StartsWith("SW3", StringComparison.Ordinal)).Select(d => $"{d.Code} {d.Subject}").Order(StringComparer.Ordinal));
-        Assert.All(result.Diagnostics.Where(d => d.Code.StartsWith("SW300", StringComparison.Ordinal)),
+            result.Diagnostics.Where(d => d.Code.StartsWith("SW3", StringComparison.Ordinal) && d.Code != "SW3008").Select(d => $"{d.Code} {d.Subject}").Order(StringComparer.Ordinal));
+        Assert.All(result.Diagnostics.Where(d => d.Code.StartsWith("SW300", StringComparison.Ordinal) && d.Code != "SW3008"),
             d => Assert.Contains("declared in BaseHub", d.Message, StringComparison.Ordinal));
     }
 

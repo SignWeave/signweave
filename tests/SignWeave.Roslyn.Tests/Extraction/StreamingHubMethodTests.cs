@@ -181,7 +181,7 @@ public sealed class StreamingHubMethodTests
 
     /// <summary>The warnings about hubs; a test backend without registrations has others (SW1001).</summary>
     private static List<SignWeave.Core.Diagnostics.SignWeaveDiagnostic> HubWarnings(ExtractionResult result)
-        => result.Diagnostics.Where(d => d.Code.StartsWith("SW3", StringComparison.Ordinal)).ToList();
+        => result.Diagnostics.Where(d => d.Code.StartsWith("SW3", StringComparison.Ordinal) && d.Code != "SW3008").ToList();
 
     private static IReadOnlyList<HubMethod> ServerMethods(ExtractionResult result)
         => Assert.Single(result.Model.Hubs).ServerMethods;

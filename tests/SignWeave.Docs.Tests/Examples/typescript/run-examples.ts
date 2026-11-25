@@ -2,6 +2,7 @@
 // in the documentation.
 import { backendUrl } from "./backend-url";
 import { createAuthenticatedClients, signIn } from "./auth";
+import { afterSignIn, createClient, showStatusOnce, watchNotesShared, type SessionStore } from "./entry";
 import { attach, describeExport, downloadTo, readExport } from "./files";
 import { showStatus } from "./first-call";
 import { createAttachmentsClient, createNotesClient, createStatusClient } from "./generated/rest-client";
@@ -109,6 +110,29 @@ async function main(): Promise<void> {
     for (let i = 0; i < 100 && changes.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
     expect(changes[0]?.title === "Bread", "the hub event");
     await watching.stop();
+
+    // The entry point: one adapter with the token, one shared connection per hub.
+    expect((await showStatusOnce(backendUrl)).startsWith("Version 1.4.0, "), "the entry point's first call");
+    const store: SessionStore = {};
+    const entry = createClient(backendUrl, store);
+    const anonymous = await entry.rest.notes.list({});
+    expect(!anonymous.unexpected && anonymous.status === 401, "the entry point without a session");
+    const entrySession = await signIn(backendUrl, "ann", "secret");
+    expect(entrySession, "sign in for the entry point");
+    store.current = entrySession;
+    const entryChanges: Note[] = [];
+    const first = await watchNotesShared(entry, (note) => entryChanges.push(note));
+    const second = await watchNotesShared(entry, () => undefined);
+    expect(first.count === second.count && entry.hubs.notes.state === "Connected", "one shared connection");
+    await addNote(entry.rest.notes, "Eggs");
+    for (let i = 0; i < 100 && entryChanges.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(entryChanges[0]?.title === "Eggs", "the hub event on the shared connection");
+    await send(`${backendUrl}/test/expire-tokens`, { method: "POST" });
+    expect((await listWithTimeout(entry.rest.notes, 10_000)).status === 200, "the entry point renews the session");
+    expect((await afterSignIn(entry)) === "Connected", "the restart with the renewed token");
+    first.unsubscribe();
+    second.unsubscribe();
+    await entry.stop();
 
     console.log("ALL EXAMPLES RAN");
 }

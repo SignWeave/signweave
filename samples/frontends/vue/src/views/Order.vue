@@ -2,7 +2,6 @@
 import { ref, watch, onMounted, inject, type Ref } from "vue";
 import { useOrdersClient } from "../generated/composables/useOrdersClient";
 import { useOrderTrackingHub } from "../generated/composables/useOrderTrackingHub";
-import { adapter } from "../adapter";
 import { formatPrice } from "../utils/formatPrice";
 import { HubConnectionState } from "@microsoft/signalr";
 import type { Order, OrderStatus } from "../generated/schema";
@@ -13,12 +12,10 @@ const lastError = inject<Ref<string | null>>("lastError")!;
 const connectionState = inject<Ref<HubConnectionState>>("connectionState")!;
 const connectionActive = inject<Ref<boolean>>("connectionActive")!;
 
-const { client: ordersClient } = useOrdersClient({ adapter });
+const { client: ordersClient } = useOrdersClient();
 // docs:begin vue-hub
-const { client: hubClient, state: hubState, start } = useOrderTrackingHub({
-    url: "/hubs/order-tracking",
-    autoConnect: false,
-});
+// The connection of the provided client, shared by every page; it stays when the page is left.
+const { client: hubClient, state: hubState, start } = useOrderTrackingHub({ autoConnect: false });
 // docs:end vue-hub
 
 const order = ref<Order | null>(null);
@@ -69,48 +66,36 @@ const isCancelled = (s: OrderStatus) => s === "cancelled";
 const driverLocationText = ref<string | null>(null);
 const cancelReason = ref<string | null>(null);
 
-// Sync hub connection state to app-level state
+// docs:begin vue-hub-events
+// The client of the shared connection is there from the start. A handler registered through it
+// stays across reconnects and restarts, and is removed when the page is left.
+hubClient.value.onOrderStatusChanged((orderId, newStatus) => {
+    if (orderId !== props.id || !order.value) return;
+    order.value = { ...order.value, status: newStatus };
+    if (!isCancellable(newStatus)) {
+        showCancelInput.value = false;
+    }
+});
+
+hubClient.value.onDriverLocationUpdated((orderId, location) => {
+    if (orderId !== props.id) return;
+    const ts = new Date().toLocaleTimeString();
+    driverLocationText.value = `Driver is at ${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}, updated ${ts}`;
+});
+
+hubClient.value.onOrderCancelled((orderId, reason) => {
+    if (orderId !== props.id || !order.value) return;
+    order.value = { ...order.value, status: "cancelled" };
+    cancelReason.value = reason;
+    showCancelInput.value = false;
+});
+
+// A call needs the connection up: the page asks for its order's events whenever it connects.
+// The connection may be up already when the page opens, hence immediate.
 watch(hubState, (s) => {
     connectionState.value = s;
-});
-
-// When the hub client is (re)created, subscribe and set up event handlers.
-// onCleanup runs before the next watch invocation OR on unmount, so the
-// per-handler unsubscribe functions are always called — preventing
-// duplicate registrations on reconnect.
-// docs:begin vue-hub-events
-watch(hubClient, (c, _previous, onCleanup) => {
-    if (!c) return;
-
-    void c.subscribeToOrder(props.id);
-
-    const unsubStatus = c.onOrderStatusChanged((orderId, newStatus) => {
-        if (orderId !== props.id || !order.value) return;
-        order.value = { ...order.value, status: newStatus };
-        if (!isCancellable(newStatus)) {
-            showCancelInput.value = false;
-        }
-    });
-
-    const unsubDriver = c.onDriverLocationUpdated((orderId, location) => {
-        if (orderId !== props.id) return;
-        const ts = new Date().toLocaleTimeString();
-        driverLocationText.value = `Driver is at ${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}, updated ${ts}`;
-    });
-
-    const unsubCancelled = c.onOrderCancelled((orderId, reason) => {
-        if (orderId !== props.id || !order.value) return;
-        order.value = { ...order.value, status: "cancelled" };
-        cancelReason.value = reason;
-        showCancelInput.value = false;
-    });
-
-    onCleanup(() => {
-        unsubStatus();
-        unsubDriver();
-        unsubCancelled();
-    });
-});
+    if (s === HubConnectionState.Connected) void hubClient.value.subscribeToOrder(props.id);
+}, { immediate: true });
 // docs:end vue-hub-events
 
 async function cancelOrder(): Promise<void> {

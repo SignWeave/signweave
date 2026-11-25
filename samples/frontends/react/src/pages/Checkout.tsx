@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
-import { adapter } from "../adapter";
 import { formatPrice } from "../utils/formatPrice";
 import { useCart } from "../context/CartContext";
 import type { Address, PaymentMethod } from "../generated/schema";
@@ -9,7 +8,7 @@ import type { Address, PaymentMethod } from "../generated/schema";
 type PaymentType = "card" | "cash" | "wallet";
 
 export default function Checkout() {
-    const ordersClient = useOrdersClient(adapter);
+    const ordersClient = useOrdersClient();
     const { items, clearCart, setLastError, lastRestaurantId, lastRestaurantAddress } = useCart();
     const navigate = useNavigate();
 

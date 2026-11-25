@@ -71,6 +71,7 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0034 — A shipped HTTP adapter, per-call options and `FileResponse` for downloads](0034-shipped-http-adapter-options-and-file-response.md)
 - [ADR 0035 — The automatic 400 of `[ApiController]` is a derived arm](0035-model-validation-arm.md)
 - [ADR 0036 — Hub payloads follow the hubs' JSON options](0036-hub-json-options.md)
+- [ADR 0037 — The TypeScript family gets one entry point, provided to Vue and React](0037-typescript-client-entry-point.md)
 
 Note: [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under the number 0001 as well. It keeps that number so existing links stay valid.
 

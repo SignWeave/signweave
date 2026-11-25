@@ -23,6 +23,9 @@ public static class TypeScriptGenerator
         // doesn't install (#71, ADR 0024).
         if (model.Hubs.Count > 0)
             files.Add(HubClientEmitter.Emit(model, options));
+        // The entry point over both (#88, ADR 0037); it imports what the files above export.
+        if (ClientEntry.Has(model))
+            files.Add(ClientEntryEmitter.Emit(model, options));
         return files;
     }
 }

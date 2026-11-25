@@ -72,11 +72,11 @@ public sealed class SampleBackendReactGenerationTests
     {
         var hook = ReadFile("hooks/useOrderTrackingHub.ts");
 
-        Assert.Contains("import { useCallback, useEffect, useRef, useState } from \"react\";", hook);
-        Assert.Contains("return { state, error, client, start, stop };", hook);
+        Assert.Contains("import { useCallback, useContext, useEffect, useMemo, useRef, useState } from \"react\";", hook);
+        Assert.Contains("return { state, error, client: tracked === null ? client : tracked.client, start, stop };", hook);
         Assert.Contains("import { HubConnectionBuilder, HubConnectionState, type HubConnection } from \"@microsoft/signalr\";", hook);
         Assert.Contains("import { createOrderTrackingHubClient, type OrderTrackingHubClient } from \"../hub-client\";", hook);
-        Assert.Contains("export function useOrderTrackingHub(options: UseOrderTrackingHubOptions)", hook);
+        Assert.Contains("export function useOrderTrackingHub(options: UseOrderTrackingHubOptions): UseOrderTrackingHubResult<OrderTrackingHubClient | null>;", hook);
         Assert.Contains("setClient(createOrderTrackingHubClient(connection));", hook);
     }
 
@@ -85,7 +85,8 @@ public sealed class SampleBackendReactGenerationTests
     {
         var hook = ReadFile("hooks/useRestaurantsClient.ts");
 
-        Assert.Contains("import { useMemo } from \"react\";", hook);
-        Assert.Contains("return useMemo(() => createRestaurantsClient(adapter), [adapter]);", hook);
+        Assert.Contains("import { useContext, useMemo } from \"react\";", hook);
+        Assert.Contains("if (adapter) return createRestaurantsClient(adapter);", hook);
+        Assert.Contains("}, [adapter, provided]);", hook);
     }
 }

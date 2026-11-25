@@ -650,7 +650,7 @@ public sealed class UnreferencedTypeTests
 
     /// <summary>The warnings, without SW1001: these sources register no JSON options.</summary>
     private static IEnumerable<string> Reported(ExtractionResult result)
-        => result.Diagnostics.Where(d => d.Code != "SW1001").Select(d => $"{d.Code} {d.Subject}").Order(StringComparer.Ordinal);
+        => result.Diagnostics.Where(d => d.Code is not ("SW1001" or "SW3008")).Select(d => $"{d.Code} {d.Subject}").Order(StringComparer.Ordinal);
 
     private static ExtractionResult Extract(string source, string target = "typescript", string? config = null)
     {

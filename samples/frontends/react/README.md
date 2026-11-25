@@ -48,9 +48,11 @@ This calls `signweave generate --project ../../SampleBackend/SampleBackend.cspro
 - `rest-client.ts` — one client per controller: `RestaurantsClient`, `OrdersClient`, and `FilesClient`, `ItemsClient` and `PingClient`, which the app does not use
 - `hub-client.ts` — `OrderTrackingHubClient`
 - `runtime/http-adapter.ts` — the `HttpAdapter` interface
-- `runtime/http-client.ts` — `createHttpAdapter`, the adapter on `fetch` that `src/adapter.ts` creates
-- `hooks/use<Controller>Client.ts` — one hook per controller, memoised via `useMemo`, returns the client instance
-- `hooks/useOrderTrackingHub.ts` — manages hub lifecycle via `useEffect` cleanup, returns `{ state, error, client }`
+- `runtime/http-client.ts` — `createHttpAdapter`, the adapter on `fetch` that the client of `client.ts` sends through
+- `client.ts` — `createSampleBackendClient`, the entry point that `src/main.tsx` creates once
+- `hooks/useSampleBackendClient.ts` — `SampleBackendClientProvider`, which provides the client to the app, and `useSampleBackendClient()`
+- `hooks/use<Controller>Client.ts` — one hook per controller, returns the REST client of the provided client
+- `hooks/useOrderTrackingHub.ts` — the state of the provided client's shared hub connection, which outlives the page, returns `{ state, error, client, start, stop }`
 - `.signweave-manifest.json` — the list of generated files, from which the next run knows what to delete
 
 ## CLI vs. MSBuild generation paths

@@ -48,9 +48,11 @@ This calls `signweave generate --project ../../SampleBackend/SampleBackend.cspro
 - `rest-client.ts` — one client per controller: `RestaurantsClient`, `OrdersClient`, and `FilesClient`, `ItemsClient` and `PingClient`, which the app does not use
 - `hub-client.ts` — `OrderTrackingHubClient`
 - `runtime/http-adapter.ts` — the `HttpAdapter` interface
-- `runtime/http-client.ts` — `createHttpAdapter`, the adapter on `fetch` that `src/adapter.ts` creates
-- `composables/use<Controller>Client.ts` — one Vue composable per controller, wrapping its REST client
-- `composables/useOrderTrackingHub.ts` — manages hub lifecycle via `onScopeDispose`
+- `runtime/http-client.ts` — `createHttpAdapter`, the adapter on `fetch` that the client of `client.ts` sends through
+- `client.ts` — `createSampleBackendClient`, the entry point that `src/main.ts` creates once
+- `composables/useSampleBackendClient.ts` — the plugin that provides the client to the app, and `useSampleBackendClient()`
+- `composables/use<Controller>Client.ts` — one Vue composable per controller, wrapping its REST client of the provided client
+- `composables/useOrderTrackingHub.ts` — the state of the provided client's shared hub connection, which outlives the page
 - `.signweave-manifest.json` — the list of generated files, from which the next run knows what to delete
 
 ## CLI vs. MSBuild generation paths

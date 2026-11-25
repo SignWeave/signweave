@@ -111,13 +111,13 @@ public static class DiagnosticCatalog
         new("SW3006", "A plain hub declares no events; its client has none");
 
     public static readonly DiagnosticDescriptor HubRouteNotRead =
-        new("SW3007", "The path of a hub's MapHub call cannot be read; the .NET façade has no URL for the hub");
+        new("SW3007", "The path of a hub's MapHub call cannot be read; the generated client has no URL for the hub");
 
     public static readonly DiagnosticDescriptor HubNotMapped =
-        new("SW3008", "No MapHub call is found for a hub; the .NET façade assumes /hubs/{name}");
+        new("SW3008", "No MapHub call is found for a hub; the generated client assumes /hubs/{name}");
 
     public static readonly DiagnosticDescriptor HubMappedTwice =
-        new("SW3009", "A hub is mapped at several paths; the .NET façade uses the first");
+        new("SW3009", "A hub is mapped at several paths; the generated client uses the first");
 
     public static readonly DiagnosticDescriptor HubWithoutSource =
         new("SW3010", "A hub that a MapHub call maps is declared where its source is not available; no client has it");

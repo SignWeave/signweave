@@ -2,13 +2,12 @@
 import { ref, onMounted, inject, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { useRestaurantsClient } from "../generated/composables/useRestaurantsClient";
-import { adapter } from "../adapter";
 import type { RestaurantSummary } from "../generated/schema";
 
 const lastError = inject<Ref<string | null>>("lastError")!;
 
 // docs:begin vue-client
-const { client } = useRestaurantsClient({ adapter });
+const { client } = useRestaurantsClient();
 // docs:end vue-client
 const router = useRouter();
 

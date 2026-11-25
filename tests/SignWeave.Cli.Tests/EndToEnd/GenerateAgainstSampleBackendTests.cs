@@ -160,11 +160,12 @@ public sealed class GenerateAgainstSampleBackendTests : IDisposable
         Assert.True(exitCode == 0, $"exit {exitCode}\nstderr:\n{stderr}");
         Assert.False(File.Exists(restWrapper));
         Assert.Contains("deleted " + restWrapper, stdout.ToString());
-        Assert.Equal([hubWrapper], Directory.GetFiles(Path.Combine(outDir, folder)));
+        // The entry point's provide/inject or context (#88) is no REST wrapper and stays.
+        Assert.Equal([hubWrapper, Path.Combine(outDir, folder, "useSampleBackendClient.ts")], Directory.GetFiles(Path.Combine(outDir, folder)).Order(StringComparer.Ordinal));
         Assert.Equal(hubWrapperBefore, await File.ReadAllTextAsync(hubWrapper));
         Assert.True(File.Exists(Path.Combine(outDir, "rest-client.ts")));
         var manifestAfter = await File.ReadAllTextAsync(manifest);
-        Assert.DoesNotContain("Client.ts", manifestAfter.Replace("rest-client.ts", string.Empty, StringComparison.Ordinal).Replace("hub-client.ts", string.Empty, StringComparison.Ordinal));
+        Assert.DoesNotContain("Client.ts", manifestAfter.Replace("rest-client.ts", string.Empty, StringComparison.Ordinal).Replace("hub-client.ts", string.Empty, StringComparison.Ordinal).Replace($"{folder}/useSampleBackendClient.ts", string.Empty, StringComparison.Ordinal));
         Assert.Contains($"{folder}/useOrderTrackingHub.ts", manifestAfter);
     }
 

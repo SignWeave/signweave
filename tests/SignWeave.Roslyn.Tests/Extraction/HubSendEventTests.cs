@@ -43,7 +43,7 @@ public sealed class HubSendEventTests
         Assert.All(hub.ReceiverMethods.SelectMany(m => m.Parameters), p => Assert.True(p.IsRequired && !p.IsNullable));
         // A payload type is generated for the event's sake.
         Assert.Contains(result.Model.Types, t => t.Name == "ChatMessage");
-        Assert.DoesNotContain(result.Diagnostics, d => d.Code.StartsWith("SW3", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code.StartsWith("SW3", StringComparison.Ordinal) && d.Code != "SW3008");
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class HubSendEventTests
         Assert.Equal(
             ["None()", "Null()", "One(payload: ChatMessage)", "Three(payload1: String, payload2: Int32, payload3: Boolean)", "Two(payload1: String, payload2: Int32)", "Void()"],
             Assert.Single(result.Model.Hubs).ReceiverMethods.Select(Describe));
-        Assert.DoesNotContain(result.Diagnostics, d => d.Code is "SW4002" || d.Code.StartsWith("SW3", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code is "SW4002" || d.Code.StartsWith("SW3", StringComparison.Ordinal) && d.Code != "SW3008");
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class HubSendEventTests
         Assert.Equal(["Base", "Extra", "Typed"], Assert.Single(result.Model.Hubs).ReceiverMethods.Select(m => m.Name));
         Assert.Equal(
             ["SW3005 MixedHub.--", "SW3005 MixedHub.Extra", "SW3005 MixedHub.typed"],
-            result.Diagnostics.Where(d => d.Code.StartsWith("SW3", StringComparison.Ordinal)).Select(d => $"{d.Code} {d.Subject}").Order(StringComparer.Ordinal));
+            result.Diagnostics.Where(d => d.Code.StartsWith("SW3", StringComparison.Ordinal) && d.Code != "SW3008").Select(d => $"{d.Code} {d.Subject}").Order(StringComparer.Ordinal));
     }
 
     [Fact]

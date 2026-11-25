@@ -78,7 +78,9 @@ public sealed class SampleOutputTests
     {
         var sample = Sample.Named(backend);
         var all = Generate(sample);
-        var restWrappers = all.Where(file => IsComposable(file) && file.RelativePath.EndsWith("Client.ts", StringComparison.Ordinal)).ToList();
+        // The entry point's composable (#88) is no REST wrapper and stays.
+        var restWrappers = all.Where(file => IsComposable(file) && file.RelativePath.EndsWith("Client.ts", StringComparison.Ordinal)
+            && file.RelativePath != $"composables/use{backend}Client.ts").ToList();
         Assert.NotEmpty(restWrappers);
 
         var without = GenerateWithoutRestWrappers(sample);

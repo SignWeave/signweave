@@ -72,10 +72,10 @@ public sealed class SampleBackendVueGenerationTests
     {
         var composable = ReadFile("composables/useOrderTrackingHub.ts");
 
-        Assert.Contains("import { ref, shallowRef, onScopeDispose, type Ref, type ShallowRef } from \"vue\";", composable);
+        Assert.Contains("import { ref, shallowRef, onScopeDispose, hasInjectionContext, inject, type Ref, type ShallowRef } from \"vue\";", composable);
         Assert.Contains("import { HubConnectionBuilder, HubConnectionState, type HubConnection } from \"@microsoft/signalr\";", composable);
         Assert.Contains("import { createOrderTrackingHubClient, type OrderTrackingHubClient } from \"../hub-client\";", composable);
-        Assert.Contains("export function useOrderTrackingHub(options: UseOrderTrackingHubOptions)", composable);
+        Assert.Contains("export function useOrderTrackingHub(options: UseOrderTrackingHubOptions): UseOrderTrackingHubResult<OrderTrackingHubClient | null>;", composable);
         Assert.Contains("onScopeDispose(() => void stop());", composable);
         Assert.Contains("client.value = createOrderTrackingHubClient(connection);", composable);
     }
@@ -85,7 +85,7 @@ public sealed class SampleBackendVueGenerationTests
     {
         var composable = ReadFile("composables/useRestaurantsClient.ts");
 
-        Assert.Contains("import { ref, type Ref } from \"vue\";", composable);
+        Assert.Contains("import { ref, hasInjectionContext, inject, type Ref } from \"vue\";", composable);
         Assert.Contains("import { createRestaurantsClient, type RestaurantsClient } from \"../rest-client\";", composable);
         Assert.Contains("const client: Ref<RestaurantsClient> = ref(createRestaurantsClient(options.adapter));", composable);
     }

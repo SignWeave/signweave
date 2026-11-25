@@ -99,9 +99,9 @@ public sealed class VueGeneratorTests
         var files = VueGenerator.Generate(BuildMinimalModel(), DefaultOptions);
         var composable = files.First(f => f.RelativePath == "composables/useRestaurantsClient.ts").Contents;
 
-        Assert.Contains("import { ref, type Ref } from \"vue\";", composable);
+        Assert.Contains("import { ref, hasInjectionContext, inject, type Ref } from \"vue\";", composable);
         Assert.Contains("import { createRestaurantsClient, type RestaurantsClient } from \"../rest-client\";", composable);
-        Assert.Contains("export function useRestaurantsClient(options: UseRestaurantsClientOptions)", composable);
+        Assert.Contains("export function useRestaurantsClient(options: UseRestaurantsClientOptions): { client: Ref<RestaurantsClient> };", composable);
         Assert.Contains("const client: Ref<RestaurantsClient> = ref(createRestaurantsClient(options.adapter));", composable);
     }
 
@@ -111,10 +111,10 @@ public sealed class VueGeneratorTests
         var files = VueGenerator.Generate(BuildMinimalModel(), DefaultOptions);
         var composable = files.First(f => f.RelativePath == "composables/useOrderHub.ts").Contents;
 
-        Assert.Contains("import { ref, shallowRef, onScopeDispose, type Ref, type ShallowRef } from \"vue\";", composable);
+        Assert.Contains("import { ref, shallowRef, onScopeDispose, hasInjectionContext, inject, type Ref, type ShallowRef } from \"vue\";", composable);
         Assert.Contains("import { HubConnectionBuilder, HubConnectionState, type HubConnection } from \"@microsoft/signalr\";", composable);
         Assert.Contains("import { createOrderHubClient, type OrderHubClient } from \"../hub-client\";", composable);
-        Assert.Contains("export function useOrderHub(options: UseOrderHubOptions)", composable);
+        Assert.Contains("export function useOrderHub(options: UseOrderHubOptions): UseOrderHubResult<OrderHubClient | null>;", composable);
         Assert.Contains("onScopeDispose(() => void stop());", composable);
         Assert.Contains("client.value = createOrderHubClient(connection);", composable);
     }
@@ -197,11 +197,12 @@ public sealed class VueGeneratorTests
     }
 
     [Fact]
-    public void Without_Rest_Wrappers_And_Without_Hubs_Only_The_TypeScript_Files_Remain()
+    public void Without_Rest_Wrappers_And_Without_Hubs_Only_The_TypeScript_Files_And_The_Entry_Point_Remain()
     {
         var files = VueGenerator.Generate(BuildMinimalModel() with { Hubs = [] }, DefaultOptions with { RestWrappers = false });
 
-        Assert.DoesNotContain(files, f => f.RelativePath.StartsWith("composables/", StringComparison.Ordinal));
+        // The provide/inject of the entry point (#88) is no REST wrapper.
+        Assert.Equal(["composables/useTestClient.ts"], files.Select(f => f.RelativePath).Where(p => p.StartsWith("composables/", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -211,7 +212,7 @@ public sealed class VueGeneratorTests
         var files = VueGenerator.Generate(BuildMinimalModel() with { Rest = [] }, DefaultOptions);
 
         Assert.Equal(
-            ["composables/useOrderHub.ts", "hub-client.ts", "schema.ts"],
+            ["client.ts", "composables/useOrderHub.ts", "composables/useTestClient.ts", "hub-client.ts", "schema.ts"],
             files.Select(f => f.RelativePath).Order(StringComparer.Ordinal));
         Assert.All(files, f => Assert.DoesNotContain("rest-client", f.Contents));
         Assert.All(files, f => Assert.DoesNotContain("runtime/", f.Contents));

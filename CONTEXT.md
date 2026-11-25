@@ -110,7 +110,15 @@ _Avoid_: call settings, request config
 What a client returns for a binary response arm: the file's name, content type and size from the headers, and the body, which is read once and only when the caller asks.
 _Avoid_: download, blob (a `Blob` is one way to read it)
 
+**Entry point**:
+The one object an application creates a backend's clients from: `create<Backend>Client(options)` of the TypeScript family, with the REST clients on one HTTP adapter and the shared hub connections, and the .NET façade `<Backend>Client`. Vue and React provide it to the components.
+_Avoid_: root client, unified client, façade (for the TypeScript one; that is the .NET name)
+
 ### Hubs
+
+**Shared hub connection**:
+The one connection per hub that the TypeScript entry point creates and every consumer uses (`SharedHub`): started, stopped and restarted explicitly, not by a component that comes or goes.
+_Avoid_: singleton connection, global hub
 
 **Streaming hub method**:
 A hub method whose result, or one of whose parameters, is a stream of items instead of one value.

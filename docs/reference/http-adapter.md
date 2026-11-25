@@ -126,4 +126,4 @@ export function createLibraryAdapter(http: HttpLibrary): HttpAdapter {
 
 To add to the shipped adapter instead of replacing it, wrap it: an `HttpAdapter` that calls `inner.request(…)` is one too.
 
-**Not there yet:** one entry point that creates every client with one adapter, and shared hub connections (#88).
+**One adapter for every client:** the entry point `create<Backend>Client` creates the shipped adapter once from its options (or takes yours as `adapter`) and adds the token of `accessTokenFactory` to each request ([The TypeScript entry point](typescript-client.md)).

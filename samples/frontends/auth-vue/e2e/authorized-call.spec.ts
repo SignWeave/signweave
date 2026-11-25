@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 // The generated client calls GET /notifications through the adapter SignWeave ships
-// (`createHttpAdapter` in src/adapter.ts), whose `headers` option adds the bearer token.
+// (`createHttpAdapter`) inside the client that src/main.ts creates, whose `accessTokenFactory` adds the bearer token.
 
 test.beforeEach(async ({ page }) => {
     await page.goto("/");

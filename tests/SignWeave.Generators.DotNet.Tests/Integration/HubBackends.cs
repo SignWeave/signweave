@@ -847,6 +847,72 @@ internal static class HubBackends
         }
         """;
 
+    /// <summary>
+    /// #88: REST and hubs behind one token, for the TypeScript family's entry point. The hub is
+    /// mapped away from <c>/hubs/{name}</c>, so a client that finds it uses the path read from
+    /// <c>MapHub</c>; <c>Stats</c> counts the connections the hub has seen and echoes a header.
+    /// </summary>
+    public const string Entry = Prelude + "using Microsoft.AspNetCore.Mvc;\n" + TokenScheme + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddAuthentication("Token").AddScheme<AuthenticationSchemeOptions, TokenAuthentication>("Token", null);
+                services.AddAuthorization();
+                services.AddSignalR();
+            }
+
+            public static void Map(WebApplication app) => app.MapHub<SecureHub>("/live/secure");
+        }
+
+        public static class Counter
+        {
+            public static int Connections;
+        }
+
+        public interface ISecureEvents
+        {
+            Task Notice(string text);
+        }
+
+        [Authorize]
+        public class SecureHub : Hub<ISecureEvents>
+        {
+            public override Task OnConnectedAsync()
+            {
+                Interlocked.Increment(ref Counter.Connections);
+                return base.OnConnectedAsync();
+            }
+
+            public string Who() => Context.User?.Identity?.Name ?? "nobody";
+            public Task Echo(string text) => Clients.Caller.Notice(text);
+        }
+
+        [ApiController, Route("me"), Authorize]
+        public class MeController : ControllerBase
+        {
+            [HttpGet] public ActionResult<string> Get() => User.Identity?.Name ?? "nobody";
+        }
+
+        [ApiController, Route("stats")]
+        public class StatsController : ControllerBase
+        {
+            [HttpGet("connections")] public int Connections() => Counter.Connections;
+            [HttpGet("trace")] public string Trace() => Request.Headers["X-Trace"].ToString() + "|" + Request.Headers.Authorization.ToString();
+        }
+        """;
+
+    /// <summary>#88: <see cref="Entry"/> with a hub path no generator can read (a <c>static readonly</c> field, SW3007).</summary>
+    public static readonly string EntryUnreadablePath = Entry
+        .Replace("app.MapHub<SecureHub>(\"/live/secure\")", "app.MapHub<SecureHub>(Paths.Secure)", StringComparison.Ordinal)
+        + """
+
+        public static class Paths
+        {
+            public static readonly string Secure = "/live/secure";
+        }
+        """;
+
     /// <summary>#67: a flat polymorphic hierarchy as a hub method's parameter and result.</summary>
     public const string FlatPolymorphism = Prelude + """
         using System.Text.Json.Serialization;

@@ -3,24 +3,84 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 {{ end -}}
-import { ref, shallowRef, onScopeDispose, type Ref, type ShallowRef } from "vue";
+import { ref, shallowRef, onScopeDispose, hasInjectionContext, inject, type Ref, type ShallowRef } from "vue";
 import { HubConnectionBuilder, HubConnectionState, type HubConnection } from "@microsoft/signalr";
 import { create{{ hub_name }}HubClient, type {{ hub_name }}HubClient } from "../hub-client";
+import { trackedHubClient, type {{ root }}Client } from "../client";
+import { {{ root }}ClientKey } from "./use{{ root }}Client";
 
+/** A connection of the composable's own, which it stops when its scope ends. */
 export interface Use{{ hub_name }}HubOptions {
     url: string;
     accessTokenFactory?: () => string | Promise<string>;
     autoConnect?: boolean;
 }
 
+/**
+ * hubs.{{ member }} of the provided {{ root }}Client: one connection for every component, which the
+ * client's options configure (its token included) and which stays when the scope ends.
+ */
+export interface UseShared{{ hub_name }}HubOptions {
+    autoConnect?: boolean;
+    /** Only a connection of the composable's own has a URL of its own. */
+    url?: never;
+    /** The shared connection asks the client's accessTokenFactory. */
+    accessTokenFactory?: never;
+}
+
+/** What use{{ hub_name }}Hub returns. */
+export interface Use{{ hub_name }}HubResult<TClient> {
+    /** The connection's state: Connecting from the call of start() until it is up. */
+    state: Ref<HubConnectionState>;
+    /** What the last start failed with or what closed the connection; null otherwise. */
+    error: ShallowRef<Error | null>;
+    /**
+     * The hub's client. Of the shared connection it is there from the start: an on… handler
+     * registered through it stays across reconnects and restarts and is removed when the scope
+     * ends. Of a connection of the composable's own it is null until the connection is up.
+     */
+    client: ShallowRef<TClient>;
+    start: () => Promise<void>;
+    stop: () => Promise<void>;
+}
+
 {{ if connect_doc != "" -}}
 /** {{ connect_doc }} */
 {{ end -}}
-export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
+export function use{{ hub_name }}Hub(options?: UseShared{{ hub_name }}HubOptions): Use{{ hub_name }}HubResult<{{ hub_name }}HubClient>;
+export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions): Use{{ hub_name }}HubResult<{{ hub_name }}HubClient | null>;
+export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions | UseShared{{ hub_name }}HubOptions = {}): Use{{ hub_name }}HubResult<{{ hub_name }}HubClient | null> {
     const state: Ref<HubConnectionState> = ref(HubConnectionState.Disconnected);
     const error: ShallowRef<Error | null> = shallowRef(null);
-    const client: ShallowRef<{{ hub_name }}HubClient | null> = shallowRef(null);
 
+    if (options.url === undefined) {
+        if (!hasInjectionContext())
+            throw new Error("use{{ hub_name }}Hub() can only be called in a component's setup() or inside app.runWithContext().");
+        const provided = inject<{{ root }}Client | null>({{ root }}ClientKey, null);
+        if (provided === null)
+            throw new Error("{{ no_client_hub }}");
+        const shared = provided.hubs.{{ member }};
+{{~ # The handlers registered through this composable's client, removed when its scope ends. ~}}
+        const tracked = trackedHubClient(shared.client);
+        const show = (current: HubConnectionState, failure: Error | undefined): void => {
+            state.value = current;
+            error.value = failure ?? null;
+        };
+        show(shared.state, shared.error);
+        const unsubscribe = shared.onStateChanged(show);
+{{~ # The shared connection's start reports a failure in error, as the composable's own does. ~}}
+        const startShared = (): Promise<void> => shared.start().catch(() => undefined);
+{{~ # Stops the shared connection, for every component. ~}}
+        const stopShared = (): Promise<void> => shared.stop();
+        if (options.autoConnect !== false) void startShared();
+        onScopeDispose(() => {
+            unsubscribe();
+            tracked.dispose();
+        });
+        return { state, error, client: shallowRef(tracked.client), start: startShared, stop: stopShared };
+    }
+
+    const client: ShallowRef<{{ hub_name }}HubClient | null> = shallowRef(null);
 {{~ # An absent accessTokenFactory is left out, not passed as undefined: exactOptionalPropertyTypes rejects that. ~}}
     const builder = new HubConnectionBuilder().withUrl(
         options.url,

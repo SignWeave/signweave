@@ -78,7 +78,9 @@ public sealed class SampleOutputTests
     {
         var sample = Sample.Named(backend);
         var all = Generate(sample);
-        var restWrappers = all.Where(file => IsHook(file) && file.RelativePath.EndsWith("Client.ts", StringComparison.Ordinal)).ToList();
+        // The entry point's hook (#88) is no REST wrapper and stays.
+        var restWrappers = all.Where(file => IsHook(file) && file.RelativePath.EndsWith("Client.ts", StringComparison.Ordinal)
+            && file.RelativePath != $"hooks/use{backend}Client.ts").ToList();
         Assert.NotEmpty(restWrappers);
 
         var without = GenerateWithoutRestWrappers(sample);

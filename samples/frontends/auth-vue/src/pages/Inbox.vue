@@ -13,12 +13,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onBeforeUnmount } from "vue";
+import { ref, onMounted, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import { useNotificationsClient } from "../generated/composables/useNotificationsClient";
 import { useNotificationsHub } from "../generated/composables/useNotificationsHub";
-import { bearerAdapter } from "../adapter";
 import type { Notification } from "../generated/schema";
 
 const auth = useAuthStore();
@@ -27,20 +26,14 @@ const notifications = ref<Notification[]>([]);
 const loading = ref(true);
 const error = ref<string | null>(null);
 
-const { client: restClient } = useNotificationsClient({ adapter: bearerAdapter });
-const { client: hubClient, start, stop } = useNotificationsHub({
-    url: "/hubs/notifications",
-    autoConnect: false,
-    accessTokenFactory: () => auth.getToken() ?? "",
-});
+// Both take the client of main.ts, with its token.
+const { client: restClient } = useNotificationsClient();
+const { client: hubClient, start, stop } = useNotificationsHub({ autoConnect: false });
 
-// Hub client is null until start() succeeds; attach handler reactively when it appears.
-watch(hubClient, (c, _previous, onCleanup) => {
-    if (!c) return;
-    const unsub = c.onNotificationReceived((n: Notification) => {
-        notifications.value = [n, ...notifications.value];
-    });
-    onCleanup(unsub);
+// The shared connection's client is there before it connects; the handler stays across reconnects
+// and is removed when the page is left.
+hubClient.value.onNotificationReceived((n: Notification) => {
+    notifications.value = [n, ...notifications.value];
 });
 
 onMounted(async () => {

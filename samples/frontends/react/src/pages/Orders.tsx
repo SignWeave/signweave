@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
-import { adapter } from "../adapter";
 import { formatPrice } from "../utils/formatPrice";
 import type { Order, OrderStatus } from "../generated/schema";
 
@@ -19,7 +18,7 @@ function statusClass(s: OrderStatus): string {
 }
 
 export default function Orders() {
-    const client = useOrdersClient(adapter);
+    const client = useOrdersClient();
     const [orders, setOrders] = useState<Order[]>([]);
     const [loading, setLoading] = useState(true);
     const navigate = useNavigate();
