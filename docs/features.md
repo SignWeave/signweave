@@ -131,7 +131,7 @@ These are the same for every target.
 | Feature | State | Notes |
 |---|---|---|
 | Command-line tool | Yes | `signweave generate`. |
-| Generation as part of a build | Partial | `SignWeave.Build`. The extraction runs on every build of the project; it is not incremental (#75). |
+| Generation as part of a build | Yes | `SignWeave.Build`. Incremental: an unchanged backend and config skip the extraction. |
 | Several clients from one backend, each with its filters | Yes | Targets in `signweave.yaml`; one load of the backend. |
 | Checking that committed files are up to date | Yes | `--check`, CLI only. |
 | Removing files that are no longer generated | Yes | Through `.signweave-manifest.json`. |

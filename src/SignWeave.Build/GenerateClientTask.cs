@@ -24,6 +24,18 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
     public string? ClientName { get; set; }
     public string IrVersion { get; set; } = "0.1.0";
 
+    /// <summary>
+    /// Every file this run generated, written or left as it was, and the manifest, as full paths.
+    /// The targets record them in the stamp, so that a later build regenerates when one is gone (#75).
+    /// </summary>
+    [Output] public ITaskItem[] GeneratedFiles { get; private set; } = [];
+
+    /// <summary>
+    /// A file the warnings are appended to instead of being logged; <see cref="ReportWarningsTask"/>
+    /// logs them, in every build, so a build that skips the generation reports them as well (#75).
+    /// </summary>
+    public string? WarningsFile { get; set; }
+
     public override bool Execute()
     {
         if (string.IsNullOrWhiteSpace(BackendProject) || !File.Exists(BackendProject))
@@ -86,6 +98,9 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
                 return false;
             }
 
+            // Says that this build extracts, which an up-to-date build skips (#75).
+            Log.LogMessage(MessageImportance.Normal, "SignWeave: generating '{0}' from {1} into {2}", Target, BackendProject, outputDir);
+
             var sourceName = Path.GetFileNameWithoutExtension(BackendProject);
             // Package version (e.g. 1.0.0-alpha.2) without build metadata; AssemblyVersion is pinned to 1.0.0.0.
             var version = typeof(GenerateClientTask).Assembly
@@ -102,7 +117,12 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
                 Config = config,
             }).GetAwaiter().GetResult();
 
-            LogDiagnostics(extraction.Diagnostics);
+            // With a warnings file the targets log the warnings, also in a build that skips the
+            // generation (#75); without one they are logged here.
+            if (!string.IsNullOrWhiteSpace(WarningsFile))
+                GeneratorWarnings.Append(WarningsFile, BackendProject, extraction.Diagnostics);
+            else
+                LogDiagnostics(extraction.Diagnostics);
 
             var (rootNamespace, clientName) = DotNetNames.Resolve(
                 RootNamespace, ClientName, DotNetTargetOptions.From(consumer));
@@ -121,6 +141,10 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
             // Idempotent: unchanged files and an unchanged manifest are not rewritten. Files the
             // previous run generated but this one doesn't are deleted (ADR 0024).
             var result = GeneratedOutput.Write(outputDir, files, skipUnchanged: true);
+            var root = Path.GetFullPath(outputDir);
+            GeneratedFiles = files.Select(f => f.RelativePath).Append(GeneratedOutput.ManifestFileName)
+                .Select(p => (ITaskItem)new Microsoft.Build.Utilities.TaskItem(Path.GetFullPath(Path.Combine(root, p))))
+                .ToArray();
             foreach (var path in result.Written)
                 Log.LogMessage(MessageImportance.Normal, "SignWeave wrote {0}", path);
             foreach (var path in result.Deleted)

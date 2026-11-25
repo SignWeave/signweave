@@ -35,6 +35,8 @@
   <ItemGroup>
     <None Include="build\SignWeave.Build.props" Pack="true" PackagePath="build/" />
     <None Include="build\SignWeave.Build.targets" Pack="true" PackagePath="build/" />
+    <None Include="buildMultiTargeting\SignWeave.Build.props" Pack="true" PackagePath="buildMultiTargeting/" />
+    <None Include="buildMultiTargeting\SignWeave.Build.targets" Pack="true" PackagePath="buildMultiTargeting/" />
   </ItemGroup>
 
   <!-- Publish to a side-folder so all transitive runtime DLLs (Roslyn, etc.) are gathered. -->

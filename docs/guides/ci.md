@@ -97,7 +97,7 @@ jobs:
 
 ## With `SignWeave.Build`
 
-The MSBuild task logs the same warnings with their codes, so MSBuild's own switches apply: `MSBuildWarningsAsErrors` and `MSBuildWarningsAsMessages` with the codes ([diagnostics](../diagnostics.md#msbuild-signweavebuild)). The baseline file and `--check` are features of the CLI.
+The MSBuild task logs the same warnings with their codes, so MSBuild's own switches apply: `MSBuildWarningsAsErrors` and `MSBuildWarningsAsMessages` with the codes ([diagnostics](../diagnostics.md#msbuild-signweavebuild)). The baseline file and `--check` are features of the CLI. The target is incremental, and every build logs the warnings of the last generation, so a warning made an error fails also a build that skips generating; a CI build of a fresh checkout always generates ([when the client is generated again](../reference/cli-and-msbuild.md#when-the-client-is-generated-again)).
 
 ## See also
 

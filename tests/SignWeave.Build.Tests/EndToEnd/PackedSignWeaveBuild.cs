@@ -4,7 +4,16 @@ using Xunit;
 namespace SignWeave.Build.Tests.EndToEnd;
 
 /// <summary>
-/// Packs SignWeave.Build once for the tests of a class, without touching the repo's own build
+/// The tests that consume the packed SignWeave.Build share one pack and run one after the other.
+/// </summary>
+[CollectionDefinition(Name)]
+public sealed class PackedSignWeaveBuildCollection : ICollectionFixture<PackedSignWeaveBuild>
+{
+    public const string Name = "Packed SignWeave.Build";
+}
+
+/// <summary>
+/// Packs SignWeave.Build once for the tests that consume it, without touching the repo's own build
 /// output (#113). The pack rebuilds the project and every project it references with the test
 /// version, so all of it goes to a temp folder (<c>--artifacts-path</c>): in place, a later
 /// <c>dotnet pack --no-build</c> would ship assemblies carrying the test version.
@@ -48,12 +57,22 @@ public sealed class PackedSignWeaveBuild : IAsyncLifetime
     }
 
     /// <summary>
-    /// Runs <c>dotnet</c> and fails with its output on a non-zero exit code or a timeout.
+    /// Runs <c>dotnet</c>, returns its standard output, and fails with its output on a non-zero
+    /// exit code or a timeout. The messages are in English, so a test can look for them.
     /// MSBuild node reuse is off: a worker node left over from an earlier run still holds that
     /// run's SignWeave.Build task assembly (same assembly identity), and a build that attaches
     /// to it hangs.
     /// </summary>
-    public static async Task RunDotnetAsync(string args)
+    public static async Task<string> RunDotnetAsync(string args)
+    {
+        var (exitCode, output) = await RunDotnetAllowingFailureAsync(args);
+        if (exitCode != 0)
+            Assert.Fail($"dotnet {args} failed with exit code {exitCode}.\n{output}");
+        return output;
+    }
+
+    /// <summary>As <see cref="RunDotnetAsync"/>, with the exit code instead of failing on one that is not 0.</summary>
+    public static async Task<(int ExitCode, string Output)> RunDotnetAllowingFailureAsync(string args)
     {
         var psi = new ProcessStartInfo("dotnet", args)
         {
@@ -63,6 +82,7 @@ public sealed class PackedSignWeaveBuild : IAsyncLifetime
             CreateNoWindow = true,
         };
         psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        psi.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en";
 
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start dotnet.");
         // Both streams are read while the process runs; reading one to its end first can
@@ -81,8 +101,7 @@ public sealed class PackedSignWeaveBuild : IAsyncLifetime
         }
 
         var text = await ReadAsync(output);
-        if (process.ExitCode != 0)
-            Assert.Fail($"dotnet {args} failed with exit code {process.ExitCode}.\n{text}");
+        return (process.ExitCode, process.ExitCode == 0 && output.IsCompletedSuccessfully ? output.Result[0] : text);
     }
 
     /// <summary>

@@ -164,7 +164,7 @@ Then build normally:
 dotnet build Backend.Client.Ts.csproj
 ```
 
-The `SignWeaveGenerate` target fires before `CoreCompile`, walks the backend via Roslyn, and writes the output files under `generated-ts/`. Subsequent builds skip rewriting any file whose content didn't change, so downstream watchers (bundlers, TS compilers) don't re-trigger on no-ops.
+The `SignWeaveGenerate` target runs before `CoreCompile`, reads the backend with Roslyn, and writes the output files under `generated-ts/`. A later build extracts again only when something it reads has changed ([When the client is generated again](#when-the-client-is-generated-again)).
 
 You can list multiple `<SignWeaveBackend>` items — one client csproj can emit clients for several backends, one per target, as long as `OutputDir` is distinct.
 
@@ -180,8 +180,30 @@ You can list multiple `<SignWeaveBackend>` items — one client csproj can emit 
 | `ClientName` | `<BackendName>` | Only used by the `dotnet` adapter. Overrides the [`clientName` target option](configuration.md#dotnet). |
 
 - The task writes a file only when its content changed, so tools that watch the output are not triggered by a build that changes nothing.
-- The extraction itself runs on every build of the project; it is not incremental yet (#75).
 - `--check` and the warnings baseline are CLI features. In a build, use MSBuild's own switches for the warnings ([diagnostics](../diagnostics.md#msbuild-signweavebuild)).
+
+### When the client is generated again
+
+`SignWeaveGenerate` is incremental ([ADR 0011](../adr/0011-msbuild-integration-model.md#addendum-incremental-generation-75)). Every build writes a fingerprint of what generation reads, `obj/<Project>.signweave.inputs`, and rewrites it only when its text changes. The target runs when the fingerprint is newer than the stamp of the last successful run, `obj/<Project>.signweave.stamp`, or when there is no stamp; otherwise nothing is extracted and nothing is written.
+
+| In the fingerprint | Read how |
+|---|---|
+| The backend's project file and its `Compile` items, with the SHA-256 of each file | The common target `GetCompile`, evaluated, not built; for each framework of a multi-targeted project, so linked files and conditions count. |
+| The same for every project the backend references, transitively | The projects restore walks. |
+| The `Directory.Build.props`, `Directory.Build.targets` and `Directory.Packages.props` each of those projects finds above its folder, and its `obj/project.assets.json` | The nearest of each name; the assets file covers a changed package version, also with central package management. |
+| Each `Config` file, and `SignWeave.Build` itself | Its task assembly and targets; another package version is another path. |
+| Every `SignWeaveBackend` item's metadata | |
+| Every file the last run generated, with its SHA-256 | The stamp lists them. |
+
+- **Content, not times:** a file that is added, deleted, renamed, or changed (also one with an old time, from a branch switch or an archive) changes the fingerprint; a file only touched does not. A generated file that was deleted or edited by hand is generated again. Hashing costs little: about 5 ms for the sample backend, 55 ms for a backend of 500 files (2.7 MB); listing the projects' items takes longer, under a second for the sample.
+- **Still needs `--no-incremental`** (or `-t:Rebuild`): a change the fingerprint does not see, which are environment variables and global properties the backend is evaluated with, a file imported other than the nearest `Directory.Build.*` (an explicit `<Import>` of a parent's, a `.props` elsewhere), and an assets file outside `obj/`.
+- **Warnings:** the generator's warnings are kept in `obj/<Project>.signweave.warnings`, and every build logs them, also one that skips generating. So a warning is reported until the backend changes, and a warning made an error (`MSBuildWarningsAsErrors`, `-warnaserror`) fails every build, not only the one that generated.
+- **A failed run** (an error) writes no stamp, so the next build runs again.
+- **`dotnet clean`** deletes the stamp, the fingerprint and the warnings, never the generated files. The next build generates.
+- **Design-time builds** (Visual Studio, Rider) do not generate. Visual Studio's fast up-to-date check gets the inputs and the fingerprint as `UpToDateCheckInput` and the stamp as `UpToDateCheckBuilt`, in their own set `SignWeave`: an edit of a backend file makes it build the project.
+- **Visual Studio's MSBuild** runs on .NET Framework; the tasks are declared with `Runtime="NET"` (MSBuild 18), so they run in a .NET task host there.
+- **A multi-targeted project** generates once per build, not once per framework.
+- **CI:** a fresh checkout has no stamp and always generates. Whether a committed client is up to date is `signweave generate --check` ([below](#is-the-committed-client-up-to-date---check)); with the build alone, build with `--no-incremental` and compare with git.
 
 ## Warnings
 

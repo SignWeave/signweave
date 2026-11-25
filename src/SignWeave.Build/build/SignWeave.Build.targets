@@ -1,10 +1,61 @@
 <Project>
+  <!-- Runtime="NET" (MSBuild 18): an MSBuild on .NET Framework (Visual Studio's) runs the net10.0
+       tasks in a .NET task host, without falling back with a warning (#75). -->
   <UsingTask TaskName="SignWeave.Build.GenerateClientTask"
+             Runtime="NET"
              AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\SignWeave.Build.dll" />
+  <UsingTask TaskName="SignWeave.Build.ReportWarningsTask"
+             Runtime="NET"
+             AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\SignWeave.Build.dll" />
+
+  <!--
+    SignWeaveGenerate is incremental (#75, ADR 0011 addendum). Its one input is a fingerprint,
+    obj/<Project>.signweave.inputs, rewritten only when its text changes; its output is the stamp
+    obj/<Project>.signweave.stamp, written after each successful run. The fingerprint holds:
+    - the SHA-256 of every input file, with its path: the backend's project file and Compile
+      items and those of every project it references, transitively (as restore walks them; a
+      multi-targeted project for each of its frameworks), the Directory.Build.props,
+      Directory.Build.targets and Directory.Packages.props each of those projects finds above it,
+      their obj/project.assets.json, each Config, the task assembly and this file;
+    - the SignWeaveBackend items' metadata and the task assembly's path (the package version);
+    - the SHA-256 of every file the last run generated, as the stamp lists them ("missing" for
+      one that is gone), so a deleted or edited generated file is generated again.
+    So a file that is added, deleted, renamed or changed in content regenerates, whatever its
+    time; a file only touched does not. The generator's warnings are kept in
+    obj/<Project>.signweave.warnings and logged by every build, also one that skips generating.
+    Clean deletes the three files, never the generated ones. Design-time builds do not generate;
+    they hand the inputs and the stamp to Visual Studio's fast up-to-date check. A multi-targeted
+    project generates once, in the project without TargetFramework.
+  -->
+  <PropertyGroup>
+    <_SignWeaveTaskAssembly>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'tasks', 'net10.0', 'SignWeave.Build.dll'))</_SignWeaveTaskAssembly>
+    <_SignWeaveStateDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)'))</_SignWeaveStateDir>
+    <SignWeaveStampFile>$(_SignWeaveStateDir)$(MSBuildProjectName).signweave.stamp</SignWeaveStampFile>
+    <_SignWeaveInputsFile>$(_SignWeaveStateDir)$(MSBuildProjectName).signweave.inputs</_SignWeaveInputsFile>
+    <_SignWeaveWarningsFile>$(_SignWeaveStateDir)$(MSBuildProjectName).signweave.warnings</_SignWeaveWarningsFile>
+    <_SignWeaveIsInnerBuild Condition="'$(TargetFrameworks)' != '' and '$(TargetFramework)' != ''">true</_SignWeaveIsInnerBuild>
+  </PropertyGroup>
 
   <Target Name="SignWeaveGenerate"
           BeforeTargets="CoreCompile"
-          Condition="'@(SignWeaveBackend)' != ''">
+          DependsOnTargets="_SignWeaveGenerateInOuterProject;_SignWeaveGenerateAndReport"
+          Condition="'@(SignWeaveBackend)' != '' and '$(DesignTimeBuild)' != 'true'" />
+
+  <!-- An inner build of a multi-targeted project: every framework asks the project without
+       TargetFramework, which MSBuild builds once. -->
+  <Target Name="_SignWeaveGenerateInOuterProject" Condition="'$(_SignWeaveIsInnerBuild)' == 'true'">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="_SignWeaveGenerateAndReport" RemoveProperties="TargetFramework" />
+  </Target>
+
+  <Target Name="_SignWeaveGenerateAndReport"
+          Condition="'$(_SignWeaveIsInnerBuild)' != 'true' and '@(SignWeaveBackend)' != ''"
+          DependsOnTargets="_SignWeaveGenerateCore;_SignWeaveReportWarnings" />
+
+  <Target Name="_SignWeaveGenerateCore"
+          DependsOnTargets="_SignWeaveCollectInputs"
+          Inputs="$(_SignWeaveInputsFile)"
+          Outputs="$(SignWeaveStampFile)">
+    <Delete Files="$(_SignWeaveWarningsFile)" />
     <GenerateClientTask
         BackendProject="%(SignWeaveBackend.Identity)"
         Target="%(SignWeaveBackend.GeneratorTarget)"
@@ -12,6 +63,155 @@
         DefaultOutputDir="$(MSBuildProjectDirectory)\generated"
         Config="%(SignWeaveBackend.Config)"
         RootNamespace="%(SignWeaveBackend.RootNamespace)"
-        ClientName="%(SignWeaveBackend.ClientName)" />
+        ClientName="%(SignWeaveBackend.ClientName)"
+        WarningsFile="$(_SignWeaveWarningsFile)">
+      <Output TaskParameter="GeneratedFiles" ItemName="_SignWeaveGenerated" />
+    </GenerateClientTask>
+
+    <!-- The fingerprint with what this run generated, so that the next build finds it unchanged. -->
+    <GetFileHash Files="@(_SignWeaveGenerated)" Condition="'@(_SignWeaveGenerated)' != ''">
+      <Output TaskParameter="Items" ItemName="_SignWeaveGeneratedHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SignWeaveFingerprintAfter Include="@(_SignWeaveFingerprintOfInputs)" />
+      <_SignWeaveFingerprintAfter Include="@(_SignWeaveGeneratedHash->'out=%(FullPath)|%(FileHash)')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_SignWeaveInputsFile)" Lines="@(_SignWeaveFingerprintAfter)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+
+    <!-- Written last, so it is newer than the fingerprint; lists what was generated. -->
+    <WriteLinesToFile File="$(SignWeaveStampFile)" Lines="@(_SignWeaveGenerated)" Overwrite="true" />
+  </Target>
+
+  <!-- Every build reports the last run's warnings, so a skipped generation is not silent and a
+       warning made an error fails every build until the backend changes. -->
+  <Target Name="_SignWeaveReportWarnings" Condition="Exists('$(_SignWeaveWarningsFile)')">
+    <ReportWarningsTask WarningsFile="$(_SignWeaveWarningsFile)" />
+  </Target>
+
+  <Target Name="_SignWeaveCollectInputs" Condition="'@(SignWeaveBackend)' != ''">
+    <ItemGroup>
+      <_SignWeaveBackendProject Include="@(SignWeaveBackend->'%(FullPath)')" />
+    </ItemGroup>
+
+    <!-- The backend and the projects it references, transitively, as restore finds them. -->
+    <MSBuild Projects="@(_SignWeaveBackendProject)"
+             Targets="_GenerateRestoreProjectPathWalk"
+             Properties="ExcludeRestorePackageImports=true"
+             RemoveProperties="TargetFramework;RuntimeIdentifier"
+             SkipNonexistentProjects="true"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)">
+      <Output TaskParameter="TargetOutputs" ItemName="_SignWeaveWalkedProject" />
+    </MSBuild>
+
+    <!-- Batching makes items of the paths alone, without the metadata of the walk. -->
+    <ItemGroup>
+      <_SignWeaveWalkedProject Include="@(_SignWeaveBackendProject)" />
+      <_SignWeaveProject Include="%(_SignWeaveWalkedProject.FullPath)" />
+    </ItemGroup>
+
+    <!-- Each project's frameworks: the Compile items are read per framework, which is how a
+         multi-targeted project lists them (with links outside its folder and conditions). -->
+    <MSBuild Projects="@(_SignWeaveProject)"
+             Targets="GetTargetFrameworks"
+             Properties="ExcludeRestorePackageImports=true"
+             RemoveProperties="TargetFramework;RuntimeIdentifier"
+             SkipNonexistentProjects="true"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)">
+      <Output TaskParameter="TargetOutputs" ItemName="_SignWeaveProjectFrameworks" />
+    </MSBuild>
+    <ItemGroup>
+      <_SignWeaveFramework Include="%(_SignWeaveProjectFrameworks.TargetFrameworks)" Condition="'%(_SignWeaveProjectFrameworks.TargetFrameworks)' != ''">
+        <Project>%(_SignWeaveProjectFrameworks.MSBuildSourceProjectFile)</Project>
+      </_SignWeaveFramework>
+      <_SignWeaveInnerProject Include="%(_SignWeaveFramework.Project)" AdditionalProperties="TargetFramework=%(_SignWeaveFramework.Identity)" Condition="'%(_SignWeaveFramework.Project)' != ''" />
+      <_SignWeaveProjectWithFrameworks Include="@(_SignWeaveFramework->'%(Project)')" />
+      <!-- A project without GetTargetFrameworks (not SDK-style) is read as it is. -->
+      <_SignWeaveInnerProject Include="@(_SignWeaveProject)" Exclude="@(_SignWeaveProjectWithFrameworks)" />
+    </ItemGroup>
+
+    <MSBuild Projects="@(_SignWeaveInnerProject)"
+             Targets="GetCompile"
+             Properties="ExcludeRestorePackageImports=true"
+             RemoveProperties="RuntimeIdentifier"
+             SkipNonexistentProjects="true"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)">
+      <Output TaskParameter="TargetOutputs" ItemName="_SignWeaveCompile" />
+    </MSBuild>
+
+    <ItemGroup>
+      <!-- A Compile item is relative to its own project. -->
+      <_SignWeaveInputCandidate Include="$([MSBuild]::NormalizePath($([System.IO.Path]::GetDirectoryName('%(_SignWeaveCompile.MSBuildSourceProjectFile)')), '%(_SignWeaveCompile.Identity)'))"
+                                Condition="'%(_SignWeaveCompile.Identity)' != ''" />
+      <_SignWeaveInputCandidate Include="@(_SignWeaveProject)" />
+      <_SignWeaveInputCandidate Include="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '%(_SignWeaveProject.RootDir)%(_SignWeaveProject.Directory)'))" Condition="'%(_SignWeaveProject.Identity)' != ''" />
+      <_SignWeaveInputCandidate Include="$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '%(_SignWeaveProject.RootDir)%(_SignWeaveProject.Directory)'))" Condition="'%(_SignWeaveProject.Identity)' != ''" />
+      <_SignWeaveInputCandidate Include="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '%(_SignWeaveProject.RootDir)%(_SignWeaveProject.Directory)'))" Condition="'%(_SignWeaveProject.Identity)' != ''" />
+      <_SignWeaveInputCandidate Include="%(_SignWeaveProject.RootDir)%(_SignWeaveProject.Directory)obj\project.assets.json" Condition="'%(_SignWeaveProject.Identity)' != ''" />
+      <_SignWeaveInputCandidate Include="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '%(SignWeaveBackend.Config)'))" Condition="'%(SignWeaveBackend.Config)' != ''" />
+      <_SignWeaveInputCandidate Include="$(_SignWeaveTaskAssembly);$(MSBuildThisFileFullPath)" />
+    </ItemGroup>
+    <RemoveDuplicates Inputs="@(_SignWeaveInputCandidate->'%(FullPath)')">
+      <Output TaskParameter="Filtered" ItemName="_SignWeaveInput" />
+    </RemoveDuplicates>
+    <ItemGroup>
+      <_SignWeaveExistingInput Include="@(_SignWeaveInput)" Condition="Exists('%(FullPath)')" />
+      <_SignWeaveMissingInput Include="@(_SignWeaveInput)" Exclude="@(_SignWeaveExistingInput)" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SignWeaveExistingInput)" Condition="'@(_SignWeaveExistingInput)' != ''">
+      <Output TaskParameter="Items" ItemName="_SignWeaveInputHash" />
+    </GetFileHash>
+
+    <!-- The files the last run generated, as the stamp lists them. -->
+    <ReadLinesFromFile File="$(SignWeaveStampFile)" Condition="Exists('$(SignWeaveStampFile)')">
+      <Output TaskParameter="Lines" ItemName="_SignWeaveLastGenerated" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_SignWeaveExistingOutput Include="@(_SignWeaveLastGenerated)" Condition="Exists('%(FullPath)')" />
+      <_SignWeaveMissingOutput Include="@(_SignWeaveLastGenerated)" Exclude="@(_SignWeaveExistingOutput)" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SignWeaveExistingOutput)" Condition="'@(_SignWeaveExistingOutput)' != ''">
+      <Output TaskParameter="Items" ItemName="_SignWeaveOutputHash" />
+    </GetFileHash>
+
+    <ItemGroup>
+      <_SignWeaveFingerprintOfInputs Include="tool=$(_SignWeaveTaskAssembly)" />
+      <_SignWeaveFingerprintOfInputs Include="default-output=$(MSBuildProjectDirectory)\generated" />
+      <_SignWeaveFingerprintOfInputs Include="@(SignWeaveBackend->'backend=%(FullPath)|%(GeneratorTarget)|%(OutputDir)|%(Config)|%(RootNamespace)|%(ClientName)')" />
+      <_SignWeaveFingerprintOfInputs Include="@(_SignWeaveInputHash->'in=%(FullPath)|%(FileHash)')" />
+      <_SignWeaveFingerprintOfInputs Include="@(_SignWeaveMissingInput->'in=%(FullPath)|missing')" />
+      <_SignWeaveFingerprint Include="@(_SignWeaveFingerprintOfInputs)" />
+      <_SignWeaveFingerprint Include="@(_SignWeaveOutputHash->'out=%(FullPath)|%(FileHash)')" />
+      <_SignWeaveFingerprint Include="@(_SignWeaveMissingOutput->'out=%(FullPath)|missing')" />
+    </ItemGroup>
+
+    <MakeDir Directories="$(_SignWeaveStateDir)" />
+    <WriteLinesToFile File="$(_SignWeaveInputsFile)" Lines="@(_SignWeaveFingerprint)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <!-- Visual Studio's fast up-to-date check: the inputs and the stamp, compared with each other only. -->
+  <Target Name="SignWeaveCollectUpToDateCheckInput"
+          BeforeTargets="CollectUpToDateCheckInputDesignTime"
+          DependsOnTargets="_SignWeaveCollectInputs"
+          Condition="'@(SignWeaveBackend)' != ''">
+    <ItemGroup>
+      <UpToDateCheckInput Include="@(_SignWeaveInput);$(_SignWeaveInputsFile)" Set="SignWeave" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="SignWeaveCollectUpToDateCheckBuilt"
+          BeforeTargets="CollectUpToDateCheckBuiltDesignTime"
+          DependsOnTargets="_SignWeaveCollectInputs"
+          Condition="'@(SignWeaveBackend)' != ''">
+    <ItemGroup>
+      <UpToDateCheckBuilt Include="$(SignWeaveStampFile);@(_SignWeaveMissingOutput)" Set="SignWeave" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Clean forgets the last run; the generated files stay. -->
+  <Target Name="_SignWeaveClean" AfterTargets="Clean">
+    <Delete Files="$(SignWeaveStampFile);$(_SignWeaveInputsFile);$(_SignWeaveWarningsFile)" />
   </Target>
 </Project>

@@ -1,0 +1,4 @@
+<Project>
+  <!-- A multi-targeted project generates once, in the project without TargetFramework (#75). -->
+  <Import Project="$(MSBuildThisFileDirectory)..\build\SignWeave.Build.props" />
+</Project>
