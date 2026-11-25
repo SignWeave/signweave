@@ -107,3 +107,17 @@ Decision 1 knew one converter in the options, the non-generic `JsonStringEnumCon
 - **A generic helper** (`AddEnum<T>(options)`) is followed with the type argument of the call. A type parameter the call does not name (that of a generic class) is never taken for an enum called `T`.
 - **Found and not read is a warning, not a wrong type in silence:** `SW1004` for that type parameter, for an `Insert` whose index is no constant (taken as the first), and for a source-generation context with `UseStringEnumConverter = true` among the options' resolvers, which the premise test shows to write names for the enums it serves. Which types a context serves is not read.
 - **Not read:** `JsonNumberEnumConverter<T>` in the options.
+
+## Addendum: a `[Flags]` enum written as names (#236)
+
+A `[Flags]` enum under a string converter was typed in TypeScript as the union of its members' names, so a combination was outside the type. `StringFlagsRoundTripTests` asks the serializer, model binding and a hub:
+
+- **Written:** the names of the members that are set, under the converter's naming policy (an explicit `[JsonStringEnumMemberName]` as it is), in the order of their numbers, joined by `", "`: `"read, may-write, runAll"`. A value no names stand for (a bit no member has, 0 without a member for it) is its number, `9`; a converter with `allowIntegerValues: false` refuses to write it.
+- **Read:** the names in any order, case and spacing, and a number where the converter allows one. A member with an explicit name is not read by its C# name.
+- **Model binding** (a path, a query and a form value) reads the C# names with `Enum.Parse`, in any case, and a number, and refuses a bit no member has (400).
+
+Decisions:
+
+1. **TypeScript types such an enum as `string | number`,** in every position, with a doc comment that says the format and lists the names. Code that took a value as one of the single names has to accept a combination now. A property whose own converter writes such an enum as names is `string | number`, one that writes it as a number `number`. The IR is unchanged: `allowIntegerValues` is not read, so `number` stays in the type where the converter refuses it.
+2. **TypeScript writes a path, a query and a form value by the C# names:** the value is split at `,`, each name looked up in the lookup of ADR 0029, and the names joined by `", "`. A number is written as it is.
+3. **.NET** keeps its `[Flags]` enum (addendum #233), which the serializer writes and reads as the server does, by the server's names, and a URL value by `ToString()`, the C# names. Tests now check it for combinations, explicit names, a value without names, a path, a query and a hub.

@@ -560,6 +560,53 @@ internal static class HubBackends
         """;
 
     /// <summary>
+    /// #236: a <c>[Flags]</c> enum under a string converter with a naming policy, one member with
+    /// a name of its own and no member for 0, in a body, a path, a query and a hub's payloads.
+    /// The serializer writes a combination as its names joined by ", " and a value no name
+    /// stands for as its number.
+    /// </summary>
+    public const string StringFlags = Prelude + """
+        using System.Text.Json;
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Mvc;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
+                services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
+            }
+
+            public static void Map(WebApplication app) => app.MapHub<GrantsHub>("/hubs/grants");
+        }
+
+        [Flags] public enum Access { Read = 1, [JsonStringEnumMemberName("may-write")] Write = 2, RunAll = 4 }
+
+        public record Grant(Access Access, Access? Maybe);
+
+        [ApiController, Route("api/grants")]
+        public class GrantsController : ControllerBase
+        {
+            [HttpPost] public Grant Echo(Grant grant) => grant;
+            [HttpGet("odd")] public Grant Odd() => new((Access)9, (Access)0);
+            [HttpGet("{access}")] public string[] ByPath(Access access) => [$"{access}"];
+            [HttpGet] public string[] ByQuery([FromQuery] Access access) => [$"{access}"];
+        }
+
+        public interface IGrantEvents
+        {
+            Task Granted(Grant grant);
+        }
+
+        public class GrantsHub : Hub<IGrantEvents>
+        {
+            public Task Announce() => Clients.Caller.Granted(new Grant(Access.Read | Access.RunAll, (Access)8));
+            public Grant Echo(Grant grant) => grant;
+        }
+        """;
+
+    /// <summary>
     /// #67: a polymorphic hierarchy whose variant is polymorphic itself, with a discriminator
     /// property of its own and a value of its own; reached through the fields of a payload, and
     /// as a hub method's result and an event's parameter, which SignalR writes by the value's

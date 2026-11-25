@@ -48,7 +48,19 @@ internal sealed class EnumMemberLookups
     /// enum that has a lookup, else <c>String(value)</c>.
     /// </summary>
     public string Text(TypeRef type, string value)
-        => Names(type) is { } lookup ? $"{lookup}.get({value}) ?? String({value})" : $"String({value})";
+        => Names(type) is not { } lookup ? $"String({value})"
+            : IsFlags(type) ? EachName(lookup, value)
+            : $"{lookup}.get({value}) ?? String({value})";
+
+    /// <summary>
+    /// A combination of a <c>[Flags]</c> enum held as names (#236): each name looked up, the
+    /// names joined by ", ", which <c>Enum.Parse</c> reads. A number is written as it is.
+    /// </summary>
+    private static string EachName(string lookup, string value)
+        => $"String({value}).split(\",\").map((n) => {lookup}.get(n.trim()) ?? n.trim()).join(\", \")";
+
+    private bool IsFlags(TypeRef type)
+        => type is NamedTypeRef named && _enums.TryGetValue(named.Target, out var enumType) && enumType is { IsFlags: true, WireFormat: StringEnumWireFormat };
 
     /// <summary>
     /// <paramref name="value"/> for a path helper, which takes any value and writes it with
@@ -72,7 +84,12 @@ internal sealed class EnumMemberLookups
             RouteValueForm.Name when enumType.WireFormat is IntegerEnumWireFormat => NamesByNumber(enumType),
             _ => Names(type),
         };
-        return lookup is null ? value : $"{lookup}.get({value}) ?? {value}";
+        if (lookup is null)
+            return value;
+        // A combination of names, which the lookup of names has one entry for each of (#236).
+        return form is not RouteValueForm.Number && IsFlags(type)
+            ? EachName(lookup, value)
+            : $"{lookup}.get({value}) ?? {value}";
     }
 
     /// <summary>Emits the lookups that were asked for, in the order of their names.</summary>

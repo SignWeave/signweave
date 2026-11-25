@@ -255,6 +255,10 @@ internal static class SchemaEmitter
 
         return (format, enumType.WireFormat) switch
         {
+            // A combination of flags is no member: names joined, or any number (#236).
+            (StringEnumWireFormat, StringEnumWireFormat { Naming: NamingConvention.AsWritten }) when enumType.IsFlags => null,
+            (StringEnumWireFormat, _) when enumType.IsFlags => "string | number",
+            (IntegerEnumWireFormat, StringEnumWireFormat) when enumType.IsFlags => "number",
             (IntegerEnumWireFormat, IntegerEnumWireFormat) => null,
             // A number JavaScript does not have is no literal (#234).
             (IntegerEnumWireFormat, _) when enumType.Members.Any(m => !EnumType.IsExactDouble(enumType.NumberOf(m))) => "number",
@@ -268,8 +272,17 @@ internal static class SchemaEmitter
 
     private static void AppendEnum(StringBuilder sb, EnumType enumType, TypeNameResolver typeNames)
     {
-        DocComments.Append(sb, enumType.XmlDoc, enumType.Obsolete);
         var name = typeNames.Resolve(enumType.Id);
+        if (enumType is { IsFlags: true, WireFormat: StringEnumWireFormat })
+        {
+            // A combination of flags is the names of its members joined by ", ", in any order and
+            // case when it is read; a value no names stand for is its number (#236).
+            DocComments.Append(sb, WithNote(enumType.XmlDoc, FlagsNote(enumType.Members.Select(m => m.WireName))), enumType.Obsolete);
+            sb.Append("export type ").Append(name).AppendLine(" = string | number;").AppendLine();
+            return;
+        }
+
+        DocComments.Append(sb, enumType.XmlDoc, enumType.Obsolete);
 
         switch (enumType.WireFormat)
         {
@@ -313,6 +326,14 @@ internal static class SchemaEmitter
                 break;
         }
     }
+
+    /// <summary>What a <c>[Flags]</c> enum written as names holds (#236), with the names of its members.</summary>
+    private static string FlagsNote(IEnumerable<string> names)
+        => "Flags: the names of the members that are set, joined by \", \", or the number of a value no names stand for. The names: "
+           + string.Join(", ", names.Select(TsSyntax.Quoted)) + ".";
+
+    private static string WithNote(string? summary, string note)
+        => string.IsNullOrWhiteSpace(summary) ? note : summary.TrimEnd() + " " + note;
 
     /// <summary>
     /// A union of the shapes its discriminators stand for (ADR 0010, addendum). The serializer
