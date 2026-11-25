@@ -1,0 +1,16 @@
+# The context is the repository root (compose.yaml). Build output, installed packages and
+# generated clients of the host are not sent; each image builds and generates its own.
+.git
+.github
+.claude
+.vs
+.idea
+docs
+tests
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/src/generated
+samples/frontends/blazor/generated
+**/*.received.*

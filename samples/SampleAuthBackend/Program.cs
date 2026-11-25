@@ -6,8 +6,9 @@ using Microsoft.IdentityModel.Tokens;
 using SampleAuthBackend.Auth;
 using SampleAuthBackend.Notifications;
 
-// Pin the dev port for samples-e2e.
-Environment.SetEnvironmentVariable("ASPNETCORE_URLS", "http://localhost:5081");
+// Pin the dev port for samples-e2e, unless the environment names the URLs (the Docker demo, samples/compose.yaml).
+if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
+    Environment.SetEnvironmentVariable("ASPNETCORE_URLS", "http://localhost:5081");
 
 var builder = WebApplication.CreateBuilder(args);
 

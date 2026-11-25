@@ -289,7 +289,7 @@ The Blazor sample registers its client the same way:
 ```csharp
 builder.Services.AddSampleBackendClient(opts =>
 {
-    opts.BaseAddress = new Uri("http://localhost:5080/");
+    opts.BaseAddress = backend;                            // e.g. new Uri("http://localhost:5080/")
     // No auth in the public SampleBackend. Real backends would set:
     // opts.AccessTokenProvider = ct => Task.FromResult(_tokenStore.Token);
 });

@@ -1,0 +1,82 @@
+# The samples in one command, from this folder:
+#
+#   docker compose up --build
+#
+# Both backends and every sample frontend, built from this repository (Dockerfile). The ports are
+# those of the development setup plus 10000, so both can run at once, and are bound to
+# 127.0.0.1 only. The URLs and the demo login are in frontends/README.md.
+name: signweave-samples
+
+x-backend-paths:
+  sample: &sample-paths "restaurants|orders|items|files|ping|healthz|hubs"
+  auth: &auth-paths "auth|notifications|healthz|hubs"
+
+services:
+  sample-backend:
+    build: { context: .., dockerfile: samples/Dockerfile, target: backend, args: { PROJECT: SampleBackend } }
+    ports: ["127.0.0.1:15080:8080"]
+
+  sample-auth-backend:
+    build: { context: .., dockerfile: samples/Dockerfile, target: backend, args: { PROJECT: SampleAuthBackend } }
+    environment:
+      # The backend pins http://localhost:5081 unless the URLs are set.
+      ASPNETCORE_URLS: http://+:8080
+    ports: ["127.0.0.1:15081:8080"]
+
+  vanilla-ts:
+    build:
+      context: ..
+      dockerfile: samples/Dockerfile
+      target: vite
+      args:
+        FRONTEND: vanilla-ts
+        BACKEND: SampleBackend
+        GENERATE: --target typescript --out samples/frontends/vanilla-ts/src/generated
+    environment: { BACKEND_URL: "http://sample-backend:8080", BACKEND_PATHS: *sample-paths }
+    depends_on: { sample-backend: { condition: service_healthy } }
+    ports: ["127.0.0.1:15173:8080"]
+
+  vue:
+    build:
+      context: ..
+      dockerfile: samples/Dockerfile
+      target: vite
+      args:
+        FRONTEND: vue
+        BACKEND: SampleBackend
+        GENERATE: --config samples/frontends/signweave.yaml --target vue-app --warnings-as-errors --warnings-baseline samples/SampleBackend/signweave.warnings-baseline
+    environment: { BACKEND_URL: "http://sample-backend:8080", BACKEND_PATHS: *sample-paths }
+    depends_on: { sample-backend: { condition: service_healthy } }
+    ports: ["127.0.0.1:15174:8080"]
+
+  react:
+    build:
+      context: ..
+      dockerfile: samples/Dockerfile
+      target: vite
+      args:
+        FRONTEND: react
+        BACKEND: SampleBackend
+        GENERATE: --config samples/frontends/signweave.yaml --target react-app --warnings-as-errors --warnings-baseline samples/SampleBackend/signweave.warnings-baseline
+    environment: { BACKEND_URL: "http://sample-backend:8080", BACKEND_PATHS: *sample-paths }
+    depends_on: { sample-backend: { condition: service_healthy } }
+    ports: ["127.0.0.1:15175:8080"]
+
+  blazor:
+    build: { context: .., dockerfile: samples/Dockerfile, target: blazor }
+    environment: { BACKEND_URL: "http://sample-backend:8080", BACKEND_PATHS: *sample-paths }
+    depends_on: { sample-backend: { condition: service_healthy } }
+    ports: ["127.0.0.1:15176:8080"]
+
+  auth-vue:
+    build:
+      context: ..
+      dockerfile: samples/Dockerfile
+      target: vite
+      args:
+        FRONTEND: auth-vue
+        BACKEND: SampleAuthBackend
+        GENERATE: --target vue --out samples/frontends/auth-vue/src/generated
+    environment: { BACKEND_URL: "http://sample-auth-backend:8080", BACKEND_PATHS: *auth-paths }
+    depends_on: { sample-auth-backend: { condition: service_healthy } }
+    ports: ["127.0.0.1:15180:8080"]

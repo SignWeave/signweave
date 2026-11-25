@@ -30,6 +30,28 @@ Five client apps. Four implement the same five screens (Restaurants → Details 
 | blazor | `http://localhost:5176` |
 | auth-vue | `http://localhost:5180` |
 
+## All at once with Docker
+
+[`../compose.yaml`](../compose.yaml) builds and starts both backends and all five frontends with one command, from `samples/`:
+
+```bash
+docker compose up --build
+```
+
+Nothing but Docker is needed: the images publish the backends, generate each client with the CLI from this repository's source and build the frontends ([`../Dockerfile`](../Dockerfile)). Each frontend is served by nginx, unprivileged, and the backends run as the non-root user of the ASP.NET image; nginx forwards the backend's paths as the Vite dev server does, so the page and the API share an origin. The ports are those of the development setup plus 10000, so both can run at once, and listen on `127.0.0.1` only.
+
+| What | URL |
+|---|---|
+| vanilla-ts | `http://localhost:15173` |
+| vue | `http://localhost:15174` |
+| react | `http://localhost:15175` |
+| blazor | `http://localhost:15176` |
+| auth-vue | `http://localhost:15180`: any non-empty user name and password sign in, the tests use `demo` and `demo` |
+| SampleBackend | `http://localhost:15080/healthz` |
+| SampleAuthBackend | `http://localhost:15081/healthz` |
+
+`docker compose up` waits for each backend's health check before it starts the frontends that use it; `docker compose down` stops and removes everything. The token key of SampleAuthBackend is the development key in its source; nothing else is configured.
+
 ## Visual parity
 
 Colours, spacing, typography, and badge colours are captured in [`../../docs/samples-style-tokens.md`](../../docs/samples-style-tokens.md). The four delivery frontends mirror them so only the tech stack underneath changes.
