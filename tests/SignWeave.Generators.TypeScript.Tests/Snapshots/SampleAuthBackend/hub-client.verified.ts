@@ -6,6 +6,20 @@ import type { Notification } from "./schema";
 
 export type Unsubscribe = () => void;
 
+/**
+ * The status the server refused a connection with: 401 without a valid token, 403 for a user
+ * that fails what the hub requires; undefined for any other error, such as a network error.
+ * SignalR reports a refused negotiation only in the error's message. In a browser, a refusal by a
+ * hub on another origin is visible only where the backend's CORS policy answers the 401 or 403
+ * with Access-Control-Allow-Origin for the page (and Access-Control-Allow-Credentials where the
+ * request sends credentials); otherwise the browser reports a network error, and this is undefined.
+ */
+export function refusedStatus(error: unknown): 401 | 403 | undefined {
+    const status = error instanceof Error ? /Status code '(401|403)'/.exec(error.message)?.[1] : undefined;
+    return status === "401" ? 401 : status === "403" ? 403 : undefined;
+}
+
+/** Connecting requires an authenticated user. Without a valid token (accessTokenFactory) the server refuses the connection: start() fails, and refusedStatus(error) is 401, or 403 for a user that fails a requirement. */
 export interface NotificationsHubClient {
     listInitial(): Promise<Notification[]>;
 

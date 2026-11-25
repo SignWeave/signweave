@@ -11,6 +11,7 @@ export interface UseNotificationsHubOptions {
     autoConnect?: boolean;
 }
 
+/** Connecting requires an authenticated user. Pass accessTokenFactory. Without a valid token the server refuses the connection: error then holds the error, and refusedStatus(error) from hub-client is 401, or 403 for a user that fails a requirement. */
 export function useNotificationsHub(options: UseNotificationsHubOptions) {
     const state: Ref<HubConnectionState> = ref(HubConnectionState.Disconnected);
     const error: ShallowRef<Error | null> = shallowRef(null);

@@ -83,12 +83,16 @@ internal static class HubClientEmitter
 
     private static void AppendInterface(StringBuilder sb, HubContract hub, TypeNameResolver typeNames)
     {
+        DocComments.Append(sb, HubAuthorizationDocs.Connect(hub,
+            "Without a valid token (accessTokenFactory) the server refuses the connection: start() fails, and refusedStatus(error) is 401, or 403 for a user that fails a requirement."),
+            obsolete: null);
         sb.Append("export interface ").Append(hub.Name).AppendLine("HubClient {");
 
         // Server-invokable methods (client → server).
         foreach (var method in hub.ServerMethods)
         {
-            DocComments.Append(sb, method.XmlDoc, method.Obsolete, indent: "    ");
+            DocComments.Append(sb, HubAuthorizationDocs.Join(method.XmlDoc, HubAuthorizationDocs.Invoke(hub, method,
+                "the server refuses a call of a user that fails it, and the promise rejects; the connection stays open.")), method.Obsolete, indent: "    ");
             sb.Append("    ").Append(LowerFirst(method.Name)).Append('(');
             sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent, ParameterNames(method, ServerMethodNames)));
             sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : TypeRenderer.Render(method.ReturnType, typeNames)).AppendLine(">;");

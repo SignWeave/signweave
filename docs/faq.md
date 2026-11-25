@@ -161,7 +161,7 @@ The action, its controller or a base class is under `[Authorize]`, or the backen
 
 ### How do I give a hub connection its token?
 
-A hub connection does not use the HTTP adapter. In TypeScript the token goes to SignalR when you build the connection: `withUrl(url, { accessTokenFactory })`. The Vue composable and the React hook take `accessTokenFactory` as an option. The .NET façade uses `AccessTokenProvider` for hubs as well; a connection reads its token when it connects, so call `RestartAsync()` after the token changed. `[Authorize]` on a hub is not reflected in the clients (#46). See [Subscribe to a hub](guides/hubs.md).
+A hub connection does not use the HTTP adapter. In TypeScript the token goes to SignalR when you build the connection: `withUrl(url, { accessTokenFactory })`. The Vue composable and the React hook take `accessTokenFactory` as an option. The .NET façade uses `AccessTokenProvider` for hubs as well; a connection reads its token when it connects, so call `RestartAsync()` after the token changed. What `[Authorize]` on a hub requires is in the hub client's doc comments; a connection the server refuses fails to start with 401 or 403 (`refusedStatus(error)` in TypeScript, `HttpRequestException.StatusCode` in .NET), see [Hub clients](reference/hub-clients.md#what-is-read-from-a-hub). See [Subscribe to a hub](guides/hubs.md).
 
 ### Why does my hub client have no events?
 

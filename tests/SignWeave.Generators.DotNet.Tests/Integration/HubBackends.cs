@@ -545,6 +545,114 @@ internal static class HubBackends
         }
         """;
 
+    /// <summary>The token scheme of <see cref="Authorized"/> and <see cref="FallbackAuthorized"/>: a bearer token <c>name</c> or <c>name:role,role</c>.</summary>
+    private const string TokenScheme = """
+        using System.Security.Claims;
+        using System.Text.Encodings.Web;
+        using Microsoft.AspNetCore.Authentication;
+        using Microsoft.AspNetCore.Authorization;
+        using Microsoft.Extensions.Logging;
+        using Microsoft.Extensions.Options;
+
+        public sealed class TokenAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+            : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+        {
+            protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+            {
+                // SignalR sends the token as a header, and in the query where a browser cannot set one.
+                var header = Request.Headers.Authorization.ToString();
+                var token = header.StartsWith("Bearer ", StringComparison.Ordinal) ? header["Bearer ".Length..] : Request.Query["access_token"].ToString();
+                if (token.Length == 0)
+                    return Task.FromResult(AuthenticateResult.NoResult());
+
+                var parts = token.Split(':');
+                var claims = new List<Claim> { new(ClaimTypes.Name, parts[0]) };
+                if (parts.Length > 1)
+                    claims.AddRange(parts[1].Split(',').Select(role => new Claim(ClaimTypes.Role, role)));
+                return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims, "Token")), "Token")));
+            }
+        }
+
+        """;
+
+    /// <summary>
+    /// #46: <c>[Authorize]</c> on a hub and on hub methods, <c>[AllowAnonymous]</c> on a method of
+    /// an authorized hub, and a hub without either.
+    /// </summary>
+    public const string Authorized = Prelude + TokenScheme + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddAuthentication("Token").AddScheme<AuthenticationSchemeOptions, TokenAuthentication>("Token", null);
+                services.AddAuthorization(o => o.AddPolicy("Editors", p => p.RequireRole("editor")));
+                services.AddSignalR();
+            }
+
+            public static void Map(WebApplication app)
+            {
+                app.MapHub<SecureHub>("/hubs/secure");
+                app.MapHub<OpenHub>("/hubs/open");
+                app.MapHub<AdminHub>("/hubs/admin");
+            }
+        }
+
+        public interface ISecureEvents
+        {
+            Task Notice(string text);
+        }
+
+        [Authorize]
+        public class SecureHub : Hub<ISecureEvents>
+        {
+            public string Who() => Context.User?.Identity?.Name ?? "nobody";
+            [Authorize(Roles = "admin")] public string Admin() => "admin";
+            [Authorize(Policy = "Editors")] public string Edit() => "edit";
+            [AllowAnonymous] public string Open() => "open";
+        }
+
+        [HubReceiver(typeof(ISecureEvents))]
+        public class OpenHub : Hub
+        {
+            public string Ping() => "pong";
+            [Authorize] public string Secret() => "secret";
+        }
+
+        [Authorize(Roles = "admin")]
+        [HubReceiver(typeof(ISecureEvents))]
+        public class AdminHub : Hub
+        {
+            public string Ping() => "pong";
+            [AllowAnonymous] public string Open() => "open";
+        }
+        """;
+
+    /// <summary>#46: a fallback policy that requires an authenticated user, and a hub without attributes.</summary>
+    public const string FallbackAuthorized = Prelude + TokenScheme + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddAuthentication("Token").AddScheme<AuthenticationSchemeOptions, TokenAuthentication>("Token", null);
+                services.AddAuthorization(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+                services.AddSignalR();
+            }
+
+            public static void Map(WebApplication app) => app.MapHub<PlainHub>("/hubs/plain");
+        }
+
+        public interface IPlainEvents
+        {
+            Task Notice(string text);
+        }
+
+        public class PlainHub : Hub<IPlainEvents>
+        {
+            public string Ping() => "pong";
+            [AllowAnonymous] public string Open() => "open";
+        }
+        """;
+
     /// <summary>#67: a flat polymorphic hierarchy as a hub method's parameter and result.</summary>
     public const string FlatPolymorphism = Prelude + """
         using System.Text.Json.Serialization;

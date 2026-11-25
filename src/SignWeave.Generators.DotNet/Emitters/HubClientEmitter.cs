@@ -43,12 +43,22 @@ internal static class HubClientEmitter
 
     private static void AppendInterface(StringBuilder sb, HubContract hub, TypeNameResolver typeNames)
     {
+        // What connecting and invoking require (#46): the server refuses before a connection
+        // exists, with the negotiation's status, and a call per invocation.
+        if (hub.Authorization is { } connecting)
+        {
+            DocComment.Append(sb, $"Connecting requires {connecting.Describe()}. Without a valid token (AccessTokenProvider) the server refuses the connection: "
+                + "StartAsync, or the first call, throws an HttpRequestException whose StatusCode is 401, or 403 for a user that fails a requirement.", indent: "");
+        }
         sb.Append("public interface I").Append(hub.Name).AppendLine("HubClient : global::System.IAsyncDisposable");
         sb.AppendLine("{");
 
         foreach (var method in hub.ServerMethods)
         {
-            DocComment.Append(sb, method.XmlDoc, indent: "    ");
+            var invoking = method.Authorization is { } required && !required.SameAs(hub.Authorization)
+                ? $"Requires {required.Describe()}: the server refuses a call of a user that fails it with a HubException; the connection stays open."
+                : null;
+            DocComment.Append(sb, string.IsNullOrWhiteSpace(method.XmlDoc) ? invoking : invoking is null ? method.XmlDoc : method.XmlDoc.TrimEnd() + " " + invoking, indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
             sb.Append("    ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(MethodName(method)).Append('(');
             sb.Append(BuildHubParameterList(method, typeNames, includeCancellationToken: true));

@@ -68,10 +68,14 @@ internal sealed class InlineHubClient
     /// as a <see langword="dynamic"/>.
     /// </summary>
     public IAsyncDisposable Connect(InlineBackend backend, Action<dynamic>? configure = null)
+        => Connect(new Uri(backend.BaseUrl ?? throw new InvalidOperationException("The backend has to listen.")), configure);
+
+    /// <summary>The façade over a backend at <paramref name="baseAddress"/>, also one where nothing listens.</summary>
+    public IAsyncDisposable Connect(Uri baseAddress, Action<dynamic>? configure = null)
     {
         var options = Activator.CreateInstance(Type("BackendClientOptions"))!;
         dynamic dynamicOptions = options;
-        dynamicOptions.BaseAddress = new Uri(backend.BaseUrl ?? throw new InvalidOperationException("The backend has to listen."));
+        dynamicOptions.BaseAddress = baseAddress;
         configure?.Invoke(dynamicOptions);
         return (IAsyncDisposable)Activator.CreateInstance(Type("BackendClient"), options)!;
     }

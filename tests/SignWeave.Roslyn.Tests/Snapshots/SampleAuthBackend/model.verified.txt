@@ -365,6 +365,7 @@
             Shape: ReadOnlyList
           },
           IsStreaming: false,
+          Authorization: {},
           Filter: {
             PerTarget: {
               typescript: {
@@ -404,6 +405,7 @@
         $type: NamedTypeRef,
         Target: SampleAuthBackend.Notifications.INotificationsClient
       },
+      Authorization: {},
       Filter: {
         PerTarget: {
           typescript: {

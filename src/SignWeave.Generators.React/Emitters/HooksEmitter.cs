@@ -37,6 +37,8 @@ internal static class HooksEmitter
         var template = TemplateLoader.Load("hook_hub");
         var (ctx, so) = BuildContext(options);
         so["hub_name"] = hub.Name;
+        so["connect_doc"] = SignWeave.Generators.TypeScript.HubAuthorizationDocs.Connect(hub,
+            "Pass accessTokenFactory. Without a valid token the server refuses the connection: error then holds the error, and refusedStatus(error) from hub-client is 401, or 403 for a user that fails a requirement.") ?? "";
         var rendered = template.Render(ctx);
         return new TsFile($"hooks/use{hub.Name}Hub.ts", rendered);
     }

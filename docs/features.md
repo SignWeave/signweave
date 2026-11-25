@@ -66,7 +66,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | Lifecycle: start, stop, restart, state, events | n/a | Partial | Partial | Yes | Vue: `state`, `error`, `start`, `stop`. React: `state`, `error`. .NET: also `RestartAsync`, `ConnectionId`, `OnReconnecting`, `OnReconnected`, `OnClosed`. |
 | The hub's URL | n/a | n/a | n/a | Yes | You pass the URL in TypeScript, Vue and React. The .NET façade takes it from the `MapHub<T>(…)` call: a constant path behind constant route groups, also in a helper. A path it cannot read is no URL (`SW3007`), a hub without a call is assumed at `/hubs/{name}` (`SW3008`). `<Hub>Hub.Path` and `<Hub>Hub.Url` in the options replace it. |
 | Payload types with the hub's own JSON settings | Yes | Yes | Yes | Yes | A type only hubs use has the settings of `AddJsonProtocol`, or `serialization.signalR.*`; the .NET façade's hub connections get them too. A type controllers and hubs both use has the controllers' form; a hub member that reaches one the hubs write otherwise is left out (`SW3022`; in .NET only for an enum). |
-| `[Authorize]` on a hub or a hub method | No | No | No | No | Not reflected in the clients (#46). |
+| `[Authorize]` on a hub or a hub method | Yes | Yes | Yes | Yes | In the doc comments of the hub client (and of `use<Hub>Hub`): what connecting requires, also from a fallback policy, and what a method requires beyond it, with the roles and policy names. A refused connection fails the start with 401 or 403 (`refusedStatus(error)` in TypeScript, `HttpRequestException.StatusCode` in .NET); a refused call throws, and the connection stays open. Not read: `MapHub(…).RequireAuthorization()`. |
 
 ## Types and serialization
 
@@ -107,7 +107,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | Renewing a token after a 401 and repeating the request | Yes | Yes | Yes | No | `onUnauthorized` of the shipped adapter. In .NET the 401 is an arm, and renewing is your code. |
 | A bearer token for a hub connection | Yes | Yes | Yes | Yes | SignalR's `accessTokenFactory`, as an option in Vue and React. .NET: `AccessTokenProvider`, and `RestartAsync` after the token changed. |
 | Cookies, API keys | Yes | Yes | Yes | Yes | No option of their own: `credentials` and `headers`; `ConfigureHttpClient` in .NET. |
-| Policies, roles and schemes in the generated docs | No | No | No | No | (#121) |
+| Policies, roles and schemes in the generated docs | Partial | Partial | Partial | Partial | Hub clients name the roles and policies a hub and its methods require. REST operations do not (#121). |
 
 ## Diagnostics
 

@@ -13,6 +13,9 @@ export interface Use{{ hub_name }}HubOptions {
     autoConnect?: boolean;
 }
 
+{{ if connect_doc != "" -}}
+/** {{ connect_doc }} */
+{{ end -}}
 export function use{{ hub_name }}Hub(options: Use{{ hub_name }}HubOptions) {
     const state: Ref<HubConnectionState> = ref(HubConnectionState.Disconnected);
     const error: ShallowRef<Error | null> = shallowRef(null);

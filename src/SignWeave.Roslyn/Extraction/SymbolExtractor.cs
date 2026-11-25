@@ -157,11 +157,18 @@ public static class SymbolExtractor
 
         HttpJsonOptions.Check(serialization.Rest, json.HttpResults, httpJsonOperations, warnings, json.RestEnumNaming, json.HttpEnumNaming);
 
+        // What the app's fallback policy requires guards a hub without attributes as well (#46).
+        // What cannot be read of it is reported for the operations (SW2009), where it is read too.
+        var hubFallback = discovery.Hubs.Count > 0
+            ? Analysis.AppAuthorizationDetector.Detect(compilation, new List<SignWeaveDiagnostic>(), options.Config?.Responses?.ResolveFallbackAuthorization(), SignWeave.Config.RequiredAuthorization.None).Fallback
+            : SignWeave.Config.RequiredAuthorization.None;
         var hubsBySource = discovery.Hubs
             .Select(h => (SourceName: h.HubClass.ToDisplayString(), Hub: HubExtractor.Extract(h, registry, filter, warnings), Discovery: h))
             .Where(h => h.Hub is not null)
             // A result or an event that contains an async stream closes the connection (#175).
-            .Select(h => (h.SourceName, Hub: HubStreamPayloads.Apply(h.Hub!, h.Discovery, warnings)))
+            .Select(h => (h.SourceName, Hub: HubStreamPayloads.Apply(h.Hub!, h.Discovery, warnings), h.Discovery))
+            // What connecting and each invocation require (#46).
+            .Select(h => (h.SourceName, Hub: HubAuthorizationReader.Apply(h.Hub, h.Discovery, hubFallback)))
             // What SignalR writes by its runtime type with another discriminator is left out (#67).
             .Select(h => (h.SourceName, Hub: HubPolymorphicPayloads.Apply(h.Hub, h.SourceName[(h.SourceName.LastIndexOf('.') + 1)..], registry, warnings)))
             // Likewise a hub with nothing to call and nothing to receive: no client, no connection (#118).

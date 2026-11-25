@@ -255,6 +255,14 @@ public sealed record HubContract
     /// <summary>Receiver interface type (the <c>T</c> in <c>Hub&lt;T&gt;</c>), if any.</summary>
     public TypeRef? ReceiverInterface { get; init; }
 
+    /// <summary>
+    /// What connecting to the hub requires (ADR 0018, addendum): the authorization attributes of
+    /// the hub class and its base classes, else the app's fallback policy. Null where it requires
+    /// nothing. The server refuses a connection that fails it before one exists: the negotiation
+    /// is answered 401, or 403 for an authenticated caller that fails a requirement.
+    /// </summary>
+    public HubAuthorization? Authorization { get; init; }
+
     public required FilterMetadata Filter { get; init; }
 }
 
@@ -283,7 +291,37 @@ public sealed record HubMethod
     /// <summary>Set when the source hub/receiver method is <c>[Obsolete]</c>.</summary>
     public Obsolescence? Obsolete { get; init; }
 
+    /// <summary>
+    /// What invoking the hub method requires (ADR 0018, addendum): the authorization attributes
+    /// of the method, of the hub class and of its base classes. Null where it requires nothing,
+    /// and on a method with <c>[AllowAnonymous]</c>. SignalR checks it per invocation: a caller
+    /// that fails it gets an error for the call, and the connection stays. Always null on a
+    /// receiver event.
+    /// </summary>
+    public HubAuthorization? Authorization { get; init; }
+
     public required FilterMetadata Filter { get; init; }
+}
+
+/// <summary>
+/// An authentication requirement, with the authorization requirements beyond it, as the
+/// attributes state them. Policies are not resolved: a policy's name is all a client is told.
+/// </summary>
+public sealed record HubAuthorization
+{
+    /// <summary>
+    /// The requirements beyond being authenticated, in words, in the order of the attributes:
+    /// <c>the role "admin"</c>, <c>one of the roles "a", "b"</c>, <c>the policy "Editors"</c>,
+    /// <c>[AdminOnly]</c> for an attribute of the backend's own, <c>the fallback policy</c>.
+    /// Empty where an authenticated caller is enough.
+    /// </summary>
+    public IReadOnlyList<string> Requirements { get; init; } = [];
+
+    /// <summary>Whether two say the same.</summary>
+    public bool SameAs(HubAuthorization? other) => other is not null && Requirements.SequenceEqual(other.Requirements, StringComparer.Ordinal);
+
+    /// <summary>What it requires, in a sentence without a verb: <c>an authenticated user</c>, <c>an authenticated user with the role "admin"</c>.</summary>
+    public string Describe() => Requirements.Count == 0 ? "an authenticated user" : "an authenticated user with " + string.Join(" and ", Requirements);
 }
 
 public sealed record HubParameter

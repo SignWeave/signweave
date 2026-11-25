@@ -77,6 +77,8 @@ A hub connection does not use the adapter. Its token goes to SignalR:
 
 SignalR asks the factory when it connects. A browser cannot set a header on a WebSocket, so SignalR sends the token in the query (`access_token`), and the backend has to read it from there for its hub paths.
 
+A hub with `[Authorize]` refuses a connection without a valid token before it exists: `start()` rejects (in Vue and React the error is in `error`), and `refusedStatus(error)` from the generated `hub-client.ts` is 401, or 403 for a user who lacks a role or a policy, where a network error gives `undefined`. In a browser that holds only where the browser lets the page see the response: for a hub on another origin than the page's, the backend's CORS policy has to answer the refused negotiation, the 401 or 403 itself, with `Access-Control-Allow-Origin` for the page's origin (and `Access-Control-Allow-Credentials` where the request sends credentials). A refusal without those headers is hidden by the browser and reported as a network error, and `refusedStatus` is `undefined`; so is every refusal while CORS is not set up for the hub's path at all. A call of a method the user may not call rejects, and the connection stays open ([Hub clients](../reference/hub-clients.md#what-is-read-from-a-hub)).
+
 ## .NET
 
 The façade takes a function that returns the current token. It is asked for every REST request and by a hub connection when it connects:
@@ -144,7 +146,7 @@ public static async Task<NotesListResult> ListNotesAsync(INotebookClient client,
 }
 ```
 
-A hub connection reads its token when it connects. After the token changed, `RestartAsync()` connects again with the new one ([Subscribe to a hub](hubs.md#net)).
+A hub with `[Authorize]` refuses a connection without a valid token: `StartAsync`, or the first call, throws an `HttpRequestException` whose `StatusCode` is 401 (or 403); a network error has none. A call the user may not make throws a `HubException`, and the connection stays open. A hub connection reads its token when it connects. After the token changed, `RestartAsync()` connects again with the new one ([Subscribe to a hub](hubs.md#net)).
 
 ## Cookies and API keys
 
