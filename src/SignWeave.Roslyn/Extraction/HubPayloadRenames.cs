@@ -6,8 +6,8 @@ namespace SignWeave.Roslyn.Extraction;
 
 /// <summary>
 /// Takes back a property's client name (#56) where one explicit wire name cannot be right: on a
-/// type that is part of a hub payload, when the hub's serializer gives the member another wire
-/// name than the REST serializer does.
+/// type that is part of a hub payload and of a REST payload, when the hub's serializer gives the
+/// member another wire name than the REST serializer does.
 /// </summary>
 /// <remarks>
 /// A client that renames a member says its wire name explicitly (<c>[JsonPropertyName]</c>),
@@ -15,7 +15,8 @@ namespace SignWeave.Roslyn.Extraction;
 /// camelCase default for hubs, <c>FirstName</c> is <c>first_name</c> in a response and
 /// <c>firstName</c> in a hub payload; without the rename each serializer's own policy gets
 /// there, with it one of the two is wrong. So the rename is not applied on such a member, and
-/// SW4004 says why. That hub payloads are typed with the REST settings at all is #62.
+/// SW4004 says why. A type only hubs use is named with the hubs' policy (ADR 0036), and its
+/// renamed members keep their rename.
 /// </remarks>
 internal static class HubPayloadRenames
 {
@@ -54,7 +55,8 @@ internal static class HubPayloadRenames
             }
         }
 
-        foreach (var record in types.OfType<RecordType>().Where(r => inPayload.Contains(r.Id.Value)))
+        // A record only hubs use is named with the hubs' policy (ADR 0036), so its explicit name is right.
+        foreach (var record in types.OfType<RecordType>().Where(r => inPayload.Contains(r.Id.Value) && r.Surfaces != JsonSurfaces.Hubs))
         {
             var fields = record.Fields.Select(field =>
             {

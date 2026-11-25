@@ -9,6 +9,13 @@ public sealed record SerializationContext
     public required JsonContext Rest { get; init; }
 
     public required JsonContext SignalR { get; init; }
+
+    /// <summary>
+    /// The context a type is written and read with (ADR 0036): <see cref="SignalR"/> for a type
+    /// only hubs use, else <see cref="Rest"/>. Of a type both use the two agree on everything
+    /// the type's form depends on.
+    /// </summary>
+    public JsonContext Of(TypeDefinition type) => type.Surfaces == JsonSurfaces.Hubs ? SignalR : Rest;
 }
 
 public sealed record JsonContext

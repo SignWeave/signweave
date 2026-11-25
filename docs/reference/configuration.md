@@ -25,7 +25,7 @@ serialization:
     propertyNaming: camelCase     # asWritten | camelCase | PascalCase | snake_case | kebab-case | SCREAMING_SNAKE_CASE | SCREAMING-KEBAB-CASE
     enumNaming: camelCase         # the same values; also makes enums strings
     defaultIgnoreCondition: whenWritingNull   # never | whenWritingNull | whenWritingDefault
-  signalR:                        # the same three keys; read and validated, not applied yet (#62)
+  signalR:                        # the same three keys, for the hubs' options (AddJsonProtocol)
     propertyNaming: camelCase
 
 responses:
@@ -46,7 +46,7 @@ responses:
 | `routeOptions.lowercaseUrls` | Lower-case paths, as the backend generates them. | [Routes](routes-and-url-values.md#lower-case-paths-routeoptionslowercaseurls) |
 | `routeOptions.suppressAsyncSuffixInActionNames` | Whether the `[action]` route token is the method's name without a trailing `Async`. `true` by default, as in ASP.NET Core; set it to `false` for a backend that turns the MVC option off. | [Route tokens](routes-and-url-values.md#route-tokens) |
 | `serialization.rest.*` | Pins the REST serializer's naming policies and ignore condition where detection cannot see them. | [Serialization](serialization.md#forcing-the-rest-json-options-escape-hatch) |
-| `serialization.signalR.*` | Read and validated, but not applied yet (#62). | [Serialization](serialization.md) |
+| `serialization.signalR.*` | The same for the hubs' serializer (`AddJsonProtocol`). | [Serialization](serialization.md#hubs-addjsonprotocol) |
 | `responses.global` | Global arms: a body type and the error statuses it is written for. | [Responses](responses.md#one-error-body-for-the-whole-api) |
 | `responses.emptyErrorBody` | Whether status code pages fill an empty error with `ProblemDetails`. | [Responses](responses.md#empty-errors-filled-by-status-code-pages) |
 | `responses.fallbackAuthorization`, `controllerAuthorization` | What app-wide authorization requires, for the 401 and 403 arms. | [Responses](responses.md#authorization-without-an-attribute) |

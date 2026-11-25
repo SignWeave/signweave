@@ -29,7 +29,22 @@ internal static class EnumMemberNames
         return member.WireName != written ? member.WireName : null;
     }
 
+    /// <summary>
+    /// The name to annotate for the options of every connection that writes the enum (ADR 0036):
+    /// the REST client's for an enum controllers use, a hub connection's for one hubs use. Both
+    /// write an enum they share alike on the server, so one explicit name is right for both.
+    /// </summary>
+    public static string? For(EnumMember member, EnumType enumType, Model model)
+    {
+        var contexts = new List<JsonContext>();
+        if (enumType.Surfaces != JsonSurfaces.Hubs)
+            contexts.Add(model.Serialization.Rest);
+        if (enumType.Surfaces.HasFlag(JsonSurfaces.Hubs))
+            contexts.Add(model.Serialization.SignalR);
+        return contexts.Select(c => For(member, enumType, c)).FirstOrDefault(name => name is not null);
+    }
+
     /// <summary>True when the client needs <c>[JsonStringEnumMemberName]</c> (System.Text.Json 9 or later).</summary>
     public static bool AnyIn(Model model)
-        => model.Types.OfType<EnumType>().Any(e => e.Members.Any(m => For(m, e, model.Serialization.Rest) is not null));
+        => model.Types.OfType<EnumType>().Any(e => e.Members.Any(m => For(m, e, model) is not null));
 }

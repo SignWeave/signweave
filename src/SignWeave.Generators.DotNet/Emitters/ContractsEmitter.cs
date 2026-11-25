@@ -42,7 +42,6 @@ internal static class ContractsEmitter
     {
         var sb = new StringBuilder();
         ObsoleteRendering.AppendPragmaSuppression(sb, model);
-        var restJson = model.Serialization.Rest;
 
         // P3: build the set of owned type IDs so CSharpTypeRenderer can fall back to
         // `object` for any NamedTypeRef whose target is a non-framework external type.
@@ -85,7 +84,7 @@ internal static class ContractsEmitter
                     AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds, shapes, model);
                     break;
                 case EnumType enumType:
-                    AppendEnum(sb, enumType, restJson, typeNames, model);
+                    AppendEnum(sb, enumType, typeNames, model);
                     break;
                 case UnionType:
                     // Handled inline as part of the corresponding RecordType.
@@ -107,7 +106,8 @@ internal static class ContractsEmitter
         TypeShapes shapes,
         Model model)
     {
-        var propertyNaming = model.Serialization.Rest.PropertyNaming;
+        // A record only hubs use is named with the hubs' policy (ADR 0036).
+        var propertyNaming = model.Serialization.Of(record).PropertyNaming;
         DocComment.Append(sb, record.XmlDoc, indent: "");
         ObsoleteRendering.AppendAttribute(sb, record.Obsolete, indent: "");
 
@@ -285,7 +285,7 @@ internal static class ContractsEmitter
         return $"{propertyName}{leftOutWhenNull}{enumConverter}{typeExpr} {name}{(@default is null ? "" : " = " + @default.Expression)}";
     }
 
-    private static void AppendEnum(StringBuilder sb, EnumType enumType, JsonContext restJson, TypeNameResolver typeNames, Model model)
+    private static void AppendEnum(StringBuilder sb, EnumType enumType, TypeNameResolver typeNames, Model model)
     {
         DocComment.Append(sb, enumType.XmlDoc, indent: "");
         ObsoleteRendering.AppendAttribute(sb, enumType.Obsolete, indent: "");
@@ -320,7 +320,7 @@ internal static class ContractsEmitter
         {
             var member = enumType.Members[i];
             DocComment.Append(sb, member.XmlDoc, indent: "    ");
-            if (EnumMemberNames.For(member, enumType, restJson) is { } memberName)
+            if (EnumMemberNames.For(member, enumType, model) is { } memberName)
                 sb.Append("    [global::System.Text.Json.Serialization.JsonStringEnumMemberName(").Append(CSharpLiteral.String(memberName)).AppendLine(")]");
             sb.Append("    ").Append(CSharpIdentifier.Escape(member.Name)).Append(" = ").Append(enumType.NumberOf(member).ToString(System.Globalization.CultureInfo.InvariantCulture));
             sb.AppendLine(i < enumType.Members.Count - 1 ? "," : ",");
@@ -349,7 +349,7 @@ internal static class ContractsEmitter
     /// </summary>
     private static bool NeedsNamesAsWrittenConverter(EnumType enumType, Model model)
         => !enumType.IsFlags
-            && enumType.Members.Any(m => m.ExplicitWireName is null && EnumMemberNames.For(m, enumType, model.Serialization.Rest) is not null)
+            && enumType.Members.Any(m => m.ExplicitWireName is null && EnumMemberNames.For(m, enumType, model) is not null)
             && model.Types.OfType<RecordType>().Any(r => r.Fields.Any(f =>
                 f.EnumWireFormat is StringEnumWireFormat && f.Type is NamedTypeRef named && named.Target == enumType.Id));
 

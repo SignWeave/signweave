@@ -158,10 +158,9 @@ public static class ConfigLoader
 
     /// <summary>
     /// Resolves the serialization property-naming and enum-naming overrides for BOTH surfaces
-    /// eagerly so an invalid value fails at config-load time rather than mid-extraction. Only
-    /// the REST overrides are consumed downstream today; the SignalR overrides are still
-    /// validated here — for symmetric eager validation, so an invalid value is never silently
-    /// accepted — but are not yet applied.
+    /// eagerly so an invalid value fails at config-load time rather than mid-extraction. The
+    /// REST overrides apply to the controllers' options, the SignalR overrides to the hubs'
+    /// (ADR 0036).
     /// </summary>
     private static void ValidateSerialization(SignWeaveConfig config)
     {

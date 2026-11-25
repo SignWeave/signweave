@@ -117,6 +117,10 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
                         return token ?? string.Empty;
                     };
             });
+        builder = global::Microsoft.Extensions.DependencyInjection.JsonProtocolDependencyInjectionExtensions.AddJsonProtocol(builder, protocol =>
+        {
+            protocol.PayloadSerializerOptions.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
+        });
         if (_options.OrderTrackingHub.AutoReconnect)
             builder = builder.WithAutomaticReconnect();
         _options.OrderTrackingHub.Configure?.Invoke(builder);

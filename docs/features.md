@@ -65,7 +65,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | Automatic reconnect | n/a | Yes | Yes | Yes | SignalR's `withAutomaticReconnect`. In .NET it can be switched off per hub. |
 | Lifecycle: start, stop, restart, state, events | n/a | Partial | Partial | Yes | Vue: `state`, `error`, `start`, `stop`. React: `state`, `error`. .NET: also `RestartAsync`, `ConnectionId`, `OnReconnecting`, `OnReconnected`, `OnClosed`. |
 | The hub's URL | n/a | n/a | n/a | Yes | You pass the URL in TypeScript, Vue and React. The .NET façade takes it from the `MapHub<T>(…)` call: a constant path behind constant route groups, also in a helper. A path it cannot read is no URL (`SW3007`), a hub without a call is assumed at `/hubs/{name}` (`SW3008`). `<Hub>Hub.Path` and `<Hub>Hub.Url` in the options replace it. |
-| Payload types with the hub's own JSON settings | Partial | Partial | Partial | Partial | Hub payloads are typed with the REST serializer's settings; `AddJsonProtocol` is detected but not applied (#62). Correct when both are configured alike. |
+| Payload types with the hub's own JSON settings | Yes | Yes | Yes | Yes | A type only hubs use has the settings of `AddJsonProtocol`, or `serialization.signalR.*`; the .NET façade's hub connections get them too. A type controllers and hubs both use has the controllers' form; a hub member that reaches one the hubs write otherwise is left out (`SW3022`; in .NET only for an enum). |
 | `[Authorize]` on a hub or a hub method | No | No | No | No | Not reflected in the clients (#46). |
 
 ## Types and serialization
@@ -87,7 +87,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | `DateOnly`, `TimeOnly` | Yes | Yes | Yes | Partial | `string` in TypeScript. .NET: aliases of `DateTime` and `TimeSpan` on `netstandard2.0`, with another default wire format there. |
 | `byte[]`, `ReadOnlyMemory<byte>`, `Memory<byte>` in a body | Yes | Yes | Yes | Yes | A Base64 string on the wire: `string` in TypeScript, with a doc comment that says so, `byte[]` in .NET. Other collections of bytes (`List<byte>`) are arrays of numbers. |
 | Doc comments from XML docs | Partial | Partial | Partial | Partial | Summaries of types, actions and members are carried over, with `[Obsolete]`. .NET records lack the summaries of properties (#165). `<see cref>` is not rendered with the client's names (#167). The space between two adjacent inline elements is lost (#187). |
-| Renaming with `[ClientRename]` | Partial | Partial | Partial | Yes | Types, controllers, hubs, actions, hub methods and receiver events on every target. A property only in .NET (also of a form's DTO): a TypeScript type has the wire names, so the rename is not applied there and warning `SW4004` says so. In .NET not on a hub payload's member whose wire name differs between REST and the hub. No rename key in `signweave.yaml` (#85). |
+| Renaming with `[ClientRename]` | Partial | Partial | Partial | Yes | Types, controllers, hubs, actions, hub methods and receiver events on every target. A property only in .NET (also of a form's DTO): a TypeScript type has the wire names, so the rename is not applied there and warning `SW4004` says so. In .NET not on a member of a type that controllers and hubs both use and whose wire name differs between the two. No rename key in `signweave.yaml` (#85). |
 | Mapping a type to a type of your own | No | No | No | No | (#86) |
 
 ## Files

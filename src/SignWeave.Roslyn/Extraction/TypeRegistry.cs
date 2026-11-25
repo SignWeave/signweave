@@ -79,6 +79,22 @@ internal sealed class TypeRegistry
         noted.AddRange(diagnostics);
     }
 
+    /// <summary>What was noted for the type of <paramref name="id"/> while it was built.</summary>
+    public IReadOnlyList<SignWeaveDiagnostic> DiagnosticsFor(TypeId id)
+        => _diagnosticsById.TryGetValue(id.Value, out var noted) ? noted : [];
+
+    /// <summary>
+    /// Notes <paramref name="diagnostics"/> for the type of <paramref name="id"/> in place of what
+    /// was noted before, because the type was built again (ADR 0036). Returns what was noted before.
+    /// </summary>
+    public IReadOnlyList<SignWeaveDiagnostic> ReplaceDiagnostics(TypeId id, IReadOnlyList<SignWeaveDiagnostic> diagnostics)
+    {
+        var before = _diagnosticsById.Remove(id.Value, out var noted) ? noted : [];
+        if (diagnostics.Count > 0)
+            _diagnosticsById[id.Value] = [.. diagnostics];
+        return before;
+    }
+
     /// <summary>
     /// Takes a definition out again, because nothing emitted references it (#176). Returns the
     /// diagnostics noted for it, which are about a type the model no longer has.

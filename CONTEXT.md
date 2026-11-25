@@ -146,6 +146,10 @@ _Avoid_: null handling, skip nulls
 The name a property or an enum member has in the JSON the server writes. It is the C# name unless a naming policy or an explicit name on the member changes it.
 _Avoid_: JSON name, serialized name
 
+**Surface**:
+The serializer a type crosses the wire with: the controllers' (REST, `AddJsonOptions`) or the hubs' (`AddJsonProtocol`). Each has options of its own; a type has the surfaces of the positions that reach it.
+_Avoid_: channel, transport (that is SignalR's), protocol (the hub protocol is one surface's format)
+
 **Naming policy**:
 The rule the backend's serializer uses to turn a C# name into a wire name (as written, camelCase, snake_case, …). Properties and enum members each have their own.
 _Avoid_: naming convention (when meaning the backend's rule), casing

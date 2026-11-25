@@ -93,9 +93,12 @@ public static class SymbolExtractor
         var discovery = Discovery.Run(compilation);
         // SW1001 is about a surface. Without a hub no SignalR payload exists whose naming could be
         // wrong, and without a controller no REST one, so the warning would have no effect (#191).
-        // The same holds for a naming policy that cannot be evaluated (SW1003).
-        warnings.AddRange(jsonWarnings.Where(w => (w.Descriptor != DiagnosticCatalog.NoJsonRegistration && w.Descriptor != DiagnosticCatalog.NamingPolicyUnreadable)
-            || (w.Subject.StartsWith("serialization.signalR", StringComparison.Ordinal) ? discovery.Hubs.Count > 0 : discovery.Controllers.Count > 0)));
+        // The same holds for a naming policy that cannot be evaluated (SW1003), and for anything
+        // reported about the hubs' options.
+        var hubJsonWarnings = json.HubWarnings.ToHashSet(ReferenceEqualityComparer.Instance);
+        warnings.AddRange(jsonWarnings.Where(w => hubJsonWarnings.Contains(w)
+            ? discovery.Hubs.Count > 0
+            : (w.Descriptor != DiagnosticCatalog.NoJsonRegistration && w.Descriptor != DiagnosticCatalog.NamingPolicyUnreadable) || discovery.Controllers.Count > 0));
 
         // Minimal API endpoints are not read; a backend that has some is told so, once (#60).
         if (Analysis.MinimalApiDetector.Report(compilation) is { } minimalApis)
@@ -163,6 +166,16 @@ public static class SymbolExtractor
             .OrderBy(h => h.Hub.Name, StringComparer.Ordinal)
             .ToList();
 
+        // A hub member that reaches a type REST uses too and the hubs write otherwise would be
+        // typed wrongly; it is left out (#62, ADR 0036).
+        var surfaces = JsonSurfaceAnalysis.Prepare(
+            registry, filter, serialization, json.RestEnumNaming, json.SignalREnumNaming, hubsBySource.Select(h => h.Hub), compilation, ownedAssemblies);
+        hubsBySource = surfaces.LeaveOutDiffering(
+                restBySource.Select(r => r.Resource), globalArmTypes.Select(registry.GetOrCreateId), hubsBySource, json.BothKnown,
+                mirrorsWire: !filter.RenamesProperties, warnings)
+            .Where(h => h.Hub.ServerMethods.Count + h.Hub.ReceiverMethods.Count > 0)
+            .ToList();
+
         // What resolving the attributes had to say: a new name that cannot be one, a form member
         // the target cannot rename (#56).
         warnings.AddRange(filter.Diagnostics);
@@ -181,6 +194,9 @@ public static class SymbolExtractor
         // Well-known framework types (ProblemDetails, …) enter the model only once referenced (ADR 0016).
         WellKnownTypes.RegisterReferenced(registry, filter, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub));
 
+        // A type only hubs use follows the hubs' JSON options (#62, ADR 0036).
+        surfaces.Apply(restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub), globalArmTypes.Select(registry.GetOrCreateId), warnings);
+
         // Every type that is left says in which directions it is used, and what crosses the
         // wire in none of them goes (ADR 0033).
         TypeDirectionAnalysis.Apply(
@@ -189,7 +205,9 @@ public static class SymbolExtractor
 
         // A renamed member of a hub payload has one explicit wire name, which is wrong for one
         // surface where the two serializers name it differently (#56).
-        HubPayloadRenames.Apply(registry, hubsBySource.Select(h => h.Hub), serialization, warnings);
+        // Where one of the two contexts is a guess (SW1001), a difference is no fact (ADR 0036).
+        if (json.BothKnown)
+            HubPayloadRenames.Apply(registry, hubsBySource.Select(h => h.Hub), serialization, warnings);
 
         var types = registry.SnapshotOrdered();
 

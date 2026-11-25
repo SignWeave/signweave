@@ -38,7 +38,6 @@ internal static class SchemaEmitter
     private static string BuildBody(Model model)
     {
         var sb = new StringBuilder();
-        var propertyNaming = model.Serialization.Rest.PropertyNaming;
 
         // P3: build the set of owned type IDs so TypeRenderer can fall back to
         // `unknown` for any NamedTypeRef whose target is an external/unmapped type.
@@ -92,7 +91,8 @@ internal static class SchemaEmitter
                     break;
                 case RecordType record:
                     foreach (var direction in ShapesOf(record, typeNames))
-                        AppendRecord(sb, record, direction, propertyNaming, typeNames, ownedIds, baseOfVariant, recordsById, enumsById);
+                        // A type only hubs use is named with the hubs' policy (ADR 0036).
+                        AppendRecord(sb, record, direction, model.Serialization.Of(record).PropertyNaming, typeNames, ownedIds, baseOfVariant, recordsById, enumsById);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, typeNames);

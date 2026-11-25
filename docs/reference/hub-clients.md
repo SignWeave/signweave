@@ -103,7 +103,7 @@ public class ChatHub : Hub
 - **Two hub methods of one name**, by overloading, by hiding a method of a base hub with `new`, or by a `[HubMethodName]` another method has (the case does not count), make SignalR refuse the hub when it is mapped, so the application does not start. None of them is in the client, and warning `SW3004` names them.
 - **Parameter names** are the C# names. Where one cannot be written as it is, the client changes only its own side, since SignalR passes arguments by position: in .NET a keyword gets its `@` (`@event`), and the method's cancellation token is called `__ct` where a parameter is called `ct`; in TypeScript a reserved word (`delete`, `class`, `arguments`) and a name the generated client uses itself (`connection`, and `handler` in an event) get a trailing underscore (`delete_`).
 - **A `CancellationToken` parameter** of a hub method that returns no stream makes the method uncallable; it is warning `SW3001`.
-- **Payload types** are typed with the REST serializer's settings (#62, see [Serialization](serialization.md)).
+- **Payload types** have the hubs' JSON settings (`AddJsonProtocol`), not the controllers'. A type both use has the controllers' form; a hub method or event that reaches such a type the hubs write otherwise is left out, with `SW3022` ([Serialization: Hubs](serialization.md#hubs-addjsonprotocol)). The .NET façade builds its hub connections with the hubs' settings.
 
 ## Streams
 

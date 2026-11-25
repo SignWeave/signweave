@@ -12,6 +12,7 @@
       Name: HttpValidationProblemDetails,
       Namespace: Microsoft.AspNetCore.Http,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -58,6 +59,7 @@
       Name: ProblemDetails,
       Namespace: Microsoft.AspNetCore.Mvc,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -158,6 +160,7 @@
       Name: ValidationProblemDetails,
       Namespace: Microsoft.AspNetCore.Mvc,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -175,6 +178,7 @@
       Name: Address,
       Namespace: SampleBackend.Common,
       Directions: Sent, Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -263,6 +267,7 @@
       Name: Page,
       Namespace: SampleBackend.Common,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -320,6 +325,7 @@
       Namespace: SampleBackend.Files,
       XmlDoc: What an upload received.,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -427,6 +433,7 @@
       Name: ItemCategory,
       Namespace: SampleBackend.Items,
       Directions: Sent, Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -464,6 +471,7 @@
       Name: ItemDto,
       Namespace: SampleBackend.Items,
       Directions: Sent, Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -525,6 +533,7 @@
       Namespace: SampleBackend.Models,
       XmlDoc: A simple ping DTO that lives in a separate assembly.,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -557,6 +566,7 @@
       Name: CancelOrderRequest,
       Namespace: SampleBackend.Orders,
       Directions: Sent,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -589,6 +599,7 @@
       Name: CardPayment,
       Namespace: SampleBackend.Orders,
       Directions: Sent, Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -636,6 +647,7 @@
       Name: CashPayment,
       Namespace: SampleBackend.Orders,
       Directions: Sent, Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -654,6 +666,7 @@
       Namespace: SampleBackend.Orders,
       XmlDoc: A customer order through its lifecycle.,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -803,6 +816,7 @@
       Name: OrderItem,
       Namespace: SampleBackend.Orders,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -877,6 +891,7 @@
       Name: OrderItemDraft,
       Namespace: SampleBackend.Orders,
       Directions: Sent,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -923,6 +938,7 @@
       Name: OrderStatus,
       Namespace: SampleBackend.Orders,
       Directions: Received,
+      Surfaces: Rest, Hubs,
       Filter: {
         PerTarget: {
           typescript: {
@@ -975,6 +991,7 @@
       Name: PaymentMethod,
       Namespace: SampleBackend.Orders,
       Directions: Sent, Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -991,6 +1008,7 @@
       Name: PaymentMethod,
       Namespace: SampleBackend.Orders,
       Directions: Sent, Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -1028,6 +1046,7 @@
       Name: PlaceOrderRequest,
       Namespace: SampleBackend.Orders,
       Directions: Sent,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -1107,6 +1126,7 @@
       Name: WalletPayment,
       Namespace: SampleBackend.Orders,
       Directions: Sent, Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -1141,6 +1161,7 @@
       Namespace: SampleBackend.Ping,
       XmlDoc: One enum, four wire forms (ADR 0023). The backend registers a camelCase string-enum converter in its options, so Default is "nextDay"; a property-level converter beats the options (AsWritten is "NextDay", AsNumber is 1); and an explicit member name beats the naming policy (Named is "pick-up").,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -1223,6 +1244,7 @@
       Namespace: SampleBackend.Ping,
       XmlDoc: A delivery option. PickUp carries an explicit wire name.,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -1261,6 +1283,7 @@
       Name: MenuItem,
       Namespace: SampleBackend.Restaurants,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -1350,6 +1373,7 @@
       Namespace: SampleBackend.Restaurants,
       XmlDoc: A restaurant with its full menu.,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -1430,6 +1454,7 @@
       Namespace: SampleBackend.Restaurants,
       XmlDoc: A restaurant entry as it appears in listings.,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -1490,6 +1515,7 @@
       Name: DriverLocation,
       Namespace: SampleBackend.Tracking,
       Directions: Received,
+      Surfaces: Hubs,
       Filter: {
         PerTarget: {
           typescript: {
@@ -1550,6 +1576,7 @@
       Name: DriverPosition,
       Namespace: SampleBackend.Tracking,
       Directions: Received,
+      Surfaces: Hubs,
       Filter: {
         PerTarget: {
           typescript: {
@@ -1638,6 +1665,7 @@
       Name: OrderTrackingSnapshot,
       Namespace: SampleBackend.Tracking,
       Directions: Received,
+      Surfaces: Hubs,
       Filter: {
         PerTarget: {
           typescript: {

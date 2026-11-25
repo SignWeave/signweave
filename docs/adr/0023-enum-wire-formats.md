@@ -43,7 +43,7 @@ System.Text.Json picks an enum converter in this order:
    - A property-level override becomes the same `[property: JsonConverter(…)]` on the generated property.
    - Members get `[JsonStringEnumMemberName]` for explicit names, and for a type-level naming policy that only the options could otherwise express.
    - Because that attribute needs System.Text.Json 9, the generated project references STJ 9 for `netstandard2.0` and `net8.0` (and `Microsoft.Bcl.AsyncInterfaces` 9 for `netstandard2.0`, which STJ 9 requires) only when it emits such an attribute. Otherwise it stays on STJ 8.
-6. **Scope:** the REST surface. Hub payloads follow when SignalR JSON settings are modelled (#62).
+6. **Scope:** the REST surface. Hub payloads follow when SignalR JSON settings are modelled (#62). (Note: ADR 0036 does; an enum only hubs use has the format of `AddJsonProtocol`, with the same precedence.)
 
 ## Consequences
 
@@ -101,7 +101,7 @@ Decision 1 knew one converter in the options, the non-generic `JsonStringEnumCon
 - **.NET:** the client's options carry at most the converter for every enum. A member whose name that converter (or, without it, the type-level attribute) would write differently gets `[JsonStringEnumMemberName]`, as for a type-level naming policy (decision 5).
   - **A property-level string converter needs a converter of the client's own then.** `[JsonStringEnumMemberName]` wins at the property too, so the framework's converter there wrote the policy's names where the server writes the names as written: a `JsonException` on every response, and a request the server refuses. An enum that has such names and is used at such a property gets a generated `<Enum>NamesAsWrittenConverter`, which reads and writes the explicit or the C# name, reads a name in any case and a number, and writes the number of a value that is no member, as the framework's converter does without a policy. The property names it. A `[Flags]` enum keeps the framework's converter. This repairs the same failure for a converter subclass on the enum.
   - **A `[Flags]` enum is generated with `[Flags]`** (`EnumType.IsFlags`). Without it the serializer writes a combination as a number, which a converter with `allowIntegerValues: false` refuses.
-- **SignalR:** what `AddJsonProtocol` registers is applied to nothing yet (decision 6, #62).
+- **SignalR:** what `AddJsonProtocol` registers is applied to nothing yet (decision 6, #62). (Note: it is since ADR 0036.)
 - **What sets the options is read wherever it is common:** `AddJsonOptions`, and `Configure<Microsoft.AspNetCore.Mvc.JsonOptions>` / `PostConfigure`, which set the same options (that holds for every JSON setting, not only converters).
 - **A converter is read by its type, not by how it is written.** `new JsonStringEnumConverter<T>(…)` in the call gives its policy as well. A converter in a variable or a field, and a class derived from the framework's, say which enums they convert; their policy is `SW1003`. A qualified `new System.Text.Json.Serialization.JsonStringEnumConverter<T>()` used to be read as the converter for every enum.
 - **A generic helper** (`AddEnum<T>(options)`) is followed with the type argument of the call. A type parameter the call does not name (that of a generic class) is never taken for an enum called `T`.

@@ -13,7 +13,7 @@ The JSON a backend writes depends on how its serializers are configured, so Sign
 | Ignore condition | `DefaultIgnoreCondition` there; `[JsonIgnore(Condition = …)]` on a property | every property is written |
 | A property's wire name | `[JsonPropertyName]` | the naming policy applied to the C# name |
 
-- **No registration at all** (no `AddControllers`, `AddControllersWithViews`, `AddMvc` or `AddJsonOptions` in the project SignWeave reads) is warning `SW1001` for REST: the names are then taken as written in C#. The same holds for SignalR without `AddSignalR` or `AddJsonProtocol`.
+- **No registration at all** (no `AddControllers`, `AddControllersWithViews`, `AddMvc` or `AddJsonOptions` in the project SignWeave reads) is warning `SW1001` for REST: the names are then taken as written in C#. For SignalR without `AddSignalR` or `AddJsonProtocol`, for a backend with hubs, the warning is the same, but the JSON hub protocol's defaults (camelCase) are assumed. `AddSignalR()` alone is no such case: its defaults are known.
 - **Naming policies:** every built-in policy of `JsonNamingPolicy` is read (`CamelCase`, `SnakeCaseLower`, `SnakeCaseUpper`, `KebabCaseLower`, `KebabCaseUpper`), for `PropertyNamingPolicy` and for the policy passed to `JsonStringEnumConverter`. `PropertyNamingPolicy = null` and a converter without a policy mean the names as written in C#.
   - **A policy that cannot be evaluated from the source** is warning `SW1003`: an instance of a class of your own (`new MyPolicy()`), a variable, a method call, a condition. SignWeave does not run your code, so it cannot know what such a policy makes of a name. The names are then taken as written, and the warning names the key that says what the policy does: `serialization.rest.propertyNaming` or `serialization.rest.enumNaming`, described below. A policy that none of the values describes cannot be expressed; give the members their names with `[JsonPropertyName]` or `[JsonStringEnumMemberName]` then.
   - **`DictionaryKeyPolicy` is not read.** It changes the keys of a dictionary the server writes (not the ones it reads), which are data: a dictionary is `{ [key: string]: V }` in TypeScript and an `IReadOnlyDictionary` in .NET whatever its keys are. The .NET client sets no such policy, so it sends the keys you give it. The web defaults have none.
@@ -28,7 +28,7 @@ The JSON a backend writes depends on how its serializers are configured, so Sign
   - **The converters are asked in the order of the list,** by the serializer and so by SignWeave, and the first that takes an enum decides: `JsonStringEnumConverter<Priority>` in front of `JsonStringEnumConverter` decides for `Priority`, behind it it is never asked. Of two for one enum, and of two for every enum, the first decides. `Converters.Insert(0, …)` puts a converter in front.
   - **Precedence** is that of every converter in the options: over a `[JsonConverter]` on the enum, under one on a property. `[JsonStringEnumMemberName]` wins over its policy. `serialization.rest.enumNaming` replaces all of it.
   - **A policy that cannot be evaluated** is warning `SW1003` with the enum as its subject; the names are taken as written.
-  - **Read from `AddJsonOptions`** and `services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(…)` (also `PostConfigure`), which set the same options, and from `ConfigureHttpJsonOptions` for the comparison below. In `AddJsonProtocol` it is applied to nothing, like every hub setting (#62).
+  - **Read from `AddJsonOptions`** and `services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(…)` (also `PostConfigure`), which set the same options, and from `ConfigureHttpJsonOptions` for the comparison below. In `AddJsonProtocol` it applies to the types only hubs use ([Hubs](#hubs-addjsonprotocol)).
   - **A generic helper** is read for the enum it is called with: `static void AddEnum<T>(JsonSerializerOptions o) => o.Converters.Add(new JsonStringEnumConverter<T>())`, called as `AddEnum<Priority>(o.JsonSerializerOptions)`, converts `Priority`. Where the type parameter is not the helper's own (a generic class), warning `SW1004` names the helper.
   - **A converter that is not created in the call** (a variable, a field, a class derived from the converter) is read by its type: which enum it converts is known, its naming policy is not, which is warning `SW1003`.
   - **In .NET** the enum has `[JsonStringEnumMemberName]` on the members whose name the client's own converter would write differently. A property of that enum with a `[JsonConverter(typeof(JsonStringEnumConverter))]` of its own writes the names as written on the server, so the client's property names a generated converter for exactly that (`PriorityNamesAsWrittenConverter`). TypeScript types such a property with the names as written.
@@ -54,7 +54,16 @@ The JSON a backend writes depends on how its serializers are configured, so Sign
     - **To have every member in every client,** write the enum as a string (`[JsonConverter(typeof(JsonStringEnumConverter))]` on it): a string enum is held by its name, and where a route constraint asks for its number (`{size:long}`) the client writes the exact digits. A property that writes such a string enum as a number (`JsonNumberEnumConverter<T>`) is a `number` there, and `SW4006` names the property.
 - **Bytes:** System.Text.Json writes and reads a `byte[]`, a `ReadOnlyMemory<byte>` and a `Memory<byte>` as one Base64 string. In TypeScript such a member, body, response or hub argument is a `string`, and a field's doc comment says that it holds Base64 text (`atob`/`btoa`, or `Uint8Array.fromBase64` where the runtime has it, convert). In .NET it is a `byte[]`. Every other collection of bytes (`List<byte>`, `IEnumerable<byte>`, `byte?[]`) is an array of numbers on the wire and in both clients. Model binding has no binder for the two memory types: an action that reads one from the route, the query or a form fails whatever is sent, which warning `SW2020` reports. Use `byte[]` there.
 - **A wire name that is no identifier** (`x-id`, `1st`, every multi-word name under a kebab-case policy) is a quoted key in the TypeScript types, `"created-at": string`, which a caller reads as `item["created-at"]`. The same holds for a discriminator's property name. The .NET record keeps the C# name and carries the wire name in `[JsonPropertyName]`, or leaves it to the naming policy of its serializer options.
-- **Hub payloads are typed with the REST settings.** What `AddJsonProtocol` configures is detected but not applied yet (#62). Configure both serializers alike, as below.
+- **Hub payloads have the hubs' settings,** below.
+
+## Hubs: `AddJsonProtocol`
+
+A hub writes and reads its payloads with the options of the JSON hub protocol, `AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions…)`, not with those of `AddJsonOptions` ([ADR 0036](../adr/0036-hub-json-options.md)). Everything in the table above is read there the same way: the naming policy, the enum converters (`JsonStringEnumConverter`, `JsonStringEnumConverter<T>`), the ignore condition, also through a helper. `AddSignalR()` without `AddJsonProtocol` has the framework's defaults, which are those of the controllers: camelCase, enums as numbers, every property written. Where no `AddSignalR` is found at all, it is called where SignWeave does not read (a hub cannot run without it): these defaults are assumed, with warning `SW1001`.
+
+- **A type only hubs use** (a parameter or the result of a hub method or of an event, and what it references) has the hubs' settings: its property names, its enum format, the keys a payload may leave out. A backend with hubs and no controllers gets camelCase names.
+- **A type only controllers use** has the REST settings, as before.
+- **A type both use** is one type, with the REST settings. Where the hubs write it alike, nothing else changes. Where they write it differently (`'orderId' for REST and 'order_id' for hubs`, an enum that is a string for MVC and a number for the hub), a hub method or event that reaches the type, through its parameters, result or arguments and their fields, bases, variants and elements, would be typed wrongly on the wire, and is left out of the hub client with warning `SW3022`; the REST client is generated as it is. In .NET only a difference of an enum's names or format counts, because each hub connection has options of its own. Configure both alike, from one helper (as in the next section); the classic case, a string enum for MVC only, needs `AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()))`. `serialization.signalR.*` (below) is for options SignWeave reads wrongly, not for hiding a real difference. Where one of the two registrations is not found at all (`SW1001`), nothing is left out, and such a type has the REST settings.
+- **The .NET façade** builds each hub connection with `AddJsonProtocol` and the hubs' naming policy and enum converter, where they are not the SignalR client's defaults. A hub's `Configure` in the options can change them further.
 
 ## `TypedResults` and `Results<…>` in controllers: two JSON option sets
 
@@ -110,5 +119,15 @@ JSON registration detected" fallback warning for the REST surface. Leaving a key
 keeps detection unchanged for it. `defaultIgnoreCondition` is the serializer's
 `DefaultIgnoreCondition`: it decides which response fields are optional (see
 [Optional fields](request-and-response-shapes.md#optional-fields)), wins over detection in the same way, and does not
-suppress that warning, because it says nothing about names. Scope is REST only — `serialization.signalR.*` is
-parsed and validated but not yet applied to generated output.
+suppress that warning, because it says nothing about names.
+
+`serialization.signalR` has the same three keys, with the same precedence, for the hubs' options
+(`AddJsonProtocol`, [Hubs](#hubs-addjsonprotocol)); a naming key there ends `SW1001` for SignalR.
+Each block says nothing about the other surface:
+
+```yaml
+serialization:
+  signalR:
+    propertyNaming: snake_case
+    enumNaming: asWritten       # string enums, names as written in C#
+```

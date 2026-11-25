@@ -167,6 +167,10 @@ A hub connection does not use the HTTP adapter. In TypeScript the token goes to 
 
 Events are the methods of the hub's receiver interface: `TClient` of `Hub<TClient>`, or the interface that `[HubReceiver(typeof(…))]` names on a plain `Hub`. The events of the interfaces a receiver interface extends are events too. A plain `Hub` declares an event it sends with `SendAsync` with `[HubSendEvent("name", typeof(Payload))]`; without any of these it gets a client with its methods and no events, and warning `SW3006` says so. SignWeave does not read the `SendAsync` calls of a hub. See [What is read from a hub](reference/hub-clients.md#what-is-read-from-a-hub).
 
+### Why is a hub method missing, with warning SW3022?
+
+The hub's JSON options (`AddJsonProtocol`) write a type the method reaches otherwise than the controllers' (`AddJsonOptions`), and REST uses that type too. The client has the controllers' form of the type, so the hub method would be typed wrongly on the wire, and it is left out. The usual cause is a `JsonStringEnumConverter` registered for MVC only; add it to the hub protocol as well, `AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()))`, or configure both from one helper. See [Serialization: Hubs](reference/serialization.md#hubs-addjsonprotocol).
+
 ### Can I call a streaming hub method?
 
 Not through the generated client yet (#80). A hub method that returns a stream is left out, with warning `SW3002`; the hub's other methods are generated. A stream parameter is untyped, with `SW3003`. Call such a method with SignalR's own API on a connection of yours. See [Streams](reference/hub-clients.md#streams).

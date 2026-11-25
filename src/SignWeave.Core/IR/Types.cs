@@ -25,7 +25,34 @@ public abstract record TypeDefinition
     /// </summary>
     public TypeDirections Directions { get; init; }
 
+    /// <summary>
+    /// The serializers that write and read the type (ADR 0036): those of the controllers
+    /// (<see cref="JsonSurfaces.Rest"/>), of the hubs (<see cref="JsonSurfaces.Hubs"/>), or both.
+    /// The type's facts that depend on a serializer's options (the format of an enum, a field the
+    /// server may leave out, and in an adapter the wire names a naming policy gives) are those of
+    /// <see cref="SerializationContext.Of"/>: the hubs' context for a type only hubs use, else the
+    /// controllers'. A type both use is in the model only where both write it alike.
+    /// <see cref="JsonSurfaces.None"/> for a type no position names, which is taken as REST's.
+    /// </summary>
+    public JsonSurfaces Surfaces { get; init; }
+
     public required FilterMetadata Filter { get; init; }
+}
+
+/// <summary>
+/// Which serializers of the backend a type crosses the wire with (ADR 0036): the controllers'
+/// (<c>AddJsonOptions</c>) and the hubs' (<c>AddJsonProtocol</c>), each with options of its own.
+/// </summary>
+[Flags]
+public enum JsonSurfaces
+{
+    None = 0,
+
+    /// <summary>A request or response body of an operation, or a type reachable from one.</summary>
+    Rest = 1,
+
+    /// <summary>An argument or result of a hub method or a receiver event, or a type reachable from one.</summary>
+    Hubs = 2,
 }
 
 /// <summary>

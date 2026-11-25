@@ -116,6 +116,29 @@ internal static class FacadeEmitter
         sb.AppendLine("            return o;");
     }
 
+    /// <summary>
+    /// The hub connection's JSON options, as the hubs' serializer on the server has them (#62,
+    /// ADR 0036). The JSON hub protocol of the client has camelCase names and no enum converter,
+    /// as the server's has without <c>AddJsonProtocol</c>; only what differs is set. A hub's
+    /// <c>Configure</c> in the options runs afterwards and can change them further.
+    /// </summary>
+    private static void AppendHubJsonProtocol(StringBuilder sb, JsonContext signalR)
+    {
+        if (signalR.PropertyNaming == NamingConvention.CamelCase && !signalR.StringEnumsEnabled)
+            return;
+
+        sb.AppendLine("        builder = global::Microsoft.Extensions.DependencyInjection.JsonProtocolDependencyInjectionExtensions.AddJsonProtocol(builder, protocol =>");
+        sb.AppendLine("        {");
+        if (signalR.PropertyNaming != NamingConvention.CamelCase)
+            sb.Append("            protocol.PayloadSerializerOptions.PropertyNamingPolicy = ").Append(JsonPolicyExpr(signalR.PropertyNaming)).AppendLine(";");
+        if (signalR.StringEnumsEnabled)
+        {
+            sb.Append("            protocol.PayloadSerializerOptions.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(")
+              .Append(JsonPolicyExpr(signalR.DefaultEnumNaming)).AppendLine("));");
+        }
+        sb.AppendLine("        });");
+    }
+
     private static string JsonPolicyExpr(NamingConvention naming) => naming switch
     {
         NamingConvention.CamelCase => "global::System.Text.Json.JsonNamingPolicy.CamelCase",
@@ -205,6 +228,7 @@ internal static class FacadeEmitter
             sb.AppendLine("                        return token ?? string.Empty;");
             sb.AppendLine("                    };");
             sb.AppendLine("            });");
+            AppendHubJsonProtocol(sb, model.Serialization.SignalR);
             sb.Append("        if (_options.").Append(hub.Name).AppendLine("Hub.AutoReconnect)");
             sb.AppendLine("            builder = builder.WithAutomaticReconnect();");
             sb.Append("        _options.").Append(hub.Name).AppendLine("Hub.Configure?.Invoke(builder);");

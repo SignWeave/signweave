@@ -119,6 +119,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor HubMappedTwice =
         new("SW3009", "A hub is mapped at several paths; the .NET façade uses the first");
 
+    public static readonly DiagnosticDescriptor HubPayloadWrittenOtherwise =
+        new("SW3022", "A hub member reaches a type REST uses too, which the hubs' JSON options write otherwise; it is left out of the client");
+
     public static readonly DiagnosticDescriptor ExtensionDataConflict =
         new("SW4001", "Conflicting [JsonExtensionData] members");
 

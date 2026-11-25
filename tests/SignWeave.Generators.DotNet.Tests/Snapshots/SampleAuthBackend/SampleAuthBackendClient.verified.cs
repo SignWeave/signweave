@@ -108,6 +108,10 @@ public sealed class SampleAuthBackendHubClients : global::System.IAsyncDisposabl
                         return token ?? string.Empty;
                     };
             });
+        builder = global::Microsoft.Extensions.DependencyInjection.JsonProtocolDependencyInjectionExtensions.AddJsonProtocol(builder, protocol =>
+        {
+            protocol.PayloadSerializerOptions.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
+        });
         if (_options.NotificationsHub.AutoReconnect)
             builder = builder.WithAutomaticReconnect();
         _options.NotificationsHub.Configure?.Invoke(builder);

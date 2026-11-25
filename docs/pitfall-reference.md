@@ -55,7 +55,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 **SignWeave.** Controllers and hubs are read into the same model. A type is generated when a generated operation, hub method or other generated type references it, whichever surface that is, and it is generated once.
 
 - Shown by: [`HubExtractorTests`](../tests/SignWeave.Roslyn.Tests/Extraction/HubExtractorTests.cs), and the sample types `OrderTrackingSnapshot` and `DriverLocation` in [`samples/SampleBackend/Tracking`](../samples/SampleBackend/Tracking), which no controller uses.
-- Open: hub payloads are typed with the naming policy of the REST serializer. A backend that configures `AddJsonProtocol` differently from `AddJsonOptions` gets hub types with the wrong names (#62). Configure both alike.
+- Hub payloads are typed with the hubs' own options (`AddJsonProtocol`), not those of `AddJsonOptions`. A type that controllers and hubs both use keeps the controllers' form; a hub member that reaches one the two write differently is left out with `SW3022`, which names the type and the difference ([ADR 0036](adr/0036-hub-json-options.md)). Configure both alike.
 
 ## 6. Hub methods and events are strings
 

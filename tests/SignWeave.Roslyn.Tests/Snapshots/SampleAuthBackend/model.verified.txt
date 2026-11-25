@@ -12,6 +12,7 @@
       Name: HttpValidationProblemDetails,
       Namespace: Microsoft.AspNetCore.Http,
       Directions: None,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -58,6 +59,7 @@
       Name: ProblemDetails,
       Namespace: Microsoft.AspNetCore.Mvc,
       Directions: None,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -158,6 +160,7 @@
       Name: ValidationProblemDetails,
       Namespace: Microsoft.AspNetCore.Mvc,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -175,6 +178,7 @@
       Name: LoginRequest,
       Namespace: SampleAuthBackend.Auth,
       Directions: Sent,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -221,6 +225,7 @@
       Name: LoginResponse,
       Namespace: SampleAuthBackend.Auth,
       Directions: Received,
+      Surfaces: Rest,
       Filter: {
         PerTarget: {
           typescript: {
@@ -267,6 +272,7 @@
       Name: Notification,
       Namespace: SampleAuthBackend.Notifications,
       Directions: Received,
+      Surfaces: Rest, Hubs,
       Filter: {
         PerTarget: {
           typescript: {

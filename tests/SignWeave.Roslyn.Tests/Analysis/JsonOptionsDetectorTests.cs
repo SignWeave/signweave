@@ -396,7 +396,8 @@ public sealed class JsonOptionsDetectorTests
         var (context, warnings) = JsonOptionsDetector.Detect(compilation);
 
         Assert.Equal(NamingConvention.CamelCase, context.Rest.PropertyNaming);
-        Assert.Equal(NamingConvention.AsWritten, context.SignalR.PropertyNaming);
+        // A hub only runs with AddSignalR: without the call, its defaults are assumed (#62).
+        Assert.Equal(NamingConvention.CamelCase, context.SignalR.PropertyNaming);
         Assert.Single(warnings); // only SignalR surface warns (no SignalR registration present)
     }
 
@@ -414,7 +415,7 @@ public sealed class JsonOptionsDetectorTests
 
         Assert.Equal(NamingConvention.AsWritten, context.Rest.PropertyNaming);
         Assert.Equal(NamingConvention.AsWritten, context.Rest.DefaultEnumNaming);
-        Assert.Equal(NamingConvention.AsWritten, context.SignalR.PropertyNaming);
+        Assert.Equal(NamingConvention.CamelCase, context.SignalR.PropertyNaming);
         Assert.Equal(NamingConvention.AsWritten, context.SignalR.DefaultEnumNaming);
         Assert.Equal(2, warnings.Count);   // One per surface.
         Assert.All(warnings, w => Assert.Equal("SW1001", w.Code));

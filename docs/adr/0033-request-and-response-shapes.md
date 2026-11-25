@@ -112,7 +112,7 @@ Without an ignore condition System.Text.Json writes every property, a `null` as 
   - The options accept `WhenReading` and `WhenWriting` and do nothing with them, and refuse `Always`; all three are read as `Never`.
   - **Config override:** `serialization.rest.defaultIgnoreCondition: never | whenWritingNull | whenWritingDefault` wins over detection (ADR 0022: an unknown value is a config error). It says nothing about names, so it does not silence `SW1001`.
 - **The HTTP JSON options** (ADR 0025) are compared in this too: when their ignore condition differs from the one of `AddJsonOptions`, `SW1002` names the `IResult` operations whose responses have other keys than the client's types say.
-- **Hubs:** a type a hub sends follows the same rule with the REST context, as the type graph is built with it for hub payloads today (enum formats too). The condition of `AddJsonProtocol` is detected and recorded in the IR's SignalR context, and applied to nothing yet; the `serialization.signalR.*` keys are still not wired (#62).
+- **Hubs:** a type a hub sends follows the same rule with the REST context, as the type graph is built with it for hub payloads today (enum formats too). The condition of `AddJsonProtocol` is detected and recorded in the IR's SignalR context, and applied to nothing yet; the `serialization.signalR.*` keys are still not wired (#62). (Note: since ADR 0036 a type only hubs use follows the hubs' ignore condition, and the keys are applied.)
 
 ### 6. Directions come from where a type is reachable
 
@@ -131,7 +131,7 @@ Without an ignore condition System.Text.Json writes every property, a `null` as 
   - A union nothing names goes, and with it the variants nothing else names. One variant that is named keeps its base.
   - **A record that is only a base** stays in the model, without a direction, for the records derived from it. The TypeScript family flattens it into their interfaces and emits no interface for it, so it takes no name there and cannot collide; the .NET client emits its record.
 - **`None`** on a type that is no base is left for a model that was not extracted (a model built by hand). Adapters take it as both directions.
-- **Hubs** take part with the same rules. The facts of a field are those of the REST serializer, which is the JSON context the type graph is built with today for hub payloads as well.
+- **Hubs** take part with the same rules. The facts of a field are those of the REST serializer, which is the JSON context the type graph is built with today for hub payloads as well. (Note: since ADR 0036 a type only hubs use has the facts of the hubs' serializer.)
 
 ## Consequences
 

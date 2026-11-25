@@ -446,4 +446,69 @@ internal static class HubBackends
             public Task<int> Ping() => Task.FromResult(1);
         }
         """;
+
+    /// <summary>The payloads of <see cref="HubJson"/> and <see cref="HubsOnlyJson"/>.</summary>
+    private const string OrderPayloads = """
+        public enum OrderState { Placed, Shipped }
+
+        public record OrderStatus([property: ClientRename("Reference")] string OrderId, OrderState State, string? Note);
+
+        public interface IOrderEvents
+        {
+            Task StatusChanged(OrderStatus status);
+        }
+
+        public class OrdersHub : Hub<IOrderEvents>
+        {
+            public Task Subscribe() => Clients.Caller.StatusChanged(new OrderStatus("o-1", OrderState.Shipped, null));
+            public OrderStatus Echo(OrderStatus status) => status;
+        }
+        """;
+
+    /// <summary>
+    /// #62: hubs with JSON options of their own (snake_case, string enums, nulls left out),
+    /// next to controllers with the defaults, and a type only the controllers use.
+    /// </summary>
+    public const string HubJson = Prelude + """
+        using System.Text.Json;
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Mvc;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddControllers();
+                services.AddSignalR().AddJsonProtocol(o =>
+                {
+                    o.PayloadSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+                    o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+                    o.PayloadSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+                });
+            }
+
+            public static void Map(WebApplication app) => app.MapHub<OrdersHub>("/hubs/orders");
+        }
+
+        public enum Priority { Low, VeryHigh }
+
+        public record Ticket(string TicketId, Priority Priority);
+
+        [ApiController, Route("tickets")]
+        public class TicketsController : ControllerBase
+        {
+            [HttpGet] public ActionResult<Ticket> Get() => new Ticket("t-1", Priority.VeryHigh);
+        }
+
+        """ + OrderPayloads;
+
+    /// <summary>#62: a backend with hubs and without controllers, on the framework's defaults.</summary>
+    public const string HubsOnlyJson = Prelude + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<OrdersHub>("/hubs/orders");
+        }
+
+        """ + OrderPayloads;
 }

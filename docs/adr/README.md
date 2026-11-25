@@ -70,6 +70,7 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0033 — A type has a request shape and a response shape](0033-request-and-response-shapes.md)
 - [ADR 0034 — A shipped HTTP adapter, per-call options and `FileResponse` for downloads](0034-shipped-http-adapter-options-and-file-response.md)
 - [ADR 0035 — The automatic 400 of `[ApiController]` is a derived arm](0035-model-validation-arm.md)
+- [ADR 0036 — Hub payloads follow the hubs' JSON options](0036-hub-json-options.md)
 
 Note: [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under the number 0001 as well. It keeps that number so existing links stay valid.
 

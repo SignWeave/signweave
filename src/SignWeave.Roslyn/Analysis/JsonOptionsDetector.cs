@@ -26,8 +26,8 @@ internal static class JsonOptionsDetector
     /// string (not numeric) enum emission — pinning a naming policy implies the enum is
     /// meant to be serialized as a string. When <c>serialization.rest.defaultIgnoreCondition</c>
     /// is set it overrides the detected <c>DefaultIgnoreCondition</c> (ADR 0033); it says
-    /// nothing about names, so it does not suppress the fallback warning. SignalR detection is
-    /// unaffected by every override.
+    /// nothing about names, so it does not suppress the fallback warning. The keys of
+    /// <c>serialization.signalR</c> do the same for the hubs' options (#62).
     /// </param>
     public static (SerializationContext Context, IReadOnlyList<SignWeaveDiagnostic> Warnings) Detect(
         Compilation compilation,
@@ -93,17 +93,34 @@ internal static class JsonOptionsDetector
         var restContext = BuildJsonContext(
             rest,
             "REST (AddJsonOptions)",
+            RestKey,
             warnings,
             overrides?.Rest?.ResolvePropertyNaming(),
             overrides?.Rest?.ResolveEnumNaming(),
             overrides?.Rest?.ResolveDefaultIgnoreCondition());
+
+        // The hubs' serializer has options of its own (#62, ADR 0036), with their own keys in
+        // signweave.yaml. What is reported about them is about the hubs alone.
+        var hubWarnings = new List<SignWeaveDiagnostic>();
         var signalRContext = BuildJsonContext(
             signalR,
             "SignalR (AddJsonProtocol)",
-            warnings,
-            propertyNamingOverride: null,
-            enumNamingOverride: null,
-            ignoreConditionOverride: null);
+            SignalRKey,
+            hubWarnings,
+            overrides?.SignalR?.ResolvePropertyNaming(),
+            overrides?.SignalR?.ResolveEnumNaming(),
+            overrides?.SignalR?.ResolveDefaultIgnoreCondition());
+        if (overrides?.SignalR?.ResolveEnumNaming() is null)
+        {
+            hubWarnings.AddRange(signalR.Unread
+                .Select(w => w with
+                {
+                    Subject = w.Subject.Replace(RestKey, SignalRKey, StringComparison.Ordinal),
+                    Message = w.Message.Replace(RestKey + ".", SignalRKey + ".", StringComparison.Ordinal),
+                })
+                .GroupBy(w => (w.Subject, w.Message))
+                .Select(g => g.First()));
+        }
 
         // The HTTP JSON options always exist; unconfigured they hold the web defaults
         // (camelCase properties, numeric enums), like the MVC options.
@@ -176,13 +193,26 @@ internal static class JsonOptionsDetector
             }
             : null;
 
+        var signalREnums = overrides?.SignalR?.ResolveEnumNaming() is null
+            ? signalR.EnumConverters.ToDictionary(e => e.Key, e => e.Value.Naming, StringComparer.Ordinal)
+            : [];
+
         return new JsonDetection(
             new SerializationContext { Rest = restContext, SignalR = signalRContext },
-            warnings,
+            [.. warnings, .. hubWarnings],
             httpContext,
             restEnums,
-            httpEnums);
+            httpEnums)
+        {
+            SignalREnumNaming = signalREnums,
+            HubWarnings = hubWarnings,
+            BothKnown = (rest.RegistrationFound || overrides?.Rest?.ResolvePropertyNaming() is not null || overrides?.Rest?.ResolveEnumNaming() is not null)
+                && (signalR.RegistrationFound || overrides?.SignalR?.ResolvePropertyNaming() is not null || overrides?.SignalR?.ResolveEnumNaming() is not null),
+        };
     }
+
+    private const string RestKey = "serialization.rest";
+    private const string SignalRKey = "serialization.signalR";
 
     private const string HttpJsonOptions = "Microsoft.AspNetCore.Http.Json.JsonOptions";
     private const string MvcJsonOptions = "Microsoft.AspNetCore.Mvc.JsonOptions";
@@ -610,47 +640,54 @@ internal static class JsonOptionsDetector
     private static JsonContext BuildJsonContext(
         SurfaceFindings findings,
         string surfaceLabel,
+        string configKey,
         List<SignWeaveDiagnostic> warnings,
         NamingConvention? propertyNamingOverride,
         NamingConvention? enumNamingOverride,
         IgnoreCondition? ignoreConditionOverride)
     {
+        // A hub only runs with AddSignalR, so where no call is found it is made where SignWeave
+        // does not read (a helper, another project), and the JSON hub protocol's defaults are the
+        // likeliest options: camelCase, enums as numbers, no ignore condition
+        // (SignalRJsonPremiseTests). They are still a guess, which SW1001 says.
+        var isSignalR = configKey == SignalRKey;
+
         // A config override is the explicit escape hatch: it wins over detection and
-        // suppresses the fallback warning, since the user has pinned the policy.
+        // suppresses the fallback warning, since the user has pinned the policy. A registration
+        // without options (AddSignalR() alone) is the framework's defaults, which are known
+        // (SignalRJsonPremiseTests): no warning then.
         if (propertyNamingOverride is null && enumNamingOverride is null && !findings.RegistrationFound)
         {
-            var configKey = $"serialization.{(surfaceLabel.StartsWith("REST", StringComparison.Ordinal) ? "rest" : "signalR")}";
             warnings.Add(new SignWeaveDiagnostic(
                 DiagnosticCatalog.NoJsonRegistration,
                 configKey,
-                $"No JSON registration detected for {surfaceLabel}. Falling back to AsWritten policy "
-                + $"for property and enum naming. Set {configKey}.* in signweave.yaml to override."));
+                isSignalR
+                    ? $"No JSON registration detected for {surfaceLabel}: AddSignalR is called where SignWeave does not read. The defaults of the JSON hub protocol "
+                      + $"are assumed (camelCase property names, enums as numbers). Set {configKey}.* in signweave.yaml if the hubs' options are configured otherwise."
+                    : $"No JSON registration detected for {surfaceLabel}. Falling back to AsWritten policy "
+                      + $"for property and enum naming. Set {configKey}.* in signweave.yaml to override."));
         }
 
         // A policy that was found and cannot be evaluated (#164): the names are taken as written,
         // which is no better a guess than any other, so the warning names the key that says what
-        // the policy does. SignalR's policies are applied to nothing yet (#62), and its keys
-        // neither, so there is nothing to report for that surface.
-        if (surfaceLabel.StartsWith("REST", StringComparison.Ordinal))
-        {
-            if (propertyNamingOverride is null && findings.UnreadablePropertyPolicy is { } property)
-                warnings.Add(UnreadablePolicy("serialization.rest.propertyNaming", "property naming policy", surfaceLabel, property, "Property names"));
-            if (enumNamingOverride is null && findings.UnreadableEnumPolicy is { } enumPolicy)
-                warnings.Add(UnreadablePolicy("serialization.rest.enumNaming", "naming policy of the JsonStringEnumConverter", surfaceLabel, enumPolicy, "Enum member names"));
+        // the policy does.
+        if (propertyNamingOverride is null && findings.UnreadablePropertyPolicy is { } property)
+            warnings.Add(UnreadablePolicy($"{configKey}.propertyNaming", "property naming policy", surfaceLabel, property, "Property names"));
+        if (enumNamingOverride is null && findings.UnreadableEnumPolicy is { } enumPolicy)
+            warnings.Add(UnreadablePolicy($"{configKey}.enumNaming", "naming policy of the JsonStringEnumConverter", surfaceLabel, enumPolicy, "Enum member names"));
 
-            // The converter for one enum (#233): the key above would make every enum a string,
-            // so the remedy is on the enum.
-            if (enumNamingOverride is null)
+        // The converter for one enum (#233): the key above would make every enum a string,
+        // so the remedy is on the enum.
+        if (enumNamingOverride is null)
+        {
+            foreach (var (enumName, converter) in findings.EnumConverters.Where(e => e.Value.UnreadablePolicy is not null).OrderBy(e => e.Key, StringComparer.Ordinal))
             {
-                foreach (var (enumName, converter) in findings.EnumConverters.Where(e => e.Value.UnreadablePolicy is not null).OrderBy(e => e.Key, StringComparer.Ordinal))
-                {
-                    warnings.Add(new SignWeaveDiagnostic(
-                        DiagnosticCatalog.NamingPolicyUnreadable,
-                        enumName,
-                        $"The naming policy of the JsonStringEnumConverter<{enumName}> of {surfaceLabel} is '{converter.UnreadablePolicy}', which cannot be "
-                        + "evaluated from the source: only null and the members of JsonNamingPolicy are read. The member names are taken as written. "
-                        + "Give the members their names with [JsonStringEnumMemberName], which wins over every policy."));
-                }
+                warnings.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.NamingPolicyUnreadable,
+                    enumName,
+                    $"The naming policy of the JsonStringEnumConverter<{enumName}> of {surfaceLabel} is '{converter.UnreadablePolicy}', which cannot be "
+                    + "evaluated from the source: only null and the members of JsonNamingPolicy are read. The member names are taken as written. "
+                    + "Give the members their names with [JsonStringEnumMemberName], which wins over every policy."));
             }
         }
 
@@ -659,7 +696,7 @@ internal static class JsonOptionsDetector
             // Precedence: config override > detector > framework default.
             PropertyNaming = propertyNamingOverride
                 ?? findings.PropertyNaming
-                ?? (findings.RegistrationFound ? NamingConvention.CamelCase : NamingConvention.AsWritten),
+                ?? (findings.RegistrationFound || isSignalR ? NamingConvention.CamelCase : NamingConvention.AsWritten),
             DefaultEnumNaming = enumNamingOverride ?? findings.EnumNaming ?? NamingConvention.AsWritten,
             // Pinning an enum-naming override is itself the signal that the enum is meant to be
             // serialized as a string — mirroring how a detected `new JsonStringEnumConverter(naming)`
@@ -692,7 +729,20 @@ internal static class JsonOptionsDetector
         IReadOnlyList<SignWeaveDiagnostic> Warnings,
         JsonContext? HttpResults,
         IReadOnlyDictionary<string, NamingConvention> RestEnumNaming,
-        IReadOnlyDictionary<string, NamingConvention> HttpEnumNaming);
+        IReadOnlyDictionary<string, NamingConvention> HttpEnumNaming)
+    {
+        /// <summary>The same as <see cref="RestEnumNaming"/> for the hubs' options (<c>AddJsonProtocol</c>).</summary>
+        public IReadOnlyDictionary<string, NamingConvention> SignalREnumNaming { get; init; } = new Dictionary<string, NamingConvention>();
+
+        /// <summary>The warnings of <see cref="Warnings"/> that are about the hubs' options: they matter only to a backend with hubs.</summary>
+        public IReadOnlyList<SignWeaveDiagnostic> HubWarnings { get; init; } = [];
+
+        /// <summary>
+        /// Whether both contexts are known: each has a registration that was found, or is pinned in
+        /// signweave.yaml. Otherwise one of them is the fallback that SW1001 reports, a guess.
+        /// </summary>
+        public bool BothKnown { get; init; }
+    }
 
     /// <summary>An enum converter in the options.</summary>
     /// <param name="Enum">The full name of the one enum it converts (<c>JsonStringEnumConverter&lt;T&gt;</c>); null for the converter for every enum.</param>
