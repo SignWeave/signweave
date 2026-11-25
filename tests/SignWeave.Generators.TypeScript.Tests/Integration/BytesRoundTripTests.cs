@@ -111,6 +111,59 @@ public sealed class BytesRoundTripTests
             echoed);
     }
 
+    private const string EmptyScript = """
+        import { createPacketsClient } from "./rest-client";
+        import { adapter } from "./recorder";
+
+        const packets = createPacketsClient(adapter);
+
+        async function main(): Promise<void> {
+            await packets.byQuery("");
+            await packets.byQuery("AQ==", "");
+            await packets.bySearch({ hash: "", name: "a" });
+            await packets.byForm({ hash: "", name: "a" });
+            await packets.byUpload({ hash: "", name: "a" });
+        }
+
+        void main();
+        """;
+
+    [TypeScriptFact]
+    public async Task No_Bytes_Are_No_Value_In_A_Query_And_A_Form()
+    {
+        // #237: the client sends the empty Base64 text as it is; what the server makes of it is a
+        // limit of the wire format, pinned in BytesPremiseTests of the .NET generator's tests.
+        var requests = RecordedRequests.Record(Files.Value, EmptyScript);
+        await using var app = await RecordedRequests.HostAsync(BytesEcho.Startup.Configure);
+        var http = app.GetTestClient();
+
+        var answers = new List<string>();
+        foreach (var request in requests)
+        {
+            using var message = new HttpRequestMessage(new HttpMethod(request.Method), request.Url);
+            if (request.Form.Count > 0)
+            {
+                var content = new MultipartFormDataContent();
+                foreach (var (key, value) in request.Form)
+                    content.Add(new StringContent(value), key);
+                message.Content = content;
+            }
+            using var response = await http.SendAsync(message);
+            var form = string.Join("&", request.Form.Select(f => f.Key + "=" + f.Value));
+            answers.Add($"{request.Method} {request.Url} {form} → {(int)response.StatusCode}{(response.IsSuccessStatusCode ? " " + await response.Content.ReadAsStringAsync() : "")}");
+        }
+
+        Assert.Equal(
+            [
+                "GET /packets/query?q=  → 400",
+                "GET /packets/query?q=AQ%3D%3D&n=  → 400",
+                "GET /packets/search?Hash=&Name=a  → 200 [\"none\",\"a\"]",
+                "POST /packets/form hash=&name=a → 400",
+                "POST /packets/upload hash=&name=a → 200 [\"none\",\"a\"]",
+            ],
+            answers);
+    }
+
     private const string BodyScript = """
         import { createPacketsClient } from "./rest-client";
         import type { HttpAdapter } from "./runtime/http-adapter";

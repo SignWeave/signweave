@@ -80,6 +80,38 @@ public sealed class BytesPremiseTests
     }
 
     [Fact]
+    public async Task An_Empty_Byte_Array_Is_No_Value_In_A_Query_And_A_Form_And_A_Value_In_JSON()
+    {
+        // #237: the Base64 text of no bytes is "", and ByteArrayModelBinder binds nothing from an
+        // empty value. A required parameter is missing, as without the key.
+        await using var app = await StartAsync();
+        var http = app.GetTestClient();
+
+        Assert.Equal("400 q: The q field is required.", await Problem(http.GetAsync("/packets/query?q=")));
+        Assert.Equal("400 q: The q field is required.", await Problem(http.GetAsync("/packets/query")));
+        Assert.Equal("400 hash: The hash field is required.", await Problem(http.PostAsync("/packets/form", Form(("hash", ""), ("name", "a")))));
+
+        // An optional parameter is not bound either, and its entry in the model state is never
+        // validated: [ApiController] answers 400 without naming an error. Without the key it is null.
+        Assert.Equal("400 ", await Problem(http.GetAsync("/packets/query?q=AQ%3D%3D&n=")));
+        Assert.Equal(["01", "none"], await Echo(http, "/packets/query?q=AQ%3D%3D"));
+
+        // A member of an object is validated with its object: an empty value is null.
+        Assert.Equal(["none", "a"], await Echo(http, "/packets/search?Hash=&Name=a"));
+        Assert.Equal(["none", "a"], await Post(http, "/packets/upload", ("hash", ""), ("name", "a")));
+
+        // An empty segment is no segment: the route is not matched (ADR 0030 refuses it).
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/packets/path/")).StatusCode);
+
+        // In JSON "" is a string, and the serializer reads it as no bytes.
+        Assert.Equal([], JsonSerializer.Deserialize<byte[]>("\"\"", Web)!);
+        var raw = await http.PostAsync("/packets/raw", new StringContent("\"\"", Encoding.UTF8, "application/json"));
+        Assert.Equal("\"\"", await raw.Content.ReadAsStringAsync());
+        var described = await http.PostAsync("/packets/describe", new StringContent("""{"data":"","maybe":""}""", Encoding.UTF8, "application/json"));
+        Assert.Equal("", (await described.Content.ReadFromJsonAsync<string[]>())![1]);
+    }
+
+    [Fact]
     public async Task Model_Binding_Refuses_A_Value_Per_Byte()
     {
         await using var app = await StartAsync();
@@ -113,6 +145,15 @@ public sealed class BytesPremiseTests
 
         Assert.IsType<InvalidOperationException>(failure);
         Assert.Contains("Could not create an instance of type 'System.ReadOnlyMemory", failure.Message);
+    }
+
+    /// <summary>The status and the errors of a ValidationProblemDetails, e.g. <c>400 q: The q field is required.</c></summary>
+    private static async Task<string> Problem(Task<HttpResponseMessage> request)
+    {
+        using var response = await request;
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var errors = json.RootElement.GetProperty("errors").EnumerateObject().Select(e => $"{e.Name}: {string.Join(" ", e.Value.EnumerateArray().Select(m => m.GetString()))}");
+        return $"{(int)response.StatusCode} {string.Join("; ", errors)}";
     }
 
     private static async Task<string[]> Echo(HttpClient http, string url)

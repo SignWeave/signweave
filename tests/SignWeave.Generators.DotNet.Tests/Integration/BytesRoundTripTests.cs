@@ -98,6 +98,27 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
         Assert.Equal(["010203", "none"], (string[])await client.ByUploadAsync(upload, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task No_Bytes_Are_No_Value_In_A_Query_And_A_Form_And_A_Value_In_A_Body()
+    {
+        // #237: what the server reads of an empty array is a limit of the wire format, pinned in
+        // BytesPremiseTests; the client sends the empty Base64 text, as for any other array.
+        dynamic client = _backend.NewClient();
+
+        foreach (var (q, n) in new[] { (Array.Empty<byte>(), (byte[]?)null), ([1], []) })
+        {
+            var refused = await Assert.ThrowsAsync<HttpRequestException>(() => (Task<string[]>)client.ByQueryAsync(q, n, CancellationToken.None));
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+        dynamic search = _backend.New("Search", ("Hash", Array.Empty<byte>()), ("Name", "a"));
+        dynamic upload = _backend.New("PacketsByUploadForm", ("Hash", Array.Empty<byte>()), ("Name", "a"));
+        Assert.Equal(["none", "a"], (string[])await client.BySearchAsync(search, CancellationToken.None));
+        Assert.Equal(["none", "a"], (string[])await client.ByUploadAsync(upload, CancellationToken.None));
+
+        byte[] none = await client.RawAsync(Array.Empty<byte>(), CancellationToken.None);
+        Assert.Empty(none);
+    }
+
     /// <summary>The backend in memory, and the client generated for it.</summary>
     public sealed class Backend : IAsyncLifetime
     {
