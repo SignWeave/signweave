@@ -202,3 +202,43 @@ A record is serialized as a whole, so "left out" needs a value that stands for i
 - A member a request may leave out that stands before one that must be given cannot be left out. For a class with settable properties the order is the declaration order of the backend.
 - A text or a list with a default in the backend is always an argument.
 - An explicit `null` for a nullable member at the end of a record cannot be sent.
+
+## Addendum (2026-11-25): what model binding requires is explicitly required too (#242)
+
+`IsExplicitlyRequired` knew what the serializer demands (`required`, `[Required]`, `[JsonRequired]`). Model binding has its own way to demand a value, `[BindRequired]`, and it applies `[Required]` to a parameter differently than to a member. The clients took the C# default for "may be left out": `List([BindRequired] int page = 1)` was `list(page?)`, and a call without the value was answered with 400.
+
+`RequiredValueBindingTests` asks a hosted backend what a request without the value gets, under `[ApiController]`:
+
+| Where | Declared | Without the value |
+|---|---|---|
+| a parameter of an action (query, header, an optional route segment) | `[BindRequired] int page = 1`, `[BindRequired] string? q = null` | 400; an empty value is a value for `[BindRequired]` |
+| | `[Required] int page = 1`, `[Required] int? page = 1`, `[Required] string q = "x"`, `[Required] string? q = null` | 400: a parameter that was not bound has no value, whatever its type and default |
+| | `int page = 1`, `string q = "x"`, `[Range(1, 5)] int page = 1` | the default |
+| a settable member of a query object or a form | `[BindRequired] int Page { get; set; } = 1`, `[BindRequired] string? Tag` | 400 |
+| | `[Required] int? Limit`, `[Required] string? Note` | 400: the member is null |
+| | `[Required] int Size = 10`, `[Required] int? Depth = 2`, `[Required] string Text = "x"` | the initializer's value: `[Required]` looks at the value the object has then |
+| a record created through its constructor | `[BindRequired] int A = 1` on the parameter | 400 |
+| | `[property: BindRequired] int B = 2` | the default: the binder asks the parameter, not the property (ADR 0031) |
+| | `[Required] int? D = 4` on the parameter | the default |
+| a class with `[BindRequired]` | a property without an attribute of its own, also an inherited one, also where the attribute is on a base class | 400 |
+| | a parameter of a record's constructor (`[BindRequired] record R(int A = 1)`) | the default: the attribute on the class is on the properties |
+| | a member with `[BindNever]` | never bound |
+| a class with `[BindNever]` | a property without an attribute of its own | never bound; one with `[BindRequired]` is required |
+| a nested object (`Outer.Inner`) with required members | no key under it | not created, and nothing is asked for |
+| a JSON body | `[BindRequired] int A = 1`, `[BindNever] int B` | read like any member: the input formatter reads no model binding attribute |
+| | `[Required] int? B` | 400 without the key and for `null` |
+
+A controller without `[ApiController]` binds the same and runs the action with an invalid model state and the default.
+
+1. **A parameter of an action with `[BindRequired]` or `[Required]` (or an attribute derived from one) is required,** whatever its C# default: `RestParameter.IsRequired`. That holds for the query, a header, the route and a form field, and on a controller without `[ApiController]` as well: the attribute says what the action needs, and an action there usually checks its model state.
+2. **A member with `[BindRequired]` is explicitly required where model binding reads it:** as a member of a query object (or of an object a controller without `[ApiController]` binds), and as a field of a form. `BindingBehaviors` reads the attribute as the table has it: on the member, which for a record is the constructor's parameter; else on the class of the object that is bound or its nearest base, for properties only.
+   - The type graph is walked with the serializer's rules, which know nothing of this. `QueryObjects` notes what it finds per record and field, and `TypeDirectionAnalysis` applies it to the fields: `IsRequired` and `IsExplicitlyRequired`. The IR is unchanged.
+   - **In a JSON body the attribute means nothing,** and a type that is only ever a body keeps its fields as the serializer reads them.
+   - **A type that is a query object in one operation and a body in another has one field for both.** The stricter statement holds: the member is required. So does a base's field that only a derived class with `[BindRequired]` requires. That costs a caller an argument and never a refused request.
+3. **An explicitly required value has no null in the client where a null cannot be sent.** A query, a header, a path and a form carry no null: a client leaves the value out, and the server then refuses the request. So a parameter with `[BindRequired]` or `[Required]`, a member of a query object with `[BindRequired]` or `[Required]`, and such a field of a form are not nullable: `page: number`, `int page`, where the action has `int?`. In a JSON body `[Required] int? B` stays `number | null`: a null can be sent there, and the response shape of the same type may have one.
+   - A record that is a query object and is also received has one type in .NET, and one field: the member is not nullable there either. A server that writes `null` for a member it requires in every request is not expected.
+4. **A member with `[BindNever]` is not read by the server** where the record is only ever bound: `IsReadByServer` is false, so the request shape does not have it, and a record that is only sent has no such member. In a .NET record it was an argument a caller had to fill as soon as a required member followed it. A record that is also a JSON body keeps it: the serializer reads it.
+5. **`[Required]` on a member is unchanged in what it requires.** It was explicitly required already (section 2), for every type and next to an initializer; the framework asks for less there, which costs a caller an argument and never a refused request.
+
+- **Breaking:** such a parameter loses its `?` (TypeScript) or its default (.NET), moves in front of the optional ones and is no longer nullable; such a member is a required key that is not nullable, and in a .NET record an argument; a `[BindNever]` member of a query object is gone from its type.
+- **Not covered:** a nested object that is itself required (`[Required] Inner? Inner`) keeps its `null`; `[ModelMetadataType]` is not read; `[Bind]` on a type still limits what is sent without changing the type (ADR 0031).

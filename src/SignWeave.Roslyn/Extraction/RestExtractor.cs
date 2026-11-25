@@ -683,8 +683,10 @@ internal static class RestExtractor
                 BinderName = binderName == param.Name ? null : binderName,
                 Type = isText ? new PrimitiveRef(PrimitiveKind.String) : TypeRefBuilder.Build(param.Type, registry),
                 Location = location.Value,
-                IsRequired = NullabilityAnalyzer.IsRequired(param) && !forbiddenHeader,
-                IsNullable = NullabilityAnalyzer.IsNullable(param),
+                // [BindRequired] and [Required] ask for a value whatever the C# default (#242).
+                // A null is not sent, so a value that must be sent has no null in the client.
+                IsRequired = (NullabilityAnalyzer.IsRequired(param) || NullabilityAnalyzer.IsExplicitlyRequired(param)) && !forbiddenHeader,
+                IsNullable = NullabilityAnalyzer.IsNullable(param) && !NullabilityAnalyzer.IsExplicitlyRequired(param),
                 DefaultValue = param.HasExplicitDefaultValue ? param.ExplicitDefaultValue : null,
             });
         }

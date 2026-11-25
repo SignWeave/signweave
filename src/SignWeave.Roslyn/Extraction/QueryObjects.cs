@@ -51,7 +51,6 @@ internal sealed record QueryObject(
 internal static class QueryObjects
 {
     private const string FromQueryAttribute = "Microsoft.AspNetCore.Mvc.FromQueryAttribute";
-    private const string BindNeverAttribute = "Microsoft.AspNetCore.Mvc.ModelBinding.BindNeverAttribute";
     private const string TypeConverterAttribute = "System.ComponentModel.TypeConverterAttribute";
     private const string BindAttribute = "Microsoft.AspNetCore.Mvc.BindAttribute";
 
@@ -260,8 +259,14 @@ internal static class QueryObjects
             // not the property, for the binding attributes; the value needs no setter.
             var parameter = constructor?.Parameters.FirstOrDefault(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase));
             ISymbol bound = parameter is null ? property : parameter;
-            if (bound.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == BindNeverAttribute))
+            // [BindRequired] and [BindNever], on the member or on the class of the object (#242).
+            var behavior = BindingBehaviors.Of(bound, type);
+            var declared = (registry.GetOrCreateId(property.ContainingType).Value, property.Name);
+            if (behavior == BindingBehavior.Never)
+            {
+                registry.NeverBound.Add(declared);
                 continue;
+            }
 
             // [Bind("A", "B")] on the parameter or the type: no other member is bound at all.
             if (include is not null && !include.Contains(property.Name))
@@ -295,12 +300,28 @@ internal static class QueryObjects
             var typeRef = TypeRefBuilder.Build(property.Type, registry);
             var nullable = NullabilityAnalyzer.IsNullable(property);
 
+            // Explicitly required: the request has to carry the key. A null is not sent, so
+            // a value or a collection that must be sent has no null in the client (#242).
+            void Require()
+            {
+                if (!inClient)
+                    return;
+                if (behavior == BindingBehavior.Required)
+                    registry.BindingRequired.Add(declared);
+                if (nullable && (behavior == BindingBehavior.Required || NullabilityAnalyzer.HasRequiredAttribute(property)))
+                {
+                    registry.BoundNotNull.Add(declared);
+                    nullable = false;
+                }
+            }
+
             if (IsValue(typeRef, registry))
             {
                 // The binder sets a value through the setter, and never without one.
                 if (!hasSetter)
                     continue;
                 readKeys.Add(key);
+                Require();
                 if (inClient)
                     members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = typeRef, IsNullable = nullable });
             }
@@ -311,6 +332,7 @@ internal static class QueryObjects
                 if (!hasSetter && typeRef is ArrayTypeRef)
                     continue;
                 readKeys.Add(key);
+                Require();
                 if (inClient)
                     members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = typeRef, IsNullable = nullable });
             }

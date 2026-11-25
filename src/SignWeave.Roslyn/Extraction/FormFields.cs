@@ -74,10 +74,10 @@ internal static class FormFields
             if (FileKind(parameter.Type) is { } fileKind)
             {
                 parameters.Add(parameter);
-                var nullable = NullabilityAnalyzer.IsNullable(parameter);
+                var nullable = NullabilityAnalyzer.IsNullable(parameter) && !NullabilityAnalyzer.IsExplicitlyRequired(parameter);
                 fields.Add(new FormField(
                     NameOf(parameter, parameter.Name), fileKind, parameter.Type,
-                    fileKind == FormFieldKind.File && !nullable && !parameter.HasExplicitDefaultValue, nullable));
+                    fileKind == FormFieldKind.File && !nullable && IsRequired(parameter), nullable));
                 continue;
             }
 
@@ -92,15 +92,21 @@ internal static class FormFields
             }
             else
             {
-                var nullable = NullabilityAnalyzer.IsNullable(parameter);
+                // Explicitly required: a null is no part of a form, so the field has none (#242).
+                var explicitly = NullabilityAnalyzer.IsExplicitlyRequired(parameter);
+                var nullable = NullabilityAnalyzer.IsNullable(parameter) && !explicitly;
                 fields.Add(new FormField(
                     NameOf(parameter, parameter.Name), FormFieldKind.Value, parameter.Type,
-                    !nullable && !parameter.HasExplicitDefaultValue && !IsCollection(parameter.Type), nullable));
+                    !nullable && IsRequired(parameter) && (explicitly || !IsCollection(parameter.Type)), nullable));
             }
         }
 
         return parameters.Count == 0 ? null : new FormShape(fields, raw, parameters, omitted);
     }
+
+    /// <summary>No C# default, or <c>[BindRequired]</c> or <c>[Required]</c>, which ask for a value whatever the default (#242).</summary>
+    private static bool IsRequired(IParameterSymbol parameter)
+        => NullabilityAnalyzer.IsRequired(parameter) || NullabilityAnalyzer.IsExplicitlyRequired(parameter);
 
     private static void Flatten(INamedTypeSymbol dto, List<FormField> fields, List<string> omitted)
     {
@@ -121,15 +127,23 @@ internal static class FormFields
                 continue;
             }
 
+            // [BindNever], on the member or on the DTO: no field of the form (#242).
+            var behavior = BindingBehaviors.Of(property, dto);
+            if (behavior == BindingBehavior.Never)
+                continue;
+
             var name = NameOf(property, char.ToLowerInvariant(property.Name[0]) + property.Name[1..]);
-            var nullable = NullabilityAnalyzer.IsNullable(property);
-            var required = NullabilityAnalyzer.IsRequired(property, dto) && !nullable;
+            // Explicitly required ([BindRequired], [Required]): the form has to carry the key
+            // whatever the initializer, and a null is no part of a form.
+            var explicitly = behavior == BindingBehavior.Required || NullabilityAnalyzer.HasRequiredAttribute(property);
+            var nullable = NullabilityAnalyzer.IsNullable(property) && !explicitly;
+            var required = (explicitly || NullabilityAnalyzer.IsRequired(property, dto)) && !nullable;
             if (FileKind(property.Type) is { } fileKind)
-                fields.Add(new FormField(name, fileKind, property.Type, fileKind == FormFieldKind.File && required, nullable, property));
+                fields.Add(new FormField(name, fileKind, property.Type, (fileKind == FormFieldKind.File || explicitly) && required, nullable, property));
             else if (IsComplex(property.Type) || (IsCollection(property.Type) && IsComplex(ElementOf(property.Type)!)))
                 omitted.Add(property.Name);
             else
-                fields.Add(new FormField(name, FormFieldKind.Value, property.Type, required && !IsCollection(property.Type), nullable, property));
+                fields.Add(new FormField(name, FormFieldKind.Value, property.Type, required && (explicitly || !IsCollection(property.Type)), nullable, property));
         }
     }
 

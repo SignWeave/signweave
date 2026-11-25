@@ -35,6 +35,26 @@ internal sealed class TypeRegistry
         return id;
     }
 
+    /// <summary>
+    /// What model binding says about members of the records it binds as query objects (#242),
+    /// each by its record's id and its field's name. The type graph is walked with the
+    /// serializer's rules, which read none of it; <see cref="TypeDirectionAnalysis"/> applies it.
+    /// <list type="bullet">
+    ///   <item><see cref="BindingRequired"/>: a request without the key is refused
+    ///   (<c>[BindRequired]</c>).</item>
+    ///   <item><see cref="BoundNotNull"/>: the member is explicitly required and nullable; a
+    ///   client cannot send a null in a query, so its type there has none.</item>
+    ///   <item><see cref="NeverBound"/>: the binder does not read the member (<c>[BindNever]</c>).</item>
+    /// </list>
+    /// </summary>
+    public HashSet<(string Record, string Field)> BindingRequired { get; } = [];
+
+    /// <inheritdoc cref="BindingRequired"/>
+    public HashSet<(string Record, string Field)> BoundNotNull { get; } = [];
+
+    /// <inheritdoc cref="BindingRequired"/>
+    public HashSet<(string Record, string Field)> NeverBound { get; } = [];
+
     /// <summary>The (open) symbol an id was created for, so a missing definition can be explained.</summary>
     public INamedTypeSymbol? SymbolFor(TypeId id) => _symbolsById.GetValueOrDefault(id.Value);
 

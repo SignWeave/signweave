@@ -41,7 +41,7 @@ public sealed class QueryObjectRoundTripTests
             // explicit names
             await query.items({ page: 1, order: "ascending", search: "s", maxPrice: 9.5, reference: "r" });
             // members that are not sent; what model binding never reads (computed, internal) is no member at all (ADR 0033)
-            await query.items({ page: 1, order: "ascending", secret: "z", sorts: [{ field: "a" }], labels: { k: "v" } });
+            await query.items({ page: 1, order: "ascending", sorts: [{ field: "a" }], labels: { k: "v" } });
             // an optional object that is not passed
             await query.optional();
             // an optional object

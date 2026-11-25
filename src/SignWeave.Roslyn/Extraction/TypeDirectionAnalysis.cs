@@ -45,7 +45,7 @@ internal static class TypeDirectionAnalysis
         rest = rest.ToList();
         hubs = hubs.ToList();
 
-        var types = MarkQueryMembers(registry.SnapshotOrdered(), rest);
+        var types = ApplyBinding(MarkQueryMembers(registry.SnapshotOrdered(), rest), registry, rest, hubs);
         var byId = types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal);
         var pass = new Pass(byId);
 
@@ -118,6 +118,50 @@ internal static class TypeDirectionAnalysis
         TypeDirections.Received => field.IsWrittenByServer,
         _ => true,
     };
+
+    /// <summary>
+    /// What model binding says about the members of the records it binds (#242,
+    /// <see cref="TypeRegistry.BindingRequired"/>), which the walk of the type graph did not
+    /// know: it reads a type as the serializer does.
+    /// <list type="bullet">
+    ///   <item>A member with <c>[BindRequired]</c> is explicitly required.</item>
+    ///   <item>An explicitly required member that is nullable has no null: a client cannot send
+    ///   one in a query.</item>
+    ///   <item>A member with <c>[BindNever]</c> is not read by the server, unless the record is
+    ///   also sent as JSON, where the serializer reads it whatever the attribute says.</item>
+    /// </list>
+    /// A record that is a query object in one operation and a JSON body in another has one
+    /// field for both: the stricter statement holds.
+    /// </summary>
+    private static IReadOnlyList<TypeDefinition> ApplyBinding(
+        IReadOnlyList<TypeDefinition> types, TypeRegistry registry, IEnumerable<RestResource> rest, IEnumerable<HubContract> hubs)
+    {
+        if (registry.BindingRequired.Count == 0 && registry.BoundNotNull.Count == 0 && registry.NeverBound.Count == 0)
+            return types;
+
+        // The records a JSON payload of the client names: a body, an argument of a hub method.
+        var json = new Pass(types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal));
+        json.Seed(rest.SelectMany(r => r.Operations).Select(o => o.Body?.Type).OfType<TypeRef>(), TypeDirections.Sent);
+        json.Seed(hubs.SelectMany(h => h.ServerMethods).SelectMany(m => m.Parameters).Select(p => p.Type), TypeDirections.Sent);
+        json.Seed(hubs.SelectMany(h => h.ReceiverMethods).Select(m => m.ReturnType).OfType<TypeRef>(), TypeDirections.Sent);
+        json.Run();
+
+        FieldShape Apply(RecordType record, FieldShape field)
+        {
+            var key = (record.Id.Value, field.Name);
+            if (registry.BindingRequired.Contains(key))
+                field = field with { IsRequired = true, IsExplicitlyRequired = true };
+            if (registry.BoundNotNull.Contains(key))
+                field = field with { IsNullable = false };
+            if (registry.NeverBound.Contains(key) && (json.Fields(record.Id) & TypeDirections.Sent) == 0)
+                field = field with { IsReadByServer = false };
+            return field;
+        }
+
+        return types
+            .Select(type => type is RecordType record ? record with { Fields = record.Fields.Select(f => Apply(record, f)).ToList() } : type)
+            .ToList();
+    }
 
     /// <summary>
     /// A member of a query object is read by model binding, also where the serializer would not

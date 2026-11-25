@@ -76,6 +76,29 @@ internal static class NullabilityAnalyzer
     /// </summary>
     public static bool IsRequired(IParameterSymbol param) => !param.HasExplicitDefaultValue;
 
+    /// <summary>
+    /// True if the backend itself says that a request needs a value for the action's parameter,
+    /// whatever its C# default (#242): <c>[BindRequired]</c> refuses a request without the key,
+    /// and <c>[Required]</c> refuses a parameter that was not bound, of any type. The same idea
+    /// as <see cref="IsExplicitlyRequired(IPropertySymbol)"/> for a member. Established against a
+    /// hosted backend (<c>RequiredValueBindingTests</c>).
+    /// </summary>
+    public static bool IsExplicitlyRequired(IParameterSymbol param)
+        => Extraction.InheritedAttributes.Of(param).Any(a => Derives(a.AttributeClass, BindRequiredAttribute) || Derives(a.AttributeClass, RequiredAttribute));
+
+    private const string BindRequiredAttribute = "Microsoft.AspNetCore.Mvc.ModelBinding.BindRequiredAttribute";
+    private const string RequiredAttribute = "System.ComponentModel.DataAnnotations.RequiredAttribute";
+
+    private static bool Derives(INamedTypeSymbol? type, string baseName)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.ToDisplayString() == baseName)
+                return true;
+        }
+        return false;
+    }
+
     // ── helpers ──
 
     private static bool IsNullable(ITypeSymbol type)
@@ -92,7 +115,8 @@ internal static class NullabilityAnalyzer
         return false;
     }
 
-    private static bool HasRequiredAttribute(IPropertySymbol prop)
+    /// <summary>Whether the property has <c>[Required]</c> or <c>[JsonRequired]</c>.</summary>
+    public static bool HasRequiredAttribute(IPropertySymbol prop)
     {
         foreach (var attr in prop.GetAttributes())
         {

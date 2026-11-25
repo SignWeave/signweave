@@ -47,7 +47,7 @@ public sealed class PitfallFixtureRoundTripTests
         Assert.Equal("GET /api/pit/paged?Page=3&Size=10 → Paged 3 10", await client.CallAsync(backend, "PitClient", "PagedAsync", client.Create("Paging", 3, 10)));
     }
 
-    [Fact(Skip = "The extractor does not read [BindRequired]: a parameter with a C# default is optional in the client, and a call without it is answered with 400 (#242, found with #73).")]
+    [Fact]
     public void A_Parameter_With_BindRequired_Is_Required_Whatever_Its_Default()
         => Assert.Equal(["term", "page"], Client.Value.Parameters("PitClient", "NeedAsync"));
 

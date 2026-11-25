@@ -1367,4 +1367,96 @@ internal static class InlineBackends
             [HttpGet("named")] public string[] Named([FromHeader(Name = "X-Tenant")] string tenant) => [$"Named {tenant ?? "null"} {ModelState.IsValid}"];
         }
         """;
+
+    /// <summary>#242: what makes a missing value invalid whatever the C# default of its parameter or member.</summary>
+    public const string Required = """
+        using System.ComponentModel.DataAnnotations;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.Mvc.ModelBinding;
+
+        namespace Backend;
+
+        public class Filter
+        {
+            [BindRequired] public string? Tag { get; set; }
+            [Required] public int Size { get; set; } = 10;
+            [Required] public int? Limit { get; set; }
+            [Required] public int? Depth { get; set; } = 2;
+            [Required] public string Text { get; set; } = "x";
+            [Required] public string? Note { get; set; }
+            public string Plain { get; set; } = "p";
+            [BindRequired] public int Page { get; set; } = 1;
+        }
+
+        public record Rec([BindRequired] int A = 1, [property: BindRequired] int B = 2, int C = 3, [Required] int? D = 4);
+
+        [BindRequired]
+        public class Whole
+        {
+            public int A { get; set; } = 1;
+            [BindNever] public int B { get; set; } = 2;
+        }
+
+        [BindRequired] public record RecCls(int A = 1, int B = 2) { public int Extra { get; set; } = 3; }
+        public record RecNever([BindNever] int A = 1, int B = 2);
+        [BindRequired] public class BaseB { public int A { get; set; } = 1; }
+        public class DerivedB : BaseB { public int B { get; set; } = 2; }
+        public class BaseQ { public int A { get; set; } = 1; }
+        [BindRequired] public class DerivedQ : BaseQ { public int B { get; set; } = 2; }
+        [BindNever] public class Never
+        {
+            public int A { get; set; } = 1;
+            [BindRequired] public int B { get; set; } = 2;
+        }
+        public class Outer { public Whole? Inner { get; set; } public int N { get; set; } = 1; }
+        public class Body
+        {
+            [BindRequired] public int A { get; set; } = 1;
+            [Required] public int? B { get; set; }
+        }
+
+        public class Sheet
+        {
+            [BindRequired] public int Count { get; set; } = 1;
+            [Required] public string? Title { get; set; }
+            public int Copies { get; set; } = 1;
+        }
+
+        [ApiController, Route("api/r")]
+        public class NeedController : ControllerBase
+        {
+            [HttpGet("bind")] public string[] Bind([BindRequired] int page = 1) => [$"Bind {page}"];
+            [HttpGet("bind-text")] public string[] BindText([BindRequired] string? q = null) => [$"BindText {q}"];
+            [HttpGet("req-int")] public string[] ReqInt([Required] int page = 1) => [$"ReqInt {page}"];
+            [HttpGet("req-nullable")] public string[] ReqNullable([Required] int? page = 1) => [$"ReqNullable {page}"];
+            [HttpGet("req-text")] public string[] ReqText([Required] string q = "x") => [$"ReqText {q}"];
+            [HttpGet("req-text-nullable")] public string[] ReqTextNullable([Required] string? q = null) => [$"ReqTextNullable {q}"];
+            [HttpGet("text")] public string[] Text(string q = "x") => [$"Text {q}"];
+            [HttpGet("int")] public string[] Int(int page = 1) => [$"Int {page}"];
+            [HttpGet("range")] public string[] Ranged([Range(1, 5)] int page = 1) => [$"Ranged {page}"];
+            [HttpGet("filter")] public string[] Filtered([FromQuery] Filter filter)
+                => [$"Filtered {filter.Page} {filter.Tag} {filter.Size} {filter.Limit} {filter.Depth} {filter.Text} {filter.Note} {filter.Plain}"];
+            [HttpGet("rec")] public string[] Recorded([FromQuery] Rec rec) => [$"Recorded {rec.A} {rec.B} {rec.C} {rec.D}"];
+            [HttpGet("whole")] public string[] Wholly([FromQuery] Whole whole) => [$"Wholly {whole.A} {whole.B}"];
+            [HttpGet("rec-cls")] public string[] RecClass([FromQuery] RecCls rec) => [$"RecClass {rec.A} {rec.B} {rec.Extra}"];
+            [HttpGet("rec-never")] public string[] RecNever([FromQuery] RecNever rec) => [$"RecNever {rec.A} {rec.B}"];
+            [HttpGet("derived-b")] public string[] DerivedOfRequired([FromQuery] DerivedB d) => [$"DerivedOfRequired {d.A} {d.B}"];
+            [HttpGet("base-q")] public string[] BaseOfDerived([FromQuery] BaseQ b) => [$"BaseOfDerived {b.A}"];
+            [HttpGet("derived-q")] public string[] DerivedRequired([FromQuery] DerivedQ d) => [$"DerivedRequired {d.A} {d.B}"];
+            [HttpGet("never")] public string[] NeverBound([FromQuery] Never never) => [$"NeverBound {never.A} {never.B}"];
+            [HttpGet("outer")] public string[] Nested([FromQuery] Outer outer) => [$"Nested {outer.Inner?.A} {outer.N}"];
+            [HttpPost("body")] public string[] Posted(Body body) => [$"Posted {body.A} {body.B}"];
+            [HttpPost("form")] public string[] Form([FromForm] Sheet sheet) => [$"Form {sheet.Count} {sheet.Title} {sheet.Copies}"];
+            [HttpGet("header")] public string[] Header([FromHeader, Required] int? n = 1) => [$"Header {n}"];
+            [HttpGet("route/{page?}")] public string[] Route([BindRequired] int page = 1) => [$"Route {page}"];
+        }
+
+        [Route("plain/r")]
+        public class PlainNeedController : ControllerBase
+        {
+            [HttpGet("bind")] public string[] Bind([BindRequired] int page = 1) => [$"Bind {page} {ModelState.IsValid}"];
+            [HttpGet("req-nullable")] public string[] ReqNullable([Required] int? page = 1) => [$"ReqNullable {page} {ModelState.IsValid}"];
+            [HttpGet("filter")] public string[] Filtered(Filter filter) => [$"Filtered {filter.Page} {ModelState.IsValid}"];
+        }
+        """;
 }
