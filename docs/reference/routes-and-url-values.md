@@ -8,6 +8,15 @@ How an action's route and its parameters become the path and the query of a requ
 
 A client has one method per action of a controller, with the route ASP.NET Core serves the action at. The extractor reads both the way MVC's application model does.
 
+### Which controllers
+
+A class is a controller as MVC's `ControllerFeatureProvider` decides, which a hosted backend pins: a public class that is not nested, not abstract and not generic, whose name ends with `Controller` or that has `[Controller]` (which `ControllerBase` and `[ApiController]` bring), and that has no `[NonController]`, also not inherited from a base class. Such classes of the backend project, and those of the projects it references (#259), are generated. `AddControllers()` makes the entry assembly and every referenced assembly that references MVC an application part, so a class library with a controller is served without any line of the backend's (a hosted test pins it); its controllers are generated like the backend's own, with its types and the usual filters.
+
+- **A controller of a package or a DLL** is served as well, but its source is not read: no client has it, and warning `SW2032` names it.
+- **`ConfigureApplicationPartManager`** can take a part out again, or put others in; what it does is in the application's code and is not read. Where the backend calls it, warning `SW2033` names each referenced project whose controllers are generated, once, with the `exclude` pattern for them. Leave out a controller the application does not serve with the target's `exclude` (`"MyCompany.Admin.**"`), or `[ClientExclude]` on it.
+- **`AddApplicationPart(typeof(X).Assembly)`** adds an assembly the backend does not reference as a project or a package; its controllers are not read either.
+- **A controller or a type of a referenced project with the name of one of the backend's** is a [name collision](configuration.md#name-collisions), which stops the generation; the error names the `exclude` pattern that leaves the referenced one out, and the renames.
+
 ### What a controller inherits
 
 - **Actions of a base class** are methods of the client of every controller derived from it, also from a generic base class (`CrudController<T>`), whose parameters and results then have the type argument. An overridden action is there once.

@@ -19,6 +19,9 @@
     <Project Path="samples/frontends/blazor/SampleBackend.Blazor.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Fixtures/ReferencedControllers/Backend/ReferencedControllers.Backend.csproj" />
+    <Project Path="tests/Fixtures/ReferencedControllers/Hidden/ReferencedControllers.Hidden.csproj" />
+    <Project Path="tests/Fixtures/ReferencedControllers/Library/ReferencedControllers.Library.csproj" />
     <Project Path="tests/SampleBackend.Tests/SampleBackend.Tests.csproj" />
     <Project Path="tests/SignWeave.Build.Tests/SignWeave.Build.Tests.csproj" />
     <Project Path="tests/SignWeave.Cli.Tests/SignWeave.Cli.Tests.csproj" />

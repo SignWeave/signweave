@@ -126,21 +126,23 @@ internal static class NameCollisionValidator
     /// <param name="types">The emitted type definitions — already filtered and renamed for the target.</param>
     /// <param name="rest">Each included REST resource with its controller's full name.</param>
     /// <param name="hubs">Each included hub with its hub class's full name.</param>
+    /// <param name="referencedProjectOf">The referenced project a source name is of, or null for the backend's own (#259).</param>
     public static void Validate(
         string target,
         string adapter,
         IReadOnlyList<TypeDefinition> types,
         IReadOnlyList<(string SourceName, RestResource Resource)> rest,
-        IReadOnlyList<(string SourceName, HubContract Hub)> hubs)
+        IReadOnlyList<(string SourceName, HubContract Hub)> hubs,
+        Func<string, string?>? referencedProjectOf = null)
     {
         var family = FamilyOf(adapter);
         var collisions = new List<(string EmittedName, string Message)>();
 
-        collisions.AddRange(TypeCollisions(target, family, types, rest, hubs));
+        collisions.AddRange(TypeCollisions(target, family, types, rest, hubs, referencedProjectOf));
         collisions.AddRange(ClientCollisions(
-            target, "Client", "controllers", rest.Select(r => (r.SourceName, r.Resource.Name + "Client"))));
+            target, "Client", "controllers", rest.Select(r => (r.SourceName, r.Resource.Name + "Client")), referencedProjectOf));
         collisions.AddRange(ClientCollisions(
-            target, "Hub client", "hubs", hubs.Select(h => (h.SourceName, h.Hub.Name + "HubClient"))));
+            target, "Hub client", "hubs", hubs.Select(h => (h.SourceName, h.Hub.Name + "HubClient")), referencedProjectOf));
         collisions.AddRange(OperationCollisions(target, family, rest));
         collisions.AddRange(RenameCollisions(target, family, types, rest, hubs));
 
@@ -163,7 +165,8 @@ internal static class NameCollisionValidator
         TargetFamily family,
         IReadOnlyList<TypeDefinition> types,
         IReadOnlyList<(string SourceName, RestResource Resource)> rest,
-        IReadOnlyList<(string SourceName, HubContract Hub)> hubs)
+        IReadOnlyList<(string SourceName, HubContract Hub)> hubs,
+        Func<string, string?>? referencedProjectOf)
     {
         // One entry per emitted source type. A polymorphic base record ("Foo") and its union
         // ("Foo:union") are the same source type under the same name — each emitter emits only
@@ -226,11 +229,32 @@ internal static class NameCollisionValidator
                 continue;
             }
 
-            yield return (emittedName, TypeCollisionMessage(target, sources, emittedName, clash));
+            yield return (emittedName, TypeCollisionMessage(target, sources, emittedName, clash, referencedProjectOf));
         }
     }
 
-    private static string TypeCollisionMessage(string target, IReadOnlyList<string> sources, string emittedName, ReservedName? clash)
+    /// <summary>
+    /// The way out of a collision of types, controllers or hubs: a source of a referenced project
+    /// can be left out with the target's exclude, by the pattern that names it (#259), before a
+    /// rename of one side.
+    /// </summary>
+    private static string WayOut(IReadOnlyList<string> sources, Func<string, string?>? referencedProjectOf)
+    {
+        var one = sources.Count == 2 ? "one" : "all but one";
+        var referenced = sources
+            .Select(s => s.EndsWith(RequestShapeMark, StringComparison.Ordinal) ? s[..^RequestShapeMark.Length] : s)
+            .Distinct(StringComparer.Ordinal)
+            .Select(s => (Source: s, Project: referencedProjectOf?.Invoke(s)))
+            .Where(r => r.Project is not null)
+            .ToList();
+        if (referenced.Count == 0)
+            return $"Rename {one} of them with " + TypeHint;
+        var exclude = string.Join(" ", referenced.Select(r =>
+            $"'{r.Source}' is of the referenced project '{r.Project}': leave it out with the target's exclude (\"{TargetConfig.TypeNameKey(r.Source)}\"), or"));
+        return $"{exclude} rename {one} of them with " + TypeHint;
+    }
+
+    private static string TypeCollisionMessage(string target, IReadOnlyList<string> sources, string emittedName, ReservedName? clash, Func<string, string?>? referencedProjectOf)
     {
         var quoted = JoinQuoted(sources);
         var message = $"Type name collision for target '{target}': ";
@@ -245,14 +269,15 @@ internal static class NameCollisionValidator
         if (clash is not null)
             return message + $", which also clashes with {clash.Description}. Rename them with " + TypeHint;
 
-        return message + $". Rename {(sources.Count == 2 ? "one" : "all but one")} of them with " + TypeHint;
+        return message + ". " + WayOut(sources, referencedProjectOf);
     }
 
     private static IEnumerable<(string EmittedName, string Message)> ClientCollisions(
         string target,
         string kind,
         string sourceKind,
-        IEnumerable<(string SourceName, string ClientName)> clients)
+        IEnumerable<(string SourceName, string ClientName)> clients,
+        Func<string, string?>? referencedProjectOf)
     {
         foreach (var group in clients.GroupBy(c => c.ClientName, StringComparer.Ordinal))
         {
@@ -263,7 +288,7 @@ internal static class NameCollisionValidator
             yield return (group.Key,
                 $"{kind} name collision for target '{target}': {sourceKind} {JoinQuoted(sources)} would "
                 + $"{(sources.Count == 2 ? "both" : "all")} be emitted as '{group.Key}'. "
-                + $"Rename {(sources.Count == 2 ? "one" : "all but one")} of them with " + TypeHint);
+                + WayOut(sources, referencedProjectOf));
         }
     }
 

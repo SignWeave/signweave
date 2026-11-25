@@ -83,6 +83,12 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor ConventionalRouteNotRead =
         new("SW2031", "An action that only a conventional route reaches is left out of the client");
 
+    public static readonly DiagnosticDescriptor ControllerWithoutSource =
+        new("SW2032", "A controller ASP.NET Core serves from a referenced assembly is declared where its source is not available; no client has it");
+
+    public static readonly DiagnosticDescriptor ApplicationPartsNotRead =
+        new("SW2033", "The application parts are changed in code that is not read; a controller of a referenced project is generated as served by default");
+
     public static readonly DiagnosticDescriptor HeaderParameterOmitted =
         new("SW2050", "A [FromHeader] parameter can't be sent as a header by the client and is left out of the client method");
 
@@ -194,6 +200,8 @@ public static class DiagnosticCatalog
         BoundControllerProperty,
         ParameterWithoutSourceOmitted,
         ConventionalRouteNotRead,
+        ControllerWithoutSource,
+        ApplicationPartsNotRead,
         HeaderParameterOmitted,
         HeaderNotSettableInBrowser,
         ServiceNotProven,

@@ -107,7 +107,7 @@ public static class SymbolExtractor
         // Config-file warnings first (SW5xxx, ADR 0022), then everything extraction finds.
         var warnings = new List<SignWeaveDiagnostic>(options.Config?.Diagnostics ?? []);
         TargetStrings.Check(ownedAssemblies ?? new HashSet<IAssemblySymbol>(SymbolEqualityComparer.Default) { compilation.Assembly }, options.Config, warnings);
-        var discovery = Discovery.Run(compilation);
+        var discovery = Discovery.Run(compilation, ownedAssemblies);
         warnings.AddRange(discovery.Warnings);
         // SW1001 is about a surface. Without a hub no SignalR payload exists whose naming could be
         // wrong, and without a controller no REST one, so the warning would have no effect (#191).
@@ -175,6 +175,18 @@ public static class SymbolExtractor
             .ToList();
 
         HttpJsonOptions.Check(serialization.Rest, json.HttpResults, httpJsonOperations, warnings, json.RestEnumNaming, json.HttpEnumNaming);
+
+        // A controller of a referenced project that the target generates, although the backend
+        // changes its application parts in code that is not read (#259).
+        var generatedControllers = restBySource.Select(r => r.SourceName).ToHashSet(StringComparer.Ordinal);
+        // Once per referenced project, for the projects whose controllers the target generates.
+        foreach (var project in discovery.PartsNotRead
+            .Where(c => generatedControllers.Contains(c.ToDisplayString()))
+            .GroupBy(c => c.ContainingAssembly, SymbolEqualityComparer.Default)
+            .OrderBy(g => g.Key!.Name, StringComparer.Ordinal))
+        {
+            warnings.Add(Discovery.BuildPartsNotReadDiagnostic((IAssemblySymbol)project.Key!, project.ToList()));
+        }
 
         // What the app's fallback policy requires guards a hub without attributes as well (#46).
         // What cannot be read of it is reported for the operations (SW2009), where it is read too.
@@ -244,7 +256,21 @@ public static class SymbolExtractor
         var types = registry.SnapshotOrdered();
 
         // Fail before building the model if two emitted identifiers would clash for this target (#54).
-        NameCollisionValidator.Validate(filter.TargetName, filter.Adapter, types, restBySource, hubsBySource);
+        // A source of a referenced project can be left out with the target's exclude (#259).
+        var assemblyOfSource = new Dictionary<string, IAssemblySymbol>(StringComparer.Ordinal);
+        foreach (var controller in discovery.Controllers)
+            assemblyOfSource.TryAdd(controller.ToDisplayString(), controller.ContainingAssembly);
+        foreach (var hub in discovery.Hubs)
+            assemblyOfSource.TryAdd(hub.HubClass.ToDisplayString(), hub.HubClass.ContainingAssembly);
+        foreach (var type in types)
+        {
+            var id = type.Id.Value.EndsWith(":union", StringComparison.Ordinal) ? type.Id.Value[..^":union".Length] : type.Id.Value;
+            if (registry.SymbolFor(new TypeId(id)) is { } symbol)
+                assemblyOfSource.TryAdd(id, symbol.ContainingAssembly);
+        }
+        string? ReferencedProjectOf(string source)
+            => assemblyOfSource.TryGetValue(source, out var assembly) && !SymbolEqualityComparer.Default.Equals(assembly, compilation.Assembly) ? assembly.Name : null;
+        NameCollisionValidator.Validate(filter.TargetName, filter.Adapter, types, restBySource, hubsBySource, ReferencedProjectOf);
 
         var model = new Model
         {
