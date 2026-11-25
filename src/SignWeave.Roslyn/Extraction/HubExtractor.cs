@@ -77,6 +77,13 @@ internal static class HubExtractor
         var methods = new List<HubMethod>();
         var invocable = InvocableMethods(hub);
 
+        // SignalR refuses a generic method and a parameter passed by reference when MapHub runs
+        // (#253): the application does not start, and the client cannot call such a method.
+        var unsupported = invocable.Where(m => WhyRefused(m) is not null).ToHashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+        foreach (var method in unsupported)
+            warnings?.Add(BuildRefusedMethodDiagnostic(hub, method, WhyRefused(method)!));
+        invocable = invocable.Where(m => !unsupported.Contains(m)).ToList();
+
         // SignalR refuses to start an application whose hub has two methods of one name (#174):
         // an overload, or a [HubMethodName] that another method has, in any case. Neither can be
         // called, and the client gets none of them.
@@ -199,6 +206,35 @@ internal static class HubExtractor
     }
 
     private const string HubMethodNameAttribute = "Microsoft.AspNetCore.SignalR.HubMethodNameAttribute";
+
+    /// <summary>
+    /// Why SignalR refuses the method, as the rest of a sentence about it, with SignalR's own
+    /// words; null for a method it accepts (#253).
+    /// </summary>
+    private static string? WhyRefused(IMethodSymbol method)
+    {
+        if (method.IsGenericMethod)
+            return "is generic (\"Method '…' is a generic method which is not supported on a Hub.\")";
+        if (method.Parameters.FirstOrDefault(p => p.RefKind != RefKind.None) is { } byReference)
+        {
+            var kind = byReference.RefKind switch
+            {
+                RefKind.Out => "out",
+                RefKind.Ref => "ref",
+                RefKind.In => "in",
+                _ => "ref readonly",
+            };
+            return $"has the {kind} parameter '{byReference.Name}' (\"Type must not be ByRef\")";
+        }
+        return null;
+    }
+
+    private static SignWeaveDiagnostic BuildRefusedMethodDiagnostic(INamedTypeSymbol hub, IMethodSymbol method, string why)
+        => new(
+            DiagnosticCatalog.HubMethodNameTaken,
+            $"{hub.Name}.{InvocationName(method)}",
+            $"Hub method '{hub.Name}.{method.Name}'{DeclaredIn(hub, method)} {why}. SignalR refuses to start such a hub when MapHub runs, "
+            + "so the method is not in the client. Give it concrete types, and pass a value as an argument and return what it gives back.");
 
     private static SignWeaveDiagnostic BuildDuplicateNameDiagnostic(INamedTypeSymbol hub, string name, IReadOnlyList<IMethodSymbol> methods)
     {

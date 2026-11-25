@@ -125,3 +125,10 @@ A hub method's or an event's parameter was written with its name everywhere. `Se
 1. **.NET:** every parameter is written with `CSharpIdentifier` (a keyword with its `@`, #235). The names the method adds step aside, as in a REST method (#159): the cancellation token is `ct`, else `__ct`; the field `_connection` and the method `EnsureStartedAsync` are reached with `this.` past a parameter of their name. A receiver event's handler is a delegate type and names no parameter.
 2. **TypeScript:** a reserved word (strict mode's included, with `await`, `arguments` and `eval`) and a name the generated method uses itself (`connection`; in an event also `handler`) gets a trailing underscore, and more until no other parameter has it, in the interface and in the factory alike. The rule is stable: it depends on the parameter's name only. Reserved words in other positions (a type's name) are #243.
 3. **The Vue composable and the React hook** declare no names in the hub client's methods, so nothing is renamed there.
+
+## Addendum (2026-11-25): methods SignalR refuses besides two of one name (#253)
+
+A generic hub method (`Task<T> Echo<T>(T value)`) and one with a parameter passed by reference (`out`, `ref`, `in`, `ref readonly`) were emitted; the clients of a generic one did not compile (`T` unknown). `RefusedHubMethodPremiseTests` hosts such a hub: SignalR refuses it when `MapHub` runs, before any connection, with `NotSupportedException: Method 'Echo' is a generic method which is not supported on a Hub.` or `ArgumentException: Type must not be ByRef`, so the application does not start. A `params` array is an ordinary parameter.
+
+1. **Such a method is left out of the client with `SW3004`,** which now stands for every method SignalR refuses: two of one name, a generic method, a parameter passed by reference. Its message says which and quotes SignalR. The other methods stay, as for two of one name.
+2. **Not covered:** a receiver interface's events. SignalR builds the typed client proxy without complaint for a generic event, and fails at the first `Clients` access for one with a parameter passed by reference; the clients still get both.
