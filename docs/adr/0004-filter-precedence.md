@@ -19,7 +19,7 @@ Filter resolution applies layers in this order, with later layers losing to earl
 
 Every IR node carries a `FilterMetadata` field naming the source of the include/exclude decision (e.g., `Source = "[ClientExclude] on Foo.Bar"`) so that `signweave inspect --explain` can show why something landed where it did.
 
-Note (state of 1.0.0-alpha.9): there is no `signweave inspect` command yet. `FilterMetadata` is recorded on the nodes that are generated; an excluded node is not recorded anywhere (#83).
+Note (state of 1.0.0-alpha.9): there is no `signweave inspect` command yet. `FilterMetadata` is recorded on the nodes that are generated; an excluded node is not recorded anywhere (#83). (Since #83 there is: see the addendum "Explaining the decisions" below.)
 
 ## Consequences
 
@@ -58,3 +58,15 @@ A type that cannot or should not be annotated (a generated or scaffolded type, o
 - **Validation:** an entry that matches no type something asked about, and is no type of the backend's own projects either, is `SW5004` with the nearest name (as for `responses.global`). An entry for a type the backend has but the client does not (excluded, or referenced by nothing) is not reported, as an attribute on such a type is not.
 - **Per target only,** as `include` and `exclude` are; there is no top-level `renames`.
 - **Not yet recorded:** where a decision's name came from. The explain report of #83 says it.
+
+## Addendum: explaining the decisions (#83)
+
+The record promised `signweave inspect --explain` and leaned on it for "why is X missing?". The model holds only what is generated, so the question had no answer.
+
+- **The command:** `signweave inspect --explain [<symbol>] --project … [--target …] [--config …] [--json]` (CLI addition). `inspect` is a command of its own because it writes nothing and gates nothing: none of `generate`'s output, warnings or exit codes change, and `generate` refuses `--explain` and `--json`, as `inspect` refuses `--out`, `--check` and the warning flags. `--explain` is required, so a later report of `inspect` gets a flag of its own. The value narrows the report to the full names that contain it, or that a pattern with `*` matches as `include`/`exclude` patterns match.
+- **A side channel, not the IR.** An explaining extraction (`ExtractionOptions.Explain`) gives `FilterContext` a `FilterRecorder`; the generation path has none, and every hook is a `Recorder?.…` call, so it records nothing and its model is byte-identical (a test compares the models and warnings of both runs). The result carries a `FilterExplanation` next to the model. `FilterMetadata` stays as it is: the report covers what it was meant for, and removing it would change the IR for nothing.
+- **What is recorded:** every decision the filter makes about a type, a controller or a hub (`Resolve`), and about an action, a hub method or an event (`ResolveMember`), with the class decision a member follows; the operations and hub members the extractors built; the hub methods and events the extractor refuses before any filter asks (`SW3004`), with their warning.
+- **What is reported,** per symbol: its kind, its full name, a status (`generated`, `excluded` by a filter, `left out` by what comes after the filters), the rule as the filter's token or `Inherited`, `Diagnostic`, `Unreferenced`, `Empty`, and a sentence with where the rule stands: the attribute's file and line, the config pattern and the key it is under (`targets[web].exclude`), the include list that does not match. A symbol the filters keep and the model does not have is matched against the run's warnings by subject (for `SW3002`, `SW3020` to `SW3022` and the like); without one, its kind says why (a type nothing references, #176; a controller or a hub with nothing left). A rename says its name and its source, the attribute's location or the `renames` entry (#85).
+- **Not reported:** what the extraction does not read as a type, controller, action, hub or event at all (a method without attribute routing, #230). The text output says so where a narrowed report is empty. Properties and the JSON naming and enum wire-format decisions, which the issue also names, are not in this first version. The members of an excluded controller or hub, which nothing asks about, are listed with the rule of their container; a symbol of a referenced project names the project; locations are relative to the backend project.
+- **The JSON form** has stable keys (`kind`, `symbol`, `status`, `rule`, `because`, `diagnostics`, and `pattern`, `location`, `renamedTo`, `renameSource` where they apply); the sentences are for people and may change.
+- **Rejected:** `generate --explain`, which would mix a report into a command whose output CI parses; a `signweave.report.json` written next to the output, which every run would rewrite and `--check` would have to ignore. The MSBuild path has no interactive output; it can run the CLI.

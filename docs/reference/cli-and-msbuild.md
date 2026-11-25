@@ -62,9 +62,10 @@ dotnet tool install -g SignWeave.Cli --version 1.0.0-beta.2
 signweave generate --project <csproj> [--target <name>] [--out <dir>] [--config <path>]
                    [--warnings-as-errors] [--warnings-baseline <file> [--update-warnings-baseline]]
                    [--check]
+signweave inspect --explain [<symbol>] --project <csproj> [--target <name>] [--config <path>] [--json]
 ```
 
-`generate` is the only command. Build the backend once before the first run: the generator reads the projects the backend references from their compiled assemblies.
+`generate` writes the clients; [`inspect`](#why-is-something-in-the-client-or-not-inspect---explain) only reports. Build the backend once before the first run: the generator reads the projects the backend references from their compiled assemblies.
 
 | Option | Meaning |
 |---|---|
@@ -95,6 +96,40 @@ signweave generate --project src/Backend/Backend.csproj --config signweave.yaml 
 ```
 
 Without an installed tool, inside a SignWeave checkout, the same arguments go to `dotnet run --project src/SignWeave.Cli -- generate …`.
+
+### Why is something in the client or not? (`inspect --explain`)
+
+`signweave inspect --explain` extracts the backend as `generate` does and writes nothing. For each target it lists every type, controller, action, hub, hub method and event the extraction considered, with what became of it and the rule that decided it ([ADR 0004](../adr/0004-filter-precedence.md#addendum-explaining-the-decisions-83)):
+
+```bash
+# against the sample backend, with a config whose target web has exclude: ["SampleBackend.Ping.*"]
+signweave inspect --explain PingController --project samples/SampleBackend/SampleBackend.csproj --config signweave.yaml
+```
+
+```text
+Target 'web' (typescript): 1 symbol, 0 generated, 1 excluded, 0 left out
+
+  excluded   controller  SampleBackend.Ping.PingController
+             The pattern 'SampleBackend.Ping.*' of targets[web].exclude matches it.
+```
+
+| Option | Meaning |
+|---|---|
+| `--explain [<symbol>]` | Required. With a value, only the entries whose full name contains it (ignoring case), or that a pattern with `*` matches, as in `include` and `exclude`: `--explain OrdersController` lists the controller and its actions. |
+| `--project`, `--target`, `--config` | As for `generate`: without `--target`, every target of the config, else `typescript`. |
+| `--json` | The report as JSON: `{ "targets": [ { "target", "adapter", "symbols": [ … ] } ] }`. |
+
+Each entry has a **status**, a **rule** and a sentence that says where the rule stands:
+
+| Status | Meaning |
+|---|---|
+| `generated` | In the client. |
+| `excluded` | A filter leaves it out: `[ClientExclude]` (with its file and line), a pattern of the target's `exclude`, an `include` list that does not match it. |
+| `left out` | The filters keep it, and something after them does not: a warning (its code and message are listed, for example `SW3004` for a hub method SignalR refuses, `SW3002` for one that returns a stream, `SW3020` to `SW3022`), a type nothing generated references (#176), a controller or hub with nothing left. |
+
+The rules are those of the filters (`Attribute:ClientExclude`, `Attribute:ClientInclude`, `Config:Exclude`, `Config:NotInIncludeSet`, `Config:Include`, `Config:IncludeByName`, `Default`), `Inherited` for an action, a hub method or an event that follows its controller or hub, and `Diagnostic`, `Unreferenced` or `Empty` for what is left out. A renamed symbol says its client name and where the name comes from (`[ClientRename]` with its file and line, or the target's `renames` entry). In the JSON, each symbol has `kind`, `symbol`, `status`, `rule`, `because` and `diagnostics`, and `pattern`, `location` (the file relative to the backend project, and the line), `project` (for a symbol of a referenced project, which the text output names too), `renamedTo` and `renameSource` where they apply; the keys are stable, the sentences may change. An action or a hub method of an excluded controller or hub is listed as excluded, with the rule that excludes its container.
+
+What the report does not list is not read as one of these: a method without a route (conventional routing is not read) or that is not public, a class SignWeave does not read as a controller or a hub, a type no action or hub method reaches. The exit code is `0`, also when nothing matches, and `1` for an error such as a missing project or a name collision.
 
 ## MSBuild (`SignWeave.Build`)
 

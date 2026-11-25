@@ -20,6 +20,9 @@ That is warning `SW4002`: the type is referenced but not generated, because it i
 **`dotnet tool install` does not find the version, or installs 1.0.0-alpha.5.**
 The package source is missing, or the command runs inside a SignWeave checkout, whose `NuGet.config` replaces every other source. See [Getting the packages](cli-and-msbuild.md#getting-the-packages).
 
+**An endpoint, a hub method or a type is missing from the client.**
+Run `signweave inspect --explain <name>` with the same `--project` and `--config`: it names the rule or the warning that left it out. See [`inspect --explain`](cli-and-msbuild.md#why-is-something-in-the-client-or-not-inspect---explain).
+
 **Generation fails with a name collision.**
 Two types, controllers or hubs would get the same name in the client. See [Name collisions](configuration.md#name-collisions).
 

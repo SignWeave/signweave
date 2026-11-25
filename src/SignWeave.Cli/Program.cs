@@ -17,4 +17,6 @@ if (parsed.Errors.Count > 0)
     return 2;
 }
 
-return await GenerateCommand.RunAsync(parsed.Options, Console.Out, Console.Error);
+return parsed.Options.Command == "inspect"
+    ? await InspectCommand.RunAsync(parsed.Options, Console.Out, Console.Error)
+    : await GenerateCommand.RunAsync(parsed.Options, Console.Out, Console.Error);

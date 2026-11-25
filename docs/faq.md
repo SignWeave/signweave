@@ -69,6 +69,10 @@ System.Text.Json writes and reads a `byte[]` as one Base64 string, not as an arr
 
 A type is generated when something that is generated references it: an operation, a hub method or another generated type. When you exclude the controller or the action that used it, or the action no longer uses it, the type goes with it. To keep it, put `[ClientInclude]` on the type, or name it with its full name in the target's `include` list. If the type is still referenced but typed `unknown`, that is warning `SW4002`: the type is outside the `include` list, excluded, or comes from a package. See [Leaving out single controllers and hubs](reference/configuration.md#leaving-out-single-controllers-and-hubs).
 
+### Why is my endpoint missing from the client?
+
+Ask `signweave inspect --explain <name> --project <csproj> --config <signweave.yaml>`: for each target it lists the controllers, actions, hubs, hub methods, events and types whose name contains `<name>`, says whether each is generated, excluded or left out, and names the rule: `[ClientExclude]` with its file and line, the `exclude` pattern or the `include` list of the target, or the warning that left it out (for example `SW3004` for a hub method SignalR refuses). An action it does not list is not read as one: it needs attribute routing and to be public. See [`inspect --explain`](reference/cli-and-msbuild.md#why-is-something-in-the-client-or-not-inspect---explain).
+
 ### How do I leave a controller or a type out?
 
 In the configuration, with a pattern in the target's `exclude` list that matches the full name: one class (`MyCompany.Api.OrdersController`) or a namespace (`MyCompany.Internal.**`). In the source, with `[ClientExclude]` on a controller, a hub, an action, a hub method or a type, for every target or for the targets it names. A single property cannot be left out of a type: `[JsonIgnore]` keeps it off the wire, and a filter for members in `signweave.yaml` does not exist yet (#84). See [Filters](reference/configuration.md#filters-include-and-exclude).

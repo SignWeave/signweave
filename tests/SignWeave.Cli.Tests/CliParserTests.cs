@@ -172,4 +172,45 @@ public sealed class CliParserTests
 
         Assert.Contains(parsed.Errors, e => e.Contains("--warnings-baseline", StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData(new[] { "inspect", "--explain", "--project", "a.csproj" }, null, false)]
+    [InlineData(new[] { "inspect", "--explain", "OrdersController", "--project", "a.csproj", "--json" }, "OrdersController", true)]
+    [InlineData(new[] { "inspect", "--project", "a.csproj", "--target", "web", "--explain", "App.*" }, "App.*", false)]
+    public void Inspect_Takes_Explain_With_An_Optional_Symbol_And_Json(string[] args, string? filter, bool json)
+    {
+        var parsed = CliParser.Parse(args);
+
+        Assert.Empty(parsed.Errors);
+        Assert.Equal("inspect", parsed.Options.Command);
+        Assert.True(parsed.Options.Explain);
+        Assert.Equal(filter, parsed.Options.ExplainFilter);
+        Assert.Equal(json, parsed.Options.Json);
+        Assert.Equal("a.csproj", parsed.Options.Project);
+    }
+
+    [Fact]
+    public void Inspect_Needs_Explain()
+        => Assert.Equal(
+            ["inspect needs --explain: signweave inspect --explain [<symbol>] --project <csproj>."],
+            CliParser.Parse(["inspect", "--project", "a.csproj"]).Errors);
+
+    [Theory]
+    [InlineData("--out", "dir")]
+    [InlineData("--check", null)]
+    [InlineData("--warnings-as-errors", null)]
+    public void Inspect_Refuses_What_Only_Generate_Does(string flag, string? value)
+    {
+        var parsed = CliParser.Parse(value is null
+            ? ["inspect", "--explain", "--project", "a.csproj", flag]
+            : ["inspect", "--explain", "--project", "a.csproj", flag, value]);
+
+        Assert.Equal([$"{flag} applies to 'generate'; 'inspect' writes nothing."], parsed.Errors);
+    }
+
+    [Fact]
+    public void Generate_Refuses_Explain()
+        => Assert.Contains(
+            "--explain applies to 'inspect': signweave inspect --explain [<symbol>] --project <csproj>.",
+            CliParser.Parse(["generate", "--project", "a.csproj", "--explain"]).Errors);
 }

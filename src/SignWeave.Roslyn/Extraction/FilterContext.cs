@@ -64,8 +64,18 @@ internal sealed class FilterContext
             ? WithUsableConfigRename(decision, configured.Key)
             : WithUsableRename(decision, symbol, "type");
         _typeInclusion[symbol.OriginalDefinition] = decision.IsIncluded;
+        Recorder?.Type(symbol, decision, attributeRename is not null ? RenameAttributeAt(symbol) : entry is { } source ? RenamePath(source.Key) : null);
         return decision;
     }
+
+    /// <summary>
+    /// What an explaining extraction records of the decisions (#83); null on the generation path,
+    /// which therefore does nothing it did not do before.
+    /// </summary>
+    public FilterRecorder? Recorder { get; init; }
+
+    private string RenameAttributeAt(ISymbol symbol)
+        => Recorder!.AttributeLocation(symbol, "ClientRenameAttribute") is { } location ? $"[ClientRename] at {location}" : "[ClientRename]";
 
     // The keys of the target's renames that named a type something asked about, and those
     // already reported (#85).
@@ -242,7 +252,11 @@ internal sealed class FilterContext
         // No member-level SignWeave attribute → inherit the class inclusion. The member keeps
         // its own source name (a class rename does not cascade onto its members).
         if (attributes is null)
-            return classDecision with { RenamedTo = null };
+        {
+            var inherited = classDecision with { RenamedTo = null };
+            Recorder?.Member(member, inherited, renameSource: null, inherited: classDecision);
+            return inherited;
+        }
 
         var kind = member.ContainingType.TypeKind == TypeKind.Interface ? "event" : "method";
 
@@ -254,9 +268,10 @@ internal sealed class FilterContext
         // An explicit include/exclude that applies to THIS target wins. Anything else (a
         // rename-only attribute, or an include/exclude scoped to other targets) inherits the
         // class inclusion while keeping the member's own rename.
-        return memberDecision.Reason is "Attribute:ClientExclude" or "Attribute:ClientInclude"
-            ? memberDecision
-            : classDecision with { RenamedTo = memberDecision.RenamedTo };
+        var own = memberDecision.Reason is "Attribute:ClientExclude" or "Attribute:ClientInclude";
+        var result = own ? memberDecision : classDecision with { RenamedTo = memberDecision.RenamedTo };
+        Recorder?.Member(member, result, result.RenamedTo is null ? null : RenameAttributeAt(member), inherited: own ? null : classDecision);
+        return result;
     }
 
     /// <summary>

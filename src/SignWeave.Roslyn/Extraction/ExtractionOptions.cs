@@ -14,4 +14,17 @@ public sealed record ExtractionOptions
     /// applies per-target include/exclude rules on top of source-level attributes.
     /// </summary>
     public SignWeaveConfig? Config { get; init; }
+
+    /// <summary>
+    /// Whether the result explains the filter decisions (<see cref="ExtractionResult.Explanation"/>,
+    /// #83). Off for generation, which then records nothing and produces what it produced before.
+    /// </summary>
+    public bool Explain { get; init; }
+
+    /// <summary>
+    /// The backend project's folder, which the explanation's locations are relative to (#83).
+    /// <see cref="SymbolExtractor.ExtractFromProjectAsync(string, IReadOnlyList{ExtractionOptions}, System.Threading.CancellationToken)"/>
+    /// sets it where it is null. Null: the locations are the paths of the syntax trees as they are.
+    /// </summary>
+    public string? ProjectDirectory { get; init; }
 }

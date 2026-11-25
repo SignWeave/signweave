@@ -2,6 +2,18 @@ namespace SignWeave.Cli.Cli;
 
 internal sealed record CliOptions
 {
+    /// <summary><c>generate</c> or <c>inspect</c> (#83).</summary>
+    public string Command { get; init; } = "generate";
+
+    /// <summary><c>inspect --explain</c>: say why each symbol is in the client or not (#83).</summary>
+    public bool Explain { get; init; }
+
+    /// <summary>What <c>--explain</c> is narrowed to: a part of a symbol's full name, or a pattern with <c>*</c>. Null: everything.</summary>
+    public string? ExplainFilter { get; init; }
+
+    /// <summary><c>inspect --json</c>: the report as JSON instead of text.</summary>
+    public bool Json { get; init; }
+
     public string? Project { get; init; }
     /// <summary>A consumer from the config, or an adapter id. Null: every configured consumer, else typescript (ADR 0022).</summary>
     public string? Target { get; init; }

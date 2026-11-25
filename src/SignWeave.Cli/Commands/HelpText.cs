@@ -10,9 +10,12 @@ internal static class HelpText
         writer.WriteLine("    signweave generate --project <csproj> [--target <name>] [--out <dir>] [--config <path>]");
         writer.WriteLine("                       [--warnings-as-errors] [--warnings-baseline <file> [--update-warnings-baseline]]");
         writer.WriteLine("                       [--check]");
+        writer.WriteLine("    signweave inspect --explain [<symbol>] --project <csproj> [--target <name>] [--config <path>] [--json]");
         writer.WriteLine();
         writer.WriteLine("Commands:");
         writer.WriteLine("    generate      Extract IR from an ASP.NET project and emit clients.");
+        writer.WriteLine("    inspect       Report on the extraction without writing anything. --explain says, per target, why each");
+        writer.WriteLine("                  type, controller, action, hub, hub method and event is generated, excluded or left out.");
         writer.WriteLine();
         writer.WriteLine("Options:");
         writer.WriteLine("    --project <csproj>    Path to the backend csproj (required).");
@@ -30,6 +33,9 @@ internal static class HelpText
         writer.WriteLine("    --check               Write nothing. Compare the output directory with what the run would write");
         writer.WriteLine("                          and exit with 1 when a file is changed, missing or stale. For CI, when the");
         writer.WriteLine("                          generated files are committed. Not with --update-warnings-baseline.");
+        writer.WriteLine("    --explain [<symbol>]  inspect: the rule that decided each symbol, with where it stands; <symbol> narrows");
+        writer.WriteLine("                          the report to the names that contain it, or that a pattern with * matches.");
+        writer.WriteLine("    --json                inspect: the report as JSON.");
         writer.WriteLine("    -h, --help            Show this help and exit.");
     }
 }

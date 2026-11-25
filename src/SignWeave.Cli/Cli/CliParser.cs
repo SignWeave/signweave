@@ -6,6 +6,15 @@ internal static class CliParser
     public const string CheckWithUpdateBaseline =
         "--check cannot be combined with --update-warnings-baseline: a check writes nothing. Update the baseline in a run without --check.";
 
+    /// <summary>The flags only <c>generate</c> takes; <c>inspect</c> writes nothing and gates nothing.</summary>
+    private static readonly HashSet<string> GenerateOnly = new(StringComparer.Ordinal)
+    {
+        "--out", "--warnings-as-errors", "--warnings-baseline", "--update-warnings-baseline", "--check",
+    };
+
+    /// <summary>The flags only <c>inspect</c> takes (#83).</summary>
+    private static readonly HashSet<string> InspectOnly = new(StringComparer.Ordinal) { "--explain", "--json" };
+
     public static ParsedCli Parse(string[] args)
     {
         var errors = new List<string>();
@@ -18,11 +27,10 @@ internal static class CliParser
         if (args.Any(a => a is "-h" or "--help"))
             return new ParsedCli(options with { Help = true }, errors);
 
-        // Command — must be `generate` in v1.
         var command = args[0];
-        if (command != "generate")
+        if (command is not ("generate" or "inspect"))
         {
-            errors.Add($"unknown command: '{command}' (expected 'generate').");
+            errors.Add($"unknown command: '{command}' (expected 'generate' or 'inspect').");
             return new ParsedCli(options, errors);
         }
 
@@ -34,9 +42,25 @@ internal static class CliParser
         string? warningsBaseline = null;
         var updateWarningsBaseline = false;
         var check = false;
+        var explain = false;
+        string? explainFilter = null;
+        var json = false;
 
         for (var i = 1; i < args.Length; i++)
         {
+            if (command == "inspect" && GenerateOnly.Contains(args[i]))
+            {
+                errors.Add($"{args[i]} applies to 'generate'; 'inspect' writes nothing.");
+                if (args[i] is "--out" or "--warnings-baseline" && i + 1 < args.Length)
+                    i++;
+                continue;
+            }
+            if (command == "generate" && InspectOnly.Contains(args[i]))
+            {
+                errors.Add($"{args[i]} applies to 'inspect': signweave inspect --explain [<symbol>] --project <csproj>.");
+                continue;
+            }
+
             switch (args[i])
             {
                 case "--project":
@@ -93,6 +117,15 @@ internal static class CliParser
                 case "--check":
                     check = true;
                     break;
+                case "--explain":
+                    explain = true;
+                    // An optional value: what to explain. A flag after it is the next option.
+                    if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                        explainFilter = args[++i];
+                    break;
+                case "--json":
+                    json = true;
+                    break;
                 default:
                     errors.Add($"unknown argument: '{args[i]}'.");
                     break;
@@ -105,10 +138,13 @@ internal static class CliParser
             errors.Add("--update-warnings-baseline requires --warnings-baseline <file>.");
         if (check && updateWarningsBaseline)
             errors.Add(CheckWithUpdateBaseline);
+        if (command == "inspect" && !explain)
+            errors.Add("inspect needs --explain: signweave inspect --explain [<symbol>] --project <csproj>.");
 
         return new ParsedCli(
             new CliOptions
             {
+                Command = command,
                 Project = project,
                 Target = target,
                 Out = output,
@@ -117,6 +153,9 @@ internal static class CliParser
                 WarningsBaseline = warningsBaseline,
                 UpdateWarningsBaseline = updateWarningsBaseline,
                 Check = check,
+                Explain = explain,
+                ExplainFilter = explainFilter,
+                Json = json,
             },
             errors);
     }

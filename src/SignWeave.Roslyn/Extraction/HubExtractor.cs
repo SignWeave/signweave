@@ -81,7 +81,11 @@ internal static class HubExtractor
         // (#253): the application does not start, and the client cannot call such a method.
         var unsupported = invocable.Where(m => WhyRefused(m) is not null).ToHashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
         foreach (var method in unsupported)
-            warnings?.Add(BuildRefusedMethodDiagnostic(hub, method, WhyRefused(method)!));
+        {
+            var refusal = BuildRefusedMethodDiagnostic(hub, method, WhyRefused(method)!);
+            warnings?.Add(refusal);
+            filter.Recorder?.Refused(method, refusal);
+        }
         invocable = invocable.Where(m => !unsupported.Contains(m)).ToList();
 
         // SignalR refuses to start an application whose hub has two methods of one name (#174):
@@ -92,7 +96,12 @@ internal static class HubExtractor
             .Where(g => g.Count() > 1)
             .ToList();
         foreach (var group in refused)
-            warnings?.Add(BuildDuplicateNameDiagnostic(hub, group.Key, group.ToList()));
+        {
+            var duplicate = BuildDuplicateNameDiagnostic(hub, group.Key, group.ToList());
+            warnings?.Add(duplicate);
+            foreach (var member in group)
+                filter.Recorder?.Refused(member, duplicate);
+        }
         var left = refused.SelectMany(g => g).ToHashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
 
         foreach (var member in invocable)
@@ -433,11 +442,13 @@ internal static class HubExtractor
             // reference, for which SignalR's typed client throws at the first use of Clients.
             if (WhyRefusedEvent(member) is { } why)
             {
-                warnings?.Add(BuildRefusedEventDiagnostic(hub, receiverInterface, member, why));
+                var refusal = BuildRefusedEventDiagnostic(hub, receiverInterface, member, why);
+                warnings?.Add(refusal);
+                filter.Recorder?.Refused(member, refusal);
                 continue;
             }
 
-            var built = BuildHubMethod(member, registry, filter, classDecision, forceVoidReturn: true);
+            var built = BuildHubMethod(member, registry, filter, classDecision, forceVoidReturn: true, recordFor: hub);
             if (built is not null)
                 methods.Add(built);
         }
@@ -448,7 +459,7 @@ internal static class HubExtractor
     private static HubMethod? BuildHubMethod(
         IMethodSymbol method, TypeRegistry registry, FilterContext filter, FilterDecision classDecision,
         bool forceVoidReturn = false, ICollection<SignWeaveDiagnostic>? warnings = null, INamedTypeSymbol? hub = null,
-        Analysis.ServiceRegistrations? services = null)
+        Analysis.ServiceRegistrations? services = null, INamedTypeSymbol? recordFor = null)
     {
         // Apply the method-level filter: a [ClientExclude] on this hub method (or an inherited
         // class-level exclude) skips it entirely — mirroring how an excluded hub returns null.
@@ -523,6 +534,7 @@ internal static class HubExtractor
         // it by, which is what the client invokes or subscribes to (#174).
         var clientName = methodDecision.RenamedTo ?? method.Name;
         var invocationName = InvocationName(method);
+        filter.Recorder?.HubMember(recordFor ?? hub ?? method.ContainingType, method, invocationName, isEvent: method.ContainingType.TypeKind == TypeKind.Interface);
 
         return new HubMethod
         {

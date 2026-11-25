@@ -920,6 +920,7 @@ internal static class RestExtractor
             Obsolete = ObsoleteReader.Read(method),
             Filter = filter.ToMetadata(operationDecision),
         };
+        filter.Recorder?.Operation(method, operation.Method, operation.Path);
         return (operation, ownArms.Any(a => a.BodyTypes.Count > 0), operationDecision.RenamedTo is not null);
     }
 

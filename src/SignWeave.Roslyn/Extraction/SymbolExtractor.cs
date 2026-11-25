@@ -88,10 +88,10 @@ public static class SymbolExtractor
 
         // Prepend workspace diagnostics so callers see them first.
         return options
-            .Select(o => ExtractCore(compilation, o, ownedAssemblies))
+            .Select(o => ExtractCore(compilation, o with { ProjectDirectory = o.ProjectDirectory ?? Path.GetDirectoryName(Path.GetFullPath(projectPath)) }, ownedAssemblies))
             .Select(r => workspaceDiagnosticWarnings.Count == 0
                 ? r
-                : new ExtractionResult(r.Model, workspaceDiagnosticWarnings.Concat(r.Diagnostics).ToList()))
+                : r with { Diagnostics = workspaceDiagnosticWarnings.Concat(r.Diagnostics).ToList() })
             .ToList();
     }
 
@@ -123,7 +123,8 @@ public static class SymbolExtractor
             warnings.Add(minimalApis);
 
         var registry = new TypeRegistry();
-        var filter = new FilterContext(options.Target, options.Config);
+        // Records the decisions only where they are to be explained (#83).
+        var filter = new FilterContext(options.Target, options.Config) { Recorder = options.Explain ? new FilterRecorder(options.ProjectDirectory) : null };
 
         // What the backend answers app-wide (ADR 0032). Without a controller no operation exists
         // that it could apply to, so nothing is read and nothing is reported.
@@ -265,7 +266,11 @@ public static class SymbolExtractor
         model = DanglingReferences.Repair(
             model, id => WhyMissing(id, registry, filter, compilation, ownedAssemblies), warnings);
 
-        return new ExtractionResult(model, warnings);
+        return new ExtractionResult(model, warnings)
+        {
+            Explanation = filter.Recorder?.Explain(
+                filter.TargetName, filter.Adapter, options.Config?.FindTarget(options.Target), model, restBySource, hubsBySource, discovery, warnings, compilation.Assembly),
+        };
     }
 
     private static string WhyMissing(
@@ -404,6 +409,9 @@ public static class SymbolExtractor
 /// <summary>The extracted model and the diagnostics reported on the way (ADR 0021).</summary>
 public sealed record ExtractionResult(Model Model, IReadOnlyList<SignWeaveDiagnostic> Diagnostics)
 {
+    /// <summary>Why each considered symbol is in the client or not; only with <see cref="ExtractionOptions.Explain"/> (#83).</summary>
+    public FilterExplanation? Explanation { get; init; }
+
     /// <summary>The diagnostics as <c>Subject: Message</c> lines, without their codes.</summary>
     public IReadOnlyList<string> Warnings => Diagnostics.Select(d => d.Text).ToList();
 }
