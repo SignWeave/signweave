@@ -44,9 +44,11 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 **SignWeave.** A polymorphic base is a union in the model, with the discriminator's property name and each variant's value. TypeScript gets a discriminated union (`({ $type: "text" } & TextContent) | …`) that narrows on the discriminator. The .NET client gets the same `[JsonPolymorphic]` and `[JsonDerivedType]` attributes. This holds for REST bodies and hub payloads alike.
 
-- A hierarchy whose discriminator property names differ fails generation ([ADR 0010](adr/0010-polymorphism-discriminator-uniformity.md)).
-- Shown by: [`PolymorphismAnalyzerTests`](../tests/SignWeave.Roslyn.Tests/Analysis/PolymorphismAnalyzerTests.cs), and the sample type [`PaymentMethod`](../samples/SampleBackend/Orders/PaymentMethod.cs), which every sample frontend sends when it places an order.
-- Open: a variant that is itself polymorphic gives a union that is not sound (#67).
+- A variant that is polymorphic itself, with a discriminator property of its own or the same one, is an arm with its own fields under the outer discriminator, and a union of its own where it is the declared type. A base that is not abstract is an arm without the discriminator: the server writes such a value as it is ([ADR 0010, addendum](adr/0010-polymorphism-discriminator-uniformity.md)).
+- A hierarchy System.Text.Json refuses (a listed type that does not derive from the base, a type or a discriminator listed twice, a discriminator named like a property) fails generation.
+- **Hubs write a result and an event's arguments by their runtime type**, so a variant that is polymorphic itself has its own discriminator there, or none. Such a hub method or event is left out, with `SW3020`. The .NET client of SignalR 8 writes an argument with its runtime type, without the discriminator of a variant; the generated .NET hub client passes a polymorphic argument in a wrapper that writes it as its declared type, flat hierarchies included.
+- Shown by: [`NestedPolymorphismPremiseTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/NestedPolymorphismPremiseTests.cs), [`PolymorphismAnalyzerTests`](../tests/SignWeave.Roslyn.Tests/Analysis/PolymorphismAnalyzerTests.cs), and the sample type [`PaymentMethod`](../samples/SampleBackend/Orders/PaymentMethod.cs), which every sample frontend sends when it places an order.
+- Not modelled: an interface as the polymorphic base is no type of the clients (`unknown`, `object`, with `SW4002`); integer discriminators.
 
 ## 5. Types that only a hub uses
 

@@ -51,7 +51,8 @@
         }
       ],
       BaseType: Microsoft.AspNetCore.Mvc.ProblemDetails,
-      SourceKind: Class
+      SourceKind: Class,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -152,7 +153,8 @@
         },
         MemberName: Extensions
       },
-      SourceKind: Class
+      SourceKind: Class,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -170,7 +172,8 @@
         }
       },
       BaseType: Microsoft.AspNetCore.Http.HttpValidationProblemDetails,
-      SourceKind: Class
+      SourceKind: Class,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -217,7 +220,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -264,7 +268,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -339,7 +344,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     }
   ],
   Hubs: [

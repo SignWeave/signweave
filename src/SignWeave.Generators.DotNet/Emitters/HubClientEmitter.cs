@@ -28,13 +28,16 @@ internal static class HubClientEmitter
     {
         var sb = new StringBuilder();
         var typeNames = TypeNameResolver.For(model);
+        var unions = PolymorphicBases(model);
         ObsoleteRendering.AppendPragmaSuppression(sb, model);
         foreach (var hub in model.Hubs)
         {
             AppendInterface(sb, hub, typeNames);
-            AppendClass(sb, hub, typeNames);
+            AppendClass(sb, hub, typeNames, unions);
         }
         AppendHandlerSubscription(sb);
+        if (PassesPolymorphicArguments(model, unions))
+            AppendDeclaredArgument(sb);
         return sb.ToString();
     }
 
@@ -75,7 +78,7 @@ internal static class HubClientEmitter
         sb.AppendLine("}").AppendLine();
     }
 
-    private static void AppendClass(StringBuilder sb, HubContract hub, TypeNameResolver typeNames)
+    private static void AppendClass(StringBuilder sb, HubContract hub, TypeNameResolver typeNames, HashSet<string> unions)
     {
         sb.Append("public sealed class ").Append(hub.Name).Append("HubClient : I").Append(hub.Name).Append("HubClient, global::System.IAsyncDisposable").AppendLine();
         sb.AppendLine("{");
@@ -174,7 +177,10 @@ internal static class HubClientEmitter
             sb.AppendLine("    {");
             sb.Append("        await ").Append(names.EnsureStarted).Append('(').Append(names.CancellationToken).AppendLine(").ConfigureAwait(false);");
 
-            var argList = method.Parameters.Count == 0 ? "" : ", " + string.Join(", ", method.Parameters.Select(p => CSharpIdentifier.Escape(p.Name)));
+            // An argument of a polymorphic declared type is passed so that the declared type writes
+            // it (#67): the JSON hub protocol of SignalR.Client 8 writes every argument with its
+            // runtime type, which leaves out the discriminator of a variant.
+            var argList = method.Parameters.Count == 0 ? "" : ", " + string.Join(", ", method.Parameters.Select(p => Argument(p, typeNames, unions)));
             if (method.ReturnType is null)
                 sb.Append("        await ").Append(names.Connection).Append(".InvokeAsync(\"").Append(method.InvocationName ?? method.Name).Append("\"").Append(argList)
                   .Append(", ").Append(names.CancellationToken).AppendLine(").ConfigureAwait(false);");
@@ -205,6 +211,66 @@ internal static class HubClientEmitter
         }
 
         sb.AppendLine("}").AppendLine();
+    }
+
+    /// <summary>A hub method's argument as it is passed to SignalR: a value of a polymorphic declared type wrapped (#67).</summary>
+    private static string Argument(HubParameter parameter, TypeNameResolver typeNames, HashSet<string> unions)
+    {
+        var name = CSharpIdentifier.Escape(parameter.Name);
+        if (parameter.Type is not NamedTypeRef named || !unions.Contains(named.Target.Value))
+            return name;
+
+        var declared = CSharpTypeRenderer.Render(parameter.Type, typeNames);
+        return parameter.IsNullable
+            ? $"({name} is null ? null : new DeclaredArgument<{declared}>({name}))"
+            : $"new DeclaredArgument<{declared}>({name})";
+    }
+
+    /// <summary>The records that are the base of a polymorphic union, by id.</summary>
+    private static HashSet<string> PolymorphicBases(Model model)
+        => model.Types.OfType<UnionType>()
+            .Select(u => u.Id.Value.EndsWith(":union", StringComparison.Ordinal) ? u.Id.Value[..^":union".Length] : u.Id.Value)
+            .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Whether a hub method of the model passes an argument of a polymorphic declared type.</summary>
+    private static bool PassesPolymorphicArguments(Model model, HashSet<string> unions)
+        => model.Hubs.SelectMany(h => h.ServerMethods).SelectMany(m => m.Parameters)
+            .Any(p => p.Type is NamedTypeRef named && unions.Contains(named.Target.Value));
+
+    /// <summary>
+    /// A value that the serializer writes with its declared type <c>T</c> whatever its runtime type
+    /// is, with the discriminator of a polymorphic <c>T</c> (#67). The JSON hub protocol of
+    /// SignalR.Client 8 serializes an argument with <c>GetType()</c>; for this wrapper that is the
+    /// wrapper, whose converter writes the value as a <c>T</c>.
+    /// </summary>
+    private static void AppendDeclaredArgument(StringBuilder sb)
+    {
+        sb.AppendLine("/// <summary>A hub method's argument that is written as its declared type, so that a polymorphic type has its discriminator.</summary>");
+        sb.AppendLine("[global::System.Text.Json.Serialization.JsonConverter(typeof(DeclaredArgumentConverterFactory))]");
+        sb.AppendLine("internal sealed class DeclaredArgument<T>");
+        sb.AppendLine("{");
+        sb.AppendLine("    public DeclaredArgument(T value) { Value = value; }");
+        sb.AppendLine("    public T Value { get; }");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("internal sealed class DeclaredArgumentConverterFactory : global::System.Text.Json.Serialization.JsonConverterFactory");
+        sb.AppendLine("{");
+        sb.AppendLine("    public override bool CanConvert(global::System.Type typeToConvert)");
+        sb.AppendLine("        => typeToConvert.IsGenericType && typeToConvert.GetGenericTypeDefinition() == typeof(DeclaredArgument<>);");
+        sb.AppendLine();
+        sb.AppendLine("    public override global::System.Text.Json.Serialization.JsonConverter CreateConverter(global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)");
+        sb.AppendLine("        => (global::System.Text.Json.Serialization.JsonConverter)global::System.Activator.CreateInstance(typeof(DeclaredArgumentConverter<>).MakeGenericType(typeToConvert.GetGenericArguments()[0]))!;");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("internal sealed class DeclaredArgumentConverter<T> : global::System.Text.Json.Serialization.JsonConverter<DeclaredArgument<T>>");
+        sb.AppendLine("{");
+        sb.AppendLine("    public override DeclaredArgument<T> Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)");
+        sb.AppendLine("        => new DeclaredArgument<T>(global::System.Text.Json.JsonSerializer.Deserialize<T>(ref reader, options)!);");
+        sb.AppendLine();
+        sb.AppendLine("    public override void Write(global::System.Text.Json.Utf8JsonWriter writer, DeclaredArgument<T> value, global::System.Text.Json.JsonSerializerOptions options)");
+        sb.AppendLine("        => global::System.Text.Json.JsonSerializer.Serialize(writer, value.Value, options);");
+        sb.AppendLine("}");
+        sb.AppendLine();
     }
 
     private static void AppendHandlerSubscription(StringBuilder sb)

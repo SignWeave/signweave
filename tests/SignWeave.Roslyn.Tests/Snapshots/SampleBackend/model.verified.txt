@@ -51,7 +51,8 @@
         }
       ],
       BaseType: Microsoft.AspNetCore.Mvc.ProblemDetails,
-      SourceKind: Class
+      SourceKind: Class,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -152,7 +153,8 @@
         },
         MemberName: Extensions
       },
-      SourceKind: Class
+      SourceKind: Class,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -170,7 +172,8 @@
         }
       },
       BaseType: Microsoft.AspNetCore.Http.HttpValidationProblemDetails,
-      SourceKind: Class
+      SourceKind: Class,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -259,7 +262,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -316,7 +320,8 @@
           Name: T
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -425,7 +430,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: EnumType,
@@ -524,7 +530,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -558,7 +565,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -591,7 +599,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -639,7 +648,8 @@
         }
       ],
       BaseType: SampleBackend.Orders.PaymentMethod,
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -657,7 +667,8 @@
         }
       },
       BaseType: SampleBackend.Orders.PaymentMethod,
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -808,7 +819,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -883,7 +895,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -930,7 +943,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: EnumType,
@@ -1000,7 +1014,8 @@
           }
         }
       },
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: true
     },
     {
       $type: UnionType,
@@ -1023,7 +1038,8 @@
           card: SampleBackend.Orders.CardPayment,
           cash: SampleBackend.Orders.CashPayment,
           wallet: SampleBackend.Orders.WalletPayment
-        }
+        },
+        IgnoresUnrecognizedDiscriminators: false
       },
       Variants: [
         {
@@ -1118,7 +1134,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -1152,7 +1169,8 @@
         }
       ],
       BaseType: SampleBackend.Orders.PaymentMethod,
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -1235,7 +1253,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: EnumType,
@@ -1364,7 +1383,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -1445,7 +1465,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -1507,7 +1528,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -1568,7 +1590,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -1657,7 +1680,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     },
     {
       $type: RecordType,
@@ -1746,7 +1770,8 @@
           Filter: {}
         }
       ],
-      SourceKind: Record
+      SourceKind: Record,
+      IsAbstract: false
     }
   ],
   Hubs: [

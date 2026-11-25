@@ -51,20 +51,8 @@ internal static class SchemaEmitter
         // emitting the base record as an interface would produce TS2300
         // duplicate identifier. Collect those bases and skip them below.
         var shadowedBases = new HashSet<string>(StringComparer.Ordinal);
-        // Variant TypeId → base TypeId (without the ":union" suffix), so a variant's
-        // interface can be extended with the base's own fields — a union base with its
-        // own fields (e.g. a shared `invocationId`) is otherwise invisible to every variant
-        // interface, since each variant's RecordType.Fields only holds its *own* members.
-        var baseOfVariant = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var union in model.Types.OfType<UnionType>())
-        {
-            var value = union.Id.Value;
-            var baseId = value.EndsWith(":union", StringComparison.Ordinal) ? value[..^":union".Length] : value;
-            shadowedBases.Add(baseId);
-
-            foreach (var variant in union.Variants)
-                baseOfVariant[variant.Target.Value] = baseId;
-        }
+            shadowedBases.Add(StripUnionSuffix(union.Id.Value));
 
         // Map every record's own id to its RecordType, so a variant can look up its base's
         // *own* fields.
@@ -74,13 +62,24 @@ internal static class SchemaEmitter
         var enumsById = model.Types.OfType<EnumType>()
             .ToDictionary(e => e.Id.Value, e => e, StringComparer.Ordinal);
 
-        // Plain (non-polymorphic) inheritance has the same problem: RecordType.Fields holds only
-        // the record's own members, so the base chain's fields are merged in the same way (#92).
+        // Record TypeId → the TypeId of its base, so a record's interface has the fields of its
+        // whole base chain: RecordType.Fields holds only the record's own members (#92). The chain
+        // is the records' own: a variant of a union whose variant is a union itself has two
+        // unions above it and one base, the nearer (#67).
+        var baseOfVariant = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var record in recordsById.Values)
         {
             if (record.BaseType is { } plainBase && recordsById.ContainsKey(plainBase.Value))
                 baseOfVariant.TryAdd(record.Id.Value, plainBase.Value);
         }
+
+        foreach (var union in model.Types.OfType<UnionType>())
+        {
+            foreach (var variant in union.Variants)
+                baseOfVariant.TryAdd(variant.Target.Value, StripUnionSuffix(union.Id.Value));
+        }
+
+        var unions = new UnionShapes(shadowedBases, recordsById, baseOfVariant, enumsById, ownedIds, typeNames, model);
 
         foreach (var type in model.Types)
         {
@@ -99,7 +98,7 @@ internal static class SchemaEmitter
                     break;
                 case UnionType union:
                     foreach (var direction in ShapesOf(union, typeNames))
-                        AppendUnion(sb, union, direction, typeNames);
+                        AppendUnion(sb, union, direction, typeNames, unions);
                     break;
                 case AliasType alias:
                     foreach (var direction in ShapesOf(alias, typeNames))
@@ -165,12 +164,7 @@ internal static class SchemaEmitter
         foreach (var field in allFields.Where(f => TypeShapes.IsIn(f, direction)))
         {
             DocComments.Append(sb, WithBytesNote(field.XmlDoc, field.Type), obsolete: null, indent: "    ");
-            // A wire name is whatever the backend says, not always an identifier (#210).
-            var nameOut = TsSyntax.Key(Naming.FieldName(field, propertyNaming));
-            var typeExpr = EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds, direction);
-            var optionalMark = TypeShapes.IsOptionalIn(field, direction) ? "?" : "";
-            var nullSuffix = field.IsNullable ? " | null" : "";
-            sb.Append("    ").Append(nameOut).Append(optionalMark).Append(": ").Append(typeExpr).Append(nullSuffix).AppendLine(";");
+            sb.Append("    ").Append(FieldMember(field, direction, propertyNaming, typeNames, ownedIds, enumsById)).AppendLine(";");
         }
 
         // Additional properties (ADR 0016) sit at the top level of the JSON object. The client
@@ -320,25 +314,84 @@ internal static class SchemaEmitter
         }
     }
 
-    private static void AppendUnion(StringBuilder sb, UnionType union, TypeDirections direction, TypeNameResolver typeNames)
+    /// <summary>
+    /// A union of the shapes its discriminators stand for (ADR 0010, addendum). The serializer
+    /// writes a variant with its own fields, under the discriminator of the declared base, so an
+    /// arm is the variant's interface, or, for a variant that is a union itself, that variant's
+    /// own record shape: it is written as itself there, never with its own variants'
+    /// discriminators. A base that can be a value of its own (not abstract, or falling back to
+    /// itself for a type it does not list) is an arm without the discriminator.
+    /// </summary>
+    private static void AppendUnion(StringBuilder sb, UnionType union, TypeDirections direction, TypeNameResolver typeNames, UnionShapes shapes)
     {
         DocComments.Append(sb, union.XmlDoc, union.Obsolete);
         var name = typeNames.Resolve(union.Id, direction);
+        var property = TsSyntax.Key(union.Discriminator.PropertyName);
 
-        sb.Append("export type ").Append(name).Append(" =");
-
-        var first = true;
-        foreach (var variant in union.Variants)
+        var arms = union.Variants
+            .Select(variant => $"({{ {property}: {TsSyntax.Quoted(variant.Discriminator)} }} & {shapes.Arm(variant.Target, direction)})")
+            .ToList();
+        var baseId = StripUnionSuffix(union.Id.Value);
+        if (shapes.Record(baseId) is { } head
+            && (!head.IsAbstract || union.Discriminator.UnknownDerivedTypes != UnknownDerivedTypeHandling.FailSerialization)
+            && union.Variants.All(v => v.Target.Value != baseId))
         {
-            sb.AppendLine();
-            sb.Append(first ? "    " : "    | ");
-            sb.Append("({ ").Append(TsSyntax.Key(union.Discriminator.PropertyName)).Append(": ").Append(TsSyntax.Quoted(variant.Discriminator)).Append(" } & ");
-            sb.Append(typeNames.Resolve(variant.Target, direction));
-            sb.Append(')');
-            first = false;
+            arms.Add($"({{ {property}?: undefined }} & {shapes.Inline(head, direction)})");
         }
 
+        sb.Append("export type ").Append(name).Append(" =");
+        for (var i = 0; i < arms.Count; i++)
+            sb.AppendLine().Append(i == 0 ? "    " : "    | ").Append(arms[i]);
         sb.AppendLine(";").AppendLine();
+    }
+
+    private static string StripUnionSuffix(string id) => id.EndsWith(":union", StringComparison.Ordinal) ? id[..^":union".Length] : id;
+
+    /// <summary>The shapes the arms of a union name.</summary>
+    private sealed class UnionShapes(
+        HashSet<string> shadowedBases,
+        IReadOnlyDictionary<string, RecordType> recordsById,
+        IReadOnlyDictionary<string, string> baseOfVariant,
+        IReadOnlyDictionary<string, EnumType> enumsById,
+        HashSet<TypeId> ownedIds,
+        TypeNameResolver typeNames,
+        Model model)
+    {
+        public RecordType? Record(string id) => recordsById.GetValueOrDefault(id);
+
+        /// <summary>A variant's interface, or the record shape of a variant that is a union itself.</summary>
+        public string Arm(TypeId variant, TypeDirections direction)
+            => shadowedBases.Contains(variant.Value) && Record(variant.Value) is { } record
+                ? Inline(record, direction)
+                : typeNames.Resolve(variant, direction);
+
+        /// <summary>The record's fields, those of its base chain included, as an object type.</summary>
+        public string Inline(RecordType record, TypeDirections direction)
+        {
+            var naming = model.Serialization.Of(record).PropertyNaming;
+            var baseFields = baseOfVariant.TryGetValue(record.Id.Value, out var baseTypeId)
+                ? GetBaseFields(baseTypeId, baseOfVariant, recordsById)
+                : [];
+            var members = TypeShapes.Merge(baseFields.Concat(record.Fields))
+                .Where(f => TypeShapes.IsIn(f, direction))
+                .Select(f => FieldMember(f, direction, naming, typeNames, ownedIds, enumsById))
+                .ToList();
+            if (FindAdditionalProperties(record, baseOfVariant, recordsById) is { } extra)
+                members.Add("[key: string]: " + TypeRenderer.Render(extra.ValueType, typeNames, ownedIds, direction));
+            return members.Count == 0 ? "{}" : "{ " + string.Join("; ", members) + " }";
+        }
+    }
+
+    /// <summary>A field as a member of an object type: <c>name?: type | null</c>.</summary>
+    private static string FieldMember(
+        FieldShape field, TypeDirections direction, NamingConvention propertyNaming, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, IReadOnlyDictionary<string, EnumType> enumsById)
+    {
+        // A wire name is whatever the backend says, not always an identifier (#210).
+        var nameOut = TsSyntax.Key(Naming.FieldName(field, propertyNaming));
+        var typeExpr = EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds, direction);
+        var optionalMark = TypeShapes.IsOptionalIn(field, direction) ? "?" : "";
+        var nullSuffix = field.IsNullable ? " | null" : "";
+        return $"{nameOut}{optionalMark}: {typeExpr}{nullSuffix}";
     }
 
     private static void AppendAlias(StringBuilder sb, AliasType alias, TypeDirections direction, TypeNameResolver typeNames, HashSet<TypeId> ownedIds)

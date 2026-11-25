@@ -105,25 +105,92 @@ public sealed class PolymorphismAnalyzerTests
     }
 
     [Fact]
-    public void Throws_When_Variant_Overrides_Discriminator_Property_Name_With_Different_Value()
+    public void A_Variant_That_Is_Polymorphic_With_A_Property_Name_Of_Its_Own_Is_A_Variant_Like_Any_Other()
     {
+        // #67: the property name belongs to the declared base; each level writes its own
+        // (NestedPolymorphismPremiseTests). ADR 0010 refused this.
         var symbol = LoadType("""
             using System.Text.Json.Serialization;
 
             [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
-            [JsonDerivedType(typeof(BadVariant), "bad")]
+            [JsonDerivedType(typeof(Inner), "inner")]
             public abstract record Conflict;
 
             [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
-            public sealed record BadVariant : Conflict;
+            [JsonDerivedType(typeof(Leaf), "leaf")]
+            public record Inner : Conflict;
+
+            public sealed record Leaf : Inner;
             """);
 
-        var ex = Assert.Throws<ExtractionException>(
-            () => PolymorphismAnalyzer.Analyze(symbol));
+        var result = PolymorphismAnalyzer.Analyze(symbol);
 
-        Assert.Contains("type", ex.Message);
-        Assert.Contains("kind", ex.Message);
-        Assert.Contains("ADR 0010", ex.Message);
+        Assert.Equal("type", result!.DiscriminatorPropertyName);
+        Assert.Equal("Inner", Assert.Single(result.Variants).VariantType.Name);
+    }
+
+    [Fact]
+    public void The_Handling_Of_Unknown_Types_And_Discriminators_Is_Read()
+    {
+        var symbol = LoadType("""
+            using System.Text.Json.Serialization;
+
+            [JsonPolymorphic(UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FallBackToNearestAncestor, IgnoreUnrecognizedTypeDiscriminators = true)]
+            [JsonDerivedType(typeof(A), "a")]
+            public record Base;
+
+            public sealed record A : Base;
+            """);
+
+        var result = PolymorphismAnalyzer.Analyze(symbol)!;
+
+        Assert.Equal(SignWeave.Core.IR.UnknownDerivedTypeHandling.FallBackToNearestAncestor, result.UnknownDerivedTypes);
+        Assert.True(result.IgnoresUnrecognizedDiscriminators);
+    }
+
+    [Theory]
+    // The derived type is no subtype of the base.
+    [InlineData("[JsonDerivedType(typeof(Stranger), \"s\")]", "public sealed record Stranger;", "Stranger", "derive")]
+    // Two types with one discriminator.
+    [InlineData("[JsonDerivedType(typeof(A), \"x\")][JsonDerivedType(typeof(B), \"x\")]", "public sealed record A : Conflict; public sealed record B : Conflict;", "'x'", "twice")]
+    // One type listed twice.
+    [InlineData("[JsonDerivedType(typeof(A), \"a\")][JsonDerivedType(typeof(A), \"b\")]", "public sealed record A : Conflict;", "Test.A", "twice")]
+    public void A_Hierarchy_The_Serializer_Refuses_Is_Refused(string derived, string types, string named, string why)
+    {
+        var symbol = LoadType($$"""
+            using System.Text.Json.Serialization;
+
+            [JsonPolymorphic]
+            {{derived}}
+            public abstract record Conflict;
+
+            {{types}}
+            """);
+
+        var ex = Assert.Throws<ExtractionException>(() => PolymorphismAnalyzer.Analyze(symbol));
+
+        Assert.Contains("Test.Conflict", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(named, ex.Message, StringComparison.Ordinal);
+        Assert.Contains(why, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_Discriminator_Named_Like_A_Property_Is_Refused()
+    {
+        var symbol = LoadType("""
+            using System.Text.Json.Serialization;
+
+            [JsonPolymorphic(TypeDiscriminatorPropertyName = "label")]
+            [JsonDerivedType(typeof(A), "a")]
+            public abstract record Conflict;
+
+            public sealed record A(string Label) : Conflict;
+            """);
+
+        var ex = Assert.Throws<ExtractionException>(() => PolymorphismAnalyzer.Analyze(symbol, p => p.Name.ToLowerInvariant()));
+
+        Assert.Contains("'label'", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Test.A.Label", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

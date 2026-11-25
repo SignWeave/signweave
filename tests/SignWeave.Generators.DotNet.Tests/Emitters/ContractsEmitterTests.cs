@@ -298,6 +298,7 @@ public sealed class ContractsEmitterTests
             Name = "Payment",
             Filter = FilterMetadata.Empty,
             SourceKind = RecordSourceKind.Record,
+            IsAbstract = true,
             Fields = [],
         };
         var cardRecord = new RecordType
@@ -364,6 +365,7 @@ public sealed class ContractsEmitterTests
             Name = "JobCommand",
             Filter = FilterMetadata.Empty,
             SourceKind = RecordSourceKind.Record,
+            IsAbstract = true,
             Fields = [new FieldShape { Name = "JobId", Type = new PrimitiveRef(PrimitiveKind.Guid), IsRequired = true, Filter = FilterMetadata.Empty }],
         };
         var printRecord = new RecordType
@@ -413,6 +415,7 @@ public sealed class ContractsEmitterTests
             Name = "BlockContent",
             Filter = FilterMetadata.Empty,
             SourceKind = RecordSourceKind.Record,
+            IsAbstract = true,
             Fields = [],
         };
         var variantRecord = new RecordType

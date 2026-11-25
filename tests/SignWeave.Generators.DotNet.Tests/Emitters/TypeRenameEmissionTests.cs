@@ -189,6 +189,7 @@ public sealed class TypeRenameEmissionTests
             Name = "BShape",
             Filter = FilterMetadata.Empty,
             SourceKind = RecordSourceKind.Record,
+            IsAbstract = true,
             Fields = [],
         };
         var circle = new RecordType

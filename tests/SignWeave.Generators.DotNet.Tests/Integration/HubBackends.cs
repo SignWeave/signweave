@@ -502,6 +502,78 @@ internal static class HubBackends
 
         """ + OrderPayloads;
 
+    /// <summary>
+    /// #67: a polymorphic hierarchy whose variant is polymorphic itself, with a discriminator
+    /// property of its own and a value of its own; reached through the fields of a payload, and
+    /// as a hub method's result and an event's parameter, which SignalR writes by the value's
+    /// runtime type.
+    /// </summary>
+    public const string NestedPolymorphism = Prelude + """
+        using System.Text.Json.Serialization;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<ShapesHub>("/hubs/shapes");
+        }
+
+        [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+        [JsonDerivedType(typeof(Mid), "mid")]
+        [JsonDerivedType(typeof(Leaf), "leaf")]
+        public abstract record Base(int A);
+
+        [JsonPolymorphic(TypeDiscriminatorPropertyName = "sub")]
+        [JsonDerivedType(typeof(Leaf), "leaf")]
+        public record Mid(int A, int M) : Base(A);
+
+        public sealed record Leaf(int A, int M, int L) : Mid(A, M);
+
+        public record Holder(Base Item, Mid Middle, IReadOnlyList<Base> Items);
+
+        public interface IShapesClient
+        {
+            Task Pushed(Base value);
+            Task Held(Holder holder);
+        }
+
+        public class ShapesHub : Hub<IShapesClient>
+        {
+            public Holder Get() => new(new Leaf(1, 2, 3), new Mid(4, 5), [new Mid(6, 7), new Leaf(8, 9, 10)]);
+            public Holder Echo(Holder holder) => holder;
+            public Base Top() => new Leaf(1, 2, 3);
+            public string Read(Base value) => value.ToString();
+        }
+        """;
+
+    /// <summary>#67: a flat polymorphic hierarchy as a hub method's parameter and result.</summary>
+    public const string FlatPolymorphism = Prelude + """
+        using System.Text.Json.Serialization;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<ZooHub>("/hubs/zoo");
+        }
+
+        [JsonPolymorphic]
+        [JsonDerivedType(typeof(Dog), "dog")]
+        [JsonDerivedType(typeof(Cat), "cat")]
+        public abstract record Animal(string Name);
+
+        public sealed record Dog(string Name, bool Barks) : Animal(Name);
+
+        public sealed record Cat(string Name, int Lives) : Animal(Name);
+
+        public interface INone { }
+
+        [HubReceiver(typeof(INone))]
+        public class ZooHub : Hub
+        {
+            public Animal EchoAnimal(Animal animal) => animal;
+            public string Describe(Animal animal, IReadOnlyList<Animal> others) => $"{animal} + {others.Count}";
+        }
+        """;
+
     /// <summary>#62: a backend with hubs and without controllers, on the framework's defaults.</summary>
     public const string HubsOnlyJson = Prelude + """
         public static class Startup

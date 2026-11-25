@@ -54,7 +54,7 @@ internal static class TypeGraphWalker
                     break;
 
                 case TypeKind.Class or TypeKind.Struct when current.IsRecord || current.TypeKind is TypeKind.Class or TypeKind.Struct:
-                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, own, serialization.Rest.DefaultIgnoreCondition);
+                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, own, serialization.Rest.DefaultIgnoreCondition, serialization.Rest.PropertyNaming);
                     break;
             }
 
@@ -83,7 +83,8 @@ internal static class TypeGraphWalker
         FilterContext filter,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
         ICollection<SignWeaveDiagnostic>? warnings,
-        IgnoreCondition ignoreCondition)
+        IgnoreCondition ignoreCondition,
+        NamingConvention propertyNaming)
     {
         // Apply filter: skip excluded types entirely.
         var decision = filter.Resolve(type);
@@ -184,11 +185,12 @@ internal static class TypeGraphWalker
             BaseType = baseId,
             AdditionalProperties = additionalProperties,
             SourceKind = recordSourceKind,
+            IsAbstract = type.IsAbstract,
         };
         registry.Register(recordDef);
 
         // If polymorphic, also emit a UnionType (with a :union suffix on the id).
-        var unionInfo = PolymorphismAnalyzer.Analyze(type);
+        var unionInfo = PolymorphismAnalyzer.Analyze(type, property => WireName(property, propertyNaming));
         if (unionInfo is not null)
         {
             var variantMapping = new Dictionary<string, TypeId>(StringComparer.Ordinal);
@@ -218,6 +220,8 @@ internal static class TypeGraphWalker
                 {
                     PropertyName = unionInfo.DiscriminatorPropertyName,
                     Mapping = variantMapping,
+                    UnknownDerivedTypes = unionInfo.UnknownDerivedTypes,
+                    IgnoresUnrecognizedDiscriminators = unionInfo.IgnoresUnrecognizedDiscriminators,
                 },
                 Variants = variants,
             };
@@ -226,6 +230,13 @@ internal static class TypeGraphWalker
     }
 
     private const string JsonExtensionDataAttribute = "System.Text.Json.Serialization.JsonExtensionDataAttribute";
+
+    /// <summary>A property's name in the JSON: its <c>[JsonPropertyName]</c>, else the naming policy's.</summary>
+    private static string WireName(IPropertySymbol property, NamingConvention naming)
+        => property.GetAttributes()
+               .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonPropertyNameAttribute")
+               ?.ConstructorArguments.FirstOrDefault().Value as string
+           ?? JsonNaming.Apply(property.Name, naming);
 
     /// <summary>
     /// Maps a <c>[JsonExtensionData]</c> member onto the record's additional properties (#49,

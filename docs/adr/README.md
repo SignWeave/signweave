@@ -44,7 +44,7 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0007 — Frontend-framework adapters compose on top of the TypeScript adapter](0007-adapter-composition.md)
 - [ADR 0008 — SignalR hubs must use `Hub<TClient>` or be annotated with `[HubReceiver]`](0008-signalr-hub-tclient-required.md)
 - [ADR 0009 — Enum naming policy is detected by parsing `Program.cs`](0009-enum-naming-from-programcs.md)
-- [ADR 0010 — Polymorphic types with non-uniform discriminator property names are a validator error](0010-polymorphism-discriminator-uniformity.md)
+- [ADR 0010 — Polymorphic types with non-uniform discriminator property names are a validator error](0010-polymorphism-discriminator-uniformity.md) (premise corrected by its addendum: nested hierarchies are modelled)
 - [ADR 0011 — MSBuild integration model](0011-msbuild-integration-model.md)
 - [ADR 0012 — The .NET adapter emits a unified-client façade](0012-dotnet-unified-client-facade.md)
 - [ADR 0013 — Multi-status REST responses as discriminated results](0013-multistatus-rest-responses.md)

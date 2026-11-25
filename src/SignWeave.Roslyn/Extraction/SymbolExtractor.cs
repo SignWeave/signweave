@@ -160,7 +160,8 @@ public static class SymbolExtractor
         var hubsBySource = discovery.Hubs
             .Select(h => (SourceName: h.HubClass.ToDisplayString(), Hub: HubExtractor.Extract(h, registry, filter, warnings)))
             .Where(h => h.Hub is not null)
-            .Select(h => (h.SourceName, Hub: h.Hub!))
+            // What SignalR writes by its runtime type with another discriminator is left out (#67).
+            .Select(h => (h.SourceName, Hub: HubPolymorphicPayloads.Apply(h.Hub!, h.SourceName[(h.SourceName.LastIndexOf('.') + 1)..], registry, warnings)))
             // Likewise a hub with nothing to call and nothing to receive: no client, no connection (#118).
             .Where(h => h.Hub.ServerMethods.Count + h.Hub.ReceiverMethods.Count > 0)
             .OrderBy(h => h.Hub.Name, StringComparer.Ordinal)

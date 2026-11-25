@@ -53,27 +53,27 @@ internal static class ContractsEmitter
         var unionByBaseId = model.Types.OfType<UnionType>()
             .ToDictionary(u => StripUnionSuffix(u.Id.Value), u => u, StringComparer.Ordinal);
 
-        // Build a quick map: variant TypeId → base TypeId, so we can emit `: BaseType`
-        // on derived records.
-        var baseOfVariant = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var union in model.Types.OfType<UnionType>())
-        {
-            foreach (var variant in union.Variants)
-                baseOfVariant[variant.Target.Value] = StripUnionSuffix(union.Id.Value);
-        }
-
         // Map every record's own id to its RecordType, so a variant can look up its base's
         // *own* fields (needed to forward them through the base constructor call — see
         // AppendRecord/GetBaseForwardedFields).
         var recordsById = model.Types.OfType<RecordType>()
             .ToDictionary(r => r.Id.Value, r => r, StringComparer.Ordinal);
 
-        // Plain (non-polymorphic) inheritance: derived records inherit and forward exactly like
-        // union variants do, so they share the map (#92).
+        // Record TypeId → base TypeId, so we can emit `: BaseType` on derived records. The base is
+        // the record's own: a variant of two unions (a variant of a variant that is a union
+        // itself) derives from the nearer one, as in the backend, which System.Text.Json requires
+        // of every type a [JsonDerivedType] lists (#67). Plain inheritance shares the map (#92).
+        var baseOfVariant = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var record in recordsById.Values)
         {
             if (record.BaseType is { } plainBase && recordsById.ContainsKey(plainBase.Value))
                 baseOfVariant.TryAdd(record.Id.Value, plainBase.Value);
+        }
+
+        foreach (var union in model.Types.OfType<UnionType>())
+        {
+            foreach (var variant in union.Variants)
+                baseOfVariant.TryAdd(variant.Target.Value, StripUnionSuffix(union.Id.Value));
         }
 
         foreach (var type in model.Types)
@@ -116,7 +116,13 @@ internal static class ContractsEmitter
         {
             // Both are whatever the backend's attributes say, so they are escaped (#210).
             sb.Append("[global::System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = ")
-              .Append(CSharpLiteral.String(union.Discriminator.PropertyName)).AppendLine(")]");
+              .Append(CSharpLiteral.String(union.Discriminator.PropertyName));
+            // What the server does with a type or a discriminator it does not list (ADR 0010, addendum).
+            if (union.Discriminator.UnknownDerivedTypes != UnknownDerivedTypeHandling.FailSerialization)
+                sb.Append(", UnknownDerivedTypeHandling = global::System.Text.Json.Serialization.JsonUnknownDerivedTypeHandling.").Append(union.Discriminator.UnknownDerivedTypes);
+            if (union.Discriminator.IgnoresUnrecognizedDiscriminators)
+                sb.Append(", IgnoreUnrecognizedTypeDiscriminators = true");
+            sb.AppendLine(")]");
 
             foreach (var variant in union.Variants)
             {
@@ -129,9 +135,11 @@ internal static class ContractsEmitter
         }
 
         var name = typeNames.Resolve(record.Id);
-        // A polymorphic base is abstract; a plain base stays instantiable but can't be sealed;
-        // every other record is sealed.
-        var modifier = unionByBaseId.ContainsKey(record.Id.Value) ? "abstract "
+        // A polymorphic base is abstract where the backend's is: one that is not is a value of
+        // its own, which the server writes without a discriminator (#67). Any other base stays
+        // instantiable but can't be sealed; every other record is sealed.
+        var modifier = unionByBaseId.ContainsKey(record.Id.Value) && record.IsAbstract ? "abstract "
+            : unionByBaseId.ContainsKey(record.Id.Value) ? ""
             : baseOfVariant.Values.Contains(record.Id.Value, StringComparer.Ordinal) ? ""
             : "sealed ";
 

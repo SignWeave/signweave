@@ -99,6 +99,13 @@ public sealed record RecordType : TypeDefinition
     public AdditionalProperties? AdditionalProperties { get; init; }
 
     public required RecordSourceKind SourceKind { get; init; }
+
+    /// <summary>
+    /// The source type is <c>abstract</c>: no value of exactly this type exists. A polymorphic
+    /// base that is not abstract is a value of its own, which the serializer writes without a
+    /// discriminator unless it lists itself (ADR 0010, addendum).
+    /// </summary>
+    public bool IsAbstract { get; init; }
 }
 
 /// <summary>A named enum with wire-format metadata.</summary>
@@ -319,6 +326,33 @@ public sealed record DiscriminatorStrategy
 
     /// <summary>Maps wire discriminator string to the variant type id.</summary>
     public required IReadOnlyDictionary<string, TypeId> Mapping { get; init; }
+
+    /// <summary>
+    /// What the serializer does with a value of a derived type the base does not list
+    /// (<c>JsonPolymorphic.UnknownDerivedTypeHandling</c>). Unless it fails, it writes the base's
+    /// own shape, or that of the nearest listed ancestor, so a payload can be the base without a
+    /// discriminator (ADR 0010, addendum).
+    /// </summary>
+    public UnknownDerivedTypeHandling UnknownDerivedTypes { get; init; }
+
+    /// <summary>
+    /// The serializer reads a discriminator the base does not list as the base itself
+    /// (<c>JsonPolymorphic.IgnoreUnrecognizedTypeDiscriminators</c>), where it fails otherwise.
+    /// </summary>
+    public bool IgnoresUnrecognizedDiscriminators { get; init; }
+}
+
+/// <summary><c>System.Text.Json.Serialization.JsonUnknownDerivedTypeHandling</c>.</summary>
+public enum UnknownDerivedTypeHandling
+{
+    /// <summary>Writing a value of a type the base does not list fails.</summary>
+    FailSerialization,
+
+    /// <summary>It is written as the base, without a discriminator.</summary>
+    FallBackToBaseType,
+
+    /// <summary>It is written as its nearest listed ancestor, or as the base where it has none.</summary>
+    FallBackToNearestAncestor,
 }
 
 public sealed record UnionVariant
