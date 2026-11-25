@@ -133,6 +133,20 @@ A generic hub method (`Task<T> Echo<T>(T value)`) and one with a parameter passe
 1. **Such a method is left out of the client with `SW3004`,** which now stands for every method SignalR refuses: two of one name, a generic method, a parameter passed by reference. Its message says which and quotes SignalR. The other methods stay, as for two of one name.
 2. **Not covered:** a receiver interface's events. SignalR builds the typed client proxy without complaint for a generic event, and fails at the first `Clients` access for one with a parameter passed by reference; the clients still get both.
 
+## Addendum (2026-11-25): events no client can subscribe to (#258)
+
+The addendum for #253 left a receiver interface's events out of its rule, and the clients of a generic event did not compile (TypeScript: `Cannot find name 'T'`; .NET: CS0246). `RefusedReceiverEventPremiseTests` hosts a `Hub<T>` whose interface has such an event; the hub is mapped and connected to in each case:
+
+| The event | SignalR |
+|---|---|
+| `Task Notify<T>(T value)` | sends `Notify` with the value it is called with: `5` for `Notify(5)`, `"five"` for `Notify("five")` |
+| `Task Bump(ref int n)`, `in int`, `ref readonly int` | the typed client throws at the first use of `Clients`: `InvalidOperationException: Cannot generate proxy implementation for 'Backend.IOddEvents.Bump'. Client proxy methods must not have 'ref' parameters.` |
+| `Task TryGet(out int n)` | the same, with `'out' parameters` |
+
+1. **Such an event is left out of the client with `SW3004`,** whose title now covers events too. A generic event has no type a client could receive it as, and a client cannot declare a handler that takes a reference; with one by reference, SignalR's typed client sends none of the interface's events, so the warning says so. The other events stay, as the other methods do. The IR is unchanged.
+2. **The same holds for the interface of a `[HubReceiver]`,** which has no typed client of SignalR's: it describes what the hub sends, and no client can subscribe to either kind as it is declared.
+3. **Not changed:** the types such an event names are still followed into the type graph, as those of a hub method that is left out are.
+
 ## Addendum (2026-11-25): an absolute URL as `Path` (#255)
 
 `Path` is a path behind `BaseAddress`, and an absolute URL given there was appended to it (`http://host/http://other/hub`), so the connection failed with an error that did not say why. The façade now throws an `ArgumentException` (parameter `Path`) that names `<Hub>Hub.Url` when it builds the hub's connection, for a `Path` that is no path behind the base address, by a rule that looks at the text only:

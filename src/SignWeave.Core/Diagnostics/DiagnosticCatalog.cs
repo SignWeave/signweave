@@ -102,7 +102,7 @@ public static class DiagnosticCatalog
         new("SW3003", "A stream parameter of a hub method is untyped");
 
     public static readonly DiagnosticDescriptor HubMethodNameTaken =
-        new("SW3004", "SignalR refuses a hub method: two of one name on the wire, a generic method, or a parameter passed by reference; the client has none of them");
+        new("SW3004", "A hub method or event SignalR refuses or no client can type: two methods of one name on the wire, a generic one, or a parameter passed by reference; the client has none of them");
 
     public static readonly DiagnosticDescriptor HubSendEventNotApplied =
         new("SW3005", "A [HubSendEvent] is not applied");

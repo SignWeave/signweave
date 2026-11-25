@@ -30,7 +30,7 @@ internal static class HubExtractor
         var serverMethods = ExtractServerMethods(discovery.HubClass, registry, filter, decision, warnings, services ?? Analysis.ServiceRegistrations.None);
         var interfaceEvents = discovery.ReceiverInterface is null
             ? Array.Empty<HubMethod>()
-            : ExtractReceiverMethods(discovery.ReceiverInterface, registry, filter, decision);
+            : ExtractReceiverMethods(discovery.HubClass, discovery.ReceiverInterface, registry, filter, decision, warnings);
         var declaredEvents = DeclaredEvents(discovery.HubClass);
         var receiverMethods = interfaceEvents
             .Concat(ExtractDeclaredEvents(discovery.HubClass, declaredEvents, interfaceEvents, registry, filter, decision, warnings))
@@ -229,6 +229,37 @@ internal static class HubExtractor
         return null;
     }
 
+    /// <summary>
+    /// Why an event of the receiver interface is left out, as the rest of a sentence about it;
+    /// null for one a client can subscribe to (#258).
+    /// </summary>
+    private static string? WhyRefusedEvent(IMethodSymbol method)
+    {
+        if (method.IsGenericMethod)
+            return "is generic: SignalR sends it with whatever type it is called with, and a client has no type to receive it as";
+        if (method.Parameters.FirstOrDefault(p => p.RefKind != RefKind.None) is { } byReference)
+        {
+            var (kind, word) = byReference.RefKind switch
+            {
+                RefKind.Out => ("out", "out"),
+                RefKind.Ref => ("ref", "ref"),
+                RefKind.In => ("in", "ref"),
+                _ => ("ref readonly", "ref"),
+            };
+            return $"has the {kind} parameter '{byReference.Name}': SignalR's typed client of a Hub<T> throws at the first use of Clients "
+                + $"(\"Client proxy methods must not have '{word}' parameters.\"), and then sends none of the interface's events";
+        }
+        return null;
+    }
+
+    private static SignWeaveDiagnostic BuildRefusedEventDiagnostic(INamedTypeSymbol hub, INamedTypeSymbol receiverInterface, IMethodSymbol method, string why)
+        => new(
+            DiagnosticCatalog.HubMethodNameTaken,
+            $"{hub.Name}.{InvocationName(method)}",
+            $"Event '{method.ContainingType.Name}.{method.Name}' of hub '{hub.Name}'"
+            + (SymbolEqualityComparer.Default.Equals(method.ContainingType, receiverInterface) ? "" : $" (through {receiverInterface.Name})")
+            + $" {why}. The event is not in the client. Give it concrete types and parameters passed by value.");
+
     private static SignWeaveDiagnostic BuildRefusedMethodDiagnostic(INamedTypeSymbol hub, IMethodSymbol method, string why)
         => new(
             DiagnosticCatalog.HubMethodNameTaken,
@@ -391,11 +422,21 @@ internal static class HubExtractor
             + "[HubReceiver] and an interface without methods.");
 
     private static IReadOnlyList<HubMethod> ExtractReceiverMethods(
-        INamedTypeSymbol receiverInterface, TypeRegistry registry, FilterContext filter, FilterDecision classDecision)
+        INamedTypeSymbol hub, INamedTypeSymbol receiverInterface, TypeRegistry registry, FilterContext filter, FilterDecision classDecision,
+        ICollection<SignWeaveDiagnostic>? warnings)
     {
         var methods = new List<HubMethod>();
         foreach (var member in ReceiverMethods(receiverInterface))
         {
+            // An event no client can subscribe to as declared (#258): a generic one, which SignalR
+            // sends with whatever type it is called with, and one with a parameter passed by
+            // reference, for which SignalR's typed client throws at the first use of Clients.
+            if (WhyRefusedEvent(member) is { } why)
+            {
+                warnings?.Add(BuildRefusedEventDiagnostic(hub, receiverInterface, member, why));
+                continue;
+            }
+
             var built = BuildHubMethod(member, registry, filter, classDecision, forceVoidReturn: true);
             if (built is not null)
                 methods.Add(built);
