@@ -207,7 +207,7 @@ internal static class FacadeEmitter
             var detected = hub.RoutePath is null
                 ? $"throw new global::System.InvalidOperationException(\"The path of hub {hub.Name} could not be read from the backend's MapHub call (warning SW3007): set {hub.Name}Hub.Path or {hub.Name}Hub.Url in the options.\")"
                 : $"\"{hub.RoutePath}\"";
-            sb.Append("        var url = HubUrl(_options.").Append(hub.Name).Append("Hub, () => ").Append(detected).AppendLine(");");
+            sb.Append("        var url = global::").Append(rootNamespace).Append(".HubUrls.Of(_options.").Append(hub.Name).Append("Hub, \"").Append(hub.Name).Append("\", _options.BaseAddress!, () => ").Append(detected).AppendLine(");");
             sb.AppendLine("        var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()");
             sb.AppendLine("            .WithUrl(url, opts =>");
             sb.AppendLine("            {");
@@ -224,18 +224,6 @@ internal static class FacadeEmitter
             sb.Append("        _options.").Append(hub.Name).AppendLine("Hub.Configure?.Invoke(builder);");
             sb.AppendLine("        _options.ConfigureAllHubs?.Invoke(builder);");
             sb.Append("        return new ").Append(hub.Name).AppendLine("HubClient(builder.Build());");
-            sb.AppendLine("    }");
-            sb.AppendLine();
-        }
-
-        if (model.Hubs.Count > 0)
-        {
-            sb.AppendLine("    private string HubUrl(HubClientOptions hub, global::System.Func<string> detectedPath)");
-            sb.AppendLine("    {");
-            sb.AppendLine("        if (hub.Url is not null)");
-            sb.AppendLine("            return hub.Url.IsAbsoluteUri ? hub.Url.AbsoluteUri : new global::System.Uri(_options.BaseAddress!, hub.Url).AbsoluteUri;");
-            sb.AppendLine("        var path = hub.Path ?? detectedPath();");
-            sb.AppendLine("        return _options.BaseAddress!.AbsoluteUri.TrimEnd('/') + \"/\" + path.TrimStart('/');");
             sb.AppendLine("    }");
             sb.AppendLine();
         }
@@ -258,6 +246,56 @@ internal static class FacadeEmitter
         sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();
+
+        // A class of its own, not members of the hubs' class, whose members are named after the
+        // hubs: a hub called HubUrl would have clashed with a member of that name (#255).
+        if (model.Hubs.Count > 0)
+        {
+            sb.AppendLine("""
+                /// <summary>The URL of a hub's connection, from the options (#79, #255).</summary>
+                internal static class HubUrls
+                {
+                    /// <summary>
+                    /// The hub's <see cref="HubClientOptions.Url"/>, a relative one resolved against
+                    /// <paramref name="baseAddress"/>; else the base address and <see cref="HubClientOptions.Path"/>,
+                    /// or the path that was read, joined with one <c>/</c>. A Path that is no path behind the base
+                    /// address (an absolute URL, one without its scheme, an empty one) is refused.
+                    /// </summary>
+                    public static string Of(HubClientOptions hub, string name, global::System.Uri baseAddress, global::System.Func<string> detectedPath)
+                    {
+                        if (hub.Url is not null)
+                            return hub.Url.IsAbsoluteUri ? hub.Url.AbsoluteUri : new global::System.Uri(baseAddress, hub.Url).AbsoluteUri;
+                        if (hub.Path is { } given)
+                        {
+                            var why = string.IsNullOrWhiteSpace(given) ? $"is empty: leave {name}Hub.Path null for the path read from the backend."
+                                : given.Replace('\\', '/').StartsWith("//", global::System.StringComparison.Ordinal) ? $"names a host (a URL without its scheme): set {name}Hub.Url to the hub's whole URL."
+                                : given.IndexOf("://", global::System.StringComparison.Ordinal) is var at && at > 0 && IsScheme(given.Substring(0, at)) ? $"is an absolute URL: set {name}Hub.Url for a hub at a URL of its own."
+                                : null;
+                            if (why is not null)
+                                throw new global::System.ArgumentException($"{name}Hub.Path is a path behind BaseAddress, and '{given}' {why}", nameof(HubClientOptions.Path));
+                        }
+                        var path = hub.Path ?? detectedPath();
+                        return baseAddress.AbsoluteUri.TrimEnd('/') + "/" + path.TrimStart('/');
+                    }
+
+                    /// <summary>Whether the text is a URI scheme (RFC 3986): a letter, then letters, digits, '+', '-' and '.'.</summary>
+                    private static bool IsScheme(string text)
+                    {
+                        if (!IsLetter(text[0]))
+                            return false;
+                        for (var i = 1; i < text.Length; i++)
+                        {
+                            if (!IsLetter(text[i]) && text[i] is not (>= '0' and <= '9') and not '+' and not '-' and not '.')
+                                return false;
+                        }
+                        return true;
+
+                        static bool IsLetter(char c) => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z';
+                    }
+                }
+
+                """);
+        }
     }
 
     private static string LowerFirst(string s)

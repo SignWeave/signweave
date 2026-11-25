@@ -106,7 +106,7 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
 
     private OrderTrackingHubClient BuildOrderTracking()
     {
-        var url = HubUrl(_options.OrderTrackingHub, () => "/hubs/order-tracking");
+        var url = global::SampleBackend.Client.HubUrls.Of(_options.OrderTrackingHub, "OrderTracking", _options.BaseAddress!, () => "/hubs/order-tracking");
         var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()
             .WithUrl(url, opts =>
             {
@@ -128,14 +128,6 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
         return new OrderTrackingHubClient(builder.Build());
     }
 
-    private string HubUrl(HubClientOptions hub, global::System.Func<string> detectedPath)
-    {
-        if (hub.Url is not null)
-            return hub.Url.IsAbsoluteUri ? hub.Url.AbsoluteUri : new global::System.Uri(_options.BaseAddress!, hub.Url).AbsoluteUri;
-        var path = hub.Path ?? detectedPath();
-        return _options.BaseAddress!.AbsoluteUri.TrimEnd('/') + "/" + path.TrimStart('/');
-    }
-
     public async global::System.Threading.Tasks.ValueTask DisposeAsync()
     {
         global::System.Collections.Generic.List<global::System.Exception>? errors = null;
@@ -148,6 +140,48 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
             catch (global::System.Exception ex) { (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(ex); }
         }
         if (errors is not null) throw new global::System.AggregateException(errors);
+    }
+}
+
+/// <summary>The URL of a hub's connection, from the options (#79, #255).</summary>
+internal static class HubUrls
+{
+    /// <summary>
+    /// The hub's <see cref="HubClientOptions.Url"/>, a relative one resolved against
+    /// <paramref name="baseAddress"/>; else the base address and <see cref="HubClientOptions.Path"/>,
+    /// or the path that was read, joined with one <c>/</c>. A Path that is no path behind the base
+    /// address (an absolute URL, one without its scheme, an empty one) is refused.
+    /// </summary>
+    public static string Of(HubClientOptions hub, string name, global::System.Uri baseAddress, global::System.Func<string> detectedPath)
+    {
+        if (hub.Url is not null)
+            return hub.Url.IsAbsoluteUri ? hub.Url.AbsoluteUri : new global::System.Uri(baseAddress, hub.Url).AbsoluteUri;
+        if (hub.Path is { } given)
+        {
+            var why = string.IsNullOrWhiteSpace(given) ? $"is empty: leave {name}Hub.Path null for the path read from the backend."
+                : given.Replace('\\', '/').StartsWith("//", global::System.StringComparison.Ordinal) ? $"names a host (a URL without its scheme): set {name}Hub.Url to the hub's whole URL."
+                : given.IndexOf("://", global::System.StringComparison.Ordinal) is var at && at > 0 && IsScheme(given.Substring(0, at)) ? $"is an absolute URL: set {name}Hub.Url for a hub at a URL of its own."
+                : null;
+            if (why is not null)
+                throw new global::System.ArgumentException($"{name}Hub.Path is a path behind BaseAddress, and '{given}' {why}", nameof(HubClientOptions.Path));
+        }
+        var path = hub.Path ?? detectedPath();
+        return baseAddress.AbsoluteUri.TrimEnd('/') + "/" + path.TrimStart('/');
+    }
+
+    /// <summary>Whether the text is a URI scheme (RFC 3986): a letter, then letters, digits, '+', '-' and '.'.</summary>
+    private static bool IsScheme(string text)
+    {
+        if (!IsLetter(text[0]))
+            return false;
+        for (var i = 1; i < text.Length; i++)
+        {
+            if (!IsLetter(text[i]) && text[i] is not (>= '0' and <= '9') and not '+' and not '-' and not '.')
+                return false;
+        }
+        return true;
+
+        static bool IsLetter(char c) => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z';
     }
 }
 

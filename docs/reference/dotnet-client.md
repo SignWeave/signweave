@@ -81,8 +81,8 @@ A method of a REST client or of a hub client has the name of its action or hub m
 | `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the property naming policy and the enum format SignWeave read from the backend. |
 | `ConfigureHttpClient` | Changes the `HttpClient` after it is created: a timeout, default headers such as an API key. |
 | `ConfigureAllHubs` | Changes the `IHubConnectionBuilder` of every hub. |
-| `<Hub>Hub.Path` | The hub's path behind `BaseAddress`, in place of the path read from the backend's `MapHub` call. With or without a leading `/`. |
-| `<Hub>Hub.Url` | The hub's URL, in place of `BaseAddress` and the path: for a hub on another host or behind a prefix of its own. A relative URL is resolved against `BaseAddress`. |
+| `<Hub>Hub.Path` | The hub's path behind `BaseAddress`, in place of the path read from the backend's `MapHub` call. With or without a leading `/`. What is no path behind the base address throws an `ArgumentException` that points to `Url` when the hub's connection is built (#255): an absolute URL (`scheme://…`), a URL without its scheme (`//host/hub`), an empty `Path`. A `:` elsewhere is part of the path (`/hubs/a:b`). |
+| `<Hub>Hub.Url` | The hub's URL, in place of `BaseAddress` and the path: for a hub on another host or behind a prefix of its own. A relative URL is resolved against `BaseAddress` as a link is (RFC 3986): against `https://host/app/`, `hubs/chat` is `https://host/app/hubs/chat`, but against `https://host/app` (no trailing slash) it is `https://host/hubs/chat`, and `/hubs/chat` is that against either. For a hub behind the base address, `Path` is the safer option: it always goes behind the whole base address. |
 | `<Hub>Hub.AutoReconnect` | `true` by default: that hub's connection uses SignalR's `WithAutomaticReconnect()`. |
 | `<Hub>Hub.Configure` | Changes the `IHubConnectionBuilder` of that hub. It runs before `ConfigureAllHubs`. |
 

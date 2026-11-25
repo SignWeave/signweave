@@ -24,13 +24,17 @@ public sealed class HubClientOptions
 {
     /// <summary>
     /// The hub's path behind <c>BaseAddress</c>, in place of the one read from the backend's
-    /// <c>MapHub</c> call. Null: the path that was read.
+    /// <c>MapHub</c> call, joined to the whole base address with one <c>/</c>. Null: the path that
+    /// was read. An absolute URL (<c>scheme://…</c>, <c>//host/…</c>) belongs in <see cref="Url"/>;
+    /// here it, and an empty path, are refused with an <see cref="global::System.ArgumentException"/>.
     /// </summary>
     public string? Path { get; set; }
 
     /// <summary>
     /// The hub's URL, in place of <c>BaseAddress</c> and <see cref="Path"/>; a relative one is
-    /// resolved against <c>BaseAddress</c>. Null: <c>BaseAddress</c> and the path.
+    /// resolved against <c>BaseAddress</c> as a link is (RFC 3986): <c>hubs/chat</c> replaces the
+    /// last segment of a base address without a trailing slash, <c>/hubs/chat</c> every segment.
+    /// Null: <c>BaseAddress</c> and the path.
     /// </summary>
     public global::System.Uri? Url { get; set; }
 

@@ -132,3 +132,15 @@ A generic hub method (`Task<T> Echo<T>(T value)`) and one with a parameter passe
 
 1. **Such a method is left out of the client with `SW3004`,** which now stands for every method SignalR refuses: two of one name, a generic method, a parameter passed by reference. Its message says which and quotes SignalR. The other methods stay, as for two of one name.
 2. **Not covered:** a receiver interface's events. SignalR builds the typed client proxy without complaint for a generic event, and fails at the first `Clients` access for one with a parameter passed by reference; the clients still get both.
+
+## Addendum (2026-11-25): an absolute URL as `Path` (#255)
+
+`Path` is a path behind `BaseAddress`, and an absolute URL given there was appended to it (`http://host/http://other/hub`), so the connection failed with an error that did not say why. The façade now throws an `ArgumentException` (parameter `Path`) that names `<Hub>Hub.Url` when it builds the hub's connection, for a `Path` that is no path behind the base address, by a rule that looks at the text only:
+
+- **an absolute URL:** a URI scheme (RFC 3986: a letter, then letters, digits, `+`, `-`, `.`) followed by `://`;
+- **a URL without its scheme:** a `Path` that starts with `//` (or `\\`), which a link would read as a host;
+- **nothing:** an empty or blank `Path`, which would say the base address itself; null is the path that was read.
+
+Everything else is a path, a `:` in it as well (`/hubs/a:b`, `localhost:5311/hubs/x`, which a URI parser would read as the scheme `localhost`), and one leading `/` is trimmed as before. The helpers are a class of their own (`HubUrls`), not members of the hubs' class, whose members are named after the hubs: a hub called `HubUrl` clashed with the helper of that name (CS0102).
+
+The neighbouring case stays as decided in point 1 of the addendum for #79, and is documented with examples: a relative `Url` is resolved as a link is, so against a base address without a trailing slash it replaces the last segment, and one with a leading `/` replaces the whole path. `HubUrlOptionRoundTripTests` pins both against a hosted hub.
