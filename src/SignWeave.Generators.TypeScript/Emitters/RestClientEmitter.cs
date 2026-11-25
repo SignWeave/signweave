@@ -47,9 +47,9 @@ internal static class RestClientEmitter
         {
             foreach (var op in resource.Operations)
             {
-                // Only what a method's signature names: a header parameter is in none, and an
+                // Only what a method's signature names: a cookie parameter is in none, and an
                 // import for its type would be unused (TS6196 under noUnusedLocals).
-                foreach (var p in op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query))
+                foreach (var p in op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query or RestParameterLocation.Header))
                     CollectNamedTypes(p.Type, typeNames, names, TypeDirections.Sent);
                 if (op.Body is not null)
                     CollectNamedTypes(op.Body.Type, typeNames, names, TypeDirections.Sent);
@@ -237,9 +237,21 @@ internal static class RestClientEmitter
             sb.AppendLine("                },");
         }
 
+        // The header parameters (#240), behind the content type of a JSON body. Each is checked
+        // when the request is built: what no header carries is refused before the adapter is called.
+        var headerParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Header).ToList();
+        if (op.Body is not null || headerParams.Count > 0)
+        {
+            var entries = headerParams
+                .Select(h => $"...requestHeader({Quoted(h.Name)}, {Quoted(h.BinderName ?? h.Name)}, {QueryValueExpression(h, names.Parameter(h), lookups)})")
+                .ToList();
+            if (op.Body is not null)
+                entries.Insert(0, "\"Content-Type\": \"" + op.Body.ContentType + "\"");
+            sb.Append("                headers: { ").Append(string.Join(", ", entries)).AppendLine(" },");
+        }
+
         if (op.Body is not null)
         {
-            sb.AppendLine("                headers: { \"Content-Type\": \"" + op.Body.ContentType + "\" },");
             sb.Append("                body: JSON.stringify(").Append(names.Body).AppendLine("),");
         }
         else if (op.Form is not null)
@@ -309,8 +321,9 @@ internal static class RestClientEmitter
     /// <summary>
     /// The runtime values the client calls: ApiError (single-response operations), the path
     /// helpers (path values), fileResponse (file arms), readUnexpected (the catch-all arm),
-    /// responseText and stringBody (success arms whose body is a string), tryReadJson (error arms
-    /// with a JSON body) and tryReadString (error arms whose body is a string).
+    /// requestHeader (header parameters), responseText and stringBody (success arms whose body is
+    /// a string), tryReadJson (error arms with a JSON body) and tryReadString (error arms whose
+    /// body is a string).
     /// </summary>
     private static string BuildRuntimeImport(Model model, TypeNameResolver typeNames)
     {
@@ -324,6 +337,8 @@ internal static class RestClientEmitter
         names.AddRange(PathHelpers(model, typeNames));
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2)))
             names.Add("readUnexpected");
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Parameters.Any(p => p.Location == RestParameterLocation.Header))))
+            names.Add("requestHeader");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsStringArm))))
             names.Add("responseText");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(a => IsStringArm(a) && !a.IsBodyNullable))))
@@ -647,7 +662,8 @@ internal static class RestClientEmitter
         // signature (TS1016: "A required parameter cannot follow an optional parameter").
         // The body is always required, so it — like required path/query params — has to come
         // before any optional param. Emission order: required path → required query → body →
-        // optional path (an optional route segment, #153) → optional query LAST. The method body
+        // required header (#240) → optional path (an optional route segment, #153) → optional
+        // query → optional header LAST. The method body
         // maps params by name, so this reordering does not affect path substitution, the query
         // object, or JSON.stringify(body).
         var parts = new List<string>();
@@ -668,10 +684,18 @@ internal static class RestClientEmitter
         else if (op.Form is not null)
             parts.Add(names.Form + ": " + FormType(op.Form, typeNames));
 
-        // Optional path params, then optional query params LAST (preserve declaration order).
+        // Required header params (#240) come last among the required ones, behind the body:
+        // the parameters a method had before it sent headers keep their places.
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Header && x.IsRequired))
+            parts.Add(BuildParameterDecl(p, typeNames, names));
+
+        // Optional path params, then optional query params, then optional header params LAST
+        // (preserve declaration order).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && !x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames, names));
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
+            parts.Add(BuildParameterDecl(p, typeNames, names));
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Header && !x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames, names));
 
         // The per-call options are the last parameter of every method (ADR 0034).

@@ -163,6 +163,9 @@ internal sealed class InlineDotNetClient
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Sent = $"{request.Method} {request.RequestUri!.PathAndQuery}";
+            // The headers of the request itself, behind the URL, e.g. [X-Tenant: acme].
+            foreach (var header in request.Headers)
+                Sent += $" [{header.Key}: {string.Join(" | ", header.Value)}]";
             // A form is shown behind the URL, e.g. {Page=2&file=@a.bin}: a file by its name.
             if (request.Content is MultipartFormDataContent form)
             {

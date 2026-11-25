@@ -228,6 +228,57 @@ export function pathRest(name: string, value: unknown, startsPath = false): stri
 }
 
 /**
+ * The header of a header parameter, as an entry for a request's headers. A value that is null or
+ * undefined is no header, and neither is an empty collection. A collection is one line, its
+ * elements separated by commas; an element with a comma, with space at its ends or without any
+ * text stands in quotes, which the server takes off again. An element that is a quoted text
+ * already, also behind W/ as a weak entity tag has it, is sent as it is.
+ *
+ * Throws a RangeError that names the parameter for what would not arrive as it is: a character
+ * no header carries (a line break, another control character, anything outside ASCII), any
+ * other quote in an element of a collection, which would change where the line is split, and a
+ * header the platform refuses or drops, as a browser drops a value for Cookie or Origin.
+ */
+export function requestHeader(parameter: string, name: string, value: string | readonly string[] | null | undefined): Record<string, string> {
+    if (value == null) return {};
+    let text: string;
+    if (typeof value === "string") {
+        text = value;
+    } else {
+        if (value.length === 0) return {};
+        text = value
+            .map((element) => {
+                if (/^(W\/)?"[^"]*"$/.test(element)) return element;
+                if (element.indexOf('"') >= 0)
+                    throw new RangeError(`An element of the header value '${parameter}' has a quote (") that is not the quoting of the whole element.`);
+                return element === "" || /^\s|\s$|,/.test(element) ? `"${element}"` : element;
+            })
+            .join(", ");
+    }
+    if (!/^[\t\x20-\x7e]*$/.test(text))
+        throw new RangeError(
+            `The header value '${parameter}' has a character no header carries: only printable ASCII characters, spaces and tabs are sent.`,
+        );
+    if (!keepsHeader(name, text))
+        throw new RangeError(`The header '${name}' of the parameter '${parameter}' cannot be set on a request here: the platform refuses or drops it.`);
+    return { [name]: text };
+}
+
+/**
+ * Whether the platform sends the header as given. A browser drops a forbidden request header
+ * (Cookie, Origin, Referer, Sec-…) without an error; its own Request shows that before
+ * anything is sent. Without a Request (an older runtime) nothing is known, and the header is passed on.
+ */
+function keepsHeader(name: string, value: string): boolean {
+    if (typeof Request === "undefined") return true;
+    try {
+        return new Request("http://localhost/", { headers: { [name]: value } }).headers.has(name);
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Reads the JSON body of an error response the operation declares. A proxy or CDN in front of the
  * backend can answer the same status with plain text, HTML or nothing, so this never throws: it
  * returns undefined for an empty body, a Content-Type that isn't JSON, or malformed JSON. A

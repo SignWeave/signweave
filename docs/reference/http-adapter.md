@@ -32,7 +32,7 @@ export function createAuthenticatedClients(baseUrl: string, current: Session) {
 | Option | What it does |
 |---|---|
 | `baseUrl` | Stands in front of every path: `https://api.example.com`, `/backend`, or `""` for the page's own origin. A trailing `/` is ignored. A base URL with a query or a fragment is refused with a `TypeError` when the adapter is created. |
-| `headers` | A function that returns the headers for a request, or a promise of them. It is called for **every** request, and again for a repeated one, so it reads the token that is current. A header whose value is `undefined` is not sent, so `token ? { Authorization: … } : {}` and `{ Authorization: token && … }` both work. A header the client sets itself (`Content-Type` of a JSON body) wins over one of the same name, whatever the case of the two names. |
+| `headers` | A function that returns the headers for a request, or a promise of them. It is called for **every** request, and again for a repeated one, so it reads the token that is current. A header whose value is `undefined` is not sent, so `token ? { Authorization: … } : {}` and `{ Authorization: token && … }` both work. A header the client sets itself (`Content-Type` of a JSON body, the header of a `[FromHeader]` parameter) wins over one of the same name, whatever the case of the two names. |
 | `credentials` | Passed to `fetch`: `"include"` sends cookies to another origin. |
 | `onUnauthorized` | Called when a response is 401. Resolve to `true` to send the request once more, to `false` to hand the 401 to the caller. |
 
@@ -120,6 +120,7 @@ export function createLibraryAdapter(http: HttpLibrary): HttpAdapter {
 - **`body`** is the response as a stream. An adapter that has none leaves it out; a file's `stream()` is then the stream of its `Blob`.
 - **`headers.get("Content-Type")`** decides whether an error body is parsed (ADR 0027), so it has to report the response's real content type, or `null`.
 - **`query`** values that are `undefined` are left out, and an array is one pair per value.
+- **`headers`** are the headers the client sets itself: `Content-Type` for a JSON body, and one header per [header parameter](routes-and-url-values.md#header-parameters-fromheader) that has a value. Pass them on as they are, and let them win over headers of the same name that the adapter adds. The client has checked each value before it calls the adapter.
 - **A `FormData` request body** must be passed on without a `Content-Type` header; the platform adds one with the multipart boundary.
 - **`signal`** is the caller's `options.signal`. An adapter that ignores it still works; its requests just cannot be aborted.
 

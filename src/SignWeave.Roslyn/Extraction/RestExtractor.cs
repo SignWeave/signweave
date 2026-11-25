@@ -500,6 +500,8 @@ internal static class RestExtractor
         // What is reported for an inferred body, once it is known that the operation stays.
         var unfilled = new List<string>();
         var reportedPlaceholders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // The headers the parameters so far are sent as (#240). A header's name has no case.
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var param in method.Parameters)
         {
@@ -530,6 +532,70 @@ internal static class RestExtractor
 
             // The name model binding reads the value under: an explicit one, else the parameter's (#209).
             var binderName = QueryObjects.ExplicitName(param) ?? param.Name;
+
+            // A header (#240) is one value, or a collection of values in one comma-separated
+            // line. Model binding reads an object under [FromHeader] from the members that name
+            // a header themselves, which no client method has parameters for.
+            var forbiddenHeader = false;
+            if (location == RestParameterLocation.Header)
+            {
+                if (!ComplexTypes.IsReadFromText(param.Type) && !QueryObjects.IsValueOrValues(param.Type, registry))
+                {
+                    var typeName = param.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+                    report?.Invoke(
+                        DiagnosticCatalog.HeaderParameterOmitted,
+                        $"'{param.Name}' ({typeName}) is read from headers member by member, from the members that have a [FromHeader] of their own, "
+                        + "or is a type no header value carries (a collection of objects, a dictionary, object). It is no parameter of the client method, and the client sends nothing for it. "
+                        + "Read each header as a parameter of its own: [FromHeader(Name = \"…\")] with a value or a collection of values.");
+                    continue;
+                }
+
+                // A name that is none never arrives, and a header the client's HTTP stack writes
+                // itself for the request it builds is not the caller's to set: a method with such
+                // a parameter could only fail, or send another content type than its body has.
+                if (!ForbiddenHeaders.IsName(binderName))
+                {
+                    report?.Invoke(
+                        DiagnosticCatalog.HeaderParameterOmitted,
+                        $"'{param.Name}' is read from the header '{binderName}', which is no header name: a header name consists of letters, digits and !#$%&'*+-.^_`|~. "
+                        + "No client can send it, so it is no parameter of the client method. Give the header a name that is one: [FromHeader(Name = \"…\")].");
+                    continue;
+                }
+
+                if (ForbiddenHeaders.IsSetByClient(binderName, filter.Adapter))
+                {
+                    report?.Invoke(
+                        DiagnosticCatalog.HeaderParameterOmitted,
+                        $"'{param.Name}' is read from the header '{binderName}', which the client sets itself for the request it builds "
+                        + (filter.Adapter == SignWeave.Config.Adapters.DotNet
+                            ? "(HttpClient takes no content header and no framing on a request). "
+                            : "(fetch writes the content type and length, the host and the connection headers; a browser drops a value for them, Node.js replaces it or fails the request). ")
+                        + "It is no parameter of the client method, and the action reads what the client sends anyway. For a value of your own, read it from a header of another name.");
+                    continue;
+                }
+
+                if (!headers.TryAdd(binderName, param.Name))
+                {
+                    report?.Invoke(
+                        DiagnosticCatalog.ParameterUnreachable,
+                        $"'{param.Name}' reads the header '{binderName}', which the parameter '{headers[binderName]}' sends already: model binding gives both the same value. "
+                        + "It is not a parameter of the client method. Give the two parameters different headers.");
+                    continue;
+                }
+
+                // A browser sets some headers itself and drops a value a page gives them.
+                forbiddenHeader = filter.Adapter is SignWeave.Config.Adapters.TypeScript or SignWeave.Config.Adapters.Vue or SignWeave.Config.Adapters.React
+                    && ForbiddenHeaders.Contains(binderName);
+                if (forbiddenHeader)
+                {
+                    report?.Invoke(
+                        DiagnosticCatalog.HeaderNotSettableInBrowser,
+                        $"'{param.Name}' is read from the header '{binderName}', which a browser does not let a page set (a forbidden request header): "
+                        + "the browser sends its own value, or none. The parameter is optional in this client whatever the action says, so a caller in a browser leaves it out; "
+                        + "where the platform drops the header, the method refuses a value with a RangeError instead of sending the request without it. "
+                        + "Outside a browser (Node.js) the value is sent.");
+                }
+            }
 
             // Implicit, under [ApiController] (#172): the framework infers the source in this
             // order, whatever the HTTP method. A complex type is read from the body, also when
@@ -617,7 +683,7 @@ internal static class RestExtractor
                 BinderName = binderName == param.Name ? null : binderName,
                 Type = isText ? new PrimitiveRef(PrimitiveKind.String) : TypeRefBuilder.Build(param.Type, registry),
                 Location = location.Value,
-                IsRequired = NullabilityAnalyzer.IsRequired(param),
+                IsRequired = NullabilityAnalyzer.IsRequired(param) && !forbiddenHeader,
                 IsNullable = NullabilityAnalyzer.IsNullable(param),
                 DefaultValue = param.HasExplicitDefaultValue ? param.ExplicitDefaultValue : null,
             });

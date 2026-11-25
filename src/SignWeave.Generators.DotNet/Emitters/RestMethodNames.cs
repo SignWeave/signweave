@@ -21,9 +21,9 @@ internal sealed class RestMethodNames
     /// <param name="className">The client class the method is a member of.</param>
     public RestMethodNames(RestOperation op, string className)
     {
-        // Only the parameters of the generated method: a header or a cookie parameter is not one.
+        // Only the parameters of the generated method: a cookie parameter is not one.
         _taken = new HashSet<string>(
-            op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query).Select(p => p.Name),
+            op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query or RestParameterLocation.Header).Select(p => p.Name),
             StringComparer.Ordinal);
 
         // A field needs no other name: a parameter that hides it is bypassed with "this.".
@@ -35,6 +35,8 @@ internal sealed class RestMethodNames
         PathSegment = Static(PathSegmentMethod);
         PathPart = Static(PathPartMethod);
         PathRest = Static(PathRestMethod);
+        AddHeader = Static(AddHeaderMethod);
+        HeaderElement = Static(HeaderElementMethod);
 
         // The parameters first: they are in the signature, so they get the plainer names.
         Body = Take("body");
@@ -51,10 +53,23 @@ internal sealed class RestMethodNames
         ResponseText = Take("__body");
         Item = Take("__item");
         SegmentPart = Take("__s");
+        HeaderValues = Take("__header");
     }
 
     /// <summary>The names of the client class's checks on path values (ADR 0030).</summary>
     public const string PathSegmentMethod = "PathSegment", PathPartMethod = "PathPart", PathRestMethod = "PathRest";
+
+    /// <summary>The names of the client class's helpers for header parameters (#240).</summary>
+    public const string AddHeaderMethod = "AddHeader", HeaderElementMethod = "HeaderElement";
+
+    /// <summary>Sets a header of the request from a header parameter's value.</summary>
+    public string AddHeader { get; }
+
+    /// <summary>One element of a header value that is a collection.</summary>
+    public string HeaderElement { get; }
+
+    /// <summary>The list of a collection's elements as they stand in the header.</summary>
+    public string HeaderValues { get; }
 
     /// <summary>The <c>HttpClient</c> field.</summary>
     public string Http { get; }

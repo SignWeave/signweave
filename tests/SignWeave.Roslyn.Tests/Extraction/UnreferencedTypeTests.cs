@@ -329,26 +329,28 @@ public sealed class UnreferencedTypeTests
     }
 
     [Fact]
-    public void A_Type_Only_A_Header_Parameter_Uses_Is_Not_Emitted()
+    public void A_Type_A_Header_Parameter_Uses_Is_Emitted_Unless_The_Parameter_Is_Left_Out()
     {
-        // No target emits a header parameter, so nothing emitted names its type; the
-        // reference it keeps in the model is no dangling one to report.
+        // A header parameter is a parameter of the client method (#240), so its type is
+        // referenced. One that is left out (an object, SW2050) references nothing.
         var result = Extract("""
             namespace Test
             {
                 public enum Tenant { A, B }
                 public enum Mode { On, Off }
+                public enum Zone { North, South }
+                public sealed class Scope { public Zone Zone { get; set; } }
 
                 [ApiController, Route("orders")]
                 public class OrdersController : ControllerBase
                 {
-                    [HttpGet] public ActionResult<int> Count([FromHeader] Tenant tenant, [FromHeader] Mode headerMode, [FromQuery] Mode mode) => throw null!;
+                    [HttpGet] public ActionResult<int> Count([FromHeader] Tenant tenant, [FromHeader] Mode headerMode, [FromQuery] Mode mode, [FromHeader] Scope scope) => throw null!;
                 }
             }
             """);
 
-        Assert.Equal(["Test.Mode"], TypeIds(result));
-        Assert.Empty(Reported(result));
+        Assert.Equal(["Test.Mode", "Test.Tenant"], TypeIds(result));
+        Assert.Equal(["SW2050 Orders.Count"], Reported(result));
     }
 
     [Fact]

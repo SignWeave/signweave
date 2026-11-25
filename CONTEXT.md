@@ -98,6 +98,10 @@ _Avoid_: transport, HTTP client (that is the generated client), fetch wrapper
 The HTTP adapter SignWeave generates (`createHttpAdapter`), built on `fetch`. A project can use its own instead.
 _Avoid_: default adapter, built-in client
 
+**Header parameter**:
+An operation parameter the action reads from a request header (`[FromHeader]`). It is a parameter of the client method, and the client sends its value as that header.
+_Avoid_: header argument, custom header (that is one use of it)
+
 **Request options**:
 What a caller says about one call of a generated REST method, as its last parameter: today the signal that aborts it.
 _Avoid_: call settings, request config

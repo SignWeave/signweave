@@ -3,7 +3,7 @@ namespace SignWeave.Tests.Shared;
 /// <summary>
 /// A backend whose clients leave parts out, for the generator tests of #176: an excluded
 /// controller, an excluded action, an excluded hub method, a hub method that returns a stream
-/// and a header parameter. The types only those use are not generated, and what is generated
+/// and a header parameter no client sends (a dictionary, #240). The types only those use are not generated, and what is generated
 /// has to compile without them. The sample backends exclude nothing.
 /// </summary>
 internal static class PrunedBackend
@@ -40,7 +40,7 @@ internal static class PrunedBackend
 
         public sealed record Notice(string Text);
 
-        // A hub method and a header parameter use it: the REST client must not import it.
+        // A hub method and a header parameter that is left out use it: the REST client must not import it.
         [JsonConverter(typeof(JsonStringEnumConverter))] public enum Channel { Main, Side }
 
         // Only left-out parts use these.
@@ -59,8 +59,8 @@ internal static class PrunedBackend
         [ApiController, Route("api/orders")]
         public sealed class OrdersController : ControllerBase
         {
-            [HttpGet] public ActionResult<Page<Order>> List([FromHeader] Tenant tenant, [FromQuery] OrderState? state) => throw null!;
-            [HttpGet("{id}")] public ActionResult<Order> Get(int id, [FromHeader] Channel channel) => throw null!;
+            [HttpGet] public ActionResult<Page<Order>> List([FromHeader] Dictionary<string, Tenant> tenants, [FromQuery] OrderState? state) => throw null!;
+            [HttpGet("{id}")] public ActionResult<Order> Get(int id, [FromHeader] Dictionary<string, Channel> channels) => throw null!;
             [HttpGet("shape")] public ActionResult<Shape> Shape() => throw null!;
             [HttpGet("audit"), ClientExclude] public ActionResult<Page<AuditEntry>> Audit() => throw null!;
         }

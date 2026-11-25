@@ -158,6 +158,8 @@ public sealed class ModelValidationRoundTripTests
     [InlineData("RangedAsync", new object?[] { 9 }, "GET /api/ranged?n=9", "n")]
     [InlineData("ShortAsync", new object?[] { "abc" }, "GET /api/short?q=abc", "q")]
     [InlineData("BodyAsync", new object?[] { null }, "POST /api/body", "")]
+    // A required text of a header is a parameter the caller fills (#240): a blank one is refused.
+    [InlineData("NeededHeaderAsync", new object?[] { "" }, "GET /api/needed-header [token: ]", "token")]
     public async Task The_Automatic_400_Arrives_In_The_Arm_With_Its_Errors(string method, object?[] arguments, string request, string field)
     {
         await using var backend = await InlineBackend.HostAsync(InlineBackends.ModelValidation);
@@ -180,6 +182,9 @@ public sealed class ModelValidationRoundTripTests
         await using var backend = await InlineBackend.HostAsync(InlineBackends.ModelValidation);
 
         Assert.Equal("GET /api/needed?q=a → CheckedNeededResult.Ok Needed a", await Client.Value.CallAsync(backend, "CheckedClient", "NeededAsync", "a"));
+        Assert.Equal(
+            "GET /api/needed-header [token: t] → CheckedNeededHeaderResult.Ok NeededHeader t",
+            await Client.Value.CallAsync(backend, "CheckedClient", "NeededHeaderAsync", "t"));
     }
 
     // ── The backend turns the response off, or replaces it: what it says, hosted and read ──

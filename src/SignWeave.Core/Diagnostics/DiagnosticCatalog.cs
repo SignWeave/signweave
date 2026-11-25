@@ -83,6 +83,12 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor ConventionalRouteNotRead =
         new("SW2031", "An action that only a conventional route reaches is left out of the client");
 
+    public static readonly DiagnosticDescriptor HeaderParameterOmitted =
+        new("SW2050", "A [FromHeader] parameter can't be sent as a header by the client and is left out of the client method");
+
+    public static readonly DiagnosticDescriptor HeaderNotSettableInBrowser =
+        new("SW2051", "A [FromHeader] parameter names a header a browser does not let a page set");
+
     public static readonly DiagnosticDescriptor HubCancellationToken =
         new("SW3001", "CancellationToken on a hub method that does not return a stream");
 
@@ -155,6 +161,8 @@ public static class DiagnosticCatalog
         BoundControllerProperty,
         ParameterWithoutSourceOmitted,
         ConventionalRouteNotRead,
+        HeaderParameterOmitted,
+        HeaderNotSettableInBrowser,
         HubCancellationToken,
         HubStreamResult,
         HubStreamParameter,

@@ -6,8 +6,8 @@ using Xunit;
 namespace SignWeave.Generators.DotNet.Tests.EndToEnd;
 
 /// <summary>
-/// #159, #32: a generated REST client compiles whatever the type of a path or query parameter
-/// is. The model has one operation for every kind of value in every position and with every
+/// #159, #32, #240: a generated REST client compiles whatever the type of a path, query or
+/// header parameter is. The model has one operation for every kind of value in every position and with every
 /// nullability, which is where the emitter has produced code that does not compile three times
 /// (a nullable-conditional call on a value type, a format overload a type does not have).
 /// A second resource has parameters named like everything a generated method declares itself.
@@ -117,7 +117,15 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
                 operations.Add(Operation(operations.Count, "i", Parameter(list, RestParameterLocation.Query, required: true, nullable: false)));
                 operations.Add(Operation(operations.Count, "j", Parameter(list, RestParameterLocation.Query, required: false, nullable: true)));
                 operations.Add(Operation(operations.Count, "k", Parameter(array, RestParameterLocation.Query, required: true, nullable: false)));
+                // A header that is a collection (#240).
+                operations.Add(Operation(operations.Count, "o", Parameter(list, RestParameterLocation.Header, required: true, nullable: false)));
+                operations.Add(Operation(operations.Count, "p", Parameter(array, RestParameterLocation.Header, required: false, nullable: true)));
             }
+
+            // Header (#240): a single value, required, nullable and optional.
+            operations.Add(Operation(operations.Count, "l", Parameter(type, RestParameterLocation.Header, required: true, nullable: false)));
+            operations.Add(Operation(operations.Count, "m", Parameter(type, RestParameterLocation.Header, required: true, nullable: true)));
+            operations.Add(Operation(operations.Count, "n", Parameter(type, RestParameterLocation.Header, required: false, nullable: true)));
         }
 
         return new Model
@@ -154,6 +162,8 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
             "__body", "__form", "__ct", "__item", "__s", "__seg_rest", "event", "class",
             // The client class's own checks on path values (ADR 0030).
             "PathSegment", "PathPart", "PathRest",
+            // What a method with a header parameter declares and calls (#240).
+            "__header", "AddHeader", "HeaderElement",
         ];
         var text = new PrimitiveRef(PrimitiveKind.String);
         RestParameter[] parameters =
@@ -163,6 +173,8 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
             new() { Name = "rest", Type = text, Location = RestParameterLocation.Path, IsRequired = true },
             .. names.Select(name => new RestParameter { Name = name, Type = text, Location = RestParameterLocation.Query, IsRequired = true }),
             new() { Name = "list", Type = new ListTypeRef { Element = text, Shape = CollectionShape.ReadOnlyList }, Location = RestParameterLocation.Query, IsRequired = true },
+            new() { Name = "trace", Type = text, Location = RestParameterLocation.Header, IsRequired = true },
+            new() { Name = "marks", Type = new ListTypeRef { Element = text, Shape = CollectionShape.ReadOnlyList }, Location = RestParameterLocation.Header },
         ];
         var body = new NamedTypeRef { Target = thing };
         RestResponse[] one = [new RestResponse { StatusCode = 200, Type = body }];

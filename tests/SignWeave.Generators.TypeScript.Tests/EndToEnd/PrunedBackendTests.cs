@@ -7,7 +7,7 @@ namespace SignWeave.Generators.TypeScript.Tests.EndToEnd;
 
 /// <summary>
 /// #176: the TypeScript client of a backend that leaves parts out. The types only an excluded
-/// controller, an excluded action, an excluded or streaming hub method or a header parameter
+/// controller, an excluded action, an excluded or streaming hub method or a header parameter that is left out
 /// uses are not generated, and the client type-checks without them.
 /// </summary>
 public sealed class PrunedBackendTests

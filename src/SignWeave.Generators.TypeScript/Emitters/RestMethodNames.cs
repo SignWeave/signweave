@@ -32,7 +32,7 @@ internal sealed class RestMethodNames
         "await", "arguments", "eval",
         // Globals and imports a method calls; a parameter of the same name would hide them.
         "String", "JSON", "FormData", "undefined", "ApiError", "fileResponse", "hasPathValue", "pathPart", "pathRest", "pathSegment",
-        "jsonBody", "readUnexpected", "responseText", "stringBody", "stringBodyOrNull", "tryReadJson", "tryReadString",
+        "jsonBody", "readUnexpected", "requestHeader", "responseText", "stringBody", "stringBodyOrNull", "tryReadJson", "tryReadString",
     };
 
     private readonly HashSet<string> _taken = new(StringComparer.Ordinal);
@@ -115,11 +115,11 @@ internal sealed class RestMethodNames
     public static bool HidesAdapter(RestOperation op) => InSignature(op).Any(p => p.Name == FactoryAdapter);
 
     /// <summary>
-    /// The action's parameters that are parameters of the generated method. A header or a cookie
-    /// parameter is not one, so its name is free.
+    /// The action's parameters that are parameters of the generated method. A cookie parameter
+    /// is not one, so its name is free.
     /// </summary>
     private static IEnumerable<RestParameter> InSignature(RestOperation op)
-        => op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query);
+        => op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query or RestParameterLocation.Header);
 
     private string TakeParameter(string name)
     {

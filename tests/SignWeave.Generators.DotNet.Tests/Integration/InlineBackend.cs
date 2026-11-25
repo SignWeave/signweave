@@ -166,9 +166,11 @@ internal sealed class InlineBackend : IAsyncDisposable
     /// The status and the body the backend answers a request with, e.g. <c>200 Things.Get</c>;
     /// the status alone for an error, and the exception's type name when the application throws.
     /// </summary>
-    public async Task<string> SendAsync(string method, string url, string? json = null)
+    public async Task<string> SendAsync(string method, string url, string? json = null, IEnumerable<KeyValuePair<string, string>>? headers = null)
     {
         using var request = new HttpRequestMessage(new HttpMethod(method), url);
+        foreach (var (name, value) in headers ?? [])
+            request.Headers.TryAddWithoutValidation(name, value);
         if (json is not null)
             request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
         try

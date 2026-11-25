@@ -1273,4 +1273,98 @@ internal static class InlineBackends
     /// <summary>The converter for one enum in front of the converter for every enum.</summary>
     public const string OneEnumConverterBeforeTheGeneralOne =
         OneEnumConverter + " o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false));";
+    /// <summary>#240: parameters an action reads from a header.</summary>
+    public const string Headers = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.Mvc.ModelBinding;
+
+        namespace Backend;
+
+        public enum Level { Low, High }
+
+        public record Draft(string Title);
+
+        public readonly record struct Code(string Text)
+        {
+            public static bool TryParse(string? text, out Code code)
+            {
+                code = new Code(text ?? "");
+                return text is { Length: 3 };
+            }
+        }
+
+        public class Trace
+        {
+            public string? Id { get; set; }
+            public int Depth { get; set; }
+        }
+
+        public class Marked
+        {
+            [FromHeader(Name = "X-Trace")] public string? Id { get; set; }
+            [FromHeader] public int Depth { get; set; }
+        }
+
+        public class Listing
+        {
+            [FromHeader(Name = "X-Tenant")] public string? Tenant { get; set; }
+            public int Page { get; set; }
+        }
+
+        public class Upload
+        {
+            [FromHeader(Name = "X-Tenant")] public string? Tenant { get; set; }
+            public string? Title { get; set; }
+        }
+
+        [ApiController, Route("api/h")]
+        public class HeadController : ControllerBase
+        {
+            private static string Show(object? value) => value switch
+            {
+                null => "null",
+                DateTime date => date.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                DateTimeOffset date => date.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                DateOnly day => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                IFormattable formattable => formattable.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+                _ => value.ToString()!,
+            };
+
+            [HttpGet("named")] public string[] Named([FromHeader(Name = "X-Tenant")] string tenant) => [$"Named {tenant}"];
+            [HttpGet("own")] public string[] Own([FromHeader] string tenantId) => [$"Own {tenantId}"];
+            [HttpGet("number")] public string[] Number([FromHeader] int n) => [$"Number {Show(n)}"];
+            [HttpGet("price")] public string[] Price([FromHeader] decimal price) => [$"Price {Show(price)}"];
+            [HttpGet("flag")] public string[] Flag([FromHeader] bool flag) => [$"Flag {flag}"];
+            [HttpGet("guid")] public string[] Id([FromHeader] Guid id) => [$"Id {id}"];
+            [HttpGet("date")] public string[] Date([FromHeader] DateTime at) => [$"Date {Show(at)}"];
+            [HttpGet("offset")] public string[] Offset([FromHeader] DateTimeOffset at) => [$"Offset {Show(at)}"];
+            [HttpGet("day")] public string[] Day([FromHeader] DateOnly day) => [$"Day {Show(day)}"];
+            [HttpGet("level")] public string[] Lvl([FromHeader] Level level) => [$"Lvl {level}"];
+            [HttpGet("bytes")] public string[] Bytes([FromHeader] byte[] data) => [$"Bytes {string.Join("-", data)}"];
+            [HttpGet("code")] public string[] Coded([FromHeader] Code code) => [$"Coded {code.Text}"];
+            [HttpGet("optional")] public string[] Optional([FromHeader] string? tenant, [FromHeader] int? n) => [$"Optional {Show(tenant)} {Show(n)}"];
+            [HttpGet("defaulted")] public string[] Defaulted([FromHeader] string tenant = "none", [FromHeader] int n = 5) => [$"Defaulted {tenant} {n}"];
+            [HttpGet("texts")] public string[] Texts([FromHeader] string[] tags) => [$"Texts {string.Join("|", tags)}"];
+            [HttpGet("numbers")] public string[] Numbers([FromHeader] IEnumerable<int> ids) => [$"Numbers {string.Join("|", ids)}"];
+            [HttpGet("levels")] public string[] Levels([FromHeader] List<Level> levels) => [$"Levels {string.Join("|", levels)}"];
+            [HttpGet("object")] public string[] Object([FromHeader] Trace trace) => [$"Object {Show(trace.Id)} {trace.Depth}"];
+            [HttpGet("marked")] public string[] Members([FromHeader] Marked marked) => [$"Members {Show(marked.Id)} {marked.Depth}"];
+            [HttpGet("listing")] public string[] List([FromQuery] Listing listing) => [$"List {Show(listing.Tenant)} {listing.Page}"];
+            [HttpPost("upload")] public string[] Send([FromForm] Upload upload) => [$"Send {Show(upload.Tenant)} {Show(upload.Title)}"];
+            [HttpPost("place")] public string[] Place([FromHeader(Name = "Idempotency-Key")] string key, Draft draft, int copies = 1) => [$"Place {key} {draft.Title} {copies}"];
+            [HttpPut("mixed/{id}")] public string[] Mixed(int id, [FromHeader(Name = "If-Match")] string? etag, Draft draft, [FromHeader] Level level = Level.Low, string? note = null) => [$"Mixed {id} {Show(etag)} {draft.Title} {level} {Show(note)}"];
+            [HttpGet("needed")] public string[] Needed([FromHeader, BindRequired] int n = 1) => [$"Needed {n}"];
+            [HttpGet("etags")] public string[] Etags([FromHeader(Name = "If-None-Match")] string[] etags) => [$"Etags {string.Join("|", etags)}"];
+            [HttpPost("typed")] public string[] Typed([FromHeader(Name = "Content-Type")] string? contentType, Draft draft, [FromHeader(Name = "Transfer-Encoding")] string? framing = null)
+                => [$"Typed {contentType} {draft.Title}"];
+            [HttpGet("length")] public string[] Length([FromHeader(Name = "Content-Length")] long? length, [FromHeader(Name = "X Bad")] string? bad) => [$"Length {Show(length)} {Show(bad)}"];
+        }
+
+        [Route("plain/h")]
+        public class PlainHeadController : ControllerBase
+        {
+            [HttpGet("named")] public string[] Named([FromHeader(Name = "X-Tenant")] string tenant) => [$"Named {tenant ?? "null"} {ModelState.IsValid}"];
+        }
+        """;
 }

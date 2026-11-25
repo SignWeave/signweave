@@ -62,7 +62,7 @@ ASP.NET Core reads route and query values with model binding, not with the JSON 
      - A route value under a name no placeholder has (`B` above under `[ApiController]`) is never bound. The parameter still fills the placeholder of its own name when nothing else does, because the route needs the segment; otherwise it is no parameter of the client method.
      - Of two parameters that read one query key or one route value, model binding gives both the first value. The first is sent and the other is no parameter of the client method. Two entries with one key would also be a query object literal TypeScript refuses.
    - **A key is escaped wherever it is written into source:** as a string literal in TypeScript and in C#, percent-encoded in the .NET client's query. An attribute can name any text (`[FromQuery(Name = "a\"b")]`).
-   - `[FromHeader(Name = …)]` is read into the model in the same way. It changes nothing a client sends: a header parameter is not a parameter of the generated method.
+   - `[FromHeader(Name = …)]` is read into the model in the same way. It changes nothing a client sends: a header parameter is not a parameter of the generated method. *(Superseded by #240, see the last addendum: a header parameter is one, and is sent under that name.)*
 
 ## Consequences
 
@@ -92,3 +92,61 @@ ASP.NET Core reads route and query values with model binding, not with the JSON 
 - **The .NET client holds a `byte[]`** everywhere, which its serializer writes as Base64, and writes it into a URL and now into a form (`FormValues`) as Base64. A form field of bytes was one part per byte there too, in code that did not compile.
 - **A form field of bytes is a value, not a collection:** it is required where a value would be.
 - **Still true:** a Base64 text with a `/` is no path value (ADR 0028).
+
+## Addendum (2026-11-25): a header parameter is a parameter of the client method (#240)
+
+A `[FromHeader]` parameter was in the model (`RestParameterLocation.Header`) and in no generated method. For `Place([FromHeader(Name = "Idempotency-Key")] string key, OrderDraft draft)` the clients had `place(draft)`, so a header the action requires could not be sent, and since ADR 0035 such an operation had a 400 arm no caller could avoid.
+
+### What the framework showed
+
+`HeaderBindingTests` hosts a backend with one action per case and sends each the headers by hand.
+
+| The parameter | What the binder reads |
+|---|---|
+| any | the header named by `Name`, else by the parameter's name as written (`tenantId`, not `Tenant-Id`); names are compared without case |
+| `string` | the whole line: a comma and a quote are text. Repeated lines are joined with a comma. Missing, or empty: refused under `[ApiController]` when the parameter may not be null and has no default |
+| a number, `bool`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly` | the text a query value has (decision 1): invariant numbers, `true` in any case, the `D` format, the round-trip format, `yyyy-MM-dd`. Another text, or two lines, is refused with 400 |
+| an enum | the member name in any case, and the number |
+| `byte[]` | one Base64 value |
+| a type the backend parses (`TryParse`, `IParsable<T>`, a type converter) | the text, handed to that code |
+| nullable, or with a default value, and no header | `null`, or the default. A number without a default keeps `0`. `[BindRequired]` refuses a missing header whatever the default |
+| a collection of values (`string[]`, `IEnumerable<int>`, `List<TEnum>`) | repeated header lines and one comma-separated line alike, also mixed. Space after a comma is dropped. A quoted element keeps its comma and its outer space, and loses the quotes. An empty element is not read, quoted or not. A quote inside an element is not escaped by anything: the rest of the line becomes one element. No header: an empty collection |
+| an object (`[FromHeader] Trace trace`) | nothing for a member without an attribute, under any name; a member with a `[FromHeader]` of its own from that header (its `Name`, else the property's name). ApiExplorer lists the object as one header parameter |
+| a member with `[FromHeader]` in a `[FromQuery]` object or a `[FromForm]` DTO | the header, not the query key or the form field |
+
+A controller without `[ApiController]` binds the same and answers nothing automatically.
+
+What the clients' HTTP stacks do, measured against a server on a socket (`HeaderOnTheWireTests` for `HttpClient` and Kestrel; Node.js 26 by hand for `fetch`):
+
+- Both write several values of one header as one line joined with `, `.
+- `fetch` refuses a value with a line break or NUL, or with a character beyond U+00FF, with a `TypeError`, and trims the value. `HttpClient` fails the request for a character beyond ASCII.
+- A browser drops a forbidden request header of the Fetch standard without an error. Node.js sends most of them as given (`Cookie`, `Origin`, `Referer`, `Date`, `Via`, `Sec-…`, `Proxy-…`), replaces `Host` and `Connection` with its own, and fails the request for `Content-Length`, `Transfer-Encoding`, `Keep-Alive`, `Upgrade` and `Expect`.
+- `HttpClient` does not take a content header on a request (`TryAddWithoutValidation` returns false for `Content-Type`, `Content-Length`, `Content-Encoding`, `Content-Language`, `Content-Location`, `Content-MD5`, `Content-Range`, `Content-Disposition`, `Allow`, `Expires`, `Last-Modified`), nor a name that is none. It sends `Host`, `Cookie`, `Origin`, `Connection` and the rest as set; a `Transfer-Encoding` of the caller's is refused by the server. A header of the request wins over a default header of the client.
+- A collection with entity tags: `"a", W/"b"` is read as two elements, `a` (the quotes of a plain quoted element are taken off) and `W/"b"`.
+
+### Decision
+
+1. **A header parameter is a parameter of the generated method in both client families,** typed like a query parameter of the same type, and is sent as the header `BinderName ?? Name`. The IR is unchanged: `RestParameter` with `Location = Header` was there, and now every target emits it. Its type is referenced like any parameter's, so it is no longer pruned.
+2. **Required and optional follow the parameter's C# default,** as for a query parameter: without a default it has to be passed. A value that is null (or `undefined`) is not sent, and neither is an empty collection.
+3. **The text is the table of decision 1,** without percent-encoding, through the same code as a query value (`UrlValue` in .NET, the enum lookups in TypeScript). The two families differ for an enum as they do in a query: the member name from .NET, and from TypeScript the member name for an enum it holds as a string and the number for one it holds as a number.
+4. **A collection is one line, its elements joined with `, `.** That is what both platforms would make of repeated lines, and it fits `HttpRequest.headers`, a `Record<string, string>`, without changing the adapter contract. An element with a comma, with space at its ends or without text is quoted. An element that is a quoted text already, also behind `W/`, is sent as it is: that is how entity tags are written, and the line is split around it as intended. Any other quote in an element is refused before the request: it would change where the binder splits the line, and nothing escapes it.
+5. **In the signature a header parameter follows the parameters that were there.** A required one is the last of the required parameters, behind the body; an optional one the last of the optional parameters, behind the optional query parameters and before the options or the cancellation token. So `place(draft)` becomes `place(draft, key)`: no existing argument moves, except optional ones behind a new required header (`list(page?)` becomes `list(tenant, page?)`), which the rule "required before optional" does not let stay.
+6. **TypeScript: the header goes through `HttpRequest.headers`** of the adapter contract (ADR 0034), behind the `Content-Type` of a JSON body. The shipped adapter passes it on, and it wins over a header of the same name from the adapter's `headers()`.
+7. **What would not arrive as it is, is refused before the request, with the parameter's name** (as ADR 0030 does for a path value): a `RangeError` from `requestHeader` of the runtime, an `ArgumentException` from the client class's `AddHeader`.
+   - A character outside printable ASCII, the space and the tab. The platforms refuse a line break; a character beyond ASCII would be sent as Latin-1 by `fetch`, which a server that reads headers as UTF-8 does not read back. One rule for both families is easier to know than the platforms' three.
+   - A header the platform refuses or drops. TypeScript: the method builds the platform's own `Request` with the header and looks whether it is there. That is exact where a list of names would not be: a browser drops `Cookie`, Node.js sends it. Without a `Request` (an older runtime) nothing is known and the header is passed on. .NET: `TryAddWithoutValidation` says no; with decision 8a that is a guard no generated parameter reaches.
+8. **A header a browser sets itself, and a script elsewhere may set, is optional in the TypeScript family,** whatever the action says, with the new warning `SW2051`. The names are the forbidden request headers of the Fetch standard, without those of decision 8a. A required `[FromHeader] string origin` would otherwise be a method no page can call: with a value it is refused (decision 7), without one it does not compile. Left out, the browser's own header is what the action reads. The IR has it as `IsRequired = false` for those targets, as the extraction is per target already (ADR 0028, `SW2013`); the .NET client keeps the action's flag and sends the header.
+   8a. **A header the client's HTTP stack writes itself is no parameter,** and neither is one whose name is no header name (a token of RFC 9110). Both are left out with `SW2050`. A method with such a parameter could only fail (`Content-Type` in .NET: the helper always threw), send another content type than its body has (TypeScript: the parameter replaced `application/json`), or pass a value nobody receives (`Host` in Node.js is replaced). The lists are per family, as measured above: for `fetch` `Content-Type`, `Content-Length`, `Host`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `Upgrade`, `Expect`; for `HttpClient` the content headers and `Transfer-Encoding`. The action still reads the header: the one the client sends.
+9. **An object under `[FromHeader]` is left out, with the new warning `SW2050`,** and so are a collection of objects, a dictionary and `object`. Sending an object's members that name a header would need a second kind of object parameter; reading each header as a parameter says the same in the backend.
+10. **A member with `[FromHeader]` in a query object stays as ADR 0031 has it:** left out with `SW2007`. It does not become sendable here: the object is one parameter of the method and `RestQueryMember` has no place a value goes but the query. A member of a form's DTO is still sent as a form field the binder does not read; that is not changed either.
+11. **Two parameters for one header:** the binder gives both the same value, so the first is sent and the second is no parameter, with `SW2008`, like two parameters for one query key (decision 6).
+
+### Consequences
+
+- **Breaking for operations with a `[FromHeader]` parameter:** their methods gain a parameter, and a required one has to be passed. The requests of other operations are unchanged; `runtime/http-adapter.ts` gains `requestHeader`.
+- **The validation arm of ADR 0035 now has a parameter behind it** where its trigger is a required text of a header.
+- **A `.NET` method with a header parameter on `GET` or `DELETE`** builds an `HttpRequestMessage`, where it called `GetAsync` or `DeleteAsync`; methods without one are generated as before.
+- **`SW2050` and `SW2051` are new** and can fail a run with `--warnings-as-errors` or a baseline.
+- **A custom header makes a cross-origin browser request preflighted:** the backend's CORS policy has to allow the header (`Access-Control-Allow-Headers`). That is the backend's to set; the reference page says so.
+- **Not covered:** `[FromHeader]` on a property of a controller (`SW2022`, ADR 0035); cookies, which no attribute of MVC binds; a text beyond ASCII, which the caller has to encode (what Kestrel makes of a Latin-1 value from `fetch` was not measured; `HttpClient` does not send one).
+- **Tested against a hosted backend:** `HeaderBindingTests` for the binder, `HeaderOnTheWireTests` for `HttpClient` over a socket, `HeaderParameterRoundTripTests` in both generator test projects (the TypeScript one records behind the shipped adapter from a real `Request`), `ModelValidationRoundTripTests` for the arm.

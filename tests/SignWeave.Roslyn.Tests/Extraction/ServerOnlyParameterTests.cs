@@ -72,7 +72,8 @@ public sealed class ServerOnlyParameterTests
     // An attribute that names a source says the value comes from the request.
     [InlineData("[HttpGet] public int Get([FromQuery] IClock clock) => 1;", "clock", false)]
     [InlineData("[HttpPost] public int Post([FromBody] IClock clock) => 1;", "", true)]
-    [InlineData("[HttpGet] public int Get([FromHeader(Name = \"X-Clock\")] IClock clock, int n) => 1;", "clock,n", false)]
+    // No service either, but an object no header carries (#240, SW2050).
+    [InlineData("[HttpGet] public int Get([FromHeader(Name = \"X-Clock\")] IClock clock, int n) => 1;", "n", false)]
     // A concrete class is not told from a contract; the container's registrations are not read.
     [InlineData("[HttpPost] public int Post(Clock clock) => 1;", "", true)]
     public void An_Interface_Or_Abstract_Class_Without_A_Source_Is_A_Service(string action, string parameters, bool hasBody)

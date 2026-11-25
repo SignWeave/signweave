@@ -173,14 +173,47 @@ public sealed class RestClientUrlValueTests
         Assert.Contains("ReadString(response, __body, this._json, nullable: false)!;", contents);
     }
 
-    [Fact]
-    public void Nothing_Steps_Aside_For_A_Header_Parameter()
+    [Theory]
+    [MemberData(nameof(Texts))]
+    public void A_Value_Has_The_Same_Text_In_A_Header(PrimitiveKind kind, string text)
     {
-        // A header parameter is not a parameter of the generated method, so its name is free.
+        // #240: a header is written like a path or query value (ADR 0029), without the escaping of a URL.
+        var type = new PrimitiveRef(kind);
+        RestParameter Header(string name, TypeRef of, bool required = true) => new() { Name = name, Type = of, Location = RestParameterLocation.Header, IsRequired = required };
+        var contents = Emit(
+            Operation("One", "a", Header("value", type), Header("other", type, required: false)),
+            Operation("Many", "b", Header("value", new ListTypeRef { Element = type, Shape = CollectionShape.ReadOnlyList })));
+
+        var isReference = kind is PrimitiveKind.String or PrimitiveKind.Uri or PrimitiveKind.Bytes or PrimitiveKind.Object;
+        Assert.Contains($"AddHeader(request, \"value\", {string.Format(text, "value")}, \"value\");", contents);
+        Assert.Contains($"AddHeader(request, \"other\", {string.Format(text, isReference ? "other" : "other.Value")}, \"other\");", contents);
+        // An element whose text can be anything is quoted where it has to be.
+        var element = string.Format(text, "__item");
+        Assert.Contains($"__header.Add({(isReference ? $"HeaderElement({element}, \"value\")" : element)});", contents);
+        Assert.Contains("AddHeader(request, \"value\", string.Join(\", \", __header), \"value\");", contents);
+    }
+
+    [Fact]
+    public void A_Method_Without_A_Header_Parameter_Is_Generated_As_Before()
+    {
+        var contents = Emit(Operation("Find", "find", Query("q", new PrimitiveRef(PrimitiveKind.String))));
+
+        Assert.Contains("await _http.GetAsync(url, ct).ConfigureAwait(false);", contents);
+        Assert.DoesNotContain("AddHeader", contents);
+        Assert.DoesNotContain("HeaderElement", contents);
+    }
+
+    [Fact]
+    public void The_Methods_Own_Names_Step_Aside_For_A_Header_Parameter_Too()
+    {
+        // A header parameter is a parameter of the generated method (#240), behind the others.
         var header = new RestParameter { Name = "ct", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Header, IsRequired = true };
         var contents = Emit(Operation("Find", "find", header, Query("q", new PrimitiveRef(PrimitiveKind.String))));
 
-        Assert.Contains("FindAsync(string q, global::System.Threading.CancellationToken ct = default)", contents);
+        Assert.Contains("FindAsync(string q, string ct, global::System.Threading.CancellationToken __ct = default)", contents);
+        Assert.Contains("var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);", contents);
+        Assert.Contains("            AddHeader(request, \"ct\", ct, \"ct\");", contents);
+        Assert.Contains("await _http.SendAsync(request, __ct).ConfigureAwait(false);", contents);
     }
 
     [Fact]

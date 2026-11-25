@@ -85,7 +85,7 @@ Yes. The TypeScript clients send through an `HttpAdapter`, an interface with one
 
 ### How do I send a header that an action reads with `[FromHeader]`?
 
-Not through the method yet: a `[FromHeader]` parameter is not a parameter of the client method (#240). Until then, send the header for every request of an adapter: `headers` of `createHttpAdapter` in TypeScript, `ConfigureHttpClient` in the options of the .NET façade. A client is created per controller, so a controller that needs another header can get an adapter of its own. See [The TypeScript HTTP adapter](reference/http-adapter.md) and [The .NET client](reference/dotnet-client.md#the-façade-and-its-options).
+Pass it as an argument: a `[FromHeader]` parameter of the action is a parameter of the client method, and the client sends it as that header (the explicit `Name`, else the parameter's name). A required header is a required argument; an optional one that is left out is not sent. A header the client sets itself for the request it builds, such as `Content-Type` or `Host`, is not a parameter; the generator says so with a warning. In a browser a header of your own makes a cross-origin request preflighted, so the backend's CORS policy has to allow it. A header that every request needs (a tenant, an API key) still belongs to the adapter: `headers` of `createHttpAdapter` in TypeScript, `ConfigureHttpClient` in the options of the .NET façade. See [Header parameters](reference/routes-and-url-values.md#header-parameters-fromheader).
 
 ## Responses and errors
 

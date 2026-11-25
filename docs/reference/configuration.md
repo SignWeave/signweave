@@ -173,7 +173,7 @@ To fix it, rename one side, either for every target or only for the targets that
 The check runs per target after filters and renames, over the types that are generated for that target. So these are never reported:
 
 - an excluded type;
-- a type that nothing generated references: one that only an excluded controller or hub, an action or hub method under `[ClientExclude]`, a hub method that returns a stream, or a header or server-only parameter uses. This holds with an `include` list as well.
+- a type that nothing generated references: one that only an excluded controller or hub, an action or hub method under `[ClientExclude]`, a hub method that returns a stream, or a parameter that is no parameter of the client method uses (a server-only one, a header parameter that is left out with `SW2050`). This holds with an `include` list as well.
 
 A type that is included explicitly (`[ClientInclude]`, or an `include` entry that is its full name) is generated although nothing references it, and so it takes part. Some rules differ by target:
 

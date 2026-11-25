@@ -81,7 +81,7 @@ internal static class RestClientEmitter
         sb.AppendLine("    }");
         sb.AppendLine();
 
-        // The checks on path values the methods call; the class declares them at its end.
+        // The checks on path values and the helpers for headers the methods call; the class declares them at its end.
         var pathChecks = new HashSet<string>(StringComparer.Ordinal);
         foreach (var op in resource.Operations)
         {
@@ -116,6 +116,7 @@ internal static class RestClientEmitter
             AppendReadUnexpectedJson(sb);
 
         AppendPathChecks(sb, pathChecks);
+        AppendHeaderHelpers(sb, pathChecks);
 
         sb.AppendLine("}").AppendLine();
     }
@@ -367,7 +368,12 @@ internal static class RestClientEmitter
 
         // A file is streamed: the response is handed over once its headers are in (ADR 0026).
         var completion = HasBinary(op) ? ", global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead" : "";
-        var send = $"        var {response} = await {http}.SendAsync({request}{completion}, {ct}).ConfigureAwait(false);";
+        // The header parameters (#240) are set on the request once it exists, before it is sent.
+        var headerParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Header).ToList();
+        var headers = new StringBuilder();
+        foreach (var h in headerParams)
+            AppendHeader(headers, names, h, model, pathChecks);
+        var send = $"{headers}        var {response} = await {http}.SendAsync({request}{completion}, {ct}).ConfigureAwait(false);";
         switch (op.Method)
         {
             // A JSON body on a method that usually has none (#172): the action reads it all the
@@ -378,10 +384,10 @@ internal static class RestClientEmitter
                 sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url}) {{ Content = {content} }};");
                 sb.AppendLine(send);
                 break;
-            case RestMethod.Get:
+            case RestMethod.Get when headerParams.Count == 0:
                 sb.AppendLine($"        var {response} = await {http}.GetAsync({url}{completion}, {ct}).ConfigureAwait(false);");
                 break;
-            case RestMethod.Delete when completion.Length > 0:
+            case RestMethod.Delete when completion.Length > 0 || headerParams.Count > 0:
                 sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Delete, {url});");
                 sb.AppendLine(send);
                 break;
@@ -417,6 +423,7 @@ internal static class RestClientEmitter
                 sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url}) {{ Content = {content} }};");
                 sb.AppendLine(send);
                 break;
+            case RestMethod.Get:
             case RestMethod.Head:
             case RestMethod.Options:
                 sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url});");
@@ -818,6 +825,109 @@ internal static class RestClientEmitter
         sb.AppendLine($"{indent}    {Add(text)}");
     }
 
+    /// <summary>
+    /// Sets the header of a header parameter on the request (#240): the value's text as model
+    /// binding reads it (ADR 0029), a collection as one comma-separated line. A value that is
+    /// null sets nothing, and neither does an empty collection.
+    /// </summary>
+    private static void AppendHeader(StringBuilder sb, RestMethodNames names, RestParameter h, Model model, ISet<string> helpers)
+    {
+        const string Indent = "        ";
+        var parameter = CSharpIdentifier.Escape(h.Name);
+        var header = CSharpLiteral.String(h.BinderName ?? h.Name);
+        var name = CSharpLiteral.String(h.Name);
+        // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
+        var typedNullable = h.IsNullable || !h.IsRequired;
+        var (element, elementNullable) = h.Type switch
+        {
+            ListTypeRef list => (list.Element, list.ElementNullable),
+            ArrayTypeRef array => (array.Element, array.ElementNullable),
+            _ => (null, false),
+        };
+        helpers.Add(RestMethodNames.AddHeaderMethod);
+
+        if (element is null)
+        {
+            // A reference is checked even where the signature does not admit null.
+            if (typedNullable || !UrlValue.IsValueType(h.Type, model))
+                sb.AppendLine($"{Indent}if ({parameter} is not null)").Append("    ");
+            var value = typedNullable ? UrlValue.Unwrap(parameter, h.Type, model) : parameter;
+            sb.AppendLine($"{Indent}{names.AddHeader}({names.Request}, {header}, {UrlValue.Text(value, h.Type, model)}, {name});");
+            return;
+        }
+
+        // One line, its elements separated by commas: what repeated header lines are joined to
+        // on the way, and what the binder splits again. An element that is null is left out.
+        var (values, item) = (names.HeaderValues, names.Item);
+        var text = UrlValue.Text(elementNullable ? UrlValue.Unwrap(item, element, model) : item, element, model);
+        if (UrlValue.CanBeAnyText(element, model))
+        {
+            helpers.Add(RestMethodNames.HeaderElementMethod);
+            text = $"{names.HeaderElement}({text}, {name})";
+        }
+        sb.AppendLine($"{Indent}if ({parameter} is not null)");
+        sb.AppendLine($"{Indent}{{");
+        sb.AppendLine($"{Indent}    var {values} = new global::System.Collections.Generic.List<string>();");
+        sb.AppendLine($"{Indent}    foreach (var {item} in {parameter})");
+        if (elementNullable || !UrlValue.IsValueType(element, model))
+            sb.AppendLine($"{Indent}        if ({item} is not null)").Append("    ");
+        sb.AppendLine($"{Indent}        {values}.Add({text});");
+        sb.AppendLine($"{Indent}    if ({values}.Count > 0)");
+        sb.AppendLine($"{Indent}        {names.AddHeader}({names.Request}, {header}, string.Join(\", \", {values}), {name});");
+        sb.AppendLine($"{Indent}}}");
+    }
+
+    /// <summary>The helpers for header parameters (#240) a client class calls, as private members of it.</summary>
+    private static void AppendHeaderHelpers(StringBuilder sb, ISet<string> helpers)
+    {
+        if (helpers.Contains(RestMethodNames.AddHeaderMethod))
+        {
+            sb.AppendLine("""
+                    /// <summary>
+                    /// Sets a header of the request from a header parameter. Refuses a value no header
+                    /// carries (a line break or another control character, a character outside ASCII) and
+                    /// a header that cannot be set on a request, instead of sending the request without it.
+                    /// </summary>
+                    private static void AddHeader(global::System.Net.Http.HttpRequestMessage request, string name, string value, string parameterName)
+                    {
+                        foreach (var c in value)
+                        {
+                            if (c > '~' || (c < ' ' && c != '\t'))
+                                throw new global::System.ArgumentException("A header value must consist of printable ASCII characters, spaces and tabs.", parameterName);
+                        }
+                        if (!request.Headers.TryAddWithoutValidation(name, value))
+                            throw new global::System.ArgumentException("The header \"" + name + "\" cannot be set on a request.", parameterName);
+                    }
+
+                """);
+        }
+
+        if (helpers.Contains(RestMethodNames.HeaderElementMethod))
+        {
+            sb.AppendLine("""
+                    /// <summary>
+                    /// One element of a header value that is a comma-separated collection. An element with a
+                    /// comma, with space at its ends or without any text stands in quotes, which the server
+                    /// takes off again. An element that is a quoted text already, also behind W/ as a weak
+                    /// entity tag has it, is sent as it is. Any other quote would change where the line is
+                    /// split, cannot be escaped and is refused.
+                    /// </summary>
+                    private static string HeaderElement(string text, string parameterName)
+                    {
+                        var quoted = text.StartsWith("W/", global::System.StringComparison.Ordinal) ? text.Substring(2) : text;
+                        if (quoted.Length >= 2 && quoted[0] == '"' && quoted.IndexOf('"', 1) == quoted.Length - 1)
+                            return text;
+                        if (text.IndexOf('"') >= 0)
+                            throw new global::System.ArgumentException("An element of a header value has a quote (\") that is not the quoting of the whole element.", parameterName);
+                        return text.Length == 0 || text.IndexOf(',') >= 0 || char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[text.Length - 1])
+                            ? "\"" + text + "\""
+                            : text;
+                    }
+
+                """);
+        }
+    }
+
     private static bool IsEnumType(NamedTypeRef named, Model model) => UrlValue.IsEnum(named, model);
 
     private static string BuildHttpMethodExpression(RestMethod method) => method switch
@@ -1035,8 +1145,9 @@ internal static class RestClientEmitter
         // signature (CS1737: optional parameters must appear after all required parameters).
         // Optional params are emitted with `= null` defaults, and the body is always
         // required, so it — like required path/query params — has to come before any
-        // optional param. Emission order: required path → required query → body → optional
-        // path (an optional route segment, #153) → optional query → ct = default LAST. The
+        // optional param. Emission order: required path → required query → body → required
+        // header (#240) → optional path (an optional route segment, #153) → optional query →
+        // optional header → ct = default LAST. The
         // method body references params by name, so this reordering does not affect path
         // substitution, the query list, or body serialization. Mirrors the TypeScript emitter's
         // ordering (TS1016).
@@ -1060,10 +1171,18 @@ internal static class RestClientEmitter
         else if (op.Form is not null)
             parts.Add(FormRecordName(resource, op) + " " + names.Form);
 
-        // Optional path params, then optional query params (preserve declaration order), before the CancellationToken.
+        // Required header params (#240) come last among the required ones, behind the body:
+        // the parameters a method had before it sent headers keep their places.
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Header && x.IsRequired))
+            parts.Add(BuildParameterDecl(p, typeNames));
+
+        // Optional path params, then optional query params (preserve declaration order), then
+        // the optional header params, before the CancellationToken.
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && !x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames));
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
+            parts.Add(BuildParameterDecl(p, typeNames));
+        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Header && !x.IsRequired))
             parts.Add(BuildParameterDecl(p, typeNames));
 
         parts.Add($"global::System.Threading.CancellationToken {names.CancellationToken} = default");

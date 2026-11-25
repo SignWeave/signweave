@@ -96,14 +96,17 @@ public sealed class RestClientNameTests
     }
 
     [Fact]
-    public void Nothing_Steps_Aside_For_A_Header_Parameter()
+    public void The_Methods_Own_Names_Step_Aside_For_A_Header_Parameter_Too()
     {
-        // A header parameter is not a parameter of the generated method, so its name is free.
+        // A header parameter is a parameter of the generated method (#240), behind the others.
         var byHeader = Method("byHeader");
 
-        Assert.StartsWith("async byHeader(q: string, options?: RequestOptions): Promise<ItemDto> {", byHeader);
-        Assert.Contains("const response = await adapter.request({", byHeader);
-        Assert.DoesNotContain("__", byHeader);
+        Assert.StartsWith("async byHeader(q: string, adapter: string, response: string, options?: RequestOptions): Promise<ItemDto> {", byHeader);
+        Assert.Contains("const __response = await __adapter.request({", byHeader);
+        Assert.Contains(
+            "headers: { ...requestHeader(\"adapter\", \"adapter\", adapter == null ? undefined : String(adapter)), "
+            + "...requestHeader(\"response\", \"response\", response == null ? undefined : String(response)) },",
+            Client);
     }
 
     [Fact]

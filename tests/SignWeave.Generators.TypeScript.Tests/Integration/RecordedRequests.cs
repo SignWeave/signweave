@@ -36,7 +36,11 @@ internal static class RecordedRequests
             const sent = init?.body;
             if (sent instanceof FormData) sent.forEach((value, key) => form.push([key, String(value)]));
             const body = typeof sent === "string" ? sent : null;
-            console.log(JSON.stringify({ method: request.method, url: url.pathname + url.search, form, body }));
+            const headers: [string, string][] = [];
+            request.headers.forEach((value, key) => {
+                if (key !== "content-type") headers.push([key, value]);
+            });
+            console.log(JSON.stringify({ method: request.method, url: url.pathname + url.search, form, body, headers }));
             return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
         };
 
@@ -127,18 +131,29 @@ internal static class RecordedRequests
 /// <param name="Body">The JSON body as the client wrote it; null for a request without one.</param>
 internal sealed record RecordedRequest(string Method, string Url, IReadOnlyList<KeyValuePair<string, string>> Form, string? Body = null)
 {
+    /// <summary>The request's headers as the platform holds them (lower-case names), without the content type.</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> Headers { get; init; } = [];
+
+    /// <summary>The headers behind one another, e.g. <c>x-tenant: acme</c>.</summary>
+    public string HeaderText => string.Join(", ", Headers.Select(h => $"{h.Key}: {h.Value}"));
+
     public static RecordedRequest Parse(string line)
     {
         using var json = JsonDocument.Parse(line);
         var root = json.RootElement;
         var form = root.GetProperty("form").EnumerateArray().Select(pair => KeyValuePair.Create(pair[0].GetString()!, pair[1].GetString()!)).ToList();
-        return new RecordedRequest(root.GetProperty("method").GetString()!, root.GetProperty("url").GetString()!, form, root.GetProperty("body").GetString());
+        List<KeyValuePair<string, string>> headers = root.TryGetProperty("headers", out var sent)
+            ? sent.EnumerateArray().Select(pair => KeyValuePair.Create(pair[0].GetString()!, pair[1].GetString()!)).ToList()
+            : [];
+        return new RecordedRequest(root.GetProperty("method").GetString()!, root.GetProperty("url").GetString()!, form, root.GetProperty("body").GetString()) { Headers = headers };
     }
 
     /// <summary>Sends the request and returns the strings the action answers.</summary>
     public async Task<string[]> SendAsync(HttpClient http)
     {
         using var request = new HttpRequestMessage(new HttpMethod(Method), Url);
+        foreach (var (name, value) in Headers)
+            request.Headers.TryAddWithoutValidation(name, value);
         if (Form.Count > 0)
         {
             var content = new MultipartFormDataContent();

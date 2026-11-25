@@ -109,11 +109,11 @@ internal static class TypeReferences
     }
 
     /// <summary>
-    /// Whether a parameter is one of the generated method: a path or a query parameter. No
-    /// target sends a header or a cookie parameter, so nothing emitted names its type.
+    /// Whether a parameter is one of the generated method: a path, a query or a header
+    /// parameter (#240). No target sends a cookie parameter, so nothing emitted names its type.
     /// </summary>
     public static bool IsEmitted(RestParameter parameter)
-        => parameter.Location is RestParameterLocation.Path or RestParameterLocation.Query;
+        => parameter.Location is RestParameterLocation.Path or RestParameterLocation.Query or RestParameterLocation.Header;
 
     /// <summary>What the signatures of the operations and hub methods reference.</summary>
     public static IEnumerable<TypeId> Of(IEnumerable<RestResource> rest, IEnumerable<HubContract> hubs)

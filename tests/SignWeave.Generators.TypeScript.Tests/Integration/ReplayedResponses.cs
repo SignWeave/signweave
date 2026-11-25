@@ -74,6 +74,9 @@ internal static class ReplayedResponses
         for (var i = 0; i < recorded.Count; i++)
         {
             using var request = new HttpRequestMessage(new HttpMethod(recorded[i].Method), recorded[i].Url);
+            // The headers the client set itself: its header parameters (#240).
+            foreach (var (name, value) in recorded[i].Headers)
+                request.Headers.TryAddWithoutValidation(name, value);
             foreach (var (name, value) in headers?[i] ?? new Dictionary<string, string>())
                 request.Headers.Add(name, value);
             if (recorded[i].Body is { } json)

@@ -95,7 +95,7 @@ public static class QueryObjectCases
             ["search.Text=a", "text=b"]),
         new("explicit names on a path parameter and on plain parameters",
             "/query/orders/5/lines?q=a&n=2&tag=x&tag=y",
-            ["orderId=5", "term=a", "count=2", "tags[0]=x", "tags[1]=y"]),
+            ["orderId=5", "term=a", "count=2", "tags[0]=x", "tags[1]=y", "trace=t9"]),
 
         // #209: where a parameter with an explicit name is read from. Under [ApiController]
         // the parameter's own name decides the source.

@@ -114,7 +114,7 @@ A parameter of an action is a parameter of the client method when a request supp
 
 ### Where a parameter is read from
 
-An attribute that names a source decides: `[FromRoute]`, `[FromQuery]`, `[FromHeader]`, `[FromBody]`, `[FromForm]`. Without one, a controller with `[ApiController]` (on the class, a base class or the assembly) lets the framework infer the source, and the client sends the value where the framework reads it:
+An attribute that names a source decides: `[FromRoute]`, `[FromQuery]`, `[FromHeader]` ([Header parameters](#header-parameters-fromheader)), `[FromBody]`, `[FromForm]`. Without one, a controller with `[ApiController]` (on the class, a base class or the assembly) lets the framework infer the source, and the client sends the value where the framework reads it:
 
 | The parameter | Read from | In the client method |
 |---|---|---|
@@ -148,6 +148,43 @@ An attribute that names a source decides: `[FromRoute]`, `[FromQuery]`, `[FromHe
 - **What neither carries** is no parameter of the client method, and `SW2030` names it. Put `[FromBody]` on the parameter, or `[ApiController]` on the controller, to have it read from the JSON body.
 - **No automatic 400:** such a controller runs the action with an invalid model state, so its operations get no validation arm (ADR 0035), whether the object is in a form or in the query.
 - **Conventional routes are not read.** An action without a route template on itself, its controller or a base class is reached only through `MapControllerRoute`, which is in the application's code. It is left out of the client, with warning `SW2031` when it has an HTTP method attribute. A template counts when it is there, also an empty one (`[HttpGet("")]`).
+
+## Header parameters (`[FromHeader]`)
+
+A parameter with `[FromHeader]` is a parameter of the client method, and the client sends its value as that header (ADR 0029, addendum).
+
+<!-- illustration: backend source with header parameters, and the signatures generated for it -->
+```csharp
+[HttpPost] public ActionResult<Order> Place([FromHeader(Name = "Idempotency-Key")] string key, OrderDraft draft, int copies = 1) => …;
+[HttpPut("{id}")] public ActionResult<Order> Replace(int id, OrderDraft draft, [FromHeader(Name = "If-Match")] string? etag = null) => …;
+
+// TypeScript: place(body, key, copies?, options?)     replace(id, body, etag?, options?)
+// .NET:       PlaceAsync(body, key, copies = null, ct) ReplaceAsync(id, body, etag = null, ct)
+```
+
+- **The header's name** is the explicit `Name`, else the parameter's name as it is written: `[FromHeader] string tenantId` reads the header `tenantId`, not `Tenant-Id`. The framework compares header names without regard to case.
+- **Where the parameter stands:** a required header parameter follows the body, as the last of the required parameters; an optional one follows the optional query parameters, as the last before the options or the cancellation token. The parameters a method has without its headers keep their order.
+- **Required and optional** are what they are for a query parameter: a parameter without a C# default has to be passed, one with a default may be left out. A value that is `null` or `undefined` is not sent, and neither is an empty collection.
+- **The value is written as for a URL,** without the percent-encoding ([Path parameters](#path-parameters)): a number and a flag in the invariant form, a `Guid` in the `D` format, dates in the round-trip format, a `byte[]` as Base64, a type the backend parses itself as the text the caller passes. An enum is written by its member name by the .NET client and by a TypeScript client that holds it as a string; a TypeScript client that holds it as a number sends the number. Model binding reads all of these.
+- **A collection** (`string[]`, `IEnumerable<int>`) is one header line with its elements separated by `, `. Model binding reads repeated header lines and one comma-separated line alike, and both `fetch` and `HttpClient` join repeated lines into one anyway. An element with a comma, with space at its ends or without any text is put in quotes, which the binder takes off again; it does not read an empty element at all, quoted or not. Without the header the action gets an empty collection.
+  - **An element that is a quoted text already is sent as it is,** also with `W/` in front: `["\"a\"", "W/\"b\""]` for `[FromHeader(Name = "If-None-Match")] string[] etags` is the line `"a", W/"b"`. The binder takes the quotes off the first (`a`) and leaves the weak tag as it is.
+- **Refused before the request,** with the parameter's name in the error (`RangeError` in TypeScript, `ArgumentException` in .NET):
+  - a value with a character outside printable ASCII, the space and the tab: a line break and any other control character, and every character beyond ASCII. A platform refuses the first; the last `fetch` writes in an encoding the server does not read, and `HttpClient` does not send it. Encode such a text yourself (Base64, percent-encoding) and decode it in the action;
+  - an element of a collection with a quote (`"`) that is not the quoting of the whole element (`a"b`): nothing escapes it, and the binder then reads the rest of the line as one element;
+  - in a browser, a header the browser sets itself, below.
+- **Leading and trailing space of a single value is not sent:** HTTP trims it.
+- **A header the client sets itself is no parameter.** The HTTP stack of each client family writes some headers for the request it builds, and a value of the caller's would be dropped, replaced or fail the request. Such a parameter is left out of the client method with warning `SW2050`, and the action reads what the client sends anyway:
+  - `typescript`, `vue`, `react` (`fetch`): `Content-Type`, `Content-Length`, `Host`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `Upgrade`, `Expect`. A browser drops a value for them; Node.js replaces `Host` and `Connection` with its own and fails the request for the others;
+  - `dotnet` (`HttpClient`): `Content-Type`, `Content-Length`, `Content-Encoding`, `Content-Language`, `Content-Location`, `Content-MD5`, `Content-Range`, `Content-Disposition`, `Allow`, `Expires`, `Last-Modified`, which are headers of the body and not of the request, and `Transfer-Encoding`. `Host` is sent.
+- **A name that is no header name** (`[FromHeader(Name = "bad name")]`; a name consists of letters, digits and ``!#$%&'*+-.^_`|~``) is left out with `SW2050` as well: no client can send it.
+- **A header a browser sets itself, and a script elsewhere may set** (`Cookie`, `Origin`, `Referer`, `Accept-Encoding`, `Date`, `Via`, every `Sec-…` and `Proxy-…` header, and the others of the Fetch standard's forbidden request headers): a browser drops a value a page sets for it, without an error, and sends its own or none; Node.js sends the value. In `typescript`, `vue` and `react` such a parameter is optional whatever the action says, and warning `SW2051` names it. Leave it out in a browser. The method asks the platform's own `Request` whether the header stays; where it does not, a value is refused with a `RangeError`, and where it does, it is sent. The .NET client sends it.
+- **Cross-origin requests from a browser:** a header that is not one of the few the browser calls safe (`Accept`, `Accept-Language`, `Content-Language`, and `Content-Type` for a form) makes the request a preflighted one. The backend's CORS policy has to allow it, or the browser refuses the call before it is sent: `policy.WithHeaders("Idempotency-Key", "Content-Type")` or `AllowAnyHeader()`. A JSON body needs that for its `Content-Type` already; a header parameter adds its header's name to the list.
+- **The shipped adapter** passes the header on as it is, and it wins over a header of the same name from the adapter's `headers()`, whatever the case of the two names ([HTTP adapter](http-adapter.md)). An adapter of your own gets it in `HttpRequest.headers`.
+- **Not sent, with a warning:**
+  - an object under `[FromHeader]` (`[FromHeader] TraceContext trace`), a collection of objects, a dictionary, `object`: `SW2050`. Model binding reads such an object from the members that have a `[FromHeader]` of their own; read each header as a parameter instead;
+  - a member with `[FromHeader]` inside a query object (`SW2007`). The binder reads it from the header, and the client method has no parameter for it. In a form's DTO such a member is sent as a form field, which the binder does not read;
+  - the second of two parameters that read the same header (`SW2008`): the binder gives both the same value.
+- **The validation arm:** under `[ApiController]` a `string` from a header that may not be null and has no default value is required, and gives the operation its 400 arm ([Responses](responses.md)).
 
 ## Lower-case paths (`routeOptions.lowercaseUrls`)
 

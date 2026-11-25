@@ -103,7 +103,7 @@ public sealed class QueryObjectRoundTripTests : IClassFixture<QueryObjectRoundTr
         "a member that is not sent has the key of a plain parameter" => Invoke("VersionsAsync", ("item", New("Versioned", ("Name", "n"))), ("version", "1.2")),
         "a plain parameter with an explicit name next to an object" => Invoke("PlainNamedAsync", ("search", New("PagedSearch", ("Text", "a"))), ("text", "b")),
         "explicit names on a path parameter and on plain parameters" => Invoke(
-            "LinesAsync", ("orderId", 5), ("term", "a"), ("count", 2), ("tags", new[] { "x", "y" })),
+            "LinesAsync", ("orderId", 5), ("term", "a"), ("count", 2), ("tags", new[] { "x", "y" }), ("trace", "t9")),
         "api: the explicit name is a placeholder, the own name is not" => Invoke("Sources.AAsync", ("orderId", 7)),
         "api: the own name is a placeholder, the explicit name is not" => Invoke("Sources.BAsync", ("id", 7)),
         "api: a route value under an explicit name" => Invoke("Sources.CAsync", ("orderId", 7)),

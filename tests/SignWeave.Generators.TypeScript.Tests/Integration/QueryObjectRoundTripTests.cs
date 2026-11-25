@@ -75,7 +75,7 @@ public sealed class QueryObjectRoundTripTests
             // a plain parameter with an explicit name next to an object
             await query.plainNamed({ text: "a" }, "b");
             // explicit names on a path parameter and on plain parameters
-            await query.lines(5, "a", 2, ["x", "y"]);
+            await query.lines(5, "a", 2, ["x", "y"], "t9");
 
             // api: the explicit name is a placeholder, the own name is not
             await sources.a(7);

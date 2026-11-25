@@ -156,6 +156,34 @@ public sealed class ModelValidationRoundTripTests
         Assert.Equal(400, results[7].GetProperty("thrown").GetInt32());
     }
 
+    /// <summary>#240: the required text of a header, which gives the operation its arm, is a parameter the caller fills.</summary>
+    [TypeScriptFact]
+    public async Task A_Required_Header_Is_A_Parameter_And_Its_Refusal_The_Arm()
+    {
+        const string Headers = """
+            import { createCheckedClient } from "./rest-client";
+            import { adapter } from "./recorder";
+
+            const api = createCheckedClient(adapter);
+
+            async function main() {
+                for (const token of [" ", "t"]) {
+                    const r = await api.neededHeader(token);
+                    const body = !r.unexpected && r.status === 400 ? r.body : undefined;
+                    console.log("RESULT " + JSON.stringify({ result: r, errors: body === undefined ? null : Object.keys(body.errors) }));
+                }
+            }
+            main();
+            """;
+        await using var backend = await InlineBackend.HostAsync(InlineBackends.ModelValidation);
+
+        var results = await ReplayedResponses.RoundTripAsync(Files.Value, Headers, backend.Http);
+
+        Assert.Equal([400, 200], results.Select(r => r.GetProperty("result").GetProperty("status").GetInt32()));
+        Assert.Equal(["token"], Errors(results[0]));
+        Assert.Equal("NeededHeader t", results[1].GetProperty("result").GetProperty("body")[0].GetString());
+    }
+
     private static string[] Errors(JsonElement result)
         => result.GetProperty("errors").EnumerateArray().Select(e => e.GetString()!).ToArray();
 }
