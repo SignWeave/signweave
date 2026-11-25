@@ -41,7 +41,8 @@ test("an IResult action writes its response with the same JSON settings as the c
     const result = await createItemsClient(backend).get("3fa85f64-5717-4562-b3fc-2c963f66afa6");
 
     expect(result.status).toBe(200);
-    expect(result.status === 200 && result.body.category).toBe("electronics");
+    // `unexpected` marks the catch-all arm; once it is ruled out, `status` narrows the result.
+    expect(!result.unexpected && result.status === 200 && result.body.category).toBe("electronics");
 });
 
 test("a file download arrives as a FileResponse with its name, content type and body", async () => {

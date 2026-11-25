@@ -992,4 +992,76 @@ internal static class InlineBackends
             [HttpPost("both/{id}")] public string[] Both(int id, [FromBody] Item item, Filter filter) => [$"Both {id} {item?.Id} | {Show(filter)}{Valid}"];
         }
         """;
+
+    /// <summary>
+    /// #73: the pitfalls no other backend takes to the framework: <c>[BindRequired]</c> on a query
+    /// parameter and on a member of a query object, <c>[JsonExtensionData]</c> on a type of the
+    /// backend's own, and a polymorphic payload of a hub method and of a hub event.
+    /// </summary>
+    public const string Pitfalls = """
+        using System.Text.Json;
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Builder;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.Mvc.ModelBinding;
+        using Microsoft.AspNetCore.SignalR;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddControllers();
+                services.AddSignalR();
+            }
+
+            public static void Map(WebApplication app) => app.MapHub<DrawingHub>("/hubs/drawing");
+        }
+
+        public class Paging
+        {
+            [BindRequired] public int Page { get; set; }
+            public int Size { get; set; } = 10;
+        }
+
+        public class Document
+        {
+            public string Title { get; set; } = "";
+            [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+        }
+
+        [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+        [JsonDerivedType(typeof(Circle), "circle")]
+        [JsonDerivedType(typeof(Square), "square")]
+        public abstract record Shape(string Name);
+        public sealed record Circle(string Name, double Radius) : Shape(Name);
+        public sealed record Square(string Name, double Side) : Shape(Name);
+
+        [ApiController, Route("api/pit")]
+        public class PitController : ControllerBase
+        {
+            // [BindRequired]: the key has to be in the query, whatever the C# default says.
+            [HttpGet("need")] public string[] Need([FromQuery, BindRequired] string term, [FromQuery, BindRequired] int page = 1) => [$"Need {term} {page}"];
+            [HttpGet("paged")] public string[] Paged([FromQuery] Paging paging) => [$"Paged {paging.Page} {paging.Size}"];
+
+            // Keys the type has no member for are collected, and written back.
+            [HttpPost("doc")] public Document Doc(Document document) => document;
+        }
+
+        public interface IDrawingClient
+        {
+            Task Drawn(Shape shape);
+        }
+
+        public class DrawingHub : Hub<IDrawingClient>
+        {
+            public async Task<Shape> Draw(Shape shape)
+            {
+                await Clients.Caller.Drawn(shape);
+                return shape;
+            }
+        }
+        """;
 }

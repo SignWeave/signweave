@@ -6,12 +6,14 @@ on:
     paths:
       - 'samples/frontends/**'
       - 'samples/SampleBackend/**'
+      - 'samples/SampleAuthBackend/**'
       - 'src/**'
   pull_request:
     branches: [main]
     paths:
       - 'samples/frontends/**'
       - 'samples/SampleBackend/**'
+      - 'samples/SampleAuthBackend/**'
       - 'src/**'
   workflow_dispatch:
 
@@ -22,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        frontend: [blazor, vanilla-ts, vue, react]
+        frontend: [blazor, vanilla-ts, vue, react, auth-vue]
     steps:
       - uses: actions/checkout@v4
 
@@ -34,8 +36,8 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install SignWeave CLI (for vue + react CLI generation path)
-        if: matrix.frontend == 'vue' || matrix.frontend == 'react'
+      - name: Install SignWeave CLI (for the vue, react and auth-vue CLI generation path)
+        if: matrix.frontend == 'vue' || matrix.frontend == 'react' || matrix.frontend == 'auth-vue'
         run: |
           dotnet pack src/SignWeave.Cli -c Release -o ./local-feed /p:Version=1.0.0-ci
           dotnet tool install -g SignWeave.Cli --version 1.0.0-ci --add-source ./local-feed --configfile eng/ci-tool-nuget.config
@@ -52,9 +54,9 @@ jobs:
         run: |
           npm install
           npx playwright install --with-deps chromium
-          npx playwright test
+          npm test
 
-      # JS frontends (vanilla-ts | vue | react)
+      # JS frontends (vanilla-ts | vue | react | auth-vue, which runs against SampleAuthBackend)
       - name: ${{ matrix.frontend }} e2e
         if: matrix.frontend != 'blazor'
         working-directory: samples/frontends/${{ matrix.frontend }}

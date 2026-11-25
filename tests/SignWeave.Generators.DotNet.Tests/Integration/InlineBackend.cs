@@ -62,6 +62,9 @@ internal sealed class InlineBackend : IAsyncDisposable
     /// <summary>A client of the hosted backend.</summary>
     public HttpClient Http { get; }
 
+    /// <summary>The address of the hosted backend, for a hub connection that is sent through <see cref="CreateHandler"/>.</summary>
+    public Uri BaseAddress => _app.GetTestServer().BaseAddress;
+
     /// <summary>A handler that sends to the hosted backend, for a generated client's own <see cref="HttpClient"/>.</summary>
     public HttpMessageHandler CreateHandler() => _app.GetTestServer().CreateHandler();
 
@@ -142,6 +145,8 @@ internal sealed class InlineBackend : IAsyncDisposable
 
         var app = builder.Build();
         app.MapControllers();
+        // A backend maps its hubs in a static Startup.Map(WebApplication).
+        assembly.GetTypes().SingleOrDefault(t => t.Name == "Startup")?.GetMethod("Map")?.Invoke(null, [app]);
         await app.StartAsync();
         return new InlineBackend(app);
     }
