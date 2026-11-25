@@ -58,3 +58,25 @@ The extractor could predict the form from the return type and `[Produces]`, but 
 - **An error arm with a `string` body is read the same way, and without throwing.** Decision 2 would drop `BadRequest("reason")`, which MVC answers as `text/plain`: everyday code whose body the caller wants. `tryReadString` (a private `TryReadString` in .NET) returns the text, or the JSON string, and no body when the response has none or says it is JSON and is no string. That amends "a declared non-JSON error body is still not modelled" for the one type that is text. A proxy's HTML for the same status then arrives as that string; the content type cannot tell it from the backend's text.
 - **TypeScript:** `responseText`, `stringBody(response, text)` and `tryReadString` of the runtime. **.NET:** a private `ReadString` and `TryReadString` in each client class that needs them.
 - **Not covered:** a status whose merged bodies include a `string` next to other types, which is parsed as JSON as before.
+
+## Addendum: a success body that may be null (#246)
+
+Decision 4 kept the body of a 2xx arm required. An action that returns `null` answers without that body, and both clients failed on it: a `SyntaxError`, a `JsonException`. Find-or-null endpoints are common. What the server writes (`NullResponsePremiseTests` asks a hosted backend, with MVC's no-content formatter as it is, with `TreatNullValueAsNoContent = false`, and removed):
+
+| `null` returned as | Default | Without the no-content formatter |
+|---|---|---|
+| `T?`, `Task<T?>`, `ValueTask<T?>`, `ActionResult<T?>`, `Ok(null)` behind `IActionResult` | 204, no body, no content type | 200 `application/json`, `null` |
+| `string?` in those forms | 204 | 200 `text/plain` with no body, the bytes of `""`; `null` as JSON when the request accepts JSON only |
+| `Ok<T?>`, `Results<Ok<T?>, …>` | 200, no body, no content type | the same |
+
+What the return type says about null changes nothing on the wire.
+
+- **The IR says whether a body may be null:** `RestResponse.IsBodyNullable` (IR addition), next to `IsBodyOptional` and independent of it, as nullability and optionality are on a field.
+  - **May be null:** a nullable value type, an annotated reference type, and a reference type without annotations. Code compiled without nullable annotations says nothing about null and returns it for "none" like any other; ADR 0033 treats its properties the same way. Typing them as never null would keep the failure this addendum removes.
+  - **Read through** `Task<>`, `ValueTask<>`, `ActionResult<>` and the type argument of a typed result. Arms merged into one status (ADR 0017) are nullable when one of them is.
+  - **Not from an annotation:** `typeof(Item)` carries no nullability. An untyped success annotation takes the declared body with its flag (ADR 0019, decision 2).
+- **A nullable success arm is `T | null` (`T?` in .NET), and every form of "no value" is `null`:** a 204, an empty body and the JSON `null`. The clients do not ask which formatter the backend has.
+  - **In a result with several arms** MVC's 204 has to reach the arm of the value: the 200 arm takes status 204 as well and reports its own status with `body: null`. Not where the operation declares a 204 arm.
+- **A body that is not nullable has to be there.** A 204 or an empty body, and the JSON `null`, are errors that say what arrived, where the parser said `Unexpected end of JSON input`. TypeScript's `jsonBody` throws a `SyntaxError` for no body and a `TypeError` for `null`; .NET throws a `JsonException` and an `InvalidOperationException`. The JSON `null` used to pass in TypeScript, typed as the body.
+- **A `string`:** an empty 200 is the empty string, nullable or not, since that is what `string F() => ""` writes as text. A 204, and an empty body without a content type (a typed result's null), are `null` for a nullable string; a 204 is an error for one that is not. Without the no-content formatter a null string is written with the bytes of an empty one, and arrives as `""`: the response does not say which it was.
+- **Optional bodies are unchanged** (ADR 0017): absent is `undefined` in TypeScript. In .NET absent and null are both `null`.

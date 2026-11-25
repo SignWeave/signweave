@@ -59,7 +59,7 @@ public sealed class StringResponseTests
     [Fact]
     public void A_String_Body_Of_A_Success_Arm_Is_Read_With_StringBody()
     {
-        Assert.Contains("import { ApiError, pathSegment, readUnexpected, responseText, stringBody, tryReadString } from \"./runtime/http-adapter\";", Client);
+        Assert.Contains("import { ApiError, jsonBody, pathSegment, readUnexpected, responseText, stringBody, tryReadString } from \"./runtime/http-adapter\";", Client);
         // A single response.
         Assert.Contains("one(options?: RequestOptions): Promise<string>;", Client);
         Assert.Equal(3, Client.Split("return stringBody(response, await responseText(response));").Length - 1);
@@ -81,9 +81,9 @@ public sealed class StringResponseTests
     [Fact]
     public void A_Body_That_Is_No_String_Is_Read_As_Before()
     {
-        Assert.Contains("return JSON.parse(await response.text()) as string[];", Client);
-        Assert.Contains("return JSON.parse(await response.text()) as string;", Client); // the Guid
-        Assert.Contains("return JSON.parse(await response.text()) as ItemDto;", Client);
+        Assert.Contains("return jsonBody<string[]>(response, await response.text());", Client);
+        Assert.Contains("return jsonBody<string>(response, await response.text());", Client); // the Guid
+        Assert.Contains("return jsonBody<ItemDto>(response, await response.text());", Client);
     }
 
     [Fact]

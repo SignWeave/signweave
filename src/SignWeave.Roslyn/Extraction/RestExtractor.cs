@@ -860,7 +860,15 @@ internal static class RestExtractor
         }
 
         if (unwrapped is not INamedTypeSymbol named)
-            return [new RestResponse { StatusCode = 200, Type = TypeRefBuilder.Build(unwrapped, registry), ContentType = "application/json" }];
+        {
+            return [new RestResponse
+            {
+                StatusCode = 200,
+                Type = TypeRefBuilder.Build(unwrapped, registry),
+                IsBodyNullable = MayBeNull(unwrapped),
+                ContentType = "application/json",
+            }];
+        }
 
         // Results<T1,...,Tn> → multi-status
         if (IsResultsUnion(named))
@@ -894,6 +902,7 @@ internal static class RestExtractor
             {
                 StatusCode = 200,
                 Type = TypeRefBuilder.Build(named.TypeArguments[0], registry),
+                IsBodyNullable = MayBeNull(named.TypeArguments[0]),
                 ContentType = "application/json",
             }];
         }
@@ -925,9 +934,20 @@ internal static class RestExtractor
         {
             StatusCode = 200,
             Type = TypeRefBuilder.Build(unwrapped, registry),
+            IsBodyNullable = MayBeNull(unwrapped),
             ContentType = "application/json",
         }];
     }
+
+    /// <summary>
+    /// Whether a body of this type may be <c>null</c> (#246): a nullable value type, an annotated
+    /// reference type, and a reference type without annotations. Code that is not compiled
+    /// with nullable annotations says nothing about null, and returns it for "none" like any
+    /// other, so its references count as possibly null, as ADR 0033 has it for properties.
+    /// </summary>
+    private static bool MayBeNull(ITypeSymbol type)
+        => type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            || (type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.NotAnnotated);
 
     // Returns true when named is Microsoft.AspNetCore.Http.HttpResults.Results<T1,...,Tn>
     private static bool IsResultsUnion(INamedTypeSymbol named) =>
@@ -946,6 +966,15 @@ internal static class RestExtractor
             ? TypeRefBuilder.Build(named.TypeArguments[0], registry)
             : null;
         var contentType = bodyType is null ? null : "application/json";
+        var arm = MapHttpResult(typeName, bodyType, contentType, binaryContentType);
+        // The value of a typed result may be null where its type argument says so (#246).
+        return arm is { Type: not (null or BinaryRef) } && named.TypeArguments.Length == 1 && MayBeNull(named.TypeArguments[0])
+            ? arm with { IsBodyNullable = true }
+            : arm;
+    }
+
+    private static RestResponse? MapHttpResult(string typeName, TypeRef? bodyType, string? contentType, string binaryContentType)
+    {
         return typeName switch
         {
             "Ok" => new RestResponse { StatusCode = 200, Type = bodyType, ContentType = contentType },

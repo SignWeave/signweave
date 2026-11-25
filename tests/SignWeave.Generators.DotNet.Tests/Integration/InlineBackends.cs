@@ -1142,4 +1142,60 @@ internal static class InlineBackends
             [HttpGet("produces"), Produces("application/json")] public string Produces() => "produces";
         }
         """;
+
+    /// <summary>
+    /// #246: actions that answer <c>null</c>, in every form a controller has for a value that
+    /// may be none, and the same forms for a value that is always there.
+    /// </summary>
+    public const string NullResponses = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Http.HttpResults;
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        public record Item(int Id);
+
+        [ApiController, Route("api/maybe")]
+        public class MaybeController : ControllerBase
+        {
+            // id 0 is none.
+            private static Item? Find(int id) => id > 0 ? new Item(id) : null;
+
+            // A value MVC hands to its output formatters.
+            [HttpGet("plain/{id}")] public Item? Plain(int id) => Find(id);
+            [HttpGet("awaited/{id}")] public Task<Item?> Awaited(int id) => Task.FromResult(Find(id));
+            [HttpGet("value-task/{id}")] public ValueTask<Item?> ValueTasked(int id) => new(Find(id));
+            [HttpGet("wrapped/{id}")] public ActionResult<Item?> Wrapped(int id) => Find(id);
+            [HttpGet("awaited-wrapped/{id}")] public async Task<ActionResult<Item?>> AwaitedWrapped(int id) { await Task.Yield(); return Find(id); }
+            [HttpGet("annotated/{id}"), ProducesResponseType<Item>(200)] public IActionResult Annotated(int id) => Ok(Find(id));
+
+            // A typed result, which writes its value itself.
+            [HttpGet("typed/{id}")] public Ok<Item?> Typed(int id) => TypedResults.Ok(Find(id));
+            [HttpGet("union/{id}")] public Results<Ok<Item?>, NotFound> Union(int id) => id >= 0 ? TypedResults.Ok(Find(id)) : TypedResults.NotFound();
+
+            // Other bodies: a number, a string, a list.
+            [HttpGet("number/{id}")] public int? Number(int id) => id > 0 ? id : null;
+            [HttpGet("typed-number/{id}")] public Ok<int?> TypedNumber(int id) => TypedResults.Ok<int?>(id > 0 ? id : null);
+            [HttpGet("text/{id}")] public string? Text(int id) => id > 0 ? "text" : id == 0 ? null : "";
+            [HttpGet("typed-text/{id}")] public Ok<string?> TypedText(int id) => TypedResults.Ok(id > 0 ? "text" : id == 0 ? null : "");
+            [HttpGet("list/{id}")] public List<Item>? List(int id) => id > 0 ? [new Item(id)] : null;
+
+            // Declared as always there, and null all the same.
+            [HttpGet("never/{id}")] public Item Never(int id) => Find(id)!;
+            [HttpGet("never-text/{id}")] public string NeverText(int id) => id > 0 ? "text" : id == 0 ? null! : "";
+            [HttpGet("never-union/{id}")] public Results<Ok<Item>, NotFound> NeverUnion(int id) => TypedResults.Ok(Find(id)!);
+        }
+
+        #nullable disable
+        // Code without nullable annotations: nothing says whether a reference may be null.
+        [ApiController, Route("api/oblivious")]
+        public class ObliviousController : ControllerBase
+        {
+            [HttpGet("item/{id}")] public Item Item(int id) => id > 0 ? new Item(id) : null;
+            [HttpGet("text/{id}")] public ActionResult<string> Text(int id) => id > 0 ? "text" : null;
+            [HttpGet("number/{id}")] public int Number(int id) => id;
+        }
+        #nullable restore
+        """;
 }

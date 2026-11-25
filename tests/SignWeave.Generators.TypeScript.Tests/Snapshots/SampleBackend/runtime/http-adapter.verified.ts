@@ -287,13 +287,47 @@ export async function responseText(response: HttpResponse): Promise<string> {
  * nothing says that the text is JSON, and it is taken as it is.
  */
 export function stringBody(response: HttpResponse, text: string): string {
-    const contentType = response.headers.get("Content-Type");
-    if (!contentType || !isJson(contentType)) return text;
-    const value: unknown = JSON.parse(text);
-    if (typeof value !== "string")
-        throw new TypeError(`The response is JSON that is no string (${value === null ? "null" : Array.isArray(value) ? "an array" : typeof value}), where the operation declares a string.`);
+    // An empty 200 is the empty string, which is how a server writes one as text.
+    if (response.status === 204) throw new SyntaxError(noBody(response));
+    const value = stringBodyOrNull(response, text);
+    if (value === null) {
+        if (text) throw new TypeError(nullBody);
+        return text;
+    }
     return value;
 }
+
+/**
+ * stringBody for a string that may be null. null is what a server answers with 204, with no
+ * body at all (no text and no Content-Type), or with the JSON null, depending on the result
+ * type and its formatters.
+ */
+export function stringBodyOrNull(response: HttpResponse, text: string): string | null {
+    const contentType = response.headers.get("Content-Type");
+    if (response.status === 204 || (!text && !contentType)) return null;
+    if (!contentType || !isJson(contentType)) return text;
+    const value: unknown = JSON.parse(text);
+    if (value !== null && typeof value !== "string")
+        throw new TypeError(`The response is JSON that is no string (${Array.isArray(value) ? "an array" : typeof value}), where the operation declares a string.`);
+    return value;
+}
+
+/**
+ * The JSON body of a success response the operation declares, which is not nullable: a response
+ * without a body, and the JSON null, are errors that say what arrived.
+ */
+export function jsonBody<T>(response: HttpResponse, text: string): T {
+    if (!text) throw new SyntaxError(noBody(response));
+    const value = JSON.parse(text) as T;
+    if (value === null) throw new TypeError(nullBody);
+    return value;
+}
+
+function noBody(response: HttpResponse): string {
+    return `The response has status ${response.status} and no body, where the operation declares one.`;
+}
+
+const nullBody = "The response is the JSON null, where the operation declares a body that is not nullable.";
 
 /**
  * Reads the string body of an error response the operation declares, by its Content-Type like

@@ -81,8 +81,12 @@ The arm that receives every status the operation does not declare, with its body
 _Avoid_: default arm, fallback arm
 
 **Optional body**:
-A response arm's body that may be absent on the wire. It is independent of whether the body, when present, may be `null`.
+A response arm's body that may be absent on the wire, because one of the results merged into the arm has none. It is independent of whether the body may be `null`.
 _Avoid_: nullable body
+
+**Nullable body**:
+A success arm's body that may be `null`, because the action's return type says so. On the wire the server writes such a `null` as a 204, as an empty body or as the JSON `null`.
+_Avoid_: optional body, empty response
 
 ### Requests
 

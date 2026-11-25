@@ -42,6 +42,7 @@ internal static class ResponseMerger
             StatusCode = statusCode,
             BodyTypes = bodies,
             IsBodyOptional = bodies.Count > 0 && arms.Any(a => a.BodyTypes.Count == 0 || a.IsBodyOptional),
+            IsBodyNullable = arms.Any(a => a.IsBodyNullable),
             ContentType = arms.Select(a => a.ContentType).FirstOrDefault(c => c is not null),
         };
     }

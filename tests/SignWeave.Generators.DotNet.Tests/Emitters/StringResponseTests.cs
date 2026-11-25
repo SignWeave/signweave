@@ -71,12 +71,12 @@ public sealed class StringResponseTests
         var source = Client.Value.Source;
 
         // A single response.
-        Assert.Contains("return ReadString(response, __body, _json);", source);
+        Assert.Contains("return ReadString(response, __body, _json, nullable: false)!;", source);
         // Every success arm of a result, and an optional body when the response has text.
-        Assert.Contains("200 => new NamesArmsResult.Ok(ReadString(response, __body, _json)),", source);
-        Assert.Contains("201 => new NamesArmsResult.Created(ReadString(response, __body, _json)),", source);
-        Assert.Contains("200 => new NamesMaybeResult.Ok(string.IsNullOrEmpty(__body) ? null : ReadString(response, __body, _json)),", source);
-        Assert.Contains("return string.IsNullOrEmpty(__body) ? null : ReadString(response, __body, _json);", source);
+        Assert.Contains("200 => new NamesArmsResult.Ok(ReadString(response, __body, _json, nullable: false)!),", source);
+        Assert.Contains("201 => new NamesArmsResult.Created(ReadString(response, __body, _json, nullable: false)!),", source);
+        Assert.Contains("200 => new NamesMaybeResult.Ok(string.IsNullOrEmpty(__body) ? null : ReadString(response, __body, _json, nullable: false)!),", source);
+        Assert.Contains("return string.IsNullOrEmpty(__body) ? null : ReadString(response, __body, _json, nullable: false)!;", source);
     }
 
     [Fact]
@@ -102,8 +102,8 @@ public sealed class StringResponseTests
     {
         var source = Client.Value.Source;
 
-        Assert.Equal(1, source.Split("private static string ReadString(").Length - 1);
-        Assert.True(source.IndexOf("private static string ReadString(", StringComparison.Ordinal) > source.IndexOf("public sealed class NamesClient", StringComparison.Ordinal));
+        Assert.Equal(1, source.Split("private static string? ReadString(").Length - 1);
+        Assert.True(source.IndexOf("private static string? ReadString(", StringComparison.Ordinal) > source.IndexOf("public sealed class NamesClient", StringComparison.Ordinal));
     }
 
     private static async Task<object?> OneAsync(string? contentType, string text, Encoding? encoding = null)

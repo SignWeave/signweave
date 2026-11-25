@@ -319,11 +319,17 @@ internal static class RestClientEmitter
             names.Add("ApiError");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
             names.Add("fileResponse");
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(NeedsJsonBody))))
+            names.Add("jsonBody");
         names.AddRange(PathHelpers(model, typeNames));
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2)))
             names.Add("readUnexpected");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsStringArm))))
-            names.AddRange(["responseText", "stringBody"]);
+            names.Add("responseText");
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(a => IsStringArm(a) && !a.IsBodyNullable))))
+            names.Add("stringBody");
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(a => IsStringArm(a) && a.IsBodyNullable))))
+            names.Add("stringBodyOrNull");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(a => IsLenientErrorArm(a) && !HasStringBody(a)))))
             names.Add("tryReadJson");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(a => IsLenientErrorArm(a) && HasStringBody(a)))))
@@ -376,11 +382,41 @@ internal static class RestClientEmitter
     private static string ReadText(RestResponse resp, RestMethodNames names)
         => IsStringArm(resp) ? $"responseText({names.Response})" : $"{names.Response}.text()";
 
-    /// <summary>The expression for a success arm's body, from the expression for the response's text.</summary>
+    /// <summary>
+    /// The expression for a success arm's body, from the expression for the response's text.
+    /// <list type="bullet">
+    ///   <item>A string: text or JSON, as the response's content type says (#232).</item>
+    ///   <item>A body that may be null (#246): no text is null, and so is the JSON <c>null</c>.</item>
+    ///   <item>An optional body (ADR 0017) is parsed where the caller found text.</item>
+    ///   <item>Any other body has to be there.</item>
+    /// </list>
+    /// </summary>
     private static string ParsedBody(RestResponse resp, string text, TypeNameResolver typeNames, RestMethodNames names)
-        => IsStringArm(resp)
-            ? $"stringBody({names.Response}, {text})"
-            : $"JSON.parse({text}) as {BodyTypeExpression(resp, typeNames)}";
+    {
+        if (IsStringArm(resp))
+            return $"{(resp.IsBodyNullable ? "stringBodyOrNull" : "stringBody")}({names.Response}, {text})";
+        if (resp.IsBodyNullable)
+            return $"JSON.parse({text} || \"null\") as {SuccessBodyType(resp, typeNames)}";
+        return resp.IsBodyOptional
+            ? $"JSON.parse({text}) as {BodyTypeExpression(resp, typeNames)}"
+            : $"jsonBody<{BodyTypeExpression(resp, typeNames)}>({names.Response}, {text})";
+    }
+
+    /// <summary>A success arm whose JSON body has to be there, which <c>jsonBody</c> reads.</summary>
+    private static bool NeedsJsonBody(RestResponse resp)
+        => resp.StatusCode is >= 200 and < 300 && resp.BodyTypes.Count > 0 && !IsBinary(resp) && !IsStringArm(resp) && !resp.IsBodyOptional && !resp.IsBodyNullable;
+
+    /// <summary>The type of a success arm's body: with <c>null</c> where the body may be null (#246).</summary>
+    private static string SuccessBodyType(RestResponse resp, TypeNameResolver typeNames)
+        => BodyTypeExpression(resp, typeNames) + (resp.IsBodyNullable && resp.StatusCode is >= 200 and < 300 && !IsBinary(resp) ? " | null" : "");
+
+    /// <summary>
+    /// Whether a 204 is the null of this arm (#246): MVC answers a null value with 204 whatever
+    /// status the action's result has, so the arm of the value has to take it. Not where the
+    /// operation has an arm for 204 of its own.
+    /// </summary>
+    private static bool AnswersNullWith204(RestResponse resp, RestOperation op)
+        => resp.IsBodyNullable && resp.StatusCode == 200 && resp.BodyTypes.Count > 0 && !IsBinary(resp) && op.Responses.All(r => r.StatusCode != 204);
 
     private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames, RestMethodNames names)
     {
@@ -388,7 +424,12 @@ internal static class RestClientEmitter
         // Each arm reads the body at most once, with the reader it needs (ADR 0026).
         sb.AppendLine($"            switch ({response}.status) {{");
         foreach (var resp in op.Responses)
+        {
             sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, typeNames, names)).AppendLine();
+            // A null the server answers with 204 is the null of the arm that may be null (#246).
+            if (AnswersNullWith204(resp, op))
+                sb.Append("                case 204: return { status: ").Append(resp.StatusCode).AppendLine(", body: null };");
+        }
         // The catch-all arm (ADR 0020): the text, and the parsed JSON when the response is JSON (#195).
         sb.AppendLine($"                default: return readUnexpected({response});");
         sb.AppendLine("            }");
@@ -716,7 +757,7 @@ internal static class RestClientEmitter
         var primary = op.Responses.FirstOrDefault();
         if (primary is null || primary.BodyTypes.Count == 0)
             return "void";
-        var body = BodyTypeExpression(primary, typeNames);
+        var body = SuccessBodyType(primary, typeNames);
         return primary.IsBodyOptional ? body + " | undefined" : body;
     }
 
@@ -732,7 +773,7 @@ internal static class RestClientEmitter
             if (resp.BodyTypes.Count == 0)
                 parts.Add($"{{ status: {resp.StatusCode}; unexpected?: false }}");
             else
-                parts.Add($"{{ status: {resp.StatusCode}; body{(resp.IsBodyOptional || IsLenientErrorArm(resp) ? "?" : "")}: {BodyTypeExpression(resp, typeNames)}; unexpected?: false }}");
+                parts.Add($"{{ status: {resp.StatusCode}; body{(resp.IsBodyOptional || IsLenientErrorArm(resp) ? "?" : "")}: {SuccessBodyType(resp, typeNames)}; unexpected?: false }}");
         }
         // Catch-all (ADR 0020): its `status: number` overlaps every declared status, so checking
         // `status` alone can't narrow the union. The `unexpected` flag can: after

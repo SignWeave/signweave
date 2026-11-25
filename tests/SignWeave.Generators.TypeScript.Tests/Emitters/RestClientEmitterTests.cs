@@ -596,7 +596,7 @@ public sealed class RestClientEmitterTests
         Assert.Contains("{ status: 200; body: ItemDto; unexpected?: false } | { status: 404; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }", client);
         // Factory body has switch
         Assert.Contains("switch (response.status)", client);
-        Assert.Contains("case 200: return { status: 200, body: JSON.parse(await response.text()) as ItemDto };", client);
+        Assert.Contains("case 200: return { status: 200, body: jsonBody<ItemDto>(response, await response.text()) };", client);
         Assert.Contains("case 404: return { status: 404 };", client);
         // The catch-all arm (ADR 0020) is read by the runtime: the text, and the JSON when it is JSON (#195).
         Assert.Contains("default: return readUnexpected(response);", client);
@@ -655,7 +655,7 @@ public sealed class RestClientEmitterTests
         Assert.Contains(
             "case 404: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }",
             client);
-        Assert.Contains("import { readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { jsonBody, readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]
@@ -666,7 +666,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 404, Type = Named("ProblemDetails") });
 
         Assert.Contains("{ status: 200; body: ItemDto; unexpected?: false }", client);
-        Assert.Contains("case 200: return { status: 200, body: JSON.parse(await response.text()) as ItemDto };", client);
+        Assert.Contains("case 200: return { status: 200, body: jsonBody<ItemDto>(response, await response.text()) };", client);
     }
 
     [Fact]
@@ -714,7 +714,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 404 });
 
         Assert.Contains("{ status: 200; body: A | B; unexpected?: false }", client);
-        Assert.Contains("case 200: return { status: 200, body: JSON.parse(await response.text()) as A | B };", client);
+        Assert.Contains("case 200: return { status: 200, body: jsonBody<A | B>(response, await response.text()) };", client);
         Assert.Contains("import type { A, B } from \"./schema\";", client);
     }
 
@@ -760,9 +760,9 @@ public sealed class RestClientEmitterTests
         // Guard is emitted before the parse, throwing the typed error on any non-2xx.
         Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());", client);
         // Success path still parses; the return type is unchanged.
-        Assert.Contains("return JSON.parse(await response.text()) as Verification[];", client);
+        Assert.Contains("return jsonBody<Verification[]>(response, await response.text());", client);
         // The typed error is imported from the runtime (value import, not type-only).
-        Assert.Contains("import { ApiError } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { ApiError, jsonBody } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]

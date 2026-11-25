@@ -61,6 +61,7 @@ internal static class ResponseAnnotations
                     StatusCode = a.StatusCode,
                     BodyTypes = declaredSuccess?.BodyTypes ?? [],
                     IsBodyOptional = declaredSuccess?.IsBodyOptional ?? false,
+                    IsBodyNullable = declaredSuccess?.IsBodyNullable ?? false,
                     ContentType = declaredSuccess?.ContentType,
                 },
                 { StatusCode: >= 400 } => new RestResponse { StatusCode = a.StatusCode, Type = defaultError },

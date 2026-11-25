@@ -94,9 +94,40 @@ So a client does not predict the form, it reads what arrives: **an arm whose bod
 - **JSON has to be a string.** A JSON content type with an object, a number or `null` for a declared `string` is an error on a success arm: a `TypeError` in TypeScript, a `JsonException` in .NET.
 - **A response without a content type** comes from an HTTP adapter of your own that returns no headers, or has no body. Nothing says that its text is JSON, so it is taken as it is. An adapter has to report the response's `Content-Type`.
 - **Text in another charset than UTF-8** (`Content("…", "text/plain", Encoding.Latin1)` answers `text/plain; charset=iso-8859-1`) is decoded with the charset the content type names. In TypeScript that needs `TextDecoder` and the adapter's `blob()`; a charset the platform does not know is read as UTF-8.
-- **`null` arrives as the empty string:** neither the 204 nor the empty 200 has a body, and the method declares a `string`.
+- **`null` is `null` where the return type is `string?`** ([below](#a-response-that-may-be-null)). The empty string is an empty 200 as text, and arrives as `""`.
 - **An error arm** is read the same way and never throws (below): `BadRequest("reason")` behind `[ProducesResponseType<string>(400)]` has the body `reason`, whether the server wrote it as text or as JSON. The body is absent when the response has none, or says it is JSON and is no string.
 - **Only a `string`:** every other body is JSON whatever the request accepts, a `Guid` or a date included.
+
+## A response that may be null
+
+An action that finds nothing often returns `null`. What the server then writes depends on the result type and on the backend's formatters, and it is never the declared body:
+
+<!-- illustration: backend actions that answer null -->
+```csharp
+[HttpGet("{id}")] public ActionResult<Item?> Find(int id) => items.Find(id);       // null when there is none
+[HttpGet("typed/{id}")] public Ok<Item?> Typed(int id) => TypedResults.Ok(items.Find(id));
+```
+
+| The action returns `null` as | Default | Without the no-content formatter (`TreatNullValueAsNoContent = false`, or the formatter removed) |
+|---|---|---|
+| `T?`, `Task<T?>`, `ValueTask<T?>`, `ActionResult<T?>`, `Ok(null)` behind `IActionResult` | 204 without a body | 200 with the JSON `null` |
+| `string?` in those forms | 204 without a body | 200 `text/plain` without a body, the same bytes as for `""`; the JSON `null` when the request accepts JSON only |
+| a typed result: `Ok<T?>`, `Results<Ok<T?>, NotFound>` | 200 without a body | the same |
+
+**Where the action's return type may be null, the success arm's body is `T | null`** (`T?` in .NET), and a 204, an empty 200 and the JSON `null` all arrive as `null`:
+
+<!-- illustration: an excerpt of generated types -->
+```ts
+find(id: number, options?: RequestOptions): Promise<Item | null>;
+typed(id: number, options?: RequestOptions): Promise<Item | null>;
+```
+
+- **May be null** is a nullable value type (`int?`), an annotated reference type (`Item?`, `string?`, `List<Item>?`), and a reference type of code that is compiled without nullable annotations: nothing says that such a reference is never null. It is read through `Task<>`, `ValueTask<>`, `ActionResult<>` and the typed results, for every body type.
+- **An annotation cannot say it.** `[ProducesResponseType<Item>(200)]` on an `IActionResult` names a type and nothing about null, so that body is not nullable. An annotation without a type takes the declared return type, nullable as it is.
+- **In a result with several arms** the 204 of MVC is the `null` of the 200 arm: `{ status: 200, body: null }`, `Ok(null)`. Not where the operation declares a 204 of its own.
+- **Where the return type may not be null, a response without the declared body is an error that says what arrived:** `The response has status 204 and no body, where the operation declares one.`, or `The response is the JSON null, where the operation declares a body that is not nullable.` TypeScript throws a `SyntaxError` for the first and a `TypeError` for the second, .NET a `JsonException` and an `InvalidOperationException`.
+- **A `string`:** an empty 200 is the empty string, nullable or not, because that is how a server writes `""` as text. So a backend without the no-content formatter cannot tell a null string from an empty one in `text/plain`, and neither can a client; with it, null is 204 and arrives as `null`.
+- **Optional and nullable are two things:** a body that may be absent because a second result has none (`Results<Ok<Item>, Ok>`) is `Item | undefined`, as before.
 
 ## 401 and 403 from `[Authorize]`
 

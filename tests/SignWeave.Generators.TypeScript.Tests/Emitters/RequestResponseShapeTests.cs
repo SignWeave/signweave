@@ -212,7 +212,7 @@ public sealed class RequestResponseShapeTests
     {
         Assert.Contains("replace(id: number, body: CustomerInput, options?: RequestOptions): Promise<Customer>;", RestClient);
         Assert.Contains("draw(body: FigureInput, options?: RequestOptions): Promise<Figure>;", RestClient);
-        Assert.Contains("return JSON.parse(await response.text()) as Customer;", RestClient);
+        Assert.Contains("return jsonBody<Customer>(response, await response.text());", RestClient);
         Assert.Contains(
             "import type { Client, ClientInput, Customer, CustomerInput, Envelope, EnvelopeInput, Figure, FigureInput, Page, Paging, Product, ProductInput, Relabel, Stats } from \"./schema\";",
             RestClient);

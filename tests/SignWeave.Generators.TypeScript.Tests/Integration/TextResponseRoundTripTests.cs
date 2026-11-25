@@ -134,11 +134,12 @@ public sealed class TextResponseRoundTripTests
             Assert.Equal("""{"status":200,"body":"union"}""", Text("union"));
             Assert.Equal(404, run.GetProperty("notFound").GetProperty("status").GetInt32());
             Assert.Equal("""{"status":404}""", Text("noUnion"));
-            // null: MVC's 204 and a typed result's empty 200 have no body, and the operation declares a string.
-            Assert.Equal("", Text("nothing"));
-            Assert.Equal("", Text("nothingWrapped"));
-            Assert.Equal("", Text("nothingTyped"));
-            Assert.Equal("", Text("jsonNothing"));
+            // null: MVC's 204 and a typed result's empty 200 have no body, and the action's
+            // return type says that there may be none (#246).
+            Assert.Equal("null", Text("nothing"));
+            Assert.Equal("null", Text("nothingWrapped"));
+            Assert.Equal("null", Text("nothingTyped"));
+            Assert.Equal("null", Text("jsonNothing"));
             // A body that is no string is parsed as before.
             Assert.Equal("""{"id":1}""", Text("item"));
         });

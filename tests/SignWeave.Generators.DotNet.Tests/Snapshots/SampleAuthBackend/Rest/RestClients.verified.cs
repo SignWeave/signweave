@@ -82,7 +82,7 @@ public sealed class AuthClient : IAuthClient
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
-            200 => new AuthLoginResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<LoginResponse>(__body, _json)!),
+            200 => new AuthLoginResult.Ok(ReadJson<LoginResponse>(response, __body, _json)),
             400 => new AuthLoginResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
             _ => new AuthLoginResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
@@ -96,6 +96,20 @@ public sealed class AuthClient : IAuthClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
+    }
+
+    /// <summary>
+    /// The JSON body of a success response the operation declares, which is not nullable:
+    /// a response without a body, and the JSON null, are errors that say what arrived.
+    /// </summary>
+    private static T ReadJson<T>(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
+    {
+        if (body.Length == 0)
+            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+        var value = global::System.Text.Json.JsonSerializer.Deserialize<T>(body, json);
+        if (value is null)
+            throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+        return value;
     }
 
     /// <summary>
@@ -188,7 +202,7 @@ public sealed class NotificationsClient : INotificationsClient
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
-            200 => new NotificationsListResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<global::System.Collections.Generic.IReadOnlyList<Notification>>(__body, _json)!),
+            200 => new NotificationsListResult.Ok(ReadJson<global::System.Collections.Generic.IReadOnlyList<Notification>>(response, __body, _json)),
             401 => new NotificationsListResult.Unauthorized(),
             _ => new NotificationsListResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
@@ -202,6 +216,20 @@ public sealed class NotificationsClient : INotificationsClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
+    }
+
+    /// <summary>
+    /// The JSON body of a success response the operation declares, which is not nullable:
+    /// a response without a body, and the JSON null, are errors that say what arrived.
+    /// </summary>
+    private static T ReadJson<T>(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
+    {
+        if (body.Length == 0)
+            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+        var value = global::System.Text.Json.JsonSerializer.Deserialize<T>(body, json);
+        if (value is null)
+            throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+        return value;
     }
 
     /// <summary>

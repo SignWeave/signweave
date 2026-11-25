@@ -209,6 +209,15 @@ public sealed record RestResponse
     public bool IsBodyOptional { get; init; }
 
     /// <summary>
+    /// True when the body may be <c>null</c> (#246): the action's return type is a nullable
+    /// value type, an annotated reference type, or a reference type of code without nullable
+    /// annotations. The server then answers 204, an empty body or the JSON <c>null</c> for it,
+    /// depending on the result type and the backend's formatters, and a client reads each as
+    /// <c>null</c>. Independent of <see cref="IsBodyOptional"/>, as on <see cref="FieldShape"/>.
+    /// </summary>
+    public bool IsBodyNullable { get; init; }
+
+    /// <summary>
     /// Convenience view for the common single-body case: the only body type, or <c>null</c>
     /// when there is none or more than one. Setting it replaces <see cref="BodyTypes"/>.
     /// Emitters read <see cref="BodyTypes"/>.

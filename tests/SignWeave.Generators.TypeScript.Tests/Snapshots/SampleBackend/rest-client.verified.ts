@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { FileResponse, HttpAdapter, RequestOptions } from "./runtime/http-adapter";
-import { ApiError, fileResponse, hasPathValue, pathRest, pathSegment, readUnexpected, tryReadJson, tryReadString } from "./runtime/http-adapter";
+import { ApiError, fileResponse, jsonBody, hasPathValue, pathRest, pathSegment, readUnexpected, tryReadJson, tryReadString } from "./runtime/http-adapter";
 import type { CancelOrderRequest, CrossProjectPing, EnumWire, HttpValidationProblemDetails, ItemDto, Order, Page, PlaceOrderRequest, ProblemDetails, RestaurantDetails, RestaurantSummary, UploadReceipt, ValidationProblemDetails } from "./schema";
 
 export interface FilesClient {
@@ -47,7 +47,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
-                case 200: return { status: 200, body: JSON.parse(await response.text()) as UploadReceipt };
+                case 200: return { status: 200, body: jsonBody<UploadReceipt>(response, await response.text()) };
                 case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
                 default: return readUnexpected(response);
             }
@@ -64,7 +64,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
-                case 200: return { status: 200, body: JSON.parse(await response.text()) as UploadReceipt };
+                case 200: return { status: 200, body: jsonBody<UploadReceipt>(response, await response.text()) };
                 case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
                 default: return readUnexpected(response);
             }
@@ -79,7 +79,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
-                case 200: return { status: 200, body: JSON.parse(await response.text()) as UploadReceipt[] };
+                case 200: return { status: 200, body: jsonBody<UploadReceipt[]>(response, await response.text()) };
                 case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
                 default: return readUnexpected(response);
             }
@@ -104,7 +104,7 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
-                case 201: return { status: 201, body: JSON.parse(await response.text()) as ItemDto };
+                case 201: return { status: 201, body: jsonBody<ItemDto>(response, await response.text()) };
                 case 400: { const __body = await tryReadJson<HttpValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
                 case 409: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 409 } : { status: 409, body: __body }; }
                 default: return readUnexpected(response);
@@ -117,7 +117,7 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
-                case 200: return { status: 200, body: JSON.parse(await response.text()) as ItemDto };
+                case 200: return { status: 200, body: jsonBody<ItemDto>(response, await response.text()) };
                 case 400: { const __body = await tryReadString(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
                 case 404: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }
                 default: return readUnexpected(response);
@@ -144,7 +144,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
-                case 200: return { status: 200, body: JSON.parse(await response.text()) as Order };
+                case 200: return { status: 200, body: jsonBody<Order>(response, await response.text()) };
                 case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
                 default: return readUnexpected(response);
             }
@@ -156,7 +156,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as Order;
+            return jsonBody<Order>(response, await response.text());
         },
         async list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<Order>> {
             const response = await adapter.request({
@@ -169,7 +169,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as Page<Order>;
+            return jsonBody<Page<Order>>(response, await response.text());
         },
         async place(body: PlaceOrderRequest, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
@@ -180,7 +180,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
-                case 200: return { status: 200, body: JSON.parse(await response.text()) as Order };
+                case 200: return { status: 200, body: jsonBody<Order>(response, await response.text()) };
                 case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
                 default: return readUnexpected(response);
             }
@@ -212,7 +212,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as CrossProjectPing;
+            return jsonBody<CrossProjectPing>(response, await response.text());
         },
         async enumWire(options?: RequestOptions): Promise<EnumWire> {
             const response = await adapter.request({
@@ -221,7 +221,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as EnumWire;
+            return jsonBody<EnumWire>(response, await response.text());
         },
         async forget(id: string, options?: RequestOptions): Promise<void> {
             const response = await adapter.request({
@@ -239,7 +239,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as CrossProjectPing;
+            return jsonBody<CrossProjectPing>(response, await response.text());
         },
         async ping(options?: RequestOptions): Promise<CrossProjectPing> {
             const response = await adapter.request({
@@ -248,7 +248,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as CrossProjectPing;
+            return jsonBody<CrossProjectPing>(response, await response.text());
         },
         async pingRoot(options?: RequestOptions): Promise<CrossProjectPing> {
             const response = await adapter.request({
@@ -257,7 +257,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as CrossProjectPing;
+            return jsonBody<CrossProjectPing>(response, await response.text());
         },
     };
 }
@@ -276,7 +276,7 @@ export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as RestaurantDetails;
+            return jsonBody<RestaurantDetails>(response, await response.text());
         },
         async list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<RestaurantSummary>> {
             const response = await adapter.request({
@@ -289,7 +289,7 @@ export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return JSON.parse(await response.text()) as Page<RestaurantSummary>;
+            return jsonBody<Page<RestaurantSummary>>(response, await response.text());
         },
     };
 }

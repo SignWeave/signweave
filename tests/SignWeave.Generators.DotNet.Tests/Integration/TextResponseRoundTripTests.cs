@@ -92,16 +92,18 @@ public sealed class TextResponseRoundTripTests
     [Theory]
     [InlineData(null)]
     [InlineData("application/json")]
-    public async Task Null_Arrives_As_The_Empty_String(string? accept)
+    public async Task Null_Arrives_As_Null(string? accept)
     {
         await using var backend = await InlineBackend.HostAsync(InlineBackends.TextResponses);
 
         // MVC answers 204 for null and a typed result an empty 200: no body either way, and
-        // the operation declares a string.
-        Assert.Equal("", await CallAsync(backend, accept, "TextClient", "NothingAsync"));
-        Assert.Equal("", await CallAsync(backend, accept, "TextClient", "NothingWrappedAsync"));
-        Assert.Equal("", await CallAsync(backend, accept, "TextClient", "NothingTypedAsync"));
-        Assert.Equal("", await CallAsync(backend, accept, "JsonTextClient", "NothingAsync"));
+        // the action's return type says that there may be none (#246).
+        Assert.Null(await CallAsync(backend, accept, "TextClient", "NothingAsync"));
+        Assert.Null(await CallAsync(backend, accept, "TextClient", "NothingWrappedAsync"));
+        Assert.Null(await CallAsync(backend, accept, "TextClient", "NothingTypedAsync"));
+        Assert.Null(await CallAsync(backend, accept, "JsonTextClient", "NothingAsync"));
+        // The empty string is one.
+        Assert.Equal("", await CallAsync(backend, accept, "TextClient", "BlankAsync"));
     }
 
     [Fact]

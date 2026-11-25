@@ -327,7 +327,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 404, Type = Named("ProblemDetails") });
 
         Assert.Contains("public sealed record Ok(ItemDto Value) : ItemsGetResult;", contents);
-        Assert.Contains("200 => new ItemsGetResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<ItemDto>(__body, _json)!),", contents);
+        Assert.Contains("200 => new ItemsGetResult.Ok(ReadJson<ItemDto>(response, __body, _json)),", contents);
     }
 
     [Fact]
@@ -362,7 +362,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 404 });
 
         Assert.Contains("public sealed record Ok(global::System.Text.Json.JsonElement Value) : ItemsGetResult;", contents);
-        Assert.Contains("200 => new ItemsGetResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<global::System.Text.Json.JsonElement>(__body, _json)!),", contents);
+        Assert.Contains("200 => new ItemsGetResult.Ok(ReadJson<global::System.Text.Json.JsonElement>(response, __body, _json)),", contents);
     }
 
     [Fact]
@@ -438,7 +438,7 @@ public sealed class RestClientEmitterTests
         Assert.Contains("CreateAsync(CreateItemRequest body,", file.Contents);
         Assert.Contains("SerializeToUtf8Bytes(body, _json)", file.Contents);
         Assert.Contains("var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);", file.Contents);
-        Assert.Contains("Deserialize<ItemDto>(__body, _json)!", file.Contents);
+        Assert.Contains("ReadJson<ItemDto>(response, __body, _json)", file.Contents);
         Assert.DoesNotContain("var body = ", file.Contents);
     }
 

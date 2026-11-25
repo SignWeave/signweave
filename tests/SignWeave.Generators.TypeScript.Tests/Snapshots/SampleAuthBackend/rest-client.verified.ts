@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { HttpAdapter, RequestOptions } from "./runtime/http-adapter";
-import { readUnexpected, tryReadJson } from "./runtime/http-adapter";
+import { jsonBody, readUnexpected, tryReadJson } from "./runtime/http-adapter";
 import type { LoginRequest, LoginResponse, Notification, ValidationProblemDetails } from "./schema";
 
 export interface AuthClient {
@@ -33,7 +33,7 @@ export function createAuthClient(adapter: HttpAdapter): AuthClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
-                case 200: return { status: 200, body: JSON.parse(await response.text()) as LoginResponse };
+                case 200: return { status: 200, body: jsonBody<LoginResponse>(response, await response.text()) };
                 case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
                 default: return readUnexpected(response);
             }
@@ -54,7 +54,7 @@ export function createNotificationsClient(adapter: HttpAdapter): NotificationsCl
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
-                case 200: return { status: 200, body: JSON.parse(await response.text()) as Notification[] };
+                case 200: return { status: 200, body: jsonBody<Notification[]>(response, await response.text()) };
                 case 401: return { status: 401 };
                 default: return readUnexpected(response);
             }

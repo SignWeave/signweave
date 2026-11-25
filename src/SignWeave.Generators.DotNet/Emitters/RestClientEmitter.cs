@@ -108,6 +108,8 @@ internal static class RestClientEmitter
             AppendReadString(sb);
         if (stringErrorArm)
             AppendTryReadString(sb);
+        if (resource.Operations.Any(NeedsReadJson))
+            AppendReadJson(sb);
         if (HasLenientErrorArm(resource, withStringBody: false))
             AppendTryReadJson(sb);
         if (resource.Operations.Any(op => op.Responses.Count >= 2))
@@ -120,26 +122,110 @@ internal static class RestClientEmitter
 
     private static string ClassName(RestResource resource) => resource.Name + "Client";
 
+    private const string NullBodyMessage = "The response is the JSON null, where the operation declares a body that is not nullable.";
+
+    /// <summary>
+    /// The expression for the value of a success arm with a body, from the response's text.
+    /// <list type="bullet">
+    ///   <item>A string: text or JSON, as the response's content type says (#232).</item>
+    ///   <item>A body that may be absent (ADR 0017) or null (#246): null for no text, else the
+    ///   JSON, which may be <c>null</c>.</item>
+    ///   <item>Any other body has to be there.</item>
+    /// </list>
+    /// </summary>
+    private static string SuccessValue(RestResponse resp, Model model, TypeNameResolver typeNames, string response, string text, string json)
+    {
+        var whenAbsent = resp.IsBodyOptional ? $"string.IsNullOrEmpty({text}) ? null : " : "";
+        if (IsStringArm(resp))
+        {
+            return resp.IsBodyNullable
+                ? $"{whenAbsent}ReadString({response}, {text}, {json}, nullable: true)"
+                : $"{whenAbsent}ReadString({response}, {text}, {json}, nullable: false)!";
+        }
+
+        var type = BodyTypeExpression(resp, typeNames);
+        if (resp.IsBodyNullable)
+        {
+            // int? for a value type: the JSON null is a value of it.
+            return $"string.IsNullOrEmpty({text}) ? null : global::System.Text.Json.JsonSerializer.Deserialize<{type}{(IsValueTypeBody(resp, model) ? "?" : "")}>({text}, {json})";
+        }
+
+        return resp.IsBodyOptional
+            ? $"{whenAbsent}global::System.Text.Json.JsonSerializer.Deserialize<{type}>({text}, {json})"
+            : $"ReadJson<{type}>({response}, {text}, {json})";
+    }
+
+    /// <summary>
+    /// Whether a 204 is the null of this arm (#246): MVC answers a null value with 204 whatever
+    /// status the action's result has, so the arm of the value has to take it. Not where the
+    /// operation has an arm for 204 of its own.
+    /// </summary>
+    private static bool AnswersNullWith204(RestResponse resp, RestOperation op)
+        => resp.IsBodyNullable && resp.StatusCode == 200 && resp.BodyTypes.Count > 0 && !IsBinary(resp) && op.Responses.All(r => r.StatusCode != 204);
+
+    /// <summary>A success arm of a result with several arms whose JSON body has to be there.</summary>
+    private static bool NeedsReadJson(RestOperation op)
+        => op.Responses.Count >= 2 && op.Responses.Any(r => r.StatusCode is >= 200 and < 300 && r.BodyTypes.Count > 0 && !IsBinary(r)
+            && !IsStringArm(r) && !r.IsBodyOptional && !r.IsBodyNullable);
+
+    /// <summary>The reader of a JSON body that has to be there (#246), emitted into each client class that has one.</summary>
+    private static void AppendReadJson(StringBuilder sb)
+    {
+        sb.AppendLine($$"""
+                /// <summary>
+                /// The JSON body of a success response the operation declares, which is not nullable:
+                /// a response without a body, and the JSON null, are errors that say what arrived.
+                /// </summary>
+                private static T ReadJson<T>(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
+                {
+                    if (body.Length == 0)
+                        throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+                    var value = global::System.Text.Json.JsonSerializer.Deserialize<T>(body, json);
+                    if (value is null)
+                        throw new global::System.InvalidOperationException("{{NullBodyMessage}}");
+                    return value;
+                }
+
+            """);
+    }
+
     /// <summary>The reader of a body that is a string (#232), emitted into each client class that has one.</summary>
     private static void AppendReadString(StringBuilder sb)
     {
-        sb.AppendLine("""
+        sb.AppendLine($$"""
                 /// <summary>
                 /// The body of a response the operation declares as a string. A server writes a string as
                 /// text (text/plain) or as a JSON string, and for an MVC action the request's Accept header
                 /// decides which, so the response's content type says how to read it: JSON is parsed and
                 /// has to be a string, anything else is the text as it is. Without a content type nothing
                 /// says that the text is JSON, and it is taken as it is.
+                /// <para>
+                /// A response without a body (204, or no text and no content type) and the JSON null are
+                /// null where the string is nullable. Where it is not, a 204 and the JSON null are errors,
+                /// and an empty 200 is the empty string, which is how a server writes one as text.
+                /// </para>
                 /// </summary>
-                private static string ReadString(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
+                private static string? ReadString(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json, bool nullable)
                 {
                     var mediaType = response.Content.Headers.ContentType?.MediaType;
+                    var status = (int)response.StatusCode;
+                    if (status == 204 || (body.Length == 0 && mediaType is null))
+                    {
+                        if (nullable)
+                            return null;
+                        if (status == 204)
+                            throw new global::System.Text.Json.JsonException($"The response has status {status} and no body, where the operation declares one.");
+                        return body;
+                    }
                     var isJson = mediaType is not null
                         && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
                             || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
-                    return isJson
-                        ? global::System.Text.Json.JsonSerializer.Deserialize<string>(body, json) ?? throw new global::System.InvalidOperationException("Server returned null body.")
-                        : body;
+                    if (!isJson)
+                        return body;
+                    var value = global::System.Text.Json.JsonSerializer.Deserialize<string>(body, json);
+                    if (value is null && !nullable)
+                        throw new global::System.InvalidOperationException("{{NullBodyMessage}}");
+                    return value;
                 }
 
             """);
@@ -160,7 +246,7 @@ internal static class RestClientEmitter
                         return null;
                     try
                     {
-                        return ReadString(response, body, json);
+                        return ReadString(response, body, json, nullable: false);
                     }
                     catch (global::System.Exception e) when (e is global::System.Text.Json.JsonException or global::System.InvalidOperationException)
                     {
@@ -371,22 +457,13 @@ internal static class RestClientEmitter
                 }
                 else if (resp.BodyTypes.Count > 0)
                 {
-                    // An optional body (ADR 0017) is deserialized only when the response has one.
-                    if (resp.IsBodyOptional)
-                        sb.Append($"string.IsNullOrEmpty({text}) ? null : ");
-                    if (IsStringArm(resp))
-                    {
-                        // A string is text or JSON, as the response's content type says (#232).
-                        sb.Append($"ReadString({response}, {text}, {json})");
-                    }
-                    else
-                    {
-                        sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(BodyTypeExpression(resp, typeNames)).Append($">({text}, {json})");
-                        if (!resp.IsBodyOptional)
-                            sb.Append('!');
-                    }
+                    sb.Append(SuccessValue(resp, model, typeNames, response, text, json));
                 }
                 sb.AppendLine("),");
+
+                // A null the server answers with 204 is the null of the arm that may be null (#246).
+                if (AnswersNullWith204(resp, op))
+                    sb.AppendLine($"            204 => new {unionName}.{caseName}(null),");
             }
             // The catch-all case: the text, and the parsed JSON when the response is JSON (#195).
             sb.AppendLine($"            _ => new {unionName}.Unexpected((int){response}.StatusCode, {text}) {{ Json = ReadUnexpectedJson({response}, {text}) }},");
@@ -407,20 +484,12 @@ internal static class RestClientEmitter
                 // A file: the caller streams and disposes it (ADR 0026).
                 sb.AppendLine($"        return await FileResponse.ReadAsync({response}).ConfigureAwait(false);");
             }
-            else if (op.Responses[0].IsBodyOptional)
+            else if (op.Responses[0].IsBodyOptional || op.Responses[0].IsBodyNullable || IsStringArm(op.Responses[0]))
             {
-                // Optional body (ADR 0017): an empty response yields null instead of throwing.
+                // A body that may be absent (ADR 0017) or null (#246), and a string, which is
+                // text or JSON as the response's content type says (#232): read from the text.
                 sb.AppendLine($"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
-                sb.AppendLine(IsStringArm(op.Responses[0])
-                    ? $"        return string.IsNullOrEmpty({text}) ? null : ReadString({response}, {text}, {json});"
-                    : $"        return string.IsNullOrEmpty({text}) ? null : global::System.Text.Json.JsonSerializer.Deserialize<"
-                        + $"{BodyTypeExpression(op.Responses[0], typeNames)}>({text}, {json});");
-            }
-            else if (IsStringArm(op.Responses[0]))
-            {
-                // A string is text or JSON, as the response's content type says (#232).
-                sb.AppendLine($"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
-                sb.AppendLine($"        return ReadString({response}, {text}, {json});");
+                sb.AppendLine($"        return {SuccessValue(op.Responses[0], model, typeNames, response, text, json)};");
             }
             else
             {
@@ -429,9 +498,13 @@ internal static class RestClientEmitter
                 var innerType = returnType["global::System.Threading.Tasks.Task<".Length..^1];
                 if (IsValueTypeBody(op.Responses[0], model))
                     innerType += "?";
+                // No body where the operation declares one (#246): say what arrived, where the
+                // deserializer would only say that it found no JSON.
+                sb.AppendLine($"        if ((int){response}.StatusCode == 204 || {response}.Content.Headers.ContentLength == 0)");
+                sb.AppendLine($"            throw new global::System.Text.Json.JsonException($\"The response has status {{(int){response}.StatusCode}} and no body, where the operation declares one.\");");
                 sb.AppendLine($"        var {names.Stream} = await {response}.Content.ReadAsStreamAsync().ConfigureAwait(false);");
                 sb.AppendLine($"        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<{innerType}>({names.Stream}, {json}, {ct}).ConfigureAwait(false)");
-                sb.AppendLine("            ?? throw new global::System.InvalidOperationException(\"Server returned null body.\");");
+                sb.AppendLine("            ?? throw new global::System.InvalidOperationException(\"" + NullBodyMessage + "\");");
             }
         }
 
@@ -871,7 +944,7 @@ internal static class RestClientEmitter
             if (resp.BodyTypes.Count > 0)
                 sb.Append("    public sealed record ").Append(caseName).Append('(')
                   // An error arm's value is nullable as well (ADR 0027): the response may not carry the JSON.
-                  .Append(BodyTypeExpression(resp, typeNames)).Append(resp.IsBodyOptional || IsLenientErrorArm(resp) ? "?" : "")
+                  .Append(BodyTypeExpression(resp, typeNames)).Append(resp.IsBodyOptional || resp.IsBodyNullable || IsLenientErrorArm(resp) ? "?" : "")
                   .Append(" Value) : ").Append(unionName).AppendLine(";");
             else
                 sb.Append("    public sealed record ").Append(caseName).Append(" : ").Append(unionName).AppendLine(";");
@@ -952,9 +1025,9 @@ internal static class RestClientEmitter
             _ => false,
         };
 
-    /// <summary>The body's type as a value: nullable when the body is optional.</summary>
+    /// <summary>The body's type as a value: nullable when the body is optional, or may be null (#246).</summary>
     private static string BodyValueType(RestResponse response, TypeNameResolver typeNames)
-        => BodyTypeExpression(response, typeNames) + (response.IsBodyOptional ? "?" : "");
+        => BodyTypeExpression(response, typeNames) + (response.IsBodyOptional || response.IsBodyNullable ? "?" : "");
 
     private static string BuildParameterList(RestOperation op, TypeNameResolver typeNames, RestResource resource)
     {
