@@ -122,6 +122,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor HubPolymorphicByRuntimeType =
         new("SW3020", "SignalR writes a hub method's result or an event's argument with another discriminator than its declared union has; it is left out of the client");
 
+    public static readonly DiagnosticDescriptor HubAsyncStreamInPayload =
+        new("SW3021", "A hub method's result or an event's argument contains an IAsyncEnumerable<T>, which the hub cannot send; it is left out of the client");
+
     public static readonly DiagnosticDescriptor HubPayloadWrittenOtherwise =
         new("SW3022", "A hub member reaches a type REST uses too, which the hubs' JSON options write otherwise; it is left out of the client");
 

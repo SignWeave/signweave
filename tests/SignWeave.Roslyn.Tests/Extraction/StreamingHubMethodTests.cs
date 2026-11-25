@@ -125,13 +125,13 @@ public sealed class StreamingHubMethodTests
     [Fact]
     public void A_Receiver_Method_Is_Never_A_Streaming_Method()
     {
-        // A client-side handler, which SignalR never calls with a stream. (It cannot send an
-        // IAsyncEnumerable as a value either, but that is the backend's concern.)
+        // A client-side handler, which SignalR never calls with a stream. It cannot send an
+        // IAsyncEnumerable as a value either: the hub closes the connection (#175), so the event
+        // is left out with SW3021, not reported as a streaming method.
         var result = Extract("", receiver: "Task Tick(IAsyncEnumerable<int> items);");
 
-        Assert.Empty(HubWarnings(result));
-        var tick = Assert.Single(result.Model.Hubs).ReceiverMethods.Single(m => m.Name == "Tick");
-        Assert.IsType<ListTypeRef>(tick.Parameters.Single().Type);
+        Assert.Equal(["SW3021 FeedHub.Tick"], HubWarnings(result).Select(d => $"{d.Code} {d.Subject}"));
+        Assert.DoesNotContain(result.Model.Hubs.SelectMany(h => h.ReceiverMethods), m => m.Name == "Tick");
     }
 
     [Fact]
