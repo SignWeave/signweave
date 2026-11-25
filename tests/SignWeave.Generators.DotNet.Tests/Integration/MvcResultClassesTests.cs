@@ -27,9 +27,16 @@ public sealed class MvcResultClassesTests
     [InlineData("GET", "/api/results/json", "200 application/json {\"id\":3}")]
     [InlineData("GET", "/api/results/object", "202 application/json {\"id\":4}")]
     [InlineData("GET", "/api/results/missing-item", "404 application/json {\"id\":5}")]
+    // An error status as the only answer (#241).
+    [InlineData("GET", "/api/results/removed", "404 application/problem+json status=404")]
+    [InlineData("GET", "/api/results/refused", "422 application/problem+json status=422")]
+    // An error class with a value writes the value, as text or as JSON.
+    [InlineData("GET", "/api/results/bad", "400 text/plain x")]
+    [InlineData("GET", "/api/results/taken", "409 application/json {\"id\":6}")]
     // Without [ApiController] an error status stays empty.
     [InlineData("GET", "/plain/results/missing", "404  ")]
     [InlineData("DELETE", "/plain/results/gone", "204  ")]
+    [InlineData("GET", "/plain/results/removed", "404  ")]
     public async Task A_Result_Class_Answers_Its_Status(string method, string url, string answer)
     {
         await using var backend = await InlineBackend.HostAsync(InlineBackends.ResultClasses);
@@ -112,8 +119,12 @@ public sealed class MvcResultClassesTests
         {
             var (type, status, hasValue) = action.Class;
             var arm = Assert.Single(operations[action.Name].Responses);
-            // No class is typed as a body: the body is none, or not known.
-            Assert.True(arm.BodyTypes.Count == 0, type.Name);
+            // No class is typed as a body of that class: the body is none, or not known; an error
+            // status with a value has that value, of a type only the action's code knows (#241).
+            if (status is >= 400 && hasValue)
+                Assert.True(arm.BodyTypes is [SignWeave.Core.IR.PrimitiveRef { Kind: SignWeave.Core.IR.PrimitiveKind.Object }], type.Name);
+            else
+                Assert.True(arm.BodyTypes.Count == 0, type.Name);
             // The status the class has; 200 stands in where it is only known at run time.
             Assert.True((status ?? 200) == arm.StatusCode, $"{type.Name}: {arm.StatusCode}");
             // What is written is unknown unless the class has a status and no value.
@@ -136,7 +147,7 @@ public sealed class MvcResultClassesTests
         // The classes with a value say nothing about it; an annotation for their status does
         // (Made), one for another status does not (MissingItem).
         Assert.Equal(
-            ["Results.Item", "Results.Json", "Results.MissingItem", "Results.Object"],
+            ["Results.Bad", "Results.Item", "Results.Json", "Results.MissingItem", "Results.Object", "Results.Taken"],
             client.Diagnostics.Where(d => d.Code == "SW2006").Select(d => d.Subject).Order(StringComparer.Ordinal));
         Assert.Contains("Task GoneAsync(", client.RestClients);
         Assert.Contains("Task OkAsync(", client.RestClients);
@@ -166,5 +177,31 @@ public sealed class MvcResultClassesTests
 
         Assert.StartsWith("GET /api/results/missing → NotFound { Value = ProblemDetails {", answer);
         Assert.Contains("Status = 404", answer);
+    }
+
+    [Fact]
+    public void An_Operation_Whose_Only_Answer_Is_An_Error_Status_Returns_A_Result()
+    {
+        // #241: a bare value is returned for a success only, so it would throw on every call.
+        var client = Client.Value;
+
+        Assert.Contains("Task<ResultsRemovedResult> RemovedAsync(", client.RestClients);
+        Assert.Contains("public sealed record NotFound(ProblemDetails? Value) : ResultsRemovedResult;", client.RestClients);
+        Assert.Contains("Task<ResultsRefusedResult> RefusedAsync(", client.RestClients);
+        Assert.Contains("Task<PlainResultsRemovedResult> RemovedAsync(", client.RestClients);
+    }
+
+    [Theory]
+    [InlineData("ResultsClient", "RemovedAsync", "GET /api/results/removed → NotFound { Value = ProblemDetails {")]
+    [InlineData("ResultsClient", "RefusedAsync", "GET /api/results/refused → UnprocessableEntity { Value = ProblemDetails {")]
+    [InlineData("PlainResultsClient", "RemovedAsync", "GET /plain/results/removed → NotFound { }")]
+    // The value of an error class: the text, or the JSON as the server wrote it.
+    [InlineData("ResultsClient", "BadAsync", "GET /api/results/bad → BadRequest { Value = x }")]
+    [InlineData("ResultsClient", "TakenAsync", "GET /api/results/taken → Conflict { Value = {\"id\":6} }")]
+    public async Task The_Client_Receives_The_Error_Status_That_Is_The_Only_Answer(string resource, string method, string answer)
+    {
+        await using var backend = await InlineBackend.HostAsync(InlineBackends.ResultClasses);
+
+        Assert.StartsWith(answer, await Client.Value.CallAsync(backend, resource, method));
     }
 }

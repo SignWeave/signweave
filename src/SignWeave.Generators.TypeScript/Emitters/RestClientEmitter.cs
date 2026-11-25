@@ -271,7 +271,7 @@ internal static class RestClientEmitter
 
         sb.AppendLine("            });");
 
-        if (op.Responses.Count >= 2)
+        if (HasStatusResult(op))
         {
             AppendMultiStatusSwitch(sb, op, typeNames, names);
         }
@@ -312,12 +312,19 @@ internal static class RestClientEmitter
     }
 
     /// <summary>
+    /// Whether the method returns a status-keyed result (ADR 0013) and not a bare value: an
+    /// operation with several arms, and one whose only arm is an error status (#241). A bare
+    /// value is returned for a success only, so that one would throw on every call.
+    /// </summary>
+    private static bool HasStatusResult(RestOperation op) => op.Responses.Count >= 2 || op.Responses is [{ StatusCode: >= 400 }];
+
+    /// <summary>
     /// True when the model contains at least one single-response operation — bare return or void —
     /// the forms that throw <c>ApiError</c> on a non-2xx status. Multi-status operations return
     /// the status as data instead (ADR 0013).
     /// </summary>
     private static bool ModelNeedsApiError(Model model)
-        => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count < 2));
+        => model.Rest.Any(r => r.Operations.Any(op => !HasStatusResult(op)));
 
     /// <summary>
     /// The runtime values the client calls: ApiError (single-response operations), the path
@@ -336,7 +343,7 @@ internal static class RestClientEmitter
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(NeedsJsonBody))))
             names.Add("jsonBody");
         names.AddRange(PathHelpers(model, typeNames));
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2)))
+        if (model.Rest.Any(r => r.Operations.Any(HasStatusResult)))
             names.Add("readUnexpected");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Parameters.Any(p => p.Location == RestParameterLocation.Header))))
             names.Add("requestHeader");
@@ -346,9 +353,9 @@ internal static class RestClientEmitter
             names.Add("stringBody");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(a => IsStringArm(a) && a.IsBodyNullable))))
             names.Add("stringBodyOrNull");
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(a => IsLenientErrorArm(a) && !HasStringBody(a)))))
+        if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && !HasStringBody(a) && !HasUnknownBody(a)))))
             names.Add("tryReadJson");
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(a => IsLenientErrorArm(a) && HasStringBody(a)))))
+        if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && HasStringBody(a)))))
             names.Add("tryReadString");
         return names.Count == 0 ? "" : "import { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
     }
@@ -378,6 +385,9 @@ internal static class RestClientEmitter
     /// </summary>
     private static bool IsLenientErrorArm(RestResponse response)
         => response.StatusCode is < 200 or >= 300 && response.BodyTypes.Count > 0 && !IsBinary(response);
+
+    /// <summary>An arm whose body has no declared type (<c>unknown</c>), such as the value of <c>BadRequestObjectResult</c> (#241).</summary>
+    private static bool HasUnknownBody(RestResponse response) => response.BodyTypes is [PrimitiveRef { Kind: PrimitiveKind.Object }];
 
     /// <summary>
     /// An arm whose body is a string (#232). The server writes it as text or as a JSON string,
@@ -462,6 +472,10 @@ internal static class RestClientEmitter
         var type = BodyTypeExpression(resp, typeNames);
         // An error arm (ADR 0027) has a body only when the response carries the declared JSON (#151).
         // A string of an error arm is the text or a JSON string, as the content type says (#232).
+        // A body of a type nobody declares (#241) is the JSON where the response is JSON, else
+        // its text, as the catch-all arm reads it.
+        if (IsLenientErrorArm(resp) && HasUnknownBody(resp))
+            return $"{{ const {body} = await readUnexpected({response}); return {body}.body ? {{ status: {status}, body: \"json\" in {body} ? {body}.json : {body}.body }} : {{ status: {status} }}; }}";
         if (IsLenientErrorArm(resp))
             return $"{{ const {body} = await {(HasStringBody(resp) ? "tryReadString(" : $"tryReadJson<{type}>(")}{response}); return {body} === undefined ? {{ status: {status} }} : {{ status: {status}, body: {body} }}; }}";
         // An optional body (ADR 0017) is parsed only when the response actually has one.
@@ -777,7 +791,7 @@ internal static class RestClientEmitter
 
     private static string BuildReturnType(RestOperation op, TypeNameResolver typeNames)
     {
-        if (op.Responses.Count >= 2)
+        if (HasStatusResult(op))
             return BuildUnionReturnType(op, typeNames);
         var primary = op.Responses.FirstOrDefault();
         if (primary is null || primary.BodyTypes.Count == 0)

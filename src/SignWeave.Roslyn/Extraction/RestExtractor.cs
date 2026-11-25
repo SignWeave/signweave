@@ -849,7 +849,9 @@ internal static class RestExtractor
                 untyped.Status is { } status
                     // A result class with a status and a value that only the action's code knows (#205).
                     ? $"The return type {returnTypeName} says the status {status} but not what the action writes with it, "
-                      + $"and no annotation declares it, so the client expects status {status} without a body. "
+                      + (status >= 400
+                          ? $"and no annotation declares it, so the client reads the body of status {status} untyped (unknown in TypeScript, object in .NET), as JSON or as text. "
+                          : $"and no annotation declares it, so the client expects status {status} without a body. ")
                       + (status >= 400 ? "Return a type that says it, " : "Return a type that says it (ActionResult<T>, Results<…> with TypedResults), ")
                       + $"or declare the response with [ProducesResponseType<T>({status})]."
                     : $"The return type {returnTypeName} does not say what the action answers on success, "
@@ -934,8 +936,14 @@ internal static class RestExtractor
         // A result class with a status and a value only the action's code knows (#205): the
         // status is the class's, the body is not known. For a success status that arm is the
         // placeholder, with the status the class says.
-        if (UntypedResult(returnType) is { Status: { } status })
-            return ([new RestResponse { StatusCode = status }], status is >= 200 and < 300);
+        // An error status with a value has a body of a type only that code knows (#241): unknown,
+        // which the clients read as JSON or as text, as the response says.
+        if (UntypedResult(returnType) is { Status: { } status } result)
+        {
+            return status >= 400 && result.HasValue
+                ? ([new RestResponse { StatusCode = status, Type = new PrimitiveRef(PrimitiveKind.Object), IsBodyOptional = true }], false)
+                : ([new RestResponse { StatusCode = status }], status is >= 200 and < 300);
+        }
 
         var arms = DeclaredResponses(returnType, registry, warn, binaryContentType, isApiController);
         return arms.Count > 0 ? (arms, false) : ([new RestResponse { StatusCode = 200, Type = null, ContentType = null }], true);

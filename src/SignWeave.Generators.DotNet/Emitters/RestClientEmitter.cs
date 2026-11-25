@@ -34,7 +34,7 @@ internal static class RestClientEmitter
         foreach (var resource in model.Rest)
         {
             // Emit union records for any multi-status operations BEFORE the interface
-            foreach (var op in resource.Operations.Where(o => o.Responses.Count >= 2))
+            foreach (var op in resource.Operations.Where(HasStatusResult))
                 AppendUnionRecord(sb, resource, op, typeNames);
             foreach (var op in resource.Operations.Where(o => o.Form is { IsRaw: false }))
                 AppendFormRecord(sb, resource, op, typeNames);
@@ -112,7 +112,7 @@ internal static class RestClientEmitter
             AppendReadJson(sb);
         if (HasLenientErrorArm(resource, withStringBody: false))
             AppendTryReadJson(sb);
-        if (resource.Operations.Any(op => op.Responses.Count >= 2))
+        if (resource.Operations.Any(HasStatusResult))
             AppendReadUnexpectedJson(sb);
 
         AppendPathChecks(sb, pathChecks);
@@ -122,6 +122,13 @@ internal static class RestClientEmitter
     }
 
     private static string ClassName(RestResource resource) => resource.Name + "Client";
+
+    /// <summary>
+    /// Whether the method returns a status-keyed result (ADR 0013) and not a bare value: an
+    /// operation with several arms, and one whose only arm is an error status (#241). A bare
+    /// value is returned for a success only, so that one would throw on every call.
+    /// </summary>
+    private static bool HasStatusResult(RestOperation op) => op.Responses.Count >= 2 || op.Responses is [{ StatusCode: >= 400 }];
 
     private const string NullBodyMessage = "The response is the JSON null, where the operation declares a body that is not nullable.";
 
@@ -166,7 +173,7 @@ internal static class RestClientEmitter
 
     /// <summary>A success arm of a result with several arms whose JSON body has to be there.</summary>
     private static bool NeedsReadJson(RestOperation op)
-        => op.Responses.Count >= 2 && op.Responses.Any(r => r.StatusCode is >= 200 and < 300 && r.BodyTypes.Count > 0 && !IsBinary(r)
+        => HasStatusResult(op) && op.Responses.Any(r => r.StatusCode is >= 200 and < 300 && r.BodyTypes.Count > 0 && !IsBinary(r)
             && !IsStringArm(r) && !r.IsBodyOptional && !r.IsBodyNullable);
 
     /// <summary>The reader of a JSON body that has to be there (#246), emitted into each client class that has one.</summary>
@@ -434,7 +441,7 @@ internal static class RestClientEmitter
         // The local for the response text is named __body, so it never collides with a
         // request-body parameter named `body` (CS0136/CS0841).
         var text = names.ResponseText;
-        if (op.Responses.Count >= 2)
+        if (HasStatusResult(op))
         {
             // Multi-status: read body first, then switch on status code. No EnsureSuccessStatusCode.
             var unionName = BuildUnionTypeName(resource, op);
@@ -455,6 +462,12 @@ internal static class RestClientEmitter
                 {
                     // A string of an error arm is the text or a JSON string, as the content type says (#232).
                     sb.Append($"TryReadString({response}, {text}, {json})");
+                }
+                else if (IsLenientErrorArm(resp) && resp.BodyTypes is [PrimitiveRef { Kind: PrimitiveKind.Object }])
+                {
+                    // A body of a type nobody declares (#241): the JSON where the response is
+                    // JSON (a JsonElement), else its text.
+                    sb.Append($"TryReadJson<object>({response}, {text}, {json}) ?? ({text}.Length == 0 ? null : {text})");
                 }
                 else if (IsLenientErrorArm(resp))
                 {
@@ -1077,7 +1090,7 @@ internal static class RestClientEmitter
 
     private static string BuildReturnType(RestOperation op, TypeNameResolver typeNames, RestResource? resource = null)
     {
-        if (op.Responses.Count >= 2 && resource is not null)
+        if (HasStatusResult(op) && resource is not null)
             return $"global::System.Threading.Tasks.Task<{BuildUnionTypeName(resource, op)}>";
         var primary = op.Responses.FirstOrDefault();
         if (primary is null || primary.BodyTypes.Count == 0)
@@ -1118,7 +1131,7 @@ internal static class RestClientEmitter
         => response.StatusCode is >= 200 and < 300 && HasStringBody(response);
 
     private static bool HasLenientErrorArm(RestResource resource, bool withStringBody)
-        => resource.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(arm => IsLenientErrorArm(arm) && HasStringBody(arm) == withStringBody));
+        => resource.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(arm => IsLenientErrorArm(arm) && HasStringBody(arm) == withStringBody));
 
     private static bool HasBinary(RestOperation op) => op.Responses.Any(IsBinary);
 

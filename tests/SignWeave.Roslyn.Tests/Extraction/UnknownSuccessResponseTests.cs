@@ -152,7 +152,8 @@ public sealed class UnknownSuccessResponseTests
     [InlineData("public OkObjectResult Export() => Ok(new Item(1));", 200, null)]
     [InlineData("public CreatedAtActionResult Export() => CreatedAtAction(\"Export\", new Item(1));", 201, null)]
     [InlineData("public AcceptedResult Export() => Accepted(new Item(1));", 202, null)]
-    [InlineData("public ConflictObjectResult Export() => Conflict(new Item(1));", 409, null)]
+    [InlineData("public ConflictObjectResult Export() => Conflict(new Item(1));", 409, "unknown")]
+    [InlineData("public BadRequestObjectResult Export() => BadRequest(\"x\");", 400, "unknown")]
     // A status only the action knows: the placeholder.
     [InlineData("public JsonResult Export() => new(new Item(1));", 200, null)]
     [InlineData("public ObjectResult Export() => StatusCode(200, new Item(1));", 200, null)]
@@ -163,7 +164,8 @@ public sealed class UnknownSuccessResponseTests
 
         var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
         Assert.Equal(status, arm.StatusCode);
-        Assert.Equal(body, (arm.Type as SignWeave.Core.IR.NamedTypeRef)?.Target.Value);
+        // "unknown": an error status with a value, whose type only the action's code knows (#241).
+        Assert.Equal(body, arm.Type is SignWeave.Core.IR.PrimitiveRef { Kind: SignWeave.Core.IR.PrimitiveKind.Object } ? "unknown" : (arm.Type as SignWeave.Core.IR.NamedTypeRef)?.Target.Value);
         Assert.Equal(body is not null, arm.IsBodyOptional);
         Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW4002");
     }

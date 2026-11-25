@@ -450,6 +450,13 @@ internal static class InlineBackends
             [HttpGet("json")] public JsonResult Json() => new(new Item(3));
             [HttpGet("object")] public ObjectResult Object() => new(new Item(4)) { StatusCode = 202 };
             [HttpGet("missing-item"), ProducesResponseType<Item>(200)] public NotFoundObjectResult MissingItem() => NotFound(new Item(5));
+
+            // An error status as the only answer (#241), e.g. of a placeholder.
+            [HttpGet("removed")] public NotFoundResult Removed() => NotFound();
+            [HttpGet("refused")] public async Task<UnprocessableEntityResult> Refused() { await Task.Yield(); return UnprocessableEntity(); }
+            // An error status with a value only the action's code knows: the body is unknown, not absent.
+            [HttpGet("bad")] public BadRequestObjectResult Bad() => BadRequest("x");
+            [HttpGet("taken")] public ConflictObjectResult Taken() => Conflict(new Item(6));
         }
 
         [Route("plain/results")]
@@ -457,6 +464,7 @@ internal static class InlineBackends
         {
             [HttpGet("missing"), ProducesResponseType<Item>(200)] public NotFoundResult Missing() => NotFound();
             [HttpDelete("gone")] public NoContentResult Gone() => NoContent();
+            [HttpGet("removed")] public NotFoundResult Removed() => NotFound();
         }
         """;
 

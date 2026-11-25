@@ -91,7 +91,7 @@ Pass it as an argument: a `[FromHeader]` parameter of the action is a parameter 
 
 ### Why does a call return `{ status, body }` instead of the value?
 
-Because the operation can answer in more than one way. An operation with one response arm returns its value and throws for a status that is not 2xx. An operation with several arms returns a result that carries the status, and does not throw for a status: each arm has its own typed body, and the compiler makes you look at the 404 or the 401. In TypeScript, rule out the catch-all arm first (`if (result.unexpected) …`), then `result.status` narrows the type of `result.body`. In .NET the result is a record with one nested record per status. See [Call an endpoint and handle its response arms](guides/responses.md).
+Because the operation can answer in more than one way. An operation with one response arm returns its value and throws for a status that is not 2xx (unless that arm is an error status: then it returns a result). An operation with several arms returns a result that carries the status, and does not throw for a status: each arm has its own typed body, and the compiler makes you look at the 404 or the 401. In TypeScript, rule out the catch-all arm first (`if (result.unexpected) …`), then `result.status` narrows the type of `result.body`. In .NET the result is a record with one nested record per status. See [Call an endpoint and handle its response arms](guides/responses.md).
 
 ### How do I get "just the value or throw"?
 
