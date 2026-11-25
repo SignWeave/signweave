@@ -104,3 +104,13 @@ jobs:
     uses: ./.github/workflows/test-os.yml
     with:
       os: windows-latest
+
+  # macOS, on request only and only while the repository is public: a macOS minute costs ten
+  # Linux minutes on a private one. The SDK lookup of MSBuildLocator and MSBuildWorkspace
+  # depends on the install layout, which only this leg exercises there (#74).
+  macos:
+    name: Build & test (macos-latest)
+    if: github.event_name == 'workflow_dispatch' && !github.event.repository.private
+    uses: ./.github/workflows/test-os.yml
+    with:
+      os: macos-latest

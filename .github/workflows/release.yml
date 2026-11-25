@@ -98,6 +98,15 @@ jobs:
     with:
       os: windows-latest
 
+  # macOS as well, while the repository is public (a macOS minute costs ten Linux minutes on a
+  # private one). Not a gate of the publishing jobs until it has been seen green (#74).
+  macos:
+    name: macOS
+    if: ${{ !github.event.repository.private }}
+    uses: ./.github/workflows/test-os.yml
+    with:
+      os: macos-latest
+
   publish:
     name: Publish to GitHub Packages and GitHub
     needs: [pack, windows]

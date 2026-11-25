@@ -56,7 +56,7 @@ dotnet test tests/SignWeave.Roslyn.Tests    # one project
 - **Snapshots:** the whole generated output for both sample backends, and the extracted model, are Verify snapshots under `tests/<Project>.Tests/Snapshots/`. After an intended output change, run the tests with `SIGNWEAVE_UPDATE_SNAPSHOTS=1` and review the diff of the `.verified.` files.
 - **Shared test code** is in `tests/Shared/`, linked into the test projects.
 
-CI: `ci.yml` builds and tests on ubuntu-latest, with the test projects spread over parallel jobs (a new test project is added to one of them; `CiShardsTests` fails otherwise). `samples-e2e.yml` runs Playwright against every sample frontend. `release.yml` tests on Windows as well (`test-os.yml`) and publishes a tagged commit; a manual run of `ci.yml` also includes Windows.
+CI: `ci.yml` builds and tests on ubuntu-latest, with the test projects spread over parallel jobs (a new test project is added to one of them; `CiShardsTests` fails otherwise). `samples-e2e.yml` runs Playwright against every sample frontend. `release.yml` tests on Windows as well (`test-os.yml`) and publishes a tagged commit; a manual run of `ci.yml` also includes Windows. macOS runs in both only while the repository is public, and does not gate a release yet.
 
 ## Conventions
 
