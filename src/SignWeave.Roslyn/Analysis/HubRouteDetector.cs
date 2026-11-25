@@ -31,8 +31,15 @@ internal static class HubRouteDetector
     /// hub's full name. Of several calls for one hub the first in the source whose path can be
     /// read counts (the hub is served at each); the paths of the others are kept for the warning.
     /// </summary>
-    public static IReadOnlyDictionary<string, HubRoute> Detect(Compilation compilation)
+    public static IReadOnlyDictionary<string, HubRoute> Detect(Compilation compilation) => DetectWithHubs(compilation).Routes;
+
+    /// <summary>
+    /// <see cref="Detect"/>, and the hubs the calls map, as the compilation of the call sees them,
+    /// once each in the order of the calls: a hub of a referenced project is among them (#254).
+    /// </summary>
+    public static (IReadOnlyDictionary<string, HubRoute> Routes, IReadOnlyList<INamedTypeSymbol> Hubs) DetectWithHubs(Compilation compilation)
     {
+        var hubs = new List<INamedTypeSymbol>();
         var reachable = ServiceRegistrationDetector.ReachableCode(compilation)
             .GroupBy(r => r.Body.SyntaxTree)
             .ToDictionary(g => g.Key, g => g.Select(r => r.Body.Span).ToList());
@@ -49,13 +56,16 @@ internal static class HubRouteDetector
 
                     var key = call.Hub.ToDisplayString();
                     if (!found.TryGetValue(key, out var routes))
+                    {
                         found[key] = routes = [];
+                        hubs.Add(call.Hub);
+                    }
                     routes.Add(Read(call, model, new Context(compilation, reachable)));
                 }
             }
         }
 
-        return found.ToDictionary(
+        var detected = found.ToDictionary(
             f => f.Key,
             f =>
             {
@@ -66,6 +76,7 @@ internal static class HubRouteDetector
                 return readable[0] with { OtherPaths = paths.Skip(1).ToList() };
             },
             StringComparer.Ordinal);
+        return (detected, hubs);
     }
 
     /// <summary>

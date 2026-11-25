@@ -18,7 +18,24 @@ public static class SymbolExtractor
     private static int _msbuildLocatorRegistered;
 
     public static ExtractionResult ExtractFromCompilation(Compilation compilation, ExtractionOptions options)
-        => ExtractCore(compilation, options, ownedAssemblies: null);
+        => ExtractCore(compilation, options, ownedAssemblies: WithProjectReferences(compilation));
+
+    /// <summary>
+    /// The compilation's assembly and those of the compilations it references, which are what
+    /// the workspace makes of project references (ADR 0014): their source is at hand, as with the
+    /// CLI, so a hub of such a project brings its types along (#254). Null without one, which is
+    /// the compilation's assembly alone.
+    /// </summary>
+    private static IReadOnlySet<IAssemblySymbol>? WithProjectReferences(Compilation compilation)
+    {
+        var referenced = compilation.References.OfType<CompilationReference>()
+            .Select(compilation.GetAssemblyOrModuleSymbol)
+            .OfType<IAssemblySymbol>()
+            .ToList();
+        return referenced.Count == 0
+            ? null
+            : new HashSet<IAssemblySymbol>(referenced.Prepend(compilation.Assembly), SymbolEqualityComparer.Default);
+    }
 
     public static async Task<ExtractionResult> ExtractFromProjectAsync(
         string projectPath,
@@ -46,10 +63,10 @@ public static class SymbolExtractor
                 + "This usually means the project failed to load — check workspace.Diagnostics for details.");
 
         // Phase 1: collect assembly identities for every project in the workspace solution.
-        // This uses AssemblyIdentity (value equality on Name/Version/Culture/Token) rather than
-        // IAssemblySymbol reference equality, which differs for SourceAssemblySymbol vs
-        // PEAssemblySymbol (MSBuildWorkspace loads referenced projects as metadata from their
-        // built obj/ DLLs, so the same logical assembly appears as two different Roslyn symbols).
+        // A project reference reaches the entry compilation as a compilation reference (a probe of
+        // SampleBackend and SampleBackend.Models showed it, #254), so its symbols have source. The
+        // identities (value equality on Name/Version/Culture/Token) still match a project whose
+        // assembly the entry compilation sees as metadata, should the workspace hand one over so.
         var ownedIdentities = new HashSet<AssemblyIdentity>();
         foreach (var p in workspace.CurrentSolution.Projects)
             if (await p.GetCompilationAsync(cancellationToken) is { } rc)
@@ -91,6 +108,7 @@ public static class SymbolExtractor
         var warnings = new List<SignWeaveDiagnostic>(options.Config?.Diagnostics ?? []);
         TargetStrings.Check(ownedAssemblies ?? new HashSet<IAssemblySymbol>(SymbolEqualityComparer.Default) { compilation.Assembly }, options.Config, warnings);
         var discovery = Discovery.Run(compilation);
+        warnings.AddRange(discovery.Warnings);
         // SW1001 is about a surface. Without a hub no SignalR payload exists whose naming could be
         // wrong, and without a controller no REST one, so the warning would have no effect (#191).
         // The same holds for a naming policy that cannot be evaluated (SW1003), and for anything

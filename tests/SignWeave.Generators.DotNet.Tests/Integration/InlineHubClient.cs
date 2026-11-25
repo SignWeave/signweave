@@ -43,8 +43,13 @@ internal sealed class InlineHubClient
     /// <param name="source">The backend.</param>
     /// <param name="config">The <c>signweave.yaml</c> of the backend, for what it has to say itself.</param>
     public static InlineHubClient Generate(string source, SignWeave.Config.SignWeaveConfig? config = null)
+        => Generate(InlineBackend.Compile(source), config);
+
+    /// <param name="compilation">The backend, e.g. one that references a library (#254).</param>
+    /// <param name="config">The <c>signweave.yaml</c> of the backend.</param>
+    public static InlineHubClient Generate(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, SignWeave.Config.SignWeaveConfig? config = null)
     {
-        var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(source), new ExtractionOptions
+        var extraction = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
             IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",

@@ -54,6 +54,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | Feature | TypeScript | Vue | React | .NET | Notes |
 |---|---|---|---|---|---|
 | Typed hub methods | Yes | Yes | Yes | Yes | The methods SignalR lets a client invoke: the public instance methods of the hub and of its base classes. |
+| A hub of a project the backend references | Yes | Yes | Yes | Yes | When the backend maps it with `MapHub<T>`, with its receiver interface, its `[HubSendEvent]`s and its payload types. A mapped hub of a package or a DLL, whose source is not there, is reported (`SW3010`) (#254). |
 | Typed events | Yes | Yes | Yes | Yes | From `Hub<TClient>`, or `[HubReceiver]` on a plain `Hub` or a base hub. |
 | Events declared with `[HubSendEvent]` | Yes | Yes | Yes | Yes | One per attribute, with any number of payload types, also next to a receiver interface. A plain `Hub` that declares no events is reported (`SW3006`); calls of `SendAsync` are not read. |
 | Methods of a base hub, events of a base receiver interface | Yes | Yes | Yes | Yes | Generic and abstract base hubs too. A method hidden with `new` is refused by SignalR and left out (`SW3004`). |

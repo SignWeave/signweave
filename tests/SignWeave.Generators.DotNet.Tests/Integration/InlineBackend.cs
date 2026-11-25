@@ -114,13 +114,24 @@ internal sealed class InlineBackend : IAsyncDisposable
             .ToArray();
 
     /// <summary>The source as a compilation, for the extractor. It fails the test when the source has errors.</summary>
-    public static CSharpCompilation Compile(string source)
+    /// <param name="source">The backend.</param>
+    /// <param name="library">
+    /// A project the backend references (<see cref="CompileLibrary"/>), as the workspace of the CLI
+    /// hands it to the extractor: a compilation reference, whose source is at hand (#254).
+    /// </param>
+    public static CSharpCompilation Compile(string source, CSharpCompilation? library = null)
+        => Compile("InlineBackend", source, library);
+
+    /// <summary>A project a backend references, compiled like a backend.</summary>
+    public static CSharpCompilation CompileLibrary(string source) => Compile("InlineLibrary", source, library: null);
+
+    private static CSharpCompilation Compile(string name, string source, CSharpCompilation? library)
     {
         var parse = new CSharpParseOptions(LanguageVersion.CSharp12);
         var compilation = CSharpCompilation.Create(
-            "InlineBackend" + Guid.NewGuid().ToString("N"),
+            name + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(source, parse), CSharpSyntaxTree.ParseText(ImplicitUsings, parse)],
-            References.Value,
+            library is null ? References.Value : [.. References.Value, library.ToMetadataReference()],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         Xunit.Assert.True(errors.Count == 0, "The backend does not compile:\n" + string.Join("\n", errors));
@@ -137,10 +148,22 @@ internal sealed class InlineBackend : IAsyncDisposable
     /// Whether the backend listens on a free local port (<see cref="BaseUrl"/>), for a client
     /// that sends its requests itself, such as a script in Node. Otherwise it is hosted in memory.
     /// </param>
-    public static async Task<InlineBackend> HostAsync(string source, Action<IServiceCollection>? configure = null, bool listen = false)
+    /// <param name="library">The source of a project the backend references; it is loaded with the backend (#254).</param>
+    public static async Task<InlineBackend> HostAsync(string source, Action<IServiceCollection>? configure = null, bool listen = false, string? library = null)
     {
+        CSharpCompilation? referenced = null;
+        if (library is not null)
+        {
+            referenced = CompileLibrary(library);
+            using var libraryImage = new MemoryStream();
+            var libraryEmitted = referenced.Emit(libraryImage);
+            Xunit.Assert.True(libraryEmitted.Success, "The library could not be emitted:\n" + string.Join("\n", libraryEmitted.Diagnostics));
+            var libraryAssembly = Assembly.Load(libraryImage.ToArray());
+            Loaded[libraryAssembly.FullName!] = libraryAssembly;
+        }
+
         using var image = new MemoryStream();
-        var emitted = Compile(source).Emit(image);
+        var emitted = Compile(source, referenced).Emit(image);
         Xunit.Assert.True(emitted.Success, "The backend could not be emitted:\n" + string.Join("\n", emitted.Diagnostics));
         var assembly = Assembly.Load(image.ToArray());
         Loaded[assembly.FullName!] = assembly;

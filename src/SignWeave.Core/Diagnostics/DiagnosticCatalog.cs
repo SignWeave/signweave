@@ -119,6 +119,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor HubMappedTwice =
         new("SW3009", "A hub is mapped at several paths; the .NET façade uses the first");
 
+    public static readonly DiagnosticDescriptor HubWithoutSource =
+        new("SW3010", "A hub that a MapHub call maps is declared where its source is not available; no client has it");
+
     public static readonly DiagnosticDescriptor HubPolymorphicByRuntimeType =
         new("SW3020", "SignalR writes a hub method's result or an event's argument with another discriminator than its declared union has; it is left out of the client");
 
@@ -203,6 +206,7 @@ public static class DiagnosticCatalog
         HubRouteNotRead,
         HubNotMapped,
         HubMappedTwice,
+        HubWithoutSource,
         ExtensionDataConflict,
         DanglingTypeReference,
         EnumConverterNamingUnknown,

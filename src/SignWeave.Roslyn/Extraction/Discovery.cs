@@ -28,23 +28,48 @@ internal static class Discovery
                 hubs.Add(typeSymbol);
         }
 
-        var hubRoutes = HubRouteDetector.Detect(compilation);
+        var (hubRoutes, mappedHubs) = HubRouteDetector.DetectWithHubs(compilation);
+
+        // A hub that a MapHub call maps is served wherever it is declared (#254): one of a
+        // referenced project, whose source is at hand, is generated after the backend's own; one
+        // that only metadata declares (a package, a DLL) cannot be read, and is named instead.
+        var own = hubs.Select(h => h.ToDisplayString()).ToHashSet(StringComparer.Ordinal);
+        var referenced = new List<INamedTypeSymbol>();
+        var warnings = new List<SignWeave.Core.Diagnostics.SignWeaveDiagnostic>();
+        foreach (var mapped in mappedHubs)
+        {
+            if (own.Contains(mapped.ToDisplayString()) || !IsHub(mapped))
+                continue;
+            if (mapped.DeclaringSyntaxReferences.IsEmpty)
+                warnings.Add(BuildHubWithoutSourceDiagnostic(mapped));
+            else
+                referenced.Add(mapped);
+        }
 
         var hubDiscoveries = hubs
+            .OrderBy(h => h.ToDisplayString(), StringComparer.Ordinal)
+            .Concat(referenced.OrderBy(h => h.ToDisplayString(), StringComparer.Ordinal))
             .Select(hub => new HubDiscovery(
                 HubClass: hub,
                 ReceiverInterface: ResolveReceiverInterface(hub),
                 Route: hubRoutes.TryGetValue(hub.ToDisplayString(), out var route) ? route : null,
                 DefaultPath: DefaultHubPath(hub)))
-            .OrderBy(h => h.HubClass.ToDisplayString(), StringComparer.Ordinal)
             .ToList();
 
         controllers = controllers
             .OrderBy(c => c.ToDisplayString(), StringComparer.Ordinal)
             .ToList();
 
-        return new DiscoveryResult(controllers, hubDiscoveries);
+        return new DiscoveryResult(controllers, hubDiscoveries) { Warnings = warnings };
     }
+
+    private static SignWeave.Core.Diagnostics.SignWeaveDiagnostic BuildHubWithoutSourceDiagnostic(INamedTypeSymbol hub)
+        => new(
+            SignWeave.Core.Diagnostics.DiagnosticCatalog.HubWithoutSource,
+            hub.Name,
+            $"Hub '{hub.ToDisplayString()}' is mapped with MapHub, but it is declared in '{hub.ContainingAssembly.Name}', whose source is not part of the backend's "
+            + "projects (a package or a DLL), so its methods and events cannot be read and no client has it. Reference the project that declares it "
+            + "instead of its package or DLL, or call the hub with SignalR's own client.");
 
     private static IEnumerable<INamedTypeSymbol> EnumerateAllTypes(Compilation compilation)
     {
@@ -182,7 +207,11 @@ internal static class Discovery
 
 internal sealed record DiscoveryResult(
     IReadOnlyList<INamedTypeSymbol> Controllers,
-    IReadOnlyList<HubDiscovery> Hubs);
+    IReadOnlyList<HubDiscovery> Hubs)
+{
+    /// <summary>What discovery reports: a mapped hub whose source is not at hand (SW3010, #254).</summary>
+    public IReadOnlyList<SignWeave.Core.Diagnostics.SignWeaveDiagnostic> Warnings { get; init; } = [];
+}
 
 /// <param name="HubClass">The hub.</param>
 /// <param name="ReceiverInterface">Its receiver interface, if it has one.</param>
