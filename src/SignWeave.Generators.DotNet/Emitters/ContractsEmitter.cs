@@ -42,7 +42,7 @@ internal static class ContractsEmitter
     {
         var sb = new StringBuilder();
         ObsoleteRendering.AppendPragmaSuppression(sb, model);
-        var stringEnumsEnabled = model.Serialization.Rest.StringEnumsEnabled;
+        var restJson = model.Serialization.Rest;
 
         // P3: build the set of owned type IDs so CSharpTypeRenderer can fall back to
         // `object` for any NamedTypeRef whose target is a non-framework external type.
@@ -85,7 +85,7 @@ internal static class ContractsEmitter
                     AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds, shapes, model);
                     break;
                 case EnumType enumType:
-                    AppendEnum(sb, enumType, stringEnumsEnabled, typeNames);
+                    AppendEnum(sb, enumType, restJson, typeNames, model);
                     break;
                 case UnionType:
                     // Handled inline as part of the corresponding RecordType.
@@ -172,7 +172,7 @@ internal static class ContractsEmitter
         while (firstWithDefault > 0 && parameters[firstWithDefault - 1].Default is not null)
             firstWithDefault--;
         var allParameters = parameters
-            .Select((p, index) => RenderRecordParameter(p.Field, typeNames, ownedIds, p.Forwarded, propertyNaming, index >= firstWithDefault ? p.Default : null))
+            .Select((p, index) => RenderRecordParameter(p.Field, typeNames, ownedIds, p.Forwarded, propertyNaming, model, index >= firstWithDefault ? p.Default : null))
             .ToList();
         if (allParameters.Count > 0)
         {
@@ -245,13 +245,17 @@ internal static class ContractsEmitter
     };
 
     private static string RenderRecordParameter(
-        FieldShape field, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, bool forwarded, NamingConvention propertyNaming,
+        FieldShape field, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, bool forwarded, NamingConvention propertyNaming, Model model,
         RecordDefaults.Default? @default = null)
     {
         var typeExpr = CSharpTypeRenderer.Render(field.Type, typeNames, ownedIds);
         // A property-level enum converter on the server beats the options; mirror it (ADR 0023).
         var enumConverter = forwarded ? "" : field.EnumWireFormat switch
         {
+            // The framework's converter would write the names the enum's members are annotated
+            // with; the enum's own converter for the names as written does not (#233).
+            StringEnumWireFormat when EnumOf(field, model) is { } enumType && NeedsNamesAsWrittenConverter(enumType, model)
+                => $"[property: global::System.Text.Json.Serialization.JsonConverter(typeof({NamesAsWrittenConverterName(enumType, typeNames)}))] ",
             StringEnumWireFormat => "[property: global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))] ",
             IntegerEnumWireFormat => $"[property: global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonNumberEnumConverter<{typeExpr}>))] ",
             _ => "",
@@ -281,7 +285,7 @@ internal static class ContractsEmitter
         return $"{propertyName}{leftOutWhenNull}{enumConverter}{typeExpr} {name}{(@default is null ? "" : " = " + @default.Expression)}";
     }
 
-    private static void AppendEnum(StringBuilder sb, EnumType enumType, bool stringEnumsEnabled, TypeNameResolver typeNames)
+    private static void AppendEnum(StringBuilder sb, EnumType enumType, JsonContext restJson, TypeNameResolver typeNames, Model model)
     {
         DocComment.Append(sb, enumType.XmlDoc, indent: "");
         ObsoleteRendering.AppendAttribute(sb, enumType.Obsolete, indent: "");
@@ -291,6 +295,10 @@ internal static class ContractsEmitter
         // applies its naming policy); an integer enum needs nothing.
         if (enumType.WireFormat is StringEnumWireFormat)
             sb.AppendLine("[global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))]");
+        // A combination of flags is written as its names ("Read, Write") only by a [Flags] enum;
+        // without the attribute it is a number, which a converter can refuse (#233).
+        if (enumType.IsFlags)
+            sb.AppendLine("[global::System.Flags]");
 
         var name = typeNames.Resolve(enumType.Id);
         // int is what an enum is without a base; any other underlying type is declared, so
@@ -312,11 +320,85 @@ internal static class ContractsEmitter
         {
             var member = enumType.Members[i];
             DocComment.Append(sb, member.XmlDoc, indent: "    ");
-            if (EnumMemberNames.For(member, enumType, stringEnumsEnabled) is { } memberName)
+            if (EnumMemberNames.For(member, enumType, restJson) is { } memberName)
                 sb.Append("    [global::System.Text.Json.Serialization.JsonStringEnumMemberName(").Append(CSharpLiteral.String(memberName)).AppendLine(")]");
             sb.Append("    ").Append(CSharpIdentifier.Escape(member.Name)).Append(" = ").Append(enumType.NumberOf(member).ToString(System.Globalization.CultureInfo.InvariantCulture));
             sb.AppendLine(i < enumType.Members.Count - 1 ? "," : ",");
         }
+        sb.AppendLine("}").AppendLine();
+
+        if (NeedsNamesAsWrittenConverter(enumType, model))
+            AppendNamesAsWrittenConverter(sb, enumType, name, NamesAsWrittenConverterName(enumType, typeNames));
+    }
+
+    /// <summary>The enum a field is of, or null for a field of another type.</summary>
+    private static EnumType? EnumOf(FieldShape field, Model model)
+        => field.Type is NamedTypeRef named ? model.Types.OfType<EnumType>().FirstOrDefault(e => e.Id == named.Target) : null;
+
+    private static string NamesAsWrittenConverterName(EnumType enumType, TypeNameResolver typeNames)
+        => typeNames.Resolve(enumType.Id) + "NamesAsWrittenConverter";
+
+    /// <summary>
+    /// Whether the enum gets a converter of its own for the names as written (#233). On the
+    /// server a property with <c>[JsonConverter(typeof(JsonStringEnumConverter))]</c> writes the
+    /// names as written, whatever naming policy the enum has elsewhere. In the client the enum's
+    /// members carry that policy's names as <c>[JsonStringEnumMemberName]</c>, which the
+    /// framework's converter would write at the property too. So an enum that has such names and
+    /// is used at such a property needs a converter that does not look at them. A
+    /// <c>[Flags]</c> enum keeps the framework's converter, which knows how to write a combination.
+    /// </summary>
+    private static bool NeedsNamesAsWrittenConverter(EnumType enumType, Model model)
+        => !enumType.IsFlags
+            && enumType.Members.Any(m => m.ExplicitWireName is null && EnumMemberNames.For(m, enumType, model.Serialization.Rest) is not null)
+            && model.Types.OfType<RecordType>().Any(r => r.Fields.Any(f =>
+                f.EnumWireFormat is StringEnumWireFormat && f.Type is NamedTypeRef named && named.Target == enumType.Id));
+
+    /// <summary>
+    /// A converter that reads and writes the enum as the framework's string converter does
+    /// without a naming policy: the member's explicit name or its C# name, a name in any case and
+    /// a number when reading, and the number of a value that is no member when writing.
+    /// </summary>
+    private static void AppendNamesAsWrittenConverter(StringBuilder sb, EnumType enumType, string name, string converterName)
+    {
+        var number = enumType.UnderlyingType == EnumUnderlyingType.UInt64 ? ("GetUInt64", "ulong") : ("GetInt64", "long");
+        var members = enumType.Members.Select(m => (Member: CSharpIdentifier.Escape(m.Name), Wire: CSharpLiteral.String(m.ExplicitWireName ?? m.Name), Number: enumType.NumberOf(m))).ToList();
+
+        sb.AppendLine("/// <summary>");
+        sb.Append("/// Reads and writes <see cref=\"").Append(name).AppendLine("\"/> by the names its members have in the backend's source, for a");
+        sb.AppendLine("/// property that has a string converter of its own on the server: that converter does not");
+        sb.AppendLine("/// apply the naming policy the enum has everywhere else.");
+        sb.AppendLine("/// </summary>");
+        sb.Append("public sealed class ").Append(converterName).Append(" : global::System.Text.Json.Serialization.JsonConverter<").Append(name).AppendLine(">");
+        sb.AppendLine("{");
+        sb.Append("    public override ").Append(name).AppendLine(" Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        if (reader.TokenType == global::System.Text.Json.JsonTokenType.Number)");
+        sb.Append("            return unchecked((").Append(name).Append(")reader.").Append(number.Item1).AppendLine("());");
+        sb.AppendLine("        var name = reader.GetString();");
+        // The exact name first, so that two members whose names differ only in case stay apart.
+        foreach (var comparison in new[] { "Ordinal", "OrdinalIgnoreCase" })
+        {
+            foreach (var member in members)
+            {
+                sb.Append("        if (string.Equals(name, ").Append(member.Wire).Append(", global::System.StringComparison.").Append(comparison).Append(")) return ")
+                  .Append(name).Append('.').Append(member.Member).AppendLine(";");
+            }
+        }
+        sb.Append("        throw new global::System.Text.Json.JsonException($\"'{name}' is no member of ").Append(name).AppendLine(".\");");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.Append("    public override void Write(global::System.Text.Json.Utf8JsonWriter writer, ").Append(name).AppendLine(" value, global::System.Text.Json.JsonSerializerOptions options)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        switch (value)");
+        sb.AppendLine("        {");
+        // Two members with one number are one case: the first name, as Enum.ToString has it.
+        foreach (var member in members.GroupBy(m => m.Number).Select(g => g.First()))
+        {
+            sb.Append("            case ").Append(name).Append('.').Append(member.Member).Append(": writer.WriteStringValue(").Append(member.Wire).AppendLine("); break;");
+        }
+        sb.Append("            default: writer.WriteNumberValue(unchecked((").Append(number.Item2).AppendLine(")value)); break;");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
         sb.AppendLine("}").AppendLine();
     }
 

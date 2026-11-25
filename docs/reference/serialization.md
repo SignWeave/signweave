@@ -9,7 +9,7 @@ The JSON a backend writes depends on how its serializers are configured, so Sign
 | Setting | Read from | Without it |
 |---|---|---|
 | Property naming policy | `PropertyNamingPolicy` set on the options in the `AddJsonOptions` lambda (the lambda's parameter, or a local that holds its options), or in a helper method the lambda calls | camelCase, the default of ASP.NET Core |
-| Enum format | `JsonStringEnumConverter` (with its naming policy) added to `Converters` there; a `[JsonConverter]` on the enum or on a property; `[JsonStringEnumMemberName]` on a member | numbers |
+| Enum format | `JsonStringEnumConverter` (with its naming policy) added to `Converters` there, for every enum, or `JsonStringEnumConverter<T>` for the enum `T` alone; a `[JsonConverter]` on the enum or on a property; `[JsonStringEnumMemberName]` on a member | numbers |
 | Ignore condition | `DefaultIgnoreCondition` there; `[JsonIgnore(Condition = …)]` on a property | every property is written |
 | A property's wire name | `[JsonPropertyName]` | the naming policy applied to the C# name |
 
@@ -17,6 +17,23 @@ The JSON a backend writes depends on how its serializers are configured, so Sign
 - **Naming policies:** every built-in policy of `JsonNamingPolicy` is read (`CamelCase`, `SnakeCaseLower`, `SnakeCaseUpper`, `KebabCaseLower`, `KebabCaseUpper`), for `PropertyNamingPolicy` and for the policy passed to `JsonStringEnumConverter`. `PropertyNamingPolicy = null` and a converter without a policy mean the names as written in C#.
   - **A policy that cannot be evaluated from the source** is warning `SW1003`: an instance of a class of your own (`new MyPolicy()`), a variable, a method call, a condition. SignWeave does not run your code, so it cannot know what such a policy makes of a name. The names are then taken as written, and the warning names the key that says what the policy does: `serialization.rest.propertyNaming` or `serialization.rest.enumNaming`, described below. A policy that none of the values describes cannot be expressed; give the members their names with `[JsonPropertyName]` or `[JsonStringEnumMemberName]` then.
   - **`DictionaryKeyPolicy` is not read.** It changes the keys of a dictionary the server writes (not the ones it reads), which are data: a dictionary is `{ [key: string]: V }` in TypeScript and an `IReadOnlyDictionary` in .NET whatever its keys are. The .NET client sets no such policy, so it sends the keys you give it. The web defaults have none.
+- **`JsonStringEnumConverter<T>` in the options** makes `T` a string enum with the policy passed to it, and no other enum:
+
+  <!-- illustration: backend configuration that is detected -->
+  ```csharp
+  services.AddControllers().AddJsonOptions(o =>
+      o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter<Priority>(JsonNamingPolicy.CamelCase)));
+  ```
+
+  - **The converters are asked in the order of the list,** by the serializer and so by SignWeave, and the first that takes an enum decides: `JsonStringEnumConverter<Priority>` in front of `JsonStringEnumConverter` decides for `Priority`, behind it it is never asked. Of two for one enum, and of two for every enum, the first decides. `Converters.Insert(0, …)` puts a converter in front.
+  - **Precedence** is that of every converter in the options: over a `[JsonConverter]` on the enum, under one on a property. `[JsonStringEnumMemberName]` wins over its policy. `serialization.rest.enumNaming` replaces all of it.
+  - **A policy that cannot be evaluated** is warning `SW1003` with the enum as its subject; the names are taken as written.
+  - **Read from `AddJsonOptions`** and `services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(…)` (also `PostConfigure`), which set the same options, and from `ConfigureHttpJsonOptions` for the comparison below. In `AddJsonProtocol` it is applied to nothing, like every hub setting (#62).
+  - **A generic helper** is read for the enum it is called with: `static void AddEnum<T>(JsonSerializerOptions o) => o.Converters.Add(new JsonStringEnumConverter<T>())`, called as `AddEnum<Priority>(o.JsonSerializerOptions)`, converts `Priority`. Where the type parameter is not the helper's own (a generic class), warning `SW1004` names the helper.
+  - **A converter that is not created in the call** (a variable, a field, a class derived from the converter) is read by its type: which enum it converts is known, its naming policy is not, which is warning `SW1003`.
+  - **In .NET** the enum has `[JsonStringEnumMemberName]` on the members whose name the client's own converter would write differently. A property of that enum with a `[JsonConverter(typeof(JsonStringEnumConverter))]` of its own writes the names as written on the server, so the client's property names a generated converter for exactly that (`PriorityNamesAsWrittenConverter`). TypeScript types such a property with the names as written.
+  - **Found and not read is warning `SW1004`:** an `Insert` at an index that is no constant (the converter is taken as the first), and a source-generation context with `UseStringEnumConverter = true` among the options' resolvers (`TypeInfoResolver`, `TypeInfoResolverChain`), which writes the enums it serves as names; which enums those are is not read. Put `[JsonConverter(typeof(JsonStringEnumConverter<T>))]` on the enum for those.
+  - **Not read:** `JsonNumberEnumConverter<T>` in the options.
 - **An enum the server writes as a number** is, in TypeScript, a const object with the member names and a type of the same name with their numbers:
 
   <!-- illustration: the generated form of an enum that is a number on the wire -->

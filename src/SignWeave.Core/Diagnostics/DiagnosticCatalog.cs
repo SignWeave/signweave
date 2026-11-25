@@ -17,6 +17,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor NamingPolicyUnreadable =
         new("SW1003", "A naming policy was found but cannot be evaluated from the source; names are taken as written");
 
+    public static readonly DiagnosticDescriptor JsonSettingUnread =
+        new("SW1004", "A JSON setting was found in the options but cannot be read from the source");
+
     public static readonly DiagnosticDescriptor RuntimeStatusResult =
         new("SW2001", "A result with a runtime status (ProblemHttpResult, JsonHttpResult<T>) is not part of the result type");
 
@@ -130,6 +133,7 @@ public static class DiagnosticCatalog
         NoJsonRegistration,
         HttpJsonOptionsDiffer,
         NamingPolicyUnreadable,
+        JsonSettingUnread,
         RuntimeStatusResult,
         ResponseBodiesMerged,
         FormFieldOmitted,

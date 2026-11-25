@@ -118,7 +118,7 @@ public static class SymbolExtractor
         var seedTypes = CollectSeedTypes(discovery)
             .Concat(globalArmTypes)
             .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-        TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation, filter, ownedAssemblies, warnings);
+        TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation, filter, ownedAssemblies, warnings, json.RestEnumNaming);
 
         // Extracting REST/Hub also registers their parameter/return types via TypeRefBuilder,
         // but TypeGraphWalker has already visited them. Run extraction last to keep the
@@ -137,7 +137,7 @@ public static class SymbolExtractor
             .OrderBy(r => r.Resource.Name, StringComparer.Ordinal)
             .ToList();
 
-        HttpJsonOptions.Check(serialization.Rest, json.HttpResults, httpJsonOperations, warnings);
+        HttpJsonOptions.Check(serialization.Rest, json.HttpResults, httpJsonOperations, warnings, json.RestEnumNaming, json.HttpEnumNaming);
 
         var hubsBySource = discovery.Hubs
             .Select(h => (SourceName: h.HubClass.ToDisplayString(), Hub: HubExtractor.Extract(h, registry, filter, warnings)))

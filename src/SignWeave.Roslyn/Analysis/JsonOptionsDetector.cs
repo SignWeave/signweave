@@ -68,17 +68,23 @@ internal static class JsonOptionsDetector
                 else if (calleeName == "AddJsonOptions")
                 {
                     rest.RegistrationFound = true;
-                    AbsorbLambda(invocation, rest, semanticModel);
+                    AbsorbLambda(invocation, rest, semanticModel, compilation);
                 }
                 else if (calleeName == "AddJsonProtocol")
                 {
                     signalR.RegistrationFound = true;
-                    AbsorbLambda(invocation, signalR, semanticModel);
+                    AbsorbLambda(invocation, signalR, semanticModel, compilation);
                 }
-                else if (calleeName == "ConfigureHttpJsonOptions" || ConfiguresHttpJsonOptions(member, invocation, semanticModel))
+                else if (calleeName == "ConfigureHttpJsonOptions" || ConfiguredJsonOptions(member, invocation, semanticModel) == HttpJsonOptions)
                 {
                     http.RegistrationFound = true;
-                    AbsorbLambda(invocation, http, semanticModel);
+                    AbsorbLambda(invocation, http, semanticModel, compilation);
+                }
+                else if (ConfiguredJsonOptions(member, invocation, semanticModel) == MvcJsonOptions)
+                {
+                    // Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(…) sets the options AddJsonOptions sets (#233).
+                    rest.RegistrationFound = true;
+                    AbsorbLambda(invocation, rest, semanticModel, compilation);
                 }
             }
         }
@@ -122,6 +128,44 @@ internal static class JsonOptionsDetector
             }
         }
 
+        // The converters for one enum each (#233). The enumNaming override replaces the detection:
+        // it makes every enum a string with its policy. A policy of the HTTP JSON options that
+        // cannot be evaluated is taken to be what the client is typed with, as above.
+        var restEnums = overrides?.Rest?.ResolveEnumNaming() is null
+            ? rest.EnumConverters.ToDictionary(e => e.Key, e => e.Value.Naming, StringComparer.Ordinal)
+            : [];
+        var httpEnums = new Dictionary<string, NamingConvention>(StringComparer.Ordinal);
+        foreach (var (enumName, converter) in http.EnumConverters.OrderBy(e => e.Key, StringComparer.Ordinal))
+        {
+            if (converter.UnreadablePolicy is null)
+            {
+                httpEnums[enumName] = converter.Naming;
+                continue;
+            }
+
+            if (restEnums.TryGetValue(enumName, out var typedWith))
+                httpEnums[enumName] = typedWith;
+            if (rest.EnumConverters.GetValueOrDefault(enumName)?.UnreadablePolicy != converter.UnreadablePolicy)
+            {
+                warnings.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.NamingPolicyUnreadable,
+                    enumName,
+                    $"The naming policy of the JsonStringEnumConverter<{enumName}> in the HTTP JSON options (ConfigureHttpJsonOptions) is "
+                    + $"'{converter.UnreadablePolicy}', which cannot be evaluated from the source: only null and the members of JsonNamingPolicy are read. "
+                    + "Controller actions that return IResult write their responses with these options; whether those match the client's types, "
+                    + "which follow AddJsonOptions (or serialization.rest), is not checked. Configure both from one helper."));
+            }
+        }
+
+        // What was found and could not be read (SW1004), once where both option sets are
+        // configured by the same code. The enumNaming override says what every enum is.
+        if (overrides?.Rest?.ResolveEnumNaming() is null)
+        {
+            warnings.AddRange(rest.Unread.Concat(http.Unread)
+                .GroupBy(w => (w.Subject, w.Message))
+                .Select(g => g.First()));
+        }
+
         var httpContext = rest.RegistrationFound || overrides?.Rest?.ResolvePropertyNaming() is not null || overrides?.Rest?.ResolveEnumNaming() is not null
             ? new JsonContext
             {
@@ -135,38 +179,58 @@ internal static class JsonOptionsDetector
         return new JsonDetection(
             new SerializationContext { Rest = restContext, SignalR = signalRContext },
             warnings,
-            httpContext);
+            httpContext,
+            restEnums,
+            httpEnums);
     }
+
+    private const string HttpJsonOptions = "Microsoft.AspNetCore.Http.Json.JsonOptions";
+    private const string MvcJsonOptions = "Microsoft.AspNetCore.Mvc.JsonOptions";
 
     /// <summary>
-    /// <c>Configure&lt;T&gt;</c> or <c>PostConfigure&lt;T&gt;</c> with T =
-    /// <c>Microsoft.AspNetCore.Http.Json.JsonOptions</c>. The MVC <c>JsonOptions</c> shares the
-    /// simple name, so the type argument is resolved semantically, with the written name as a
-    /// fallback when the model can't bind it.
+    /// The JSON options type of <c>Configure&lt;T&gt;</c> or <c>PostConfigure&lt;T&gt;</c>:
+    /// <see cref="HttpJsonOptions"/>, <see cref="MvcJsonOptions"/>, or null for any other call.
+    /// The two types share the simple name, so the type argument is resolved semantically, with
+    /// the written name as a fallback when the model can't bind it.
     /// </summary>
-    private static bool ConfiguresHttpJsonOptions(MemberAccessExpressionSyntax member, InvocationExpressionSyntax invocation, SemanticModel semanticModel)
+    private static string? ConfiguredJsonOptions(MemberAccessExpressionSyntax member, InvocationExpressionSyntax invocation, SemanticModel semanticModel)
     {
         if (member.Name is not GenericNameSyntax { Identifier.ValueText: "Configure" or "PostConfigure", TypeArgumentList.Arguments: [var typeArgument] })
-            return false;
+            return null;
 
-        const string HttpJsonOptions = "Microsoft.AspNetCore.Http.Json.JsonOptions";
         if (semanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol { TypeArguments: [var resolved] })
-            return resolved.ToDisplayString() == HttpJsonOptions;
-        return typeArgument.ToString().EndsWith("Http.Json.JsonOptions", StringComparison.Ordinal);
+            return resolved.ToDisplayString() is HttpJsonOptions or MvcJsonOptions ? resolved.ToDisplayString() : null;
+        var written = typeArgument.ToString();
+        return written.EndsWith("Http.Json.JsonOptions", StringComparison.Ordinal) ? HttpJsonOptions
+            : written.EndsWith("Mvc.JsonOptions", StringComparison.Ordinal) ? MvcJsonOptions
+            : null;
     }
 
-    private static void AbsorbLambda(InvocationExpressionSyntax invocation, SurfaceFindings findings, SemanticModel semanticModel)
+    private static void AbsorbLambda(InvocationExpressionSyntax invocation, SurfaceFindings findings, SemanticModel semanticModel, Compilation compilation)
     {
         if (invocation.ArgumentList.Arguments.Count != 1)
             return;
 
         // The lambda's own body, then the helpers it delegates to (e.g. `o => ConfigureJson(o.X)`).
         // A call into the framework (`o.X.Converters.Add(…)`) is no helper and is not followed (#186).
-        foreach (var body in ConfigurationLambda.Bodies(invocation.ArgumentList.Arguments[0].Expression, semanticModel))
-            AbsorbBody(body, findings);
+        var converters = new List<ConverterOperation>();
+        foreach (var body in ConfigurationLambda.BodiesWithCalls(invocation.ArgumentList.Arguments[0].Expression, semanticModel))
+            AbsorbBody(body.Node, findings, ConfigurationLambda.ModelFor(body.Node, compilation), body, converters);
+
+        // The converters in the order the code adds them: a helper's where its call stands.
+        // The serializer asks them in the order of the list, and the first that takes a type
+        // converts it, so the list is kept as the code leaves it (#233).
+        foreach (var operation in converters.OrderBy(o => o.Position).ThenBy(o => o.Inner))
+        {
+            if (operation.Index is { } index)
+                findings.Converters.Insert(Math.Min(index, findings.Converters.Count), operation.Converter);
+            else
+                findings.Converters.Add(operation.Converter);
+        }
     }
 
-    private static void AbsorbBody(SyntaxNode body, SurfaceFindings findings)
+    private static void AbsorbBody(
+        SyntaxNode body, SurfaceFindings findings, SemanticModel? semanticModel, ConfigurationLambda.Body source, List<ConverterOperation> converters)
     {
         // Only what is set on the options that are being configured counts (#164): another
         // options object that the lambda builds or reaches says nothing about the server's.
@@ -192,43 +256,203 @@ internal static class JsonOptionsDetector
             {
                 findings.IgnoreCondition = condition;
             }
+            else if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "TypeInfoResolver" })
+            {
+                ReportStringEnumContexts(assignment.Right, semanticModel, findings);
+            }
         }
 
         foreach (var add in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
         {
-            if (add.Expression is not MemberAccessExpressionSyntax addMember)
+            if (add.Expression is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Add" or "Insert" } addMember)
                 continue;
-            if (addMember.Name.Identifier.ValueText != "Add")
+            if (!IsConfigured(addMember.Expression))
                 continue;
-            if (!IsConvertersAdd(addMember) || !IsConfigured(addMember.Expression))
-                continue;
-            if (add.ArgumentList.Arguments.Count != 1)
-                continue;
-            if (add.ArgumentList.Arguments[0].Expression is not ObjectCreationExpressionSyntax creation)
+            var isInsert = addMember.Name.Identifier.ValueText == "Insert";
+            var arguments = add.ArgumentList.Arguments;
+            if (arguments.Count != (isInsert ? 2 : 1))
                 continue;
 
-            var typeName = creation.Type switch
+            // A source-generation context as the options' resolver can bring its own enum converters.
+            if (addMember.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "TypeInfoResolverChain" })
             {
-                IdentifierNameSyntax id => id.Identifier.ValueText,
-                QualifiedNameSyntax qn => qn.Right.Identifier.ValueText,
-                _ => null,
-            };
-
-            if (typeName != "JsonStringEnumConverter")
+                ReportStringEnumContexts(arguments[^1].Expression, semanticModel, findings);
                 continue;
+            }
 
-            findings.HasStringEnumConverter = true;
+            if (!IsConverters(addMember.Expression, semanticModel)
+                || ReadConverter(arguments[^1].Expression, semanticModel, source, findings) is not { } converter)
+            {
+                continue;
+            }
 
-            // JsonStringEnumConverter(JsonNamingPolicy? namingPolicy = null, bool allowIntegerValues = true):
-            // the policy is the argument of that name, or the first one without a name. Without
-            // it the converter writes the member names as written.
+            // Insert(index, …) puts the converter at that place; only a constant index says which.
+            int? index = null;
+            if (isInsert)
+            {
+                index = semanticModel?.GetConstantValue(arguments[0].Expression).Value as int?
+                    ?? (arguments[0].Expression is LiteralExpressionSyntax { Token.Value: int literal } ? literal : null);
+                if (index is null)
+                {
+                    index = 0;
+                    findings.Unread.Add(new SignWeaveDiagnostic(
+                        DiagnosticCatalog.JsonSettingUnread,
+                        "serialization.rest",
+                        $"The place of a converter in the JSON options cannot be read from the source: '{add}' (only a constant index is read). "
+                        + "It is taken as the first converter, which the serializer asks before every other. "
+                        + "Insert it with a constant index, or add it with Add where it belongs."));
+                }
+            }
+
+            // A helper's converters stand where the helper is called, in their own order there.
+            var own = add.ArgumentList.SpanStart;
+            converters.Add(source.CallSite is { } call
+                ? new ConverterOperation(call.ArgumentList.SpanStart, own, index, converter)
+                : new ConverterOperation(own, 0, index, converter));
+        }
+    }
+
+    /// <summary>
+    /// Whether the receiver of an <c>Add</c> or <c>Insert</c> is the converters of the options:
+    /// <c>….Converters</c>, or a local that holds them (<c>var c = o.JsonSerializerOptions.Converters;</c>).
+    /// </summary>
+    private static bool IsConverters(ExpressionSyntax receiver, SemanticModel? semanticModel)
+        => receiver is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Converters" }
+            || (receiver is IdentifierNameSyntax
+                && semanticModel?.GetTypeInfo(receiver).Type is INamedTypeSymbol { Name: "IList", TypeArguments: [{ Name: "JsonConverter" }] });
+
+    /// <summary>
+    /// The enum converter an expression adds to the options, or null when it is none:
+    /// <c>JsonStringEnumConverter</c> for every enum, <c>JsonStringEnumConverter&lt;T&gt;</c> for
+    /// one (#233), or a class derived from either. What it is is read from the expression's
+    /// type, so a converter in a variable or a field counts as well; its naming policy is read
+    /// only where the converter is created in the call, and is reported otherwise.
+    /// </summary>
+    private static EnumConverter? ReadConverter(
+        ExpressionSyntax expression, SemanticModel? semanticModel, ConfigurationLambda.Body source, SurfaceFindings findings)
+    {
+        var creation = expression as ObjectCreationExpressionSyntax;
+        var writtenName = creation?.Type switch
+        {
+            QualifiedNameSyntax qn => qn.Right,
+            AliasQualifiedNameSyntax alias => alias.Name,
+            SimpleNameSyntax simple => simple,
+            _ => null,
+        };
+
+        bool isGeneric;
+        bool isTheFrameworkType;
+        ITypeSymbol? enumType = null;
+        if (semanticModel?.GetTypeInfo(expression).Type is INamedTypeSymbol { TypeKind: not TypeKind.Error } type)
+        {
+            // The framework's converter, or a class derived from it.
+            INamedTypeSymbol? converter = null;
+            for (var current = type; current is not null && converter is null; current = current.BaseType)
+            {
+                if (current.Name == "JsonStringEnumConverter" && current.ContainingNamespace?.ToDisplayString() == "System.Text.Json.Serialization")
+                    converter = current;
+            }
+            if (converter is null)
+                return null;
+
+            isGeneric = converter.TypeArguments.Length == 1;
+            isTheFrameworkType = SymbolEqualityComparer.Default.Equals(converter, type);
+            enumType = isGeneric ? converter.TypeArguments[0] : null;
+        }
+        else if (writtenName?.Identifier.ValueText == "JsonStringEnumConverter")
+        {
+            // Nothing binds (an incomplete reference set): what is written.
+            isGeneric = writtenName is GenericNameSyntax { TypeArgumentList.Arguments.Count: 1 };
+            isTheFrameworkType = true;
+        }
+        else
+        {
+            return null;
+        }
+
+        // JsonStringEnumConverter(JsonNamingPolicy? namingPolicy = null, bool allowIntegerValues = true):
+        // the policy is the argument of that name, or the first one without a name. Without
+        // it the converter writes the member names as written.
+        var naming = NamingConvention.AsWritten;
+        string? unreadable;
+        if (creation is not null && isTheFrameworkType)
+        {
             var arguments = creation.ArgumentList?.Arguments.ToList() ?? [];
             var policy = arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.ValueText == "namingPolicy")
                 ?? (arguments is [{ NameColon: null } first, ..] ? first : null);
-            var enumNaming = NamingConvention.AsWritten;
-            var enumRead = policy is null || TryReadJsonNamingPolicy(policy.Expression, out enumNaming);
-            findings.EnumNaming = enumNaming;
-            findings.UnreadableEnumPolicy = enumRead ? null : policy!.Expression.ToString();
+            unreadable = policy is null || TryReadJsonNamingPolicy(policy.Expression, out naming) ? null : policy.Expression.ToString();
+        }
+        else
+        {
+            // A converter that is made elsewhere, or a class of the backend's own: the call
+            // does not show its policy.
+            unreadable = expression.ToString();
+        }
+
+        if (!isGeneric)
+            return new EnumConverter(null, naming, unreadable);
+
+        // In a generic helper the enum is the helper's type argument at the call (AddEnum<Priority>()).
+        if (enumType is ITypeParameterSymbol parameter)
+        {
+            // An extension method called as one is a reduced method, which keeps the type arguments.
+            var called = source.Call;
+            enumType = called is not null
+                && parameter.DeclaringMethod is { } declaring
+                && SymbolEqualityComparer.Default.Equals(declaring.OriginalDefinition, (called.ReducedFrom ?? called).OriginalDefinition)
+                && parameter.Ordinal < called.TypeArguments.Length
+                && called.TypeArguments[parameter.Ordinal] is { TypeKind: not (TypeKind.TypeParameter or TypeKind.Error) } argument
+                    ? argument
+                    : null;
+            if (enumType is null)
+            {
+                var helper = expression.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault() is { } declaration
+                    && semanticModel?.GetDeclaredSymbol(declaration) is { } method
+                        ? $"{method.ContainingType.ToDisplayString()}.{method.Name}"
+                        : "serialization.rest";
+                findings.Unread.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.JsonSettingUnread,
+                    helper,
+                    $"A JsonStringEnumConverter<{parameter.Name}> is added to the JSON options for a type parameter the call does not name, so the enum "
+                    + "it converts cannot be read from the source. That enum is written as names by the server and typed as a number in the client. "
+                    + "Put [JsonConverter(typeof(JsonStringEnumConverter<TEnum>))] on the enum, or add the converter where the enum is named."));
+                return null;
+            }
+        }
+
+        var enumName = enumType?.ToDisplayString()
+            ?? (writtenName as GenericNameSyntax)?.TypeArgumentList.Arguments[0].ToString();
+        return enumName is null ? null : new EnumConverter(enumName, naming, unreadable);
+    }
+
+    /// <summary>
+    /// Reports a source-generation context among the resolvers the options are given
+    /// (<c>TypeInfoResolver = X.Default</c>, <c>TypeInfoResolverChain.Insert(0, X.Default)</c>)
+    /// that has <c>UseStringEnumConverter = true</c>: the serializer then writes the enums the
+    /// context serves as names (EnumConverterOptionsPremiseTests), and which types those are is
+    /// not read.
+    /// </summary>
+    private static void ReportStringEnumContexts(ExpressionSyntax resolver, SemanticModel? semanticModel, SurfaceFindings findings)
+    {
+        if (semanticModel is null)
+            return;
+
+        var contexts = resolver.DescendantNodesAndSelf().OfType<ExpressionSyntax>()
+            .Select(e => semanticModel.GetTypeInfo(e).Type)
+            .OfType<INamedTypeSymbol>()
+            .Where(t => t.GetAttributes().Any(a => a.AttributeClass?.Name == "JsonSourceGenerationOptionsAttribute"
+                && a.NamedArguments.Any(n => n is { Key: "UseStringEnumConverter", Value.Value: true })))
+            .Select(t => t.Name)
+            .Distinct(StringComparer.Ordinal);
+        foreach (var context in contexts)
+        {
+            findings.Unread.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.JsonSettingUnread,
+                "serialization.rest",
+                $"The JSON options take type information from the source-generation context '{context}', which has UseStringEnumConverter = true: "
+                + "the server writes the enums that context serves as names, as written in C#. Which types a context serves is not read, so those "
+                + "enums are typed as numbers. Put [JsonConverter(typeof(JsonStringEnumConverter<TEnum>))] on the enums, or set "
+                + "serialization.rest.enumNaming in signweave.yaml if every enum is a string."));
         }
     }
 
@@ -281,16 +505,6 @@ internal static class JsonOptionsDetector
                     return null;
             }
         }
-    }
-
-    private static bool IsConvertersAdd(MemberAccessExpressionSyntax addMember)
-    {
-        if (addMember.Expression is MemberAccessExpressionSyntax convertersMember
-            && convertersMember.Name.Identifier.ValueText == "Converters")
-        {
-            return true;
-        }
-        return false;
     }
 
     /// <summary>
@@ -423,6 +637,21 @@ internal static class JsonOptionsDetector
                 warnings.Add(UnreadablePolicy("serialization.rest.propertyNaming", "property naming policy", surfaceLabel, property, "Property names"));
             if (enumNamingOverride is null && findings.UnreadableEnumPolicy is { } enumPolicy)
                 warnings.Add(UnreadablePolicy("serialization.rest.enumNaming", "naming policy of the JsonStringEnumConverter", surfaceLabel, enumPolicy, "Enum member names"));
+
+            // The converter for one enum (#233): the key above would make every enum a string,
+            // so the remedy is on the enum.
+            if (enumNamingOverride is null)
+            {
+                foreach (var (enumName, converter) in findings.EnumConverters.Where(e => e.Value.UnreadablePolicy is not null).OrderBy(e => e.Key, StringComparer.Ordinal))
+                {
+                    warnings.Add(new SignWeaveDiagnostic(
+                        DiagnosticCatalog.NamingPolicyUnreadable,
+                        enumName,
+                        $"The naming policy of the JsonStringEnumConverter<{enumName}> of {surfaceLabel} is '{converter.UnreadablePolicy}', which cannot be "
+                        + "evaluated from the source: only null and the members of JsonNamingPolicy are read. The member names are taken as written. "
+                        + "Give the members their names with [JsonStringEnumMemberName], which wins over every policy."));
+                }
+            }
         }
 
         return new JsonContext
@@ -448,19 +677,71 @@ internal static class JsonOptionsDetector
             $"The {what} of {surfaceLabel} is '{expression}', which cannot be evaluated from the source: only null and the "
             + $"members of JsonNamingPolicy are read. {names} are taken as written. Set {configKey} in signweave.yaml to say what the policy does.");
 
+    /// <param name="Context">The serialization settings of the model.</param>
+    /// <param name="Warnings">What could not be read.</param>
+    /// <param name="HttpResults">The context of the HTTP JSON options; null when there is nothing to compare (SW1001).</param>
+    /// <param name="RestEnumNaming">
+    /// The enums the REST options convert to strings one by one, with a
+    /// <c>JsonStringEnumConverter&lt;T&gt;</c> (#233): the enum's full name and the converter's
+    /// naming policy. Such a converter wins over the converter for every enum when it is added
+    /// before it, so only those are listed.
+    /// </param>
+    /// <param name="HttpEnumNaming">The same for the HTTP JSON options.</param>
     internal sealed record JsonDetection(
         SerializationContext Context,
         IReadOnlyList<SignWeaveDiagnostic> Warnings,
-        JsonContext? HttpResults);
+        JsonContext? HttpResults,
+        IReadOnlyDictionary<string, NamingConvention> RestEnumNaming,
+        IReadOnlyDictionary<string, NamingConvention> HttpEnumNaming);
+
+    /// <summary>An enum converter in the options.</summary>
+    /// <param name="Enum">The full name of the one enum it converts (<c>JsonStringEnumConverter&lt;T&gt;</c>); null for the converter for every enum.</param>
+    /// <param name="Naming">Its naming policy.</param>
+    /// <param name="UnreadablePolicy">The expression of a policy that cannot be evaluated, or of a converter whose policy the call does not show.</param>
+    private sealed record EnumConverter(string? Enum, NamingConvention Naming, string? UnreadablePolicy);
+
+    /// <summary>A converter the code adds to the options, and where.</summary>
+    /// <param name="Position">Where the statement stands in the options lambda; for a helper's converter, where the helper is called.</param>
+    /// <param name="Inner">Where it stands in the helper; 0 for the lambda's own.</param>
+    /// <param name="Index">The index of an <c>Insert</c>; null for an <c>Add</c>.</param>
+    /// <param name="Converter">The converter.</param>
+    private sealed record ConverterOperation(int Position, int Inner, int? Index, EnumConverter Converter);
 
     private sealed class SurfaceFindings
     {
         public NamingConvention? PropertyNaming;
-        public NamingConvention? EnumNaming;
         public string? UnreadablePropertyPolicy;
-        public string? UnreadableEnumPolicy;
         public IgnoreCondition? IgnoreCondition;
         public bool RegistrationFound;
-        public bool HasStringEnumConverter;
+
+        /// <summary>The enum converters of the options, in the order the serializer asks them.</summary>
+        public readonly List<EnumConverter> Converters = [];
+
+        /// <summary>What was found and could not be read (SW1004).</summary>
+        public readonly List<SignWeaveDiagnostic> Unread = [];
+
+        /// <summary>The converter for every enum: of several the first, which is the one the serializer asks.</summary>
+        private EnumConverter? General => Converters.FirstOrDefault(c => c.Enum is null);
+
+        public bool HasStringEnumConverter => General is not null;
+
+        public NamingConvention? EnumNaming => General?.Naming;
+
+        public string? UnreadableEnumPolicy => General?.UnreadablePolicy;
+
+        /// <summary>
+        /// The converters for one enum each that take effect, by the enum's full name: those
+        /// in front of the converter for every enum, and of several for one enum the first.
+        /// </summary>
+        public Dictionary<string, EnumConverter> EnumConverters
+        {
+            get
+            {
+                var own = new Dictionary<string, EnumConverter>(StringComparer.Ordinal);
+                foreach (var converter in Converters.TakeWhile(c => c.Enum is not null))
+                    own.TryAdd(converter.Enum!, converter);
+                return own;
+            }
+        }
     }
 }

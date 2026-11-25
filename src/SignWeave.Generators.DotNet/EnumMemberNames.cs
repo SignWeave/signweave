@@ -1,4 +1,5 @@
 using SignWeave.Core.IR;
+using SignWeave.WireNaming;
 
 namespace SignWeave.Generators.DotNet;
 
@@ -11,17 +12,24 @@ internal static class EnumMemberNames
 {
     /// <param name="member">The member.</param>
     /// <param name="enumType">Its enum.</param>
-    /// <param name="optionsConvertEnums">Whether the client's options carry the string-enum converter.</param>
+    /// <param name="rest">The REST settings: whether the client's options carry the string-enum converter, and its naming policy.</param>
     /// <returns>The name to annotate, or null when the converter already produces it.</returns>
-    public static string? For(EnumMember member, EnumType enumType, bool optionsConvertEnums)
-        => member.ExplicitWireName
-            // A type-level naming policy (a converter subclass) can't be expressed by the client's
-            // type-level attribute, which writes names as written; spell those names out.
-            ?? (enumType.WireFormat is StringEnumWireFormat && !optionsConvertEnums && member.WireName != member.Name
-                ? member.WireName
-                : null);
+    public static string? For(EnumMember member, EnumType enumType, JsonContext rest)
+    {
+        if (member.ExplicitWireName is { } explicitName)
+            return explicitName;
+        if (enumType.WireFormat is not StringEnumWireFormat)
+            return null;
+
+        // What the client writes without the attribute: the name under the policy of its options
+        // converter, or the name as written from its type-level attribute. An enum with a naming
+        // policy of its own differs from that: one from a converter subclass on the enum, or from
+        // a JsonStringEnumConverter<T> in the backend's options (#233). Spell those names out.
+        var written = rest.StringEnumsEnabled ? JsonNaming.Apply(member.Name, rest.DefaultEnumNaming) : member.Name;
+        return member.WireName != written ? member.WireName : null;
+    }
 
     /// <summary>True when the client needs <c>[JsonStringEnumMemberName]</c> (System.Text.Json 9 or later).</summary>
     public static bool AnyIn(Model model)
-        => model.Types.OfType<EnumType>().Any(e => e.Members.Any(m => For(m, e, model.Serialization.Rest.StringEnumsEnabled) is not null));
+        => model.Types.OfType<EnumType>().Any(e => e.Members.Any(m => For(m, e, model.Serialization.Rest) is not null));
 }

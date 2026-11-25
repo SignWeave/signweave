@@ -1198,4 +1198,79 @@ internal static class InlineBackends
         }
         #nullable restore
         """;
+
+    /// <summary>
+    /// #233: a backend whose options have a <c>JsonStringEnumConverter&lt;T&gt;</c>. Its converters
+    /// refuse a number, and their policies differ by more than case, so the backend reads only
+    /// the names it writes itself.
+    /// </summary>
+    /// <param name="converters">The statements that add the converters to <c>o.JsonSerializerOptions</c>.</param>
+    /// <param name="propertyConverter">
+    /// Whether a property of the enum with a converter in the options has a converter of its
+    /// own, which wins there and writes the names as written.
+    /// </param>
+    public static string EnumConverters(string converters, bool propertyConverter = true) => $$"""
+        using System.Text.Json;
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public enum Priority { VeryLow, VeryHigh }
+        public enum Colour { DarkRed, PaleGreen }
+
+        public record Job(Priority Priority, Colour Colour, {{(propertyConverter ? "[property: JsonConverter(typeof(JsonStringEnumConverter))] " : "")}}Priority AsWritten);
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+                => services.AddControllers().AddJsonOptions(o =>
+                {
+                    {{converters}}
+                });
+        }
+
+        [ApiController, Route("api/jobs")]
+        public class JobsController : ControllerBase
+        {
+            [HttpGet] public Job Get() => new(Priority.VeryLow, Colour.PaleGreen, Priority.VeryHigh);
+            [HttpPost] public Job Echo(Job job) => job;
+        }
+        """;
+
+    /// <summary>#233: a <c>[Flags]</c> enum whose converter in the options refuses a number, so a combination has to be sent as names.</summary>
+    public const string FlagsEnumConverter = """
+        using System.Text.Json;
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        [Flags] public enum Access { None = 0, Read = 1, Write = 2 }
+
+        public record Grant(Access Access);
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+                => services.AddControllers().AddJsonOptions(o =>
+                    o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter<Access>(null, allowIntegerValues: false)));
+        }
+
+        [ApiController, Route("api/grants")]
+        public class GrantsController : ControllerBase
+        {
+            [HttpPost] public Grant Echo(Grant grant) => grant;
+        }
+        """;
+
+    /// <summary>The converter for one enum alone: every other enum is a number.</summary>
+    public const string OneEnumConverter =
+        "o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter<Priority>(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false));";
+
+    /// <summary>The converter for one enum in front of the converter for every enum.</summary>
+    public const string OneEnumConverterBeforeTheGeneralOne =
+        OneEnumConverter + " o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false));";
 }

@@ -18,8 +18,11 @@ internal static class HttpJsonOptions
     /// <param name="httpResults">The HTTP JSON options' context; null when there is nothing to compare (SW1001).</param>
     /// <param name="operations">The operations that return an IResult with a response body, as <c>Resource.Action</c>.</param>
     /// <param name="diagnostics">Receives SW1002.</param>
+    /// <param name="restEnums">The enums <paramref name="rest"/> converts one by one (JsonStringEnumConverter&lt;T&gt;, #233), with their naming.</param>
+    /// <param name="httpEnums">The same for the HTTP JSON options.</param>
     public static void Check(
-        JsonContext rest, JsonContext? httpResults, IReadOnlyList<string> operations, ICollection<SignWeaveDiagnostic> diagnostics)
+        JsonContext rest, JsonContext? httpResults, IReadOnlyList<string> operations, ICollection<SignWeaveDiagnostic> diagnostics,
+        IReadOnlyDictionary<string, NamingConvention>? restEnums = null, IReadOnlyDictionary<string, NamingConvention>? httpEnums = null)
     {
         if (httpResults is null || operations.Count == 0)
             return;
@@ -27,8 +30,17 @@ internal static class HttpJsonOptions
         var differences = new List<string>();
         if (rest.PropertyNaming != httpResults.PropertyNaming)
             differences.Add($"property names are {rest.PropertyNaming} via AddJsonOptions but {httpResults.PropertyNaming} via the HTTP JSON options");
-        if (EnumFormat(rest) != EnumFormat(httpResults))
-            differences.Add($"enums are {EnumFormat(rest)} via AddJsonOptions but {EnumFormat(httpResults)} via the HTTP JSON options");
+        // An enum with a converter of its own is compared by what the options come to for it,
+        // so the same format reached in two ways is no difference.
+        var ownConverters = (restEnums?.Keys ?? []).Concat(httpEnums?.Keys ?? []).Distinct(StringComparer.Ordinal)
+            .Where(name => EnumFormat(rest, restEnums, name) != EnumFormat(httpResults, httpEnums, name))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        if (EnumFormat(rest) != EnumFormat(httpResults) || ownConverters.Count > 0)
+        {
+            differences.Add(
+                $"enums are {EnumFormats(rest, restEnums, ownConverters)} via AddJsonOptions but {EnumFormats(httpResults, httpEnums, ownConverters)} via the HTTP JSON options");
+        }
         // A key the client's type always has is missing from those responses, or the reverse (ADR 0033).
         if (rest.DefaultIgnoreCondition != httpResults.DefaultIgnoreCondition)
             differences.Add($"the ignore condition is {rest.DefaultIgnoreCondition} via AddJsonOptions but {httpResults.DefaultIgnoreCondition} via the HTTP JSON options");
@@ -48,4 +60,14 @@ internal static class HttpJsonOptions
 
     private static string EnumFormat(JsonContext context)
         => context.StringEnumsEnabled ? $"strings ({context.DefaultEnumNaming})" : "numbers";
+
+    /// <summary>What the options come to for one enum: its own converter's format, or the format of every enum.</summary>
+    private static string EnumFormat(JsonContext context, IReadOnlyDictionary<string, NamingConvention>? own, string name)
+        => own is not null && own.TryGetValue(name, out var naming) ? $"strings ({naming})" : EnumFormat(context);
+
+    /// <summary>The format of every enum, and behind it the enums whose own converter says otherwise, among <paramref name="named"/>.</summary>
+    private static string EnumFormats(JsonContext context, IReadOnlyDictionary<string, NamingConvention>? own, IReadOnlyList<string> named)
+        => string.Join(", ", new[] { EnumFormat(context) }.Concat(named
+            .Where(name => EnumFormat(context, own, name) != EnumFormat(context))
+            .Select(name => $"{name} {EnumFormat(context, own, name)}")));
 }

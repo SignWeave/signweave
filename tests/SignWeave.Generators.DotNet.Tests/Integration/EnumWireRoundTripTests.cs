@@ -135,6 +135,92 @@ public sealed class EnumWireRoundTripTests
         Assert.Equal(wire, JsonSerializer.Serialize(value, type, options));
     }
 
+    [Fact]
+    public void An_Enum_With_A_Naming_Policy_Of_Its_Own_Next_To_The_Options_Converter_Round_Trips()
+    {
+        // #233: JsonStringEnumConverter<Mood>(SnakeCaseLower) in front of JsonStringEnumConverter(CamelCase)
+        // in the backend's options. The client's options converter would write "happyDays".
+        var mood = new EnumType
+        {
+            Id = new TypeId("Test.Mood"),
+            Name = "Mood",
+            Filter = FilterMetadata.Empty,
+            WireFormat = new StringEnumWireFormat(NamingConvention.SnakeCase),
+            Members = [new EnumMember { Name = "HappyDays", IntegerValue = 0, WireName = "happy_days" }, new EnumMember { Name = "Sad", IntegerValue = 1, WireName = "sad" }],
+        };
+        var dto = new RecordType
+        {
+            Id = new TypeId("Test.Dto"),
+            Name = "Dto",
+            SourceKind = RecordSourceKind.Record,
+            Filter = FilterMetadata.Empty,
+            Fields = [Field("Mood", mood), Field("Shipping", Shipping)],
+        };
+        var model = ModelOf(optionsConvertEnums: true, mood, Shipping, dto);
+        var type = CompileDto(model);
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+        const string wire = """{"mood":"happy_days","shipping":"nextDay"}""";
+
+        var value = JsonSerializer.Deserialize(wire, type, options)!;
+
+        Assert.Equal("HappyDays", type.GetProperty("Mood")!.GetValue(value)!.ToString());
+        Assert.Equal(wire, JsonSerializer.Serialize(value, type, options));
+        // Only the names the options converter would not write are spelled out.
+        Assert.Equal("happy_days", EnumMemberNames.For(mood.Members[0], mood, model.Serialization.Rest));
+        Assert.Null(EnumMemberNames.For(mood.Members[1], mood, model.Serialization.Rest));
+        Assert.Null(EnumMemberNames.For(Shipping.Members[1], Shipping, model.Serialization.Rest));
+    }
+
+    [Fact]
+    public void A_Property_Converter_Writes_The_Names_As_Written_Although_The_Enum_Has_A_Naming_Policy()
+    {
+        // #233: on the server the property's own JsonStringEnumConverter does not know the policy
+        // of the enum's converter in the options. In the client the members carry that policy's
+        // names, which the framework's converter would write at the property as well.
+        var mood = new EnumType
+        {
+            Id = new TypeId("Test.Mood"),
+            Name = "Mood",
+            Filter = FilterMetadata.Empty,
+            WireFormat = new StringEnumWireFormat(NamingConvention.SnakeCase),
+            Members =
+            [
+                new EnumMember { Name = "HappyDays", IntegerValue = 0, WireName = "happy_days" },
+                new EnumMember { Name = "Sad", IntegerValue = 1, WireName = "sad" },
+                new EnumMember { Name = "Away", IntegerValue = 2, WireName = "a-way", ExplicitWireName = "a-way" },
+            ],
+        };
+        var asWritten = new StringEnumWireFormat(NamingConvention.AsWritten);
+        var dto = new RecordType
+        {
+            Id = new TypeId("Test.Dto"),
+            Name = "Dto",
+            SourceKind = RecordSourceKind.Record,
+            Filter = FilterMetadata.Empty,
+            Fields =
+            [
+                Field("Plain", mood),
+                Field("AsWritten", mood, asWritten),
+                Field("Maybe", mood, asWritten) with { IsNullable = true },
+                Field("None", mood, asWritten) with { IsNullable = true },
+                Field("Named", mood, asWritten),
+            ],
+        };
+        var type = CompileDto(ModelOf(optionsConvertEnums: false, mood, dto));
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        // An explicit member name is the name at such a property too.
+        const string wire = """{"plain":"happy_days","asWritten":"HappyDays","maybe":"Sad","none":null,"named":"a-way"}""";
+
+        var value = JsonSerializer.Deserialize(wire, type, options)!;
+
+        Assert.Equal("HappyDays", type.GetProperty("AsWritten")!.GetValue(value)!.ToString());
+        Assert.Equal("Sad", type.GetProperty("Maybe")!.GetValue(value)!.ToString());
+        Assert.Null(type.GetProperty("None")!.GetValue(value));
+        Assert.Equal("Away", type.GetProperty("Named")!.GetValue(value)!.ToString());
+        Assert.Equal(wire, JsonSerializer.Serialize(value, type, options));
+    }
+
     [Theory]
     [InlineData(true, "9.0.*")]
     [InlineData(false, "8.0.*")]

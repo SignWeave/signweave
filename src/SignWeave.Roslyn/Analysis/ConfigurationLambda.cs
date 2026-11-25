@@ -32,7 +32,23 @@ internal static class ConfigurationLambda
     /// project are implausible, and without it a build with missing references detects nothing.
     /// </remarks>
     public static IEnumerable<SyntaxNode> Bodies(ExpressionSyntax lambda, SemanticModel semanticModel)
+        => BodiesWithCalls(lambda, semanticModel).Select(body => body.Node);
+
+    /// <summary>
+    /// <see cref="Bodies"/>, each with the call that runs it, for a detector to which the order
+    /// of the statements matters, or the type arguments a helper is called with.
+    /// </summary>
+    public static IEnumerable<Body> BodiesWithCalls(ExpressionSyntax lambda, SemanticModel semanticModel)
         => LambdaBody(lambda) is { } body ? WithHelpers(body, semanticModel) : [];
+
+    /// <summary>A body an options lambda runs.</summary>
+    /// <param name="Node">The body.</param>
+    /// <param name="CallSite">The call in the lambda's body that runs it; null for the lambda's own body.</param>
+    /// <param name="Call">
+    /// The method that call binds to, as it is called (with its type arguments); null for the
+    /// lambda's own body, for a delegate and for a call that does not bind.
+    /// </param>
+    public readonly record struct Body(SyntaxNode Node, InvocationExpressionSyntax? CallSite, IMethodSymbol? Call);
 
     /// <summary>
     /// <see cref="Bodies"/>, also for a method group in place of the lambda
@@ -42,7 +58,7 @@ internal static class ConfigurationLambda
     public static IEnumerable<SyntaxNode> BodiesOf(ExpressionSyntax configure, SemanticModel semanticModel)
     {
         if (LambdaBody(configure) is { } lambdaBody)
-            return WithHelpers(lambdaBody, semanticModel);
+            return WithHelpers(lambdaBody, semanticModel).Select(body => body.Node);
 
         if (configure is not (IdentifierNameSyntax or MemberAccessExpressionSyntax)
             || semanticModel.GetSymbolInfo(configure).Symbol is not IMethodSymbol method)
@@ -53,7 +69,7 @@ internal static class ConfigurationLambda
         return method.DeclaringSyntaxReferences
             .Select(declaration => CallableBody(declaration.GetSyntax()))
             .OfType<SyntaxNode>()
-            .SelectMany(body => ModelFor(body, semanticModel.Compilation) is { } model ? WithHelpers(body, model) : [body]);
+            .SelectMany(body => ModelFor(body, semanticModel.Compilation) is { } model ? WithHelpers(body, model).Select(b => b.Node) : [body]);
     }
 
     /// <summary>The body of a method, as <see cref="Bodies"/> gives the body of a lambda; null for a method without source.</summary>
@@ -61,7 +77,7 @@ internal static class ConfigurationLambda
         => method.DeclaringSyntaxReferences
             .Select(declaration => CallableBody(declaration.GetSyntax()))
             .OfType<SyntaxNode>()
-            .SelectMany(body => ModelFor(body, compilation) is { } model ? WithHelpers(body, model) : [body]);
+            .SelectMany(body => ModelFor(body, compilation) is { } model ? WithHelpers(body, model).Select(b => b.Node) : [body]);
 
     /// <summary>
     /// The semantic model for a body <see cref="Bodies"/> returned. A helper of a referenced
@@ -86,9 +102,9 @@ internal static class ConfigurationLambda
         return null;
     }
 
-    private static IEnumerable<SyntaxNode> WithHelpers(SyntaxNode body, SemanticModel semanticModel)
+    private static IEnumerable<Body> WithHelpers(SyntaxNode body, SemanticModel semanticModel)
     {
-        yield return body;
+        yield return new Body(body, null, null);
 
         foreach (var nestedInvocation in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
         {
@@ -101,13 +117,13 @@ internal static class ConfigurationLambda
                 foreach (var declaration in declarations)
                 {
                     if (CallableBody(declaration.GetSyntax()) is { } helperBody)
-                        yield return helperBody;
+                        yield return new Body(helperBody, nestedInvocation, method.MethodKind == MethodKind.DelegateInvoke ? null : method);
                 }
                 continue;
             }
 
             foreach (var helperBody in BodiesByName(nestedInvocation, semanticModel.Compilation))
-                yield return helperBody;
+                yield return new Body(helperBody, nestedInvocation, null);
         }
     }
 

@@ -22,7 +22,8 @@ internal static class TypeGraphWalker
         Compilation compilation,
         FilterContext filter,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies = null,
-        ICollection<SignWeaveDiagnostic>? warnings = null)
+        ICollection<SignWeaveDiagnostic>? warnings = null,
+        IReadOnlyDictionary<string, NamingConvention>? enumConverters = null)
     {
         var queue = new Queue<INamedTypeSymbol>();
         var seenSymbols = new HashSet<string>(StringComparer.Ordinal);
@@ -47,7 +48,7 @@ internal static class TypeGraphWalker
             switch (current.TypeKind)
             {
                 case TypeKind.Enum:
-                    var enumDef = BuildEnum(current, id, serialization, filter, own);
+                    var enumDef = BuildEnum(current, id, serialization, enumConverters, filter, own);
                     if (enumDef is not null)
                         registry.Register(enumDef);
                     break;
@@ -523,7 +524,8 @@ internal static class TypeGraphWalker
     }
 
     private static EnumType? BuildEnum(
-        INamedTypeSymbol enumSymbol, TypeId id, SerializationContext serialization, FilterContext filter, ICollection<SignWeaveDiagnostic>? warnings)
+        INamedTypeSymbol enumSymbol, TypeId id, SerializationContext serialization, IReadOnlyDictionary<string, NamingConvention>? enumConverters,
+        FilterContext filter, ICollection<SignWeaveDiagnostic>? warnings)
     {
         // Apply filter: skip excluded enums entirely.
         var decision = filter.Resolve(enumSymbol);
@@ -532,8 +534,14 @@ internal static class TypeGraphWalker
 
         // Wire format (ADR 0023): a converter in the options (or the enumNaming override) wins over a
         // type-level [JsonConverter]; without either, enums are integers. (REST surface is authoritative.)
+        // Among the converters in the options, the one for this enum alone
+        // (JsonStringEnumConverter<T>, #233) comes before the one for every enum.
         EnumWireFormat wireFormat;
-        if (serialization.Rest.StringEnumsEnabled)
+        if (enumConverters is not null && enumConverters.TryGetValue(enumSymbol.ToDisplayString(), out var ownNaming))
+        {
+            wireFormat = new StringEnumWireFormat(ownNaming);
+        }
+        else if (serialization.Rest.StringEnumsEnabled)
         {
             wireFormat = new StringEnumWireFormat(serialization.Rest.DefaultEnumNaming);
         }
