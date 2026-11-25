@@ -25,12 +25,21 @@ public sealed class XmlDocReaderTests
         /// <see langword="null"/> means none.</summary>
         public sealed record Nested(int Id);
 
+        /// <summary>The kinds:
+        /// <list type="bullet">
+        ///   <item><description>one,</description></item>
+        ///   <item><term>two</term><description>the second.</description></item>
+        /// </list>
+        /// Nothing else.</summary>
+        public sealed record Listed(int Id);
+
         [ApiController, Route("d")]
         public sealed class DocsController : ControllerBase
         {
             /// <summary>Gets <paramref name="id"/> as <c>200</c>.<para>See <see cref="Outcome(Kind)"/> and <see cref="Get(int)"/>.</para></summary>
             [HttpGet("{id}")] public ActionResult<Nested> Get(int id) => default!;
             [HttpGet("e")] public ActionResult<Escaped> GetEscaped() => default!;
+            [HttpGet("l")] public ActionResult<Listed> GetListed() => default!;
         }
         """;
 
@@ -68,5 +77,12 @@ public sealed class XmlDocReaderTests
         var get = Extract().Rest.Single().Operations.Single(o => o.Name == "Get");
 
         Assert.Equal("Gets `id` as 200. See `Outcome` and `DocsController.Get`.", get.XmlDoc);
+    }
+
+    [Fact]
+    public void The_Items_Of_A_List_Are_Lines_Of_Their_Own()
+    {
+        // #165: they were glued together ("one,twothe second.").
+        Assert.Equal("The kinds:\n- one,\n- two: the second.\nNothing else.", DocOf(Extract(), "Listed"));
     }
 }

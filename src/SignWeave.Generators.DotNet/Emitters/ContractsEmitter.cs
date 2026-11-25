@@ -109,6 +109,8 @@ internal static class ContractsEmitter
         // A record only hubs use is named with the hubs' policy (ADR 0036).
         var propertyNaming = model.Serialization.Of(record).PropertyNaming;
         DocComment.Append(sb, record.XmlDoc, indent: "");
+        // The summaries of the properties go here, as <param> entries (#165), once the parameters are known.
+        var parameterDocsAt = sb.Length;
         ObsoleteRendering.AppendAttribute(sb, record.Obsolete, indent: "");
 
         // Polymorphic base: prepend [JsonPolymorphic] + [JsonDerivedType] attributes.
@@ -179,6 +181,7 @@ internal static class ContractsEmitter
         var firstWithDefault = parameters.Count;
         while (firstWithDefault > 0 && parameters[firstWithDefault - 1].Default is not null)
             firstWithDefault--;
+        DocComment.InsertParameters(sb, parameterDocsAt, parameters.Select(p => (FieldNames.Of(p.Field), p.Field.XmlDoc)).ToList(), indent: "");
         var allParameters = parameters
             .Select((p, index) => RenderRecordParameter(p.Field, typeNames, ownedIds, p.Forwarded, propertyNaming, model, index >= firstWithDefault ? p.Default : null))
             .ToList();

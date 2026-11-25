@@ -21,25 +21,77 @@ internal static class XmlDocReader
     private static readonly Regex Whitespace = new(@"\s+", RegexOptions.Compiled);
     private static readonly Regex GenericArity = new(@"`+\d+", RegexOptions.Compiled);
 
-    public static string? GetSummary(ISymbol symbol)
+    public static string? GetSummary(ISymbol symbol) => Summary(symbol, depth: 0);
+
+    private static string? Summary(ISymbol symbol, int depth)
     {
-        var xml = symbol.GetDocumentationCommentXml();
+        var root = Parse(symbol.GetDocumentationCommentXml());
+        if (root?.Element("summary") is { } summary)
+            return Text(summary);
+
+        // <inheritdoc/> without a cref: the doc of the member it overrides or implements, or of
+        // the base type (#165). A cref names a symbol the reader has no compilation to look up.
+        if (root?.Element("inheritdoc") is { } inheritdoc && inheritdoc.Attribute("cref") is null && depth < 8)
+        {
+            foreach (var inherited in InheritsFrom(symbol))
+            {
+                if (Summary(inherited, depth + 1) is { } text)
+                    return text;
+            }
+        }
+        return null;
+    }
+
+    private static XElement? Parse(string? xml)
+    {
         if (string.IsNullOrWhiteSpace(xml))
             return null;
-
         try
         {
-            var doc = XDocument.Parse(xml);
-            var summary = doc.Root?.Element("summary");
-            if (summary is null)
-                return null;
-
-            var text = Whitespace.Replace(Flatten(summary), " ").Trim();
-            return text.Length == 0 ? null : text;
+            return XDocument.Parse(xml).Root;
         }
-        catch
+        catch (System.Xml.XmlException)
         {
             return null;
+        }
+    }
+
+    private static string? Text(XElement element)
+    {
+        // The breaks of a list stay, as "\n"; whitespace around them goes.
+        var lines = Flatten(element).Split(LineBreak)
+            .Select(line => Whitespace.Replace(line, " ").Trim())
+            .Where(line => line.Length > 0);
+        var text = string.Join("\n", lines);
+        return text.Length == 0 ? null : text;
+    }
+
+    /// <summary>What an <c>&lt;inheritdoc/&gt;</c> without a cref takes the doc of, nearest first.</summary>
+    private static IEnumerable<ISymbol> InheritsFrom(ISymbol symbol)
+    {
+        switch (symbol)
+        {
+            case INamedTypeSymbol type:
+                if (type.BaseType is { SpecialType: not SpecialType.System_Object and not SpecialType.System_ValueType } baseType)
+                    yield return baseType;
+                foreach (var implemented in type.Interfaces)
+                    yield return implemented;
+                yield break;
+            case IPropertySymbol { OverriddenProperty: { } overridden }:
+                yield return overridden;
+                break;
+            case IMethodSymbol { OverriddenMethod: { } overridden }:
+                yield return overridden;
+                break;
+        }
+
+        if (symbol.ContainingType is { } owner)
+        {
+            foreach (var member in owner.AllInterfaces.SelectMany(i => i.GetMembers(symbol.Name)))
+            {
+                if (SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(member), symbol))
+                    yield return member;
+            }
         }
     }
 
@@ -51,9 +103,21 @@ internal static class XmlDocReader
         XElement { Name.LocalName: "see" or "seealso" } see => Reference(see),
         XElement { Name.LocalName: "paramref" or "typeparamref" } reference => Code(reference.Attribute("name")?.Value),
         XElement { Name.LocalName: "para" or "br" } block => " " + Flatten(block) + " ",
+        // Each item of a list is a line of its own (#165), "term: description" for both.
+        XElement { Name.LocalName: "list" } list => string.Concat(list.Elements("item").Select(Item)) + LineBreak,
         XElement other => Flatten(other),
         _ => string.Empty,
     };
+
+    /// <summary>Where the plain text breaks a line; any other run of whitespace is one space.</summary>
+    private const char LineBreak = (char)0x2028;
+
+    private static string Item(XElement item)
+    {
+        var term = item.Element("term") is { } t ? Flatten(t).Trim() : "";
+        var description = item.Element("description") is { } d ? Flatten(d).Trim() : Flatten(item).Trim();
+        return LineBreak + "- " + (term.Length > 0 && item.Element("description") is not null ? $"{term}: {description}" : description);
+    }
 
     private static string Reference(XElement see)
     {

@@ -282,7 +282,17 @@ internal static class SchemaEmitter
             return;
         }
 
-        DocComments.Append(sb, enumType.XmlDoc, enumType.Obsolete);
+        if (enumType.WireFormat is StringEnumWireFormat && enumType.Members.Any(m => !string.IsNullOrWhiteSpace(m.XmlDoc)))
+        {
+            // A union of strings has no place for a member's doc: the type's lists them (#165).
+            DocComments.AppendLines(sb, enumType.XmlDoc, enumType.Members
+                .Where(m => !string.IsNullOrWhiteSpace(m.XmlDoc))
+                .Select(m => $"- `{TsSyntax.Quoted(m.WireName)}`: {m.XmlDoc}"), enumType.Obsolete);
+        }
+        else
+        {
+            DocComments.Append(sb, enumType.XmlDoc, enumType.Obsolete);
+        }
 
         switch (enumType.WireFormat)
         {
