@@ -32,7 +32,23 @@ internal sealed class ServiceRegistrations
     /// <summary>A backend without registrations: nothing is a service by registration.</summary>
     public static ServiceRegistrations None { get; } = new();
 
+    /// <summary>Whether <c>[ApiController]</c> injects a registered service (<c>ApiBehaviorOptions</c>).</summary>
     public ImplicitServiceInjection Implicit { get; set; } = ImplicitServiceInjection.Enabled;
+
+    /// <summary>
+    /// Whether SignalR injects a registered service into the methods of every hub
+    /// (<c>AddSignalR(o =&gt; …)</c>, <c>Configure&lt;HubOptions&gt;</c>, #252).
+    /// </summary>
+    public ImplicitServiceInjection HubImplicit { get; set; } = ImplicitServiceInjection.Enabled;
+
+    private readonly Dictionary<string, ImplicitServiceInjection> _hubImplicit = new(StringComparer.Ordinal);
+
+    /// <summary>The switch of one hub (<c>AddHubOptions&lt;THub&gt;</c>, <c>HubOptions&lt;THub&gt;</c>), which wins over that of every hub.</summary>
+    public void SetHubImplicit(ITypeSymbol hub, ImplicitServiceInjection value) => _hubImplicit[Name(hub)] = value;
+
+    /// <summary>Whether SignalR injects a registered service into the methods of <paramref name="hub"/>.</summary>
+    public ImplicitServiceInjection HubImplicitFor(ITypeSymbol hub)
+        => _hubImplicit.TryGetValue(Name(hub), out var value) ? value : HubImplicit;
 
     /// <summary>
     /// Whether the container resolves <paramref name="type"/> itself: it is registered as a
@@ -165,9 +181,17 @@ internal static class ServiceRegistrationDetector
 
                     // The last assignment counts; one that is no constant is not known.
                     model ??= project.GetSemanticModel(tree);
-                    found.Implicit = model.GetConstantValue(assignment.Right) is { HasValue: true, Value: bool disabled }
+                    var value = model.GetConstantValue(assignment.Right) is { HasValue: true, Value: bool disabled }
                         ? disabled ? ImplicitServiceInjection.Disabled : ImplicitServiceInjection.Enabled
                         : ImplicitServiceInjection.Unknown;
+                    // MVC's switch and SignalR's have one name (#252): the options class decides.
+                    // HubOptions<THub> (AddHubOptions<THub>) inherits it and sets it for THub only.
+                    if (model.GetSymbolInfo(assignment.Left).Symbol?.ContainingType?.ToDisplayString() is not "Microsoft.AspNetCore.SignalR.HubOptions")
+                        found.Implicit = value;
+                    else if (OptionsOfOneHub(assignment, model) is { } hub)
+                        found.SetHubImplicit(hub, value);
+                    else
+                        found.HubImplicit = value;
                 }
             }
         }
@@ -379,6 +403,22 @@ internal static class ServiceRegistrationDetector
     }
 
     private static bool IsServiceDescriptor(ITypeSymbol? type) => type?.ToDisplayString() == ServiceDescriptor;
+
+    /// <summary>
+    /// The hub whose options an assignment to a member of <c>HubOptions</c> sets, where they are
+    /// a <c>HubOptions&lt;THub&gt;</c>: <c>o.X = …</c> or <c>X = …</c> in its object initializer.
+    /// Null for the options of every hub.
+    /// </summary>
+    private static ITypeSymbol? OptionsOfOneHub(AssignmentExpressionSyntax assignment, SemanticModel model)
+    {
+        var options = assignment.Left is MemberAccessExpressionSyntax access
+            ? model.GetTypeInfo(access.Expression).Type
+            : assignment.Parent is InitializerExpressionSyntax { Parent: { } created } ? model.GetTypeInfo(created).Type : null;
+        return options is INamedTypeSymbol { IsGenericType: true, TypeArguments: [var hub] } named
+            && named.OriginalDefinition.ToDisplayString() == "Microsoft.AspNetCore.SignalR.HubOptions<THub>"
+            ? hub
+            : null;
+    }
 
     private static string? AssignedMember(ExpressionSyntax target) => target switch
     {

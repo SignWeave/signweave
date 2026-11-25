@@ -607,6 +607,96 @@ internal static class HubBackends
         """;
 
     /// <summary>
+    /// #252: hub methods whose parameters SignalR may take from the container: a registered
+    /// interface, a registered class, a keyed service, an interface nothing registers, a
+    /// <c>CancellationToken</c>; and, with <paramref name="hubOptions"/>, the hubs' options, e.g.
+    /// <c>o.DisableImplicitFromServicesParameters = true</c>. <paramref name="keyed"/> says whether
+    /// the hub has the method with the keyed service.
+    /// </summary>
+    public static string InjectedServices(string hubOptions = "", bool keyed = true) => Prelude + $$"""
+        using System.Runtime.CompilerServices;
+        using Microsoft.AspNetCore.Mvc;
+
+        public interface IClock { string Now(); }
+        public sealed class Clock : IClock { public string Now() => "now"; }
+        public sealed class Counter { public int Count => 1; }
+        public sealed class Named { public string Name { get; set; } = "keyed"; }
+        public interface IStray { }
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddSignalR({{(hubOptions.Length == 0 ? "" : "o => { " + hubOptions + "; }")}});
+                services.AddSingleton<IClock, Clock>();
+                services.AddSingleton<Counter>();
+                services.AddKeyedSingleton("k", new Named());
+            }
+
+            public static void Map(WebApplication app) => app.MapHub<ToolsHub>("/hubs/tools");
+        }
+
+        public interface IToolEvents { }
+
+        public class ToolsHub : Hub<IToolEvents>
+        {
+            public string Run(string a, IClock clock) => a + " " + clock.Now();
+            public string Count(string a, Counter counter) => a + " " + counter.Count;
+            {{(keyed ? "public string ByKey(string a, [FromKeyedServices(\"k\")] Named named) => a + \" \" + named.Name;" : "")}}
+            public string Marked(string a, [FromServices] IClock clock) => a + " " + clock.Now();
+            public string Stray(string a, IStray stray) => a;
+            public async IAsyncEnumerable<string> Ticks(string a, [EnumeratorCancellation] CancellationToken ct)
+            {
+                await Task.Yield();
+                yield return a + " " + ct.CanBeCanceled;
+            }
+        }
+        """;
+
+    /// <summary>
+    /// #252: two hubs with a registered service as a parameter, and the switch
+    /// <c>DisableImplicitFromServicesParameters</c> set for all hubs (<paramref name="global"/>,
+    /// e.g. <c>AddSignalR(o =&gt; …)</c>) and for one (<paramref name="perHub"/>, with
+    /// <c>AddHubOptions&lt;ToolsHub&gt;</c>): <c>null</c> for not set. An unregistered interface
+    /// parameter, which stays an argument, is in both.
+    /// </summary>
+    public static string PerHubSwitch(bool? global, bool? perHub, string configureGlobal = "AddSignalR") => Prelude + $$"""
+        public interface IClock { string Now(); }
+        public sealed class Clock : IClock { public string Now() => "now"; }
+        public interface IUnregistered { }
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                {{(global is { } g && configureGlobal == "Configure" ? $"services.Configure<HubOptions>(o => o.DisableImplicitFromServicesParameters = {g.ToString().ToLowerInvariant()});" : "")}}
+                services.AddSignalR({{(global is { } h && configureGlobal == "AddSignalR" ? $"o => o.DisableImplicitFromServicesParameters = {h.ToString().ToLowerInvariant()}" : "")}})
+                    {{(perHub is { } p ? $".AddHubOptions<ToolsHub>(o => o.DisableImplicitFromServicesParameters = {p.ToString().ToLowerInvariant()})" : "")}};
+                services.AddSingleton<IClock, Clock>();
+            }
+
+            public static void Map(WebApplication app)
+            {
+                app.MapHub<ToolsHub>("/hubs/tools");
+                app.MapHub<OtherHub>("/hubs/other");
+            }
+        }
+
+        public interface INone { }
+
+        public class ToolsHub : Hub<INone>
+        {
+            public string Run(string a, IClock clock) => a + " " + clock.Now();
+            public string Unreg(string a, IUnregistered x) => a + " " + (x is null ? "null" : "x");
+        }
+
+        public class OtherHub : Hub<INone>
+        {
+            public string Run(string a, IClock clock) => a + " " + clock.Now();
+        }
+        """;
+
+    /// <summary>
     /// #67: a polymorphic hierarchy whose variant is polymorphic itself, with a discriminator
     /// property of its own and a value of its own; reached through the fields of a payload, and
     /// as a hub method's result and an event's parameter, which SignalR writes by the value's

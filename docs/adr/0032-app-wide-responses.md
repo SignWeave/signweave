@@ -211,4 +211,22 @@ On a controller without `[ApiController]` nothing is injected without an attribu
 8. **Of the interfaces of `Microsoft.AspNetCore.Http` only the form types are request data** (`IFormFile`, `IFormFileCollection`, `IFormCollection`). #231 exempted the whole namespace from "an interface without a source is a service", so `IHttpContextAccessor` was taken for the body. It is a service now, like every other interface there.
 
 - **Breaking for a client that had such a parameter:** the method loses it, and where the service was the operation's only "body" the operation changes its shape: it has no body, so under the default `responses.invalidModelState` it loses the 400 arm a body gives, and a method whose only other arm is the success returns its value where it returned a status-discriminated result. The service's type, and the types only it referenced, are no longer generated. On `GET` such an operation was left out of the TypeScript family (`SW2013`) and is back.
-- **Not seen:** a package's own registration method, a third-party container, a registration in a referenced assembly without source. Hub methods, into which SignalR injects services as well, are not covered.
+- **Not seen:** a package's own registration method, a third-party container, a registration in a referenced assembly without source. Hub methods, into which SignalR injects services as well, are not covered. *(They are since #252, see the next addendum.)*
+
+## Addendum (2026-11-25): hub methods (#252)
+
+SignalR takes a hub method's parameter from the container as well, and asks more simply than MVC: a parameter whose type is registered is injected, a class or not, with no `[ApiController]` in play. The generator removed only `[FromServices]` parameters, so `Task Run(string a, IClock clock)` became `run(a, clock: unknown)`, which the server answered with "Failed to invoke". `HubServiceParameterTests` asks a hosted hub:
+
+| Parameter | What SignalR does |
+|---|---|
+| a registered interface or class, no attribute | injected; the caller passes the other arguments |
+| `[FromServices]`, `[FromKeyedServices("k")]` | injected |
+| an interface nothing registers | an argument: a JSON object fails the call, `null` reaches the method |
+| `CancellationToken` | injected into a method that returns a stream (`SW3001` for the others) |
+| a registered type, with `HubOptions.DisableImplicitFromServicesParameters = true` | an argument; `[FromServices]` still injects |
+| `[FromKeyedServices]`, with that switch | `MapHub` throws: the application does not start |
+| that switch with `AddHubOptions<THub>` (`HubOptions<THub>`) | for that hub only; it wins over `AddSignalR(o => …)` and `Configure<HubOptions>` for every hub, `false` as well as `true` |
+
+1. **The rule of this addendum applies to hub methods,** with SignalR's question: a parameter whose type `ServiceRegistrationDetector` finds registered is no parameter of the client method, unless `HubOptions.DisableImplicitFromServicesParameters` is set for the hub. SignalR asks the container only (`IServiceProviderIsService`), so a type that is not found registered stays a parameter, an interface too, which a caller can pass `null` for (it keeps its `SW4002`); unlike an action, where nothing could bind such a type. A receiver interface's events are the client's handlers and keep every parameter.
+2. **The switch is read per options class and per hub.** `ApiBehaviorOptions` and `HubOptions` have a property of one name; the assignment's symbol says which, so MVC's switch no longer turns the rule off for hubs, nor the hubs' for actions. An assignment to `HubOptions<THub>` (the options of `AddHubOptions<THub>`) is that hub's and wins over one to `HubOptions`.
+3. **`SW2052` where the reading is in doubt,** with the hub method as its subject: a registered type under the switch (or a value of it that is no constant), a type registered only otherwise (as an implementation, a hosted service, under a key), a class that looks like a service without a registration, and an interface or an abstract class not found registered where the backend registers services in a way that is not read. The note about registrations that are not read (subject `services`) is reported for a backend with hubs only as well.

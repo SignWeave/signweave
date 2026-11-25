@@ -13,7 +13,8 @@ namespace SignWeave.Roslyn.Extraction;
 internal static class HubExtractor
 {
     public static HubContract? Extract(
-        HubDiscovery discovery, TypeRegistry registry, FilterContext filter, ICollection<SignWeaveDiagnostic>? warnings = null)
+        HubDiscovery discovery, TypeRegistry registry, FilterContext filter, ICollection<SignWeaveDiagnostic>? warnings = null,
+        Analysis.ServiceRegistrations? services = null)
     {
         // Apply filter: skip excluded hubs entirely.
         var decision = filter.Resolve(discovery.HubClass);
@@ -26,7 +27,7 @@ internal static class HubExtractor
                 ? discovery.HubClass.Name[..^"Hub".Length]
                 : discovery.HubClass.Name);
 
-        var serverMethods = ExtractServerMethods(discovery.HubClass, registry, filter, decision, warnings);
+        var serverMethods = ExtractServerMethods(discovery.HubClass, registry, filter, decision, warnings, services ?? Analysis.ServiceRegistrations.None);
         var interfaceEvents = discovery.ReceiverInterface is null
             ? Array.Empty<HubMethod>()
             : ExtractReceiverMethods(discovery.ReceiverInterface, registry, filter, decision);
@@ -71,7 +72,7 @@ internal static class HubExtractor
 
     private static IReadOnlyList<HubMethod> ExtractServerMethods(
         INamedTypeSymbol hub, TypeRegistry registry, FilterContext filter, FilterDecision classDecision,
-        ICollection<SignWeaveDiagnostic>? warnings)
+        ICollection<SignWeaveDiagnostic>? warnings, Analysis.ServiceRegistrations services)
     {
         var methods = new List<HubMethod>();
         var invocable = InvocableMethods(hub);
@@ -92,7 +93,7 @@ internal static class HubExtractor
             if (left.Contains(member))
                 continue;
 
-            var built = BuildHubMethod(member, registry, filter, classDecision, warnings: warnings, hub: hub);
+            var built = BuildHubMethod(member, registry, filter, classDecision, warnings: warnings, hub: hub, services: services);
             if (built is not null)
                 methods.Add(built);
         }
@@ -369,7 +370,8 @@ internal static class HubExtractor
 
     private static HubMethod? BuildHubMethod(
         IMethodSymbol method, TypeRegistry registry, FilterContext filter, FilterDecision classDecision,
-        bool forceVoidReturn = false, ICollection<SignWeaveDiagnostic>? warnings = null, INamedTypeSymbol? hub = null)
+        bool forceVoidReturn = false, ICollection<SignWeaveDiagnostic>? warnings = null, INamedTypeSymbol? hub = null,
+        Analysis.ServiceRegistrations? services = null)
     {
         // Apply the method-level filter: a [ClientExclude] on this hub method (or an inherited
         // class-level exclude) skips it entirely — mirroring how an excluded hub returns null.
@@ -403,6 +405,17 @@ internal static class HubExtractor
                     warnings?.Add(BuildCancellationTokenDiagnostic(hub, method));
 
                 continue;
+            }
+
+            // A service SignalR takes from the container without an attribute (#252), as MVC does
+            // for an action (#229): no argument the caller passes. A stream the caller sends is
+            // an interface or an abstract class, and no service.
+            if (!forceVoidReturn && services is not null && StreamItem(param.Type, orDerivedChannel: false) is null)
+            {
+                if (ServerOnlyFilter.IsHubService(param, hub ?? method.ContainingType, services, out var doubt))
+                    continue;
+                if (doubt is not null)
+                    warnings?.Add(new SignWeaveDiagnostic(DiagnosticCatalog.ServiceNotProven, $"{HubName(hub, method)}.{method.Name}", doubt));
             }
 
             // A stream parameter stays, as the any-type: the caller passes the SignalR client's

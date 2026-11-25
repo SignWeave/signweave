@@ -113,8 +113,8 @@ public static class SymbolExtractor
             ? Analysis.AppResponsesDetector.Detect(compilation, options.Config?.Responses, warnings)
             : Analysis.AppResponses.None;
 
-        // The services the container injects into an action without [FromServices] (#229).
-        var services = discovery.Controllers.Count > 0
+        // The services the container injects into an action or a hub method without [FromServices] (#229, #252).
+        var services = discovery.Controllers.Count + discovery.Hubs.Count > 0
             ? Analysis.ServiceRegistrationDetector.Detect(compilation)
             : Analysis.ServiceRegistrations.None;
         if (services.Unread.Count > 0)
@@ -123,7 +123,7 @@ public static class SymbolExtractor
                 DiagnosticCatalog.ServiceNotProven,
                 "services",
                 $"The backend registers services in a way that is not read ({string.Join(", ", services.Unread)}): the type is in a variable, or types are found by scanning assemblies. "
-                + "The registrations that were read may be incomplete, so a service of a concrete class that an action takes without an attribute may be taken for a parameter of the request. "
+                + "The registrations that were read may be incomplete, so a service of a concrete class that an action or a hub method takes without an attribute may be taken for a parameter of the request. "
                 + "Mark such a parameter [FromServices]."));
         }
 
@@ -163,7 +163,7 @@ public static class SymbolExtractor
             ? Analysis.AppAuthorizationDetector.Detect(compilation, new List<SignWeaveDiagnostic>(), options.Config?.Responses?.ResolveFallbackAuthorization(), SignWeave.Config.RequiredAuthorization.None).Fallback
             : SignWeave.Config.RequiredAuthorization.None;
         var hubsBySource = discovery.Hubs
-            .Select(h => (SourceName: h.HubClass.ToDisplayString(), Hub: HubExtractor.Extract(h, registry, filter, warnings), Discovery: h))
+            .Select(h => (SourceName: h.HubClass.ToDisplayString(), Hub: HubExtractor.Extract(h, registry, filter, warnings, services), Discovery: h))
             .Where(h => h.Hub is not null)
             // A result or an event that contains an async stream closes the connection (#175).
             .Select(h => (h.SourceName, Hub: HubStreamPayloads.Apply(h.Hub!, h.Discovery, warnings), h.Discovery))

@@ -155,6 +155,73 @@ internal static class ServerOnlyFilter
     }
 
     /// <summary>
+    /// True when SignalR takes a hub method's parameter from the container although it has no
+    /// attribute (#252): its type is registered as a service, and <c>HubOptions</c> leave the
+    /// implicit injection on for the hub (<c>HubServiceParameterTests</c> asks a hosted hub).
+    /// Unlike MVC, SignalR asks this of every parameter type, a class or not, with or without
+    /// <c>[ApiController]</c>, and it asks the container only: an interface that is not
+    /// registered is an argument, for which a caller can pass null.
+    /// </summary>
+    /// <param name="param">The hub method's parameter.</param>
+    /// <param name="hub">The hub whose method it is, whose own options may set the switch.</param>
+    /// <param name="services">The registrations of the backend.</param>
+    /// <param name="doubt">
+    /// Set when the parameter stays an argument although something says it may be meant as a
+    /// service: why. Null otherwise.
+    /// </param>
+    public static bool IsHubService(IParameterSymbol param, INamedTypeSymbol hub, Analysis.ServiceRegistrations services, out string? doubt)
+    {
+        const string Mark = "If the container injects it, mark the parameter [FromServices]; if the caller sends it, give it a type of its own.";
+
+        doubt = null;
+        if (param.Type is not INamedTypeSymbol type)
+            return false;
+
+        var name = type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        // The hub's own options win over those of every hub (AddHubOptions<THub>).
+        var injection = services.HubImplicitFor(hub);
+        if (services.IsRegistered(type))
+        {
+            if (injection == Analysis.ImplicitServiceInjection.Enabled)
+                return true;
+
+            doubt = $"'{param.Name}' ({name}) is registered as a service, but HubOptions.DisableImplicitFromServicesParameters is set for {hub.Name}"
+                + (injection == Analysis.ImplicitServiceInjection.Unknown ? " to a value that is no constant, so whether SignalR injects it is not known. " : ", so SignalR does not inject it without an attribute. ")
+                + $"The parameter stays an argument of the client method. {Mark}";
+            return false;
+        }
+
+        // SignalR injects what the container resolves, and nothing else: a type that is not found
+        // registered is an argument, an interface too (a caller can pass null). Where some
+        // registrations are not read, it may be one all the same.
+        if (type.TypeKind == TypeKind.Interface || type.IsAbstract)
+        {
+            if (services.Unread.Count > 0 && injection != Analysis.ImplicitServiceInjection.Disabled)
+            {
+                doubt = $"'{param.Name}' ({name}) is no type the source registers, but the backend registers services in a way that is not read "
+                    + $"({string.Join(", ", services.Unread)}), so SignalR may inject it. The parameter stays an argument of the client method. {Mark}";
+            }
+            return false;
+        }
+
+        if (type.TypeKind != TypeKind.Class)
+            return false;
+
+        if (services.RegisteredOtherwise(type) is { } how)
+        {
+            doubt = $"'{param.Name}' ({name}) is registered {how}, not as a service of its own type, so SignalR does not inject it: the caller sends it as an argument. "
+                + $"The parameter stays an argument of the client method. {Mark}";
+        }
+        else if (ComplexTypes.IsComplex(type) && LooksLikeService(type) is { } why)
+        {
+            doubt = $"'{param.Name}' ({name}) looks like a service: {why}. No registration of the type was found in the source "
+                + "(AddScoped<T>(), AddDbContext<T>() and the like; a registration by a package's own method or by assembly scanning is not read), "
+                + $"so the parameter stays an argument of the client method, as SignalR reads it from the invocation when the type is not registered. {Mark}";
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Whether a request could supply the type: a class of the backend's source that is no
     /// <c>DbContext</c>, with a public constructor without parameters and a public member a
     /// request can set.
