@@ -46,10 +46,22 @@ internal static class HubExtractor
             ? null
             : TypeRefBuilder.Build(discovery.ReceiverInterface, registry);
 
+        // Only the .NET façade builds a hub's URL; the TypeScript family takes it from the caller.
+        var routePath = discovery.Route is { } route ? route.Path : discovery.DefaultPath;
+        if (filter.Adapter == SignWeave.Config.Adapters.DotNet && serverMethods.Count + receiverMethods.Count > 0)
+        {
+            if (discovery.Route is { Why: { } why })
+                warnings?.Add(BuildUnreadRouteDiagnostic(discovery.HubClass, why));
+            else if (discovery.Route is null)
+                warnings?.Add(BuildUnmappedDiagnostic(discovery.HubClass, discovery.DefaultPath));
+            else if (discovery.Route is { Path: { } used, OtherPaths.Count: > 0 })
+                warnings?.Add(BuildMappedTwiceDiagnostic(discovery.HubClass, used, discovery.Route.OtherPaths));
+        }
+
         return new HubContract
         {
             Name = name,
-            RoutePath = discovery.MapPath,
+            RoutePath = routePath,
             ServerMethods = serverMethods,
             ReceiverMethods = receiverMethods,
             ReceiverInterface = receiverInterfaceRef,
@@ -308,6 +320,28 @@ internal static class HubExtractor
             DiagnosticCatalog.HubSendEventNotApplied,
             $"{hub.Name}.{eventName}",
             $"[HubSendEvent(\"{eventName}\")] on hub '{hub.Name}' is not applied: {why}.");
+
+    private static SignWeaveDiagnostic BuildUnreadRouteDiagnostic(INamedTypeSymbol hub, string why)
+        => new(
+            DiagnosticCatalog.HubRouteNotRead,
+            hub.Name,
+            $"The path of hub '{hub.Name}' cannot be read from its MapHub call: {why}. The .NET façade has no URL for the hub "
+            + "and throws when it builds the connection. Map the hub with a constant path (a literal, a const, a route group "
+            + "with a constant prefix), or set the hub's path or URL in the façade's options.");
+
+    private static SignWeaveDiagnostic BuildMappedTwiceDiagnostic(INamedTypeSymbol hub, string used, IReadOnlyList<string> others)
+        => new(
+            DiagnosticCatalog.HubMappedTwice,
+            hub.Name,
+            $"Hub '{hub.Name}' is mapped at {string.Join(", ", new[] { used }.Concat(others).Select(p => $"'{p}'"))}. The hub is served at each; "
+            + $"the .NET façade connects to '{used}', the first MapHub call in the source. Set the hub's path or URL in the façade's options for another.");
+
+    private static SignWeaveDiagnostic BuildUnmappedDiagnostic(INamedTypeSymbol hub, string assumed)
+        => new(
+            DiagnosticCatalog.HubNotMapped,
+            hub.Name,
+            $"No MapHub<{hub.Name}> call is found in the code that runs at startup, so the .NET façade assumes the hub at '{assumed}'. "
+            + "Map the hub with MapHub<T>(\"…\") where SignWeave reads it, or set the hub's path or URL in the façade's options.");
 
     private static SignWeaveDiagnostic BuildNoEventsDiagnostic(INamedTypeSymbol hub)
         => new(

@@ -80,3 +80,32 @@ Only the methods the hub class declared itself were read, and only the receiver 
 6. **`[HubReceiver]` on a base hub counts** (the attribute is inherited); the most derived one wins.
 
 The note of the decision above is superseded: all three paths are implemented, and the requirement is reported, not enforced.
+
+## Addendum (2026-11-25): where a hub is mapped (#64)
+
+Only `MapHub<T>("literal")` with one argument was read; every other form fell back to `/hubs/{name}`, and a route group's prefix was dropped, so the .NET façade connected to a wrong URL (404, or an `UriFormatException` for a path without `/`) without a warning. `HubRouteRoundTripTests` connects to a hosted backend at each form:
+
+| `Map(app)` | Served at |
+|---|---|
+| `MapHub<T>("/rt/literal")`, `MapHub<T>("/rt/options", o => …)` | `/rt/literal`, `/rt/options` |
+| `MapHub<T>(Paths.Const)` with `const Const = Root + "/const"` | `/rt/const` |
+| `MapHub<T>("rt/slashless")` | `/rt/slashless` |
+| `app.MapGroup("/rt").MapHub<T>("/group")` | `/rt/group` |
+| `var api = app.MapGroup("/api").WithMetadata(…); var v1 = api.MapGroup("v1/"); v1.MapHub<T>("nested")` | `/api/v1/nested` |
+| `app.MapGroup("/grp").MapHelper()` with `MapHelper(this IEndpointRouteBuilder e) => e.MapHub<T>("/inner")` | `/grp/inner` |
+| `UsePathBase("/base")` in front of `MapHub<T>("/hubs/based")` | `/hubs/based` and `/base/hubs/based` |
+| `app.MapApi().MapHub<T>("/helper")` with `MapApi(this IEndpointRouteBuilder e) => e.MapGroup("/api")` | `/api/helper`, not `/helper` |
+| `var g = app.MapGroup("/first"); g = app.MapGroup("/second"); g.MapHub<T>("/r")` | `/second/r`, not `/first/r` |
+| `app.Map("/branch", b => { b.UseRouting(); b.UseEndpoints(e => e.MapHub<T>("/b")); })` | `/branch/b`, not `/b` |
+| `MapHub<T>("/twice/one")` and `MapHub<T>("/twice/two")` | both |
+| `MapHub<T>("/old")` in a method nobody calls | nowhere |
+
+1. **`HubRouteDetector` reads every `MapHub` call that binds to SignalR's `HubEndpointRouteBuilderExtensions.MapHub<THub>`** (by its name where the model cannot bind it), in the backend and in the projects it references, each tree with the semantic model of the compilation that owns it. The pattern is read with `GetConstantValue`, with and without the options lambda, named or positional; the static form of the call too.
+2. **The builder is followed back to the application:** a `MapGroup(constant)` adds its prefix, a convention of the group (`RequireAuthorization()`, `WithMetadata(…)`) passes it on, a local variable is followed to its initializer, the parameter of `UseEndpoints(e => …)` is the application, and the parameter of a helper method is followed through the calls of the helper (four helpers deep), as the route groups of `MapControllers()` are read for authorization (ADR 0032, section 8). The parts are joined with one `/`, behind a leading `/`.
+3. **A path that cannot be read is null in the IR** (`HubContract.RoutePath` becomes `string?`, IR change), with `SW3007`. The façade then throws when the hub's connection is built, instead of connecting to a URL the hub is not at. A route parameter in the path counts as unreadable: a client does not know its value.
+4. **A hub without any `MapHub` call keeps the default `/hubs/{name}`,** now with `SW3008`: the default can be right, and backends rely on it, but nothing said so.
+5. **Both warnings are for .NET targets only.** The TypeScript family has the caller pass the URL; a warning about a URL it never uses would fail its runs for nothing.
+6. **Of several calls for one hub, the first in the source whose path is read counts,** and where they map it at different paths `SW3009` names them all. The hub is served at each, so the façade's URL is right; the warning says which one it is, since a deployment may expose only one.
+8. **Only the code that runs at startup counts,** found as the service registrations are (ADR 0032, section 9): the program, a class named `…Startup`, the methods they call. A `MapHub` in a method nobody calls mapped nothing, and an earlier one of them won over the call that runs.
+9. **A route builder is followed only where that is sound.** A call of the framework that returns the builder it is called on (a convention: `RequireAuthorization()`, `WithMetadata(…)`) passes it on; `MapGroup` of the framework adds its prefix; a helper of the backend is read through its body where that is one returned expression, with the call's arguments for its parameters; any other call is `SW3007`. A local is followed to its initializer only where it is never assigned again. The lambda of `UseEndpoints` stands for the builder it is called on, the lambda of a branch `Map("/path", …)` adds the branch's path; another lambda (`MapWhen`) is `SW3007`.
+7. **`UsePathBase` is not read:** the path without the base reaches the hub.

@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **New warning `SW3005`** for an event declared twice (also by the receiver interface) or under a name without a letter; the attribute is not applied.
   - **New warning `SW3006`** for a plain `Hub` that declares no events: its client has none, and its `SendAsync` calls are not read. It can fail a run with `--warnings-as-errors` or a baseline.
   - **To adapt:** declare the events of a plain hub with `[HubSendEvent]` or `[HubReceiver]`; a hub that sends nothing can say so with `[HubReceiver]` and an interface without methods, or the warning goes into the baseline.
+- `dotnet`: the façade connects to a hub where `MapHub<T>(…)` maps it (ADR 0008, addendum). Only `MapHub<T>("literal")` was read: the overload with options, a constant path and a route group's prefix gave a wrong URL (404), and a path without a leading `/` an `UriFormatException`, without a warning. Now read: a constant pattern (literal, `const`, constant concatenation), with or without options, behind the constant prefixes of route groups (chained, through locals, nested), in `UseEndpoints` and in a helper that takes the endpoint builder, also across referenced projects; a leading `/` is added. (#64)
+  - **New warning `SW3007`:** a `MapHub` call whose path cannot be read (a `static readonly` field, an interpolated string, a route parameter, a group from a field). The hub gets no URL, and the façade throws `InvalidOperationException` when it builds the hub's connection, where it connected to a wrong URL. `HubContract.RoutePath` is nullable (IR change).
+  - **New warning `SW3008`:** no `MapHub` call for a hub in the code that runs at startup (a call in a method nobody calls does not count); the façade still assumes `/hubs/{name}`.
+  - **New warning `SW3009`:** a hub mapped at several paths; the façade uses the first call in the source.
+  - A group from a helper of the backend (`app.MapApi().MapHub<T>(…)`) and a branch (`app.Map("/branch", b => b.UseEndpoints(…))`) add their prefixes; a local builder assigned twice is `SW3007`.
+  - All three are reported for .NET targets only and can fail a run with `--warnings-as-errors` or a baseline.
+  - **To adapt:** map such a hub with a constant path.
 
 ## [1.0.0-beta.2] - 2026-11-25
 

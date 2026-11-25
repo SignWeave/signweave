@@ -110,6 +110,15 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor HubWithoutEvents =
         new("SW3006", "A plain hub declares no events; its client has none");
 
+    public static readonly DiagnosticDescriptor HubRouteNotRead =
+        new("SW3007", "The path of a hub's MapHub call cannot be read; the .NET façade has no URL for the hub");
+
+    public static readonly DiagnosticDescriptor HubNotMapped =
+        new("SW3008", "No MapHub call is found for a hub; the .NET façade assumes /hubs/{name}");
+
+    public static readonly DiagnosticDescriptor HubMappedTwice =
+        new("SW3009", "A hub is mapped at several paths; the .NET façade uses the first");
+
     public static readonly DiagnosticDescriptor ExtensionDataConflict =
         new("SW4001", "Conflicting [JsonExtensionData] members");
 
@@ -182,6 +191,9 @@ public static class DiagnosticCatalog
         HubMethodNameTaken,
         HubSendEventNotApplied,
         HubWithoutEvents,
+        HubRouteNotRead,
+        HubNotMapped,
+        HubMappedTwice,
         ExtensionDataConflict,
         DanglingTypeReference,
         EnumConverterNamingUnknown,

@@ -255,6 +255,153 @@ internal static class HubBackends
         }
         """;
 
+    /// <summary>#64: the forms of <c>MapHub</c> a backend maps its hubs with.</summary>
+    public const string Routes = Prelude + """
+        using Microsoft.AspNetCore.Routing;
+
+        public static class Paths
+        {
+            public const string Root = "/rt";
+            public const string Const = Root + "/const";
+            public static readonly string ReadOnly = "/rt/readonly";
+        }
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+
+            public static void Map(WebApplication app)
+            {
+                app.MapHub<LiteralHub>("/rt/literal");
+                app.MapHub<OptionsHub>("/rt/options", o => o.ApplicationMaxBufferSize = 64 * 1024);
+                app.MapHub<ConstHub>(Paths.Const);
+                app.MapHub<SlashlessHub>("rt/slashless");
+                app.MapGroup("/rt").MapHub<GroupHub>("/group");
+                var api = app.MapGroup("/api").WithMetadata("hubs");
+                var v1 = api.MapGroup("v1/");
+                v1.MapHub<NestedHub>("nested");
+                app.MapHelperHubs();
+                app.MapGroup("/grp").MapHelperHubsInGroup();
+                app.MapHub<ReadOnlyHub>(Paths.ReadOnly);
+                app.MapHub<TenantHub>("/rt/{tenant}/hub");
+            }
+        }
+
+        public static class HubRoutes
+        {
+            public static void MapHelperHubs(this IEndpointRouteBuilder endpoints) => endpoints.MapHub<HelperHub>("/rt/helper");
+            public static void MapHelperHubsInGroup(this IEndpointRouteBuilder endpoints) => endpoints.MapHub<InGroupHub>("/inner");
+        }
+
+        public interface INone { }
+
+        [HubReceiver(typeof(INone))]
+        public abstract class PingHub : Hub
+        {
+            public Task<string> Ping() => Task.FromResult(GetType().Name);
+        }
+
+        public class LiteralHub : PingHub { }
+        public class OptionsHub : PingHub { }
+        public class ConstHub : PingHub { }
+        public class SlashlessHub : PingHub { }
+        public class GroupHub : PingHub { }
+        public class NestedHub : PingHub { }
+        public class HelperHub : PingHub { }
+        public class InGroupHub : PingHub { }
+        public class ReadOnlyHub : PingHub { }
+        public class TenantHub : PingHub { }
+        public class UnmappedHub : PingHub { }
+        """;
+
+    /// <summary>
+    /// #64: forms whose path a reading of the calls alone gets wrong: a group from a helper of
+    /// the backend, a reassigned local, a branch of the pipeline, a hub mapped twice, and a
+    /// mapping in code that never runs.
+    /// </summary>
+    public const string RouteTraps = Prelude + """
+        using Microsoft.AspNetCore.Routing;
+
+        // Nobody calls it, and it stands before the call that runs: the hub is not mapped here.
+        public static class Legacy
+        {
+            public static void Old(WebApplication app) => app.MapHub<LiveHub>("/old");
+        }
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+
+            public static void Map(WebApplication app)
+            {
+                app.MapApi().MapHub<HelperGroupHub>("/helper");
+                app.MapApi().WithMetadata("m").MapGroup("/v2").MapHub<DeepHelperHub>("/deep");
+                app.MapOddGroup().MapHub<OddHelperHub>("/odd");
+                var g = app.MapGroup("/first");
+                g = app.MapGroup("/second");
+                g.MapHub<ReassignedHub>("/r");
+                app.Map("/branch", b =>
+                {
+                    b.UseRouting();
+                    b.UseEndpoints(e => e.MapHub<BranchHub>("/b"));
+                });
+                app.MapHub<TwiceHub>("/twice/one");
+                app.MapHub<TwiceHub>("/twice/two");
+                app.MapHub<LiveHub>("/live");
+            }
+        }
+
+        public static class ApiRoutes
+        {
+            public static RouteGroupBuilder MapApi(this IEndpointRouteBuilder endpoints) => endpoints.MapGroup("/api");
+
+            public static RouteGroupBuilder MapOddGroup(this IEndpointRouteBuilder endpoints)
+            {
+                var prefix = System.Environment.GetEnvironmentVariable("NO_SUCH_VARIABLE") ?? "/odd-group";
+                return endpoints.MapGroup(prefix);
+            }
+        }
+
+        public interface INone { }
+
+        [HubReceiver(typeof(INone))]
+        public abstract class PingHub : Hub
+        {
+            public Task<string> Ping() => Task.FromResult(GetType().Name);
+        }
+
+        public class HelperGroupHub : PingHub { }
+        public class DeepHelperHub : PingHub { }
+        public class OddHelperHub : PingHub { }
+        public class ReassignedHub : PingHub { }
+        public class BranchHub : PingHub { }
+        public class TwiceHub : PingHub { }
+        public class LiveHub : PingHub { }
+        """;
+
+    /// <summary>#64: <c>UsePathBase</c> in front of a mapped hub.</summary>
+    public const string PathBase = Prelude + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+
+            public static void Map(WebApplication app)
+            {
+                app.UsePathBase("/base");
+                app.UseRouting();
+                app.MapHub<BasedHub>("/hubs/based");
+            }
+        }
+
+        public interface INone { }
+
+        [HubReceiver(typeof(INone))]
+        public class BasedHub : Hub
+        {
+            public Task<string> Ping() => Task.FromResult(Context.GetHttpContext()!.Request.PathBase.Value ?? "");
+        }
+        """;
+
     /// <summary>#69: a method that hides one of a base hub with <c>new</c>.</summary>
     public const string Hiding = Prelude + """
         public static class Startup

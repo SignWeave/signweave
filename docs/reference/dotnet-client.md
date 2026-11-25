@@ -86,7 +86,7 @@ A method of a REST client or of a hub client has the name of its action or hub m
 
 - **Cookies and API keys** have no option of their own; set them in `ConfigureHttpClient` and in a hub's `Configure`.
 - **The message handler is fixed:** the façade creates its `HttpClient` on an `HttpClientHandler` itself. `IHttpClientFactory` and handlers of your own cannot be plugged in yet (#89). The per-controller clients (`new OrdersClient(httpClient)`) are public and take any `HttpClient`.
-- **A hub's URL** is the base address plus the path of the hub's `MapHub<T>("…")` call. It cannot be changed per hub yet (#79).
+- **A hub's URL** is the base address plus the path of the hub's `MapHub<T>(…)` call, with the prefixes of its route groups ([what is read](hub-clients.md#what-is-read-from-a-hub)). Where that path cannot be read (`SW3007`), building the hub's connection throws. It cannot be changed per hub yet (#79).
 - Every method takes a `CancellationToken` as its last parameter.
 
 ## What the project needs

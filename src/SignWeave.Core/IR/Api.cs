@@ -238,8 +238,13 @@ public sealed record HubContract
 {
     public required string Name { get; init; }
 
-    /// <summary>Path from <c>MapHub&lt;T&gt;("path")</c>.</summary>
-    public required string RoutePath { get; init; }
+    /// <summary>
+    /// The path from the application's root that <c>MapHub&lt;T&gt;(…)</c> maps the hub at, with a
+    /// leading <c>/</c>, its route groups' prefixes included; <c>/hubs/{name}</c> when no call is
+    /// found. Null when a call is found whose path cannot be read (#64): a client then has no
+    /// URL for the hub of its own.
+    /// </summary>
+    public required string? RoutePath { get; init; }
 
     /// <summary>Methods callable from client to server (<c>invoke</c>).</summary>
     public required IReadOnlyList<HubMethod> ServerMethods { get; init; }

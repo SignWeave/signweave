@@ -148,7 +148,7 @@ public sealed class DiscoveryTests
         var result = Discovery.Run(compilation);
 
         Assert.Single(result.Hubs);
-        Assert.Equal("/realtime/chat", result.Hubs[0].MapPath);
+        Assert.Equal("/realtime/chat", result.Hubs[0].Route?.Path);
     }
 
     [Fact]
@@ -165,7 +165,8 @@ public sealed class DiscoveryTests
         var result = Discovery.Run(compilation);
 
         Assert.Single(result.Hubs);
-        Assert.Equal("/hubs/chat", result.Hubs[0].MapPath);
+        Assert.Null(result.Hubs[0].Route);
+        Assert.Equal("/hubs/chat", result.Hubs[0].DefaultPath);
     }
 
     [Fact]

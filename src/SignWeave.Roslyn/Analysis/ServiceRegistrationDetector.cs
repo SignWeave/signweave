@@ -186,7 +186,7 @@ internal static class ServiceRegistrationDetector
     /// methods another project calls: there every method counts. A call through an interface or
     /// a delegate that comes from elsewhere is not followed.
     /// </remarks>
-    private static IEnumerable<(SyntaxNode Body, SemanticModel Model)> ReachableCode(Compilation compilation)
+    internal static IEnumerable<(SyntaxNode Body, SemanticModel Model)> ReachableCode(Compilation compilation)
     {
         var pending = new Queue<SyntaxNode>();
         if (compilation.GetEntryPoint(default) is { } entry)
@@ -247,7 +247,7 @@ internal static class ServiceRegistrationDetector
     }
 
     /// <summary>The compilation and the compilations of the projects it references, each once.</summary>
-    private static IEnumerable<Compilation> WithReferencedProjects(Compilation compilation)
+    internal static IEnumerable<Compilation> WithReferencedProjects(Compilation compilation)
     {
         var seen = new HashSet<Compilation>();
         var pending = new Queue<Compilation>([compilation]);

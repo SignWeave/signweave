@@ -1,5 +1,5 @@
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
+using SignWeave.Roslyn.Analysis;
 
 namespace SignWeave.Roslyn.Extraction;
 
@@ -28,15 +28,14 @@ internal static class Discovery
                 hubs.Add(typeSymbol);
         }
 
-        var hubPaths = ResolveHubMapPaths(compilation);
+        var hubRoutes = HubRouteDetector.Detect(compilation);
 
         var hubDiscoveries = hubs
             .Select(hub => new HubDiscovery(
                 HubClass: hub,
                 ReceiverInterface: ResolveReceiverInterface(hub),
-                MapPath: hubPaths.TryGetValue(hub.ToDisplayString(), out var path)
-                    ? path
-                    : DefaultHubPath(hub)))
+                Route: hubRoutes.TryGetValue(hub.ToDisplayString(), out var route) ? route : null,
+                DefaultPath: DefaultHubPath(hub)))
             .OrderBy(h => h.HubClass.ToDisplayString(), StringComparer.Ordinal)
             .ToList();
 
@@ -172,44 +171,6 @@ internal static class Discovery
         return null;
     }
 
-    private static IReadOnlyDictionary<string, string> ResolveHubMapPaths(Compilation compilation)
-    {
-        // Looks for `app.MapHub<HubType>("/path")` in any syntax tree and indexes by the
-        // hub type's fully qualified name -> path string.
-        var paths = new Dictionary<string, string>(StringComparer.Ordinal);
-
-        foreach (var tree in compilation.SyntaxTrees)
-        {
-            var model = compilation.GetSemanticModel(tree);
-            foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
-            {
-                if (invocation.Expression is not MemberAccessExpressionSyntax member
-                    || member.Name is not GenericNameSyntax generic
-                    || generic.Identifier.ValueText != "MapHub")
-                {
-                    continue;
-                }
-
-                if (generic.TypeArgumentList.Arguments.Count != 1)
-                    continue;
-
-                if (invocation.ArgumentList.Arguments.Count != 1
-                    || invocation.ArgumentList.Arguments[0].Expression is not LiteralExpressionSyntax literal
-                    || literal.Token.Value is not string path)
-                {
-                    continue;
-                }
-
-                var typeSyntax = generic.TypeArgumentList.Arguments[0];
-                var typeSymbol = model.GetTypeInfo(typeSyntax).Type;
-                if (typeSymbol is INamedTypeSymbol named)
-                    paths[named.ToDisplayString()] = path;
-            }
-        }
-
-        return paths;
-    }
-
     private static string DefaultHubPath(INamedTypeSymbol hub)
     {
         var name = hub.Name;
@@ -223,7 +184,12 @@ internal sealed record DiscoveryResult(
     IReadOnlyList<INamedTypeSymbol> Controllers,
     IReadOnlyList<HubDiscovery> Hubs);
 
+/// <param name="HubClass">The hub.</param>
+/// <param name="ReceiverInterface">Its receiver interface, if it has one.</param>
+/// <param name="Route">Where a <c>MapHub</c> call maps it; null when no call is found.</param>
+/// <param name="DefaultPath">The path assumed when no <c>MapHub</c> call is found: <c>/hubs/{name}</c>.</param>
 internal sealed record HubDiscovery(
     INamedTypeSymbol HubClass,
     INamedTypeSymbol? ReceiverInterface,
-    string MapPath);
+    HubRoute? Route,
+    string DefaultPath);

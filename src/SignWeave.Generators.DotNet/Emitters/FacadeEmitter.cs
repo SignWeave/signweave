@@ -189,6 +189,15 @@ internal static class FacadeEmitter
         {
             sb.Append("    private ").Append(hub.Name).Append("HubClient Build").Append(hub.Name).AppendLine("()");
             sb.AppendLine("    {");
+            if (hub.RoutePath is null)
+            {
+                // The path of the hub's MapHub call could not be read (SW3007): no URL is guessed.
+                sb.Append("        throw new global::System.InvalidOperationException(\"The path of hub ").Append(hub.Name)
+                  .AppendLine(" could not be read from the backend's MapHub call (warning SW3007).\");");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                continue;
+            }
             sb.Append("        var url = _options.BaseAddress!.AbsoluteUri.TrimEnd('/') + \"").Append(hub.RoutePath).AppendLine("\";");
             sb.AppendLine("        var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()");
             sb.AppendLine("            .WithUrl(url, opts =>");
