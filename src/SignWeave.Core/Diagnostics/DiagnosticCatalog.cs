@@ -104,6 +104,12 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor HubMethodNameTaken =
         new("SW3004", "Two hub methods have one name on the wire; SignalR refuses the hub, and the client has neither");
 
+    public static readonly DiagnosticDescriptor HubSendEventNotApplied =
+        new("SW3005", "A [HubSendEvent] is not applied");
+
+    public static readonly DiagnosticDescriptor HubWithoutEvents =
+        new("SW3006", "A plain hub declares no events; its client has none");
+
     public static readonly DiagnosticDescriptor ExtensionDataConflict =
         new("SW4001", "Conflicting [JsonExtensionData] members");
 
@@ -174,6 +180,8 @@ public static class DiagnosticCatalog
         HubStreamResult,
         HubStreamParameter,
         HubMethodNameTaken,
+        HubSendEventNotApplied,
+        HubWithoutEvents,
         ExtensionDataConflict,
         DanglingTypeReference,
         EnumConverterNamingUnknown,

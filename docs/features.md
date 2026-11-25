@@ -54,8 +54,8 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | Feature | TypeScript | Vue | React | .NET | Notes |
 |---|---|---|---|---|---|
 | Typed hub methods | Yes | Yes | Yes | Yes | The methods SignalR lets a client invoke: the public instance methods of the hub and of its base classes. |
-| Typed events | Yes | Yes | Yes | Yes | From `Hub<TClient>`, or `[HubReceiver]` on a plain `Hub`. |
-| Events declared with `[HubSendEvent]` | No | No | No | No | The attribute is not read (#63). |
+| Typed events | Yes | Yes | Yes | Yes | From `Hub<TClient>`, or `[HubReceiver]` on a plain `Hub` or a base hub. |
+| Events declared with `[HubSendEvent]` | Yes | Yes | Yes | Yes | One per attribute, with any number of payload types, also next to a receiver interface. A plain `Hub` that declares no events is reported (`SW3006`); calls of `SendAsync` are not read. |
 | Methods of a base hub, events of a base receiver interface | Yes | Yes | Yes | Yes | Generic and abstract base hubs too. A method hidden with `new` is refused by SignalR and left out (`SW3004`). |
 | `[HubMethodName]` | Yes | Yes | Yes | Yes | On hub methods and receiver events: the clients invoke and subscribe under that name; the client method keeps the C# name. Two methods of one name, which SignalR refuses, are left out (`SW3004`). |
 | Streams, from and to the server | No | No | No | No | A method that returns a stream is left out (`SW3002`), a stream parameter is untyped (`SW3003`) (#80). |

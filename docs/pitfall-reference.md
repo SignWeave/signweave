@@ -61,10 +61,10 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 **On the wire.** A SignalR client calls `connection.invoke("SubscribeToOrder", id)` and listens with `connection.on("OrderStatusChanged", handler)`. The names and the argument lists are strings and loose values. Renaming a hub method, or adding a parameter to an event, breaks the client at run time.
 
-**SignWeave.** Each hub gets a typed client: one method per hub method, and one `on…` method per method of the hub's receiver interface (`Hub<TClient>`, or `[HubReceiver]` on a plain `Hub`, [ADR 0008](adr/0008-signalr-hub-tclient-required.md)). A change in the hub is a compile error in the client.
+**SignWeave.** Each hub gets a typed client: one method per hub method, and one `on…` method per method of the hub's receiver interface (`Hub<TClient>`, `[HubReceiver]` on a plain `Hub`, or `[HubSendEvent]` per event, [ADR 0008](adr/0008-signalr-hub-tclient-required.md)). A change in the hub is a compile error in the client.
 
 - Shown by: [`HubClientEmitterTests`](../tests/SignWeave.Generators.TypeScript.Tests/Emitters/HubClientEmitterTests.cs), [`GeneratedHubInvocationTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/GeneratedHubInvocationTests.cs), and the order page of every sample frontend.
-- Open: a hub method that returns a stream is left out (warning `SW3002`), and a stream parameter is untyped (`SW3003`, #80). `[HubSendEvent]` is not read (#63).
+- Open: a hub method that returns a stream is left out (warning `SW3002`), and a stream parameter is untyped (`SW3003`, #80).
 
 ## 7. Generic types
 

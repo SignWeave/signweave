@@ -178,6 +178,83 @@ internal static class HubBackends
         }
         """;
 
+    /// <summary>
+    /// #63: events a plain <c>Hub</c> sends with <c>SendAsync</c> and declares with
+    /// <c>[HubSendEvent]</c>; <c>[HubReceiver]</c> on a base hub; and a plain hub that declares none.
+    /// </summary>
+    public const string SendEvents = Prelude + """
+        public static class Startup
+        {
+            // The payload types are typed with the REST serializer's settings (#62): with
+            // AddControllers they are the framework's camelCase, as the hub protocol writes them.
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddControllers();
+                services.AddSignalR();
+            }
+
+            public static void Map(WebApplication app)
+            {
+                app.MapHub<ChatHub>("/hubs/chat");
+                app.MapHub<MixedHub>("/hubs/mixed");
+                app.MapHub<LegacyHub>("/hubs/legacy");
+                app.MapHub<SilentHub>("/hubs/silent");
+            }
+        }
+
+        public record ChatMessage(string Author, string Text);
+
+        [HubSendEvent("MessageReceived", typeof(ChatMessage))]
+        [HubSendEvent("userJoined", typeof(string), typeof(int))]
+        [HubSendEvent("Cleared")]
+        public class ChatHub : Hub
+        {
+            public async Task Send(ChatMessage message)
+            {
+                await Clients.Caller.SendAsync("MessageReceived", message);
+                await Clients.Caller.SendAsync("userJoined", message.Author, 2);
+                await Clients.Caller.SendAsync("Cleared");
+            }
+        }
+
+        public interface IMixedClient
+        {
+            Task Typed(string text);
+        }
+
+        // An event of the receiver interface, an extra one, and one declared twice.
+        [HubSendEvent("Extra", typeof(int))]
+        [HubSendEvent("Typed", typeof(int))]
+        public class MixedHub(IHubContext<MixedHub> untyped) : Hub<IMixedClient>
+        {
+            public async Task Run()
+            {
+                await Clients.Caller.Typed("t");
+                await untyped.Clients.Client(Context.ConnectionId).SendAsync("Extra", 3);
+            }
+        }
+
+        public interface ILegacyClient
+        {
+            Task Notify(string text);
+        }
+
+        [HubReceiver(typeof(ILegacyClient))]
+        public abstract class LegacyBase : Hub
+        {
+        }
+
+        public class LegacyHub : LegacyBase
+        {
+            public Task Run() => Clients.Caller.SendAsync("Notify", "legacy");
+        }
+
+        public class SilentHub : Hub
+        {
+            public Task Run() => Clients.Caller.SendAsync("Unseen", 1);
+        }
+        """;
+
     /// <summary>#69: a method that hides one of a base hub with <c>new</c>.</summary>
     public const string Hiding = Prelude + """
         public static class Startup

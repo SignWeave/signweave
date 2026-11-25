@@ -2,7 +2,7 @@
 
 # Subscribe to a hub
 
-A SignalR hub gets a typed client: a method per hub method, and an `on…` method per event the hub sends. The events are the methods of the hub's receiver interface.
+A SignalR hub gets a typed client: a method per hub method, and an `on…` method per event the hub sends. The events are the methods of the hub's receiver interface; a plain `Hub` that sends with `SendAsync` declares them with `[HubSendEvent]` ([What is read from a hub](../reference/hub-clients.md#what-is-read-from-a-hub)).
 
 The backend of the TypeScript and .NET examples:
 

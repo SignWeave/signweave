@@ -151,17 +151,21 @@ internal static class Discovery
             }
         }
 
-        // Plain Hub with [HubReceiver(typeof(IFoo))].
-        foreach (var attr in hub.GetAttributes())
+        // Plain Hub with [HubReceiver(typeof(IFoo))], on the hub or a base class: the attribute is
+        // inherited, and the most derived one counts (#63).
+        for (var t = (INamedTypeSymbol?)hub; t is not null; t = t.BaseType)
         {
-            if (attr.AttributeClass?.ToDisplayString() != HubReceiverAttributeFullName)
-                continue;
-
-            if (attr.ConstructorArguments.Length == 1
-                && attr.ConstructorArguments[0].Value is INamedTypeSymbol receiver
-                && receiver.TypeKind == TypeKind.Interface)
+            foreach (var attr in t.GetAttributes())
             {
-                return receiver;
+                if (attr.AttributeClass?.ToDisplayString() != HubReceiverAttributeFullName)
+                    continue;
+
+                if (attr.ConstructorArguments.Length == 1
+                    && attr.ConstructorArguments[0].Value is INamedTypeSymbol receiver
+                    && receiver.TypeKind == TypeKind.Interface)
+                {
+                    return receiver;
+                }
             }
         }
 

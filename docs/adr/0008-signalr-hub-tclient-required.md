@@ -67,3 +67,16 @@ Only the methods the hub class declared itself were read, and only the receiver 
 3. **Attributes are read where they stand:** `[ClientRename]`, `[ClientExclude]` and `[HubMethodName]` on a method of a base hub or a base interface apply to it as on the hub's own.
 4. **The types of an inherited method's signature are generated** like those of the hub's own methods.
 5. **A warning about an inherited method (`SW3001` to `SW3003`) has the generated hub in its subject** (`FirstHub.Wait`, "declared in BaseHub"), so two hubs of one base have warnings of their own in a baseline.
+
+## Addendum (2026-11-25): `[HubSendEvent]` is read, and a hub without events is reported (#63)
+
+`[HubSendEvent]` shipped in `SignWeave.Attributes` and was never read, and a plain `Hub` without a receiver interface got a client without events and without a word. `HubSendEventRoundTripTests` pins what a client receives from a hub's `SendAsync("name", …)`: the name as written, with the arguments in their order, also none.
+
+1. **Each `[HubSendEvent]` is an event of the hub,** on a plain `Hub` and next to a receiver interface, on the hub or on a base hub (the attribute is inherited). It becomes a `HubMethod` of `HubContract.ReceiverMethods`; the IR is unchanged.
+2. **An event can have any number of arguments.** The attribute keeps its constructor `(string eventName, Type payloadType)`, which assemblies compiled against a released version call, and gains `(string eventName)` and `(string eventName, Type firstType, Type secondType, params Type[] moreTypes)` with the property `ArgumentTypes` (attribute API addition). A `params Type[]` next to the single `Type` would make `[HubSendEvent("x", null)]` ambiguous (CS0121); with two fixed types in front of it, every earlier call binds as before. `null` and `typeof(void)` as the one type declare an event without arguments, as they did. `SendAsync("userJoined", name, count)` is common, and one payload type could not describe it.
+3. **The client's name of an event** is the event name with an upper-case first letter, and each word after a character no identifier has upper-case too (`order-changed` is `OrderChanged`), so that `on…` reads as one name; `InvocationName` keeps the event name. Its parameters are `payload`, or `payload1`, `payload2`, …, and never nullable: `typeof` has no `?`.
+4. **An event of a name the hub has already is not added again, with `SW3005`:** the receiver interface wins over an attribute, and the first attribute over a later one; names are compared without regard to case, as the TypeScript client of SignalR does. A name that gives no client name (no letter) is `SW3005` too.
+5. **A plain `Hub` that declares no events is warning `SW3006`.** Its `SendAsync` calls are not read: a call site is no declaration (ADR 0019's "no call-site inference" holds for hubs as well), and a name or a payload built at run time could not be read anyway. A hub that sends nothing says so with `[HubReceiver]` and an interface without methods.
+6. **`[HubReceiver]` on a base hub counts** (the attribute is inherited); the most derived one wins.
+
+The note of the decision above is superseded: all three paths are implemented, and the requirement is reported, not enforced.

@@ -281,6 +281,12 @@ public static class SymbolExtractor
                             yield return n;
             }
 
+            foreach (var declared in HubExtractor.DeclaredEvents(hub.HubClass))
+                foreach (var type in declared.ArgumentTypes)
+                    foreach (var n in CollectNamedTypes(type))
+                        if (seen.Add(n))
+                            yield return n;
+
             if (hub.ReceiverInterface is not null)
             {
                 foreach (var n in CollectNamedTypes(hub.ReceiverInterface))

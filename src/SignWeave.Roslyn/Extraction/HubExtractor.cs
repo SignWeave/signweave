@@ -27,9 +27,20 @@ internal static class HubExtractor
                 : discovery.HubClass.Name);
 
         var serverMethods = ExtractServerMethods(discovery.HubClass, registry, filter, decision, warnings);
-        var receiverMethods = discovery.ReceiverInterface is null
+        var interfaceEvents = discovery.ReceiverInterface is null
             ? Array.Empty<HubMethod>()
             : ExtractReceiverMethods(discovery.ReceiverInterface, registry, filter, decision);
+        var declaredEvents = DeclaredEvents(discovery.HubClass);
+        var receiverMethods = interfaceEvents
+            .Concat(ExtractDeclaredEvents(discovery.HubClass, declaredEvents, interfaceEvents, registry, filter, decision, warnings))
+            .OrderBy(m => m.Name, StringComparer.Ordinal)
+            .ToList();
+
+        // ADR 0008: a hub's events have to be declared. A plain Hub may still send events with
+        // Clients.*.SendAsync("name", …), which is not read (no call-site inference, ADR 0019),
+        // so a client without any is said, not left to be found out (#63).
+        if (discovery.ReceiverInterface is null && declaredEvents.Count == 0 && serverMethods.Count > 0)
+            warnings?.Add(BuildNoEventsDiagnostic(discovery.HubClass));
 
         TypeRef? receiverInterfaceRef = discovery.ReceiverInterface is null
             ? null
@@ -186,6 +197,127 @@ internal static class HubExtractor
             + "SignalR refuses to start such a hub (\"Duplicate definitions … Overloading is not supported.\"), so none of them "
             + "is in the client. Give each method a name of its own, with another method name or [HubMethodName].");
     }
+
+    private const string HubSendEventAttribute = "SignWeave.HubSendEventAttribute";
+
+    /// <summary>An event a <c>[HubSendEvent]</c> declares: its name on the wire and the types of its arguments.</summary>
+    internal sealed record DeclaredEvent(string EventName, IReadOnlyList<ITypeSymbol> ArgumentTypes);
+
+    /// <summary>
+    /// The events the <c>[HubSendEvent]</c> attributes of the hub and of its base classes declare
+    /// (the attribute is inherited), the hub's own first, each class's in the order of its attributes.
+    /// </summary>
+    internal static IReadOnlyList<DeclaredEvent> DeclaredEvents(INamedTypeSymbol hub)
+    {
+        var events = new List<DeclaredEvent>();
+        for (var type = hub; type is not null && !IsSignalRHub(type); type = type.BaseType)
+        {
+            foreach (var attribute in type.GetAttributes())
+            {
+                if (attribute.AttributeClass?.ToDisplayString() != HubSendEventAttribute
+                    || attribute.ConstructorArguments is not [{ Value: string name }, .. var types])
+                {
+                    continue;
+                }
+
+                // (string), (string, Type) and (string, Type, Type, params Type[]). A null or
+                // typeof(void) of the second is an event without arguments, as it always was.
+                var arguments = types
+                    .SelectMany(t => t.Kind == TypedConstantKind.Array ? t.Values : [t])
+                    .Select(t => t.Value)
+                    .OfType<ITypeSymbol>()
+                    .ToList();
+                if (types.Length == 1 && arguments is [{ SpecialType: SpecialType.System_Void }])
+                    arguments = [];
+                events.Add(new DeclaredEvent(name, arguments));
+            }
+        }
+        return events;
+    }
+
+    /// <summary>
+    /// The events of the <c>[HubSendEvent]</c> attributes (#63), next to those of the receiver
+    /// interface. The client's name is the event name with an upper-case first letter, and, where
+    /// it has characters no identifier has, with each word after one upper-case too
+    /// (<c>message-received</c> is <c>MessageReceived</c>); the client subscribes under the
+    /// event name. An event of a name the hub has already is not added again, with SW3005.
+    /// </summary>
+    private static IEnumerable<HubMethod> ExtractDeclaredEvents(
+        INamedTypeSymbol hub, IReadOnlyList<DeclaredEvent> declared, IReadOnlyList<HubMethod> interfaceEvents,
+        TypeRegistry registry, FilterContext filter, FilterDecision classDecision, ICollection<SignWeaveDiagnostic>? warnings)
+    {
+        var wireNames = new HashSet<string>(interfaceEvents.Select(e => e.InvocationName ?? e.Name), StringComparer.OrdinalIgnoreCase);
+        var clientNames = new HashSet<string>(interfaceEvents.Select(e => e.Name), StringComparer.Ordinal);
+        foreach (var e in declared)
+        {
+            var clientName = ClientEventName(e.EventName);
+            if (clientName is null)
+            {
+                warnings?.Add(BuildSendEventDiagnostic(hub, e.EventName,
+                    $"its name '{e.EventName}' has no letter or '_' to begin a name in the client with. Name the event with letters, digits and '_'"));
+                continue;
+            }
+            if (!wireNames.Add(e.EventName) || !clientNames.Add(clientName))
+            {
+                warnings?.Add(BuildSendEventDiagnostic(hub, e.EventName,
+                    $"the hub has an event of that name already (from its receiver interface or another [HubSendEvent], the case not counting, or one the client names '{clientName}'). Declare each event once"));
+                continue;
+            }
+
+            var parameters = e.ArgumentTypes.Select((type, i) => new HubParameter
+            {
+                Name = e.ArgumentTypes.Count == 1 ? "payload" : "payload" + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Type = TypeRefBuilder.Build(type, registry),
+                // typeof() cannot say that an argument may be null.
+                IsNullable = false,
+                IsRequired = true,
+            }).ToList();
+
+            yield return new HubMethod
+            {
+                Name = clientName,
+                InvocationName = clientName == e.EventName ? null : e.EventName,
+                Parameters = parameters,
+                Filter = filter.ToMetadata(classDecision),
+            };
+        }
+    }
+
+    /// <summary>The client's name of a declared event, or null for a name that gives none.</summary>
+    private static string? ClientEventName(string eventName)
+    {
+        var name = new System.Text.StringBuilder();
+        var upper = true;
+        foreach (var c in eventName)
+        {
+            if (char.IsLetterOrDigit(c) || c == '_')
+            {
+                name.Append(upper ? char.ToUpperInvariant(c) : c);
+                upper = false;
+            }
+            else
+            {
+                upper = true;
+            }
+        }
+        return name.Length > 0 && (char.IsLetter(name[0]) || name[0] == '_') ? name.ToString() : null;
+    }
+
+    private static SignWeaveDiagnostic BuildSendEventDiagnostic(INamedTypeSymbol hub, string eventName, string why)
+        => new(
+            DiagnosticCatalog.HubSendEventNotApplied,
+            $"{hub.Name}.{eventName}",
+            $"[HubSendEvent(\"{eventName}\")] on hub '{hub.Name}' is not applied: {why}.");
+
+    private static SignWeaveDiagnostic BuildNoEventsDiagnostic(INamedTypeSymbol hub)
+        => new(
+            DiagnosticCatalog.HubWithoutEvents,
+            hub.Name,
+            $"Hub '{hub.Name}' declares no events: it is a plain Hub without [HubReceiver] and without [HubSendEvent], so its client "
+            + "has no event to subscribe to. An event it sends with Clients.*.SendAsync(\"name\", …) is not read from the hub's code. "
+            + "Derive the hub from Hub<TClient> with an interface of its events, name such an interface with [HubReceiver(typeof(…))], "
+            + "or declare each event with [HubSendEvent(\"name\", typeof(Payload))]. A hub that sends no events can say so with "
+            + "[HubReceiver] and an interface without methods.");
 
     private static IReadOnlyList<HubMethod> ExtractReceiverMethods(
         INamedTypeSymbol receiverInterface, TypeRegistry registry, FilterContext filter, FilterDecision classDecision)

@@ -504,7 +504,7 @@ public sealed class UnreferencedTypeTests
             }
             """);
 
-        Assert.Equal(["SW3002 FeedHub.Items", "SW3002 FeedHub.Ticks"], Reported(result));
+        Assert.Equal(["SW3002 FeedHub.Items", "SW3002 FeedHub.Ticks", "SW3006 FeedHub"], Reported(result));
         Assert.Equal(["A.Item", "Test.Tick"], TypeIds(result));
     }
 

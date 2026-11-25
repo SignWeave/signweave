@@ -2,7 +2,7 @@
 
 # Hub clients
 
-A hub gets a typed client: one method per hub method, and one `on…` method per method of the hub's receiver interface (`Hub<TClient>`, or `[HubReceiver(typeof(…))]` on a plain `Hub`).
+A hub gets a typed client: one method per hub method, and one `on…` method per event: a method of the hub's receiver interface (`Hub<TClient>`, or `[HubReceiver(typeof(…))]` on a plain `Hub`), or an event a `[HubSendEvent]` on the hub declares.
 
 **TypeScript.** `create<Hub>HubClient(connection)` wraps a SignalR `HubConnection` that you build and start. An `on…` method returns a function that ends the subscription.
 
@@ -77,7 +77,22 @@ What the hub clients do not cover yet is listed under [Streams](#streams) and in
 ## What is read from a hub
 
 - **The hub's methods:** the methods SignalR lets a client invoke: the public instance methods of the hub class and of its base classes up to `Hub`, generic and abstract ones too, an overridden method once. Not an override of a method of `object` (`ToString`) or of `Hub` (`OnConnectedAsync`), and no static, protected or internal method. `[ClientExclude]` leaves a method out of the client only; SignalR still calls it. A method that hides one of a base hub with `new` is a second method of that name for SignalR: see `SW3004` below.
-- **The events:** the methods of the receiver interface and of the interfaces it extends, `TClient` of `Hub<TClient>`, or the interface a `[HubReceiver(typeof(…))]` on the hub names ([ADR 0008](../adr/0008-signalr-hub-tclient-required.md)). A plain `Hub` without either gets a client without events; `[HubSendEvent]` is not read yet (#63).
+- **The events:** the methods of the receiver interface and of the interfaces it extends, `TClient` of `Hub<TClient>`, or the interface a `[HubReceiver(typeof(…))]` on the hub or a base hub names ([ADR 0008](../adr/0008-signalr-hub-tclient-required.md)). Next to them, or instead of them, each `[HubSendEvent("name", typeof(Payload), …)]` on the hub or a base hub is an event: the name the hub's `SendAsync` sends, with one parameter per type, in their order (none, one or several). The client's name is the event name with an upper-case first letter (`userJoined` is `onUserJoined`, `order-changed` is `onOrderChanged`); it subscribes under the event name. Such a parameter is never nullable, since `typeof` cannot say so. An event of a name the hub has already, or a name without a letter, is not applied (`SW3005`).
+- **A plain `Hub` that declares no events** (no `[HubReceiver]`, no `[HubSendEvent]`) gets a client without events, with warning `SW3006`. What it sends with `Clients.All.SendAsync("name", …)` is not read from its code. A hub that sends nothing says so with `[HubReceiver]` and an interface without methods.
+
+<!-- illustration: backend source that SignWeave reads -->
+```csharp
+[HubSendEvent("MessageReceived", typeof(ChatMessage))]
+[HubSendEvent("userJoined", typeof(string), typeof(int))]
+public class ChatHub : Hub
+{
+    public async Task Send(ChatMessage message)
+    {
+        await Clients.All.SendAsync("MessageReceived", message);
+        await Clients.All.SendAsync("userJoined", message.Author, 2);
+    }
+}
+```
 - **The route**, for the .NET façade: the literal path of `MapHub<THub>("/path")`. Another form of the call (a constant, an options overload, a route group) is not understood and gives a wrong URL (#64).
 - **The names on the wire:** a client invokes a hub method and subscribes to an event under the name SignalR knows it by: the name of its `[HubMethodName]`, else the C# name with an `Async` suffix it may have (SignalR strips nothing). SignalR reads the attribute on a hub method and on a method of the receiver interface alike, and inherited: an override without one is called by the name of the method it overrides. The client method keeps the C# name (or its `[ClientRename]`), with the target's casing and the `Async` suffix of .NET.
 - **Two hub methods of one name**, by overloading, by hiding a method of a base hub with `new`, or by a `[HubMethodName]` another method has (the case does not count), make SignalR refuse the hub when it is mapped, so the application does not start. None of them is in the client, and warning `SW3004` names them.
