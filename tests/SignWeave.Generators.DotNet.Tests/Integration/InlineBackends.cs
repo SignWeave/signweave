@@ -1459,4 +1459,107 @@ internal static class InlineBackends
             [HttpGet("filter")] public string[] Filtered(Filter filter) => [$"Filtered {filter.Page} {ModelState.IsValid}"];
         }
         """;
+
+    /// <summary>#229: services of a concrete type that an action takes without <c>[FromServices]</c>.</summary>
+    public const string Services = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.Extensions.DependencyInjection;
+        using Microsoft.Extensions.DependencyInjection.Extensions;
+        using Microsoft.Extensions.Hosting;
+
+        namespace Backend;
+
+        public sealed class Clock { public string Now => "noon"; }
+        public sealed class Dead { public string Name { get; set; } = "dead"; }
+        public sealed class Settings { public string Name { get; set; } = "settings"; }
+        public interface IStore { string Name { get; } }
+        public sealed class Store : IStore { public string Name { get; set; } = "store"; }
+        public sealed class Typed { public string Name => "typed"; }
+        public sealed class Made(string name) { public string Name => name; }
+        public sealed class Built { public string Name { get; set; } = "built"; }
+        public sealed class Tried { public string Name => "tried"; }
+        public sealed class Described { public string Name => "described"; }
+        public sealed class Api(System.Net.Http.HttpClient http) { public string Name => http is null ? "none" : "api"; }
+        public sealed class Worker : BackgroundService
+        {
+            public string Name { get; set; } = "worker";
+            protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+        }
+        public sealed class Keyed { public string Name { get; set; } = "keyed"; }
+        public class Repo<T> { public string Name => typeof(T).Name; }
+        public sealed class Helper { public string Name => "helper"; }
+        public sealed class Plain { public string Name { get; set; } = "plain"; }
+        public record Item(int Id);
+
+        public static class Registrations
+        {
+            // An extension method of the backend's own, as a project keeps its registrations.
+            public static IServiceCollection AddBackend(this IServiceCollection services)
+            {
+                services.AddScoped<Helper>();
+                return services;
+            }
+
+            // Nobody calls this one: what it registers is not in the container.
+            public static IServiceCollection AddUnused(this IServiceCollection services) => services.AddScoped<Dead>();
+        }
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddSingleton<Clock>();
+                services.AddScoped<IStore, Store>();
+                services.AddTransient(typeof(Typed));
+                services.AddSingleton(new Made("made"));
+                services.AddScoped<Built>(_ => new Built());
+                services.TryAddScoped<Tried>();
+                services.Add(new ServiceDescriptor(typeof(Described), typeof(Described), ServiceLifetime.Scoped));
+                services.AddHttpClient<Api>();
+                services.AddHostedService<Worker>();
+                services.AddKeyedSingleton<Keyed>("k");
+                services.AddScoped(typeof(Repo<>));
+                services.AddBackend();
+                services.AddSingleton<Settings>();
+                services.AddHttpContextAccessor();
+            }
+        }
+
+        [ApiController, Route("api/s")]
+        public class SvcController : ControllerBase
+        {
+            [HttpGet("clock")] public string[] Clock(Clock clock, int n) => [$"Clock {clock.Now} {n}"];
+            [HttpPost("clock")] public string[] ClockAndBody(Clock clock, Item item) => [$"ClockAndBody {clock.Now} {item.Id}"];
+            [HttpPost("store")] public string[] Store(Store store) => [$"Store {store.Name}"];
+            [HttpPost("typed")] public string[] Typed(Typed typed) => [$"Typed {typed.Name}"];
+            [HttpPost("made")] public string[] Made(Made made) => [$"Made {made.Name}"];
+            [HttpPost("built")] public string[] Built(Built built) => [$"Built {built.Name}"];
+            [HttpPost("tried")] public string[] Tried(Tried tried) => [$"Tried {tried.Name}"];
+            [HttpPost("described")] public string[] Described(Described described) => [$"Described {described.Name}"];
+            [HttpPost("api")] public string[] Api(Api api) => [$"Api {api.Name}"];
+            [HttpPost("http")] public string[] Http(System.Net.Http.HttpClient http) => [$"Http {http is not null}"];
+            [HttpPost("worker")] public string[] Worker(Worker worker) => [$"Worker {worker.Name}"];
+            [HttpPost("keyed")] public string[] Keyed(Keyed keyed) => [$"Keyed {keyed.Name}"];
+            [HttpPost("keyed-named")] public string[] KeyedNamed([FromKeyedServices("k")] Keyed keyed) => [$"KeyedNamed {keyed.Name}"];
+            [HttpPost("repo")] public string[] Repo(Repo<Item> repo) => [$"Repo {repo.Name}"];
+            [HttpPost("helper")] public string[] Helper(Helper helper) => [$"Helper {helper.Name}"];
+            [HttpPost("plain")] public string[] Plain(Plain plain) => [$"Plain {plain.Name}"];
+            [HttpPost("explicit")] public string[] Explicit([FromBody] Built built) => [$"Explicit {built.Name}"];
+            [HttpPost("dead")] public string[] Dead(Dead dead) => [$"Dead {dead.Name}"];
+            [HttpPost("settings")] public string[] Settings(Settings settings) => [$"Settings {settings.Name}"];
+            [HttpPost("accessor")] public string[] Accessor(IHttpContextAccessor accessor) => [$"Accessor {accessor.HttpContext is not null}"];
+            [HttpPost("file")] public string[] File(IFormFile file) => [$"File {file.FileName}"];
+            [HttpPost("files")] public string[] Files(IFormFileCollection files) => [$"Files {files.Count}"];
+            [HttpPost("fields")] public string[] Fields(IFormCollection fields) => [$"Fields {fields.Count}"];
+        }
+
+        [Route("plain/s")]
+        public class PlainSvcController : ControllerBase
+        {
+            [HttpGet("built")] public string[] Built(Built built, int n) => [$"Built {built.Name} {n}"];
+            [HttpGet("clock")] public string[] Clock(Clock clock, int n) => [$"Clock {clock.Now} {n}"];
+            [HttpGet("made")] public string[] Made(Made made, int n) => [$"Made {made?.Name} {n}"];
+        }
+        """;
 }

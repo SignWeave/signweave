@@ -26,9 +26,11 @@ internal static class RestExtractor
         ICollection<SignWeaveDiagnostic>? diagnostics = null,
         ICollection<string>? httpJsonOperations = null,
         AppResponses? appResponses = null,
-        bool suppressAsyncSuffix = true)
+        bool suppressAsyncSuffix = true,
+        ServiceRegistrations? services = null)
     {
         appResponses ??= AppResponses.None;
+        services ??= ServiceRegistrations.None;
         // Apply filter: skip excluded controllers entirely.
         var decision = filter.Resolve(controller);
         if (!decision.IsIncluded)
@@ -58,7 +60,7 @@ internal static class RestExtractor
             // other actions are reports nothing.
             var reported = new List<SignWeaveDiagnostic>();
             var operationLabel = $"{name}.{member.Name}";
-            var built = TryBuildOperation(member, controller, registry, routes, routePrefix, filter, decision, appResponses,
+            var built = TryBuildOperation(member, controller, registry, routes, routePrefix, filter, decision, appResponses, services,
                 report: (descriptor, message) => reported.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
             if (built is var (operation, writesBody, isRenamed))
             {
@@ -366,6 +368,7 @@ internal static class RestExtractor
         FilterContext filter,
         FilterDecision classDecision,
         AppResponses appResponses,
+        ServiceRegistrations services,
         Action<SignWeaveDescriptor, string>? report)
     {
         // ResponseMerger and BuildResponses only ever report merged bodies (SW2004).
@@ -500,6 +503,8 @@ internal static class RestExtractor
         // What is reported for an inferred body, once it is known that the operation stays.
         var unfilled = new List<string>();
         var reportedPlaceholders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // The injected services whose type a request could supply as well (#229).
+        var injectedData = new List<IParameterSymbol>();
         // The headers the parameters so far are sent as (#240). A header's name has no case.
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -507,6 +512,16 @@ internal static class RestExtractor
         {
             if (form?.Parameters.Contains(param) == true || ServerOnlyFilter.IsServerOnly(param) || ServerOnlyFilter.IsInjectedService(param))
                 continue;
+
+            // A service of a concrete type, which the container knows by its registration (#229).
+            if (ServerOnlyFilter.IsRegisteredService(param, isApiController, services, out var doubt, out var couldBeBody))
+            {
+                if (couldBeBody)
+                    injectedData.Add(param);
+                continue;
+            }
+            if (doubt is not null)
+                report?.Invoke(DiagnosticCatalog.ServiceNotProven, doubt);
 
             // [FromBody]?
             if (HasAttribute(param, FromBodyAttributeFullName))
@@ -689,6 +704,19 @@ internal static class RestExtractor
                 IsNullable = NullabilityAnalyzer.IsNullable(param) && !NullabilityAnalyzer.IsExplicitlyRequired(param),
                 DefaultValue = param.HasExplicitDefaultValue ? param.ExplicitDefaultValue : null,
             });
+        }
+
+        // A registered type that could have been the body, in an operation that has none: the
+        // injection is said, so that a registration that does not hold is seen (#229). Next to
+        // a body it is no candidate: the framework does not start with two.
+        if (body is null && form is null && injectedData is [var injected, ..])
+        {
+            report?.Invoke(
+                DiagnosticCatalog.ServiceNotProven,
+                $"'{injected.Name}' ({injected.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}) is registered as a service, "
+                + "so the framework injects it and the operation has no request body. "
+                + "The type could be read from a body as well (it has a constructor without parameters and members a request can set); "
+                + "if a request supplies it, put [FromBody] on the parameter. With [FromServices] the injection is said in the source, and this warning goes.");
         }
 
         // A body on GET or HEAD (#172). The framework reads it, a browser cannot send it: fetch

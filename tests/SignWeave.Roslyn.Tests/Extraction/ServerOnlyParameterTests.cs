@@ -64,6 +64,9 @@ public sealed class ServerOnlyParameterTests
     [InlineData("[HttpPost] public int Post(IClock clock, Item item) => 1;", "", true)]
     [InlineData("[HttpPost] public int Post(Item item, ClockBase clock) => 1;", "", true)]
     [InlineData("[HttpGet(\"{clock}\")] public int Get(IClock? clock, int n) => 1;", "n", false)]
+    // An interface of Microsoft.AspNetCore.Http that is no form type is a service like any other.
+    [InlineData("[HttpPost] public int Post(IHttpContextAccessor accessor, Item item) => 1;", "", true)]
+    [InlineData("[HttpGet] public int Get(IHttpContextAccessor accessor, int n) => 1;", "n", false)]
     // A type the serializer can create is a parameter: a collection interface, a polymorphic base.
     [InlineData("[HttpPost] public int Post(System.Collections.Generic.IReadOnlyList<int> ids) => 1;", "", true)]
     [InlineData("[HttpPost] public int Post(System.Collections.Generic.IDictionary<string, int> map) => 1;", "", true)]
@@ -74,7 +77,7 @@ public sealed class ServerOnlyParameterTests
     [InlineData("[HttpPost] public int Post([FromBody] IClock clock) => 1;", "", true)]
     // No service either, but an object no header carries (#240, SW2050).
     [InlineData("[HttpGet] public int Get([FromHeader(Name = \"X-Clock\")] IClock clock, int n) => 1;", "n", false)]
-    // A concrete class is not told from a contract; the container's registrations are not read.
+    // A concrete class that nothing registers is the body (RegisteredServiceTests has the registered ones).
     [InlineData("[HttpPost] public int Post(Clock clock) => 1;", "", true)]
     public void An_Interface_Or_Abstract_Class_Without_A_Source_Is_A_Service(string action, string parameters, bool hasBody)
     {

@@ -89,6 +89,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor HeaderNotSettableInBrowser =
         new("SW2051", "A [FromHeader] parameter names a header a browser does not let a page set");
 
+    public static readonly DiagnosticDescriptor ServiceNotProven =
+        new("SW2052", "A parameter may be a service the container injects, but nothing proves it; it stays a parameter of the client method");
+
     public static readonly DiagnosticDescriptor HubCancellationToken =
         new("SW3001", "CancellationToken on a hub method that does not return a stream");
 
@@ -163,6 +166,7 @@ public static class DiagnosticCatalog
         ConventionalRouteNotRead,
         HeaderParameterOmitted,
         HeaderNotSettableInBrowser,
+        ServiceNotProven,
         HubCancellationToken,
         HubStreamResult,
         HubStreamParameter,

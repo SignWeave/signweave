@@ -168,3 +168,47 @@ This was not solved here (#214). Until it was, a backend that kept the automatic
 - **Empty error arms gain an optional body** for a backend with `AddProblemDetails()` and `UseStatusCodePages()`: `{ status: 404 }` becomes `{ status: 404; body?: ProblemDetails }`, `NotFound` becomes `NotFound(ProblemDetails? Value)`. Code that built or matched the case without a value has to change.
 - **Out of scope:** policies registered by name are not resolved; `MapControllers().AllowAnonymous()`, authorization on a route group that is made in another method, and custom `IAuthorizationPolicyProvider`s are not read; `UseExceptionHandler()` with ProblemDetails declares no status and stays for a global declaration (section 1); the order of the middleware pipeline is not read.
 - **SignalR hubs are not covered.**
+
+## Addendum (2026-11-25): the container's registrations are read the same way (#229)
+
+Which parameter of an action is a service is another thing a backend says once, outside its actions: in its container. Since .NET 7 a registered service needs no `[FromServices]`. #231 took an interface or an abstract class for a service, since nothing can create one from a request; a concrete class (`AppDbContext db`, `OrderService orders`) was still taken for the body.
+
+`RegisteredServiceBindingTests` asks a hosted backend, with ApiExplorer as the witness of what a request supplies:
+
+| Registration | A parameter of that type without an attribute, under `[ApiController]` |
+|---|---|
+| `AddScoped<T>()`, `AddTransient`, `AddSingleton`, with a factory, with an instance, `typeof(T)`, `TryAdd…`, `Add(new ServiceDescriptor(typeof(T), …))` | injected; no parameter of the request |
+| in an extension method of the backend's own that the startup code calls (`services.AddBackend()`) | injected |
+| in a method nobody calls | the body: the registration is not in the container |
+| `AddSingleton<Settings>()`, where `Settings` has settable members and a constructor without parameters | injected: the container is asked first, whatever the type looks like |
+| `AddHttpContextAccessor()`, for `IHttpContextAccessor` | injected |
+| none, for `IFormFile`, `IFormFileCollection`, `IFormCollection` | the request's form (ApiExplorer: `FormFile`) |
+| none, for `IQueryCollection`, `IHeaderDictionary`, `IRequestCookieCollection` | the body, which nothing can read: MVC has no binder for them |
+| `AddScoped(typeof(Repo<>))`, for `Repo<Item>` | injected |
+| `AddHttpClient<T>()`, for `T` and for `HttpClient` | injected |
+| `AddScoped<IStore, Store>()`, for `Store` | the body: the container resolves `IStore`, not `Store` |
+| `AddHostedService<T>()`, for `T` | the body: registered as `IHostedService` |
+| `AddKeyedSingleton<T>("k")`, for `T` | the body; injected with `[FromKeyedServices("k")]` |
+| none | the body |
+| any, with `[FromBody]` on the parameter | the body: the attribute decides |
+| any, with `ApiBehaviorOptions.DisableImplicitFromServicesParameters = true` | the body |
+
+On a controller without `[ApiController]` nothing is injected without an attribute: the binder creates an object of the type itself and fills it from the request (`Built built` gets `?Name=q`), and the action fails where it cannot create one.
+
+1. **Detection:** `ServiceRegistrationDetector` reads the registration calls in the code that runs when the backend starts: the program (top-level statements or `Main`), the methods of a class named `…Startup`, and every method, local function and constructor of the source those call or name as a method group, across the projects the backend references, each with its own semantic model. A registration in an extension method of the backend's own is found through the call of that method.
+   - **A registration in a method nobody calls does not count.** The first version of this change read every registration call of the source; an unused `AddUnused(this IServiceCollection s) => s.AddScoped<Dto>()` then took the body away from an action that reads `Dto` from it.
+   - **A condition around a registration is not evaluated:** the registration counts. A call through an interface or through a delegate that comes from elsewhere is not followed.
+   - **A project without a program and without a startup class** is a library whose registration methods another project calls: there every method counts.
+   - A call counts by what it binds to (a method that adds to an `IServiceCollection`, or of `ServiceDescriptor`), and by its name where the semantic model cannot bind it. The service type is the first type argument, written or inferred, or the first `typeof`.
+   - The Entity Framework Core methods are read by their names (`AddDbContext`, `AddDbContextPool`, `AddDbContextFactory`, `AddPooledDbContextFactory`), without a hosted proof: the package is no reference of the tests.
+2. **A registered type is server-only where the framework injects it:** under `[ApiController]`, for a parameter that names no source and whose type MVC calls complex. It is in no client method, like every server-only parameter.
+3. **Nothing is guessed.** What the source does not prove stays what it was, a parameter of the request, as the framework reads it when the type is not registered. Where the parameter may be meant as a service, the new warning `SW2052` says so and why: registered under another type, as a hosted service or under a key; registered, on a controller without `[ApiController]` or with the injection turned off; or not registered as far as the source says, and of a shape a request cannot fill (it derives from `DbContext`, or a parameter of its constructors is no property of it). "Looks like a service" is kept that narrow on purpose: a name (`…Service`) or a missing setter proves nothing.
+4. **An injection that could be a mistake is said.** A parameter that is left out because its type is registered is reported with `SW2052` where all of this holds: the operation has no request body and no form; the type is a class of the backend's source with a constructor without parameters and a member a request can set, so a body could fill it; and it is no `DbContext`. That is the one place where a registration that does not hold at run time (one under a condition, one in a method that is reached and never executed) would take a body away without anyone being told.
+   - **Not for every injected service.** A warning for every parameter that would otherwise have been the body was tried on a typical backend: a context, a repository and a service injected into `GET`, `DELETE` and `POST` actions without a body got one warning per action, for parameters nobody could mistake for a body. A service class has a constructor that takes its dependencies and no settable members, and none of these is reported; neither is a service next to a real body, where the framework would not start if the type were not registered. The sample backends inject nothing into their actions and get no warning either way.
+5. **Registrations that are seen and cannot be read are reported once per run,** with `SW2052` and the subject `services`: a registration whose type is in a variable (`AddScoped(type)`, `new ServiceDescriptor(type, …)`), and assembly scanning (`Scan(…)`). What was read may then be incomplete; `[FromServices]` on a parameter is the fix. A registration made by a package's own method (`AddIdentity`, `AddMediatR`) is not reported: every backend has such calls, and what they register is seldom a parameter of an action.
+6. **No config key.** The other settings of this record have one that replaces detection. Here the source has the override already, and it is exact per parameter: `[FromServices]` says "injected", an attribute that names a source says "from the request", and either ends the warning. A list of service types in `signweave.yaml` would say the first again, further away from the action. *(There was no such list before this change either; the explicit list is the framework's own types in `ServerOnlyFilter`, which is unchanged.)*
+7. **`DisableImplicitFromServicesParameters` is read** wherever it is assigned: `true` turns the rule off, a value that is no constant is not known, and both keep the parameter with `SW2052`.
+8. **Of the interfaces of `Microsoft.AspNetCore.Http` only the form types are request data** (`IFormFile`, `IFormFileCollection`, `IFormCollection`). #231 exempted the whole namespace from "an interface without a source is a service", so `IHttpContextAccessor` was taken for the body. It is a service now, like every other interface there.
+
+- **Breaking for a client that had such a parameter:** the method loses it, and where the service was the operation's only "body" the operation changes its shape: it has no body, so under the default `responses.invalidModelState` it loses the 400 arm a body gives, and a method whose only other arm is the success returns its value where it returned a status-discriminated result. The service's type, and the types only it referenced, are no longer generated. On `GET` such an operation was left out of the TypeScript family (`SW2013`) and is back.
+- **Not seen:** a package's own registration method, a third-party container, a registration in a referenced assembly without source. Hub methods, into which SignalR injects services as well, are not covered.

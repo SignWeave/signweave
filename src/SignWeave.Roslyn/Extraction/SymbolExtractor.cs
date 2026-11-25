@@ -110,6 +110,20 @@ public static class SymbolExtractor
             ? Analysis.AppResponsesDetector.Detect(compilation, options.Config?.Responses, warnings)
             : Analysis.AppResponses.None;
 
+        // The services the container injects into an action without [FromServices] (#229).
+        var services = discovery.Controllers.Count > 0
+            ? Analysis.ServiceRegistrationDetector.Detect(compilation)
+            : Analysis.ServiceRegistrations.None;
+        if (services.Unread.Count > 0)
+        {
+            warnings.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.ServiceNotProven,
+                "services",
+                $"The backend registers services in a way that is not read ({string.Join(", ", services.Unread)}): the type is in a variable, or types are found by scanning assemblies. "
+                + "The registrations that were read may be incomplete, so a service of a concrete class that an action takes without an attribute may be taken for a parameter of the request. "
+                + "Mark such a parameter [FromServices]."));
+        }
+
         // A global arm's body is a response type like any other, although no action names it.
         var globalArmTypes = appResponses.Global.Where(g => g.Type is not null).SelectMany(g => CollectNamedTypes(g.Type!)).ToList();
         // The walk starts from every action and hub method, whatever the target leaves out: the
@@ -129,7 +143,8 @@ public static class SymbolExtractor
         var restBySource = discovery.Controllers
             .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(
                 c, registry, filter, lowercaseUrls, warnings, httpJsonOperations, appResponses,
-                suppressAsyncSuffix: options.Config?.RouteOptions?.SuppressAsyncSuffixInActionNames ?? true)))
+                suppressAsyncSuffix: options.Config?.RouteOptions?.SuppressAsyncSuffixInActionNames ?? true,
+                services: services)))
             .Where(r => r.Resource is not null)
             .Select(r => (r.SourceName, Resource: r.Resource!))
             // A controller left without operations for this target emits no client at all (#118).
