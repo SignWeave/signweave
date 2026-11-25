@@ -109,3 +109,11 @@ Only `MapHub<T>("literal")` with one argument was read; every other form fell ba
 8. **Only the code that runs at startup counts,** found as the service registrations are (ADR 0032, section 9): the program, a class named `…Startup`, the methods they call. A `MapHub` in a method nobody calls mapped nothing, and an earlier one of them won over the call that runs.
 9. **A route builder is followed only where that is sound.** A call of the framework that returns the builder it is called on (a convention: `RequireAuthorization()`, `WithMetadata(…)`) passes it on; `MapGroup` of the framework adds its prefix; a helper of the backend is read through its body where that is one returned expression, with the call's arguments for its parameters; any other call is `SW3007`. A local is followed to its initializer only where it is never assigned again. The lambda of `UseEndpoints` stands for the builder it is called on, the lambda of a branch `Map("/path", …)` adds the branch's path; another lambda (`MapWhen`) is `SW3007`.
 7. **`UsePathBase` is not read:** the path without the base reaches the hub.
+
+## Addendum (2026-11-25): a hub's URL in the façade's options (#79)
+
+The façade built each hub's URL as `BaseAddress` plus the path that was read, with no way to change it for one hub: a path the detector cannot read (#64), a path from configuration, a hub on another host or behind a reverse proxy's prefix. The TypeScript family has the caller build the connection with the URL (`create<Hub>HubClient(connection)`), or take it as `url` (`use<Hub>Hub`), so it has nothing to add.
+
+1. **`HubClientOptions` gains `string? Path` and `Uri? Url`** (generated-output addition). The URL is `Url` (a relative one resolved against `BaseAddress`), else `BaseAddress` and `Path ?? <the path that was read>`, joined with one `/`; a path segment of `BaseAddress` stays. The defaults are null, so a façade without them connects as before. The token and the other per-hub options apply to every URL alike.
+2. **A hub whose path was not read (`SW3007`)** throws when its connection is built unless one of the two is set, and the message names them.
+3. **Not added:** a hub-to-path key in `signweave.yaml`. The option is set where the client is configured, which is where the URL of a deployment is known.

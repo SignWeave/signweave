@@ -74,6 +74,8 @@ An operation that declares one response returns its value and throws an `HttpReq
 | `ConfigureAllHubs` | Changes the `IHubConnectionBuilder` of every hub. |
 {{~ end ~}}
 {{~ for name in hubs ~}}
+| `{{ name }}Hub.Path` | The path of `Hubs.{{ name }}` behind `BaseAddress`, in place of the one read from the backend's `MapHub` call. |
+| `{{ name }}Hub.Url` | The URL of `Hubs.{{ name }}`, in place of `BaseAddress` and the path: for a hub on another host or behind another prefix. |
 | `{{ name }}Hub.AutoReconnect` | `true` by default: the connection of `Hubs.{{ name }}` reconnects by itself (`WithAutomaticReconnect()`). |
 | `{{ name }}Hub.Configure` | Changes the `IHubConnectionBuilder` of that hub. It runs before `ConfigureAllHubs`. |
 {{~ end ~}}

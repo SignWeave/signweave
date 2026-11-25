@@ -73,6 +73,9 @@ public sealed class OptionsEmitterTests
         var occurrences = System.Text.RegularExpressions.Regex.Matches(file.Contents, "public sealed class HubClientOptions").Count;
         Assert.Equal(1, occurrences);
         Assert.Contains("public bool AutoReconnect { get; set; } = true;", file.Contents);
+        // #79: the hub's URL, in place of the one that was read.
+        Assert.Contains("public string? Path { get; set; }", file.Contents);
+        Assert.Contains("public global::System.Uri? Url { get; set; }", file.Contents);
         Assert.Contains("public global::System.Action<global::Microsoft.AspNetCore.SignalR.Client.IHubConnectionBuilder>? Configure { get; set; }", file.Contents);
     }
 

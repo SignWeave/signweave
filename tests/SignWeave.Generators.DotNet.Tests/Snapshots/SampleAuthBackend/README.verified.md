@@ -59,6 +59,8 @@ An operation that declares one response returns its value and throws an `HttpReq
 | `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the naming policy and the enum format SignWeave read from the backend, so most projects leave this alone. |
 | `ConfigureHttpClient` | Changes the `HttpClient` after it is created: a timeout, default headers such as an API key. |
 | `ConfigureAllHubs` | Changes the `IHubConnectionBuilder` of every hub. |
+| `NotificationsHub.Path` | The path of `Hubs.Notifications` behind `BaseAddress`, in place of the one read from the backend's `MapHub` call. |
+| `NotificationsHub.Url` | The URL of `Hubs.Notifications`, in place of `BaseAddress` and the path: for a hub on another host or behind another prefix. |
 | `NotificationsHub.AutoReconnect` | `true` by default: the connection of `Hubs.Notifications` reconnects by itself (`WithAutomaticReconnect()`). |
 | `NotificationsHub.Configure` | Changes the `IHubConnectionBuilder` of that hub. It runs before `ConfigureAllHubs`. |
 

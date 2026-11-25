@@ -24,7 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **New warning `SW3009`:** a hub mapped at several paths; the façade uses the first call in the source.
   - A group from a helper of the backend (`app.MapApi().MapHub<T>(…)`) and a branch (`app.Map("/branch", b => b.UseEndpoints(…))`) add their prefixes; a local builder assigned twice is `SW3007`.
   - All three are reported for .NET targets only and can fail a run with `--warnings-as-errors` or a baseline.
-  - **To adapt:** map such a hub with a constant path.
+  - **To adapt:** map such a hub with a constant path, or set its URL in the options (#79, below).
+
+### Added
+- `dotnet`: a hub's URL in the façade's options, `<Hub>Hub.Path` and `<Hub>Hub.Url` of `HubClientOptions` (ADR 0008, addendum). `Path` replaces the path read from the backend's `MapHub` call, behind `BaseAddress`; `Url` replaces both, for a hub on another host or behind a reverse proxy's prefix. Without them the façade connects as before. A hub whose path could not be read (`SW3007`) needs one of them. The TypeScript family takes the URL from the caller already. (#79)
+
 
 ## [1.0.0-beta.2] - 2026-11-25
 

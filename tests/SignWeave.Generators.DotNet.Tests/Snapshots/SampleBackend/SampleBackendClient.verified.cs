@@ -106,7 +106,7 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
 
     private OrderTrackingHubClient BuildOrderTracking()
     {
-        var url = _options.BaseAddress!.AbsoluteUri.TrimEnd('/') + "/hubs/order-tracking";
+        var url = HubUrl(_options.OrderTrackingHub, () => "/hubs/order-tracking");
         var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()
             .WithUrl(url, opts =>
             {
@@ -122,6 +122,14 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
         _options.OrderTrackingHub.Configure?.Invoke(builder);
         _options.ConfigureAllHubs?.Invoke(builder);
         return new OrderTrackingHubClient(builder.Build());
+    }
+
+    private string HubUrl(HubClientOptions hub, global::System.Func<string> detectedPath)
+    {
+        if (hub.Url is not null)
+            return hub.Url.IsAbsoluteUri ? hub.Url.AbsoluteUri : new global::System.Uri(_options.BaseAddress!, hub.Url).AbsoluteUri;
+        var path = hub.Path ?? detectedPath();
+        return _options.BaseAddress!.AbsoluteUri.TrimEnd('/') + "/" + path.TrimStart('/');
     }
 
     public async global::System.Threading.Tasks.ValueTask DisposeAsync()

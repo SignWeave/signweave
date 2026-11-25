@@ -189,16 +189,12 @@ internal static class FacadeEmitter
         {
             sb.Append("    private ").Append(hub.Name).Append("HubClient Build").Append(hub.Name).AppendLine("()");
             sb.AppendLine("    {");
-            if (hub.RoutePath is null)
-            {
-                // The path of the hub's MapHub call could not be read (SW3007): no URL is guessed.
-                sb.Append("        throw new global::System.InvalidOperationException(\"The path of hub ").Append(hub.Name)
-                  .AppendLine(" could not be read from the backend's MapHub call (warning SW3007).\");");
-                sb.AppendLine("    }");
-                sb.AppendLine();
-                continue;
-            }
-            sb.Append("        var url = _options.BaseAddress!.AbsoluteUri.TrimEnd('/') + \"").Append(hub.RoutePath).AppendLine("\";");
+            // The options' Url, else BaseAddress and the options' Path or the path that was read
+            // (#79). Where the path could not be read (SW3007), no URL is guessed (#64).
+            var detected = hub.RoutePath is null
+                ? $"throw new global::System.InvalidOperationException(\"The path of hub {hub.Name} could not be read from the backend's MapHub call (warning SW3007): set {hub.Name}Hub.Path or {hub.Name}Hub.Url in the options.\")"
+                : $"\"{hub.RoutePath}\"";
+            sb.Append("        var url = HubUrl(_options.").Append(hub.Name).Append("Hub, () => ").Append(detected).AppendLine(");");
             sb.AppendLine("        var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()");
             sb.AppendLine("            .WithUrl(url, opts =>");
             sb.AppendLine("            {");
@@ -214,6 +210,18 @@ internal static class FacadeEmitter
             sb.Append("        _options.").Append(hub.Name).AppendLine("Hub.Configure?.Invoke(builder);");
             sb.AppendLine("        _options.ConfigureAllHubs?.Invoke(builder);");
             sb.Append("        return new ").Append(hub.Name).AppendLine("HubClient(builder.Build());");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+        }
+
+        if (model.Hubs.Count > 0)
+        {
+            sb.AppendLine("    private string HubUrl(HubClientOptions hub, global::System.Func<string> detectedPath)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        if (hub.Url is not null)");
+            sb.AppendLine("            return hub.Url.IsAbsoluteUri ? hub.Url.AbsoluteUri : new global::System.Uri(_options.BaseAddress!, hub.Url).AbsoluteUri;");
+            sb.AppendLine("        var path = hub.Path ?? detectedPath();");
+            sb.AppendLine("        return _options.BaseAddress!.AbsoluteUri.TrimEnd('/') + \"/\" + path.TrimStart('/');");
             sb.AppendLine("    }");
             sb.AppendLine();
         }

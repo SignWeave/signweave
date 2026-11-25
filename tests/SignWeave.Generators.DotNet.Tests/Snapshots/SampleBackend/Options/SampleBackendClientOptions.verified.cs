@@ -22,6 +22,18 @@ public sealed class SampleBackendClientOptions
 
 public sealed class HubClientOptions
 {
+    /// <summary>
+    /// The hub's path behind <c>BaseAddress</c>, in place of the one read from the backend's
+    /// <c>MapHub</c> call. Null: the path that was read.
+    /// </summary>
+    public string? Path { get; set; }
+
+    /// <summary>
+    /// The hub's URL, in place of <c>BaseAddress</c> and <see cref="Path"/>; a relative one is
+    /// resolved against <c>BaseAddress</c>. Null: <c>BaseAddress</c> and the path.
+    /// </summary>
+    public global::System.Uri? Url { get; set; }
+
     public bool AutoReconnect { get; set; } = true;
     public global::System.Action<global::Microsoft.AspNetCore.SignalR.Client.IHubConnectionBuilder>? Configure { get; set; }
 }

@@ -97,7 +97,7 @@ public sealed class SampleAuthBackendHubClients : global::System.IAsyncDisposabl
 
     private NotificationsHubClient BuildNotifications()
     {
-        var url = _options.BaseAddress!.AbsoluteUri.TrimEnd('/') + "/hubs/notifications";
+        var url = HubUrl(_options.NotificationsHub, () => "/hubs/notifications");
         var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()
             .WithUrl(url, opts =>
             {
@@ -113,6 +113,14 @@ public sealed class SampleAuthBackendHubClients : global::System.IAsyncDisposabl
         _options.NotificationsHub.Configure?.Invoke(builder);
         _options.ConfigureAllHubs?.Invoke(builder);
         return new NotificationsHubClient(builder.Build());
+    }
+
+    private string HubUrl(HubClientOptions hub, global::System.Func<string> detectedPath)
+    {
+        if (hub.Url is not null)
+            return hub.Url.IsAbsoluteUri ? hub.Url.AbsoluteUri : new global::System.Uri(_options.BaseAddress!, hub.Url).AbsoluteUri;
+        var path = hub.Path ?? detectedPath();
+        return _options.BaseAddress!.AbsoluteUri.TrimEnd('/') + "/" + path.TrimStart('/');
     }
 
     public async global::System.Threading.Tasks.ValueTask DisposeAsync()

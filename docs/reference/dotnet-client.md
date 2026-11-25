@@ -81,12 +81,14 @@ A method of a REST client or of a hub client has the name of its action or hub m
 | `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the property naming policy and the enum format SignWeave read from the backend. |
 | `ConfigureHttpClient` | Changes the `HttpClient` after it is created: a timeout, default headers such as an API key. |
 | `ConfigureAllHubs` | Changes the `IHubConnectionBuilder` of every hub. |
+| `<Hub>Hub.Path` | The hub's path behind `BaseAddress`, in place of the path read from the backend's `MapHub` call. With or without a leading `/`. |
+| `<Hub>Hub.Url` | The hub's URL, in place of `BaseAddress` and the path: for a hub on another host or behind a prefix of its own. A relative URL is resolved against `BaseAddress`. |
 | `<Hub>Hub.AutoReconnect` | `true` by default: that hub's connection uses SignalR's `WithAutomaticReconnect()`. |
 | `<Hub>Hub.Configure` | Changes the `IHubConnectionBuilder` of that hub. It runs before `ConfigureAllHubs`. |
 
 - **Cookies and API keys** have no option of their own; set them in `ConfigureHttpClient` and in a hub's `Configure`.
 - **The message handler is fixed:** the façade creates its `HttpClient` on an `HttpClientHandler` itself. `IHttpClientFactory` and handlers of your own cannot be plugged in yet (#89). The per-controller clients (`new OrdersClient(httpClient)`) are public and take any `HttpClient`.
-- **A hub's URL** is the base address plus the path of the hub's `MapHub<T>(…)` call, with the prefixes of its route groups ([what is read](hub-clients.md#what-is-read-from-a-hub)). Where that path cannot be read (`SW3007`), building the hub's connection throws. It cannot be changed per hub yet (#79).
+- **A hub's URL** is the base address plus the path of the hub's `MapHub<T>(…)` call, with the prefixes of its route groups ([what is read](hub-clients.md#what-is-read-from-a-hub)). `<Hub>Hub.Url` replaces both, `<Hub>Hub.Path` the path; a path segment of `BaseAddress` (`https://host/app/`) stays in front of the path. Where the path cannot be read (`SW3007`) and neither option is set, building the hub's connection throws and names the two options.
 - Every method takes a `CancellationToken` as its last parameter.
 
 ## What the project needs
