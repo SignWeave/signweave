@@ -19,6 +19,8 @@ public static class RunExamples
         await using var services = Setup.AddNotebook(new ServiceCollection(), backend).BuildServiceProvider();
         var injected = services.GetRequiredService<INotebookClient>();
         Expect(await Setup.ShowStatusAsync(injected) == "Version 1.4.0, 0 notes", "the first call");
+        await using (var handled = Setup.AddNotebookWithHandlers(new ServiceCollection(), backend).BuildServiceProvider())
+            Expect(await Setup.ShowStatusAsync(handled.GetRequiredService<INotebookClient>()) == "Version 1.4.0, 0 notes", "a handler of IHttpClientFactory");
         await using var anonymous = Setup.CreateClient(backend);
         Expect(await Responses.FindNoteAsync(anonymous, 1).ContinueWith(t => t.Exception?.InnerException?.Message) == "Sign in first.", "the 401 arm");
 

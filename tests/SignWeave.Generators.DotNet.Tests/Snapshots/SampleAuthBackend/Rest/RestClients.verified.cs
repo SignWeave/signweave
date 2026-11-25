@@ -47,6 +47,13 @@ public sealed class AuthClient : IAuthClient
 {
     private readonly global::System.Net.Http.HttpClient _http;
     private readonly global::System.Text.Json.JsonSerializerOptions _json;
+    private readonly RestRequests? _requests;
+
+    internal AuthClient(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions json, RestRequests requests)
+        : this(http, json)
+    {
+        _requests = requests;
+    }
 
     public AuthClient(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions? json = null)
     {
@@ -61,6 +68,8 @@ public sealed class AuthClient : IAuthClient
         var content = new global::System.Net.Http.ByteArrayContent(global::System.Array.Empty<byte>());
         content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
+        if (this._requests is not null)
+            await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
@@ -78,6 +87,8 @@ public sealed class AuthClient : IAuthClient
         var content = new global::System.Net.Http.ByteArrayContent(global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, _json));
         content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
+        if (this._requests is not null)
+            await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
@@ -187,6 +198,13 @@ public sealed class NotificationsClient : INotificationsClient
 {
     private readonly global::System.Net.Http.HttpClient _http;
     private readonly global::System.Text.Json.JsonSerializerOptions _json;
+    private readonly RestRequests? _requests;
+
+    internal NotificationsClient(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions json, RestRequests requests)
+        : this(http, json)
+    {
+        _requests = requests;
+    }
 
     public NotificationsClient(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions? json = null)
     {
@@ -198,7 +216,10 @@ public sealed class NotificationsClient : INotificationsClient
     {
         var path = "notifications";
         var url = path;
-        var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
+        var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
+        if (this._requests is not null)
+            await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
+        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
@@ -256,6 +277,37 @@ public sealed class NotificationsClient : INotificationsClient
         }
     }
 
+}
+
+/// <summary>Prepares the requests of the façade's REST clients: the bearer token, and the base address where the client has none.</summary>
+internal sealed class RestRequests
+{
+    private readonly global::System.Uri? _baseAddress;
+    private readonly global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task<string?>>? _accessTokenProvider;
+
+    public RestRequests(global::System.Uri? baseAddress, global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task<string?>>? accessTokenProvider)
+    {
+        _baseAddress = baseAddress;
+        _accessTokenProvider = accessTokenProvider;
+    }
+
+    /// <summary>
+    /// An absolute URL from the base address, if one was given; the token as the
+    /// <c>Authorization</c> header, asked for each request, unless the request has one (a
+    /// header parameter). It wins over a default header of the client, which a token of null
+    /// or empty leaves in place.
+    /// </summary>
+    public async global::System.Threading.Tasks.Task PrepareAsync(global::System.Net.Http.HttpRequestMessage request, global::System.Threading.CancellationToken cancellationToken)
+    {
+        if (_baseAddress is not null && request.RequestUri is { IsAbsoluteUri: false } relative)
+            request.RequestUri = new global::System.Uri(_baseAddress, relative);
+        if (_accessTokenProvider is not null && request.Headers.Authorization is null)
+        {
+            var token = await _accessTokenProvider(cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrEmpty(token))
+                request.Headers.Authorization = new global::System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        }
+    }
 }
 
 

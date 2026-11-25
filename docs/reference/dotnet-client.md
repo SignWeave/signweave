@@ -72,14 +72,17 @@ A method of a REST client or of a hub client has the name of its action or hub m
 ## The façade and its options
 
 - **`client.Rest.<Controller>`** is the REST client of one controller, **`client.Hubs.<Hub>`** the client of one hub. Both are created on first use.
-- The façade owns one `HttpClient` and one connection per hub. Disposing it stops the connections.
+- The façade owns one `HttpClient`, created when the REST clients are first used, and one connection per hub. Disposing it stops the connections. An `HttpClient` of the options is yours: the façade neither changes nor disposes it.
 
 | Option (`<Name>ClientOptions`) | What it does |
 |---|---|
-| `BaseAddress` | The backend's address. Required. Write it with a trailing `/` when it has a path (`https://example.com/api/`): REST paths are appended as relative URLs. |
-| `AccessTokenProvider` | `Func<CancellationToken, Task<string?>>`: the bearer token, or `null` for none. It is asked for every REST request that has no `Authorization` header yet, and by a hub connection when it connects. |
+| `BaseAddress` | The backend's address, for REST and the hubs. Required, unless the `HttpClient` of the options has one; both set and different is an `ArgumentException` that names both. Write it with a trailing `/` when it has a path (`https://example.com/api/`): REST paths are appended as relative URLs. |
+| `AccessTokenProvider` | `Func<CancellationToken, Task<string?>>`: the bearer token, or `null` for none. It is asked for every REST request that has no `Authorization` header yet, and is set on that request, also one sent with an `HttpClient` of yours, where it wins over a default `Authorization` header of that client (a token of `null` leaves that header in place); a hub connection asks for it when it connects. |
 | `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the property naming policy and the enum format SignWeave read from the backend. |
-| `ConfigureHttpClient` | Changes the `HttpClient` after it is created: a timeout, default headers such as an API key. |
+| `ConfigureHttpClient` | Changes the `HttpClient` the façade creates, when it is created: a timeout, default headers such as an API key. Not called for an `HttpClient` of the options. |
+| `HttpMessageHandler` | `Func<HttpMessageHandler>`: the handler the requests go through, in place of an `HttpClientHandler`: a primary handler (a test server's, one with a proxy or client certificates, a `SocketsHttpHandler`), the first of a chain of `DelegatingHandler`s, or one of `IHttpClientFactory`. The façade calls it when the REST clients are first used; each hub connection calls it whenever it connects, for the negotiation and the HTTP transports (long polling, server-sent events), not for WebSockets (#89). Return a new handler on every call: the façade disposes its own when it is disposed, a hub connection its own when it stops; a handler returned again while it is in use throws an `InvalidOperationException`. |
+| `DisposeHttpMessageHandlers` | `true` by default. `false` shares one handler, such as the one `IHttpClientFactory` hands out for a while: it may be returned on every call, and none is disposed. |
+| `HttpClient` | An `HttpClient` of yours that the REST clients send with, also one that has sent requests already; the hubs do not use it. Its handlers and default headers apply; the façade neither changes nor disposes it. Without a base address of its own the requests get absolute URLs from `BaseAddress`; its base address serves the hubs as well where the options have none (#89). |
 | `ConfigureAllHubs` | Changes the `IHubConnectionBuilder` of every hub. |
 | `<Hub>Hub.Path` | The hub's path behind `BaseAddress`, in place of the path read from the backend's `MapHub` call. With or without a leading `/`. What is no path behind the base address throws an `ArgumentException` that points to `Url` when the hub's connection is built (#255): an absolute URL (`scheme://…`), a URL without its scheme (`//host/hub`), an empty `Path`. A `:` elsewhere is part of the path (`/hubs/a:b`). |
 | `<Hub>Hub.Url` | The hub's URL, in place of `BaseAddress` and the path: for a hub on another host or behind a prefix of its own. A relative URL is resolved against `BaseAddress` as a link is (RFC 3986): against `https://host/app/`, `hubs/chat` is `https://host/app/hubs/chat`, but against `https://host/app` (no trailing slash) it is `https://host/hubs/chat`, and `/hubs/chat` is that against either. For a hub behind the base address, `Path` is the safer option: it always goes behind the whole base address. |
@@ -87,7 +90,36 @@ A method of a REST client or of a hub client has the name of its action or hub m
 | `<Hub>Hub.Configure` | Changes the `IHubConnectionBuilder` of that hub. It runs before `ConfigureAllHubs`. |
 
 - **Cookies and API keys** have no option of their own; set them in `ConfigureHttpClient` and in a hub's `Configure`.
-- **The message handler is fixed:** the façade creates its `HttpClient` on an `HttpClientHandler` itself. `IHttpClientFactory` and handlers of your own cannot be plugged in yet (#89). The per-controller clients (`new OrdersClient(httpClient)`) are public and take any `HttpClient`.
+- **A handler of your own, or one of `IHttpClientFactory`,** is the option `HttpMessageHandler`. With dependency injection, the handler of a named client of the factory is set through the options; the façade is a singleton, so it keeps the REST clients' handler for its lifetime, and the factory's rotation of handlers reaches only the hub connections, which ask whenever they connect. For a façade that lives as long as the application, give the named client a primary handler that renews its connections (`SocketsHttpHandler` with `PooledConnectionLifetime`, on .NET 8 and later) and `SetHandlerLifetime(Timeout.InfiniteTimeSpan)`.
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Setup.cs#message-handler -->
+```csharp
+public static IServiceCollection AddNotebookWithHandlers(IServiceCollection services, Uri backend)
+{
+    services.AddHttpClient("notebook")                                 // IHttpClientFactory
+        .AddHttpMessageHandler(() => new CorrelationHandler());        // a DelegatingHandler of yours
+    services.AddNotebookClient(options => options.BaseAddress = backend);
+    services.AddOptions<NotebookClientOptions>()
+        .Configure<IHttpMessageHandlerFactory>((options, handlers) =>
+        {
+            options.HttpMessageHandler = () => handlers.CreateHandler("notebook");   // REST and hubs
+            options.DisposeHttpMessageHandlers = false;                            // the factory's to keep
+        });
+    return services;
+}
+```
+
+- **A hub connection on a test server** (`TestServer.CreateHandler()` as `HttpMessageHandler`): the negotiation goes through the handler, but SignalR tries WebSockets first, which do not use it and go to the real host instead, where nothing answers; the connection falls back only after that attempt fails, seconds later, or not at all. Restrict the transports to long polling:
+
+<!-- illustration: SignalR's own options, set through the façade's ConfigureAllHubs -->
+```csharp
+options.HttpMessageHandler = () => testServer.CreateHandler();
+options.ConfigureAllHubs = builder => builder.Services.Configure<HttpConnectionOptions>(
+    o => o.Transports = HttpTransportType.LongPolling);   // Microsoft.AspNetCore.Http.Connections(.Client)
+```
+
+  WebSockets take a proxy and client certificates from the connection's own options (`HttpConnectionOptions.Proxy`, `ClientCertificates`), not from the handler.
+- The per-controller clients (`new OrdersClient(httpClient)`) are public and take any `HttpClient`.
 - **A hub's URL** is the base address plus the path of the hub's `MapHub<T>(…)` call, with the prefixes of its route groups ([what is read](hub-clients.md#what-is-read-from-a-hub)). `<Hub>Hub.Url` replaces both, `<Hub>Hub.Path` the path; a path segment of `BaseAddress` (`https://host/app/`) stays in front of the path. Where the path cannot be read (`SW3007`) and neither option is set, building the hub's connection throws and names the two options.
 - Every method takes a `CancellationToken` as its last parameter.
 

@@ -92,11 +92,11 @@ public sealed class FacadeEmitterTests
     }
 
     [Fact]
-    public void Builds_HttpClient_With_BearerTokenDelegatingHandler_When_Provider_Set()
+    public void Hands_The_AccessTokenProvider_To_The_Rest_Requests()
     {
         var file = FacadeEmitter.Emit(Model(), DefaultOptions);
 
-        Assert.Contains("new BearerTokenDelegatingHandler(_options.AccessTokenProvider)", file.Contents);
+        Assert.Contains("new RestRequests(_options.HttpClient is { BaseAddress: null } ? _baseAddress : null, _options.AccessTokenProvider)", file.Contents);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class FacadeEmitterTests
 
         Assert.Contains("public async global::System.Threading.Tasks.ValueTask DisposeAsync()", file.Contents);
         Assert.Contains("await _orderTrackingHub.Value.DisposeAsync().ConfigureAwait(false);", file.Contents);
-        Assert.Contains("_http.Dispose();", file.Contents);
+        Assert.Contains("_http.Value.Dispose();", file.Contents);
     }
 
     [Fact]

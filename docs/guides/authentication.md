@@ -151,7 +151,7 @@ A hub with `[Authorize]` refuses a connection without a valid token: `StartAsync
 ## Cookies and API keys
 
 - **TypeScript:** `credentials: "include"` in `createHttpAdapter` sends cookies to another origin; an API key is a header in `headers`.
-- **.NET:** `ConfigureHttpClient` in the options sets default headers on the `HttpClient`; a hub's `Configure` changes its connection builder.
+- **.NET:** `ConfigureHttpClient` in the options sets default headers on the `HttpClient`; a hub's `Configure` changes its connection builder. A `DelegatingHandler` of yours, for a scheme of its own, goes into `HttpMessageHandler` of the options, and serves the REST clients and the hubs' HTTP alike ([The .NET client](../reference/dotnet-client.md#the-façade-and-its-options)).
 
 ## See also
 

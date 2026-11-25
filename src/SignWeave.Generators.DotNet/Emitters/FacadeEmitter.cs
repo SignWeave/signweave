@@ -20,7 +20,6 @@ internal static class FacadeEmitter
         sb.Append("namespace ").Append(options.RootNamespace).AppendLine(";");
         sb.AppendLine();
         sb.AppendLine("using Microsoft.AspNetCore.SignalR.Client;");
-        sb.Append("using ").Append(options.RootNamespace).AppendLine(".Auth;");
         sb.Append("using ").Append(options.RootNamespace).AppendLine(".Hubs;");
         sb.Append("using ").Append(options.RootNamespace).AppendLine(".Options;");
         // Without a REST client no file declares the namespace (#224).
@@ -50,8 +49,11 @@ internal static class FacadeEmitter
     {
         sb.Append("public sealed class ").Append(projectName).Append("Client : I").Append(projectName).AppendLine("Client");
         sb.AppendLine("{");
+        var hasRest = model.Rest.Count > 0;
         sb.Append("    private readonly ").Append(projectName).AppendLine("ClientOptions _options;");
-        sb.AppendLine("    private readonly global::System.Net.Http.HttpClient _http;");
+        sb.AppendLine("    private readonly global::System.Uri _baseAddress;");
+        sb.Append("    private readonly global::").Append(rootNamespace).AppendLine(".HttpMessageHandlers _handlers;");
+        sb.AppendLine("    private readonly global::System.Lazy<global::System.Net.Http.HttpClient> _http;");
         sb.AppendLine("    private readonly global::System.Lazy<global::System.Text.Json.JsonSerializerOptions> _json;");
         sb.Append("    private readonly global::System.Lazy<").Append(projectName).Append("RestClients> _rest;").AppendLine();
         sb.Append("    private readonly global::System.Lazy<").Append(projectName).Append("HubClients> _hubs;").AppendLine();
@@ -61,19 +63,37 @@ internal static class FacadeEmitter
         sb.Append("    public ").Append(projectName).Append("Client(").Append(projectName).AppendLine("ClientOptions options)");
         sb.AppendLine("    {");
         sb.AppendLine("        _options = options ?? throw new global::System.ArgumentNullException(nameof(options));");
-        sb.AppendLine("        if (_options.BaseAddress is null) throw new global::System.ArgumentException(\"BaseAddress is required.\", nameof(options));");
+        // The base address of the options or of their HttpClient, for REST and the hubs alike (#89).
+        sb.Append("        _baseAddress = global::").Append(rootNamespace).AppendLine(".HttpMessageHandlers.BaseAddressOf(_options.BaseAddress, _options.HttpClient, nameof(options));");
+        sb.Append("        _handlers = new global::").Append(rootNamespace).AppendLine(".HttpMessageHandlers(_options.HttpMessageHandler, _options.DisposeHttpMessageHandlers);");
         sb.AppendLine();
-        sb.AppendLine("        var handler = new BearerTokenDelegatingHandler(_options.AccessTokenProvider) { InnerHandler = new global::System.Net.Http.HttpClientHandler() };");
-        sb.AppendLine("        _http = new global::System.Net.Http.HttpClient(handler, disposeHandler: true) { BaseAddress = _options.BaseAddress };");
-        sb.AppendLine("        _options.ConfigureHttpClient?.Invoke(_http);");
+        // Created when the REST clients are first used: the caller's HttpClient, never changed, or
+        // one of the façade's own on the handler of the options (#89).
+        sb.AppendLine("        _http = new global::System.Lazy<global::System.Net.Http.HttpClient>(() =>");
+        sb.AppendLine("        {");
+        sb.AppendLine("            if (_options.HttpClient is { } caller)");
+        sb.AppendLine("                return caller;");
+        sb.AppendLine("            var http = new global::System.Net.Http.HttpClient(_handlers.Create() ?? new global::System.Net.Http.HttpClientHandler(), disposeHandler: true) { BaseAddress = _baseAddress };");
+        sb.AppendLine("            _options.ConfigureHttpClient?.Invoke(http);");
+        sb.AppendLine("            return http;");
+        sb.AppendLine("        });");
         sb.AppendLine();
         sb.AppendLine("        _json = new global::System.Lazy<global::System.Text.Json.JsonSerializerOptions>(() =>");
         sb.AppendLine("        {");
         AppendJsonOptionsBuilder(sb, model, rootNamespace);
         sb.AppendLine("        });");
         sb.AppendLine();
-        sb.Append("        _rest = new global::System.Lazy<").Append(projectName).Append("RestClients>(() => new ").Append(projectName).AppendLine("RestClients(_http, _json.Value));");
-        sb.Append("        _hubs = new global::System.Lazy<").Append(projectName).Append("HubClients>(() => new ").Append(projectName).AppendLine("HubClients(_options));");
+        if (hasRest)
+        {
+            // Every request gets the token, and an absolute URL where the caller's client has no base address.
+            sb.Append("        _rest = new global::System.Lazy<").Append(projectName).Append("RestClients>(() => new ").Append(projectName)
+              .AppendLine("RestClients(_http.Value, _json.Value, new RestRequests(_options.HttpClient is { BaseAddress: null } ? _baseAddress : null, _options.AccessTokenProvider)));");
+        }
+        else
+        {
+            sb.Append("        _rest = new global::System.Lazy<").Append(projectName).Append("RestClients>(() => new ").Append(projectName).AppendLine("RestClients(_http.Value, _json.Value));");
+        }
+        sb.Append("        _hubs = new global::System.Lazy<").Append(projectName).Append("HubClients>(() => new ").Append(projectName).AppendLine("HubClients(_options, _baseAddress, _handlers));");
         sb.AppendLine("    }");
         sb.AppendLine();
 
@@ -94,10 +114,112 @@ internal static class FacadeEmitter
         sb.AppendLine("            if (_hubs.IsValueCreated)");
         sb.AppendLine("                await _hubs.Value.DisposeAsync().ConfigureAwait(false);");
         sb.AppendLine("        }");
-        sb.AppendLine("        finally { _http.Dispose(); }");
+        sb.AppendLine("        finally");
+        sb.AppendLine("        {");
+        sb.AppendLine("            // An HttpClient of the options is the caller's (#89).");
+        sb.AppendLine("            if (_options.HttpClient is null && _http.IsValueCreated)");
+        sb.AppendLine("                _http.Value.Dispose();");
+        sb.AppendLine("        }");
         sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();
+
+        AppendHandlers(sb);
+    }
+
+    /// <summary>
+    /// The handlers of <c>HttpMessageHandler</c> in the options (#89): each is handed out wrapped,
+    /// and the wrapper's disposal disposes it (unless <c>DisposeHttpMessageHandlers</c> is false) and
+    /// takes it off the handlers in use, so a factory that returns one of those again, which would
+    /// be disposed under the other user, is refused. Also the façade's base address.
+    /// </summary>
+    private static void AppendHandlers(StringBuilder sb)
+    {
+        sb.AppendLine("""
+            /// <summary>Hands out the handlers of the options' <c>HttpMessageHandler</c>, and finds the base address (#89).</summary>
+            internal sealed class HttpMessageHandlers
+            {
+                private readonly global::System.Func<global::System.Net.Http.HttpMessageHandler>? _create;
+                private readonly bool _dispose;
+                private readonly global::System.Collections.Generic.List<global::System.Net.Http.HttpMessageHandler> _inUse = new global::System.Collections.Generic.List<global::System.Net.Http.HttpMessageHandler>();
+
+                public HttpMessageHandlers(global::System.Func<global::System.Net.Http.HttpMessageHandler>? create, bool dispose)
+                {
+                    _create = create;
+                    _dispose = dispose;
+                }
+
+                /// <summary>Whether the options have a handler.</summary>
+                public bool Any => _create is not null;
+
+                /// <summary>A handler of the options, wrapped; null without one.</summary>
+                public global::System.Net.Http.HttpMessageHandler? Create()
+                {
+                    if (_create is null)
+                        return null;
+                    var handler = _create() ?? throw new global::System.InvalidOperationException("HttpMessageHandler of the options returned null.");
+                    if (_dispose)
+                    {
+                        lock (_inUse)
+                        {
+                            foreach (var used in _inUse)
+                            {
+                                if (ReferenceEquals(used, handler))
+                                {
+                                    throw new global::System.InvalidOperationException(
+                                        "HttpMessageHandler of the options returned a handler it had returned before and that is still in use; it would be disposed while the other still uses it. "
+                                        + "Return a new handler on every call, or set DisposeHttpMessageHandlers to false to share one (such as one of IHttpClientFactory): the façade then disposes none.");
+                                }
+                            }
+                            _inUse.Add(handler);
+                        }
+                    }
+                    return new Lease(this, handler);
+                }
+
+                private void Release(global::System.Net.Http.HttpMessageHandler handler)
+                {
+                    lock (_inUse)
+                        _inUse.Remove(handler);
+                }
+
+                /// <summary>
+                /// The base address of the options or of their HttpClient: one of them, or both alike.
+                /// </summary>
+                public static global::System.Uri BaseAddressOf(global::System.Uri? options, global::System.Net.Http.HttpClient? client, string parameter)
+                {
+                    var fromClient = client?.BaseAddress;
+                    if (options is not null && fromClient is not null && options != fromClient)
+                        throw new global::System.ArgumentException($"BaseAddress of the options ({options}) and BaseAddress of their HttpClient ({fromClient}) differ: set one of them, or both alike.", parameter);
+                    return options ?? fromClient ?? throw new global::System.ArgumentException("BaseAddress is required: set it in the options, or on their HttpClient.", parameter);
+                }
+
+                /// <summary>A handler of the options as its user holds it; disposing it gives it back.</summary>
+                private sealed class Lease : global::System.Net.Http.DelegatingHandler
+                {
+                    private readonly HttpMessageHandlers _owner;
+                    private readonly global::System.Net.Http.HttpMessageHandler _handler;
+                    private int _released;
+
+                    public Lease(HttpMessageHandlers owner, global::System.Net.Http.HttpMessageHandler handler) : base(handler)
+                    {
+                        _owner = owner;
+                        _handler = handler;
+                    }
+
+                    protected override void Dispose(bool disposing)
+                    {
+                        if (!disposing || global::System.Threading.Interlocked.Exchange(ref _released, 1) == 1)
+                            return;
+                        _owner.Release(_handler);
+                        // The handler, which DelegatingHandler disposes, is the caller's to keep when shared.
+                        if (_owner._dispose)
+                            base.Dispose(disposing);
+                    }
+                }
+            }
+
+            """);
     }
 
     private static void AppendJsonOptionsBuilder(StringBuilder sb, Model model, string rootNamespace)
@@ -152,15 +274,31 @@ internal static class FacadeEmitter
         sb.AppendLine();
 
         sb.Append("    public ").Append(projectName).AppendLine("RestClients(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions json)");
+        if (model.Rest.Count > 0)
+            sb.AppendLine("        : this(http, json, null)");
         sb.AppendLine("    {");
-        sb.AppendLine("        _http = http ?? throw new global::System.ArgumentNullException(nameof(http));");
-        sb.AppendLine("        _json = json ?? throw new global::System.ArgumentNullException(nameof(json));");
-        foreach (var resource in model.Rest)
+        if (model.Rest.Count == 0)
         {
-            sb.Append("        _").Append(LowerFirst(resource.Name)).Append(" = new global::System.Lazy<I").Append(resource.Name)
-              .Append("Client>(() => new ").Append(resource.Name).AppendLine("Client(_http, _json));");
+            sb.AppendLine("        _http = http ?? throw new global::System.ArgumentNullException(nameof(http));");
+            sb.AppendLine("        _json = json ?? throw new global::System.ArgumentNullException(nameof(json));");
         }
         sb.AppendLine("    }");
+        if (model.Rest.Count > 0)
+        {
+            // The façade's: its requests get the token and, where needed, an absolute URL (#89).
+            sb.AppendLine();
+            sb.Append("    internal ").Append(projectName).AppendLine("RestClients(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions json, RestRequests? requests)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        _http = http ?? throw new global::System.ArgumentNullException(nameof(http));");
+            sb.AppendLine("        _json = json ?? throw new global::System.ArgumentNullException(nameof(json));");
+            foreach (var resource in model.Rest)
+            {
+                sb.Append("        _").Append(LowerFirst(resource.Name)).Append(" = new global::System.Lazy<I").Append(resource.Name)
+                  .Append("Client>(() => requests is null ? new ").Append(resource.Name).Append("Client(_http, _json) : new ")
+                  .Append(resource.Name).AppendLine("Client(_http, _json, requests));");
+            }
+            sb.AppendLine("    }");
+        }
         sb.AppendLine();
         foreach (var resource in model.Rest)
         {
@@ -175,6 +313,8 @@ internal static class FacadeEmitter
         sb.Append("public sealed class ").Append(projectName).AppendLine("HubClients : global::System.IAsyncDisposable");
         sb.AppendLine("{");
         sb.Append("    private readonly ").Append(projectName).AppendLine("ClientOptions _options;");
+        sb.AppendLine("    private readonly global::System.Uri _baseAddress;");
+        sb.Append("    private readonly global::").Append(rootNamespace).AppendLine(".HttpMessageHandlers _handlers;");
         foreach (var hub in model.Hubs)
         {
             sb.Append("    private readonly global::System.Lazy<").Append(hub.Name).Append("HubClient> _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(";");
@@ -182,8 +322,18 @@ internal static class FacadeEmitter
         sb.AppendLine();
 
         sb.Append("    public ").Append(projectName).Append("HubClients(").Append(projectName).AppendLine("ClientOptions options)");
+        sb.Append("        : this(options ?? throw new global::System.ArgumentNullException(nameof(options)), global::").Append(rootNamespace)
+          .Append(".HttpMessageHandlers.BaseAddressOf(options.BaseAddress, options.HttpClient, nameof(options)), new global::").Append(rootNamespace)
+          .AppendLine(".HttpMessageHandlers(options.HttpMessageHandler, options.DisposeHttpMessageHandlers))");
         sb.AppendLine("    {");
-        sb.AppendLine("        _options = options ?? throw new global::System.ArgumentNullException(nameof(options));");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.Append("    internal ").Append(projectName).Append("HubClients(").Append(projectName).Append("ClientOptions options, global::System.Uri baseAddress, global::")
+          .Append(rootNamespace).AppendLine(".HttpMessageHandlers handlers)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        _options = options;");
+        sb.AppendLine("        _baseAddress = baseAddress;");
+        sb.AppendLine("        _handlers = handlers;");
         foreach (var hub in model.Hubs)
         {
             sb.Append("        _").Append(LowerFirst(hub.Name)).Append("Hub = new global::System.Lazy<").Append(hub.Name).Append("HubClient>(() => Build").Append(hub.Name).AppendLine("());");
@@ -207,7 +357,7 @@ internal static class FacadeEmitter
             var detected = hub.RoutePath is null
                 ? $"throw new global::System.InvalidOperationException(\"The path of hub {hub.Name} could not be read from the backend's MapHub call (warning SW3007): set {hub.Name}Hub.Path or {hub.Name}Hub.Url in the options.\")"
                 : $"\"{hub.RoutePath}\"";
-            sb.Append("        var url = global::").Append(rootNamespace).Append(".HubUrls.Of(_options.").Append(hub.Name).Append("Hub, \"").Append(hub.Name).Append("\", _options.BaseAddress!, () => ").Append(detected).AppendLine(");");
+            sb.Append("        var url = global::").Append(rootNamespace).Append(".HubUrls.Of(_options.").Append(hub.Name).Append("Hub, \"").Append(hub.Name).Append("\", _baseAddress, () => ").Append(detected).AppendLine(");");
             sb.AppendLine("        var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()");
             sb.AppendLine("            .WithUrl(url, opts =>");
             sb.AppendLine("            {");
@@ -217,6 +367,10 @@ internal static class FacadeEmitter
             sb.AppendLine("                        var token = await _options.AccessTokenProvider(default).ConfigureAwait(false);");
             sb.AppendLine("                        return token ?? string.Empty;");
             sb.AppendLine("                    };");
+            // The handler of the options for the negotiation and the HTTP transports (#89);
+            // SignalR calls it whenever the connection connects and disposes what it returns.
+            sb.AppendLine("                if (_handlers.Any)");
+            sb.AppendLine("                    opts.HttpMessageHandlerFactory = _ => _handlers.Create()!;");
             sb.AppendLine("            });");
             AppendHubJsonProtocol(sb, model.Serialization.SignalR, rootNamespace);
             sb.Append("        if (_options.").Append(hub.Name).AppendLine("Hub.AutoReconnect)");

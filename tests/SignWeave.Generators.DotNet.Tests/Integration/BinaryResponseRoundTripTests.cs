@@ -143,7 +143,7 @@ public sealed class BinaryResponseRoundTripTests
             """);
         var rest = files.Single(f => f.RelativePath == "Rest/RestClients.cs").Contents;
 
-        Assert.Contains("_http.GetAsync(url, global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct)", rest);
+        Assert.Contains("_http.SendAsync(request, global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct)", rest);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(rest, "ResponseHeadersRead"));
     }
 

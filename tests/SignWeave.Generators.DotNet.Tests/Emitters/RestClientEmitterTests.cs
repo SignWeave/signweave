@@ -230,7 +230,8 @@ public sealed class RestClientEmitterTests
         var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
 
         Assert.Contains("global::System.Threading.Tasks.Task DeleteAsync(", file.Contents);
-        Assert.Contains("_http.DeleteAsync(url, ct)", file.Contents);
+        Assert.Contains("new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Delete, url)", file.Contents);
+        Assert.Contains("_http.SendAsync(request, ct)", file.Contents);
         Assert.DoesNotContain("JsonSerializer.DeserializeAsync", file.Contents);
     }
 

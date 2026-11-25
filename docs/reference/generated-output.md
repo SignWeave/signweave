@@ -36,7 +36,6 @@ What a run writes, per adapter, and how files that are no longer generated are r
 | `Options/<Name>ClientOptions.cs`, `Extensions/…` | The options, and `Add<Name>Client` for dependency injection. |
 | `Contracts.cs` | The types, as records and enums. |
 | `Rest/RestClients.cs`, `Hubs/HubClients.cs` | The clients per controller and per hub, and the result records. |
-| `Auth/BearerTokenDelegatingHandler.cs` | Sends the token of `AccessTokenProvider`. |
 | `FileResponse.cs`, `Forms.cs` | Only for a backend with downloads, or with form uploads. |
 | `Internal/PascalCaseNamingPolicy.cs` | Only for a backend whose names are PascalCase by a policy of its own (`propertyNaming` or `enumNaming: PascalCase`, [Serialization](serialization.md)). |
 | `Internal/…`, `Directory.Build.props`, `NuGet.config`, `README.md` | Polyfills for `netstandard2.0`, build settings that keep the project independent of the folder it is in, and a README for the client's users. |

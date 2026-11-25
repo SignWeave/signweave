@@ -4,7 +4,6 @@
 namespace SampleAuthBackend.Client;
 
 using Microsoft.AspNetCore.SignalR.Client;
-using SampleAuthBackend.Client.Auth;
 using SampleAuthBackend.Client.Hubs;
 using SampleAuthBackend.Client.Options;
 using SampleAuthBackend.Client.Rest;
@@ -18,7 +17,9 @@ public interface ISampleAuthBackendClient : global::System.IAsyncDisposable
 public sealed class SampleAuthBackendClient : ISampleAuthBackendClient
 {
     private readonly SampleAuthBackendClientOptions _options;
-    private readonly global::System.Net.Http.HttpClient _http;
+    private readonly global::System.Uri _baseAddress;
+    private readonly global::SampleAuthBackend.Client.HttpMessageHandlers _handlers;
+    private readonly global::System.Lazy<global::System.Net.Http.HttpClient> _http;
     private readonly global::System.Lazy<global::System.Text.Json.JsonSerializerOptions> _json;
     private readonly global::System.Lazy<SampleAuthBackendRestClients> _rest;
     private readonly global::System.Lazy<SampleAuthBackendHubClients> _hubs;
@@ -26,11 +27,17 @@ public sealed class SampleAuthBackendClient : ISampleAuthBackendClient
     public SampleAuthBackendClient(SampleAuthBackendClientOptions options)
     {
         _options = options ?? throw new global::System.ArgumentNullException(nameof(options));
-        if (_options.BaseAddress is null) throw new global::System.ArgumentException("BaseAddress is required.", nameof(options));
+        _baseAddress = global::SampleAuthBackend.Client.HttpMessageHandlers.BaseAddressOf(_options.BaseAddress, _options.HttpClient, nameof(options));
+        _handlers = new global::SampleAuthBackend.Client.HttpMessageHandlers(_options.HttpMessageHandler, _options.DisposeHttpMessageHandlers);
 
-        var handler = new BearerTokenDelegatingHandler(_options.AccessTokenProvider) { InnerHandler = new global::System.Net.Http.HttpClientHandler() };
-        _http = new global::System.Net.Http.HttpClient(handler, disposeHandler: true) { BaseAddress = _options.BaseAddress };
-        _options.ConfigureHttpClient?.Invoke(_http);
+        _http = new global::System.Lazy<global::System.Net.Http.HttpClient>(() =>
+        {
+            if (_options.HttpClient is { } caller)
+                return caller;
+            var http = new global::System.Net.Http.HttpClient(_handlers.Create() ?? new global::System.Net.Http.HttpClientHandler(), disposeHandler: true) { BaseAddress = _baseAddress };
+            _options.ConfigureHttpClient?.Invoke(http);
+            return http;
+        });
 
         _json = new global::System.Lazy<global::System.Text.Json.JsonSerializerOptions>(() =>
         {
@@ -43,8 +50,8 @@ public sealed class SampleAuthBackendClient : ISampleAuthBackendClient
             return o;
         });
 
-        _rest = new global::System.Lazy<SampleAuthBackendRestClients>(() => new SampleAuthBackendRestClients(_http, _json.Value));
-        _hubs = new global::System.Lazy<SampleAuthBackendHubClients>(() => new SampleAuthBackendHubClients(_options));
+        _rest = new global::System.Lazy<SampleAuthBackendRestClients>(() => new SampleAuthBackendRestClients(_http.Value, _json.Value, new RestRequests(_options.HttpClient is { BaseAddress: null } ? _baseAddress : null, _options.AccessTokenProvider)));
+        _hubs = new global::System.Lazy<SampleAuthBackendHubClients>(() => new SampleAuthBackendHubClients(_options, _baseAddress, _handlers));
     }
 
     public SampleAuthBackendClient(global::Microsoft.Extensions.Options.IOptions<SampleAuthBackendClientOptions> options) : this(options.Value) { }
@@ -59,7 +66,95 @@ public sealed class SampleAuthBackendClient : ISampleAuthBackendClient
             if (_hubs.IsValueCreated)
                 await _hubs.Value.DisposeAsync().ConfigureAwait(false);
         }
-        finally { _http.Dispose(); }
+        finally
+        {
+            // An HttpClient of the options is the caller's (#89).
+            if (_options.HttpClient is null && _http.IsValueCreated)
+                _http.Value.Dispose();
+        }
+    }
+}
+
+/// <summary>Hands out the handlers of the options' <c>HttpMessageHandler</c>, and finds the base address (#89).</summary>
+internal sealed class HttpMessageHandlers
+{
+    private readonly global::System.Func<global::System.Net.Http.HttpMessageHandler>? _create;
+    private readonly bool _dispose;
+    private readonly global::System.Collections.Generic.List<global::System.Net.Http.HttpMessageHandler> _inUse = new global::System.Collections.Generic.List<global::System.Net.Http.HttpMessageHandler>();
+
+    public HttpMessageHandlers(global::System.Func<global::System.Net.Http.HttpMessageHandler>? create, bool dispose)
+    {
+        _create = create;
+        _dispose = dispose;
+    }
+
+    /// <summary>Whether the options have a handler.</summary>
+    public bool Any => _create is not null;
+
+    /// <summary>A handler of the options, wrapped; null without one.</summary>
+    public global::System.Net.Http.HttpMessageHandler? Create()
+    {
+        if (_create is null)
+            return null;
+        var handler = _create() ?? throw new global::System.InvalidOperationException("HttpMessageHandler of the options returned null.");
+        if (_dispose)
+        {
+            lock (_inUse)
+            {
+                foreach (var used in _inUse)
+                {
+                    if (ReferenceEquals(used, handler))
+                    {
+                        throw new global::System.InvalidOperationException(
+                            "HttpMessageHandler of the options returned a handler it had returned before and that is still in use; it would be disposed while the other still uses it. "
+                            + "Return a new handler on every call, or set DisposeHttpMessageHandlers to false to share one (such as one of IHttpClientFactory): the façade then disposes none.");
+                    }
+                }
+                _inUse.Add(handler);
+            }
+        }
+        return new Lease(this, handler);
+    }
+
+    private void Release(global::System.Net.Http.HttpMessageHandler handler)
+    {
+        lock (_inUse)
+            _inUse.Remove(handler);
+    }
+
+    /// <summary>
+    /// The base address of the options or of their HttpClient: one of them, or both alike.
+    /// </summary>
+    public static global::System.Uri BaseAddressOf(global::System.Uri? options, global::System.Net.Http.HttpClient? client, string parameter)
+    {
+        var fromClient = client?.BaseAddress;
+        if (options is not null && fromClient is not null && options != fromClient)
+            throw new global::System.ArgumentException($"BaseAddress of the options ({options}) and BaseAddress of their HttpClient ({fromClient}) differ: set one of them, or both alike.", parameter);
+        return options ?? fromClient ?? throw new global::System.ArgumentException("BaseAddress is required: set it in the options, or on their HttpClient.", parameter);
+    }
+
+    /// <summary>A handler of the options as its user holds it; disposing it gives it back.</summary>
+    private sealed class Lease : global::System.Net.Http.DelegatingHandler
+    {
+        private readonly HttpMessageHandlers _owner;
+        private readonly global::System.Net.Http.HttpMessageHandler _handler;
+        private int _released;
+
+        public Lease(HttpMessageHandlers owner, global::System.Net.Http.HttpMessageHandler handler) : base(handler)
+        {
+            _owner = owner;
+            _handler = handler;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (!disposing || global::System.Threading.Interlocked.Exchange(ref _released, 1) == 1)
+                return;
+            _owner.Release(_handler);
+            // The handler, which DelegatingHandler disposes, is the caller's to keep when shared.
+            if (_owner._dispose)
+                base.Dispose(disposing);
+        }
     }
 }
 
@@ -71,11 +166,16 @@ public sealed class SampleAuthBackendRestClients
     private readonly global::System.Lazy<INotificationsClient> _notifications;
 
     public SampleAuthBackendRestClients(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions json)
+        : this(http, json, null)
+    {
+    }
+
+    internal SampleAuthBackendRestClients(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions json, RestRequests? requests)
     {
         _http = http ?? throw new global::System.ArgumentNullException(nameof(http));
         _json = json ?? throw new global::System.ArgumentNullException(nameof(json));
-        _auth = new global::System.Lazy<IAuthClient>(() => new AuthClient(_http, _json));
-        _notifications = new global::System.Lazy<INotificationsClient>(() => new NotificationsClient(_http, _json));
+        _auth = new global::System.Lazy<IAuthClient>(() => requests is null ? new AuthClient(_http, _json) : new AuthClient(_http, _json, requests));
+        _notifications = new global::System.Lazy<INotificationsClient>(() => requests is null ? new NotificationsClient(_http, _json) : new NotificationsClient(_http, _json, requests));
     }
 
     public IAuthClient Auth => _auth.Value;
@@ -85,11 +185,20 @@ public sealed class SampleAuthBackendRestClients
 public sealed class SampleAuthBackendHubClients : global::System.IAsyncDisposable
 {
     private readonly SampleAuthBackendClientOptions _options;
+    private readonly global::System.Uri _baseAddress;
+    private readonly global::SampleAuthBackend.Client.HttpMessageHandlers _handlers;
     private readonly global::System.Lazy<NotificationsHubClient> _notificationsHub;
 
     public SampleAuthBackendHubClients(SampleAuthBackendClientOptions options)
+        : this(options ?? throw new global::System.ArgumentNullException(nameof(options)), global::SampleAuthBackend.Client.HttpMessageHandlers.BaseAddressOf(options.BaseAddress, options.HttpClient, nameof(options)), new global::SampleAuthBackend.Client.HttpMessageHandlers(options.HttpMessageHandler, options.DisposeHttpMessageHandlers))
     {
-        _options = options ?? throw new global::System.ArgumentNullException(nameof(options));
+    }
+
+    internal SampleAuthBackendHubClients(SampleAuthBackendClientOptions options, global::System.Uri baseAddress, global::SampleAuthBackend.Client.HttpMessageHandlers handlers)
+    {
+        _options = options;
+        _baseAddress = baseAddress;
+        _handlers = handlers;
         _notificationsHub = new global::System.Lazy<NotificationsHubClient>(() => BuildNotifications());
     }
 
@@ -97,7 +206,7 @@ public sealed class SampleAuthBackendHubClients : global::System.IAsyncDisposabl
 
     private NotificationsHubClient BuildNotifications()
     {
-        var url = global::SampleAuthBackend.Client.HubUrls.Of(_options.NotificationsHub, "Notifications", _options.BaseAddress!, () => "/hubs/notifications");
+        var url = global::SampleAuthBackend.Client.HubUrls.Of(_options.NotificationsHub, "Notifications", _baseAddress, () => "/hubs/notifications");
         var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()
             .WithUrl(url, opts =>
             {
@@ -107,6 +216,8 @@ public sealed class SampleAuthBackendHubClients : global::System.IAsyncDisposabl
                         var token = await _options.AccessTokenProvider(default).ConfigureAwait(false);
                         return token ?? string.Empty;
                     };
+                if (_handlers.Any)
+                    opts.HttpMessageHandlerFactory = _ => _handlers.Create()!;
             });
         builder = global::Microsoft.Extensions.DependencyInjection.JsonProtocolDependencyInjectionExtensions.AddJsonProtocol(builder, protocol =>
         {

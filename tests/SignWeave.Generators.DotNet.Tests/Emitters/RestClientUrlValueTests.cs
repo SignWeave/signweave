@@ -137,7 +137,7 @@ public sealed class RestClientUrlValueTests
         Assert.Contains("var __query = new global::System.Collections.Generic.List<string>();", contents);
         Assert.Contains($"__query.Add(\"query=\" + {Escape}(query));", contents);
         Assert.Contains("var __url = __query.Count > 0 ? path + \"?\" + string.Join(\"&\", __query) : path;", contents);
-        Assert.Contains("var __response = await _http.GetAsync(__url, ct).ConfigureAwait(false);", contents);
+        Assert.Contains("var __response = await _http.SendAsync(request, ct).ConfigureAwait(false);", contents);
         Assert.Contains("__response.EnsureSuccessStatusCode();", contents);
     }
 
@@ -147,7 +147,7 @@ public sealed class RestClientUrlValueTests
         var contents = Emit(Operation("Find", "find", Query("ct", new PrimitiveRef(PrimitiveKind.String))));
 
         Assert.Contains("FindAsync(string ct, global::System.Threading.CancellationToken __ct = default)", contents);
-        Assert.Contains("await _http.GetAsync(url, __ct).ConfigureAwait(false);", contents);
+        Assert.Contains("await _http.SendAsync(request, __ct).ConfigureAwait(false);", contents);
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class RestClientUrlValueTests
             Responses = [new RestResponse { StatusCode = 200, Type = text }],
         });
 
-        Assert.Contains("await this._http.GetAsync(url, ct).ConfigureAwait(false);", contents);
+        Assert.Contains("await this._http.SendAsync(request, ct).ConfigureAwait(false);", contents);
         Assert.Contains("ReadString(response, __body, this._json, nullable: false)!;", contents);
     }
 
@@ -198,7 +198,7 @@ public sealed class RestClientUrlValueTests
     {
         var contents = Emit(Operation("Find", "find", Query("q", new PrimitiveRef(PrimitiveKind.String))));
 
-        Assert.Contains("await _http.GetAsync(url, ct).ConfigureAwait(false);", contents);
+        Assert.Contains("await _http.SendAsync(request, ct).ConfigureAwait(false);", contents);
         Assert.DoesNotContain("AddHeader", contents);
         Assert.DoesNotContain("HeaderElement", contents);
     }

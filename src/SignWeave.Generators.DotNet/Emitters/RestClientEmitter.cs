@@ -41,7 +41,53 @@ internal static class RestClientEmitter
             AppendInterface(sb, resource, typeNames);
             AppendClass(sb, resource, model, typeNames, rootNamespace);
         }
+        if (model.Rest.Count > 0)
+            AppendRequests(sb);
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// What the façade does to each request before it is sent (#89): the token of
+    /// <c>AccessTokenProvider</c>, and an absolute URL where the <c>HttpClient</c> has no base
+    /// address of its own, which the façade does not give a client of the caller's. One path for
+    /// the façade's own client and the caller's: an <c>HttpClient</c> sends a request once, so no
+    /// handler of the façade could stand in front of a caller's.
+    /// </summary>
+    private static void AppendRequests(StringBuilder sb)
+    {
+        sb.AppendLine("""
+            /// <summary>Prepares the requests of the façade's REST clients: the bearer token, and the base address where the client has none.</summary>
+            internal sealed class RestRequests
+            {
+                private readonly global::System.Uri? _baseAddress;
+                private readonly global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task<string?>>? _accessTokenProvider;
+
+                public RestRequests(global::System.Uri? baseAddress, global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task<string?>>? accessTokenProvider)
+                {
+                    _baseAddress = baseAddress;
+                    _accessTokenProvider = accessTokenProvider;
+                }
+
+                /// <summary>
+                /// An absolute URL from the base address, if one was given; the token as the
+                /// <c>Authorization</c> header, asked for each request, unless the request has one (a
+                /// header parameter). It wins over a default header of the client, which a token of null
+                /// or empty leaves in place.
+                /// </summary>
+                public async global::System.Threading.Tasks.Task PrepareAsync(global::System.Net.Http.HttpRequestMessage request, global::System.Threading.CancellationToken cancellationToken)
+                {
+                    if (_baseAddress is not null && request.RequestUri is { IsAbsoluteUri: false } relative)
+                        request.RequestUri = new global::System.Uri(_baseAddress, relative);
+                    if (_accessTokenProvider is not null && request.Headers.Authorization is null)
+                    {
+                        var token = await _accessTokenProvider(cancellationToken).ConfigureAwait(false);
+                        if (!string.IsNullOrEmpty(token))
+                            request.Headers.Authorization = new global::System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+                    }
+                }
+            }
+
+            """);
     }
 
     private static void AppendInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames)
@@ -70,6 +116,14 @@ internal static class RestClientEmitter
         sb.AppendLine("{");
         sb.AppendLine("    private readonly global::System.Net.Http.HttpClient _http;");
         sb.AppendLine("    private readonly global::System.Text.Json.JsonSerializerOptions _json;");
+        sb.AppendLine("    private readonly RestRequests? _requests;");
+        sb.AppendLine();
+        // The façade's: its requests get the token and, where the client has none, the base address (#89).
+        sb.Append("    internal ").Append(resource.Name).AppendLine("Client(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions json, RestRequests requests)");
+        sb.AppendLine("        : this(http, json)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        _requests = requests;");
+        sb.AppendLine("    }");
         sb.AppendLine();
         sb.Append("    public ").Append(resource.Name).AppendLine("Client(global::System.Net.Http.HttpClient http, global::System.Text.Json.JsonSerializerOptions? json = null)");
         sb.AppendLine("    {");
@@ -370,7 +424,8 @@ internal static class RestClientEmitter
         var headers = new StringBuilder();
         foreach (var h in headerParams)
             AppendHeader(headers, names, h, model, pathChecks);
-        var send = $"{headers}        var {response} = await {http}.SendAsync({request}{completion}, {ct}).ConfigureAwait(false);";
+        var send = $"{headers}        if (this._requests is not null)\n            await this._requests.PrepareAsync({request}, {ct}).ConfigureAwait(false);\n"
+            + $"        var {response} = await {http}.SendAsync({request}{completion}, {ct}).ConfigureAwait(false);";
         switch (op.Method)
         {
             // A JSON body on a method that usually has none (#172): the action reads it all the
@@ -381,15 +436,11 @@ internal static class RestClientEmitter
                 sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url}) {{ Content = {content} }};");
                 sb.AppendLine(send);
                 break;
-            case RestMethod.Get when headerParams.Count == 0:
-                sb.AppendLine($"        var {response} = await {http}.GetAsync({url}{completion}, {ct}).ConfigureAwait(false);");
-                break;
-            case RestMethod.Delete when completion.Length > 0 || headerParams.Count > 0:
+            // Every request is a message of its own, which the façade prepares before it is sent
+            // (#89): GetAsync and DeleteAsync would leave no place for the token.
+            case RestMethod.Delete:
                 sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Delete, {url});");
                 sb.AppendLine(send);
-                break;
-            case RestMethod.Delete:
-                sb.AppendLine($"        var {response} = await {http}.DeleteAsync({url}, {ct}).ConfigureAwait(false);");
                 break;
             case RestMethod.Post or RestMethod.Put or RestMethod.Patch when op.Form is not null:
                 AppendFormContent(sb, names, op.Form);

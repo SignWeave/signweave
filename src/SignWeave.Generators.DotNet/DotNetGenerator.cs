@@ -22,7 +22,6 @@ public static class DotNetGenerator
             NuGetConfigEmitter.Emit(model, options),
             GlobalUsingsEmitter.Emit(model, options),
             ContractsEmitter.Emit(model, options),
-            AuthHandlerEmitter.Emit(model, options),
             OptionsEmitter.Emit(model, options),
             HubClientEmitter.Emit(model, options),
             FacadeEmitter.Emit(model, options),

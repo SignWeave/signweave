@@ -22,6 +22,22 @@ public static class Setup
         => new(new NotebookClientOptions { BaseAddress = backend });   // dispose it when you are done
     // docs:end create-client
 
+    // docs:begin message-handler
+    public static IServiceCollection AddNotebookWithHandlers(IServiceCollection services, Uri backend)
+    {
+        services.AddHttpClient("notebook")                                 // IHttpClientFactory
+            .AddHttpMessageHandler(() => new CorrelationHandler());        // a DelegatingHandler of yours
+        services.AddNotebookClient(options => options.BaseAddress = backend);
+        services.AddOptions<NotebookClientOptions>()
+            .Configure<IHttpMessageHandlerFactory>((options, handlers) =>
+            {
+                options.HttpMessageHandler = () => handlers.CreateHandler("notebook");   // REST and hubs
+                options.DisposeHttpMessageHandlers = false;                            // the factory's to keep
+            });
+        return services;
+    }
+    // docs:end message-handler
+
     // docs:begin first-call
     public static async Task<string> ShowStatusAsync(INotebookClient client)
     {
@@ -36,4 +52,14 @@ public static class Setup
         }
     }
     // docs:end first-call
+}
+
+/// <summary>Sends an id with every request; a handler of yours could as well log, retry or sign.</summary>
+public sealed class CorrelationHandler : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        request.Headers.Add("X-Correlation-Id", Guid.NewGuid().ToString("N"));
+        return base.SendAsync(request, cancellationToken);
+    }
 }

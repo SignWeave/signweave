@@ -5,13 +5,54 @@ namespace SampleBackend.Client.Options;
 
 public sealed class SampleBackendClientOptions
 {
+    /// <summary>
+    /// The backend's address, for the REST clients and the hubs. It may be left unset when
+    /// <see cref="HttpClient"/> has one; both set and different is an <c>ArgumentException</c>.
+    /// </summary>
     public global::System.Uri BaseAddress { get; set; } = default!;
 
+    /// <summary>
+    /// The bearer token, or null for none: asked for every REST request that has no
+    /// <c>Authorization</c> header of its own, where it wins over a default header of
+    /// <see cref="HttpClient"/>, and by a hub connection when it connects.
+    /// </summary>
     public global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task<string?>>? AccessTokenProvider { get; set; }
 
     public global::System.Action<global::System.Text.Json.JsonSerializerOptions>? ConfigureJson { get; set; }
 
+    /// <summary>
+    /// Changes the <c>HttpClient</c> the façade creates for the REST clients when they are first
+    /// used: a timeout, default headers. Not called for an <see cref="HttpClient"/> of yours.
+    /// </summary>
     public global::System.Action<global::System.Net.Http.HttpClient>? ConfigureHttpClient { get; set; }
+
+    /// <summary>
+    /// The handler the façade's requests go through, in place of an <c>HttpClientHandler</c>: a
+    /// primary handler (a test server's, one with a proxy or client certificates, a
+    /// <c>SocketsHttpHandler</c>), or the first of a chain of <c>DelegatingHandler</c>s that ends in
+    /// one, or <c>IHttpMessageHandlerFactory.CreateHandler(name)</c> with
+    /// <see cref="DisposeHttpMessageHandlers"/> false. The façade calls it when the REST clients are
+    /// first used; each hub connection calls it whenever it connects, for SignalR's negotiation and
+    /// its HTTP transports (WebSockets do not use it). Return a new handler on every call: whoever
+    /// asked for it disposes it, the façade when it is disposed, a hub connection when it stops. A
+    /// handler that is returned again while in use is an <c>InvalidOperationException</c>.
+    /// </summary>
+    public global::System.Func<global::System.Net.Http.HttpMessageHandler>? HttpMessageHandler { get; set; }
+
+    /// <summary>
+    /// Whether the handlers of <see cref="HttpMessageHandler"/> are disposed when their user is
+    /// done with them. <c>false</c> shares one handler, such as one of <c>IHttpClientFactory</c>,
+    /// which then remains yours: none is disposed, and returning one twice is allowed.
+    /// </summary>
+    public bool DisposeHttpMessageHandlers { get; set; } = true;
+
+    /// <summary>
+    /// An <c>HttpClient</c> of yours that the REST clients send with, in place of one the façade
+    /// creates; the hub connections do not use it. The façade neither changes nor disposes it, and
+    /// sends absolute URLs when it has no base address. <see cref="AccessTokenProvider"/> is set on
+    /// each request.
+    /// </summary>
+    public global::System.Net.Http.HttpClient? HttpClient { get; set; }
 
     public global::System.Action<global::Microsoft.AspNetCore.SignalR.Client.IHubConnectionBuilder>? ConfigureAllHubs { get; set; }
 
