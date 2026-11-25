@@ -20,7 +20,21 @@ internal sealed class TypeNameResolver
     /// <summary>What the request shape of a type with two shapes has behind its name.</summary>
     public const string RequestSuffix = "Input";
 
+    /// <summary>
+    /// The globals the code of <c>rest-client.ts</c> and <c>hub-client.ts</c> itself uses, as a
+    /// type or a value (#243). A schema type of such a name would hide the global there, so those
+    /// files import it under an alias: the name behind a <c>$</c>, which no C# name has.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ClientGlobals = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Promise", "String", "JSON", "Error", "Map", "ReadonlyMap", "FormData", "Blob",
+    };
+
+    /// <summary>What an alias starts with.</summary>
+    public const char AliasMark = '$';
+
     private readonly Dictionary<TypeId, string> _names = [];
+    private readonly IReadOnlySet<string>? _aliased;
 
     public TypeNameResolver(IEnumerable<TypeDefinition> types)
     {
@@ -30,6 +44,21 @@ internal sealed class TypeNameResolver
         Shapes = new TypeShapes(all);
     }
 
+    private TypeNameResolver(TypeNameResolver resolver, IReadOnlySet<string> aliased)
+    {
+        _names = resolver._names;
+        Shapes = resolver.Shapes;
+        _aliased = aliased;
+    }
+
+    /// <summary>The resolver of a file that imports the schema's types and uses <see cref="ClientGlobals"/>: their names are aliases there.</summary>
+    public TypeNameResolver ImportingInto() => new(this, ClientGlobals);
+
+    /// <summary>The import of a name this resolver gave: <c>Promise as $Promise</c> for an alias, else the name.</summary>
+    public static string ImportOf(string name) => name[0] == AliasMark ? $"{name[1..]} as {name}" : name;
+
+    private string Aliased(string name) => _aliased?.Contains(name) == true ? AliasMark + name : name;
+
     /// <summary>The request and response shapes of the model's types.</summary>
     public TypeShapes Shapes { get; }
 
@@ -37,6 +66,9 @@ internal sealed class TypeNameResolver
 
     /// <summary>The type's name, which is also the identifier of its response shape.</summary>
     public string Resolve(TypeId id)
+        => Aliased(Name(id));
+
+    private string Name(TypeId id)
         => _names.TryGetValue(id, out var name) ? name : Naming.TypeIdToTsName(id);
 
     /// <summary>
@@ -44,5 +76,5 @@ internal sealed class TypeNameResolver
     /// with <see cref="RequestSuffix"/> where the type is sent and has two shapes, else the name.
     /// </summary>
     public string Resolve(TypeId id, TypeDirections direction)
-        => direction == TypeDirections.Sent && Shapes.HasTwoShapes(id) ? Resolve(id) + RequestSuffix : Resolve(id);
+        => Aliased(direction == TypeDirections.Sent && Shapes.HasTwoShapes(id) ? Name(id) + RequestSuffix : Name(id));
 }

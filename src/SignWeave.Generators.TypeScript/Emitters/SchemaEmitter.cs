@@ -145,7 +145,7 @@ internal static class SchemaEmitter
 
         if (record.TypeParameters.Count > 0)
         {
-            sb.Append('<').Append(string.Join(", ", record.TypeParameters.Select(p => p.Name))).Append('>');
+            sb.Append('<').Append(string.Join(", ", record.TypeParameters.Select(p => TsSyntax.TypeParameter(p.Name)))).Append('>');
         }
 
         sb.AppendLine(" {");

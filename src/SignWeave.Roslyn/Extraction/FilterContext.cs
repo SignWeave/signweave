@@ -57,7 +57,7 @@ internal sealed class FilterContext
 
     private bool IsUsable(string name, ISymbol symbol, string kind)
     {
-        if (RenameNames.WhyNot(name, Adapter) is not { } why)
+        if (RenameNames.WhyNot(name, Adapter, isType: kind == "type") is not { } why)
             return true;
 
         if (_refusedRenames.Add(symbol.OriginalDefinition))

@@ -21,15 +21,10 @@ internal sealed class RestMethodNames
     /// <summary>The name of the adapter parameter of the factory a method closes over.</summary>
     public const string FactoryAdapter = "adapter";
 
-    private static readonly HashSet<string> Unusable = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> Unusable = new(TsSyntax.ReservedWords, StringComparer.Ordinal)
     {
-        // Reserved words, including those of strict mode, which a module is in.
-        "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum",
-        "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null",
-        "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with",
-        "implements", "interface", "let", "package", "private", "protected", "public", "static", "yield",
-        // Not allowed as a parameter of a strict or async function.
-        "await", "arguments", "eval",
+        // Not allowed as a parameter of a strict function.
+        "arguments", "eval",
         // Globals and imports a method calls; a parameter of the same name would hide them.
         "String", "JSON", "FormData", "undefined", "ApiError", "fileResponse", "hasPathValue", "pathPart", "pathRest", "pathSegment",
         "jsonBody", "readUnexpected", "requestHeader", "responseText", "stringBody", "stringBodyOrNull", "tryReadJson", "tryReadString",

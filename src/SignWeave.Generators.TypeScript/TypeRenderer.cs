@@ -26,7 +26,7 @@ internal static class TypeRenderer
     {
         PrimitiveRef prim => RenderPrimitive(prim.Kind),
         NamedTypeRef named => RenderNamed(named, typeNames, ownedTypes, direction),
-        TypeParameterRef tp => tp.Name,
+        TypeParameterRef tp => TsSyntax.TypeParameter(tp.Name),
         ArrayTypeRef arr => RenderElement(arr.Element, arr.ElementNullable, typeNames, ownedTypes, direction) + "[]",
         ListTypeRef list => RenderElement(list.Element, list.ElementNullable, typeNames, ownedTypes, direction) + "[]",
         MapTypeRef map => $"{{ [key: string]: {RenderElement(map.Value, map.ValueNullable, typeNames, ownedTypes, direction)} }}",

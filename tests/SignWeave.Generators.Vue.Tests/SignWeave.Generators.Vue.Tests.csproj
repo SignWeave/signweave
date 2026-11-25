@@ -44,6 +44,9 @@
     <!-- A hosted hub for the test that runs the composable (#166). -->
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\InlineBackend.cs" Link="Integration\Backends\InlineBackend.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\HubBackends.cs" Link="Integration\Backends\HubBackends.cs" />
+    <!-- The backend whose names TypeScript reserves (#243). -->
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\InlineBackends.cs" Link="Integration\Backends\InlineBackends.cs" />
+    <Compile Include="..\SignWeave.Generators.TypeScript.Tests\Integration\TypeNameMatrix.cs" Link="Integration\Backends\TypeNameMatrix.cs" />
   </ItemGroup>
 
 </Project>

@@ -181,6 +181,16 @@ A type that is included explicitly (`[ClientInclude]`, or an `include` entry tha
 - Names that the generator imports next to your types are reserved:
   - TypeScript: `ApiError`, `HttpAdapter` and `RequestOptions` for types used in REST signatures (plus `Blob`, `FileResponse` and `FormData` once the client has files or forms), and `HubConnection` and `Unsubscribe` for types used in hub signatures.
   - `dotnet`: `DateOnly` and `TimeOnly`, `FileResponse` and `FileUpload` for types used in REST signatures once the client has files or forms, and the `Microsoft.AspNetCore.SignalR.Client` type names for types used in hub signatures.
+- TypeScript refuses some names for a type, so a type that would be emitted under one is an error of the same kind ("which is a word TypeScript reserves"): a reserved word, also of strict mode (`class`, `enum`, `switch`, `let`, `await`), a built-in type (`string`, `object`, `number`, `any`, `unknown`, `never`, `boolean`, `bigint`, `symbol`, `undefined`), and a type operator, which cannot name a type where one stands (`readonly`, `keyof`, `unique`, `infer`); for an integer enum, which is a `const` as well, `eval` and `arguments`; for an enum or a polymorphic union, which are type aliases, `as`. Rename the type for the TypeScript targets (`[ClientRename("Choice", Targets = new[] { "typescript" })]`, or `"Class"` for `class`: a type's new name is checked as it is written, not with its first letter lowered as a method's); the `dotnet` target writes such a name with its `@`. A type named like a global that `rest-client.ts` and `hub-client.ts` use themselves (`Promise`, `String`, `JSON`, `Error`, `Map`, `ReadonlyMap`, `FormData`, `Blob`) is no error: those files import it under an alias (`import type { Promise as $Promise }`), and `schema.ts` keeps its name. `TypeNameMatrixTests` holds both rules to tsc for every keyword and those globals. A type parameter is the type's own and is renamed instead: one TypeScript refuses gets one more trailing underscore (`Page<in_>`). Parameters, properties and enum members are covered under [the names of a client](#names-a-client-cannot-write-as-they-are). (#243)
+
+### Names a client cannot write as they are
+
+What a client declares itself is named by the client, never sent, so a name TypeScript reserves gets a stable replacement there; what is on the wire keeps the backend's name.
+
+- **Parameters** of REST methods and hub methods: a reserved word, `arguments` and `eval`, and a name the generated method uses itself get a trailing underscore (`default_`, `class_`). Arguments are passed by position; the query key, the form key and the hub argument are unchanged.
+- **Type parameters:** one more trailing underscore where the name without its trailing underscores is one TypeScript refuses (`in` is `in_`, `in_` is `in__`).
+- **Properties and enum members** keep their names: in TypeScript they are keys of an object type and of the `const` of an integer enum, where a reserved word is allowed (`item.class`, `Status.default`).
+- **Type names** are not replaced, see above. In `dotnet` every one of these names is written with its `@` ([The .NET client](dotnet-client.md)).
 
 ## Target options (`options:`)
 

@@ -64,6 +64,52 @@ internal static class TypeScriptCheck
         });
     }
 
+    /// <summary>
+    /// Type-checks every top-level folder of <paramref name="files"/> as a program of its own,
+    /// with the settings of <see cref="AssertTypeChecks(IEnumerable{ValueTuple{string, string}})"/>,
+    /// in one run of the compiler, and returns the folders that do not compile with their first
+    /// errors. One program per folder: <c>tsc</c> reports no type errors once any file has a
+    /// syntax error, so one folder's could hide another's.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> FailingFolders(IEnumerable<(string RelativePath, string Contents)> files)
+    {
+        const string Script = """
+            const ts = require(process.argv[2]);
+            const path = require("path");
+            const fs = require("fs");
+            const root = process.argv[3];
+            const parsed = ts.getParsedCommandLineOfConfigFile(path.join(root, "tsconfig.json"), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: (d) => { throw new Error(ts.flattenDiagnosticMessageText(d.messageText, " ")); } });
+            const host = ts.createCompilerHost(parsed.options);
+            const shared = new Map();
+            const read = host.getSourceFile;
+            host.getSourceFile = (file, language, onError, create) => {
+                if (!file.includes("node_modules")) return read(file, language, onError, create);
+                if (!shared.has(file)) shared.set(file, read(file, language, onError, create));
+                return shared.get(file);
+            };
+            const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
+            for (const entry of fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory())) {
+                const program = ts.createProgram(walk(path.join(root, entry.name)).filter((f) => f.endsWith(".ts")), parsed.options, host);
+                const errors = ts.getPreEmitDiagnostics(program);
+                if (errors.length > 0)
+                    console.log(entry.name + "\t" + errors.slice(0, 3).map((d) => (d.file ? path.basename(d.file.fileName) + ": " : "") + "TS" + d.code + " " + ts.flattenDiagnosticMessageText(d.messageText, " ")).join(" | "));
+            }
+            """;
+        string? output = null;
+        InWorkFolder(
+            [.. files, ("check-each.cjs", Script)],
+            """{ "extends": "../../tsconfig.base.json", "include": ["**/*.ts"] }""",
+            work =>
+            {
+                var (exitCode, text) = Node(work, Path.Combine(work, "check-each.cjs"), Path.Combine(Project, "node_modules", "typescript"), work);
+                Xunit.Assert.True(exitCode == 0, $"check-each.cjs failed (exit code {exitCode}):\n{text}");
+                output = text;
+            });
+        return output!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split('\t', 2))
+            .ToDictionary(parts => parts[0], parts => parts.Length > 1 ? parts[1] : "", StringComparer.Ordinal);
+    }
+
     private static void InWorkFolder(IEnumerable<(string RelativePath, string Contents)> files, string config, Action<string> action)
         => InWorkFolder(files, config, work =>
         {

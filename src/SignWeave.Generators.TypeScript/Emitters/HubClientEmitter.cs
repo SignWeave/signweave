@@ -9,7 +9,8 @@ internal static class HubClientEmitter
 {
     public static EmittedFile Emit(Model model, GeneratorOptions options)
     {
-        var typeNames = TypeNameResolver.For(model);
+        // The schema's types under an alias where they are named like a global the file uses (#243).
+        var typeNames = TypeNameResolver.For(model).ImportingInto();
         var body = BuildBody(model, typeNames);
         var template = TemplateLoader.Load("hub_client");
 
@@ -44,7 +45,7 @@ internal static class HubClientEmitter
             }
         }
         return names.Count > 0
-            ? "import type { " + string.Join(", ", names) + " } from \"./schema\";"
+            ? "import type { " + string.Join(", ", names.Select(TypeNameResolver.ImportOf)) + " } from \"./schema\";"
             : "";
     }
 
@@ -183,14 +184,7 @@ internal static class HubClientEmitter
     /// Words a parameter cannot be called: the reserved words, also those of strict mode, which
     /// a module is in, and those a parameter of a strict function cannot have (#173).
     /// </summary>
-    private static readonly HashSet<string> Reserved = new(StringComparer.Ordinal)
-    {
-        "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum",
-        "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null",
-        "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with",
-        "implements", "interface", "let", "package", "private", "protected", "public", "static", "yield",
-        "await", "arguments", "eval",
-    };
+    private static readonly HashSet<string> Reserved = new(TsSyntax.ReservedWords, StringComparer.Ordinal) { "arguments", "eval" };
 
     /// <summary>What the factory's method of a hub method uses besides its parameters.</summary>
     private static readonly HashSet<string> ServerMethodNames = new(StringComparer.Ordinal) { "connection" };

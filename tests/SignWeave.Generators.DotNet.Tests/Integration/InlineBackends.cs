@@ -721,7 +721,10 @@ internal static class InlineBackends
         }
         """;
 
-    /// <summary>#235: every name a backend can give that is a C# keyword: types, members, enum members, parameters, type parameters, actions and hub methods.</summary>
+    /// <summary>
+    /// #235: every name a backend can give that is a C# keyword: types, members, enum members, parameters, type parameters, actions and hub methods.
+    /// #243: the TypeScript family takes the same backend; the three types TypeScript cannot call so are renamed for it.
+    /// </summary>
     public const string Keywords = """
         using System.Text.Json;
         using System.Text.Json.Serialization;
@@ -738,12 +741,14 @@ internal static class InlineBackends
         }
 
         [JsonConverter(typeof(JsonStringEnumConverter))]
+        [SignWeave.ClientRename("Choice", Targets = new[] { "typescript" })]
         public enum @enum { @default, @class, @event, await, var, record }
 
         public enum @long : long { @short = 1, @ulong = 9007199254740993 }
 
         public record @struct(string @namespace, int @int, @enum @enum, string await, @long @long = @long.@short, @enum @readonly = @enum.@event);
 
+        [SignWeave.ClientRename("Klass", Targets = new[] { "typescript" })]
         public class @class
         {
             public string? @public { get; set; }
@@ -766,6 +771,7 @@ internal static class InlineBackends
         public record @fixed(string @virtual, int @lock) : @abstract(@virtual);
         public record @checked(string @virtual, bool @is) : @abstract(@virtual);
 
+        [SignWeave.ClientRename("Branch", Targets = new[] { "typescript" })]
         public class @switch
         {
             public int @case { get; set; }

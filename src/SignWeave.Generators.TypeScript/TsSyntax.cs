@@ -10,6 +10,38 @@ namespace SignWeave.Generators.TypeScript;
 internal static class TsSyntax
 {
     /// <summary>
+    /// The reserved words, also those of strict mode, which a module is in, and <c>await</c>,
+    /// which a module reserves: no binding, no type and no type parameter can be called so (#173, #243).
+    /// </summary>
+    public static readonly IReadOnlySet<string> ReservedWords = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum",
+        "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null",
+        "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with",
+        "implements", "interface", "let", "package", "private", "protected", "public", "static", "yield", "await",
+    };
+
+    /// <summary>What no type parameter can be called besides the reserved words: the built-in types and the type operators.</summary>
+    private static readonly HashSet<string> NoTypeParameter = new(StringComparer.Ordinal)
+    {
+        "any", "unknown", "never", "number", "bigint", "boolean", "string", "symbol", "object", "undefined",
+        "readonly", "keyof", "infer", "unique",
+    };
+
+    /// <summary>
+    /// The identifier of a type parameter (#243): its name, with one more trailing underscore
+    /// where the name without its trailing underscores is one TypeScript refuses (<c>in</c> is
+    /// <c>in_</c>, <c>in_</c> is <c>in__</c>). It depends on the name only, so the declaration and
+    /// every use agree, and no two type parameters get one name. A type parameter is the type's
+    /// own: what is sent and what a caller writes stay as they are.
+    /// </summary>
+    public static string TypeParameter(string name)
+    {
+        var bare = name.TrimEnd('_');
+        return ReservedWords.Contains(bare) || NoTypeParameter.Contains(bare) ? name + "_" : name;
+    }
+
+    /// <summary>
     /// Whether <paramref name="name"/> can stand unquoted as a property key and behind a dot.
     /// A reserved word can (<c>item.class</c>), so only the characters decide.
     /// </summary>

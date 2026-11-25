@@ -22,7 +22,8 @@ internal static class RestClientEmitter
 
     private static EmittedFile EmitMainClient(Model model, GeneratorOptions options)
     {
-        var typeNames = TypeNameResolver.For(model);
+        // The schema's types under an alias where they are named like a global the file uses (#243).
+        var typeNames = TypeNameResolver.For(model).ImportingInto();
         var body = BuildBody(model, typeNames);
         var template = TemplateLoader.Load("rest_client");
 
@@ -60,7 +61,7 @@ internal static class RestClientEmitter
             }
         }
         return names.Count > 0
-            ? "import type { " + string.Join(", ", names) + " } from \"./schema\";"
+            ? "import type { " + string.Join(", ", names.Select(TypeNameResolver.ImportOf)) + " } from \"./schema\";"
             : "";
     }
 

@@ -166,6 +166,9 @@ internal static class NameCollisionValidator
         // ("Foo:union") are the same source type under the same name — each emitter emits only
         // one of them under that identifier — so they fold into one entry instead of colliding.
         var emitted = new SortedDictionary<string, (string Name, int Arity)>(StringComparer.Ordinal);
+        // What the TypeScript family declares for the type besides an interface: an integer enum
+        // is a const and a type alias, another enum and a union a type alias (#243).
+        var declarations = new Dictionary<string, TypeScriptNames.Declaration>(StringComparer.Ordinal);
         // The request shape of a type with two shapes is a second identifier of the TypeScript
         // family (ADR 0033); a rename of the type renames it with it.
         var shapes = family == TargetFamily.DotNet ? null : new TypeShapes(types);
@@ -183,6 +186,7 @@ internal static class NameCollisionValidator
             emitted[sourceName] = emitted.TryGetValue(sourceName, out var existing)
                 ? (existing.Name, Math.Max(existing.Arity, arity))
                 : (type.Name, arity);
+            declarations[sourceName] = declarations.GetValueOrDefault(sourceName) | TypeScriptNames.DeclarationOf(type);
 
             if (shapes?.HasTwoShapes(type.Id) == true)
                 emitted[sourceName + RequestShapeMark] = (type.Name + RequestSuffix, emitted[sourceName].Arity);
@@ -207,10 +211,18 @@ internal static class NameCollisionValidator
                 ? reservedName
                 : null;
 
-            if (sources.Count < 2 && clash is null)
-                continue;
-
             var emittedName = DisplayName(family, name, arity);
+            if (sources.Count < 2 && clash is null)
+            {
+                // A name TypeScript gives no type of this kind; only a rename changes it (#243).
+                if (family != TargetFamily.DotNet && TypeScriptNames.WhyNotATypeName(name, declarations.GetValueOrDefault(sources[0])) is { } why)
+                {
+                    yield return (emittedName,
+                        $"Type name collision for target '{target}': '{sources[0]}' would be emitted as '{name}', which is {why}. Rename it with " + Hint);
+                }
+                continue;
+            }
+
             yield return (emittedName, TypeCollisionMessage(target, sources, emittedName, clash));
         }
     }
