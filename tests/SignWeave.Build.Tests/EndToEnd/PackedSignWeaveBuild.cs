@@ -32,14 +32,20 @@ public sealed class PackedSignWeaveBuild : IAsyncLifetime
 
     public string PackagePath => Path.Combine(FeedDir, $"SignWeave.Build.{Version}.nupkg");
 
+    /// <summary>SignWeave.Templates, packed with the same version (#82).</summary>
+    public string TemplatesPackagePath => Path.Combine(FeedDir, $"SignWeave.Templates.{Version}.nupkg");
+
     public string RepoRoot { get; } = LocateRepoRoot();
 
     public async Task InitializeAsync()
     {
         Directory.CreateDirectory(FeedDir);
-        var buildProj = Path.Combine(RepoRoot, "src", "SignWeave.Build", "SignWeave.Build.csproj");
         var artifacts = Path.Combine(WorkRoot, "artifacts");
-        await RunDotnetAsync($"pack \"{buildProj}\" -c Release -o \"{FeedDir}\" --artifacts-path \"{artifacts}\" --nologo /p:Version={Version}");
+        foreach (var project in new[] { "SignWeave.Build", "SignWeave.Templates" })
+        {
+            var path = Path.Combine(RepoRoot, "src", project, project + ".csproj");
+            await RunDotnetAsync($"pack \"{path}\" -c Release -o \"{FeedDir}\" --artifacts-path \"{artifacts}\" --nologo /p:Version={Version}");
+        }
     }
 
     public Task DisposeAsync()

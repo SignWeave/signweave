@@ -1,0 +1,8 @@
+# What the generated client contains. Every key: docs/reference/configuration.md in the
+# SignWeave repository. The project names the target below in its SignWeaveBackend item
+# (GeneratorTarget); the folder it writes to is the item's OutputDir.
+targets:
+  - name: SIGNWEAVE_GENERATOR_TARGET   # named after its adapter, so 'adapter' can be left out
+    # Types, controllers and hubs that may be generated (empty: all), and those left out:
+    # include: ["Backend.Api.**"]
+    # exclude: ["Backend.Api.Admin.**"]

@@ -135,6 +135,28 @@ What the report does not list is not read as one of these: a method without a ro
 
 To generate as part of a build instead of with a tool, use the `SignWeave.Build` package. A project that references it and names a backend generates that backend's client whenever it is built.
 
+### Creating the project with `dotnet new`
+
+The package `SignWeave.Templates` has a template for such a project. Install it once, from a directory outside a SignWeave checkout, with the package source of [Getting the packages](#getting-the-packages):
+
+```bash
+dotnet new install SignWeave.Templates::1.0.0-beta.2
+dotnet new signweave-client -o Backend.Client.Web --backend ../Backend/Backend.csproj --target vue
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--backend <csproj>` | — | The backend project, relative to the folder of the new project or absolute. Required. |
+| `--target <adapter>` | `typescript` | `typescript`, `vue`, `react` or `dotnet`. |
+| `--out <dir>` | `generated` | Where the client is generated, relative to the folder of the new project or absolute: the item's `OutputDir`. |
+| `--config <path>` | (empty) | An existing `signweave.yaml`, relative to the folder of the new project or absolute. Without it, the project gets a starter `signweave.yaml` with one target named after the adapter. |
+| `--root-namespace <ns>` | (empty) | `dotnet` only: the `RootNamespace` metadata. |
+| `--signweave-version <v>` | the template package's version | The version of `SignWeave.Build` the project references. |
+
+`-o` is the folder of the new project and `-n` its name (by default the folder's name). The template creates the project file, the starter `signweave.yaml` and a `README.md`. The project is the one described below, with what it needs besides the item: it removes the SDK's default items, so that generated files under its folder are not compiled into it; it names the `SignWeave.Build` version also where the repository uses central package management (`ManagePackageVersionsCentrally=false`); and it has no source of its own (`CS2008` is suppressed). Build the backend once, then build the new project.
+
+### Writing the project by hand
+
 Create a new csproj next to your backend — call it whatever you like (e.g. `Backend.Client.Ts.csproj`):
 
 ```xml

@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A template package for dotnet new (#82): `dotnet new install SignWeave.Templates`, then
+       `dotnet new signweave-client`. It ships no assembly; the templates are under templates/. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageId>SignWeave.Templates</PackageId>
+    <PackageType>Template</PackageType>
+    <Description>dotnet new templates for SignWeave. signweave-client creates a project that generates a backend's client with SignWeave.Build whenever it is built.</Description>
+    <PackageTags>dotnet-new;templates;signweave;codegen;aspnetcore;signalr</PackageTags>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <!-- .template.config starts with a dot, which NuGet leaves out by default. -->
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- CS2008: the project compiles no source. -->
+    <NoWarn>$(NoWarn);CS2008</NoWarn>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="templates\**\*" Exclude="templates\**\bin\**;templates\**\obj\**;templates\**\.template.config\template.json" Pack="true" PackagePath="content/" />
+  </ItemGroup>
+
+  <!-- template.json gets the package's own version as the default SignWeave.Build version, so a
+       project created from this package references the SignWeave.Build of the same release.
+       template.json must hold no backslash and no semicolon: WriteLinesToFile splits the text at
+       semicolons, and MSBuild on Linux and macOS turns a backslash into a slash (TemplateTests
+       reads the packed file). -->
+  <Target Name="SignWeaveVersionTemplateJson" BeforeTargets="_GetPackageFiles">
+    <!-- In the target: IntermediateOutputPath is not set yet where the project's own properties are. -->
+    <PropertyGroup>
+      <_SignWeaveTemplateJson>templates\signweave-client\.template.config\template.json</_SignWeaveTemplateJson>
+      <_SignWeaveTemplateJsonOut>$(IntermediateOutputPath)signweave-client\template.json</_SignWeaveTemplateJsonOut>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_SignWeaveTemplateJsonOut)"
+                      Lines="$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\$(_SignWeaveTemplateJson)').TrimEnd().Replace('@SignWeaveVersion@', '$(PackageVersion)'))"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <None Include="$(_SignWeaveTemplateJsonOut)" Pack="true" PackagePath="content/signweave-client/.template.config/template.json" />
+    </ItemGroup>
+  </Target>
+
+</Project>

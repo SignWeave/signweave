@@ -29,6 +29,7 @@ Every project under `src/` is a NuGet package:
 - **`SignWeave.Generators.TypeScript`**, **`.Vue`**, **`.React`**, **`.DotNet`** (net10.0): the adapters. Each turns a `Model` into files, with Scriban templates and C# emitters. Vue and React add their wrappers to the TypeScript adapter's output.
 - **`SignWeave.Cli`** (net10.0, dotnet tool): `signweave generate --project … --target … --out …`.
 - **`SignWeave.Build`** (net10.0): the MSBuild task behind `SignWeaveBackend` items, for generation as part of a build.
+- **`SignWeave.Templates`**: the `dotnet new signweave-client` template, a project with a `SignWeaveBackend` item (ADR 0011, addendum). No assembly.
 - **`src/Shared/`**: source files linked into several projects instead of a shared assembly (`RouteTemplate.cs`, `JsonNaming.cs`, `GeneratedOutput.cs`). Code ported from another project is listed with its license in `THIRD-PARTY-NOTICES.md`, which is packed into every package.
 
 `samples/` has two backends (`SampleBackend`, `SampleAuthBackend`) and one frontend per target under `samples/frontends/`.

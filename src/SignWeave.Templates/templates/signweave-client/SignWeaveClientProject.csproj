@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Generates the SIGNWEAVE_GENERATOR_TARGET client of the backend below whenever it is built
+       (SignWeave.Build). The project compiles nothing itself. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <IsPackable>false</IsPackable>
+    <!-- CS2008: the project has no source files. -->
+    <NoWarn>$(NoWarn);CS2008</NoWarn>
+    <!-- The version of SignWeave.Build is named here, also in a repository with central package management. -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <!-- The generated files may be under this folder; they belong to the client, not to this project
+       (the dotnet target writes .cs files and a project of its own). -->
+  <ItemGroup>
+    <Compile Remove="**/*.cs" />
+    <Content Remove="**" />
+    <EmbeddedResource Remove="**" />
+    <None Remove="**" />
+    <None Include="*.yaml;*.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SignWeave.Build" Version="SIGNWEAVE_BUILD_VERSION" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <SignWeaveBackend Include="SIGNWEAVE_BACKEND_PROJECT">
+      <GeneratorTarget>SIGNWEAVE_GENERATOR_TARGET</GeneratorTarget>
+      <OutputDir>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', 'SIGNWEAVE_OUTPUT_DIR'))</OutputDir>
+<!--#if (hasConfig) -->
+      <Config>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', 'SIGNWEAVE_CONFIG_FILE'))</Config>
+<!--#else -->
+      <Config>$(MSBuildProjectDirectory)\signweave.yaml</Config>
+<!--#endif -->
+<!--#if (hasRootNamespace) -->
+      <RootNamespace>SIGNWEAVE_ROOT_NAMESPACE</RootNamespace>
+<!--#endif -->
+    </SignWeaveBackend>
+  </ItemGroup>
+
+</Project>

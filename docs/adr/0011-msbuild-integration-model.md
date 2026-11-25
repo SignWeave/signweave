@@ -39,3 +39,14 @@ Date: 2026-11-25
 - **Multi-targeting.** The package gains `buildMultiTargeting/`, which imports `build/`. An inner build calls `_SignWeaveGenerateAndReport` on the project without `TargetFramework`, which MSBuild builds once per build; so the client is generated, and its warnings logged, once, also for `dotnet build -f <framework>`.
 - **Visual Studio's MSBuild** runs on .NET Framework and fell back to running the `net10.0` task out of process with a warning. The `UsingTask`s declare `Runtime="NET"`, which MSBuild 18.0 (.NET SDK 10, Visual Studio 2026) introduced and which runs them in a .NET task host. MSBuild 17.11 (.NET SDK 8) accepts the attribute as well and fails only when the task is loaded, as without it, since a `net10.0` task cannot run there; the attribute is therefore not conditioned. Visual Studio 2022's MSBuild was not available to try.
 - **Consequences.** No-op builds are fast and report the same warnings as the build that generated. What the fingerprint does not see needs `--no-incremental`; a CI build of a fresh checkout always generates, and `signweave generate --check` stays the check for committed clients.
+
+## Addendum: a template for the consumer project (#82)
+
+Date: 2026-11-25
+
+The consequence "a consumer csproj must be created per target, one-time boilerplate" turned out to be more than the item: a working project removes the SDK's default items (the `dotnet` target writes `.cs` files and a project, which the project would otherwise compile when they are under its folder), suppresses `CS2008`, opts out of central package management for its one reference, and needs the right metadata per target.
+
+- **A new package, `SignWeave.Templates`** (`PackageType` `Template`, no assembly), with one project template, `dotnet new signweave-client`. It is versioned and released with the other packages; its `template.json` gets the package version at pack time as the default `SignWeave.Build` version, so a project created from it references the `SignWeave.Build` of the same release (`--signweave-version` overrides it).
+- **Parameters:** `--backend` (required), `--target` (the four adapters, all of which the task supports), `--out` (`OutputDir`, `generated` by default), `--config` (an existing `signweave.yaml`; without it a starter file with one target named after the adapter), `--root-namespace` (`dotnet` only). `--out` and not `--output`, which is `dotnet new`'s own option for the project folder; it is also the CLI's name. Paths are relative to the new project's folder, as in its `Include`.
+- **No app templates** (Blazor, Vite) and no item template for `signweave.yaml`: the generated folder and the starter config cover the setup; an app template would duplicate what each framework's own template does.
+- **Tests** install the packed template into a hive of their own (`--debug:custom-hive`), create a project per target against `samples/SampleBackend` and build it with the packed `SignWeave.Build`.

@@ -1,0 +1,88 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "SignWeave",
+  "classifications": ["SignWeave", "Client", "Code generation"],
+  "identity": "SignWeave.Templates.Client",
+  "groupIdentity": "SignWeave.Client",
+  "name": "SignWeave client project",
+  "shortName": "signweave-client",
+  "description": "A project that generates the typed client of an ASP.NET Core backend (controllers and SignalR hubs) with SignWeave.Build whenever it is built.",
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "sourceName": "SignWeaveClientProject",
+  "preferNameDirectory": true,
+  "symbols": {
+    "backend": {
+      "type": "parameter",
+      "datatype": "string",
+      "isRequired": true,
+      "replaces": "SIGNWEAVE_BACKEND_PROJECT",
+      "description": "The backend project (.csproj), relative to the folder of the new project or absolute."
+    },
+    "target": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "typescript",
+      "replaces": "SIGNWEAVE_GENERATOR_TARGET",
+      "description": "The adapter that generates the client.",
+      "choices": [
+        { "choice": "typescript", "description": "TypeScript: types, REST and hub clients, and the entry point." },
+        { "choice": "vue", "description": "The TypeScript client with Vue 3 composables." },
+        { "choice": "react", "description": "The TypeScript client with React hooks." },
+        { "choice": "dotnet", "description": "A .NET class library with the client." }
+      ]
+    },
+    "out": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "generated",
+      "replaces": "SIGNWEAVE_OUTPUT_DIR",
+      "description": "The folder the client is generated into, relative to the folder of the new project or absolute."
+    },
+    "config": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "",
+      "replaces": "SIGNWEAVE_CONFIG_FILE",
+      "description": "An existing signweave.yaml, relative to the folder of the new project or absolute. Without it, the project gets a starter signweave.yaml."
+    },
+    "rootNamespace": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "",
+      "replaces": "SIGNWEAVE_ROOT_NAMESPACE",
+      "description": "dotnet only: the root namespace of the generated client. Without it: <Backend>.Client."
+    },
+    "signweaveVersion": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "@SignWeaveVersion@",
+      "replaces": "SIGNWEAVE_BUILD_VERSION",
+      "description": "The version of SignWeave.Build the project references. Without it: the version of this template package."
+    },
+    "hasConfig": {
+      "type": "computed",
+      "value": "(config != '')"
+    },
+    "hasRootNamespace": {
+      "type": "computed",
+      "value": "(target == 'dotnet' && rootNamespace != '')"
+    }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "condition": "(hasConfig)",
+          "exclude": ["signweave.yaml"]
+        }
+      ]
+    }
+  ],
+  "primaryOutputs": [
+    { "path": "SignWeaveClientProject.csproj" }
+  ],
+  "postActions": []
+}

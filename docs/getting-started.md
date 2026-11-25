@@ -38,6 +38,17 @@ dotnet tool install -g SignWeave.Cli --version 1.0.0-beta.2
 
 For a repository that others build, a build server, or generation as part of `dotnet build` instead of a tool, see [Getting the packages](reference/cli-and-msbuild.md#getting-the-packages) and [MSBuild](reference/cli-and-msbuild.md#msbuild-signweavebuild).
 
+To generate as part of `dotnet build`, a template creates a project that does it, instead of the command of step 2. It generates the client whenever it is built, and again only when the backend or the configuration changed:
+
+```bash
+dotnet new install SignWeave.Templates::1.0.0-beta.2
+dotnet new signweave-client -o Backend.Client --backend ../Backend/Backend.csproj --target typescript --out ../frontend/src/generated
+dotnet build path/to/Backend.csproj
+dotnet build Backend.Client
+```
+
+`--backend` and `--out` are relative to the new project's folder. The options are in [Creating the project with `dotnet new`](reference/cli-and-msbuild.md#creating-the-project-with-dotnet-new).
+
 ## 2. Generate
 
 Build the backend once, then generate the client into your frontend or next to your application:

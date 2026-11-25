@@ -10,6 +10,7 @@
     <Project Path="src/SignWeave.Generators.TypeScript/SignWeave.Generators.TypeScript.csproj" />
     <Project Path="src/SignWeave.Generators.Vue/SignWeave.Generators.Vue.csproj" />
     <Project Path="src/SignWeave.Roslyn/SignWeave.Roslyn.csproj" />
+    <Project Path="src/SignWeave.Templates/SignWeave.Templates.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/SampleAuthBackend/SampleAuthBackend.csproj" />
