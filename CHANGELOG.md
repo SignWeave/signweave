@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.2] - 2026-11-25
+
 ### BREAKING
 - All targets (bug fix with a behavior change): a service of a concrete class that an action takes without `[FromServices]` is no parameter of the client method, where the backend's source registers the type (ADR 0032, addendum). `[HttpPost] Place(AppDbContext db, OrderDraft draft)` gave the client the context as its body, in front of the real one; on `GET` the TypeScript family left the operation out (`SW2013`). (#229)
   - **Read from the code that runs at startup:** the program, a class named `…Startup`, and the methods those call, also in the projects the backend references and in an extension method of your own. `AddScoped`, `AddTransient`, `AddSingleton` and their `TryAdd…` forms (generic, with a factory or an instance, with `typeof`), `ServiceDescriptor`, `AddDbContext<T>()`, `AddDbContextPool<T>()`, `AddDbContextFactory<T>()`, `AddPooledDbContextFactory<T>()`, `AddHttpClient<T>()` (and `HttpClient`), and a generic that is registered unbound. A registration in a method nobody calls does not count; one under a condition does.

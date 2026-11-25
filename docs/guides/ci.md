@@ -61,7 +61,7 @@ Three things keep the check from failing for the wrong reason:
 
   ```bash
   dotnet new tool-manifest
-  dotnet tool install SignWeave.Cli --version 1.0.0-beta.1
+  dotnet tool install SignWeave.Cli --version 1.0.0-beta.2
   dotnet tool restore        # in CI
   dotnet signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --check
   ```

@@ -55,7 +55,7 @@ For a repository that others build, put the source into its `NuGet.config` inste
 Install the tool, from a directory outside a SignWeave checkout (see above):
 
 ```bash
-dotnet tool install -g SignWeave.Cli --version 1.0.0-beta.1
+dotnet tool install -g SignWeave.Cli --version 1.0.0-beta.2
 ```
 
 ```text
@@ -111,7 +111,7 @@ Create a new csproj next to your backend — call it whatever you like (e.g. `Ba
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SignWeave.Build" Version="1.0.0-beta.1" />
+    <PackageReference Include="SignWeave.Build" Version="1.0.0-beta.2" />
   </ItemGroup>
 
   <ItemGroup>
