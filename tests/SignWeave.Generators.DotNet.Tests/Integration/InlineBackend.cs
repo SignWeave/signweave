@@ -39,6 +39,11 @@ internal sealed class InlineBackend : IAsyncDisposable
                     || name.StartsWith("Microsoft.Extensions.", StringComparison.Ordinal)
                     || name is "mscorlib.dll" or "netstandard.dll" or "Microsoft.CSharp.dll" or "Microsoft.Net.Http.Headers.dll"))
             .Append(typeof(SignWeave.ClientRenameAttribute).Assembly.Location)
+            // JWT bearer authentication is a package, not part of the shared framework: a test
+            // project that references it lends it to its backends (#77).
+            .Concat(Directory.EnumerateFiles(AppContext.BaseDirectory, "*.dll")
+                .Where(path => Path.GetFileName(path) is var name
+                    && (name == "Microsoft.AspNetCore.Authentication.JwtBearer.dll" || name.StartsWith("Microsoft.IdentityModel.", StringComparison.Ordinal))))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
             .ToList());
