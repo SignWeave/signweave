@@ -69,6 +69,35 @@ public static async Task<Note?> FindNoteAsync(INotebookClient client, int id)
 
 In .NET the result is an abstract record `<Resource><Action>Result` with one nested record per status, named after the status (`Ok`, `Created`, `Accepted`, `NoContent`, `BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `UnprocessableEntity`, `InternalServerError`, and `Status418` for any other), and `Unexpected(int Status, string Body)`.
 
+## A `string` response
+
+A controller writes a `string` in two ways, and the request can decide which:
+
+<!-- illustration: backend actions and what they write -->
+```csharp
+[HttpGet("name")] public ActionResult<string> Name() => "plain";    // text/plain: plain
+[HttpGet("typed")] public Ok<string> Typed() => TypedResults.Ok("plain");   // application/json: "plain"
+```
+
+| The action | What the server writes |
+|---|---|
+| Returns `string`, `Task<string>` or `ActionResult<string>`, or `Ok("…")` behind `IActionResult` | `text/plain`, the text as it is. With `Accept: application/json` and nothing else: `application/json`, a JSON string. |
+| The same with `[Produces("application/json")]` on the action or the controller | Always a JSON string. |
+| Returns a typed result: `Ok<string>`, `Results<Ok<string>, NotFound>` | Always a JSON string. |
+| Writes the content itself: `Content("…")` | The content type the action gives it, `text/plain` without one. |
+| Returns `null` | 204 without a body; a typed result (`Ok<string?>`) answers 200 without a body. |
+
+`[ApiController]` changes none of this. `fetch`, and with it the shipped adapter, sends `Accept: */*`, and `HttpClient` sends no `Accept`; for both the first row is text. An `Accept` header that lists `*/*` next to `application/json` is no preference for MVC either.
+
+So a client does not predict the form, it reads what arrives: **an arm whose body is a `string` is read by the response's content type.** A JSON content type (`application/json`, `+json`) is parsed, and anything else is the text as it is, so `"123"` stays a string and text with quotes keeps them. That holds for a method that returns the value itself and for the arms of a result, in TypeScript (`stringBody` of the runtime) and in .NET.
+
+- **JSON has to be a string.** A JSON content type with an object, a number or `null` for a declared `string` is an error on a success arm: a `TypeError` in TypeScript, a `JsonException` in .NET.
+- **A response without a content type** comes from an HTTP adapter of your own that returns no headers, or has no body. Nothing says that its text is JSON, so it is taken as it is. An adapter has to report the response's `Content-Type`.
+- **Text in another charset than UTF-8** (`Content("…", "text/plain", Encoding.Latin1)` answers `text/plain; charset=iso-8859-1`) is decoded with the charset the content type names. In TypeScript that needs `TextDecoder` and the adapter's `blob()`; a charset the platform does not know is read as UTF-8.
+- **`null` arrives as the empty string:** neither the 204 nor the empty 200 has a body, and the method declares a `string`.
+- **An error arm** is read the same way and never throws (below): `BadRequest("reason")` behind `[ProducesResponseType<string>(400)]` has the body `reason`, whether the server wrote it as text or as JSON. The body is absent when the response has none, or says it is JSON and is no string.
+- **Only a `string`:** every other body is JSON whatever the request accepts, a `Guid` or a date included.
+
 ## 401 and 403 from `[Authorize]`
 
 The authentication/authorization middleware answers before your action runs, so its 401 and 403 aren't in the action's `Results<…>`. SignWeave derives them from the same metadata ASP.NET evaluates, on the action, the controller and its base classes: `[Authorize]` and subclasses of `AuthorizeAttribute`, an attribute of your own that implements `IAuthorizeData`, and one that carries its requirements itself (`IAuthorizationRequirementData`).
@@ -179,7 +208,7 @@ public async Task<Results<Created<Note>, ValidationProblem>> Create(NoteDraft dr
 
 The body of an error arm is optional (ADR 0027), because a proxy or CDN in front of the backend can answer the same status with plain text, HTML or nothing. That is why the examples at the top of this page read `result.body?.title` and `notFound.Value?.Title`.
 
-The clients parse an error body only when the response's content type is JSON (`application/json`, `application/problem+json`, …) or absent, and they never throw for a declared error status. 2xx arms keep their required body.
+The clients parse an error body only when the response's content type is JSON (`application/json`, `application/problem+json`, …) or absent, and they never throw for a declared error status. An error body declared as a `string` is the response's text, or a JSON string ([above](#a-string-response)). 2xx arms keep their required body.
 
 ### Empty errors filled by status code pages
 

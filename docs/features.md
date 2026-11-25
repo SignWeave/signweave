@@ -41,6 +41,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | `ProblemDetails` written by status code pages | Yes | Yes | Yes | Yes | |
 | The catch-all arm, with the body as text and as JSON | Yes | Yes | Yes | Yes | |
 | Error bodies that are not JSON (a proxy's answer) | Yes | Yes | Yes | Yes | The arm keeps its status and has no body. |
+| An action that answers a `string`, as text or as JSON | Partial | Partial | Partial | Partial | Read by the response's content type: `text/plain` as it is, in the charset it names, JSON parsed; also in an error arm. `null` (204 or an empty body) arrives as the empty string. |
 | Aborting a call | Yes | Yes | Yes | Yes | `options.signal`; in .NET a `CancellationToken`. |
 | An HTTP layer that is ready to use | Yes | Yes | Yes | Partial | TypeScript family: `createHttpAdapter` on `fetch`, replaceable by an adapter of your own. .NET: the façade creates its `HttpClient` itself; `IHttpClientFactory` and message handlers of your own cannot be plugged in (#89). |
 | One entry point for all clients | No | No | No | Yes | .NET: the façade. TypeScript family: a client is created per controller (#88). |

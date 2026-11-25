@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { FileResponse, HttpAdapter, RequestOptions } from "./runtime/http-adapter";
-import { ApiError, fileResponse, hasPathValue, pathRest, pathSegment, readUnexpected, tryReadJson } from "./runtime/http-adapter";
+import { ApiError, fileResponse, hasPathValue, pathRest, pathSegment, readUnexpected, tryReadJson, tryReadString } from "./runtime/http-adapter";
 import type { CancelOrderRequest, CrossProjectPing, EnumWire, HttpValidationProblemDetails, ItemDto, Order, Page, PlaceOrderRequest, ProblemDetails, RestaurantDetails, RestaurantSummary, UploadReceipt, ValidationProblemDetails } from "./schema";
 
 export interface FilesClient {
@@ -118,7 +118,7 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClient {
             });
             switch (response.status) {
                 case 200: return { status: 200, body: JSON.parse(await response.text()) as ItemDto };
-                case 400: { const __body = await tryReadJson<string>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
+                case 400: { const __body = await tryReadString(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
                 case 404: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }
                 default: return readUnexpected(response);
             }

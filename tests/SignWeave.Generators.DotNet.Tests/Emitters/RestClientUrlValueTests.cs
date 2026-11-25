@@ -170,7 +170,7 @@ public sealed class RestClientUrlValueTests
         });
 
         Assert.Contains("await this._http.GetAsync(url, ct).ConfigureAwait(false);", contents);
-        Assert.Contains("(stream, this._json, ct)", contents);
+        Assert.Contains("ReadString(response, __body, this._json);", contents);
     }
 
     [Fact]

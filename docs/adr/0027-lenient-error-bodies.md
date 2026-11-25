@@ -40,3 +40,21 @@ Vue and React inherit the change through the TypeScript client.
 - **The TypeScript adapter's `headers.get("Content-Type")` now matters.** An adapter that reports a wrong content type for a JSON error loses that body.
 - **The raw text of a non-JSON error is not available** on a declared arm. A consumer that needs it reads it in the adapter or in a `DelegatingHandler`.
 - **A declared non-JSON error body is still not modelled.** An arm annotated with, say, `text/plain` was parsed as JSON before and threw; it now has no body.
+
+## Addendum: a success arm whose body is a `string` is read by the content type (#232)
+
+Decision 4 says that a 2xx arm is parsed as JSON. For a `string` that is wrong half of the time (`TextResponsePremiseTests` asks a hosted backend):
+
+- **MVC writes a `string` as `text/plain`,** the text as it is, for `string`, `Task<string>`, `ActionResult<string>` and `Ok("…")` behind `IActionResult`. The same action answers a JSON string when the request accepts `application/json` and nothing else, and always under `[Produces("application/json")]`. `fetch` sends `Accept: */*` and `HttpClient` none, so the generated clients get the text.
+- **A typed result writes JSON:** `Ok<string>` and `Results<Ok<string>, …>`, whatever the request accepts.
+- **`Content("…")`** has the content type the action gives it.
+
+The extractor could predict the form from the return type and `[Produces]`, but a header a consumer adds to every request (`Accept: application/json`) changes it, and so does an output formatter the backend registers. We decided to read what arrives:
+
+- **An arm whose only body type is a `string` is read by the response's content type.** JSON (`application/json`, a `+json` type) is parsed, and anything else is the response's text.
+- **On a success arm (2xx) JSON has to parse and has to be a string,** as every success arm has to carry its declared body: an object, a number or `null` is refused (a `TypeError` in TypeScript, where `JSON.parse` alone would hand an object over as a `string`; a `JsonException` in .NET).
+- **Without a content type nothing is parsed.** An adapter that returns no headers was first given the benefit of the doubt (text that is one JSON string was parsed), but then the text `"quoted"` lost its quotes, and no rule can tell the two apart. The adapter contract already says that `headers.get("Content-Type")` reports the response's type. The empty text is the empty string, so MVC's 204 for `null` and the empty 200 of `Ok<string?>` no longer throw.
+- **The text is decoded with the charset the content type names.** `fetch`'s `text()` decodes UTF-8 whatever the response says, so `Content("…", "text/plain", Encoding.Latin1)` arrived garbled. Where the charset is not UTF-8, `responseText` of the runtime decodes the bytes of `blob()` with a `TextDecoder` for it, and falls back to `text()` where the platform has no `TextDecoder` or does not know the charset. .NET's `ReadAsStringAsync` does this itself.
+- **An error arm with a `string` body is read the same way, and without throwing.** Decision 2 would drop `BadRequest("reason")`, which MVC answers as `text/plain`: everyday code whose body the caller wants. `tryReadString` (a private `TryReadString` in .NET) returns the text, or the JSON string, and no body when the response has none or says it is JSON and is no string. That amends "a declared non-JSON error body is still not modelled" for the one type that is text. A proxy's HTML for the same status then arrives as that string; the content type cannot tell it from the backend's text.
+- **TypeScript:** `responseText`, `stringBody(response, text)` and `tryReadString` of the runtime. **.NET:** a private `ReadString` and `TryReadString` in each client class that needs them.
+- **Not covered:** a status whose merged bodies include a `string` next to other types, which is parsed as JSON as before.

@@ -118,6 +118,19 @@ internal sealed class InlineDotNetClient
     public async Task<object?> ValueAsync(InlineBackend backend, string client, string method, params object?[] arguments)
         => (await ResultAsync(backend, client, method, arguments)).Result;
 
+    /// <summary>
+    /// Calls a method of a generated client with an <see cref="HttpClient"/> of the test's own,
+    /// e.g. one with default request headers, and returns the value the method returned.
+    /// </summary>
+    public async Task<object?> ResultAsync(HttpClient http, string client, string method, params object?[] arguments)
+    {
+        var type = ClientType(client);
+        var target = type.GetMethod(method) ?? throw new MissingMethodException(client, method);
+        var task = (Task)target.Invoke(Activator.CreateInstance(type, http, null), [.. arguments, CancellationToken.None])!;
+        await task;
+        return target.ReturnType.IsGenericType ? task.GetType().GetProperty("Result")!.GetValue(task) : null;
+    }
+
     /// <summary>Calls a method of a generated client with an <see cref="HttpClient"/> of the test's own.</summary>
     public async Task SendAsync(HttpClient http, string client, string method, params object?[] arguments)
     {

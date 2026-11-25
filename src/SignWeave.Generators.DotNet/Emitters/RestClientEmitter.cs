@@ -103,7 +103,12 @@ internal static class RestClientEmitter
             sb.AppendLine();
         }
 
-        if (HasLenientErrorArm(resource))
+        var stringErrorArm = HasLenientErrorArm(resource, withStringBody: true);
+        if (stringErrorArm || resource.Operations.Any(op => op.Responses.Any(IsStringArm)))
+            AppendReadString(sb);
+        if (stringErrorArm)
+            AppendTryReadString(sb);
+        if (HasLenientErrorArm(resource, withStringBody: false))
             AppendTryReadJson(sb);
         if (resource.Operations.Any(op => op.Responses.Count >= 2))
             AppendReadUnexpectedJson(sb);
@@ -114,6 +119,57 @@ internal static class RestClientEmitter
     }
 
     private static string ClassName(RestResource resource) => resource.Name + "Client";
+
+    /// <summary>The reader of a body that is a string (#232), emitted into each client class that has one.</summary>
+    private static void AppendReadString(StringBuilder sb)
+    {
+        sb.AppendLine("""
+                /// <summary>
+                /// The body of a response the operation declares as a string. A server writes a string as
+                /// text (text/plain) or as a JSON string, and for an MVC action the request's Accept header
+                /// decides which, so the response's content type says how to read it: JSON is parsed and
+                /// has to be a string, anything else is the text as it is. Without a content type nothing
+                /// says that the text is JSON, and it is taken as it is.
+                /// </summary>
+                private static string ReadString(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
+                {
+                    var mediaType = response.Content.Headers.ContentType?.MediaType;
+                    var isJson = mediaType is not null
+                        && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                            || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+                    return isJson
+                        ? global::System.Text.Json.JsonSerializer.Deserialize<string>(body, json) ?? throw new global::System.InvalidOperationException("Server returned null body.")
+                        : body;
+                }
+
+            """);
+    }
+
+    /// <summary>The reader of an error body that is a string (#232, ADR 0027), emitted into each client class that has one.</summary>
+    private static void AppendTryReadString(StringBuilder sb)
+    {
+        sb.AppendLine("""
+                /// <summary>
+                /// Reads the string body of an error response the operation declares, by its content type
+                /// like ReadString: the text as it is, or a JSON string. It never throws: it returns null
+                /// for an empty body, and for a JSON content type whose body is malformed or no string.
+                /// </summary>
+                private static string? TryReadString(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
+                {
+                    if (body.Length == 0)
+                        return null;
+                    try
+                    {
+                        return ReadString(response, body, json);
+                    }
+                    catch (global::System.Exception e) when (e is global::System.Text.Json.JsonException or global::System.InvalidOperationException)
+                    {
+                        return null;
+                    }
+                }
+
+            """);
+    }
 
     /// <summary>The reader of a declared error body (ADR 0027), emitted into each client class that has one.</summary>
     private static void AppendTryReadJson(StringBuilder sb)
@@ -302,7 +358,12 @@ internal static class RestClientEmitter
             {
                 var caseName = StatusCodeToCaseName(resp.StatusCode);
                 sb.Append("            ").Append(resp.StatusCode).Append(" => new ").Append(unionName).Append('.').Append(caseName).Append('(');
-                if (IsLenientErrorArm(resp))
+                if (IsLenientErrorArm(resp) && HasStringBody(resp))
+                {
+                    // A string of an error arm is the text or a JSON string, as the content type says (#232).
+                    sb.Append($"TryReadString({response}, {text}, {json})");
+                }
+                else if (IsLenientErrorArm(resp))
                 {
                     // An error arm (ADR 0027) has a value only when the response carries the declared JSON (#154).
                     sb.Append("TryReadJson<").Append(BodyTypeExpression(resp, typeNames)).Append(IsValueTypeBody(resp, model) ? "?" : "")
@@ -313,9 +374,17 @@ internal static class RestClientEmitter
                     // An optional body (ADR 0017) is deserialized only when the response has one.
                     if (resp.IsBodyOptional)
                         sb.Append($"string.IsNullOrEmpty({text}) ? null : ");
-                    sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(BodyTypeExpression(resp, typeNames)).Append($">({text}, {json})");
-                    if (!resp.IsBodyOptional)
-                        sb.Append('!');
+                    if (IsStringArm(resp))
+                    {
+                        // A string is text or JSON, as the response's content type says (#232).
+                        sb.Append($"ReadString({response}, {text}, {json})");
+                    }
+                    else
+                    {
+                        sb.Append("global::System.Text.Json.JsonSerializer.Deserialize<").Append(BodyTypeExpression(resp, typeNames)).Append($">({text}, {json})");
+                        if (!resp.IsBodyOptional)
+                            sb.Append('!');
+                    }
                 }
                 sb.AppendLine("),");
             }
@@ -342,8 +411,16 @@ internal static class RestClientEmitter
             {
                 // Optional body (ADR 0017): an empty response yields null instead of throwing.
                 sb.AppendLine($"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
-                sb.AppendLine($"        return string.IsNullOrEmpty({text}) ? null : global::System.Text.Json.JsonSerializer.Deserialize<"
-                    + $"{BodyTypeExpression(op.Responses[0], typeNames)}>({text}, {json});");
+                sb.AppendLine(IsStringArm(op.Responses[0])
+                    ? $"        return string.IsNullOrEmpty({text}) ? null : ReadString({response}, {text}, {json});"
+                    : $"        return string.IsNullOrEmpty({text}) ? null : global::System.Text.Json.JsonSerializer.Deserialize<"
+                        + $"{BodyTypeExpression(op.Responses[0], typeNames)}>({text}, {json});");
+            }
+            else if (IsStringArm(op.Responses[0]))
+            {
+                // A string is text or JSON, as the response's content type says (#232).
+                sb.AppendLine($"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
+                sb.AppendLine($"        return ReadString({response}, {text}, {json});");
             }
             else
             {
@@ -845,8 +922,20 @@ internal static class RestClientEmitter
     private static bool IsLenientErrorArm(RestResponse response)
         => response.StatusCode is < 200 or >= 300 && response.BodyTypes.Count > 0 && !IsBinary(response);
 
-    private static bool HasLenientErrorArm(RestResource resource)
-        => resource.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(IsLenientErrorArm));
+    /// <summary>
+    /// An arm whose body is a string (#232). The server writes it as text or as a JSON string,
+    /// and for an MVC action the request's <c>Accept</c> decides which, so the client reads it
+    /// by the response's content type.
+    /// </summary>
+    private static bool HasStringBody(RestResponse response)
+        => response.BodyTypes is [PrimitiveRef { Kind: PrimitiveKind.String }];
+
+    /// <summary>A success arm whose body is a string; an error arm with one is read without throwing (ADR 0027).</summary>
+    private static bool IsStringArm(RestResponse response)
+        => response.StatusCode is >= 200 and < 300 && HasStringBody(response);
+
+    private static bool HasLenientErrorArm(RestResource resource, bool withStringBody)
+        => resource.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(arm => IsLenientErrorArm(arm) && HasStringBody(arm) == withStringBody));
 
     private static bool HasBinary(RestOperation op) => op.Responses.Any(IsBinary);
 

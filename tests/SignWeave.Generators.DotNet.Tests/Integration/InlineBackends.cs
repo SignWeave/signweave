@@ -1064,4 +1064,82 @@ internal static class InlineBackends
             }
         }
         """;
+
+    /// <summary>
+    /// #232: actions that answer a <c>string</c>, in every form a controller has for it. MVC
+    /// writes some of them as text and some as JSON, and for some the request's <c>Accept</c>
+    /// decides.
+    /// </summary>
+    public const string TextResponses = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Http.HttpResults;
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        public record Item(int Id);
+
+        [ApiController, Route("api/text")]
+        public class TextController : ControllerBase
+        {
+            // The value itself, which MVC hands to its output formatters.
+            [HttpGet("plain")] public string Plain() => "plain";
+            [HttpGet("awaited")] public Task<string> Awaited() => Task.FromResult("awaited");
+            [HttpGet("wrapped")] public ActionResult<string> Wrapped() => "wrapped";
+            [HttpGet("annotated"), ProducesResponseType<string>(200)] public IActionResult Annotated() => Ok("annotated");
+
+            // Text that is JSON as well.
+            [HttpGet("digits")] public string Digits() => "123";
+            [HttpGet("quoted")] public string Quoted() => "\"q\"";
+            [HttpGet("blank")] public string Blank() => "";
+
+            // A typed result, which writes JSON itself.
+            [HttpGet("typed")] public Ok<string> Typed() => TypedResults.Ok("typed");
+            [HttpGet("typed-digits")] public Ok<string> TypedDigits() => TypedResults.Ok("123");
+            [HttpGet("union/{id}")] public Results<Ok<string>, NotFound> Union(int id) => id > 0 ? TypedResults.Ok("union") : TypedResults.NotFound();
+
+            // Content the action writes itself.
+            [HttpGet("content"), ProducesResponseType<string>(200)] public IActionResult Written() => Content("content");
+            [HttpGet("content-json"), ProducesResponseType<string>(200)] public IActionResult WrittenJson() => Content("\"content-json\"", "application/json");
+            [HttpGet("latin"), ProducesResponseType<string>(200)] public IActionResult Latin() => Content("gr\u00FC\u00DFe", "text/plain", System.Text.Encoding.Latin1);
+            [HttpGet("no-string"), ProducesResponseType<string>(200)] public IActionResult NoString() => Content("{\"a\":1}", "application/json");
+
+            // No value.
+            [HttpGet("nothing")] public string? Nothing() => null;
+            [HttpGet("nothing-wrapped")] public ActionResult<string?> NothingWrapped() => (string?)null;
+            [HttpGet("nothing-typed")] public Ok<string?> NothingTyped() => TypedResults.Ok<string?>(null);
+
+            // [Produces] with a content type.
+            [HttpGet("produces"), Produces("application/json")] public string Produces() => "produces";
+            [HttpGet("produces-nothing"), Produces("application/json")] public string? ProducesNothing() => null;
+            [HttpGet("produces-text"), Produces("text/plain")] public string ProducesText() => "produces-text";
+
+            // Several arms.
+            [HttpGet("found/{id}"), ProducesResponseType(404)] public ActionResult<string> Found(int id) => id > 0 ? "found" : NotFound();
+            [HttpGet("refused"), ProducesResponseType<Item>(200), ProducesResponseType<string>(400)] public IActionResult Refused() => BadRequest("refused");
+
+            // Not a string: JSON whatever the request accepts.
+            [HttpGet("item")] public Item Item() => new(1);
+
+            // What the request accepts, as the client sent it.
+            [HttpGet("accept")] public string[] Accepted() => [Request.Headers.Accept.ToString()];
+        }
+
+        [ApiController, Route("api/json"), Produces("application/json")]
+        public class JsonTextController : ControllerBase
+        {
+            [HttpGet("plain")] public string Plain() => "plain";
+            [HttpGet("nothing")] public string? Nothing() => null;
+        }
+
+        [Route("plain/text")]
+        public class PlainTextController : ControllerBase
+        {
+            [HttpGet("plain")] public string Plain() => "plain";
+            [HttpGet("wrapped")] public ActionResult<string> Wrapped() => "wrapped";
+            [HttpGet("typed")] public Ok<string> Typed() => TypedResults.Ok("typed");
+            [HttpGet("nothing")] public string? Nothing() => null;
+            [HttpGet("produces"), Produces("application/json")] public string Produces() => "produces";
+        }
+        """;
 }

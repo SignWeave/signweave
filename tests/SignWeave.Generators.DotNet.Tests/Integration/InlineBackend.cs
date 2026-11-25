@@ -53,11 +53,15 @@ internal sealed class InlineBackend : IAsyncDisposable
 
     private readonly WebApplication _app;
 
-    private InlineBackend(WebApplication app)
+    private InlineBackend(WebApplication app, bool listen)
     {
         _app = app;
-        Http = app.GetTestClient();
+        BaseUrl = listen ? app.Urls.First() : null;
+        Http = BaseUrl is null ? app.GetTestClient() : new HttpClient { BaseAddress = new Uri(BaseUrl) };
     }
+
+    /// <summary>Where the backend listens, e.g. <c>http://127.0.0.1:5123</c>; null for one that is hosted in memory only.</summary>
+    public string? BaseUrl { get; }
 
     /// <summary>A client of the hosted backend.</summary>
     public HttpClient Http { get; }
@@ -66,7 +70,7 @@ internal sealed class InlineBackend : IAsyncDisposable
     public Uri BaseAddress => _app.GetTestServer().BaseAddress;
 
     /// <summary>A handler that sends to the hosted backend, for a generated client's own <see cref="HttpClient"/>.</summary>
-    public HttpMessageHandler CreateHandler() => _app.GetTestServer().CreateHandler();
+    public HttpMessageHandler CreateHandler() => BaseUrl is null ? _app.GetTestServer().CreateHandler() : new HttpClientHandler();
 
     /// <summary>
     /// What ApiExplorer says about the backend's actions, the framework's own description of
@@ -124,7 +128,11 @@ internal sealed class InlineBackend : IAsyncDisposable
     /// </summary>
     /// <param name="source">The backend.</param>
     /// <param name="configure">Changes the services after <c>AddControllers</c>, e.g. the MVC or the route options.</param>
-    public static async Task<InlineBackend> HostAsync(string source, Action<IServiceCollection>? configure = null)
+    /// <param name="listen">
+    /// Whether the backend listens on a free local port (<see cref="BaseUrl"/>), for a client
+    /// that sends its requests itself, such as a script in Node. Otherwise it is hosted in memory.
+    /// </param>
+    public static async Task<InlineBackend> HostAsync(string source, Action<IServiceCollection>? configure = null, bool listen = false)
     {
         using var image = new MemoryStream();
         var emitted = Compile(source).Emit(image);
@@ -133,7 +141,10 @@ internal sealed class InlineBackend : IAsyncDisposable
         Loaded[assembly.FullName!] = assembly;
 
         var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseTestServer();
+        if (listen)
+            Microsoft.AspNetCore.Hosting.HostingAbstractionsWebHostBuilderExtensions.UseUrls(builder.WebHost, "http://127.0.0.1:0");
+        else
+            builder.WebHost.UseTestServer();
         builder.Services.AddControllers().ConfigureApplicationPartManager(parts =>
         {
             parts.ApplicationParts.Clear();
@@ -148,7 +159,7 @@ internal sealed class InlineBackend : IAsyncDisposable
         // A backend maps its hubs in a static Startup.Map(WebApplication).
         assembly.GetTypes().SingleOrDefault(t => t.Name == "Startup")?.GetMethod("Map")?.Invoke(null, [app]);
         await app.StartAsync();
-        return new InlineBackend(app);
+        return new InlineBackend(app, listen);
     }
 
     /// <summary>

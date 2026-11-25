@@ -330,7 +330,7 @@ public sealed class ItemsClient : IItemsClient
         return (int)response.StatusCode switch
         {
             200 => new ItemsGetResult.Ok(global::System.Text.Json.JsonSerializer.Deserialize<ItemDto>(__body, _json)!),
-            400 => new ItemsGetResult.BadRequest(TryReadJson<string>(response, __body, _json)),
+            400 => new ItemsGetResult.BadRequest(TryReadString(response, __body, _json)),
             404 => new ItemsGetResult.NotFound(TryReadJson<ProblemDetails>(response, __body, _json)),
             _ => new ItemsGetResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
@@ -344,6 +344,43 @@ public sealed class ItemsClient : IItemsClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
+    }
+
+    /// <summary>
+    /// The body of a response the operation declares as a string. A server writes a string as
+    /// text (text/plain) or as a JSON string, and for an MVC action the request's Accept header
+    /// decides which, so the response's content type says how to read it: JSON is parsed and
+    /// has to be a string, anything else is the text as it is. Without a content type nothing
+    /// says that the text is JSON, and it is taken as it is.
+    /// </summary>
+    private static string ReadString(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var isJson = mediaType is not null
+            && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+        return isJson
+            ? global::System.Text.Json.JsonSerializer.Deserialize<string>(body, json) ?? throw new global::System.InvalidOperationException("Server returned null body.")
+            : body;
+    }
+
+    /// <summary>
+    /// Reads the string body of an error response the operation declares, by its content type
+    /// like ReadString: the text as it is, or a JSON string. It never throws: it returns null
+    /// for an empty body, and for a JSON content type whose body is malformed or no string.
+    /// </summary>
+    private static string? TryReadString(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
+    {
+        if (body.Length == 0)
+            return null;
+        try
+        {
+            return ReadString(response, body, json);
+        }
+        catch (global::System.Exception e) when (e is global::System.Text.Json.JsonException or global::System.InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

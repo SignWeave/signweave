@@ -286,13 +286,13 @@ internal static class RestClientEmitter
                 }
                 else if (single.IsBodyOptional)
                 {
-                    sb.AppendLine($"            const {names.Text} = await {response}.text();");
+                    sb.AppendLine($"            const {names.Text} = await {ReadText(single, names)};");
                     sb.AppendLine($"            if (!{names.Text}) return undefined;");
-                    sb.AppendLine($"            return JSON.parse({names.Text}) as {BodyTypeExpression(single, typeNames)};");
+                    sb.AppendLine($"            return {ParsedBody(single, names.Text, typeNames, names)};");
                 }
                 else
                 {
-                    sb.AppendLine($"            return JSON.parse(await {response}.text()) as {BodyTypeExpression(single, typeNames)};");
+                    sb.AppendLine($"            return {ParsedBody(single, $"await {ReadText(single, names)}", typeNames, names)};");
                 }
             }
         }
@@ -308,8 +308,9 @@ internal static class RestClientEmitter
 
     /// <summary>
     /// The runtime values the client calls: ApiError (single-response operations), the path
-    /// helpers (path values), fileResponse (file arms), readUnexpected (the catch-all arm) and
-    /// tryReadJson (error arms with a JSON body).
+    /// helpers (path values), fileResponse (file arms), readUnexpected (the catch-all arm),
+    /// responseText and stringBody (success arms whose body is a string), tryReadJson (error arms
+    /// with a JSON body) and tryReadString (error arms whose body is a string).
     /// </summary>
     private static string BuildRuntimeImport(Model model, TypeNameResolver typeNames)
     {
@@ -321,8 +322,12 @@ internal static class RestClientEmitter
         names.AddRange(PathHelpers(model, typeNames));
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2)))
             names.Add("readUnexpected");
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(IsLenientErrorArm))))
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsStringArm))))
+            names.AddRange(["responseText", "stringBody"]);
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(a => IsLenientErrorArm(a) && !HasStringBody(a)))))
             names.Add("tryReadJson");
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Count >= 2 && op.Responses.Any(a => IsLenientErrorArm(a) && HasStringBody(a)))))
+            names.Add("tryReadString");
         return names.Count == 0 ? "" : "import { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
     }
 
@@ -352,6 +357,31 @@ internal static class RestClientEmitter
     private static bool IsLenientErrorArm(RestResponse response)
         => response.StatusCode is < 200 or >= 300 && response.BodyTypes.Count > 0 && !IsBinary(response);
 
+    /// <summary>
+    /// An arm whose body is a string (#232). The server writes it as text or as a JSON string,
+    /// and for an MVC action the request's <c>Accept</c> decides which, so the client reads it
+    /// by the response's content type.
+    /// </summary>
+    private static bool HasStringBody(RestResponse response)
+        => response.BodyTypes is [PrimitiveRef { Kind: PrimitiveKind.String }];
+
+    /// <summary>A success arm whose body is a string; an error arm with one is read without throwing (ADR 0027).</summary>
+    private static bool IsStringArm(RestResponse response)
+        => response.StatusCode is >= 200 and < 300 && HasStringBody(response);
+
+    /// <summary>
+    /// The expression that reads the text of a success arm: with the charset the response
+    /// names for a string, which may be text in any encoding; as UTF-8 for JSON.
+    /// </summary>
+    private static string ReadText(RestResponse resp, RestMethodNames names)
+        => IsStringArm(resp) ? $"responseText({names.Response})" : $"{names.Response}.text()";
+
+    /// <summary>The expression for a success arm's body, from the expression for the response's text.</summary>
+    private static string ParsedBody(RestResponse resp, string text, TypeNameResolver typeNames, RestMethodNames names)
+        => IsStringArm(resp)
+            ? $"stringBody({names.Response}, {text})"
+            : $"JSON.parse({text}) as {BodyTypeExpression(resp, typeNames)}";
+
     private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames, RestMethodNames names)
     {
         var response = names.Response;
@@ -374,12 +404,13 @@ internal static class RestClientEmitter
             return $"return {{ status: {status}, body: fileResponse({response}) }};";
         var type = BodyTypeExpression(resp, typeNames);
         // An error arm (ADR 0027) has a body only when the response carries the declared JSON (#151).
+        // A string of an error arm is the text or a JSON string, as the content type says (#232).
         if (IsLenientErrorArm(resp))
-            return $"{{ const {body} = await tryReadJson<{type}>({response}); return {body} === undefined ? {{ status: {status} }} : {{ status: {status}, body: {body} }}; }}";
+            return $"{{ const {body} = await {(HasStringBody(resp) ? "tryReadString(" : $"tryReadJson<{type}>(")}{response}); return {body} === undefined ? {{ status: {status} }} : {{ status: {status}, body: {body} }}; }}";
         // An optional body (ADR 0017) is parsed only when the response actually has one.
         return resp.IsBodyOptional
-            ? $"{{ const {text} = await {response}.text(); return {text} ? {{ status: {status}, body: JSON.parse({text}) as {type} }} : {{ status: {status} }}; }}"
-            : $"return {{ status: {status}, body: JSON.parse(await {response}.text()) as {type} }};";
+            ? $"{{ const {text} = await {ReadText(resp, names)}; return {text} ? {{ status: {status}, body: {ParsedBody(resp, text, typeNames, names)} }} : {{ status: {status} }}; }}"
+            : $"return {{ status: {status}, body: {ParsedBody(resp, $"await {ReadText(resp, names)}", typeNames, names)} }};";
     }
 
     /// <summary>

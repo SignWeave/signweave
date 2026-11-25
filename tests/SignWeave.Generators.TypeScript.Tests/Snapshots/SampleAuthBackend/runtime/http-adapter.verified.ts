@@ -261,6 +261,55 @@ export async function readUnexpected(response: HttpResponse): Promise<{ status: 
     return { status: response.status, body, unexpected: true };
 }
 
+/**
+ * The response's text, for a body the operation declares as a string. text() decodes UTF-8
+ * whatever the response says, so where the Content-Type names another charset the bytes are
+ * decoded with that one. A charset the platform does not know, and a platform without
+ * TextDecoder, are read with text().
+ */
+export async function responseText(response: HttpResponse): Promise<string> {
+    const charset = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(response.headers.get("Content-Type") ?? "")?.[1];
+    if (charset === undefined || /^utf-?8$/i.test(charset) || typeof TextDecoder === "undefined") return response.text();
+    let decoder: TextDecoder;
+    try {
+        decoder = new TextDecoder(charset);
+    } catch {
+        return response.text();
+    }
+    return decoder.decode(await (await response.blob()).arrayBuffer());
+}
+
+/**
+ * The body of a response the operation declares as a string, from the response's text. A server
+ * writes a string as text (text/plain) or as a JSON string, and for an MVC action the request's
+ * Accept header decides which, so the response's Content-Type says how to read it: JSON is
+ * parsed and has to be a string, anything else is the text as it is. Without a Content-Type
+ * nothing says that the text is JSON, and it is taken as it is.
+ */
+export function stringBody(response: HttpResponse, text: string): string {
+    const contentType = response.headers.get("Content-Type");
+    if (!contentType || !isJson(contentType)) return text;
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== "string")
+        throw new TypeError(`The response is JSON that is no string (${value === null ? "null" : Array.isArray(value) ? "an array" : typeof value}), where the operation declares a string.`);
+    return value;
+}
+
+/**
+ * Reads the string body of an error response the operation declares, by its Content-Type like
+ * stringBody: the text as it is, or a JSON string. Like tryReadJson it never throws: it returns
+ * undefined for an empty body, and for a JSON Content-Type whose body is malformed or no string.
+ */
+export async function tryReadString(response: HttpResponse): Promise<string | undefined> {
+    const text = await responseText(response);
+    if (!text) return undefined;
+    try {
+        return stringBody(response, text);
+    } catch {
+        return undefined;
+    }
+}
+
 /** Whether a Content-Type is JSON: application/json, or a "+json" type such as application/problem+json. */
 function isJson(contentType: string): boolean {
     return /^[^;]*[/+]json\s*(;|$)/i.test(contentType);
