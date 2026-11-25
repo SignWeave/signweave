@@ -1,0 +1,126 @@
+namespace SignWeave.Tests.Backends;
+
+/// <summary>
+/// The sources of the hub backends that tests host with <see cref="InlineBackend"/> (with
+/// <c>listen: true</c>, so a client connects as it would to a deployed backend) and generate
+/// both client families from. A test first pins with a SignalR connection of its own what the
+/// framework does with the source, then holds the generated clients to it.
+/// </summary>
+internal static class HubBackends
+{
+    /// <summary>The usings and the registration every hub backend has.</summary>
+    private const string Prelude = """
+        using Microsoft.AspNetCore.Builder;
+        using Microsoft.AspNetCore.SignalR;
+        using Microsoft.Extensions.DependencyInjection;
+        using SignWeave;
+
+        namespace Backend;
+
+        """;
+
+    /// <summary>#174: the name SignalR calls a hub method and an event by.</summary>
+    public const string MethodNames = Prelude + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<FeedHub>("/hubs/feed");
+        }
+
+        public interface IFeedClient
+        {
+            [HubMethodName("tock")] Task Ticked(int n);
+            Task Plain(string text);
+        }
+
+        public class FeedHub : Hub<IFeedClient>
+        {
+            [HubMethodName("ticks")] public Task<int> Counter() => Task.FromResult(7);
+            public Task<string> LoadAsync() => Task.FromResult("load");
+            [ClientRename("Fetch"), HubMethodName("wire")] public Task<string> Original() => Task.FromResult("original");
+
+            public async Task Emit(int n)
+            {
+                await Clients.Caller.Ticked(n);
+                await Clients.Caller.Plain("p" + n);
+            }
+        }
+        """;
+
+    /// <summary>#174: the <c>[HubMethodName]</c> of a method an override overrides.</summary>
+    public const string OverriddenNames = Prelude + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<MidHub>("/hubs/mid");
+        }
+
+        public interface INone { }
+
+        [HubReceiver(typeof(INone))]
+        public abstract class BaseHub : Hub
+        {
+            [HubMethodName("post")] public virtual Task<string> Send(string text) => Task.FromResult("base " + text);
+            [HubMethodName("first")] public virtual Task<string> Renamed() => Task.FromResult("base");
+        }
+
+        public class MidHub : BaseHub
+        {
+            public override Task<string> Send(string text) => Task.FromResult("mid " + text);
+            [HubMethodName("second")] public override Task<string> Renamed() => Task.FromResult("mid");
+        }
+        """;
+
+    /// <summary>#174: a method named like the inherited <c>[HubMethodName]</c> of another.</summary>
+    public const string OverriddenNameTaken = Prelude + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<TakenHub>("/hubs/taken");
+        }
+
+        public abstract class BaseHub : Hub
+        {
+            [HubMethodName("post")] public virtual Task<string> Send(string text) => Task.FromResult(text);
+        }
+
+        public class TakenHub : BaseHub
+        {
+            public override Task<string> Send(string text) => Task.FromResult(text);
+            public Task<string> Post() => Task.FromResult("post");
+            public Task<int> Ping() => Task.FromResult(1);
+        }
+        """;
+
+    /// <summary>#174: two hub methods of one name, by overloading.</summary>
+    public const string Overloads = Prelude + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<TwiceHub>("/hubs/twice");
+        }
+
+        public class TwiceHub : Hub
+        {
+            public Task<int> Add(int a) => Task.FromResult(a);
+            public Task<int> Add(int a, int b) => Task.FromResult(a + b);
+            public Task<string> Echo(string text) => Task.FromResult(text);
+        }
+        """;
+
+    /// <summary>#174: two hub methods of one name, by <c>[HubMethodName]</c>.</summary>
+    public const string SharedName = Prelude + """
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<SameHub>("/hubs/same");
+        }
+
+        public class SameHub : Hub
+        {
+            [HubMethodName("echo")] public Task<string> Shout(string text) => Task.FromResult(text.ToUpperInvariant());
+            public Task<string> Echo(string text) => Task.FromResult(text);
+            public Task<int> Ping() => Task.FromResult(1);
+        }
+        """;
+}

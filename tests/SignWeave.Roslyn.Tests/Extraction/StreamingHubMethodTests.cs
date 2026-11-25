@@ -55,8 +55,8 @@ public sealed class StreamingHubMethodTests
         Assert.Equal("SW3002", warning.Code);
         Assert.Equal("FeedHub.Run", warning.Subject);
         Assert.Contains("returns a stream", warning.Message, StringComparison.Ordinal);
-        Assert.Contains("connection.stream(...)", warning.Message, StringComparison.Ordinal);
-        Assert.Contains("StreamAsync<T>", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("connection.stream(\"Run\", ...)", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("StreamAsync<T>(\"Run\", ...)", warning.Message, StringComparison.Ordinal);
         Assert.Equal(["Count"], ServerMethods(result).Select(m => m.Name));
     }
 

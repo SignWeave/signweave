@@ -64,7 +64,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 **SignWeave.** Each hub gets a typed client: one method per hub method, and one `on…` method per method of the hub's receiver interface (`Hub<TClient>`, or `[HubReceiver]` on a plain `Hub`, [ADR 0008](adr/0008-signalr-hub-tclient-required.md)). A change in the hub is a compile error in the client.
 
 - Shown by: [`HubClientEmitterTests`](../tests/SignWeave.Generators.TypeScript.Tests/Emitters/HubClientEmitterTests.cs), [`GeneratedHubInvocationTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/GeneratedHubInvocationTests.cs), and the order page of every sample frontend.
-- Open: a hub method that returns a stream is left out (warning `SW3002`), and a stream parameter is untyped (`SW3003`, #80). `[HubMethodName]` is not read (#174). Methods of a base hub and events of a base receiver interface are not generated (#69). `[HubSendEvent]` is not read (#63).
+- Open: a hub method that returns a stream is left out (warning `SW3002`), and a stream parameter is untyped (`SW3003`, #80). Methods of a base hub and events of a base receiver interface are not generated (#69). `[HubSendEvent]` is not read (#63).
 
 ## 7. Generic types
 

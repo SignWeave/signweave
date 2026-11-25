@@ -101,6 +101,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor HubStreamParameter =
         new("SW3003", "A stream parameter of a hub method is untyped");
 
+    public static readonly DiagnosticDescriptor HubMethodNameTaken =
+        new("SW3004", "Two hub methods have one name on the wire; SignalR refuses the hub, and the client has neither");
+
     public static readonly DiagnosticDescriptor ExtensionDataConflict =
         new("SW4001", "Conflicting [JsonExtensionData] members");
 
@@ -170,6 +173,7 @@ public static class DiagnosticCatalog
         HubCancellationToken,
         HubStreamResult,
         HubStreamParameter,
+        HubMethodNameTaken,
         ExtensionDataConflict,
         DanglingTypeReference,
         EnumConverterNamingUnknown,

@@ -38,7 +38,7 @@ SignWeave does not read an OpenAPI document; it reads the source the document wo
 - **Applications that need SignalR streaming through the generated client.** A hub method that returns a stream is left out, and a stream parameter is untyped (#80).
 - **Applications that expect the client to bring a retry policy or a sign-in flow.** The clients send the token you give them and report a 401. The TypeScript adapter can renew a token after a 401 and repeat the request once; everything else is your code.
 
-The [feature overview](features.md) has a row for everything that is supported, partial or missing, per target, with the open issue for each gap. Read it before you decide: among the rows marked "No" are controller properties bound from the request, `[HubMethodName]`, methods of a base hub, `[Authorize]` on a hub, rate-limiter rejections as response arms, upload progress and mapping a type to a type of your own.
+The [feature overview](features.md) has a row for everything that is supported, partial or missing, per target, with the open issue for each gap. Read it before you decide: among the rows marked "No" are controller properties bound from the request, methods of a base hub, `[Authorize]` on a hub, rate-limiter rejections as response arms, upload progress and mapping a type to a type of your own.
 
 ## How it compares
 

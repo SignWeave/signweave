@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### BREAKING
+- All targets: a hub method and a receiver event are invoked and subscribed under their `[HubMethodName]` (ADR 0008, addendum). The clients invoked the C# name, which SignalR answers with "Method does not exist". The client method keeps the C# name: `[HubMethodName("ticks")] Counter()` is `counter()` / `CounterAsync()`, which invokes `ticks`; a receiver event with the attribute is subscribed under its name. Warning `SW3002` names a streaming method by that name in the call it suggests. (#174)
+  - **New warning `SW3004`:** two methods of a hub with one name on the wire, an overload or a `[HubMethodName]` another method has (the case does not count), are left out of the client. SignalR refuses such a hub when `MapHub` runs, so the application does not start. The warning can fail a run with `--warnings-as-errors` or a baseline.
+  - **To adapt:** nothing for a hub that works; for `SW3004` give each method a name of its own.
+
 ## [1.0.0-beta.2] - 2026-11-25
 
 ### BREAKING

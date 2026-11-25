@@ -51,6 +51,40 @@ internal static class HubExtractor
         ICollection<SignWeaveDiagnostic>? warnings)
     {
         var methods = new List<HubMethod>();
+        var invocable = InvocableMethods(hub);
+
+        // SignalR refuses to start an application whose hub has two methods of one name (#174):
+        // an overload, or a [HubMethodName] that another method has, in any case. Neither can be
+        // called, and the client gets none of them.
+        var refused = invocable
+            .GroupBy(InvocationName, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1)
+            .ToList();
+        foreach (var group in refused)
+            warnings?.Add(BuildDuplicateNameDiagnostic(hub, group.Key, group.ToList()));
+        var left = refused.SelectMany(g => g).ToHashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+
+        foreach (var member in invocable)
+        {
+            if (left.Contains(member))
+                continue;
+
+            var built = BuildHubMethod(member, registry, filter, classDecision, warnings: warnings);
+            if (built is not null)
+                methods.Add(built);
+        }
+
+        return methods.OrderBy(m => m.Name, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// The methods of a hub a client can invoke, in the order of their declarations: the public
+    /// instance methods the hub class declares, without the overrides of the lifecycle methods
+    /// of <c>Hub</c>.
+    /// </summary>
+    internal static IReadOnlyList<IMethodSymbol> InvocableMethods(INamedTypeSymbol hub)
+    {
+        var methods = new List<IMethodSymbol>();
         foreach (var member in hub.GetMembers().OfType<IMethodSymbol>())
         {
             if (member.MethodKind != MethodKind.Ordinary)
@@ -66,12 +100,45 @@ internal static class HubExtractor
             if (member.IsOverride && IsHubLifecycleOverride(member))
                 continue;
 
-            var built = BuildHubMethod(member, registry, filter, classDecision, warnings: warnings);
-            if (built is not null)
-                methods.Add(built);
+            methods.Add(member);
         }
+        return methods;
+    }
 
-        return methods.OrderBy(m => m.Name, StringComparer.Ordinal).ToList();
+    /// <summary>
+    /// The name SignalR calls a hub method or sends an event by: the name of its
+    /// <c>[HubMethodName]</c>, else the method's own name, an <c>Async</c> suffix included (#174).
+    /// SignalR reads the attribute on a hub method and on a method of the receiver interface, and
+    /// inherited: an override without one has the name of the nearest method it overrides that has
+    /// one; an override with one of its own has that.
+    /// </summary>
+    internal static string InvocationName(IMethodSymbol method)
+    {
+        for (var current = method; current is not null; current = current.OverriddenMethod)
+        {
+            foreach (var attribute in current.GetAttributes())
+            {
+                if (attribute.AttributeClass?.ToDisplayString() == HubMethodNameAttribute
+                    && attribute.ConstructorArguments is [{ Value: string name }])
+                {
+                    return name;
+                }
+            }
+        }
+        return method.Name;
+    }
+
+    private const string HubMethodNameAttribute = "Microsoft.AspNetCore.SignalR.HubMethodNameAttribute";
+
+    private static SignWeaveDiagnostic BuildDuplicateNameDiagnostic(INamedTypeSymbol hub, string name, IReadOnlyList<IMethodSymbol> methods)
+    {
+        var names = string.Join(", ", methods.Select(m => InvocationName(m) == m.Name ? m.Name : $"{m.Name} ([HubMethodName(\"{InvocationName(m)}\")])"));
+        return new SignWeaveDiagnostic(
+            DiagnosticCatalog.HubMethodNameTaken,
+            $"{hub.Name}.{InvocationName(methods[0])}",
+            $"Hub '{hub.Name}' has {methods.Count} methods that SignalR calls '{name}' (the case does not count): {names}. "
+            + "SignalR refuses to start such a hub (\"Duplicate definitions … Overloading is not supported.\"), so none of them "
+            + "is in the client. Give each method a name of its own, with another method name or [HubMethodName].");
     }
 
     /// <summary>
@@ -181,14 +248,15 @@ internal static class HubExtractor
                 returnRef = TypeRefBuilder.Build(unwrapped, registry);
         }
 
-        // A [ClientRename] names the client's method. SignalR still calls the method by its own
-        // name, which is what the client invokes or subscribes to (#56).
-        var clientName = methodDecision.RenamedTo is { } renamed && renamed != method.Name ? renamed : null;
+        // A [ClientRename] names the client's method (#56), [HubMethodName] the name SignalR calls
+        // it by, which is what the client invokes or subscribes to (#174).
+        var clientName = methodDecision.RenamedTo ?? method.Name;
+        var invocationName = InvocationName(method);
 
         return new HubMethod
         {
-            Name = clientName ?? method.Name,
-            InvocationName = clientName is null ? null : method.Name,
+            Name = clientName,
+            InvocationName = invocationName == clientName ? null : invocationName,
             Parameters = parameters,
             ReturnType = returnRef,
             XmlDoc = XmlDocReader.GetSummary(method),
@@ -215,8 +283,8 @@ internal static class HubExtractor
             DiagnosticCatalog.HubStreamResult,
             $"{hubName}.{method.Name}",
             $"Hub method '{hubName}.{method.Name}' returns a stream. The generated clients cannot call such a method yet, "
-            + "so it is left out of the client. Call it on a SignalR connection: connection.stream(...) in TypeScript, "
-            + "StreamAsync<T> or StreamAsChannelAsync<T> in .NET.");
+            + $"so it is left out of the client. Call it on a SignalR connection by the name SignalR knows it by: connection.stream(\"{InvocationName(method)}\", ...) "
+            + $"in TypeScript, StreamAsync<T>(\"{InvocationName(method)}\", ...) or StreamAsChannelAsync<T> in .NET.");
     }
 
     private static SignWeaveDiagnostic BuildStreamParameterDiagnostic(IMethodSymbol method, IParameterSymbol parameter)

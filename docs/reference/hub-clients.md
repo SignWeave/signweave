@@ -79,7 +79,8 @@ What the hub clients do not cover yet is listed under [Streams](#streams) and in
 - **The hub's methods:** the public methods the hub class declares itself. Methods of a base hub are not read (#69).
 - **The events:** the methods of the receiver interface, `TClient` of `Hub<TClient>`, or the interface a `[HubReceiver(typeof(…))]` on the hub names ([ADR 0008](../adr/0008-signalr-hub-tclient-required.md)). A plain `Hub` without either gets a client without events; `[HubSendEvent]` is not read yet (#63).
 - **The route**, for the .NET façade: the literal path of `MapHub<THub>("/path")`. Another form of the call (a constant, an options overload, a route group) is not understood and gives a wrong URL (#64).
-- **The names on the wire** are the C# method names. `[HubMethodName]` is not read (#174).
+- **The names on the wire:** a client invokes a hub method and subscribes to an event under the name SignalR knows it by: the name of its `[HubMethodName]`, else the C# name with an `Async` suffix it may have (SignalR strips nothing). SignalR reads the attribute on a hub method and on a method of the receiver interface alike, and inherited: an override without one is called by the name of the method it overrides. The client method keeps the C# name (or its `[ClientRename]`), with the target's casing and the `Async` suffix of .NET.
+- **Two hub methods of one name**, by overloading or by a `[HubMethodName]` another method has (the case does not count), make SignalR refuse the hub when it is mapped, so the application does not start. None of them is in the client, and warning `SW3004` names them.
 - **A `CancellationToken` parameter** of a hub method that returns no stream makes the method uncallable; it is warning `SW3001`.
 - **Payload types** are typed with the REST serializer's settings (#62, see [Serialization](serialization.md)).
 

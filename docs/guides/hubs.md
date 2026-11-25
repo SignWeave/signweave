@@ -207,5 +207,5 @@ public static async Task<string> ReconnectAsync(INotebookClient client)
 
 ## See also
 
-- [Hub clients](../reference/hub-clients.md): what is read from a hub, and what is not yet (streams, `[HubMethodName]`, base hubs).
+- [Hub clients](../reference/hub-clients.md): what is read from a hub, and what is not yet (streams, base hubs).
 - The order page of each sample under [`samples/frontends`](../../samples/frontends/README.md).

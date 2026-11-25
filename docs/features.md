@@ -57,7 +57,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | Typed events | Yes | Yes | Yes | Yes | From `Hub<TClient>`, or `[HubReceiver]` on a plain `Hub`. |
 | Events declared with `[HubSendEvent]` | No | No | No | No | The attribute is not read (#63). |
 | Methods of a base hub, events of a base receiver interface | No | No | No | No | Dropped (#69). |
-| `[HubMethodName]` | No | No | No | No | The clients invoke the C# name (#174). |
+| `[HubMethodName]` | Yes | Yes | Yes | Yes | On hub methods and receiver events: the clients invoke and subscribe under that name; the client method keeps the C# name. Two methods of one name, which SignalR refuses, are left out (`SW3004`). |
 | Streams, from and to the server | No | No | No | No | A method that returns a stream is left out (`SW3002`), a stream parameter is untyped (`SW3003`) (#80). |
 | A payload type that contains an `IAsyncEnumerable<T>` | No | No | No | No | Typed as a list without a warning, although SignalR cannot send it (#175). |
 | Parameters named like a keyword | Partial | Partial | Partial | Partial | .NET: a C# keyword is written with its `@`; a parameter named `ct` still collides with the method's own. TypeScript: a reserved word (`delete`, `function`) does not compile (#173). |
