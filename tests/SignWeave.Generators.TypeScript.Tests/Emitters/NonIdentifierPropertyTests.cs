@@ -116,7 +116,7 @@ public sealed class NonIdentifierPropertyTests
 
     [Fact]
     public void An_Optional_Member_Has_Its_Mark_Behind_The_Quoted_Key()
-        => Assert.Contains("    \"search-text\"?: string | null;", Schema);
+        => Assert.Contains("    \"search-text\"?: string | null | undefined;", Schema);
 
     [Fact]
     public void A_Discriminator_That_Is_No_Identifier_Is_A_Quoted_Key_And_Its_Value_Is_Escaped()
@@ -136,7 +136,7 @@ public sealed class NonIdentifierPropertyTests
     [Fact]
     public void A_Form_Field_Is_Declared_And_Read_Under_Its_Quoted_Key()
     {
-        Assert.Contains("upload(form: { \"file-name\"?: string | null; ", Client);
+        Assert.Contains("upload(form: { \"file-name\"?: string | null | undefined; ", Client);
         Assert.Contains("if (form[\"file-name\"] != null) __form.append(\"file-name\", String(form[\"file-name\"]));", Client);
     }
 

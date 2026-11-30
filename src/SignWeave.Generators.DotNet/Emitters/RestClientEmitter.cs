@@ -448,6 +448,13 @@ internal static class RestClientEmitter
                 foreach (var p in formObjects)
                     AppendQueryMembers(sb, "        ", names, CSharpIdentifier.Escape(p.Name), p.Type, p.QueryMembers!, model, content);
                 sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url}) {{ Content = {content} }};");
+                // A form whose fields may all be left out (#262): ASP.NET Core refuses a multipart
+                // body without a part and reads an empty urlencoded one.
+                if (!op.Form.IsRaw && !op.Form.Fields.Any(f => IsMandatory(f) && f.Type is not (ArrayTypeRef or ListTypeRef)))
+                {
+                    sb.AppendLine($"        if (!global::System.Linq.Enumerable.Any({content}))");
+                    sb.AppendLine($"            {request}.Content = new global::System.Net.Http.FormUrlEncodedContent(global::System.Array.Empty<global::System.Collections.Generic.KeyValuePair<string, string>>());");
+                }
                 sb.AppendLine(send);
                 break;
             case RestMethod.Post or RestMethod.Put or RestMethod.Patch when formObjects.Count > 0:

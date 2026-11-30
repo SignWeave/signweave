@@ -217,6 +217,11 @@ public static class SymbolExtractor
             .Where(h => h.Hub.ServerMethods.Count + h.Hub.ReceiverMethods.Count > 0)
             .ToList();
 
+        // A form field that binding leaves at its default is optional, unless its DTO is a JSON
+        // payload as well (#262): that is only known once every payload is.
+        var formChecked = TypeDirectionAnalysis.ApplyFormDefaults(registry, restBySource.Select(r => r.Resource).ToList(), hubsBySource.Select(h => h.Hub));
+        restBySource = restBySource.Zip(formChecked, (r, resource) => (r.SourceName, Resource: resource)).ToList();
+
         // What resolving the attributes had to say: a new name that cannot be one, a form member
         // the target cannot rename (#56).
         warnings.AddRange(filter.Diagnostics);

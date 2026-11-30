@@ -736,8 +736,11 @@ internal static class RestClientEmitter
     {
         if (form.IsRaw)
             return "FormData";
+        // An optional field takes an explicit undefined, which is left out of the form like a
+        // missing one (#262).
         var members = form.Fields.Select(f =>
-            Key(f.Name) + (f.IsRequired ? ": " : "?: ") + TypeRenderer.Render(f.Type, typeNames, direction: TypeDirections.Sent) + (f.IsNullable ? " | null" : ""));
+            Key(f.Name) + (f.IsRequired ? ": " : "?: ") + TypeRenderer.Render(f.Type, typeNames, direction: TypeDirections.Sent) + (f.IsNullable ? " | null" : "")
+            + (f.IsRequired ? "" : " | undefined"));
         return "{ " + string.Join("; ", members) + " }";
     }
 

@@ -25,7 +25,7 @@ public sealed class DefaultConfigurationRoundTripTests
     {
         var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("upload(form: { file: Blob; title?: string | null }, options?: RequestOptions): Promise<{ status: 200; body: string[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails;", client);
+        Assert.Contains("upload(form: { file: Blob; title?: string | null | undefined }, options?: RequestOptions): Promise<{ status: 200; body: string[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails;", client);
         Assert.Contains("search(paging: Paging, options?: RequestOptions): Promise<{ status: 200; body: string[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails;", client);
         Assert.Contains("values(id: number, at: string, key: string, flag?: boolean, options?: RequestOptions): Promise<string[]>;", client);
         Assert.Contains("byColour(colour: Colour, options?: RequestOptions): Promise<string[]>;", client);

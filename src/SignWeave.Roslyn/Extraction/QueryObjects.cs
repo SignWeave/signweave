@@ -322,6 +322,10 @@ internal static class QueryObjects
                     continue;
                 readKeys.Add(key);
                 Require();
+                // A value the binder leaves at its default without the key (#262), also a
+                // parameter of a record's constructor without a default.
+                if (inClient && FormFields.LeftAtDefault(property, behavior))
+                    registry.BoundDefault.Add(declared);
                 if (inClient)
                     members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = typeRef, IsNullable = nullable });
             }

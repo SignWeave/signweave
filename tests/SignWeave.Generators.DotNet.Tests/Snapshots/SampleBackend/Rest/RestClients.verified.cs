@@ -183,6 +183,8 @@ public sealed class FilesClient : IFilesClient
         var content = new global::System.Net.Http.MultipartFormDataContent();
         if (form.Files is not null) foreach (var __item in form.Files) __item.AddTo(content, "files");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
+        if (!global::System.Linq.Enumerable.Any(content))
+            request.Content = new global::System.Net.Http.FormUrlEncodedContent(global::System.Array.Empty<global::System.Collections.Generic.KeyValuePair<string, string>>());
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         var response = await _http.SendAsync(request, ct).ConfigureAwait(false);

@@ -45,6 +45,9 @@ internal sealed class TypeRegistry
     ///   <item><see cref="BoundNotNull"/>: the member is explicitly required and nullable; a
     ///   client cannot send a null in a query, so its type there has none.</item>
     ///   <item><see cref="NeverBound"/>: the binder does not read the member (<c>[BindNever]</c>).</item>
+    ///   <item><see cref="BoundDefault"/>: a value that the binder leaves at its default when
+    ///   the key is missing, and nothing refuses that (#262): a member of a value type that is
+    ///   not nullable, without <c>[BindRequired]</c> and without the <c>required</c> modifier.</item>
     /// </list>
     /// </summary>
     public HashSet<(string Record, string Field)> BindingRequired { get; } = [];
@@ -54,6 +57,16 @@ internal sealed class TypeRegistry
 
     /// <inheritdoc cref="BindingRequired"/>
     public HashSet<(string Record, string Field)> NeverBound { get; } = [];
+
+    /// <inheritdoc cref="BindingRequired"/>
+    public HashSet<(string Record, string Field)> BoundDefault { get; } = [];
+
+    /// <summary>
+    /// The form fields that are optional only because form binding leaves a missing value at its
+    /// default (#262), each with the DTO it comes from. Such a field is required after all where
+    /// the DTO is a JSON body as well; <see cref="TypeDirectionAnalysis"/> decides it.
+    /// </summary>
+    public Dictionary<RestFormField, TypeId> FormFieldDefaults { get; } = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The (open) symbol an id was created for, so a missing definition can be explained.</summary>
     public INamedTypeSymbol? SymbolFor(TypeId id) => _symbolsById.GetValueOrDefault(id.Value);

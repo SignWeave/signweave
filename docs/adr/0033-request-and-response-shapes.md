@@ -238,7 +238,37 @@ A controller without `[ApiController]` binds the same and runs the action with a
 3. **An explicitly required value has no null in the client where a null cannot be sent.** A query, a header, a path and a form carry no null: a client leaves the value out, and the server then refuses the request. So a parameter with `[BindRequired]` or `[Required]`, a member of a query object with `[BindRequired]` or `[Required]`, and such a field of a form are not nullable: `page: number`, `int page`, where the action has `int?`. In a JSON body `[Required] int? B` stays `number | null`: a null can be sent there, and the response shape of the same type may have one.
    - A record that is a query object and is also received has one type in .NET, and one field: the member is not nullable there either. A server that writes `null` for a member it requires in every request is not expected.
 4. **A member with `[BindNever]` is not read by the server** where the record is only ever bound: `IsReadByServer` is false, so the request shape does not have it, and a record that is only sent has no such member. In a .NET record it was an argument a caller had to fill as soon as a required member followed it. A record that is also a JSON body keeps it: the serializer reads it.
-5. **`[Required]` on a member is unchanged in what it requires.** It was explicitly required already (section 2), for every type and next to an initializer; the framework asks for less there, which costs a caller an argument and never a refused request.
+5. **`[Required]` on a member is unchanged in what it requires.** It was explicitly required already (section 2), for every type and next to an initializer; the framework asks for less there, which costs a caller an argument and never a refused request. *(Since #262 not for a value type in a type that is only a query object or a form: see the next addendum.)*
 
 - **Breaking:** such a parameter loses its `?` (TypeScript) or its default (.NET), moves in front of the optional ones and is no longer nullable; such a member is a required key that is not nullable, and in a .NET record an argument; a `[BindNever]` member of a query object is gone from its type.
 - **Not covered:** a nested object that is itself required (`[Required] Inner? Inner`) keeps its `null`; `[ModelMetadataType]` is not read; `[Bind]` on a type still limits what is sent without changing the type (ADR 0031).
+
+## Addendum (2026-11-30): a value that binding leaves at its default is optional in a query object and a form (#262)
+
+Section 2 of the addendum above took the request shape's "may be left out" from the C# declaration, as the serializer reads it: a member of a value type that is not nullable and has no initializer was required. Model binding reads a query object and a form otherwise. `public bool Descending { get; init; }` was `Descending: boolean`, and every call had to pass it, although the server reads a missing key as `false`.
+
+`MissingMemberBindingTests` asks a hosted backend, under `[ApiController]` and a nullable context, what a request without the key of an `int` member gets:
+
+| The member | JSON body | Query object | Form |
+|---|---|---|---|
+| initializer `= 5` | 5 | 5 | 5 |
+| positional parameter with a default `= 5` | 5 | 5 | 5 |
+| none | 0 | 0 | 0 |
+| positional parameter without a default | 0 | 0 | 0 |
+| `required` | 400 | 0 (the client asks for it all the same, item 2) | 0 (the same) |
+| `[Required]` | 0 | 0 | 0 |
+| `[BindRequired]` | 0 | 400 | 400 |
+| `[JsonRequired]` | 400 | 0 | 0 |
+| `string` without an initializer (property or positional) | 400 | 400 | 400 |
+| `string` with an initializer | the initializer | the initializer | the initializer |
+
+1. **In a type that is only bound from a query or a form, a member of a value type that is not nullable is optional** (`IsRequired` and `IsExplicitlyRequired` false), unless `[BindRequired]` or the `required` modifier is on it. That holds for a property without an initializer, for a positional record's parameter without a default, for `[Required]` and for `[JsonRequired]`, and for the members of the objects in a query object, as far as `QueryObjects` reads them. A form's fields (`FormFields`) follow the same rule. `QueryObjects` notes such members per record and field (`TypeRegistry.BoundDefault`), and `TypeDirectionAnalysis` applies them, as it applies `[BindRequired]`. The IR is unchanged.
+2. **`required` stays required, as a deliberate exception to following the server:** model binding gives the member its default and nothing refuses the request, so the server would accept the missing key; the client asks for the value because the backend's code says `required`, the statement that a caller gives one. Keeping it costs a caller an argument and never a refused request. The binding table of the reference says so in its row.
+3. **A type that is a JSON payload anywhere is the serializer's everywhere:** a request body, a member of one, an argument of a hub method. Such a type has one request shape, and the JSON body needs the key; so its members stay as they were in every use, also as a query object, and so do the fields of a form whose DTO is such a type (`TypeRegistry.FormFieldDefaults`, resolved once every payload is known).
+4. **A reference type that may not be null keeps its rule:** a `string` without an initializer is refused without its key in every source (`[ApiController]` validates it as required), so it stays required.
+5. **JSON bodies are unchanged.** A missing value is its default there as well, but the rules of the body are the serializer's, and this record does not change them.
+6. **An explicit `undefined`** is accepted where the client leaves it out anyway: an optional member of a record that is only a query object (`TypeShapes.BoundOnly`) is `name?: T | undefined`, and so is an optional form field. Under `exactOptionalPropertyTypes` `{ page: undefined }` was refused, although the client drops the value like a missing key. A body's optional member keeps `name?: T`; nothing here is about bodies.
+7. **.NET:** the record of a query object has no constant for such a member, so it gets no default and a caller passes a value, which is what the server assumes without the key. A form field of such a member is `T? Name = null` in the operation's form record, behind the fields that have to be given, and is left out when `null`.
+
+- **Breaking for callers, though members only become optional:** in a .NET form record such a field moves behind the mandatory fields and becomes nullable, so construction by position shifts arguments (two of one type swap silently); named arguments keep working. A type that is a query object and also a response gets two shapes in the TypeScript family (its query parameter is the `…Input` type). In TypeScript a form or query member accepts `undefined` too.
+- **A form whose fields may all be left out, sent without any:** ASP.NET Core refuses a multipart body without a part (400, "Form section has invalid Content-Disposition value"), and reads an empty `application/x-www-form-urlencoded` body. The .NET client sends that when it has no part. `fetch` sends an empty `FormData` as a multipart body with its closing boundary only, which the server reads (`MissingMemberRoundTripTests`, in Node; browsers were not tested).

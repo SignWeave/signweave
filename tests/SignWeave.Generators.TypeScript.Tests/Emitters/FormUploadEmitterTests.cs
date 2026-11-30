@@ -66,7 +66,7 @@ public sealed class FormUploadEmitterTests
         var client = Emit(Form);
 
         Assert.Contains(
-            "upload(id: string, form: { file: Blob; title?: string | null; attachments?: Blob[]; tags?: string[]; kind: Kind; \"x-trace\"?: string }, options?: RequestOptions): Promise<number>;",
+            "upload(id: string, form: { file: Blob; title?: string | null | undefined; attachments?: Blob[] | undefined; tags?: string[] | undefined; kind: Kind; \"x-trace\"?: string | undefined }, options?: RequestOptions): Promise<number>;",
             client);
         Assert.Contains("import type { Kind } from \"./schema\";", client);
     }

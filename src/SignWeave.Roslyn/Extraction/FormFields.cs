@@ -17,7 +17,13 @@ internal enum FormFieldKind
 /// <param name="IsRequired">Whether the form needs the key.</param>
 /// <param name="IsNullable">Whether the value may be null.</param>
 /// <param name="Property">The property of the form's DTO the field comes from; null for a parameter of the action.</param>
-internal sealed record FormField(string Name, FormFieldKind Kind, ITypeSymbol Type, bool IsRequired, bool IsNullable, IPropertySymbol? Property = null);
+/// <param name="DefaultsIn">
+/// The DTO, where the field is optional only because form binding leaves a missing value at its
+/// default (#262), and would be required by the serializer's rules: such a field is required
+/// after all where the DTO is a JSON body as well, which keeps one statement per type.
+/// </param>
+internal sealed record FormField(
+    string Name, FormFieldKind Kind, ITypeSymbol Type, bool IsRequired, bool IsNullable, IPropertySymbol? Property = null, INamedTypeSymbol? DefaultsIn = null);
 
 /// <summary>
 /// The form an action binds: its fields, whether it takes the whole form (<c>IFormCollection</c>),
@@ -108,6 +114,20 @@ internal static class FormFields
     private static bool IsRequired(IParameterSymbol parameter)
         => NullabilityAnalyzer.IsRequired(parameter) || NullabilityAnalyzer.IsExplicitlyRequired(parameter);
 
+    /// <summary>
+    /// Whether model binding leaves the member at its default when a query or a form has no key
+    /// for it, and nothing refuses that (#262, <c>MissingMemberBindingTests</c>): a value type
+    /// that is not nullable, without <c>[BindRequired]</c>. <c>[Required]</c> and
+    /// <c>[JsonRequired]</c> do not refuse it, since the member has a value then; the
+    /// <c>required</c> modifier does not either, and still keeps the member required (ADR 0033,
+    /// addendum).
+    /// </summary>
+    internal static bool LeftAtDefault(IPropertySymbol property, BindingBehavior behavior)
+        => behavior != BindingBehavior.Required
+           && !property.IsRequired
+           && property.Type is { IsValueType: true } type
+           && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+
     private static void Flatten(INamedTypeSymbol dto, List<FormField> fields, List<string> omitted)
     {
         var chain = new List<INamedTypeSymbol>();
@@ -142,6 +162,9 @@ internal static class FormFields
                 fields.Add(new FormField(name, fileKind, property.Type, (fileKind == FormFieldKind.File || explicitly) && required, nullable, property));
             else if (IsComplex(property.Type) || (IsCollection(property.Type) && IsComplex(ElementOf(property.Type)!)))
                 omitted.Add(property.Name);
+            else if (required && !nullable && LeftAtDefault(property, behavior))
+                // A value form binding leaves at its default when the key is missing (#262).
+                fields.Add(new FormField(name, FormFieldKind.Value, property.Type, false, nullable, property, dto));
             else
                 fields.Add(new FormField(name, FormFieldKind.Value, property.Type, required && (explicitly || !IsCollection(property.Type)), nullable, property));
         }

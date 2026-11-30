@@ -40,17 +40,17 @@ public sealed class RequiredValueRoundTripTests
     [InlineData("export interface Filter {", "    Limit: number;")]
     [InlineData("export interface Filter {", "    Depth: number;")]
     [InlineData("export interface Filter {", "    Note: string;")]
-    [InlineData("export interface Filter {", "    Plain?: string;")]
+    [InlineData("export interface Filter {", "    Plain?: string | undefined;")]
     // The binder asks a record's constructor parameter, not its property.
     [InlineData("export interface Rec {", "    A: number;")]
-    [InlineData("export interface Rec {", "    B?: number;")]
-    [InlineData("export interface Rec {", "    D?: number | null;")]
+    [InlineData("export interface Rec {", "    B?: number | undefined;")]
+    [InlineData("export interface Rec {", "    D?: number | null | undefined;")]
     // [BindRequired] on the class.
     [InlineData("export interface Whole {", "    A: number;")]
     [InlineData("export interface DerivedQ {", "    B: number;")]
     [InlineData("export interface DerivedQ {", "    A: number;")]
     [InlineData("export interface BaseQ {", "    A: number;")]
-    [InlineData("export interface RecCls {", "    A?: number;")]
+    [InlineData("export interface RecCls {", "    A?: number | undefined;")]
     [InlineData("export interface RecCls {", "    Extra: number;")]
     // [BindRequired] means nothing in a JSON body, and [Required] there keeps the type.
     [InlineData("export interface Body {", "    A?: number;")]
@@ -78,7 +78,7 @@ public sealed class RequiredValueRoundTripTests
 
     [Fact]
     public void A_Form_Member_The_Server_Requires_Is_No_Optional_Key_And_Not_Nullable()
-        => Assert.Contains("form(form: { count: number; title: string; copies?: number }, options?: RequestOptions)", File("rest-client.ts"));
+        => Assert.Contains("form(form: { count: number; title: string; copies?: number | undefined }, options?: RequestOptions)", File("rest-client.ts"));
 
     private const string Script = """
         import { createNeedClient } from "./rest-client";

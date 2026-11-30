@@ -8,9 +8,9 @@ import type { CancelOrderRequest, CrossProjectPing, EnumWire, HttpValidationProb
 export interface FilesClient {
     image(name: string, options?: RequestOptions): Promise<{ status: 200; body: FileResponse; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
     report(options?: RequestOptions): Promise<FileResponse>;
-    upload(form: { file: Blob; title?: string | null }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
-    uploadDocument(form: { title?: string; attachment: Blob; tags?: string[] }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
-    uploadMany(form: { files?: Blob[] }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
+    upload(form: { file: Blob; title?: string | null | undefined }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
+    uploadDocument(form: { title?: string | undefined; attachment: Blob; tags?: string[] | undefined }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
+    uploadMany(form: { files?: Blob[] | undefined }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
 export function createFilesClient(adapter: HttpAdapter): FilesClient {
@@ -36,7 +36,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
             return fileResponse(response);
         },
-        async upload(form: { file: Blob; title?: string | null }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
+        async upload(form: { file: Blob; title?: string | null | undefined }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const __form = new FormData();
             __form.append("file", form.file);
             if (form.title != null) __form.append("title", String(form.title));
@@ -52,7 +52,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
                 default: return readUnexpected(response);
             }
         },
-        async uploadDocument(form: { title?: string; attachment: Blob; tags?: string[] }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
+        async uploadDocument(form: { title?: string | undefined; attachment: Blob; tags?: string[] | undefined }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const __form = new FormData();
             if (form.title != null) __form.append("title", String(form.title));
             __form.append("attachment", form.attachment);
@@ -69,7 +69,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
                 default: return readUnexpected(response);
             }
         },
-        async uploadMany(form: { files?: Blob[] }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
+        async uploadMany(form: { files?: Blob[] | undefined }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const __form = new FormData();
             for (const __value of form.files ?? []) __form.append("files", __value);
             const response = await adapter.request({

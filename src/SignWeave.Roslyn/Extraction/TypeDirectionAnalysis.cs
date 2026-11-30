@@ -136,30 +136,70 @@ internal static class TypeDirectionAnalysis
     private static IReadOnlyList<TypeDefinition> ApplyBinding(
         IReadOnlyList<TypeDefinition> types, TypeRegistry registry, IEnumerable<RestResource> rest, IEnumerable<HubContract> hubs)
     {
-        if (registry.BindingRequired.Count == 0 && registry.BoundNotNull.Count == 0 && registry.NeverBound.Count == 0)
+        if (registry.BindingRequired.Count == 0 && registry.BoundNotNull.Count == 0 && registry.NeverBound.Count == 0 && registry.BoundDefault.Count == 0)
             return types;
 
-        // The records a JSON payload of the client names: a body, an argument of a hub method.
-        var json = new Pass(types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal));
-        json.Seed(rest.SelectMany(r => r.Operations).Select(o => o.Body?.Type).OfType<TypeRef>(), TypeDirections.Sent);
-        json.Seed(hubs.SelectMany(h => h.ServerMethods).SelectMany(m => m.Parameters).Select(p => p.Type), TypeDirections.Sent);
-        json.Seed(hubs.SelectMany(h => h.ReceiverMethods).Select(m => m.ReturnType).OfType<TypeRef>(), TypeDirections.Sent);
-        json.Run();
+        var json = JsonPayloads(types, rest, hubs);
 
         FieldShape Apply(RecordType record, FieldShape field)
         {
             var key = (record.Id.Value, field.Name);
+            var onlyBound = (json.Fields(record.Id) & TypeDirections.Sent) == 0;
             if (registry.BindingRequired.Contains(key))
                 field = field with { IsRequired = true, IsExplicitlyRequired = true };
+            else if (registry.BoundDefault.Contains(key) && onlyBound)
+                // The binder leaves a missing value at its default (#262). Where the record is a
+                // JSON payload as well, the serializer's statement holds for every use.
+                field = field with { IsRequired = false, IsExplicitlyRequired = false };
             if (registry.BoundNotNull.Contains(key))
                 field = field with { IsNullable = false };
-            if (registry.NeverBound.Contains(key) && (json.Fields(record.Id) & TypeDirections.Sent) == 0)
+            if (registry.NeverBound.Contains(key) && onlyBound)
                 field = field with { IsReadByServer = false };
             return field;
         }
 
         return types
             .Select(type => type is RecordType record ? record with { Fields = record.Fields.Select(f => Apply(record, f)).ToList() } : type)
+            .ToList();
+    }
+
+    /// <summary>The records a JSON payload of the client names, a body or an argument of a hub method, and what they reference.</summary>
+    private static Pass JsonPayloads(IReadOnlyList<TypeDefinition> types, IEnumerable<RestResource> rest, IEnumerable<HubContract> hubs)
+    {
+        var json = new Pass(types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal));
+        json.Seed(rest.SelectMany(r => r.Operations).Select(o => o.Body?.Type).OfType<TypeRef>(), TypeDirections.Sent);
+        json.Seed(hubs.SelectMany(h => h.ServerMethods).SelectMany(m => m.Parameters).Select(p => p.Type), TypeDirections.Sent);
+        json.Seed(hubs.SelectMany(h => h.ReceiverMethods).Select(m => m.ReturnType).OfType<TypeRef>(), TypeDirections.Sent);
+        json.Run();
+        return json;
+    }
+
+    /// <summary>
+    /// The form fields that are optional because form binding leaves a missing value at its
+    /// default (#262, <see cref="TypeRegistry.FormFieldDefaults"/>) are required after all where
+    /// their DTO is a JSON payload as well: one statement per type, the serializer's.
+    /// </summary>
+    /// <returns>The resources, with such fields required; the same instances where nothing changes.</returns>
+    public static IReadOnlyList<RestResource> ApplyFormDefaults(TypeRegistry registry, IReadOnlyList<RestResource> rest, IEnumerable<HubContract> hubs)
+    {
+        if (registry.FormFieldDefaults.Count == 0)
+            return rest;
+
+        var json = JsonPayloads(registry.SnapshotOrdered(), rest, hubs);
+        bool Strict(RestFormField field)
+            => registry.FormFieldDefaults.TryGetValue(field, out var dto) && (json.Fields(dto) & TypeDirections.Sent) != 0;
+
+        return rest
+            .Select(resource => resource.Operations.Any(o => o.Form?.Fields.Any(Strict) == true)
+                ? resource with
+                {
+                    Operations = resource.Operations
+                        .Select(o => o.Form is { } form && form.Fields.Any(Strict)
+                            ? o with { Form = form with { Fields = form.Fields.Select(f => Strict(f) ? f with { IsRequired = true } : f).ToList() } }
+                            : o)
+                        .ToList(),
+                }
+                : resource)
             .ToList();
     }
 

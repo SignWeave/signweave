@@ -55,6 +55,91 @@ public sealed class TypeShapes
     public static TypeShapes For(Model model) => new(model.Types);
 
     /// <summary>
+    /// The ids of the records that are only ever bound member by member, from a query or a form
+    /// (a query object and the objects in it), and never part of a JSON payload a client sends.
+    /// A client leaves a missing member of such a record out of the request whether the key is
+    /// absent or <c>undefined</c> (#262).
+    /// </summary>
+    public static IReadOnlySet<string> BoundOnly(Model model)
+    {
+        var bound = new HashSet<string>(StringComparer.Ordinal);
+        void Bound(TypeRef type, IReadOnlyList<RestQueryMember>? members)
+        {
+            if (type is NamedTypeRef named)
+                bound.Add(named.Target.Value);
+            foreach (var member in members ?? [])
+                Bound(member.Type, member.Members);
+        }
+
+        foreach (var parameter in model.Rest.SelectMany(r => r.Operations).SelectMany(o => o.Parameters).Where(p => p.QueryMembers is not null))
+            Bound(parameter.Type, parameter.QueryMembers);
+        if (bound.Count == 0)
+            return bound;
+
+        var byId = model.Types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal);
+        var json = new HashSet<string>(StringComparer.Ordinal);
+        void Visit(TypeRef type)
+        {
+            switch (type)
+            {
+                case NamedTypeRef named:
+                    foreach (var argument in named.TypeArguments)
+                        Visit(argument);
+                    if (!json.Add(named.Target.Value) || !byId.TryGetValue(named.Target.Value, out var definition))
+                        return;
+                    switch (definition)
+                    {
+                        case RecordType record:
+                            foreach (var field in record.Fields)
+                                Visit(field.Type);
+                            if (record.BaseType is { } baseId)
+                                Visit(new NamedTypeRef { Target = baseId });
+                            if (record.AdditionalProperties is { } extra)
+                                Visit(extra.ValueType);
+                            break;
+                        case UnionType union:
+                            foreach (var variant in union.Variants)
+                                Visit(new NamedTypeRef { Target = variant.Target });
+                            break;
+                        case AliasType alias:
+                            Visit(alias.Target);
+                            break;
+                    }
+                    break;
+                case ArrayTypeRef array:
+                    Visit(array.Element);
+                    break;
+                case ListTypeRef list:
+                    Visit(list.Element);
+                    break;
+                case MapTypeRef map:
+                    Visit(map.Key);
+                    Visit(map.Value);
+                    break;
+            }
+        }
+
+        foreach (var operation in model.Rest.SelectMany(r => r.Operations))
+        {
+            if (operation.Body is { } body)
+                Visit(body.Type);
+        }
+        foreach (var hub in model.Hubs)
+        {
+            foreach (var parameter in hub.ServerMethods.SelectMany(m => m.Parameters))
+                Visit(parameter.Type);
+            foreach (var method in hub.ReceiverMethods)
+            {
+                if (method.ReturnType is { } result)
+                    Visit(result);
+            }
+        }
+
+        bound.ExceptWith(json);
+        return bound;
+    }
+
+    /// <summary>
     /// Whether the type is used in <paramref name="direction"/>. A type without a known
     /// direction is taken as used in both.
     /// </summary>

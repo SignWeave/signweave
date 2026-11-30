@@ -45,8 +45,8 @@ public sealed class BytesRoundTripTests
         Assert.Contains("raw(body: string, options?: RequestOptions): Promise<string>;", Client);
         Assert.Contains("byPath(p: string, options?: RequestOptions): Promise<string[]>;", Client);
         Assert.Contains("byQuery(q: string, n?: string | null, options?: RequestOptions): Promise<string[]>;", Client);
-        Assert.Contains("byForm(form: { hash: string; name?: string | null }, options?: RequestOptions): Promise<string[]>;", Client);
-        Assert.Contains("byUpload(form: { hash?: string | null; name?: string | null }, options?: RequestOptions): Promise<string[]>;", Client);
+        Assert.Contains("byForm(form: { hash: string; name?: string | null | undefined }, options?: RequestOptions): Promise<string[]>;", Client);
+        Assert.Contains("byUpload(form: { hash?: string | null | undefined; name?: string | null | undefined }, options?: RequestOptions): Promise<string[]>;", Client);
     }
 
     [Fact]

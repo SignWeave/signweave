@@ -902,18 +902,25 @@ internal static class RestExtractor
             Form = form is null ? null : new RestForm
             {
                 IsRaw = form.IsRaw,
-                Fields = form.Fields.Select(f => new RestFormField
+                Fields = form.Fields.Select(f =>
                 {
-                    Name = f.Name,
-                    ClientName = f.Property is null ? null : filter.ResolveFormMember(f.Property),
-                    Type = f.Kind switch
+                    var field = new RestFormField
                     {
-                        FormFieldKind.File => new BinaryRef(),
-                        FormFieldKind.Files => new ArrayTypeRef { Element = new BinaryRef() },
-                        _ => TypeRefBuilder.Build(f.Type, registry),
-                    },
-                    IsRequired = f.IsRequired,
-                    IsNullable = f.IsNullable,
+                        Name = f.Name,
+                        ClientName = f.Property is null ? null : filter.ResolveFormMember(f.Property),
+                        Type = f.Kind switch
+                        {
+                            FormFieldKind.File => new BinaryRef(),
+                            FormFieldKind.Files => new ArrayTypeRef { Element = new BinaryRef() },
+                            _ => TypeRefBuilder.Build(f.Type, registry),
+                        },
+                        IsRequired = f.IsRequired,
+                        IsNullable = f.IsNullable,
+                    };
+                    // Required after all where the DTO is a JSON body as well (#262).
+                    if (f.DefaultsIn is { } dto)
+                        registry.FormFieldDefaults[field] = registry.GetOrCreateId(dto);
+                    return field;
                 }).ToList(),
             },
             Responses = responses,

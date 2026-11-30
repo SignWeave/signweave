@@ -62,7 +62,7 @@ export interface CustomerInput { name: string; note?: string | null; }    // sen
 - **In a response a field is optional only if the server can leave its key out.** System.Text.Json writes every property, a `null` as `null`, unless an ignore condition says otherwise:
   - `DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull` in `AddJsonOptions` makes every nullable response field optional; `WhenWritingDefault` also every value type, whose default is left out (`count?: number`);
   - `[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]` (or `WhenWritingDefault`) does the same for one property, and `[JsonIgnore(Condition = JsonIgnoreCondition.Never)]` exempts one from the options.
-- **In a request a field is optional as before:** when it has a default, an initializer or a nullable type, and is not `required`.
+- **In a request a field is optional as before:** when it has a default, an initializer or a nullable type, and is not `required`. A query object and a form add one case, see [What a missing key gets](#what-a-missing-key-gets).
 - **`[BindRequired]` makes a member of a query object required** whatever its initializer: model binding refuses a query or a form without its key. It counts on the property, and for a positional record on the constructor's parameter, which is what the binder asks; on a class it counts for every property of the object that is bound, inherited ones included, and not for a constructor's parameters. **In a JSON body it means nothing:** the serializer does not read it, and a type that is only a body is not changed by it. A type that is both has the member required.
 - **A required member of a query object is not nullable.** A query has no null: a client leaves the value out, and the server refuses the request. So `[Required] int? Limit` and `[BindRequired] string? Tag` are `limit: number` and `tag: string` there (`int`, `string` in .NET). In a JSON body such a member keeps its `| null`.
 - **`[BindNever]` takes a member out of a query object's type,** when the type is not a JSON body as well: the server never reads it.
@@ -73,6 +73,33 @@ export interface CustomerInput { name: string; note?: string | null; }    // sen
 - SignWeave reads `DefaultIgnoreCondition` from your `Program.cs`, like the naming policy. If it cannot see it there, [pin it](serialization.md#forcing-the-rest-json-options-escape-hatch).
 
 **.NET:** one record per type. A record that is only sent has no property the server never reads, and a record that is only received none the server never writes. A record that is sent and received keeps all of them, so its constructor still takes a value for `Display`, which the server ignores.
+
+### What a missing key gets
+
+"Default" is not one thing: what the server does with a member whose key a request leaves out depends on where it reads the member from. For a JSON body System.Text.Json decides, for a query object and a form model binding. Asked of a hosted backend under `[ApiController]` with nullable reference types on, for an `int` member `X` (an object, or a positional record where it says so):
+
+| The member | JSON body | Query object | Form |
+|---|---|---|---|
+| with an initializer, `int X { get; set; } = 5` | the initializer | the initializer | the initializer |
+| a positional record's parameter with a default, `record R(int X = 5)` | the default | the default | the default |
+| none, `int X { get; set; }` | `0` | `0` | `0` |
+| a positional record's parameter without a default, `record R(int X)` | `0` | `0` | `0` |
+| `required int X` | 400 | `0`, but required in the client (below) | `0`, but required in the client (below) |
+| `[Required] int X` | `0` | `0` | `0` |
+| `[BindRequired] int X` | `0` | 400 | 400 |
+| `[JsonRequired] int X` | 400 | `0` | `0` |
+| a `string` without an initializer, also a positional parameter | 400 | 400 | 400 |
+| a `string` with an initializer | the initializer | the initializer | the initializer |
+
+What the generated request type makes of it:
+
+- **A value type that is not nullable** (a number, `bool`, an enum, a date, a `Guid`) **is optional in a type that is only a query object or a form**, unless `[BindRequired]` or the `required` modifier is on it: `public bool Descending { get; init; }` is `Descending?: boolean | undefined`. `[Required]` and `[JsonRequired]` do not make it required there: neither refuses a request without the key, since the member has a value by then. This holds for the members of an object nested in a query object as well.
+- **`required` is a deliberate exception:** it keeps such a member required in a query object and a form. The server would accept the missing key and bind `0`; the client asks for the value because the backend's code says `required`. Asking costs a caller an argument, never a refused request.
+- **A type that is a JSON body somewhere,** also inside another body, or the argument of a hub method, **is the serializer's in every use:** its members are required as in a body, also where the type is a query object. A form field whose DTO is such a type stays required too.
+- **JSON bodies are unchanged:** a missing value there is its default as well, but a body member keeps the rules of [Optional fields](#optional-fields).
+- **A text that may not be null** (`string X`) stays required everywhere: the framework validates it as required and refuses a request without it, an empty one in a query or a form too.
+- **An explicit `undefined`** is accepted by an optional member of a type that is only a query object, and by an optional form field: `Page?: number | undefined`. The client leaves such a value out of the request, so it is the same as leaving the key out, also under `exactOptionalPropertyTypes`. A body's optional member does not take it: there `JSON.stringify` drops it, and the type says what the server's type says.
+- **.NET:** a member of a query object's record has no constant to default to, so a caller still passes a value, which is what the server would have assumed. A form field of such a member is `int? Copies = null` in the operation's form record, behind the fields that have to be given, and left out when `null`.
 
 ### Members a caller may leave out in .NET
 

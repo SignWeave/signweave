@@ -81,6 +81,10 @@ internal static class SchemaEmitter
 
         var unions = new UnionShapes(shadowedBases, recordsById, baseOfVariant, enumsById, ownedIds, typeNames, model);
 
+        // A query object's optional member takes an explicit undefined, which the client leaves
+        // out like a missing key (#262).
+        var boundOnly = TypeShapes.BoundOnly(model);
+
         foreach (var type in model.Types)
         {
             switch (type)
@@ -91,7 +95,9 @@ internal static class SchemaEmitter
                 case RecordType record:
                     foreach (var direction in ShapesOf(record, typeNames))
                         // A type only hubs use is named with the hubs' policy (ADR 0036).
-                        AppendRecord(sb, record, direction, model.Serialization.Of(record).PropertyNaming, typeNames, ownedIds, baseOfVariant, recordsById, enumsById);
+                        AppendRecord(
+                            sb, record, direction, model.Serialization.Of(record).PropertyNaming, typeNames, ownedIds, baseOfVariant, recordsById, enumsById,
+                            acceptsUndefined: direction == TypeDirections.Sent && boundOnly.Contains(record.Id.Value));
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, typeNames);
@@ -136,7 +142,8 @@ internal static class SchemaEmitter
         HashSet<TypeId> ownedIds,
         IReadOnlyDictionary<string, string> baseOfVariant,
         IReadOnlyDictionary<string, RecordType> recordsById,
-        IReadOnlyDictionary<string, EnumType> enumsById)
+        IReadOnlyDictionary<string, EnumType> enumsById,
+        bool acceptsUndefined)
     {
         DocComments.Append(sb, record.XmlDoc, record.Obsolete);
 
@@ -164,7 +171,7 @@ internal static class SchemaEmitter
         foreach (var field in allFields.Where(f => TypeShapes.IsIn(f, direction)))
         {
             DocComments.Append(sb, WithBytesNote(field.XmlDoc, field.Type), obsolete: null, indent: "    ");
-            sb.Append("    ").Append(FieldMember(field, direction, propertyNaming, typeNames, ownedIds, enumsById)).AppendLine(";");
+            sb.Append("    ").Append(FieldMember(field, direction, propertyNaming, typeNames, ownedIds, enumsById, acceptsUndefined)).AppendLine(";");
         }
 
         // Additional properties (ADR 0016) sit at the top level of the JSON object. The client
@@ -413,16 +420,21 @@ internal static class SchemaEmitter
         }
     }
 
-    /// <summary>A field as a member of an object type: <c>name?: type | null</c>.</summary>
+    /// <summary>
+    /// A field as a member of an object type: <c>name?: type | null</c>. An optional member of a
+    /// record that is only bound from a query or a form takes <c>| undefined</c> as well (#262):
+    /// the client leaves such a value out, so an explicit <c>undefined</c> is no other request.
+    /// </summary>
     private static string FieldMember(
-        FieldShape field, TypeDirections direction, NamingConvention propertyNaming, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, IReadOnlyDictionary<string, EnumType> enumsById)
+        FieldShape field, TypeDirections direction, NamingConvention propertyNaming, TypeNameResolver typeNames, HashSet<TypeId> ownedIds,
+        IReadOnlyDictionary<string, EnumType> enumsById, bool acceptsUndefined = false)
     {
         // A wire name is whatever the backend says, not always an identifier (#210).
         var nameOut = TsSyntax.Key(Naming.FieldName(field, propertyNaming));
         var typeExpr = EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds, direction);
-        var optionalMark = TypeShapes.IsOptionalIn(field, direction) ? "?" : "";
-        var nullSuffix = field.IsNullable ? " | null" : "";
-        return $"{nameOut}{optionalMark}: {typeExpr}{nullSuffix}";
+        var optional = TypeShapes.IsOptionalIn(field, direction);
+        var nullSuffix = (field.IsNullable ? " | null" : "") + (optional && acceptsUndefined ? " | undefined" : "");
+        return $"{nameOut}{(optional ? "?" : "")}: {typeExpr}{nullSuffix}";
     }
 
     private static void AppendAlias(StringBuilder sb, AliasType alias, TypeDirections direction, TypeNameResolver typeNames, HashSet<TypeId> ownedIds)

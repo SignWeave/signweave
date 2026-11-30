@@ -99,7 +99,8 @@ public sealed class RequestResponseShapeTests
     [Fact]
     public void A_Type_That_Is_Only_Sent_Keeps_Its_Name_With_The_Request_Shape()
     {
-        Assert.Equal("export interface Paging {\n    page?: number;\n    size?: number;\n}", Declaration("Paging"));
+        // A query object's optional member takes an explicit undefined (#262).
+        Assert.Equal("export interface Paging {\n    page?: number | undefined;\n    size?: number | undefined;\n}", Declaration("Paging"));
         Assert.False(Declares("PagingInput"));
     }
 

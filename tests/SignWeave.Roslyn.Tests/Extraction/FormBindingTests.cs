@@ -73,7 +73,7 @@ public sealed class FormBindingTests
     [InlineData("[HttpPost(\"u\")] public int Upload(UploadForm form) => 1;", "title:String! attachment:file!")]
     [InlineData("[HttpPost(\"u\")] public int Upload(ManyForm form) => 1;", "title:String! attachments:files? tags:String[]?")]
     [InlineData("[HttpPost(\"u\")] public int Upload([FromForm(Name = \"doc\")] IFormFile file) => 1;", "doc:file!")]
-    [InlineData("[HttpPost(\"u\")] public int Upload(KindForm form) => 1;", "kind:Test.Kind! file:file!")]
+    [InlineData("[HttpPost(\"u\")] public int Upload(KindForm form) => 1;", "kind:Test.Kind? file:file!")] // form binding leaves a missing enum at its default (#262)
     public void A_Form_Bound_Action_Has_A_Form_Body(string action, string fields)
     {
         var operation = Upload(Extract(action));
