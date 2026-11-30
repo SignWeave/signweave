@@ -77,3 +77,13 @@ The last two change the shape of generated methods. They had to be settled befor
 - **The shipped adapter needs `fetch`, `AbortSignal.throwIfAborted` and `ReadableStream`:** current browsers and Node 18 or later.
 - **The output has one more file,** also for a consumer that writes its own adapter. A bundler drops it when nothing imports it.
 - **`onUnauthorized` on the adapter that the renewing client uses is a deadlock:** a 401 from the refresh endpoint waits for the call that is waiting for it. The documentation shows the two-adapter pattern ([A token for some clients only](../reference/http-adapter.md#a-token-for-some-clients-only)).
+
+## Addendum (2026-11-30): `HttpResponse` has a required `clone()` (#263)
+
+A wrapper around an adapter could not look at a response's body: reading it used up what the generated client reads next, and a response cannot be rebuilt in general (a file's stream, headers the adapter keeps to itself). The fetch API answers this with `Response.clone()`.
+
+- **`clone(): HttpResponse` is a required member** of `HttpResponse` in `runtime/http-adapter.ts`: a copy whose body can be read without consuming the response's own. A `fetch` `Response` has it, so the shipped adapter, and every adapter that returns a `Response`, is unchanged.
+- **Required, not optional:** a wrapper is written against the interface, not against one adapter. With an optional member every wrapper would need a fallback for an adapter without it, and there is none that keeps the body for the client.
+- **Breaking** for a hand-written adapter that builds its responses: it adds `clone()`, typically a function that builds a second response over the same bytes (a `Blob` and a string can be read again). Contrary to section 1, the contract did not grow additively here; `AdapterContractCheck` now holds an adapter with `clone()` to the contract, and refuses a response without it.
+- **The generated client does not call `clone()`.** It reads each body once, as before; the member is there for code between the client and the adapter.
+- `docs/reference/http-adapter.md` shows a wrapper that reads a cloned 403 body and passes the original on; the documentation example runs it against an adapter on `fetch` and one of its own.

@@ -78,7 +78,7 @@ For another HTTP library, or for what the shipped adapter does not do (retries, 
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/own-adapter.ts#own-adapter -->
 ```ts
-import type { HttpAdapter } from "./generated/runtime/http-adapter";
+import type { HttpAdapter, HttpResponse } from "./generated/runtime/http-adapter";
 
 /** What the HTTP library of this example offers; yours will differ. */
 export interface HttpLibrary {
@@ -104,19 +104,22 @@ export function createLibraryAdapter(http: HttpLibrary): HttpAdapter {
                 ...(req.signal && { signal: req.signal }),
             });
             const blob = answer.data;
-            return {
+            const response = (): HttpResponse => ({
                 status: answer.status,                                 // a 404 is a response, not an exception
                 headers: { get: (name) => answer.headers[name.toLowerCase()] ?? null },
                 text: () => blob.text(),
                 blob: async () => blob,
-            };
+                clone: response,                                       // a Blob can be read again, so a copy shares it
+            });
+            return response();
         },
     };
 }
 ```
 
-- **The response** is a structural subset of the fetch API's `Response`: `status`, `headers.get()`, `text()`, `blob()`, and optionally `body`. An adapter built on `fetch` returns the response as it is.
+- **The response** is a structural subset of the fetch API's `Response`: `status`, `headers.get()`, `text()`, `blob()`, `clone()`, and optionally `body`. An adapter built on `fetch` returns the response as it is.
 - **The client reads each body exactly once,** with `text()` for JSON, and through `blob()` or `body` for a file.
+- **`clone()`** returns a copy whose body can be read without consuming the response's own (see [Reading a response in a wrapper](#reading-a-response-in-a-wrapper)). A `Response` of `fetch` has it; an adapter of your own returns a second response over the same bytes, as above, or over a copy of a body that can be read once.
 - **`body`** is the response as a stream. An adapter that has none leaves it out; a file's `stream()` is then the stream of its `Blob`.
 - **`headers.get("Content-Type")`** decides whether an error body is parsed (ADR 0027), so it has to report the response's real content type, or `null`.
 - **`query`** values that are `undefined` are left out, and an array is one pair per value.
@@ -125,5 +128,37 @@ export function createLibraryAdapter(http: HttpLibrary): HttpAdapter {
 - **`signal`** is the caller's `options.signal`. An adapter that ignores it still works; its requests just cannot be aborted.
 
 To add to the shipped adapter instead of replacing it, wrap it: an `HttpAdapter` that calls `inner.request(…)` is one too.
+
+## Reading a response in a wrapper
+
+A wrapper that looks at a response's body, for instance to react to a code in a 403, reads a clone and hands the response itself on. The generated client then reads the body as it would without the wrapper:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/own-adapter.ts#clone-wrapper -->
+```ts
+/**
+ * Wraps an adapter: reports the `code` of a 403's JSON body, and hands the response on with its
+ * body unread, so the client still reads it as the 403 arm or the catch-all arm.
+ */
+export function reportingRefusals(inner: HttpAdapter, report: (code: string) => void): HttpAdapter {
+    return {
+        async request(req) {
+            const response = await inner.request(req);
+            if (response.status === 403) {
+                try {
+                    const body = JSON.parse(await response.clone().text()) as { code?: unknown };   // a copy: the original stays unread
+                    if (typeof body.code === "string") report(body.code);
+                } catch {
+                    // Not JSON: nothing to report.
+                }
+            }
+            return response;
+        },
+    };
+}
+```
+
+- **Read the clone, return the original.** Reading the response itself would leave the client a body that is used up: `text()` of a `fetch` `Response` throws then.
+- **Clone before anything reads the body.** A `fetch` `Response` whose body was read refuses `clone()` with a `TypeError`.
+- **Clone only where you read.** A `fetch` response and its clone share one stream, and what one of them has read and the other not yet is buffered; a wrapper that clones a file download it never reads keeps that file in memory.
 
 **One adapter for every client:** the entry point `create<Backend>Client` creates the shipped adapter once from its options (or takes yours as `adapter`) and adds the token of `accessTokenFactory` to each request ([The TypeScript entry point](typescript-client.md)).

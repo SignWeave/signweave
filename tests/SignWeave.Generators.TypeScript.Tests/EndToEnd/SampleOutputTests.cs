@@ -35,6 +35,20 @@ public sealed class SampleOutputTests
         => TypeScriptCheck.AssertTypeChecks(
             [.. Generate(Sample.Backend).Select(file => (file.RelativePath, file.Contents)), ("consumer.ts", AdapterContractCheck.Consumer)]);
 
+    [TypeScriptFact]
+    public void Reading_A_Clone_Of_A_Response_Leaves_Its_Body_To_The_Client()
+    {
+        // #263: what an adapter returns has clone(), and a wrapper that reads the clone hands on
+        // a response the generated client can still read.
+        var output = TypeScriptCheck.Run(
+            [.. Generate(Sample.Backend).Select(file => (file.RelativePath, file.Contents)), ("consumer.ts", AdapterContractCheck.Consumer), ("clone-check.ts", AdapterContractCheck.CloneCheck)],
+            "clone-check.ts");
+
+        Assert.Equal(
+            ["fetch: kept body", "hand-written: kept /body", """wrapper: {"note":"pong"} / {"note":"pong"}""", "clone after reading: TypeError"],
+            output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    }
+
     [Theory]
     [InlineData("SampleBackend")]
     [InlineData("SampleAuthBackend")]

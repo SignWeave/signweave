@@ -14,8 +14,8 @@ internal static class AdapterContractCheck
         import type { FileResponse, HttpAdapter, HttpRequest, HttpResponse, RequestOptions } from "./runtime/http-adapter";
         import { createHttpAdapter } from "./runtime/http-client";
 
-        // The contract as it was before it had a signal and a body stream (ADR 0026): an adapter
-        // written against it is still an HttpAdapter.
+        // The contract as it was before it had a signal and a body stream (ADR 0026), with the
+        // clone() it requires since #263: an adapter written against it is still an HttpAdapter.
         interface EarlierRequest {
             method: string;
             path: string;
@@ -28,13 +28,41 @@ internal static class AdapterContractCheck
             readonly headers: { get(name: string): string | null };
             text(): Promise<string>;
             blob(): Promise<Blob>;
+            clone(): EarlierResponse;
+        }
+        // A body that can be read once, as a real response's: a clone reads a copy of it.
+        function earlierResponse(status: number, body: string): EarlierResponse {
+            let read = false;
+            const once = async (): Promise<string> => {
+                if (read) throw new TypeError("Body has already been consumed.");
+                read = true;
+                return body;
+            };
+            return {
+                status,
+                headers: { get: () => null },
+                text: once,
+                blob: async () => new Blob([await once()]),
+                clone: () => earlierResponse(status, body),
+            };
         }
         const earlier = {
             async request(input: EarlierRequest): Promise<EarlierResponse> {
-                return { status: input.method.length, headers: { get: () => null }, text: async () => "", blob: async () => new Blob() };
+                return earlierResponse(input.method.length, input.path);
             },
         };
         export const handWritten: HttpAdapter = earlier;
+
+        // A response without clone() is no HttpResponse since #263.
+        // @ts-expect-error clone() is required.
+        export const withoutClone: HttpResponse = { status: 200, headers: { get: () => null }, text: async () => "", blob: async () => new Blob() };
+
+        /** Reads a clone first and the response itself after it: both have the whole body. */
+        export async function cloneLeavesTheBody(response: HttpResponse): Promise<string> {
+            const copy = await response.clone().text();
+            const original = await response.text();
+            return copy === original ? "kept " + original : `lost: ${JSON.stringify(copy)} / ${JSON.stringify(original)}`;
+        }
 
         // A fetch Response is an HttpResponse, so an adapter on fetch returns it as it is.
         export const response: HttpResponse = new Response();
@@ -70,6 +98,47 @@ internal static class AdapterContractCheck
                 void blob;
             }
         }
+        """;
+
+    /// <summary>
+    /// <c>clone-check.ts</c>, run next to <see cref="Consumer"/>: reading a clone of a response
+    /// leaves the response's own body to be read (#263), for a fetch <c>Response</c>, for the
+    /// response of the hand-written adapter, and through a generated client after a wrapper read
+    /// the clone. Prints one line per case.
+    /// </summary>
+    public const string CloneCheck = """
+        import { cloneLeavesTheBody, handWritten } from "./consumer";
+        import { createPingClient } from "./rest-client";
+        import type { HttpAdapter } from "./runtime/http-adapter";
+
+        async function main(): Promise<void> {
+            console.log("fetch: " + await cloneLeavesTheBody(new Response("body")));
+            console.log("hand-written: " + await cloneLeavesTheBody(await handWritten.request({ method: "GET", path: "/body" })));
+
+            let seen = "";
+            const inner: HttpAdapter = { request: async () => new Response('{"note":"pong"}', { headers: { "Content-Type": "application/json" } }) };
+            const peeking: HttpAdapter = {
+                async request(input) {
+                    const response = await inner.request(input);
+                    seen = await response.clone().text();
+                    return response;
+                },
+            };
+            const answer = await createPingClient(peeking).ping();
+            console.log(`wrapper: ${seen} / ${JSON.stringify(answer)}`);
+
+            // A clone is taken before the body is read: a fetch Response refuses one after.
+            const read = new Response("body");
+            await read.text();
+            try {
+                read.clone();
+                console.log("clone after reading: taken");
+            } catch (e) {
+                console.log("clone after reading: " + (e instanceof Error ? e.name : String(e)));
+            }
+        }
+
+        void main();
         """;
 
     /// <summary><c>consumer-vue.ts</c>: the composable hands the client on, options and files included.</summary>

@@ -43,7 +43,7 @@ public sealed class CatchAllArmTests
     // line of the test, and prints the arm the client returns.
     private const string Script = """
         import { createItemsClient } from "./rest-client";
-        import type { HttpAdapter } from "./runtime/http-adapter";
+        import type { HttpAdapter, HttpResponse } from "./runtime/http-adapter";
 
         const answers: [string | null, string][] = __ANSWERS__;
 
@@ -51,7 +51,7 @@ public sealed class CatchAllArmTests
             for (const [contentType, text] of answers) {
                 const adapter: HttpAdapter = {
                     async request() {
-                        return { status: 500, headers: { get: (name) => (name.toLowerCase() === "content-type" ? contentType : null) }, text: async () => text, blob: async () => new Blob() };
+                        return { status: 500, headers: { get: (name) => (name.toLowerCase() === "content-type" ? contentType : null) }, text: async () => text, blob: async () => new Blob(), clone(this: HttpResponse): HttpResponse { return this; } };
                     },
                 };
                 const r = await createItemsClient(adapter).get("1");

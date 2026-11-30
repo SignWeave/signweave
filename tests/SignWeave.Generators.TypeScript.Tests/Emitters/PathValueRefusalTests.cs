@@ -66,13 +66,13 @@ public sealed class PathValueRefusalTests
     // per call: the requested path, or the error and that nothing was sent.
     private const string Script = """
         import { createRootClient, createThingsClient } from "./rest-client";
-        import type { HttpAdapter } from "./runtime/http-adapter";
+        import type { HttpAdapter, HttpResponse } from "./runtime/http-adapter";
 
         let requested: string | undefined;
         const adapter: HttpAdapter = {
             async request(input) {
                 requested = input.path;
-                return { status: 200, headers: { get: () => "application/json" }, text: async () => "{\"id\":1}", blob: async () => new Blob() };
+                return { status: 200, headers: { get: () => "application/json" }, text: async () => "{\"id\":1}", blob: async () => new Blob(), clone(this: HttpResponse): HttpResponse { return this; } };
             },
         };
         const things = createThingsClient(adapter);

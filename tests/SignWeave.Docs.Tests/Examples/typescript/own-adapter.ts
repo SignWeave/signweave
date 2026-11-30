@@ -1,5 +1,5 @@
 // docs:begin own-adapter
-import type { HttpAdapter } from "./generated/runtime/http-adapter";
+import type { HttpAdapter, HttpResponse } from "./generated/runtime/http-adapter";
 
 /** What the HTTP library of this example offers; yours will differ. */
 export interface HttpLibrary {
@@ -25,13 +25,38 @@ export function createLibraryAdapter(http: HttpLibrary): HttpAdapter {
                 ...(req.signal && { signal: req.signal }),
             });
             const blob = answer.data;
-            return {
+            const response = (): HttpResponse => ({
                 status: answer.status,                                 // a 404 is a response, not an exception
                 headers: { get: (name) => answer.headers[name.toLowerCase()] ?? null },
                 text: () => blob.text(),
                 blob: async () => blob,
-            };
+                clone: response,                                       // a Blob can be read again, so a copy shares it
+            });
+            return response();
         },
     };
 }
 // docs:end own-adapter
+
+// docs:begin clone-wrapper
+/**
+ * Wraps an adapter: reports the `code` of a 403's JSON body, and hands the response on with its
+ * body unread, so the client still reads it as the 403 arm or the catch-all arm.
+ */
+export function reportingRefusals(inner: HttpAdapter, report: (code: string) => void): HttpAdapter {
+    return {
+        async request(req) {
+            const response = await inner.request(req);
+            if (response.status === 403) {
+                try {
+                    const body = JSON.parse(await response.clone().text()) as { code?: unknown };   // a copy: the original stays unread
+                    if (typeof body.code === "string") report(body.code);
+                } catch {
+                    // Not JSON: nothing to report.
+                }
+            }
+            return response;
+        },
+    };
+}
+// docs:end clone-wrapper

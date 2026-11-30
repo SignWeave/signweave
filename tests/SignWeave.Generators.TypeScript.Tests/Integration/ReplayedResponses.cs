@@ -23,7 +23,7 @@ internal static class ReplayedResponses
 
     /// <summary>An adapter that answers the n-th call with the n-th recorded answer.</summary>
     private const string Replay = """
-        import type { HttpAdapter } from "./runtime/http-adapter";
+        import type { HttpAdapter, HttpResponse } from "./runtime/http-adapter";
 
         const answers: { status: number; contentType: string | null; body: string }[] = __ANSWERS__;
         let next = 0;
@@ -37,6 +37,7 @@ internal static class ReplayedResponses
                     headers: { get: (name) => (name.toLowerCase() === "content-type" ? answer.contentType : null) },
                     text: async () => answer.body,
                     blob: async () => new Blob(),
+                    clone(this: HttpResponse): HttpResponse { return this; },
                 };
             },
         };

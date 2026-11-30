@@ -34,6 +34,12 @@ export interface HttpResponse {
     blob(): Promise<Blob>;
     /** The body as a stream, if the adapter has one. */
     readonly body?: ReadableStream<Uint8Array> | null;
+    /**
+     * A copy of the response whose body can be read on its own: reading the copy leaves the
+     * body of this response unread. A wrapper around an adapter reads a clone and hands the
+     * response itself on to the client.
+     */
+    clone(): HttpResponse;
 }
 
 /**

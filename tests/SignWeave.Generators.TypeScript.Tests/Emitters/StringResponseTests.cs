@@ -120,7 +120,7 @@ public sealed class StringResponseTests
     // client returns. text() decodes the bytes as UTF-8, as fetch does whatever the charset is.
     private const string Script = """
         import { createNamesClient } from "./rest-client";
-        import type { HttpAdapter } from "./runtime/http-adapter";
+        import type { HttpAdapter, HttpResponse } from "./runtime/http-adapter";
 
         const answers: [string | null, string][] = __ANSWERS__;
         const status: number = __STATUS__;
@@ -138,6 +138,7 @@ public sealed class StringResponseTests
                             headers: { get: (name) => (name.toLowerCase() === "content-type" ? contentType : null) },
                             text: async () => new TextDecoder().decode(bytes),
                             blob: async () => new Blob([bytes]),
+                            clone(this: HttpResponse): HttpResponse { return this; },
                         };
                     },
                 };

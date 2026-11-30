@@ -166,7 +166,7 @@ public sealed class BytesRoundTripTests
 
     private const string BodyScript = """
         import { createPacketsClient } from "./rest-client";
-        import type { HttpAdapter } from "./runtime/http-adapter";
+        import type { HttpAdapter, HttpResponse } from "./runtime/http-adapter";
         import type { Packet } from "./schema";
 
         const sample = __SAMPLE__;
@@ -175,7 +175,7 @@ public sealed class BytesRoundTripTests
             async request(input) {
                 if (typeof input.body === "string") bodies.push(JSON.parse(input.body));
                 const text = input.path.endsWith("/sample") ? sample : input.path.endsWith("/raw") ? "\"AwIB\"" : "[]";
-                return { status: 200, headers: { get: () => "application/json" }, text: async () => text, blob: async () => new Blob() };
+                return { status: 200, headers: { get: () => "application/json" }, text: async () => text, blob: async () => new Blob(), clone(this: HttpResponse): HttpResponse { return this; } };
             },
         };
         const packets = createPacketsClient(adapter);

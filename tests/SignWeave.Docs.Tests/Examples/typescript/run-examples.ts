@@ -9,7 +9,8 @@ import { createAttachmentsClient, createNotesClient, createStatusClient } from "
 import { createHttpAdapter } from "./generated/runtime/http-client";
 import type { Note } from "./generated/schema";
 import { watchNotes } from "./hub";
-import { createLibraryAdapter, type HttpLibrary } from "./own-adapter";
+import type { HttpAdapter } from "./generated/runtime/http-adapter";
+import { createLibraryAdapter, reportingRefusals, type HttpLibrary } from "./own-adapter";
 import { yellowNotes } from "./query";
 import { addNote, describeUnexpected, findNote, listWithTimeout, noteTitle, reportTitle, ResultError, valueOrThrow } from "./responses";
 
@@ -95,6 +96,21 @@ async function main(): Promise<void> {
         },
     };
     expect((await createStatusClient(createLibraryAdapter(library)).get()).version === "1.4.0", "an adapter of one's own");
+
+    // A wrapper that reads a clone of the response and hands the response itself on.
+    const codes: string[] = [];
+    const refusing: HttpAdapter = {
+        request: async () => new Response(JSON.stringify({ code: "plan-expired" }), { status: 403, headers: { "Content-Type": "application/json" } }),
+    };
+    const refused403 = await createNotesClient(reportingRefusals(refusing, (code) => codes.push(code))).get(1);
+    expect(codes.join() === "plan-expired", "the wrapper read the 403's code from a clone");
+    expect(refused403.unexpected && refused403.status === 403 && refused403.body === '{"code":"plan-expired"}', "the client still read the body");
+    const libraryRefusing: HttpLibrary = {
+        send: async () => ({ status: 403, headers: { "content-type": "application/json" }, data: new Blob(['{"code":"read-only"}']) }),
+    };
+    const refusedByLibrary = await createNotesClient(reportingRefusals(createLibraryAdapter(libraryRefusing), (code) => codes.push(code))).get(1);
+    expect(codes.join() === "plan-expired,read-only" && refusedByLibrary.unexpected && refusedByLibrary.body === '{"code":"read-only"}', "the clone of an adapter of one's own");
+    expect((await createStatusClient(reportingRefusals(createHttpAdapter({ baseUrl: backendUrl }), (code) => codes.push(code))).get()).version === "1.4.0", "the wrapper passes other responses on");
 
     // A global arm.
     expect((await reportTitle(backendUrl, 1)) === "Report 1", "the 200 arm next to a global arm");

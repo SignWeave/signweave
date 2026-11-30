@@ -26,6 +26,7 @@ public sealed class FileResponseRuntimeTests
                     blobs++;
                     return new Blob([text], { type: lower["content-type"] ?? "" });
                 },
+                clone: () => plain(text, headers),
             };
         }
 
