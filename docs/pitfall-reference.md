@@ -1,6 +1,6 @@
 # Pitfall reference
 
-A typed client is only worth its types if they describe what is on the wire. This page lists the places where a client for an ASP.NET backend typically gets that wrong, and says for each one what SignWeave does about it today: the decision record behind it, a test or sample that shows it, and what is still open.
+A typed client is only worth its types if they describe what is on the wire. This page lists the places where a client for an ASP.NET backend typically gets that wrong, and says for each one what SignWeave does about it today: the decision record behind it, a test or sample that shows it, and what is still open. The tests and samples it links to are files of the source repository.
 
 Two causes are behind most of the entries:
 
@@ -17,7 +17,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 - Parameters of hub methods keep their nullability: `string? cursor` is `cursor: string | null`.
 - Elements keep theirs: `List<string?>` is `(string | null)[]`.
-- Shown by: [`NullabilityAnalyzerTests`](../tests/SignWeave.Roslyn.Tests/Analysis/NullabilityAnalyzerTests.cs), [`TypeRefBuilderTests`](../tests/SignWeave.Roslyn.Tests/Extraction/TypeRefBuilderTests.cs), [`ResponseOptionalityTests`](../tests/SignWeave.Generators.TypeScript.Tests/Emitters/ResponseOptionalityTests.cs).
+- Shown by: [`NullabilityAnalyzerTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Analysis/NullabilityAnalyzerTests.cs), [`TypeRefBuilderTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Extraction/TypeRefBuilderTests.cs), [`ResponseOptionalityTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.TypeScript.Tests/Emitters/ResponseOptionalityTests.cs).
 
 ## 2. Enum values are written with the converter's naming policy
 
@@ -26,8 +26,8 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 **SignWeave.** The model keeps the wire name of every enum member. It follows the precedence System.Text.Json itself uses: a converter on the property, a converter on the enum type, the converter registered in `AddJsonOptions`, and `[JsonStringEnumMemberName]` on a member ([ADR 0009](adr/0009-enum-naming-from-programcs.md), [ADR 0023](adr/0023-enum-wire-formats.md)). The TypeScript union has the wire names, and the enums of the .NET client carry the converter and the member names that write them.
 
 - In a URL the same enum is written differently: model binding reads the C# member name or the number, not the JSON name. The clients write that form there ([ADR 0029](adr/0029-url-values.md)).
-- Shown by: [`EnumWireNamingTests`](../tests/SignWeave.Roslyn.Tests/Extraction/EnumWireNamingTests.cs), [`EnumWireRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/EnumWireRoundTripTests.cs), and the sample type [`EnumWire`](../samples/SampleBackend/Ping/EnumWire.cs), which has one enum in four wire forms and is read in a browser by [`wire.spec.ts`](../samples/frontends/vanilla-ts/e2e/wire.spec.ts).
-- Every built-in policy of `JsonNamingPolicy` and `null` are read ([`NamingPolicyDetectionTests`](../tests/SignWeave.Roslyn.Tests/Analysis/NamingPolicyDetectionTests.cs)). A policy that cannot be evaluated from the source, such as a class of your own, is reported with `SW1003`, and `serialization.rest` says what it does. A converter class of your own is understood only in one shape (warning `SW4003`).
+- Shown by: [`EnumWireNamingTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Extraction/EnumWireNamingTests.cs), [`EnumWireRoundTripTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.DotNet.Tests/Integration/EnumWireRoundTripTests.cs), and the sample type [`EnumWire`](https://github.com/SignWeave/signweave/blob/main/samples/SampleBackend/Ping/EnumWire.cs), which has one enum in four wire forms and is read in a browser by [`wire.spec.ts`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vanilla-ts/e2e/wire.spec.ts).
+- Every built-in policy of `JsonNamingPolicy` and `null` are read ([`NamingPolicyDetectionTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Analysis/NamingPolicyDetectionTests.cs)). A policy that cannot be evaluated from the source, such as a class of your own, is reported with `SW1003`, and `serialization.rest` says what it does. A converter class of your own is understood only in one shape (warning `SW4003`).
 
 ## 3. An enum without a string converter is a number
 
@@ -35,8 +35,8 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 **SignWeave.** Where no string converter applies, the enum is numeric in the model ([ADR 0015](adr/0015-json-detector-framework-defaults.md)). TypeScript gets a const object with the numbers (`PlayerStatus.Online` is `1`) and a type that is the union of them, .NET a plain `enum`.
 
-- Shown by: [`EnumConverterTests`](../tests/SignWeave.Roslyn.Tests/Extraction/EnumConverterTests.cs), and the `asNumber` field of the sample type [`EnumWire`](../samples/SampleBackend/Ping/EnumWire.cs).
-- The TypeScript form is erasable syntax: it compiles under `erasableSyntaxOnly`, `isolatedModules` and `verbatimModuleSyntax` ([`ErasableEnumTests`](../tests/SignWeave.Generators.TypeScript.Tests/Emitters/ErasableEnumTests.cs)).
+- Shown by: [`EnumConverterTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Extraction/EnumConverterTests.cs), and the `asNumber` field of the sample type [`EnumWire`](https://github.com/SignWeave/signweave/blob/main/samples/SampleBackend/Ping/EnumWire.cs).
+- The TypeScript form is erasable syntax: it compiles under `erasableSyntaxOnly`, `isolatedModules` and `verbatimModuleSyntax` ([`ErasableEnumTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.TypeScript.Tests/Emitters/ErasableEnumTests.cs)).
 
 ## 4. A polymorphic type needs its discriminator
 
@@ -47,7 +47,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 - A variant that is polymorphic itself, with a discriminator property of its own or the same one, is an arm with its own fields under the outer discriminator, and a union of its own where it is the declared type. A base that is not abstract is an arm without the discriminator: the server writes such a value as it is ([ADR 0010, addendum](adr/0010-polymorphism-discriminator-uniformity.md)).
 - A hierarchy System.Text.Json refuses (a listed type that does not derive from the base, a type or a discriminator listed twice, a discriminator named like a property) fails generation.
 - **Hubs write a result and an event's arguments by their runtime type**, so a variant that is polymorphic itself has its own discriminator there, or none. Such a hub method or event is left out, with `SW3020`. The .NET client of SignalR 8 writes an argument with its runtime type, without the discriminator of a variant; the generated .NET hub client passes a polymorphic argument in a wrapper that writes it as its declared type, flat hierarchies included.
-- Shown by: [`NestedPolymorphismPremiseTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/NestedPolymorphismPremiseTests.cs), [`PolymorphismAnalyzerTests`](../tests/SignWeave.Roslyn.Tests/Analysis/PolymorphismAnalyzerTests.cs), and the sample type [`PaymentMethod`](../samples/SampleBackend/Orders/PaymentMethod.cs), which every sample frontend sends when it places an order.
+- Shown by: [`NestedPolymorphismPremiseTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.DotNet.Tests/Integration/NestedPolymorphismPremiseTests.cs), [`PolymorphismAnalyzerTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Analysis/PolymorphismAnalyzerTests.cs), and the sample type [`PaymentMethod`](https://github.com/SignWeave/signweave/blob/main/samples/SampleBackend/Orders/PaymentMethod.cs), which every sample frontend sends when it places an order.
 - Not modelled: an interface as the polymorphic base is no type of the clients (`unknown`, `object`, with `SW4002`); integer discriminators.
 
 ## 5. Types that only a hub uses
@@ -56,7 +56,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 **SignWeave.** Controllers and hubs are read into the same model. A type is generated when a generated operation, hub method or other generated type references it, whichever surface that is, and it is generated once.
 
-- Shown by: [`HubExtractorTests`](../tests/SignWeave.Roslyn.Tests/Extraction/HubExtractorTests.cs), and the sample types `OrderTrackingSnapshot` and `DriverLocation` in [`samples/SampleBackend/Tracking`](../samples/SampleBackend/Tracking), which no controller uses.
+- Shown by: [`HubExtractorTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Extraction/HubExtractorTests.cs), and the sample types `OrderTrackingSnapshot` and `DriverLocation` in [`samples/SampleBackend/Tracking`](https://github.com/SignWeave/signweave/tree/main/samples/SampleBackend/Tracking), which no controller uses.
 - Hub payloads are typed with the hubs' own options (`AddJsonProtocol`), not those of `AddJsonOptions`. A type that controllers and hubs both use keeps the controllers' form; a hub member that reaches one the two write differently is left out with `SW3022`, which names the type and the difference ([ADR 0036](adr/0036-hub-json-options.md)). Configure both alike.
 
 ## 6. Hub methods and events are strings
@@ -65,7 +65,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 **SignWeave.** Each hub gets a typed client: one method per hub method, and one `on…` method per method of the hub's receiver interface (`Hub<TClient>`, `[HubReceiver]` on a plain `Hub`, or `[HubSendEvent]` per event, [ADR 0008](adr/0008-signalr-hub-tclient-required.md)). A change in the hub is a compile error in the client.
 
-- Shown by: [`HubClientEmitterTests`](../tests/SignWeave.Generators.TypeScript.Tests/Emitters/HubClientEmitterTests.cs), [`GeneratedHubInvocationTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/GeneratedHubInvocationTests.cs), and the order page of every sample frontend.
+- Shown by: [`HubClientEmitterTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.TypeScript.Tests/Emitters/HubClientEmitterTests.cs), [`GeneratedHubInvocationTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.DotNet.Tests/Integration/GeneratedHubInvocationTests.cs), and the order page of every sample frontend.
 - Open: a hub method that returns a stream is left out (warning `SW3002`), and a stream parameter is untyped (`SW3003`, #80).
 
 ## 7. Generic types
@@ -74,7 +74,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 **SignWeave.** A generic type stays generic: `Page<T>` is one TypeScript interface and one .NET record, and an operation returns `Page<Order>`.
 
-- Shown by: [`TypeGraphWalkerTests`](../tests/SignWeave.Roslyn.Tests/Extraction/TypeGraphWalkerTests.cs), and the sample type [`Page<T>`](../samples/SampleBackend/Common/Page.cs).
+- Shown by: [`TypeGraphWalkerTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Extraction/TypeGraphWalkerTests.cs), and the sample type [`Page<T>`](https://github.com/SignWeave/signweave/blob/main/samples/SampleBackend/Common/Page.cs).
 - TypeScript cannot have `Page` and `Page<T>` side by side; that is a name collision, which generation reports.
 
 ## 8. `DateOnly` and `TimeOnly`
@@ -83,7 +83,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 **SignWeave.** In TypeScript both are `string`. The .NET client uses `DateOnly` and `TimeOnly` on `net8.0` and `net10.0`, and aliases them to `DateTime` and `TimeSpan` on `netstandard2.0` ([ADR 0005](adr/0005-dotnet-multitarget-csproj.md), [ADR 0006](adr/0006-emit-polyfills-as-source.md)).
 
-- Shown by: [`DateOnlyTimeOnlyCompileTests`](../tests/SignWeave.Generators.DotNet.Tests/EndToEnd/DateOnlyTimeOnlyCompileTests.cs), which builds a generated client for all three target frameworks.
+- Shown by: [`DateOnlyTimeOnlyCompileTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.DotNet.Tests/EndToEnd/DateOnlyTimeOnlyCompileTests.cs), which builds a generated client for all three target frameworks.
 - Open: on `netstandard2.0` the aliased `DateTime` is written with a time part. The README of a generated .NET client says how to change that.
 
 ## 9. Two JSON option sets in one backend
@@ -92,7 +92,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 
 **SignWeave.** The client is typed with `AddJsonOptions`. The two option sets are compared, and when they lead to other property names, another enum format or another ignore condition, generation reports warning `SW1002` with the operations it affects ([ADR 0025](adr/0025-http-json-options-check.md)).
 
-- Shown by: [`HttpJsonOptionsTests`](../tests/SignWeave.Roslyn.Tests/Extraction/HttpJsonOptionsTests.cs). The sample backend configures both from one helper ([`Program.cs`](../samples/SampleBackend/Program.cs)).
+- Shown by: [`HttpJsonOptionsTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Extraction/HttpJsonOptionsTests.cs). The sample backend configures both from one helper ([`Program.cs`](https://github.com/SignWeave/signweave/blob/main/samples/SampleBackend/Program.cs)).
 
 ## 10. Responses that are not in the return type
 
@@ -105,7 +105,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 - statuses and bodies the backend declares once for the whole API ([ADR 0032](adr/0032-app-wide-responses.md));
 - the body of an error arm is read only if it is JSON, so a proxy's answer keeps its status and has no body ([ADR 0027](adr/0027-lenient-error-bodies.md)).
 
-Shown by: [`AuthDerivedArmsTests`](../tests/SignWeave.Roslyn.Tests/Extraction/AuthDerivedArmsTests.cs), [`ErrorBodiesRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/ErrorBodiesRoundTripTests.cs), and [`AppWideResponsesRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/AppWideResponsesRoundTripTests.cs), which read the 401 and 403 of a hosted backend in their arms. The inbox page of the [`auth-vue`](../samples/frontends/auth-vue/src/pages/Inbox.vue) sample handles the 401 arm in an application, and [`authorized-call.spec.ts`](../samples/frontends/auth-vue/e2e/authorized-call.spec.ts) runs it in a browser: signed in, the generated client's request carries the token and is answered with 200; with a token the backend refuses it gets the 401 arm.
+Shown by: [`AuthDerivedArmsTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Extraction/AuthDerivedArmsTests.cs), [`ErrorBodiesRoundTripTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.DotNet.Tests/Integration/ErrorBodiesRoundTripTests.cs), and [`AppWideResponsesRoundTripTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.DotNet.Tests/Integration/AppWideResponsesRoundTripTests.cs), which read the 401 and 403 of a hosted backend in their arms. The inbox page of the [`auth-vue`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/auth-vue/src/pages/Inbox.vue) sample handles the 401 arm in an application, and [`authorized-call.spec.ts`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/auth-vue/e2e/authorized-call.spec.ts) runs it in a browser: signed in, the generated client's request carries the token and is answered with 200; with a token the backend refuses it gets the 401 arm.
 
 Open: what an action answers is read from its signature and its annotations, not from its code. An untyped `IActionResult` without an annotation is warning `SW2006`. The automatic 400 of `[ApiController]` model validation is an arm of every operation whose request is validated ([ADR 0035](adr/0035-model-validation-arm.md)).
 
@@ -115,8 +115,8 @@ Open: what an action answers is read from its signature and its annotations, not
 
 **SignWeave.** A value is written into a URL the way model binding reads it ([ADR 0029](adr/0029-url-values.md)), a query object is sent member by member under the keys model binding uses ([ADR 0031](adr/0031-query-objects.md)), and a path value that could never reach its route, such as `..`, is refused before the request ([ADR 0030](adr/0030-refused-path-values.md)).
 
-- Shown by: [`UrlValueRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/UrlValueRoundTripTests.cs) and [`QueryObjectRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/QueryObjectRoundTripTests.cs), which send generated requests to a real model binder.
-- A `byte[]` is one Base64 text in JSON and in a URL alike, and that text is what a TypeScript caller holds: [`BytesPremiseTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/BytesPremiseTests.cs) asks the serializer and the model binder, and `BytesRoundTripTests` of both generators' tests send generated requests to them. No bytes have the empty text, which model binding reads as no value in a URL and a form; that is a limit of the wire format, documented, not something a client can change (#237).
+- Shown by: [`UrlValueRoundTripTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.DotNet.Tests/Integration/UrlValueRoundTripTests.cs) and [`QueryObjectRoundTripTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.DotNet.Tests/Integration/QueryObjectRoundTripTests.cs), which send generated requests to a real model binder.
+- A `byte[]` is one Base64 text in JSON and in a URL alike, and that text is what a TypeScript caller holds: [`BytesPremiseTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.DotNet.Tests/Integration/BytesPremiseTests.cs) asks the serializer and the model binder, and `BytesRoundTripTests` of both generators' tests send generated requests to them. No bytes have the empty text, which model binding reads as no value in a URL and a form; that is a limit of the wire format, documented, not something a client can change (#237).
 
 ## 12. What a client sends is not what it receives
 
@@ -124,5 +124,5 @@ Open: what an action answers is read from its signature and its annotations, not
 
 **SignWeave.** A type has a request shape and a response shape ([ADR 0033](adr/0033-request-and-response-shapes.md)). Where they differ and the type is used in both directions, the TypeScript family generates `Customer` (received) and `CustomerInput` (sent). The .NET client has one record per type.
 
-- Shown by: [`TypeDirectionTests`](../tests/SignWeave.Roslyn.Tests/Extraction/TypeDirectionTests.cs), [`RequestResponseShapeTests`](../tests/SignWeave.Generators.TypeScript.Tests/Emitters/RequestResponseShapeTests.cs) and [`ShapeConsistencyTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/ShapeConsistencyTests.cs).
-- The members at the end of a .NET record that a request may leave out can be left out, and the server then applies its own default ([`RecordDefaultsRoundTripTests`](../tests/SignWeave.Generators.DotNet.Tests/Integration/RecordDefaultsRoundTripTests.cs)). A member before one that must be given stays an argument.
+- Shown by: [`TypeDirectionTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Roslyn.Tests/Extraction/TypeDirectionTests.cs), [`RequestResponseShapeTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.TypeScript.Tests/Emitters/RequestResponseShapeTests.cs) and [`ShapeConsistencyTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.DotNet.Tests/Integration/ShapeConsistencyTests.cs).
+- The members at the end of a .NET record that a request may leave out can be left out, and the server then applies its own default ([`RecordDefaultsRoundTripTests`](https://github.com/SignWeave/signweave/blob/main/tests/SignWeave.Generators.DotNet.Tests/Integration/RecordDefaultsRoundTripTests.cs)). A member before one that must be given stays an argument.

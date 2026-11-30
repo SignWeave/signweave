@@ -201,4 +201,4 @@ A hub with `[Authorize]` refuses a connection without a valid token: `StartAsync
 - [The TypeScript HTTP adapter](../reference/http-adapter.md): every rule of `onUnauthorized`, and how to write an adapter of your own.
 - [The .NET client](../reference/dotnet-client.md): the options of the façade.
 - [401 and 403 from `[Authorize]`](../reference/responses.md#401-and-403-from-authorize): which operations get which arm.
-- The `auth-vue` sample under [`samples/frontends`](../../samples/frontends/README.md): a login page, a bearer token for REST and for a hub.
+- The `auth-vue` sample under [`samples/frontends`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/README.md): a login page, a bearer token for REST and for a hub.

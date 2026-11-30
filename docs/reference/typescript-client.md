@@ -107,7 +107,7 @@ The `vue` adapter adds `composables/use<Backend>Client.ts`:
 - Without a provided client these composables throw an error that names the composable that was called.
 - **Outside a component** (an action of a Pinia option store, a router guard, a module of its own) there is no injection context, so `use<Backend>Client()` throws there. Pass the client in, call it inside `app.runWithContext(() => …)`, or import the client from the module that creates it (`main.ts`, where it is given to the plugin): one module that creates the client per application is no singleton of the generated code.
 
-The Vue sample installs the plugin in [`main.ts`](../../samples/frontends/vue/src/main.ts) ([getting started](../getting-started.md#vue)).
+The Vue sample installs the plugin in [`main.ts`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vue/src/main.ts) ([getting started](../getting-started.md#vue)).
 
 ## React
 
@@ -123,7 +123,7 @@ The `react` adapter adds `hooks/use<Backend>Client.ts`:
 - `use<Hub>Hub()` follows `hubs.<hub>`, as in Vue. Its `state` is the connection's from the first render, also on a connection that is up already. Register a handler in an effect and return what `on…` returns as the cleanup; what is left is removed when the component unmounts, and the connection stays. `use<Hub>Hub({ url })` builds a connection of its own, as before.
 - Without a provider these hooks throw an error that names the hook that was called.
 
-The React sample renders its application inside the provider in [`main.tsx`](../../samples/frontends/react/src/main.tsx) ([getting started](../getting-started.md#react)).
+The React sample renders its application inside the provider in [`main.tsx`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/react/src/main.tsx) ([getting started](../getting-started.md#react)).
 
 ## See also
 

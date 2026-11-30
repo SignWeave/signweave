@@ -65,7 +65,7 @@ signweave generate --project <csproj> [--target <name>] [--out <dir>] [--config 
 signweave inspect --explain [<symbol>] --project <csproj> [--target <name>] [--config <path>] [--json]
 ```
 
-`generate` writes the clients; [`inspect`](#why-is-something-in-the-client-or-not-inspect---explain) only reports. Build the backend once before the first run: the generator reads the projects the backend references from their compiled assemblies.
+`generate` writes the clients; [`inspect`](#why-is-something-in-the-client-or-not-inspect---explain) only reports. Restore the backend before the first run ([what has to exist](#what-has-to-exist-before-a-run)).
 
 | Option | Meaning |
 |---|---|
@@ -96,6 +96,18 @@ signweave generate --project src/Backend/Backend.csproj --config signweave.yaml 
 ```
 
 Without an installed tool, inside a SignWeave checkout, the same arguments go to `dotnet run --project src/SignWeave.Cli -- generate …`.
+
+### What has to exist before a run
+
+The generator reads the backend's source, not its compiled assemblies. It loads the project, and every project it references, the way an IDE does (a design-time build through `MSBuildWorkspace`), with the project's default build configuration:
+
+- **A restore is needed, a build is not.** `dotnet restore`, or any `dotnet build`, which restores first, writes the package assets the design-time build resolves package references from (`obj/project.assets.json`). The referenced projects are read from their source too, so none of them has to be compiled.
+- **The configuration that is read is `Debug`,** the default; there is no option for another. A `Release` build is enough all the same: the assets of a restore are the same for every configuration. Code under `#if DEBUG` is read and code under `#if RELEASE` is not, and a project that chooses sources or references by configuration is read as in `Debug`.
+- **A change to the source is read without a build.** The next run sees it, also where only an older `Release` build exists.
+- **Without a restore** the run still writes a client, but the types of the backend's packages are not resolved (a reference to one is reported as not extracted, `SW4002`), so the client can be wrong without a warning that says why. A restore before the run avoids it.
+- **`SignWeave.Build`** loads the backend with the same loader, so the same holds there, whatever configuration the client project is built in.
+
+What was measured: a backend with a referenced class library, a package reference and an action under `#if DEBUG` and one under `#if RELEASE`, generated after a restore, after a `Release` build only (from clean `bin` and `obj` folders), and after a source change without a new build. Each run read the library from its source and the `Debug` action, never the `Release` one.
 
 ### Why is something in the client or not? (`inspect --explain`)
 
@@ -260,7 +272,7 @@ error: 3 generated file(s) out of date (1 changed, 1 missing, 1 stale); nothing 
 - The manifest is checked like a generated file. A folder without one, or no folder at all, is a difference, not an error.
 - With several targets in `signweave.yaml`, each is checked against its own `output`, and one difference anywhere fails the run.
 - The warnings policy applies as in a normal run and fails first. `--check` can't be combined with `--update-warnings-baseline`, because a check writes nothing.
-- **Build first.** The generator reads referenced projects from their compiled assemblies.
+- **Restore first.** The generator reads the backend and its referenced projects from their source, and their packages from the restore's assets ([what has to exist before a run](#what-has-to-exist-before-a-run)).
 - **The same tool version as locally.** A generated file names the version that wrote it in its first line, so another version is a difference. Pin it, for example as a local tool in `.config/dotnet-tools.json`. When every differing file differs only in that line, the files are marked `(only the line that names the tool version)` and the run says so.
 - **Line endings.** Generated files have LF, and the check compares the bytes. A file that git checked out with CRLF (`core.autocrlf`) is a difference, marked `(only line endings: CRLF on disk, LF generated)`. A `.gitattributes` line such as `path/to/generated/** text eol=lf` keeps the files as written.
 - `--check` is a CLI flag. `SignWeave.Build` has no counterpart.

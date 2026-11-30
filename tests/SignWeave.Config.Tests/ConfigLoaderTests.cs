@@ -241,6 +241,28 @@ public sealed class ConfigLoaderTests
     }
 
     [Fact]
+    public void An_Ineffective_Key_Is_Said_To_Have_No_Effect_And_No_Version_Is_Promised()
+    {
+        // #264: the message promised a removal "in 1.0.0-beta.1", a version that had shipped
+        // with the key still read. A message says what the key does, not when it goes.
+        var cfg = ConfigLoader.Parse("""
+            sourceProject: Api.csproj
+            targets:
+              - name: web
+                adapter: vue
+                extends: typescript
+            """);
+
+        Assert.Equal(
+            [
+                "sourceProject: 'sourceProject' has no effect: the backend project always comes from --project or the SignWeaveBackend item. Delete it.",
+                "targets[web].extends: 'extends' has no effect: Vue and React build on the TypeScript generator internally. Delete it.",
+            ],
+            cfg.Diagnostics.Where(d => d.Code == "SW5002").Select(d => d.Text).Order(StringComparer.Ordinal));
+        Assert.All(cfg.Diagnostics, d => Assert.DoesNotMatch(@"\d+\.\d+\.\d+", d.Message));
+    }
+
+    [Fact]
     public void Misspelled_Nested_Key_Gets_A_Did_You_Mean()
     {
         const string yaml = """

@@ -1,0 +1,110 @@
+[Documentation](README.md) › Glossary
+
+# Glossary
+
+A selection of the words these pages use with a fixed meaning. The project's glossary is [`CONTEXT.md`](https://github.com/SignWeave/signweave/blob/main/CONTEXT.md) in the source repository: it has every term, the words to avoid and the terms only contributors need. Each definition on this page is the one there, word for word; a test checks it.
+
+## Configuration
+
+**Target**:
+A named entry in `signweave.yaml` that describes one generated client: its adapter, its filters and its target options.
+
+**Adapter**:
+The generator for one client language or framework (`typescript`, `vue`, `react`, `dotnet`). Each adapter declares which target options it understands.
+
+**Target option**:
+An adapter-specific setting on a target, such as the .NET client's root namespace.
+
+## Routes and queries
+
+**Route placeholder**:
+A `{…}` part of a route template that takes its value from the request path.
+
+**Path parameter**:
+An operation parameter whose value fills a route placeholder.
+
+**Path value**:
+What a caller passes for a path parameter, before it is encoded.
+
+**Query object**:
+An operation parameter that is an object the action binds from the query with `[FromQuery]`. It is one parameter of the client method and is sent member by member.
+
+**Query member**:
+One member of a query object that a client sends: a value, a collection of values, or a nested object with members of its own.
+
+## Responses
+
+**Response arm**:
+One status-keyed variant of an operation's typed result: a status code together with the body that may accompany it.
+
+**Handler arm**:
+A response arm the action declares itself, through its return type or its response annotations.
+
+**Derived arm**:
+A response arm that SignWeave adds from endpoint metadata, for a response the action never returns itself (e.g. a 401 from an authentication requirement, or the 400 of `[ApiController]`'s model validation).
+
+**Global arm**:
+An error arm (4xx, 5xx) that every operation has because the backend declares its status and body once for the whole API, not per action.
+
+**Catch-all arm**:
+The arm that receives every status the operation does not declare, with its body left untyped.
+
+**Optional body**:
+A response arm's body that may be absent on the wire, because one of the results merged into the arm has none. It is independent of whether the body may be `null`.
+
+**Nullable body**:
+A success arm's body that may be `null`, because the action's return type says so. On the wire the server writes such a `null` as a 204, as an empty body or as the JSON `null`.
+
+## Requests and clients
+
+**HTTP adapter**:
+The object a TypeScript client sends every request through (`HttpAdapter`): it gets the method, path, query, headers and body, and returns the response. Not the adapter of a target.
+
+**Shipped adapter**:
+The HTTP adapter SignWeave generates (`createHttpAdapter`), built on `fetch`. A project can use its own instead.
+
+**Header parameter**:
+An operation parameter the action reads from a request header (`[FromHeader]`). It is a parameter of the client method, and the client sends its value as that header.
+
+**Request options**:
+What a caller says about one call of a generated REST method, as its last parameter: today the signal that aborts it.
+
+**File response**:
+What a client returns for a binary response arm: the file's name, content type and size from the headers, and the body, which is read once and only when the caller asks.
+
+**Entry point**:
+The one object an application creates a backend's clients from: `create<Backend>Client(options)` of the TypeScript family, with the REST clients on one HTTP adapter and the shared hub connections, and the .NET façade `<Backend>Client`. Vue and React provide it to the components.
+
+**Shared hub connection**:
+The one connection per hub that the TypeScript entry point creates and every consumer uses (`SharedHub`): started, stopped and restarted explicitly, not by a component that comes or goes.
+
+## Types
+
+**Well-known type**:
+A framework type with a fixed wire contract that every generated client provides, independent of include/exclude rules (e.g. `ProblemDetails`).
+
+**Request shape**:
+What a type has where it is sent: the fields the server reads, each optional where a payload does not need its key.
+
+**Response shape**:
+What a type has where it is received: the fields the server writes, each optional only where an ignore condition lets the server leave its key out.
+
+**Input type**:
+The second type the TypeScript family emits for a type that is used in both directions and whose two shapes differ. It has the request shape and the type's name with the suffix `Input`; the type's own name has the response shape.
+
+**Ignore condition**:
+The serializer's rule for leaving a property out of the JSON it writes: never, when the value is `null`, or when it is `null` or its value type's default. It comes from the serializer's options or from the property itself, and makes a field optional in the response shape.
+
+**Wire name**:
+The name a property or an enum member has in the JSON the server writes. It is the C# name unless a naming policy or an explicit name on the member changes it.
+
+**Naming policy**:
+The rule the backend's serializer uses to turn a C# name into a wire name (as written, camelCase, snake_case, …). Properties and enum members each have their own.
+
+## Authorization
+
+**Authentication requirement**:
+An operation's demand that the caller be authenticated. Failing it yields 401.
+
+**Authorization requirement**:
+A demand beyond being authenticated: a policy, a role set, or a custom authorize attribute. Failing it yields 403.

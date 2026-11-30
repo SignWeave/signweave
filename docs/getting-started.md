@@ -51,7 +51,7 @@ dotnet build Backend.Client
 
 ## 2. Generate
 
-Build the backend once, then generate the client into your frontend or next to your application:
+Restore the backend once (`dotnet restore`, or a build, which restores), then generate the client into your frontend or next to your application:
 
 ```bash
 dotnet build path/to/Backend.csproj
@@ -107,7 +107,7 @@ export async function showStatus(baseUrl: string): Promise<string> {
 - This operation declares one response, so the method returns the value and throws an `ApiError` for a status that is not 2xx. An operation that declares several returns a result you branch on instead: see [Call an endpoint and handle its response arms](guides/responses.md).
 - `baseUrl` is `""` for the page's own origin, or the address of the backend.
 
-**A browser frontend on another origin than the backend** (`localhost:5173` against `localhost:5080` in development, two hosts in production) is refused by the browser unless one of two things is set up. Either the backend allows the frontend's origin with a CORS policy (`AddCors`, `UseCors`; with `WithExposedHeaders("Content-Disposition")` if downloads should have their file name, and with the headers of your `[FromHeader]` parameters among the allowed ones, see [Header parameters](reference/routes-and-url-values.md#header-parameters-fromheader)), or the frontend's dev server or reverse proxy forwards the API paths to the backend, so that the page and the API share an origin and `baseUrl` stays `""`. The sample frontends use a Vite proxy ([`vite.config.ts`](../samples/frontends/vue/vite.config.ts)), the Blazor sample uses CORS ([`Program.cs`](../samples/SampleBackend/Program.cs)). This holds for Vue and React as well.
+**A browser frontend on another origin than the backend** (`localhost:5173` against `localhost:5080` in development, two hosts in production) is refused by the browser unless one of two things is set up. Either the backend allows the frontend's origin with a CORS policy (`AddCors`, `UseCors`; with `WithExposedHeaders("Content-Disposition")` if downloads should have their file name, and with the headers of your `[FromHeader]` parameters among the allowed ones, see [Header parameters](reference/routes-and-url-values.md#header-parameters-fromheader)), or the frontend's dev server or reverse proxy forwards the API paths to the backend, so that the page and the API share an origin and `baseUrl` stays `""`. The sample frontends use a Vite proxy ([`vite.config.ts`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vue/vite.config.ts)), the Blazor sample uses CORS ([`Program.cs`](https://github.com/SignWeave/signweave/blob/main/samples/SampleBackend/Program.cs)). This holds for Vue and React as well.
 
 ### Vue
 
@@ -160,7 +160,7 @@ onMounted(async () => {
 - `useRestaurantsClient({ adapter })` still creates a client on an adapter of its own, without the plugin. A project that creates its clients elsewhere, in stores for example, can call `createRestaurantsClient(adapter)` from `rest-client.ts` itself and switch the REST composables off ([`restWrappers`](reference/configuration.md#vue-and-react)).
 - Hubs: `useOrderTrackingHub()` follows the provided client's shared connection; see [Subscribe to a hub](guides/hubs.md).
 
-These snippets are from the Vue sample, [`samples/frontends/vue`](../samples/frontends/vue/README.md).
+These snippets are from the Vue sample, [`samples/frontends/vue`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vue/README.md).
 
 ### React
 
@@ -210,7 +210,7 @@ useEffect(() => {
 - `useSampleBackendClient()` returns the provided entry point itself; it throws outside the provider. `useRestaurantsClient(adapter)` still creates a client on an adapter of its own, memoised on it, without a provider.
 - Hubs: `useOrderTrackingHub()` follows the provided client's shared connection; see [Subscribe to a hub](guides/hubs.md).
 
-These snippets are from the React sample, [`samples/frontends/react`](../samples/frontends/react/README.md).
+These snippets are from the React sample, [`samples/frontends/react`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/react/README.md).
 
 ### .NET
 
@@ -300,4 +300,4 @@ builder.Services.AddSampleBackendClient(opts =>
 - **[Guides](README.md#guides):** response arms, query objects, files, hubs, signing in, CI, and moving an existing project over step by step.
 - **[Feature overview](features.md):** what is supported for which target, and what is not yet.
 - **[Reference](README.md#reference):** `signweave.yaml`, the CLI, and how each part of a backend is mapped.
-- **The samples** under [`samples/frontends`](../samples/frontends/README.md): one small application per target against the same backend.
+- **The samples** under [`samples/frontends`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/README.md): one small application per target against the same backend.

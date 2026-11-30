@@ -36,6 +36,7 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 ## Index
 
 - [ADR 0001 — IR in C#, templates in Scriban](0001-ir-csharp-templates-scriban.md)
+- [ADR 0001 — Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) (the second record with this number, see below)
 - [ADR 0002 — Nullability and optionality are two orthogonal flags](0002-nullability-optionality-orthogonal.md)
 - [ADR 0003 — C# source is the only input format for v1](0003-csharp-source-only-input.md)
 - [ADR 0004 — Filter precedence is Attribute > Config > Default](0004-filter-precedence.md)
@@ -73,6 +74,6 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0036 — Hub payloads follow the hubs' JSON options](0036-hub-json-options.md)
 - [ADR 0037 — The TypeScript family gets one entry point, provided to Vue and React](0037-typescript-client-entry-point.md)
 
-Note: [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under the number 0001 as well. It keeps that number so existing links stay valid.
+**Two records have the number 0001.** [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under it as well, next to [IR in C#, templates in Scriban](0001-ir-csharp-templates-scriban.md). Neither is renumbered: links, commit messages and issues name them by their files, and a new number would break those. Where "ADR 0001" alone is ambiguous, name the file or the title. A new record takes the next free number; a test of the documentation refuses a number that is taken, with this pair as the only exception.
 
 A record is not rewritten when the code moves on. Where a record names something the code does not have, or no longer has, a note in it says so.

@@ -22,6 +22,27 @@ public sealed class DiagnosticCatalogTests
         Assert.All(DiagnosticCatalog.All, d => Assert.Contains($"| `{d.Code}` |", docs));
     }
 
+    [Fact]
+    public void No_Diagnostic_Text_Names_A_Version()
+    {
+        // #264: a message and a row of the codes table say what is, not what a version will
+        // change: "It will be removed in 1.0.0-beta.1" outlived that version. The list of
+        // retired codes says when a code went, which is the past, and stays as it is.
+        var version = new Regex(@"\b\d+\.\d+\.\d+\b");
+        Assert.All(DiagnosticCatalog.All, d => Assert.DoesNotMatch(version, d.Title));
+
+        var docs = File.ReadAllText(Path.Combine(RepoRoot(), "docs", "diagnostics.md")).Replace("\r\n", "\n", StringComparison.Ordinal);
+        var codes = docs[..docs.IndexOf("### Retired codes", StringComparison.Ordinal)];
+        Assert.All(codes.Split('\n').Where(line => line.StartsWith("| `SW", StringComparison.Ordinal)), row => Assert.DoesNotMatch(version, row));
+
+        // The texts of the messages are written in the source: none promises a removal in a version.
+        var promise = new Regex(@"removed in \d", RegexOptions.IgnoreCase);
+        var sources = Directory.EnumerateFiles(Path.Combine(RepoRoot(), "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
+        Assert.All(sources, path => Assert.DoesNotMatch(promise, File.ReadAllText(path)));
+    }
+
     [Theory]
     [InlineData(@"Found project reference without a matching metadata reference: C:\src\app\Lib\Lib.csproj", "Lib.csproj")]
     [InlineData("Msbuild failed when processing the file '/home/ci/app/Api/Api.csproj' with message: boom", "Api.csproj")]

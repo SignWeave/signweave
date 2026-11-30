@@ -2,6 +2,8 @@
 
 SignWeave reads an ASP.NET backend's C# source and generates typed clients for several languages from one intermediate model. This glossary fixes the words used for the concepts that model describes.
 
+`docs/glossary.md` repeats the terms that readers of the documentation meet, for the `docs/` folder on its own; a test keeps each of its definitions equal to the one here, so change a definition in both places.
+
 ## Language
 
 ### Configuration

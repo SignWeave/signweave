@@ -23,9 +23,9 @@ Generating needs the **.NET 10 SDK**: the tool and the build task run on .NET 10
 
 From the GitHub Packages registry of the SignWeave repository, not from nuget.org. The registry asks for a token of an account with read access to that repository, also on a build server. nuget.org has the versions up to 1.0.0-alpha.5 only, so name the version when you install. See [Getting the packages](reference/cli-and-msbuild.md#getting-the-packages).
 
-### Why does generation need the backend built?
+### Does generation need the backend built?
 
-SignWeave reads the backend's own source, but it reads the projects the backend references from their compiled assemblies. Without a build those are missing, and the run reports warning `SW9001` or `SW9002` and may give an incomplete client. Run `dotnet build` for the backend once before the first run, and in CI before every run. See [Project loading](diagnostics.md#project-loading-sw9xxx).
+Restored, not built. SignWeave reads the backend and the projects it references from their source, in the `Debug` configuration, and resolves package references from the assets a restore writes. Run `dotnet restore` (or any `dotnet build`, `Release` included, which restores first) once before the first run, and in CI before every run; a source change is read without a new build. Without a restore the types of packages are not resolved, and the client can be wrong. See [What has to exist before a run](reference/cli-and-msbuild.md#what-has-to-exist-before-a-run) and [Project loading](diagnostics.md#project-loading-sw9xxx).
 
 ### Does it work with minimal APIs?
 
@@ -187,7 +187,7 @@ Not through the generated client yet (#80). A hub method that returns a stream i
 
 ### How do I check in CI that the committed client is current?
 
-Build the backend, then run the command that generates with `--check`. It writes nothing, compares what it would write with the output folder, and exits with 1 when a file is changed, missing or stale. Use the same SignWeave version as locally, for example pinned as a local tool: a generated file names the version that wrote it. `--check` is a flag of the CLI; `SignWeave.Build` has no counterpart. See [Is the committed client up to date?](reference/cli-and-msbuild.md#is-the-committed-client-up-to-date---check).
+Restore or build the backend, then run the command that generates with `--check`. It writes nothing, compares what it would write with the output folder, and exits with 1 when a file is changed, missing or stale. Use the same SignWeave version as locally, for example pinned as a local tool: a generated file names the version that wrote it. `--check` is a flag of the CLI; `SignWeave.Build` has no counterpart. See [Is the committed client up to date?](reference/cli-and-msbuild.md#is-the-committed-client-up-to-date---check).
 
 ### What does warning SWxxxx mean, and how do I accept one in CI?
 

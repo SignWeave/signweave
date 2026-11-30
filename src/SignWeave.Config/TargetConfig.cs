@@ -22,7 +22,7 @@ public sealed record TargetConfig
     /// </summary>
     public string? Output { get; init; }
 
-    /// <summary>Has no effect (SW5002); removed in 1.0.0-beta.1.</summary>
+    /// <summary>Has no effect (SW5002): read and ignored.</summary>
     public string? Extends { get; init; }
 
     /// <summary>Type-name glob patterns to include. Empty list = include everything unless excluded.</summary>

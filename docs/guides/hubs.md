@@ -228,4 +228,4 @@ public static async Task<string> ReconnectAsync(INotebookClient client)
 ## See also
 
 - [Hub clients](../reference/hub-clients.md): what is read from a hub, and what is not yet (streams).
-- The order page of each sample under [`samples/frontends`](../../samples/frontends/README.md).
+- The order page of each sample under [`samples/frontends`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/README.md).

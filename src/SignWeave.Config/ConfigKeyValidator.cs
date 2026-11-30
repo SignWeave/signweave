@@ -17,10 +17,10 @@ internal static class ConfigKeyValidator
     {
         [(typeof(SignWeaveConfig), "sourceProject")] =
             "has no effect: the backend project always comes from --project or the SignWeaveBackend item. "
-            + "It will be removed in 1.0.0-beta.1; delete it.",
+            + "Delete it.",
         [(typeof(TargetConfig), "extends")] =
             "has no effect: Vue and React build on the TypeScript generator internally. "
-            + "It will be removed in 1.0.0-beta.1; delete it.",
+            + "Delete it.",
     };
 
     public static IReadOnlyList<SignWeaveDiagnostic> Check(string yaml)

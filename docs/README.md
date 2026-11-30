@@ -8,7 +8,7 @@ SignWeave reads the C# source of an ASP.NET Core backend and generates typed cli
 - **[Feature overview](features.md):** what is supported for which target, what is partial, and what is planned.
 - **[Pitfall reference](pitfall-reference.md):** where a client's types typically differ from what is on the wire, and what SignWeave does about each case.
 - **[Frequently asked questions](faq.md):** short answers to what new users ask, each with a link to the page that has the detail.
-- **[Glossary](../CONTEXT.md):** the words these pages use: target, adapter, response arm, query object, wire name and the others.
+- **[Glossary](glossary.md):** the words these pages use: target, adapter, response arm, query object, wire name and the others.
 
 ## Getting started
 
@@ -66,7 +66,7 @@ The generated clients:
 
 ## For contributors
 
-- [CONTRIBUTING.md](../CONTRIBUTING.md): building, tests, how the documentation's examples are kept in line with the code, and the release workflow.
+- [CONTRIBUTING.md](https://github.com/SignWeave/signweave/blob/main/CONTRIBUTING.md): building, tests, how the documentation's examples are kept in line with the code, and the release workflow.
 - [Sample style tokens](samples-style-tokens.md): the look the sample frontends share.
 
 ---
