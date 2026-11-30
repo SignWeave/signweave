@@ -29,18 +29,25 @@ public static class Startup
             options.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(StatusCodes.Status400BadRequest));
             options.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(StatusCodes.Status401Unauthorized));
             options.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(StatusCodes.Status403Forbidden));
+            options.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(StatusCodes.Status404NotFound));
             options.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(StatusCodes.Status500InternalServerError));
         });
     }
 
     public static void UseBackend(WebApplication app)
     {
-        // Every exception of an action becomes an ErrorInfo: 400 for a bad argument, else 500.
+        // Every exception of an action becomes an ErrorInfo: 400 for a bad argument, 404 for a
+        // missing key, else 500.
         app.Use(async (context, next) =>
         {
             try
             {
                 await next(context);
+            }
+            catch (KeyNotFoundException e)
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                await context.Response.WriteAsJsonAsync(new ErrorInfo("missing", e.Message));
             }
             catch (ArgumentException e)
             {
@@ -115,4 +122,77 @@ public sealed class ErrorBodiesOrdersController : ControllerBase
     [Authorize]
     public Results<Ok<Order>, UnauthorizedHttpResult> Session(bool expired = false)
         => expired ? TypedResults.Unauthorized() : TypedResults.Ok(new Order(3));
+
+    // #261: actions that declare an error status of their own, which the middleware answers
+    // for the same operation with the global body. id 0 is the action's own error, a negative
+    // id the middleware's.
+
+    /// <summary>A text of its own for 400: MVC writes it as text or as a JSON string, as the request accepts.</summary>
+    [HttpGet("{id:int}/label")]
+    [ProducesResponseType<string>(StatusCodes.Status400BadRequest)]
+    public ActionResult<Order> Label(int id)
+    {
+        if (id < 0)
+            throw new ArgumentException("An id is not negative.");
+        if (id == 0)
+            return BadRequest("There is no order 0.");
+        return new Order(id);
+    }
+
+    /// <summary>A text of its own for 400 as a typed result, which is always a JSON string.</summary>
+    [HttpGet("{id:int}/note")]
+    public Results<Ok<Order>, BadRequest<string>> Note(int id)
+    {
+        if (id < 0)
+            throw new ArgumentException("An id is not negative.");
+        if (id == 0)
+            return TypedResults.BadRequest("There is no order 0.");
+        return TypedResults.Ok(new Order(id));
+    }
+
+    /// <summary>A problem of its own for 400.</summary>
+    [HttpGet("{id:int}/check")]
+    public Results<Ok<Order>, BadRequest<ProblemDetails>> Check(int id)
+    {
+        if (id < 0)
+            throw new ArgumentException("An id is not negative.");
+        if (id == 0)
+            return TypedResults.BadRequest(new ProblemDetails { Title = "There is no order 0." });
+        return TypedResults.Ok(new Order(id));
+    }
+
+    /// <summary>A 404 of its own without a body.</summary>
+    [HttpGet("{id:int}/find")]
+    public Results<Ok<Order>, NotFound> Find(int id)
+    {
+        if (id < 0)
+            throw new KeyNotFoundException("An id is not negative.");
+        if (id == 0)
+            return TypedResults.NotFound();
+        return TypedResults.Ok(new Order(id));
+    }
+
+    /// <summary>A 404 of its own that MVC fills with a ProblemDetails (the client error mapping of [ApiController]).</summary>
+    [HttpGet("{id:int}/locate")]
+    [ProducesResponseType<Order>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public IActionResult Locate(int id)
+    {
+        if (id < 0)
+            throw new KeyNotFoundException("An id is not negative.");
+        if (id == 0)
+            return NotFound();
+        return Ok(new Order(id));
+    }
+
+    /// <summary>A 404 of its own with the global body.</summary>
+    [HttpGet("{id:int}/lookup")]
+    public Results<Ok<Order>, NotFound<ErrorInfo>> Lookup(int id)
+    {
+        if (id < 0)
+            throw new KeyNotFoundException("An id is not negative.");
+        if (id == 0)
+            return TypedResults.NotFound(new ErrorInfo("unknown", "There is no order 0."));
+        return TypedResults.Ok(new Order(id));
+    }
 }

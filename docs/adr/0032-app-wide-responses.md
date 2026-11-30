@@ -76,6 +76,8 @@ responses:
 
 - **An arm the action declares itself for the same status wins:** through its return type, or through an annotation on the action or on the controller chain.
 - **Nothing is merged,** so a global declaration never gives a status two bodies and never causes `SW2004`. (One exception since: a global 400 next to the validation arm, section 5a.)
+
+*Superseded by the addendum of 2026-11-30 (#261): an arm the action declares itself is joined with the global arm of its status. The exception below stands.*
 - **The one exception: an empty arm of the action for a status authorization derives too.** `Results<Ok<T>, UnauthorizedHttpResult>` under `[Authorize]` has a 401 of the action and a 401 of the middleware, which is one status on the wire. The middleware's carries the global body, and the action's arm declares no body that could be lost. So the status has the global body, and the action's own empty 401 is read as that arm without a body (every error body is read leniently, ADR 0027). Letting the empty arm win would hide the body of the response that is the common one.
   - An arm of the action **with** a body of its own keeps it (and is optional next to the derived arm, ADR 0017).
   - Where nothing is derived (an anonymous operation), the action's empty arm is all there is.
@@ -98,7 +100,7 @@ This was not solved here (#214). Until it was, a backend that kept the automatic
 - **`SW2004` is not reported for the merge.** Nobody declared two bodies by mistake; the combination is made by SignWeave, on purpose.
 - **TypeScript** types it `body?: ErrorInfo | ValidationProblemDetails`; **.NET** has `JsonElement?` there, as for every status with different bodies (ADR 0017).
 - **Not merged** for an operation that does not get the validation arm (ADR 0035 says which do), and not when the backend turns the validation response off or replaces it (`SuppressModelStateInvalidFilter`, `InvalidModelStateResponseFactory`, or `responses.invalidModelState: none`): then the global arm is the whole truth, and a factory that writes the global type is described exactly by it.
-- **An arm the action declares itself for 400 still wins over the global one** (section 4). It is then combined with the validation arm in the same way, by ADR 0035.
+- **An arm the action declares itself for 400 still wins over the global one** (section 4). It is then combined with the validation arm in the same way, by ADR 0035. *(Since #261 it is joined with the global one, and the validation arm joins both: see the addendum of 2026-11-30. This section is then no longer the one place where a global arm is merged.)*
 
 ### 6. Types and targets
 
@@ -114,7 +116,7 @@ This was not solved here (#214). Until it was, a backend that kept the automatic
   - The middleware fills only what passes it. Registered behind the authorization middleware, it fills an action's empty 404 and never sees that middleware's 401. SignWeave does not read the order of the pipeline.
   - A response that already has a body is left alone, and a proxy can answer the same status (ADR 0027).
   - The request's `Accept` header did not matter in the tests: the body was written for `text/html` and `image/png` as well.
-- **A global arm wins for its statuses:** an arm that comes from a global declaration (sections 1 to 5) stays as declared, also one declared without a body (`typeof(void)`). An arm of the action itself that is empty gets the optional body, whether or not a global declaration names the same status, because the action's own arm won over that declaration (section 4) and is empty on the wire. The exception of section 4 comes first: an empty 401 or 403 of the action next to a derived arm with a global body is that arm, with the global body, and gets no ProblemDetails.
+- **A global arm wins for its statuses:** an arm that comes from a global declaration (sections 1 to 5) stays as declared, also one declared without a body (`typeof(void)`). An arm of the action itself that is empty gets the optional body, whether or not a global declaration names the same status, because the action's own arm won over that declaration (section 4) and is empty on the wire. *(Since #261 an empty arm of the action for a status a global declaration names has the global body and the ProblemDetails of the pages, both optional. See the addendum of 2026-11-30.)* The exception of section 4 comes first: an empty 401 or 403 of the action next to a derived arm with a global body is that arm, with the global body, and gets no ProblemDetails.
 - **No arm is added.** An operation without an error arm keeps returning its value: the pages fill an unrouted 404 too, but that is no response of the operation.
 - **Status code pages that write something of their own** (`UseStatusCodePages` with a handler, an options object or a format, `UseStatusCodePagesWithReExecute`, `UseStatusCodePagesWithRedirects`) change nothing. Next to `AddProblemDetails()` they are warning `SW2009` with the subject `responses.emptyErrorBody`: there such pages may well write a ProblemDetails, and the key answers it. Without `AddProblemDetails()` nothing is reported: nothing suggests a ProblemDetails, and an arm without a body does not read what the pages write, so the warning would only ask for a key that changes nothing.
 - **Config:** `responses.emptyErrorBody: problemDetails | none` replaces detection, and with it the warning.
@@ -141,8 +143,8 @@ This was not solved here (#214). Until it was, a backend that kept the automatic
 
 | | ApiExplorer | SignWeave |
 |---|---|---|
-| An annotation on the action for the same status | the action's wins | the same |
-| A status of the return type (`Results<Ok<T>, BadRequest<OwnError>>`) | the global filter replaces it: 400 is reported with the global type | the return type wins |
+| An annotation on the action for the same status | the action's wins | the same; since #261 both, joined |
+| A status of the return type (`Results<Ok<T>, BadRequest<OwnError>>`) | the global filter replaces it: 400 is reported with the global type | the return type wins; since #261 both, joined |
 | 401 and 403 on an anonymous action | reported | no arm |
 | The success response of `ActionResult<T>` | no longer reported at all | the 200 arm stays |
 
@@ -230,3 +232,30 @@ SignalR takes a hub method's parameter from the container as well, and asks more
 1. **The rule of this addendum applies to hub methods,** with SignalR's question: a parameter whose type `ServiceRegistrationDetector` finds registered is no parameter of the client method, unless `HubOptions.DisableImplicitFromServicesParameters` is set for the hub. SignalR asks the container only (`IServiceProviderIsService`), so a type that is not found registered stays a parameter, an interface too, which a caller can pass `null` for (it keeps its `SW4002`); unlike an action, where nothing could bind such a type. A receiver interface's events are the client's handlers and keep every parameter.
 2. **The switch is read per options class and per hub.** `ApiBehaviorOptions` and `HubOptions` have a property of one name; the assignment's symbol says which, so MVC's switch no longer turns the rule off for hubs, nor the hubs' for actions. An assignment to `HubOptions<THub>` (the options of `AddHubOptions<THub>`) is that hub's and wins over one to `HubOptions`.
 3. **`SW2052` where the reading is in doubt,** with the hub method as its subject: a registered type under the switch (or a value of it that is no constant), a type registered only otherwise (as an implementation, a hosted service, under a key), a class that looks like a service without a registration, and an interface or an abstract class not found registered where the backend registers services in a way that is not read. The note about registrations that are not read (subject `services`) is reported for a backend with hubs only as well.
+
+## Addendum (2026-11-30): an action's own arm joins the global arm of its status (#261)
+
+Section 4 let an arm the action declares itself win over the global arm of the same status. Its premise was that the action's declaration is the more specific statement about that status. It is not: the two describe different writers. The action writes its body when it returns its result; the middleware the declaration stands for (an exception handler) writes the global body when the action throws, for the same operation and the same status. Letting the action's arm win dropped a body that arrives: the middleware's `ErrorInfo` reached a TypeScript caller typed as the action's `string` or problem, and next to an empty `NotFound` it was not read at all.
+
+`ErrorBodiesRoundTripTests` (.NET and TypeScript) host a backend with such a middleware and call the generated clients against it, for each kind of own arm below.
+
+1. **The global arm joins the action's own arm of the same status:**
+
+   | The action's own arm | The arm | `SW2004` |
+   |---|---|---|
+   | the global body's type | that type | no |
+   | without a body | the global body, optional: the action answers without one | no |
+   | another type (`BadRequest<OwnError>`, `BadRequest<ProblemDetails>`, `[ProducesResponseType<string>(400)]`) | both: TypeScript has the union, .NET `JsonElement?` (ADR 0017) | yes |
+
+   - **`SW2004` reports the difference,** as for any status that somebody declared with two bodies: the warning is about an arm whose type is an approximation, and that is what the union is, whoever caused it. Its message names the action's bodies and the global ones.
+   - **The validation arm still joins without a warning** (section 5a, ADR 0035). A 400 can now have three bodies, the action's, the global one and `ValidationProblemDetails`; only the first two are reported, since only they are somebody's declaration.
+   - **A declaration without a body** (`typeof(void)`) adds nothing to an own arm.
+2. **The exception of section 4 stands:** an empty 401 or 403 of the action next to the derived arm is that arm, with the declared body. A global 401 or 403 still never adds an arm (section 3): an anonymous operation's own 401 stays as declared. An own 401 or 403 with a body is joined with the derived arm's global body.
+3. **A text among the bodies is read as text.** A union that contains `string` is read by the response's content type, as a single `string` is (#232): JSON is parsed, so a JSON string arrives without its quotes, and any other content type is the text as it is. Before, the union was read as JSON only, and a `text/plain` body was dropped. The test pins what MVC writes: `BadRequest("…")` behind `ActionResult<T>` is `text/plain` for a request without `Accept` (`HttpClient`) or with `*/*` (`fetch`), and a JSON string for `Accept: application/json`; `TypedResults.BadRequest("…")` is a JSON string whatever the request accepts. In .NET the text is a `JsonElement` of kind `String`, so the arm keeps the one type a union has there.
+4. **Status code pages (section 7):** an empty own arm for a status a global declaration names gets both: the `ProblemDetails` the pages write into the action's empty response, and the global body the middleware writes; both optional. An own arm the framework fills itself (MVC's `NotFound()` under `[ApiController]`, an annotation without a type) has its `ProblemDetails` already, and joins the global body the same way. A status that only a global declaration names stays as declared, as before.
+
+Consequences:
+
+- **Breaking:** arm types widen. `BadRequest(OwnError? Value)` becomes `BadRequest(JsonElement? Value)` where the global type differs, and `{ status: 400; body?: OwnError }` becomes `body?: OwnError | ErrorInfo`; an empty own arm gains the global body. The new `SW2004` warnings can fail a run with `--warnings-as-errors` or a baseline; accept them per operation (`SW2004 Orders.Get`) or declare one type for both.
+- **No IR change.** A joined arm is an ordinary `RestResponse` with several bodies.
+- **A backend without a global declaration** generates byte-identical output, except for an arm whose own merged bodies include a `string` (`Results<BadRequest<string>, BadRequest<Problem>>`), which now reads a text body as text as well.

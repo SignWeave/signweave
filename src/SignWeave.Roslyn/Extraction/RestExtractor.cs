@@ -826,20 +826,21 @@ internal static class RestExtractor
         }
         var ownArms = handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode)).Concat(annotatedArms).ToList();
         // What is declared once for the whole API (ADR 0032) comes last: it types the derived
-        // 401/403 arms and adds the global arms, for the statuses the action does not declare.
-        var (arms, globallyDeclared) = GlobalArms.Apply(
+        // 401/403 arms, joins the action's own arms of its statuses (#261) and adds the others.
+        var (arms, globallyDeclared, ownEmptyJoined) = GlobalArms.Apply(
             ownArms,
             AuthorizationArms.Derive(method, controller, appResponses.Fallback, appResponses.Controllers),
             appResponses.Global,
             () => ResponseAnnotations.DefaultErrorBody(method, controller, registry),
-            registry);
+            registry,
+            warn);
         // The automatic 400 of [ApiController] for a request model binding refuses (ADR 0035).
         if (isApiController && canBeRefused && appResponses.InvalidModelState != SignWeave.Config.InvalidModelStateResponse.None)
             arms = ValidationArms.Add(arms);
         var responses = ResponseMerger.MergeByStatus(arms, warn);
         // Last, what status code pages write into an error response that is still empty.
         if (appResponses.EmptyErrorsAreProblemDetails)
-            responses = GlobalArms.WithProblemDetails(responses, globallyDeclared);
+            responses = GlobalArms.WithProblemDetails(responses, globallyDeclared, ownEmptyJoined);
 
         if (UntypedResult(method.ReturnType) is { } untyped && !(untyped.Status is >= 400 ? annotatedStatuses.Contains(untyped.Status.Value) : successIsAnnotated))
         {

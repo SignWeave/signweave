@@ -510,6 +510,13 @@ internal static class RestClientEmitter
                     // JSON (a JsonElement), else its text.
                     sb.Append($"TryReadJson<object>({response}, {text}, {json}) ?? ({text}.Length == 0 ? null : {text})");
                 }
+                else if (IsLenientErrorArm(resp) && HasTextAmongBodies(resp))
+                {
+                    // Several bodies, one of them a string (#261): the JSON where the response is
+                    // JSON, else its text, as a JSON string.
+                    sb.Append($"ReadUnexpectedJson({response}, {text}) ?? ({text}.Length == 0 ? null : (global::System.Text.Json.JsonElement?)"
+                        + $"global::System.Text.Json.JsonSerializer.Deserialize<global::System.Text.Json.JsonElement>(global::System.Text.Json.JsonSerializer.Serialize({text})))");
+                }
                 else if (IsLenientErrorArm(resp))
                 {
                     // An error arm (ADR 0027) has a value only when the response carries the declared JSON (#154).
@@ -1170,6 +1177,14 @@ internal static class RestClientEmitter
     /// <summary>A success arm whose body is a string; an error arm with one is read without throwing (ADR 0027).</summary>
     private static bool IsStringArm(RestResponse response)
         => response.StatusCode is >= 200 and < 300 && HasStringBody(response);
+
+    /// <summary>
+    /// An arm of several bodies of which one is a string or of no declared type (#261), such as
+    /// the action's <c>BadRequest&lt;string&gt;</c> joined with a global error type. Its value is a
+    /// <c>JsonElement</c>, a JSON string where the response is text.
+    /// </summary>
+    private static bool HasTextAmongBodies(RestResponse response)
+        => response.BodyTypes.Count > 1 && response.BodyTypes.Any(t => t is PrimitiveRef { Kind: PrimitiveKind.String or PrimitiveKind.Object });
 
     private static bool HasLenientErrorArm(RestResource resource, bool withStringBody)
         => resource.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(arm => IsLenientErrorArm(arm) && HasStringBody(arm) == withStringBody));

@@ -34,14 +34,14 @@ public sealed class GlobalArmEmissionTests
     }
 
     [Fact]
-    public void An_Arm_The_Action_Declares_Itself_Wins_Over_The_Global_One()
+    public void An_Arm_The_Action_Declares_Itself_Joins_The_Global_One()
     {
-        // OwnError, not the global ErrorInfo; with a body to validate it shares the status with
-        // the automatic 400 of [ApiController] (ADR 0035).
+        // OwnError and the global ErrorInfo (#261); with a body to validate it shares the status
+        // with the automatic 400 of [ApiController] as well (ADR 0035).
         var replace = Client.Split('\n').First(line => line.TrimStart().StartsWith("replace(", StringComparison.Ordinal)).Trim();
 
         Assert.Equal(
-            "replace(id: number, body: Order, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: OwnError | ValidationProblemDetails; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
+            "replace(id: number, body: Order, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: OwnError | ErrorInfo | ValidationProblemDetails; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
             replace);
     }
 

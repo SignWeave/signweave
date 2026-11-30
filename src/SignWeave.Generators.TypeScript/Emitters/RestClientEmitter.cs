@@ -353,7 +353,7 @@ internal static class RestClientEmitter
             names.Add("stringBody");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(a => IsStringArm(a) && a.IsBodyNullable))))
             names.Add("stringBodyOrNull");
-        if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && !HasStringBody(a) && !HasUnknownBody(a)))))
+        if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && !HasStringBody(a) && !HasUnknownBody(a) && !HasTextAmongBodies(a)))))
             names.Add("tryReadJson");
         if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && HasStringBody(a)))))
             names.Add("tryReadString");
@@ -396,6 +396,14 @@ internal static class RestClientEmitter
     /// </summary>
     private static bool HasStringBody(RestResponse response)
         => response.BodyTypes is [PrimitiveRef { Kind: PrimitiveKind.String }];
+
+    /// <summary>
+    /// An arm of several bodies of which one is a string or of no declared type (#261), such as
+    /// the action's <c>BadRequest&lt;string&gt;</c> joined with a global error type. A text body
+    /// is one of them, so the client keeps the text where the response is no JSON.
+    /// </summary>
+    private static bool HasTextAmongBodies(RestResponse response)
+        => response.BodyTypes.Count > 1 && response.BodyTypes.Any(t => t is PrimitiveRef { Kind: PrimitiveKind.String or PrimitiveKind.Object });
 
     /// <summary>A success arm whose body is a string; an error arm with one is read without throwing (ADR 0027).</summary>
     private static bool IsStringArm(RestResponse response)
@@ -476,6 +484,10 @@ internal static class RestClientEmitter
         // its text, as the catch-all arm reads it.
         if (IsLenientErrorArm(resp) && HasUnknownBody(resp))
             return $"{{ const {body} = await readUnexpected({response}); return {body}.body ? {{ status: {status}, body: \"json\" in {body} ? {body}.json : {body}.body }} : {{ status: {status} }}; }}";
+        // Several bodies, one of them a string (#261): JSON where the response is JSON, which
+        // makes a JSON string the string, and the text as it is otherwise.
+        if (IsLenientErrorArm(resp) && HasTextAmongBodies(resp))
+            return $"{{ const {body} = await readUnexpected({response}); return {body}.body ? {{ status: {status}, body: (\"json\" in {body} ? {body}.json : {body}.body) as {type} }} : {{ status: {status} }}; }}";
         if (IsLenientErrorArm(resp))
             return $"{{ const {body} = await {(HasStringBody(resp) ? "tryReadString(" : $"tryReadJson<{type}>(")}{response}); return {body} === undefined ? {{ status: {status} }} : {{ status: {status}, body: {body} }}; }}";
         // An optional body (ADR 0017) is parsed only when the response actually has one.

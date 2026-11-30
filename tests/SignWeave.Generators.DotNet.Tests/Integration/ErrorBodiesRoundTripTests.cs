@@ -49,13 +49,15 @@ public sealed class ErrorBodiesRoundTripTests : IAsyncLifetime
     }
 
     /// <summary>Calls a method of the generated client against the hosted backend and returns its result.</summary>
-    private async Task<object?> Call(string method, object?[] arguments, string? user = null, string? roles = null)
+    private async Task<object?> Call(string method, object?[] arguments, string? user = null, string? roles = null, string? accept = null)
     {
         var http = _app!.GetTestClient();
         if (user is not null)
             http.DefaultRequestHeaders.Add("X-User", user);
         if (roles is not null)
             http.DefaultRequestHeaders.Add("X-Roles", roles);
+        if (accept is not null)
+            http.DefaultRequestHeaders.Add("Accept", accept);
 
         var clientType = Client.Value.GetType("ErrorBodiesBackend.Client.Rest.ErrorBodiesOrdersClient", throwOnError: true)!;
         var client = Activator.CreateInstance(clientType, http, null)!;
@@ -138,6 +140,106 @@ public sealed class ErrorBodiesRoundTripTests : IAsyncLifetime
         Assert.Null(Value(fromAction));
 
         Assert.Equal("Ok", Case(await Call("SessionAsync", [false], user: "ann")));
+    }
+
+    [Theory]
+    [InlineData("label", null, "text/plain; charset=utf-8", "There is no order 0.")]
+    [InlineData("label", "application/json", "application/json; charset=utf-8", "\"There is no order 0.\"")]
+    [InlineData("note", null, "application/json; charset=utf-8", "\"There is no order 0.\"")]
+    [InlineData("note", "text/plain", "application/json; charset=utf-8", "\"There is no order 0.\"")]
+    public async Task A_String_Of_An_Error_Arm_Is_Text_Or_A_Json_String_As_The_Action_And_The_Request_Say(
+        string action, string? accept, string contentType, string body)
+    {
+        // #261, the premise: ActionResult's BadRequest("…") is text unless the request accepts
+        // JSON only, a typed BadRequest<string> is always JSON. HttpClient sends no Accept.
+        using var http = _app!.GetTestClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/error-bodies/orders/0/{action}");
+        if (accept is not null)
+            request.Headers.Add("Accept", accept);
+        using var response = await http.SendAsync(request);
+
+        Assert.Equal(400, (int)response.StatusCode);
+        Assert.Equal(contentType, response.Content.Headers.ContentType?.ToString());
+        Assert.Equal(body, await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("LabelAsync", null)]
+    [InlineData("LabelAsync", "application/json")]
+    [InlineData("NoteAsync", null)]
+    public async Task An_Own_String_And_The_Global_Body_Arrive_In_One_Arm(string method, string? accept)
+    {
+        // #261: the action's own text, whether the server wrote it as text or as a JSON string.
+        var own = await Call(method, [0], accept: accept);
+        Assert.Equal("BadRequest", Case(own));
+        var text = Assert.IsType<System.Text.Json.JsonElement>(Value(own));
+        Assert.Equal("There is no order 0.", text.GetString());
+
+        // The middleware's ErrorInfo, in the same arm.
+        var global = await Call(method, [-1], accept: accept);
+        Assert.Equal("BadRequest", Case(global));
+        Assert.Equal("invalid", ((System.Text.Json.JsonElement)Value(global)!).GetProperty("code").GetString());
+
+        Assert.Equal("Ok", Case(await Call(method, [7], accept: accept)));
+    }
+
+    [Fact]
+    public async Task An_Own_Problem_And_The_Global_Body_Arrive_In_One_Arm()
+    {
+        var own = await Call("CheckAsync", [0]);
+        Assert.Equal("BadRequest", Case(own));
+        Assert.Equal("There is no order 0.", ((System.Text.Json.JsonElement)Value(own)!).GetProperty("title").GetString());
+
+        var global = await Call("CheckAsync", [-1]);
+        Assert.Equal("BadRequest", Case(global));
+        Assert.Equal("invalid", ((System.Text.Json.JsonElement)Value(global)!).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task An_Own_Empty_404_And_The_Middlewares_404_Share_The_Arm_With_The_Global_Body()
+    {
+        var own = await Call("FindAsync", [0]);
+        Assert.Equal("NotFound", Case(own));
+        Assert.Null(Value(own));
+
+        var global = await Call("FindAsync", [-1]);
+        Assert.Equal("NotFound", Case(global));
+        Assert.Equal("missing", Code(global));
+    }
+
+    [Fact]
+    public async Task The_ProblemDetails_Mvc_Writes_Into_An_Own_404_And_The_Middlewares_404_Share_The_Arm()
+    {
+        var own = await Call("LocateAsync", [0]);
+        Assert.Equal("NotFound", Case(own));
+        Assert.Equal("Not Found", ((System.Text.Json.JsonElement)Value(own)!).GetProperty("title").GetString());
+
+        var global = await Call("LocateAsync", [-1]);
+        Assert.Equal("NotFound", Case(global));
+        Assert.Equal("missing", ((System.Text.Json.JsonElement)Value(global)!).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task An_Own_Arm_With_The_Global_Body_Is_Typed_With_It()
+    {
+        Assert.Equal("unknown", Code(await Call("LookupAsync", [0])));
+        Assert.Equal("missing", Code(await Call("LookupAsync", [-1])));
+    }
+
+    [Fact]
+    public void The_Arms_Have_The_Types_Of_Their_Bodies()
+    {
+        // A union is a JsonElement (ADR 0017); one body is its type, also where the action's
+        // own arm had none.
+        string ValueType(string result, string arm)
+            => Client.Value.GetType($"ErrorBodiesBackend.Client.Rest.ErrorBodiesOrders{result}Result+{arm}", throwOnError: true)!
+                .GetProperty("Value")!.PropertyType.ToString();
+
+        Assert.Equal("System.Nullable`1[System.Text.Json.JsonElement]", ValueType("Label", "BadRequest"));
+        Assert.Equal("System.Nullable`1[System.Text.Json.JsonElement]", ValueType("Note", "BadRequest"));
+        Assert.Equal("System.Nullable`1[System.Text.Json.JsonElement]", ValueType("Check", "BadRequest"));
+        Assert.Equal("ErrorBodiesBackend.Client.Contracts.ErrorInfo", ValueType("Find", "NotFound"));
+        Assert.Equal("ErrorBodiesBackend.Client.Contracts.ErrorInfo", ValueType("Lookup", "NotFound"));
     }
 
     private static Assembly GenerateClient()

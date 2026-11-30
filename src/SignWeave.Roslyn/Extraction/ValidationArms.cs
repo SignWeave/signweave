@@ -89,10 +89,10 @@ internal static class ValidationArms
     ///   type) describes the framework's response as well, as its type or a base of it: it
     ///   stays as declared.</item>
     ///   <item>Any other arm for 400, the action's own with another body
-    ///   (<c>BadRequest&lt;string&gt;</c>) or a global one (ADR 0032): the server answers 400 with
-    ///   that body or with the <c>ValidationProblemDetails</c>, so the arm has both. They are
-    ///   combined here and not by the merge, so that <c>SW2004</c> does not report what nobody
-    ///   wrote by mistake.</item>
+    ///   (<c>BadRequest&lt;string&gt;</c>), a global one (ADR 0032), or the two joined (#261): the
+    ///   server answers 400 with those bodies or with the <c>ValidationProblemDetails</c>, so the
+    ///   arm has them all. They are combined here and not by the merge, so that <c>SW2004</c> does
+    ///   not report what nobody wrote by mistake.</item>
     /// </list>
     /// </summary>
     /// <param name="arms">The operation's arms: its own, the derived and the global ones.</param>
@@ -105,7 +105,8 @@ internal static class ValidationArms
             ContentType = "application/problem+json",
         };
 
-        // Arms of one status were merged per source, so at most one arm here has a body.
+        // Arms of one status were merged per source, and the action's own arm was joined with a
+        // global one (GlobalArms), so at most one arm here has a body.
         if (arms.FirstOrDefault(a => a.StatusCode == 400 && a.BodyTypes.Count > 0) is not { } declared)
             return [.. arms, validation];
 

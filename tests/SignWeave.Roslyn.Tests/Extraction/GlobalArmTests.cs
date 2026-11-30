@@ -106,7 +106,9 @@ public sealed class GlobalArmTests
         // No authorization: the global 401 and 403 add nothing.
         Assert.Equal(["200:Order", "400:ErrorInfo", "500:ErrorInfo"], Arms(result, "Get"));
         Assert.Equal(["200:Order[]", "400:ErrorInfo", "500:ErrorInfo"], Arms(result, "Open"));
-        Assert.DoesNotContain(result.Diagnostics, d => d.Code is "SW2004" or "SW2009");
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2009");
+        // Only the actions that declare a 400 of their own report SW2004 (#261).
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004" && d.Subject is "Orders.Get" or "Orders.Open");
     }
 
     [Fact]
@@ -121,20 +123,24 @@ public sealed class GlobalArmTests
     }
 
     [Fact]
-    public void An_Arm_The_Action_Declares_Itself_Wins_Over_The_Global_One()
+    public void An_Arm_The_Action_Declares_Itself_Joins_The_Global_One()
     {
         var result = Extract(Registration);
 
-        // An annotation on the action, and the return type. The global ErrorInfo is not merged
-        // in; the 400 of [ApiController]'s model validation is, for these actions with a body
-        // (ADR 0035).
-        Assert.Equal(["200:Order", "400:OwnError|ValidationProblemDetails", "500:ErrorInfo"], Arms(result, "Create"));
-        Assert.Equal(["200:Order", "400:OwnError|ValidationProblemDetails", "500:ErrorInfo"], Arms(result, "Replace"));
-        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
+        // An annotation on the action, and the return type (#261): the action writes its body,
+        // the middleware the global one, and MVC's model validation its own for these actions
+        // with a body (ADR 0035). Only the first two are somebody's declaration, so SW2004 names
+        // those.
+        Assert.Equal(["200:Order", "400:OwnError|ErrorInfo|ValidationProblemDetails", "500:ErrorInfo"], Arms(result, "Create"));
+        Assert.Equal(["200:Order", "400:OwnError|ErrorInfo|ValidationProblemDetails", "500:ErrorInfo"], Arms(result, "Replace"));
+        Assert.Equal(
+            ["Orders.Create: status 400 has OwnError from the action and ErrorInfo from the global declaration (responses.global), and the server answers with either. TypeScript clients type the body as a union of them; .NET clients fall back to JsonElement.",
+             "Orders.Replace: status 400 has OwnError from the action and ErrorInfo from the global declaration (responses.global), and the server answers with either. TypeScript clients type the body as a union of them; .NET clients fall back to JsonElement."],
+            result.Diagnostics.Where(d => d.Code == "SW2004").Select(d => $"{d.Subject}: {d.Message}").Order(StringComparer.Ordinal));
     }
 
     [Fact]
-    public void An_Annotation_On_The_Controller_Wins_Too()
+    public void An_Annotation_On_The_Controller_Joins_Too()
     {
         var result = Extract(Registration, """
             [ApiController, Route("orders"), ProducesResponseType<OwnError>(500)]
@@ -142,15 +148,84 @@ public sealed class GlobalArmTests
             { [HttpGet] public ActionResult<Order> Get() => default!; }
             """);
 
-        Assert.Equal(["200:Order", "400:ErrorInfo", "500:OwnError"], Arms(result, "Get"));
+        Assert.Equal(["200:Order", "400:ErrorInfo", "500:OwnError|ErrorInfo"], Arms(result, "Get"));
+        Assert.Single(result.Diagnostics, d => d.Code == "SW2004");
     }
 
     [Fact]
-    public void A_Derived_Arm_With_A_Global_Body_Wins_Over_An_Empty_Arm_Of_The_Action()
+    public void An_Own_Arm_With_The_Global_Body_Is_One_Arm_Without_A_Warning()
+    {
+        var result = Extract(Registration, """
+            [ApiController, Route("orders")]
+            public sealed class OrdersController : ControllerBase
+            {
+                [HttpGet("{id:int}")] public Results<Ok<Order>, BadRequest<ErrorInfo>> Get(int id) => default!;
+                [HttpGet("all"), ProducesResponseType<ErrorInfo>(500)] public ActionResult<Order[]> All() => default!;
+            }
+            """);
+
+        Assert.Equal(["200:Order", "400:ErrorInfo", "500:ErrorInfo"], Arms(result, "Get"));
+        Assert.Equal(["200:Order[]", "400:ErrorInfo", "500:ErrorInfo"], Arms(result, "All"));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
+    }
+
+    [Fact]
+    public void An_Own_Arm_Without_A_Body_Gets_The_Global_Body_As_An_Optional_One()
+    {
+        // The action answers 500 without a body, the middleware with the global one.
+        var result = Extract(Registration, """
+            [ApiController, Route("orders")]
+            public sealed class OrdersController : ControllerBase
+            {
+                [HttpGet("{id:int}")] public Results<Ok<Order>, InternalServerError> Get(int id) => default!;
+                [HttpGet("all"), ProducesResponseType(typeof(void), 500)] public ActionResult<Order[]> All() => default!;
+            }
+            """);
+
+        Assert.Equal(["200:Order", "400:ErrorInfo", "500:ErrorInfo?"], Arms(result, "Get"));
+        Assert.Equal(["200:Order[]", "400:ErrorInfo", "500:ErrorInfo?"], Arms(result, "All"));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
+    }
+
+    [Fact]
+    public void An_Own_Arm_The_Framework_Writes_A_ProblemDetails_Into_Keeps_It_Next_To_The_Global_Body()
+    {
+        // Under [ApiController] MVC writes a ProblemDetails into BadRequest() (its client error
+        // mapping), and an annotation without a type means that body (ADR 0019); the middleware
+        // writes the global one for the same operation.
+        var result = Extract(Registration, """
+            [ApiController, Route("orders")]
+            public sealed class OrdersController : ControllerBase
+            {
+                [HttpGet("{id:int}")] public BadRequestResult Get(int id) => default!;
+                [HttpGet("all"), ProducesResponseType<Order[]>(200), ProducesResponseType(400)] public IActionResult All() => default!;
+            }
+            """);
+
+        Assert.Equal(["400:ProblemDetails|ErrorInfo?", "500:ErrorInfo"], Arms(result, "Get"));
+        Assert.Equal(["200:Order[]", "400:ProblemDetails|ErrorInfo", "500:ErrorInfo"], Arms(result, "All"));
+    }
+
+    [Fact]
+    public void A_Global_Declaration_Without_A_Body_Leaves_The_Own_Arm_As_It_Is()
+    {
+        var result = Extract(
+            "services.AddControllers(options => options.Filters.Add(new ProducesResponseTypeAttribute(typeof(void), 500)));",
+            """
+            [ApiController, Route("orders")]
+            public sealed class OrdersController : ControllerBase
+            { [HttpGet] public Results<Ok<Order>, InternalServerError<OwnError>> Get() => default!; }
+            """);
+
+        Assert.Equal(["200:Order", "500:OwnError"], Arms(result, "Get"));
+    }
+
+    [Fact]
+    public void A_Derived_Arm_With_A_Global_Body_Is_An_Empty_Arm_Of_The_Action()
     {
         // The action can answer 401 and 403 itself, without a body. The middleware answers the
         // same statuses for the same operation with the global body, and the action's arms
-        // declare none of their own, so nothing is lost by typing the status with it.
+        // declare none of their own, so the status has the global body.
         var result = Extract(Registration, """
             [ApiController, Route("orders"), Authorize(Roles = "admin")]
             public sealed class OrdersController : ControllerBase
@@ -162,11 +237,12 @@ public sealed class GlobalArmTests
             """);
 
         Assert.Equal(["200:Order", "400:ErrorInfo", "401:ErrorInfo", "403:ErrorInfo", "500:ErrorInfo"], Arms(result, "Get"));
-        // An arm with a body of its own keeps it; merged with the derived arm it is optional (ADR 0017).
-        Assert.Equal(["200:Order", "400:ErrorInfo", "401:ErrorInfo", "403:OwnError?", "500:ErrorInfo"], Arms(result, "Create"));
-        // Nothing is derived for an anonymous operation, so its own 401 is all there is.
+        // An arm with a body of its own is joined with the global body of the middleware's 403 (#261).
+        Assert.Equal(["200:Order", "400:ErrorInfo", "401:ErrorInfo", "403:OwnError|ErrorInfo", "500:ErrorInfo"], Arms(result, "Create"));
+        // Nothing is derived for an anonymous operation, so its own 401 is all there is: the
+        // middleware that writes the global 401 never answers it.
         Assert.Equal(["200:Order", "400:ErrorInfo", "401", "500:ErrorInfo"], Arms(result, "Open"));
-        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
+        Assert.Single(result.Diagnostics, d => d.Code == "SW2004");
     }
 
     [Theory]

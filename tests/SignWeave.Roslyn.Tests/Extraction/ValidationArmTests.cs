@@ -317,12 +317,15 @@ public sealed class ValidationArmTests
     }
 
     [Fact]
-    public void An_Arm_Of_The_Action_Wins_Over_The_Global_One_And_Shares_The_Status_With_The_Validation_Arm()
+    public void An_Arm_Of_The_Action_Joins_The_Global_One_And_Shares_The_Status_With_The_Validation_Arm()
     {
         var result = Extract("[HttpPost] public Results<Ok<Item>, BadRequest<Item>> Run(Item item) => default!;", Global400);
 
-        Assert.Equal(["200:Item", "400:Item|ValidationProblemDetails"], Arms(result));
-        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
+        // Three bodies for one status (#261): only the action's against the global one is
+        // somebody's declaration of two bodies, and only that is reported.
+        Assert.Equal(["200:Item", "400:Item|ErrorInfo|ValidationProblemDetails"], Arms(result));
+        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2004");
+        Assert.DoesNotContain("ValidationProblemDetails", warning.Message, StringComparison.Ordinal);
     }
 
     // ── The backend turns the response off, or replaces it ──

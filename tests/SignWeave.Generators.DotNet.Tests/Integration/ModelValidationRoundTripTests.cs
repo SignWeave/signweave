@@ -261,7 +261,9 @@ public sealed class ModelValidationRoundTripTests
         var client = InlineDotNetClient.Generate(GlobalSource, validationArm: true);
         await using var backend = await InlineBackend.HostAsync(GlobalSource);
 
-        Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW2004");
+        // The validation body joins without a warning; only an action that declares a 400 body
+        // of its own next to the global one is reported (#261).
+        Assert.Equal(["Checked.Own"], client.Diagnostics.Where(d => d.Code == "SW2004").Select(d => d.Subject));
         // Different bodies of one status are a JsonElement in .NET (ADR 0017).
         Assert.Contains("public sealed record BadRequest(global::System.Text.Json.JsonElement? Value) : CheckedRangedResult;", client.RestClients);
         // An operation with nothing to refuse has the global body alone.

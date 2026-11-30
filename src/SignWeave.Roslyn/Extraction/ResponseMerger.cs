@@ -51,7 +51,7 @@ internal static class ResponseMerger
     /// A structural identity for a type reference. Records compare nested lists by reference,
     /// so two separately built <c>Page&lt;Item&gt;</c> references would otherwise differ.
     /// </summary>
-    private static string Key(TypeRef typeRef) => typeRef switch
+    internal static string Key(TypeRef typeRef) => typeRef switch
     {
         NamedTypeRef named => named.TypeArguments.Count == 0
             ? "N:" + named.Target.Value
@@ -64,7 +64,7 @@ internal static class ResponseMerger
         _ => typeRef.ToString(),
     };
 
-    private static string Display(TypeRef typeRef) => typeRef switch
+    internal static string Display(TypeRef typeRef) => typeRef switch
     {
         NamedTypeRef named => named.Target.Value[(named.Target.Value.LastIndexOf('.') + 1)..],
         PrimitiveRef primitive => primitive.Kind.ToString(),

@@ -156,8 +156,12 @@ public sealed class AppWideResponseTests
         // 401 is typed by the global declaration, 403 by the status code pages; a global arm
         // declared without a body stays without one.
         Assert.Equal(["200:Order", "401:ErrorInfo", "403:ProblemDetails?", "404:ErrorInfo", "409"], Arms(result, "Admin"));
-        // The action's own 404 wins over the global one (ADR 0032), and it is empty.
-        Assert.Equal(["200:Order", "404:ProblemDetails?", "409"], Arms(result, "Get"));
+        // The action's own empty 404 still gets the ProblemDetails the status code pages write
+        // into it, and is joined with the global body the middleware writes (#261): both,
+        // optional.
+        Assert.Equal(["200:Order", "404:ProblemDetails|ErrorInfo?", "409"], Arms(result, "Get"));
+        // An arm of the action with a body of its own keeps it, next to the global body.
+        Assert.Equal(["200:Order", "404:OwnError|ErrorInfo", "409"], Arms(result, "Own"));
     }
 
     [Fact]
