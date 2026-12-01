@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "gen-client": "signweave generate --project ../../SampleAuthBackend/SampleAuthBackend.csproj --target vue --out src/generated",
+    "gen-client": "dotnet restore ../../SampleAuthBackend/SampleAuthBackend.csproj && signweave generate --project ../../SampleAuthBackend/SampleAuthBackend.csproj --target vue --out src/generated",
     "predev": "npm run gen-client",
     "prebuild": "npm run gen-client",
     "typecheck:e2e": "tsc --noEmit -p e2e/tsconfig.json",

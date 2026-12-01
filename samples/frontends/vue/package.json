@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "gen-client": "signweave generate --project ../../SampleBackend/SampleBackend.csproj --config ../signweave.yaml --target vue-app --warnings-as-errors --warnings-baseline ../../SampleBackend/signweave.warnings-baseline",
+    "gen-client": "dotnet restore ../../SampleBackend/SampleBackend.csproj && signweave generate --project ../../SampleBackend/SampleBackend.csproj --config ../signweave.yaml --target vue-app --warnings-as-errors --warnings-baseline ../../SampleBackend/signweave.warnings-baseline",
     "predev": "npm run gen-client",
     "prebuild": "npm run gen-client",
     "typecheck:e2e": "tsc --noEmit -p e2e/tsconfig.json",
