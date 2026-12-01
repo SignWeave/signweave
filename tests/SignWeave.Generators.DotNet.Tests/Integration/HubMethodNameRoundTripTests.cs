@@ -103,6 +103,42 @@ public sealed class HubMethodNameRoundTripTests
         Assert.Equal("mid", (string)await hub.RenamedAsync());
     }
 
+    /// <summary>A hub whose methods without a result have a <c>[HubMethodName]</c>.</summary>
+    private const string Untyped = """
+        using Microsoft.AspNetCore.Builder;
+        using Microsoft.AspNetCore.SignalR;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => services.AddSignalR();
+            public static void Map(WebApplication app) => app.MapHub<PokeHub>("/hubs/poke");
+        }
+
+        public interface IPokeClient { Task Poked(int n); }
+
+        public class PokeHub : Hub<IPokeClient>
+        {
+            [HubMethodName("poke")] public Task Push(int n) => Clients.Caller.Poked(n);
+            [HubMethodName("nudge")] public void Nudge() { }
+        }
+        """;
+
+    [Fact(Timeout = 30_000)]
+    public async Task The_Facade_Invokes_A_Method_Without_A_Result_By_Its_HubMethodName()
+    {
+        // #283: the path without a result (InvokeAsync without a type argument). Under its C# name
+        // the server answers "unknown hub method", and the call throws.
+        await using var backend = await InlineBackend.HostAsync(Untyped, listen: true);
+        await using var facade = InlineHubClient.Generate(Untyped).Connect(backend);
+        var hub = InlineHubClient.Hub(facade, "Poke");
+
+        await hub.PushAsync(3);
+        await hub.NudgeAsync();
+    }
+
     [Fact]
     public void The_Client_Calls_The_Names_SignalR_Uses()
     {

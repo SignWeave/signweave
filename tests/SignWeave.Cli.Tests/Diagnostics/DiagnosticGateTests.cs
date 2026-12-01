@@ -47,6 +47,22 @@ public sealed class DiagnosticGateTests
     }
 
     [Fact]
+    public void An_Entry_Accepts_Its_Code_For_Its_Subject_Only()
+    {
+        // #283: the subject is part of an entry. The same code on another operation is a new
+        // warning, and the entry for the first one is stale.
+        var elsewhere = new SignWeaveDiagnostic(DiagnosticCatalog.RuntimeStatusResult, "Orders.Create", "ProblemHttpResult has a runtime status …");
+        var baseline = WarningsBaseline.Parse(["SW2001 Items.Create"]);
+
+        var gate = DiagnosticGate.Evaluate([elsewhere], warningsAsErrors: false, baseline);
+
+        Assert.True(gate.Failed);
+        Assert.Empty(gate.Accepted);
+        Assert.Equal([elsewhere], gate.Rejected);
+        Assert.Equal([new BaselineEntry("SW2001", "Items.Create")], gate.Stale);
+    }
+
+    [Fact]
     public void Stale_Entries_Alone_Do_Not_Fail()
     {
         var baseline = WarningsBaseline.Parse(["SW2001 Items.Create", "SW3001 ChatHub.Gone"]);
