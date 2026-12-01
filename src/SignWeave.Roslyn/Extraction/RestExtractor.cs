@@ -846,7 +846,40 @@ internal static class RestExtractor
                 : handlerArms[0] with { Type = TypeRefBuilder.Build(produced, registry), IsBodyOptional = false, ContentType = "application/json" }];
             successIsAnnotated = true;
         }
-        var ownArms = handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode)).Concat(annotatedArms).ToList();
+        // An annotation joins an arm the return type declares for its status, as the server may
+        // write either (#273): Results<Ok<Item>, BadRequest<Error>> with an annotation of a text
+        // for 400 has both bodies. An arm the return type does not declare, the placeholder and
+        // the untyped body of a result class, is what the annotation says instead (ADR 0019).
+        // The content type an annotation names (a file's "image/png") is the arm's.
+        var declaredByReturnType = !isPlaceholder && UntypedResult(method.ReturnType) is null;
+        // An annotation of object (the any-type) says nothing about a body the return type
+        // declares for its status: the declared body is it (#273).
+        if (declaredByReturnType)
+        {
+            var declaredBodies = handlerArms.Where(a => a.BodyTypes.Count > 0).Select(a => a.StatusCode).ToHashSet();
+            var kept = new List<RestResponse>();
+            foreach (var arm in annotatedArms)
+            {
+                if (!declaredBodies.Contains(arm.StatusCode) || !arm.BodyTypes.Any(IsAnyType))
+                {
+                    kept.Add(arm);
+                    continue;
+                }
+                // Only object: the annotation adds nothing, and the declared arm stands alone.
+                var typed = arm.BodyTypes.Where(b => !IsAnyType(b)).ToList();
+                if (typed.Count > 0)
+                    kept.Add(arm with { BodyTypes = typed });
+            }
+            annotatedArms = kept;
+        }
+        var annotatedContentTypes = annotatedArms.Where(a => a.ContentType is not null).GroupBy(a => a.StatusCode).ToDictionary(g => g.Key, g => g.First().ContentType);
+        var ownArms = handlerArms
+            .Where(a => !annotatedStatuses.Contains(a.StatusCode) || declaredByReturnType)
+            .Select(a => annotatedStatuses.Contains(a.StatusCode) ? WithoutAnnotatedForms(a, annotatedArms, registry) : a)
+            .OfType<RestResponse>()
+            .Select(a => annotatedContentTypes.TryGetValue(a.StatusCode, out var contentType) ? a with { ContentType = contentType } : a)
+            .Concat(annotatedArms)
+            .ToList();
         // What is declared once for the whole API (ADR 0032) comes last: it types the derived
         // 401/403 arms, joins the action's own arms of its statuses (#261) and adds the others.
         // One decision gives the operation its authorization and its derived arms (#266).
@@ -991,6 +1024,36 @@ internal static class RestExtractor
         var arms = DeclaredResponses(returnType, registry, binaryContentType, isApiController);
         return arms.Count > 0 ? (arms, false) : ([UnknownBody(200)], true);
     }
+
+    /// <summary>
+    /// The arm the return type declares for a status an annotation declares too, without what the
+    /// annotation says already (#273, ADR 0019, addendum): null where nothing is left, so that the
+    /// annotation is the arm as it would be alone.
+    /// <list type="bullet">
+    ///   <item>A body of the any-type (<c>object</c>, <c>dynamic</c>, also <c>JsonElement</c> and
+    ///   <c>JsonNode</c>, which the model types the same) says nothing about what is written: the
+    ///   annotation says it.</item>
+    ///   <item>A body that is one form on the wire with a body of the annotation
+    ///   (<see cref="WireForms"/>: a collection of another shape, a structurally identical type) is
+    ///   that body: the annotation's type names it.</item>
+    ///   <item>An arm without a body stays, and makes the annotation's body optional: the server
+    ///   answers without one as well.</item>
+    /// </list>
+    /// </summary>
+    private static RestResponse? WithoutAnnotatedForms(RestResponse declared, IReadOnlyList<RestResponse> annotatedArms, TypeRegistry registry)
+    {
+        if (declared.BodyTypes.Count == 0)
+            return declared;
+        var annotated = annotatedArms.Where(a => a.StatusCode == declared.StatusCode).SelectMany(a => a.BodyTypes).ToList();
+        var left = declared.BodyTypes
+            .Where(body => !IsAnyType(body))
+            .Where(body => !annotated.Any(a => WireForms.Same(body, a, registry.DefinitionFor, registry.RestPropertyNaming)))
+            .ToList();
+        return left.Count == 0 ? null : declared with { BodyTypes = left };
+    }
+
+    /// <summary>The any-type (<c>object</c>, <c>dynamic</c>, <c>JsonElement</c>), which says nothing about a body.</summary>
+    private static bool IsAnyType(TypeRef type) => type is PrimitiveRef { Kind: PrimitiveKind.Object };
 
     /// <summary>An arm whose body nobody declares: optional, of no known type (#241, #267).</summary>
     private static RestResponse UnknownBody(int status)

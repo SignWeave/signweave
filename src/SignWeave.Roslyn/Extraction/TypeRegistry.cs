@@ -10,6 +10,12 @@ namespace SignWeave.Roslyn.Extraction;
 /// </summary>
 internal sealed class TypeRegistry
 {
+    /// <summary>
+    /// The REST surface's property naming policy, which names a member without a wire name of its
+    /// own where two response bodies are compared (<see cref="WireForms"/>, #273).
+    /// </summary>
+    public NamingConvention RestPropertyNaming { get; set; } = NamingConvention.AsWritten;
+
     private readonly Dictionary<string, TypeId> _idsByDisplayName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TypeDefinition> _definitionsById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, INamedTypeSymbol> _symbolsById = new(StringComparer.Ordinal);

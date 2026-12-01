@@ -192,7 +192,7 @@ public static class SymbolExtractor
         if (Analysis.MinimalApiDetector.Report(compilation) is { } minimalApis)
             warnings.Add(minimalApis);
 
-        var registry = new TypeRegistry();
+        var registry = new TypeRegistry { RestPropertyNaming = serialization.Rest.PropertyNaming };
         // Records the decisions only where they are to be explained (#83).
         var filter = new FilterContext(options.Target, options.Config) { Recorder = options.Explain ? new FilterRecorder(options.ProjectDirectory) : null };
 

@@ -37,15 +37,23 @@ internal static class ResponseAnnotations
         TypeRegistry registry,
         string binaryContentType)
     {
-        var annotations = new Dictionary<int, Annotation>();
-        foreach (var annotation in Annotations(action).Concat(ClassChain(controller).SelectMany(Annotations)))
-            annotations.TryAdd(annotation.StatusCode, annotation);
+        // Every annotation of a status on the nearest holder that declares it: two annotations of
+        // one status are two bodies the server may write (#273), which the arms of that status
+        // merge into one arm with both (ADR 0017, ADR 0038).
+        var annotations = new List<Annotation>();
+        var declared = new HashSet<int>();
+        foreach (var holder in new ISymbol[] { action }.Concat(ClassChain(controller)))
+        {
+            var own = Annotations(holder).ToList();
+            annotations.AddRange(own.Where(a => !declared.Contains(a.StatusCode)));
+            declared.UnionWith(own.Select(a => a.StatusCode));
+        }
 
         if (annotations.Count == 0)
             return [];
 
         var defaultError = DefaultErrorBody(action, controller, registry);
-        return annotations.Values
+        return annotations
             .Select(a => a switch
             {
                 { ExplicitlyVoid: true } => new RestResponse { StatusCode = a.StatusCode },

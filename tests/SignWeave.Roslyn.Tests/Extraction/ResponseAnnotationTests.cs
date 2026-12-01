@@ -101,8 +101,10 @@ public sealed class ResponseAnnotationTests
     }
 
     [Fact]
-    public void Annotation_Replaces_A_Results_Arm_Of_The_Same_Status()
+    public void Annotation_Joins_A_Results_Arm_Of_The_Same_Status()
     {
+        // #273: the server answers with what the action returns as well, here a 404 without a
+        // body, so the annotation's body is optional.
         var result = Extract("""
             [ApiController, Route("t")] public sealed class TController : ControllerBase
             {
@@ -113,8 +115,26 @@ public sealed class ResponseAnnotationTests
 
         var notFound = Assert.Single(Responses(result), r => r.StatusCode == 404);
         Assert.Equal("Test.ErrorDto", Body(notFound));
-        Assert.False(notFound.IsBodyOptional);
+        Assert.True(notFound.IsBodyOptional);
         Assert.Contains(result.Model.Types, t => t.Name == "ErrorDto");
+    }
+
+    [Fact]
+    public void Annotation_Keeps_The_Body_Of_A_Results_Arm_Of_The_Same_Status()
+    {
+        // #273: BadRequest<ErrorDto> is what the action writes; the annotation adds a text.
+        var result = Extract("""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpGet, ProducesResponseType(typeof(string), 400), ProducesResponseType(typeof(Dto), 200)]
+                public Results<Ok<Dto>, BadRequest<ErrorDto>> Get() => default!;
+            }
+            """);
+
+        var badRequest = Assert.Single(Responses(result), r => r.StatusCode == 400);
+        Assert.Equal(["Test.ErrorDto", "string"], badRequest.BodyTypes.Select(BodyName));
+        Assert.False(badRequest.IsBodyOptional);
+        Assert.Equal(["Test.Dto"], Assert.Single(Responses(result), r => r.StatusCode == 200).BodyTypes.Select(BodyName));
     }
 
     [Fact]
@@ -341,4 +361,34 @@ public sealed class ResponseAnnotationTests
         Assert.Equal([200, 500], Responses(result, "Get").Select(r => r.StatusCode));
         Assert.Equal([204, 500], Responses(result, "Delete").Select(r => r.StatusCode));
     }
+
+    /// <summary>
+    /// #273: two annotations for one status declare two bodies of that status, and the arm keeps
+    /// both, for an error status and for a success status, in the order of the attributes. How a
+    /// client tells them apart is the arm's business (ADR 0038).
+    /// </summary>
+    [Theory]
+    [InlineData("ErrorDto", "string", 400, "Test.ErrorDto", "string")]
+    [InlineData("string", "ErrorDto", 400, "string", "Test.ErrorDto")]
+    [InlineData("Dto", "ErrorDto", 200, "Test.Dto", "Test.ErrorDto")]
+    public void Two_Annotations_For_One_Status_Keep_Both_Bodies(string first, string second, int status, string firstBody, string secondBody)
+    {
+        var result = Extract($$"""
+            [ApiController, Route("t")] public sealed class TController : ControllerBase
+            {
+                [HttpGet, ProducesResponseType(typeof(Dto), 200), ProducesResponseType(typeof({{first}}), {{status}}), ProducesResponseType(typeof({{second}}), {{status}})]
+                public IActionResult Get() => default!;
+            }
+            """);
+
+        var arm = Assert.Single(Responses(result), r => r.StatusCode == status);
+        Assert.Equal([firstBody, secondBody], arm.BodyTypes.Select(BodyName));
+    }
+
+    private static string BodyName(TypeRef type) => type switch
+    {
+        NamedTypeRef named => named.Target.Value,
+        PrimitiveRef primitive => primitive.Kind.ToString().ToLowerInvariant(),
+        _ => type.ToString(),
+    };
 }
