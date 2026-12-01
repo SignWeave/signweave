@@ -7,8 +7,7 @@ namespace SignWeave.Build.Tests.EndToEnd;
 /// <c>dotnet new signweave-client</c> against SampleBackend and builds it with the packed
 /// SignWeave.Build (#82).
 /// </summary>
-[Collection(PackedSignWeaveBuildCollection.Name)]
-public sealed class TemplateTests
+public sealed class TemplateTests : IClassFixture<PackedSignWeaveBuild>
 {
     private readonly PackedSignWeaveBuild _package;
 

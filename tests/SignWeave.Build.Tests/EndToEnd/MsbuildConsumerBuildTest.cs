@@ -8,8 +8,7 @@ namespace SignWeave.Build.Tests.EndToEnd;
 /// SignWeaveBackend item. Asserts the build succeeds and that the expected TypeScript files
 /// land in OutputDir.
 /// </summary>
-[Collection(PackedSignWeaveBuildCollection.Name)]
-public sealed class MsbuildConsumerBuildTest
+public sealed class MsbuildConsumerBuildTest : IClassFixture<PackedSignWeaveBuild>
 {
     private readonly PackedSignWeaveBuild _package;
 

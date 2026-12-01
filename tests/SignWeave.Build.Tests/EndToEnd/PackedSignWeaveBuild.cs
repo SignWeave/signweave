@@ -4,28 +4,32 @@ using Xunit;
 namespace SignWeave.Build.Tests.EndToEnd;
 
 /// <summary>
-/// The tests that consume the packed SignWeave.Build share one pack and run one after the other.
-/// </summary>
-[CollectionDefinition(Name)]
-public sealed class PackedSignWeaveBuildCollection : ICollectionFixture<PackedSignWeaveBuild>
-{
-    public const string Name = "Packed SignWeave.Build";
-}
-
-/// <summary>
 /// Packs SignWeave.Build once for the tests that consume it, without touching the repo's own build
 /// output (#113). The pack rebuilds the project and every project it references with the test
 /// version, so all of it goes to a temp folder (<c>--artifacts-path</c>): in place, a later
 /// <c>dotnet pack --no-build</c> would ship assemblies carrying the test version.
 /// </summary>
+/// <remarks>
+/// A class fixture of each test class that consumes the pack, so those classes run in parallel
+/// (#279); each test works in a folder of its own under <see cref="WorkRoot"/>. The pack itself
+/// is made once per run and shared: its inputs are the repository's sources, the same for every
+/// class. A pack that failed fails every class that asks for it. The temp root is deleted when
+/// the last class using it is done; a class that starts after that packs again.
+/// </remarks>
 public sealed class PackedSignWeaveBuild : IAsyncLifetime
 {
     public const string Version = "1.0.0-e2e";
 
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromMinutes(5);
 
-    /// <summary>Temp root of this run; deleted when the tests of the class are done.</summary>
-    public string WorkRoot { get; } = Path.Combine(Path.GetTempPath(), "signweave-build-e2e-" + Guid.NewGuid());
+    private static readonly object Gate = new();
+    private static Pack? _shared;
+    private static int _users;
+
+    private Pack? _pack;
+
+    /// <summary>Temp root of this run; deleted when the tests that use it are done.</summary>
+    public string WorkRoot => (_pack ?? throw new InvalidOperationException("Not initialized.")).Root;
 
     /// <summary>The local feed that holds the packed SignWeave.Build.</summary>
     public string FeedDir => Path.Combine(WorkRoot, "local-feed");
@@ -39,27 +43,61 @@ public sealed class PackedSignWeaveBuild : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        Directory.CreateDirectory(FeedDir);
-        var artifacts = Path.Combine(WorkRoot, "artifacts");
-        foreach (var project in new[] { "SignWeave.Build", "SignWeave.Templates" })
+        lock (Gate)
         {
-            var path = Path.Combine(RepoRoot, "src", project, project + ".csproj");
-            await RunDotnetAsync($"pack \"{path}\" -c Release -o \"{FeedDir}\" --artifacts-path \"{artifacts}\" --nologo /p:Version={Version}");
+            _shared ??= new Pack(Path.Combine(Path.GetTempPath(), "signweave-build-e2e-" + Guid.NewGuid()), RepoRoot);
+            _pack = _shared;
+            _users++;
         }
+        await _pack.Packed.Value;
     }
 
     public Task DisposeAsync()
     {
+        string? root = null;
+        lock (Gate)
+        {
+            if (_pack is not null && --_users == 0)
+            {
+                root = _pack.Root;
+                _shared = null;
+            }
+        }
+
         try
         {
-            if (Directory.Exists(WorkRoot))
-                Directory.Delete(WorkRoot, recursive: true);
+            if (root is not null && Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
         }
         catch
         {
             // best effort
         }
         return Task.CompletedTask;
+    }
+
+    /// <summary>One temp root and the pack into its feed, started by the first class that needs it.</summary>
+    private sealed class Pack
+    {
+        public Pack(string root, string repoRoot)
+        {
+            Root = root;
+            Packed = new Lazy<Task>(async () =>
+            {
+                var feed = Path.Combine(root, "local-feed");
+                Directory.CreateDirectory(feed);
+                var artifacts = Path.Combine(root, "artifacts");
+                foreach (var project in new[] { "SignWeave.Build", "SignWeave.Templates" })
+                {
+                    var path = Path.Combine(repoRoot, "src", project, project + ".csproj");
+                    await RunDotnetAsync($"pack \"{path}\" -c Release -o \"{feed}\" --artifacts-path \"{artifacts}\" --nologo /p:Version={Version}");
+                }
+            });
+        }
+
+        public string Root { get; }
+
+        public Lazy<Task> Packed { get; }
     }
 
     /// <summary>
