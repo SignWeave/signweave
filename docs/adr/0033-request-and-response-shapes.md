@@ -272,3 +272,22 @@ Section 2 of the addendum above took the request shape's "may be left out" from 
 
 - **Breaking for callers, though members only become optional:** in a .NET form record such a field moves behind the mandatory fields and becomes nullable, so construction by position shifts arguments (two of one type swap silently); named arguments keep working. A type that is a query object and also a response gets two shapes in the TypeScript family (its query parameter is the `…Input` type). In TypeScript a form or query member accepts `undefined` too.
 - **A form whose fields may all be left out, sent without any:** ASP.NET Core refuses a multipart body without a part (400, "Form section has invalid Content-Disposition value"), and reads an empty `application/x-www-form-urlencoded` body. The .NET client sends that when it has no part. `fetch` sends an empty `FormData` as a multipart body with its closing boundary only, which the server reads (`MissingMemberRoundTripTests`, in Node; browsers were not tested).
+
+## Addendum (2026-12-01): the null-forgiving default is no initializer (#274)
+
+Rule 4 of `IsRequired` makes a member with an initializer optional. `public string Name { get; init; } = default!;`, the usual way to silence the compiler for a member model binding or the serializer fills, has one, so it was optional in every request shape: `name?: string`. The initializer leaves the member `null`, though, and `[ApiController]` validates a reference that may not be null as required.
+
+`NullForgivingBindingTests` asks a hosted backend, under `[ApiController]`, what a request without the key gets:
+
+| The member | JSON body | Query object | Form |
+|---|---|---|---|
+| `string`, an object, a `List<int>`: no initializer, `= default!`, `= null!` | 400 | 400 | 400 |
+| `string` with `= ""` or `= string.Empty`; an object with `= new()`; a list with `= new()` or `= []` | the initializer | the initializer | the initializer |
+| a positional record's `string X = default!` | `null` | `null` | `null` |
+| the same members without nullable annotations | `null` | `null` | `null` |
+
+1. **An initializer that is `null` or `default`, behind null-forgiving operators and parentheses (`default!`, `null!`, `default(string)!`, `(null!)`), on a reference type annotated as never null, does not make the member optional.** `NullabilityAnalyzer.IsRequired` reads it from the syntax; rule 5 then holds, as without an initializer. The member is not explicitly required (`IsExplicitlyRequired` stays false), like a `string` without one.
+2. **This holds for every request shape:** a JSON body, a query object and a form field refuse the missing key alike.
+3. **Unchanged:** an initializer that gives a value, a value type (`int X = default!` is `0`, and #262 applies), a positional parameter's default (the framework does not validate it), and members without nullable annotations, which the client keeps required although the server accepts a missing key: that costs a caller an argument and never a refused request.
+
+- **Breaking** for callers that left such a member out: the request was refused, now the type asks for it.

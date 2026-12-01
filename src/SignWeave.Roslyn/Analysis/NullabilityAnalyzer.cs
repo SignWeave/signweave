@@ -55,8 +55,10 @@ internal static class NullabilityAnalyzer
             return !recordParam.HasExplicitDefaultValue;
         }
 
-        // 4. Initializer in source
-        if (HasInitializer(prop))
+        // 4. Initializer in source, unless it leaves a reference that may not be null at null
+        //    (`= default!`, `= null!`): [ApiController] refuses a request without the key then,
+        //    in a JSON body, a query object and a form alike (#274).
+        if (HasInitializer(prop) && !(IsNonNullableReference(prop.Type) && HasNullInitializer(prop)))
             return false;
 
         // 5. Default: required iff non-nullable
@@ -162,6 +164,40 @@ internal static class NullabilityAnalyzer
             }
         }
         return null;
+    }
+
+    /// <summary>A reference type the nullable context annotates as never null.</summary>
+    private static bool IsNonNullableReference(ITypeSymbol type)
+        => type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.NotAnnotated;
+
+    /// <summary>
+    /// Whether the property's initializer is <c>null</c> or <c>default</c>, behind any number of
+    /// null-forgiving operators and parentheses: <c>= default!</c>, <c>= null!</c>,
+    /// <c>= default(string)!</c>. Such an initializer gives a reference no value (#274).
+    /// </summary>
+    private static bool HasNullInitializer(IPropertySymbol prop)
+    {
+        foreach (var syntaxRef in prop.DeclaringSyntaxReferences)
+        {
+            if (syntaxRef.GetSyntax() is not PropertyDeclarationSyntax { Initializer.Value: { } value })
+                continue;
+
+            while (true)
+            {
+                if (value is PostfixUnaryExpressionSyntax postfix && postfix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.SuppressNullableWarningExpression))
+                    value = postfix.Operand;
+                else if (value is ParenthesizedExpressionSyntax parenthesized)
+                    value = parenthesized.Expression;
+                else
+                    break;
+            }
+
+            return value is DefaultExpressionSyntax
+                || (value is LiteralExpressionSyntax literal
+                    && (literal.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NullLiteralExpression)
+                        || literal.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.DefaultLiteralExpression)));
+        }
+        return false;
     }
 
     private static bool HasInitializer(IPropertySymbol prop)

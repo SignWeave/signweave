@@ -76,7 +76,7 @@ export interface CustomerInput { name: string; note?: string | null; }    // sen
 
 ### What a missing key gets
 
-"Default" is not one thing: what the server does with a member whose key a request leaves out depends on where it reads the member from. For a JSON body System.Text.Json decides, for a query object and a form model binding. Asked of a hosted backend under `[ApiController]` with nullable reference types on, for an `int` member `X` (an object, or a positional record where it says so):
+"Default" is not one thing: what the server does with a member whose key a request leaves out depends on where it reads the member from. For a JSON body System.Text.Json decides, for a query object and a form model binding. Asked of a hosted backend under `[ApiController]` with nullable reference types on, for an `int` member `X` (an object, or a positional record where it says so), and below it for a member of a reference type (`MissingMemberBindingTests`, `NullForgivingBindingTests`):
 
 | The member | JSON body | Query object | Form |
 |---|---|---|---|
@@ -90,6 +90,11 @@ export interface CustomerInput { name: string; note?: string | null; }    // sen
 | `[JsonRequired] int X` | 400 | `0` | `0` |
 | a `string` without an initializer, also a positional parameter | 400 | 400 | 400 |
 | a `string` with an initializer | the initializer | the initializer | the initializer |
+| a `string`, an object or a list with `= default!` or `= null!` | 400 | 400 | 400 |
+| a `string` with `= ""` or `= string.Empty`, an object with `= new()`, a list with `= new()` or `= []` | the initializer | the initializer | the initializer |
+| an object or a list without an initializer | 400 | 400 | 400 |
+| a positional record's parameter `string X = default!` | `null` | `null` | `null` |
+| a `string`, an object or a list without nullable annotations (`#nullable disable`) | `null` | `null` | `null` |
 
 What the generated request type makes of it:
 
@@ -98,6 +103,8 @@ What the generated request type makes of it:
 - **A type that is a JSON body somewhere,** also inside another body, or the argument of a hub method, **is the serializer's in every use:** its members are required as in a body, also where the type is a query object. A form field whose DTO is such a type stays required too.
 - **JSON bodies are unchanged:** a missing value there is its default as well, but a body member keeps the rules of [Optional fields](#optional-fields).
 - **A text that may not be null** (`string X`) stays required everywhere: the framework validates it as required and refuses a request without it, an empty one in a query or a form too.
+- **The null-forgiving default is no value** (#274): a reference that may not be null with `= default!`, `= null!` or `= default(string)!` is null when the key is missing, and the framework refuses that as it refuses a member without an initializer. Such a member is required in a JSON body, a query object and a form. An initializer that gives a value (`= ""`, `= string.Empty`, `= new()`, `= []`) makes the member optional, as any initializer does; so does a positional parameter's default, also `= default!`, which the framework does not validate. A value type is not affected: `int X = default!` is `0`.
+- **Without nullable annotations** nothing is validated, and a missing key is `null` in every source; the client still asks for such a member, which costs a caller an argument and never a refused request.
 - **An explicit `undefined`** is accepted by an optional member of a type that is only a query object, and by an optional form field: `Page?: number | undefined`. The client leaves such a value out of the request, so it is the same as leaving the key out, also under `exactOptionalPropertyTypes`. A body's optional member does not take it: there `JSON.stringify` drops it, and the type says what the server's type says.
 - **.NET:** a member of a query object's record has no constant to default to, so a caller still passes a value, which is what the server would have assumed. A form field of such a member is `int? Copies = null` in the operation's form record, behind the fields that have to be given, and left out when `null`.
 
