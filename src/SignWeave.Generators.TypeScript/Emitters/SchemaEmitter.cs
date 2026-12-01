@@ -84,6 +84,7 @@ internal static class SchemaEmitter
         // A query object's optional member takes an explicit undefined, which the client leaves
         // out like a missing key (#262).
         var boundOnly = TypeShapes.BoundOnly(model);
+        var nonEmpty = QueryObjectFields.NonEmptyFields(model);
 
         foreach (var type in model.Types)
         {
@@ -97,7 +98,7 @@ internal static class SchemaEmitter
                         // A type only hubs use is named with the hubs' policy (ADR 0036).
                         AppendRecord(
                             sb, record, direction, model.Serialization.Of(record).PropertyNaming, typeNames, ownedIds, baseOfVariant, recordsById, enumsById,
-                            acceptsUndefined: direction == TypeDirections.Sent && boundOnly.Contains(record.Id.Value));
+                            acceptsUndefined: direction == TypeDirections.Sent && boundOnly.Contains(record.Id.Value), nonEmpty);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, typeNames);
@@ -143,7 +144,8 @@ internal static class SchemaEmitter
         IReadOnlyDictionary<string, string> baseOfVariant,
         IReadOnlyDictionary<string, RecordType> recordsById,
         IReadOnlyDictionary<string, EnumType> enumsById,
-        bool acceptsUndefined)
+        bool acceptsUndefined,
+        HashSet<(string Record, string Field)> nonEmpty)
     {
         DocComments.Append(sb, record.XmlDoc, record.Obsolete);
 
@@ -170,7 +172,11 @@ internal static class SchemaEmitter
         // where the type is received, and optional as that direction has it (ADR 0033).
         foreach (var field in allFields.Where(f => TypeShapes.IsIn(f, direction)))
         {
-            DocComments.Append(sb, WithBytesNote(field.XmlDoc, field.Type), obsolete: null, indent: "    ");
+            var doc = WithBytesNote(field.XmlDoc, field.Type);
+            // A collection the client refuses empty says so where the caller sees it (#275).
+            if (direction == TypeDirections.Sent && nonEmpty.Contains((record.Id.Value, field.Name)))
+                doc = WithNote(doc, QueryObjectFields.NonEmptyNote);
+            DocComments.Append(sb, doc, obsolete: null, indent: "    ");
             sb.Append("    ").Append(FieldMember(field, direction, propertyNaming, typeNames, ownedIds, enumsById, acceptsUndefined)).AppendLine(";");
         }
 

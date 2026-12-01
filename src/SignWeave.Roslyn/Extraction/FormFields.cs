@@ -23,7 +23,11 @@ internal enum FormFieldKind
 /// after all where the DTO is a JSON body as well, which keeps one statement per type.
 /// </param>
 internal sealed record FormField(
-    string Name, FormFieldKind Kind, ITypeSymbol Type, bool IsRequired, bool IsNullable, IPropertySymbol? Property = null, INamedTypeSymbol? DefaultsIn = null);
+    string Name, FormFieldKind Kind, ITypeSymbol Type, bool IsRequired, bool IsNullable, IPropertySymbol? Property = null, INamedTypeSymbol? DefaultsIn = null)
+{
+    /// <summary>Whether the server refuses a form without the key of this collection (#275).</summary>
+    public bool IsRefusedWithoutKey { get; init; }
+}
 
 /// <summary>
 /// The form an action binds: its fields, whether it takes the whole form (<c>IFormCollection</c>),
@@ -165,8 +169,20 @@ internal static class FormFields
             else if (required && !nullable && LeftAtDefault(property, behavior))
                 // A value form binding leaves at its default when the key is missing (#262).
                 fields.Add(new FormField(name, FormFieldKind.Value, property.Type, false, nullable, property, dto));
+            else if (IsCollection(property.Type))
+            {
+                // A collection is required where the server refuses a form without its key, or
+                // where something asks for it explicitly (#275). Only where the server refuses the
+                // missing key does the client refuse an empty one, which a form cannot carry.
+                var positional = NullabilityAnalyzer.FindPositionalRecordParameter(property, property.ContainingType);
+                var refused = NullabilityAnalyzer.IsRefusedWithoutKey(property, dto, positional, behavior == BindingBehavior.Required);
+                fields.Add(new FormField(name, FormFieldKind.Value, property.Type, required && (explicitly || refused), nullable, property)
+                {
+                    IsRefusedWithoutKey = refused,
+                });
+            }
             else
-                fields.Add(new FormField(name, FormFieldKind.Value, property.Type, required && (explicitly || !IsCollection(property.Type)), nullable, property));
+                fields.Add(new FormField(name, FormFieldKind.Value, property.Type, required, nullable, property));
         }
     }
 

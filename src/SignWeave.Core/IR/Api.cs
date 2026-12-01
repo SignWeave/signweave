@@ -149,6 +149,14 @@ public sealed record RestParameter
 
     public required RestParameterLocation Location { get; init; }
 
+    /// <summary>
+    /// Whether the server refuses a request without the parameter's key (#275): a collection in the
+    /// query with <c>[BindRequired]</c>. A client cannot send an empty collection, which is no key,
+    /// so it refuses an empty one where this is set. Any other collection parameter is an empty one
+    /// without its key.
+    /// </summary>
+    public bool IsRefusedWithoutKey { get; init; }
+
     public bool IsRequired { get; init; }
 
     /// <summary>
@@ -201,6 +209,12 @@ public sealed record RestQueryMember
 
     /// <summary>The members of a nested object; null for a value or a collection of values.</summary>
     public IReadOnlyList<RestQueryMember>? Members { get; init; }
+
+    /// <summary>
+    /// Whether the server refuses a request without the member's key (#275), as on
+    /// <see cref="RestFormField.IsRefusedWithoutKey"/>.
+    /// </summary>
+    public bool IsRefusedWithoutKey { get; init; }
 }
 
 public enum RestParameterLocation
@@ -252,6 +266,16 @@ public sealed record RestFormField
 
     /// <summary>Orthogonal to <see cref="IsRequired"/>, as on <see cref="FieldShape.IsNullable"/>.</summary>
     public bool IsNullable { get; init; }
+
+    /// <summary>
+    /// Whether the server refuses a form without the key (#275): <c>[BindRequired]</c>, or a member
+    /// that is null without its key and that model validation demands (<c>[Required]</c>, a
+    /// reference annotated as never null). A client cannot send an empty collection, which is no
+    /// key, so it refuses an empty one where this is set. Independent of <see cref="IsRequired"/>,
+    /// which says what the client asks for. Set for a collection of values only, the one case a
+    /// client acts on.
+    /// </summary>
+    public bool IsRefusedWithoutKey { get; init; }
 }
 
 /// <summary>

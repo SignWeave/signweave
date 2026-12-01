@@ -89,6 +89,10 @@ internal static class NullabilityAnalyzer
         => Extraction.InheritedAttributes.Of(param).Any(a => Derives(a.AttributeClass, BindRequiredAttribute) || Derives(a.AttributeClass, RequiredAttribute));
 
     private const string BindRequiredAttribute = "Microsoft.AspNetCore.Mvc.ModelBinding.BindRequiredAttribute";
+
+    /// <summary>Whether the parameter has <c>[BindRequired]</c> (or an attribute derived from it), which refuses a request without its key.</summary>
+    public static bool HasBindRequired(IParameterSymbol param)
+        => Extraction.InheritedAttributes.Of(param).Any(a => Derives(a.AttributeClass, BindRequiredAttribute));
     private const string RequiredAttribute = "System.ComponentModel.DataAnnotations.RequiredAttribute";
 
     private static bool Derives(INamedTypeSymbol? type, string baseName)
@@ -164,6 +168,88 @@ internal static class NullabilityAnalyzer
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// Whether model binding refuses a query or a form without the key of the member (#275,
+    /// <c>CollectionBindingTests</c>): <c>[BindRequired]</c> on it, or a member that is null
+    /// without its key and that model validation demands. Null without the key is a property
+    /// without an initializer or with the null-forgiving one, and a positional record's parameter
+    /// without a default; demanded is a member with <c>[Required]</c> or a reference annotated as
+    /// never null. The <c>required</c> modifier demands nothing of model binding.
+    /// <para>
+    /// A property counts as null without its key only where nothing in the source of the bound
+    /// type can have set it: no constructor of the type or of a base sets it or calls a method
+    /// (which might set it), every base's source is at hand, and its getter is the compiler's.
+    /// Otherwise the member may have a value, and nothing is refused.
+    /// </para>
+    /// </summary>
+    /// <param name="prop">The member.</param>
+    /// <param name="boundType">The type model binding creates, which has the member or inherits it.</param>
+    /// <param name="parameter">The constructor's parameter model binding asks instead of the property, or null.</param>
+    /// <param name="bindRequired">Whether <c>[BindRequired]</c> applies to the member.</param>
+    public static bool IsRefusedWithoutKey(IPropertySymbol prop, INamedTypeSymbol boundType, IParameterSymbol? parameter, bool bindRequired)
+    {
+        if (bindRequired)
+            return true;
+        if (!prop.Type.IsReferenceType && prop.Type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+            return false;
+
+        var nullWithoutKey = parameter is not null
+            ? !parameter.HasExplicitDefaultValue
+            : (!HasInitializer(prop) || HasNullInitializer(prop)) && !MayBeSetWithoutKey(prop, boundType);
+        var demanded = HasRequiredAttribute(prop)
+            || (parameter is not null && parameter.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == RequiredAttribute))
+            || IsNonNullableReference(prop.Type);
+        return nullWithoutKey && demanded;
+    }
+
+    /// <summary>
+    /// Whether something in the source can give the property a value before model binding looks
+    /// for its key (#275): a getter of its own, a constructor of the bound type or of a base that
+    /// assigns it or calls a method, or a base whose source is not at hand.
+    /// </summary>
+    private static bool MayBeSetWithoutKey(IPropertySymbol prop, INamedTypeSymbol boundType)
+    {
+        foreach (var reference in prop.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is PropertyDeclarationSyntax declaration
+                && (declaration.ExpressionBody is not null
+                    || declaration.AccessorList?.Accessors.Any(a => a.Body is not null || a.ExpressionBody is not null) == true))
+            {
+                return true;
+            }
+        }
+
+        for (var type = boundType; type is { SpecialType: not SpecialType.System_Object }; type = type.BaseType)
+        {
+            if (type.DeclaringSyntaxReferences.Length == 0)
+                return true;
+            foreach (var constructor in type.InstanceConstructors.Where(c => !c.IsImplicitlyDeclared))
+            {
+                foreach (var reference in constructor.DeclaringSyntaxReferences)
+                {
+                    if (reference.GetSyntax() is not ConstructorDeclarationSyntax syntax)
+                        continue;
+                    SyntaxNode? body = (SyntaxNode?)syntax.Body ?? syntax.ExpressionBody;
+                    if (body is null)
+                        continue;
+                    if (body.DescendantNodesAndSelf().Any(n => n is InvocationExpressionSyntax
+                        || (n is AssignmentExpressionSyntax assignment && Names(assignment.Left, prop.Name))))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+
+        static bool Names(ExpressionSyntax target, string name) => target switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText == name,
+            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax or BaseExpressionSyntax } access => access.Name.Identifier.ValueText == name,
+            _ => false,
+        };
     }
 
     /// <summary>A reference type the nullable context annotates as never null.</summary>

@@ -76,12 +76,13 @@ internal static class ContractsEmitter
                 baseOfVariant.TryAdd(variant.Target.Value, StripUnionSuffix(union.Id.Value));
         }
 
+        var nonEmpty = NonEmptyFields(model, recordsById);
         foreach (var type in model.Types)
         {
             switch (type)
             {
                 case RecordType record:
-                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds, shapes, model);
+                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds, shapes, model, nonEmpty);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, typeNames, model);
@@ -95,6 +96,48 @@ internal static class ContractsEmitter
         return sb.ToString();
     }
 
+    /// <summary>The doc of a collection the client refuses empty (#275), behind the member's own.</summary>
+    private static string WithNonEmptyNote(string? doc)
+    {
+        const string Note = "Must not be empty: an empty collection cannot be sent in a query or a form, and the server requires the key. "
+            + "The client throws an ArgumentException for an empty one.";
+        return string.IsNullOrWhiteSpace(doc) ? Note : doc.TrimEnd() + " " + Note;
+    }
+
+    /// <summary>
+    /// The fields that are a collection the server refuses a query without (#275), as (record id,
+    /// field name): the record an operation names and the record that declares the field.
+    /// </summary>
+    private static HashSet<(string Record, string Field)> NonEmptyFields(Model model, IReadOnlyDictionary<string, RecordType> recordsById)
+    {
+        var found = new HashSet<(string, string)>();
+        void Visit(IReadOnlyList<RestQueryMember> members, TypeRef owner)
+        {
+            foreach (var member in members)
+            {
+                if (member.Members is { } nested)
+                {
+                    Visit(nested, member.Type);
+                    continue;
+                }
+                if (member is not { IsRefusedWithoutKey: true, Type: ListTypeRef or ArrayTypeRef } || owner is not NamedTypeRef named)
+                    continue;
+                for (var id = named.Target.Value; recordsById.TryGetValue(id, out var record); id = record.BaseType?.Value ?? "")
+                {
+                    found.Add((id, member.Field));
+                    if (record.Fields.Any(f => f.Name == member.Field))
+                        break;
+                }
+            }
+        }
+        foreach (var parameter in model.Rest.SelectMany(r => r.Operations).SelectMany(op => op.Parameters))
+        {
+            if (parameter.QueryMembers is { } members)
+                Visit(members, parameter.Type);
+        }
+        return found;
+    }
+
     private static void AppendRecord(
         StringBuilder sb,
         RecordType record,
@@ -104,7 +147,8 @@ internal static class ContractsEmitter
         TypeNameResolver typeNames,
         HashSet<TypeId> ownedIds,
         TypeShapes shapes,
-        Model model)
+        Model model,
+        HashSet<(string Record, string Field)> nonEmpty)
     {
         // A record only hubs use is named with the hubs' policy (ADR 0036).
         var propertyNaming = model.Serialization.Of(record).PropertyNaming;
@@ -181,7 +225,8 @@ internal static class ContractsEmitter
         var firstWithDefault = parameters.Count;
         while (firstWithDefault > 0 && parameters[firstWithDefault - 1].Default is not null)
             firstWithDefault--;
-        DocComment.InsertParameters(sb, parameterDocsAt, parameters.Select(p => (FieldNames.Of(p.Field), p.Field.XmlDoc)).ToList(), indent: "");
+        // A collection the client refuses empty says so where the caller sees it (#275).
+        DocComment.InsertParameters(sb, parameterDocsAt, parameters.Select(p => (FieldNames.Of(p.Field), nonEmpty.Contains((record.Id.Value, p.Field.Name)) ? WithNonEmptyNote(p.Field.XmlDoc) : p.Field.XmlDoc)).ToList(), indent: "");
         var allParameters = parameters
             .Select((p, index) => RenderRecordParameter(p.Field, typeNames, ownedIds, p.Forwarded, propertyNaming, model, index >= firstWithDefault ? p.Default : null))
             .ToList();

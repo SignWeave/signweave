@@ -291,3 +291,31 @@ Rule 4 of `IsRequired` makes a member with an initializer optional. `public stri
 3. **Unchanged:** an initializer that gives a value, a value type (`int X = default!` is `0`, and #262 applies), a positional parameter's default (the framework does not validate it), and members without nullable annotations, which the client keeps required although the server accepts a missing key: that costs a caller an argument and never a refused request.
 
 - **Breaking** for callers that left such a member out: the request was refused, now the type asks for it.
+
+## Addendum (2026-12-01): an empty collection a query or a form has to carry is refused (#275)
+
+A query and a form have no representation for an empty collection: the client leaves the key out, and that is all it can send for "none". `CollectionBindingTests` asks a hosted backend what binds without the key, for arrays, lists, sets and `IEnumerable<int>`:
+
+| The collection | JSON body | Query object | Form | Parameter (`[FromQuery]`, `[FromForm]`) |
+|---|---|---|---|---|
+| may not be null, no initializer | 400 | 400 | 400 | `[]` |
+| with `= []` | `[]` | `[]` | `[]` | — |
+| may be null | `null` | `null` | `null` | `[]` |
+| `[Required]`, `= []` | `[]` | `[]` | `[]` | — |
+| `[Required]`, no initializer | 400 | 400 | 400 | — |
+| `required` modifier, `= []` | 400 | `[]` | `[]` | — |
+| `required` modifier, no initializer | 400 | 400 | 400 | — |
+| `[BindRequired]`, `= []` | `[]` | 400 | 400 | — |
+| without nullable annotations | `null` | `null` | `null` | — |
+| the same with `[Required]` / `[BindRequired]` | 400 / `null` | 400 / 400 | 400 / 400 | — |
+| a positional parameter without / with `= default!` | 400 / `null` | 400 / `null` | 400 / `null` | — |
+
+An empty value (`Ids=`) is refused (400) everywhere; an `IEnumerable<int>` initialised with `[]` keeps the empty array in a query object and a form and drops the values a request sends.
+
+1. **Where the server refuses no key and the client cannot express an empty collection, the client refuses an empty one before the request**, with an error that names the collection: `nonEmpty$`, which `rest-client.ts` declares only where a request needs it, throws a `RangeError` in TypeScript, the .NET client an `ArgumentException` with the parameter's name. That is how an empty path value is refused (ADR 0030), and the precedent decided between this and a type that excludes the empty collection (`[T, ...T[]]`), which no other position uses and which an array a caller computes does not satisfy without a check of its own.
+   - It applies exactly where the server refuses the missing key, to a member of a query object (also a nested one) and a field of a form: `[BindRequired]` on it, or a member that is null without its key (no initializer, the null-forgiving one of #274, a positional parameter without a default) and that model validation demands (`[Required]`, or a type annotated as never null in a nullable context). It counts as null only where nothing in the type's source can have set it: no constructor of the type or a base assigns it or calls a method, its getter is the compiler's, and every base's source is at hand (a constructor that sets it was taken for null, and an empty collection the server accepted was refused). A collection parameter of the action is refused empty only with `[BindRequired]` (`RestParameter.IsRefusedWithoutKey`); otherwise it is an empty one without its key. A client that refused what the server accepts would be wrong in the worst way, so the `required` modifier, `[Required]` with an initializer and members without nullable annotations are not refused.
+   - The extractor records the fact per member and field, as `RestQueryMember.IsRefusedWithoutKey` and `RestFormField.IsRefusedWithoutKey`, set for collections of values (an IR addition: what the client asks for, `IsRequired`, and what the server refuses are two facts, which the shapes of a type cannot tell apart). `NullabilityAnalyzer.IsRefusedWithoutKey` decides it.
+   - The member's doc comment says so (`schema.ts`, the .NET record's `<param>`): it must not be empty, an empty collection cannot be sent in a query or a form, and the server requires the key.
+2. **A form field that is such a collection is required,** as in a query object, where `FormFields` made every collection field of a form optional unless `[BindRequired]` or `[Required]` was on it. A collection field the server accepts without its key stays as it was.
+3. **Where the server accepts no key** (an initializer, a nullable member, a member without nullable annotations, a parameter of the action), nothing changes: the member is optional, or required only where the type asked for it before, the parameter takes an empty collection, and an empty one is not sent.
+4. **No warning:** the backend is healthy, and the refusal names what the caller has to give. A backend that wants "none" as a value gives the member an initializer or makes it nullable; the reference says so.

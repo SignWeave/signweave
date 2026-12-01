@@ -132,6 +132,10 @@ internal static class RestClientEmitter
         // The lookups the methods above call come first in the file.
         var declarations = new StringBuilder();
         lookups.AppendDeclarations(declarations);
+        // Only in a client that needs it (#275), so the others stay as they were. No C# name
+        // has a "$", so neither a parameter nor a schema type can have its name.
+        if (UsesNonEmpty(model))
+            declarations.Append(NonEmptyDeclaration);
         return declarations.Append(sb).ToString();
     }
 
@@ -413,6 +417,37 @@ internal static class RestClientEmitter
         return names.Count == 0 ? "" : "import { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
     }
 
+    /// <summary>
+    /// A collection a query or a form has to carry (#275): a query and a form have no
+    /// representation for an empty one, so the client refuses it before the request, as it
+    /// refuses an empty path value.
+    /// </summary>
+    private const string NonEmptyDeclaration = """
+        /**
+         * A collection a query or a form has to carry, as it is. A query and a form have no
+         * representation for an empty collection: its key would be missing, and the server refuses a
+         * request without it. Throws a RangeError that names the collection for an empty one, and for
+         * none at all, before the request is sent.
+         */
+        function nonEmpty$<T>(name: string, value: readonly T[] | null | undefined): readonly T[] {
+            if (value == null || value.length === 0)
+                throw new RangeError(`The collection '${name}' must not be empty: a query or a form has no representation for an empty one, and the server refuses a request without it.`);
+            return value;
+        }
+
+
+        """;
+
+    /// <summary>Whether a request of the model carries a collection that must not be empty (#275): a member of a query object, a form or an object sent as form fields.</summary>
+    private static bool UsesNonEmpty(Model model)
+    {
+        static bool InMembers(IReadOnlyList<RestQueryMember> members)
+            => members.Any(m => m.Members is { } nested ? InMembers(nested) : QueryObjectFields.MustNotBeEmpty(m));
+        return model.Rest.Any(r => r.Operations.Any(op =>
+            op.Parameters.Any(p => p.IsRefusedWithoutKey || (p.QueryMembers is { } members && InMembers(members)))
+            || (op.Form is { IsRaw: false } form && form.Fields.Any(MustNotBeEmpty))));
+    }
+
     /// <summary>The runtime helpers the path expressions of the model call (ADR 0030), in the order of the import.</summary>
     private static IEnumerable<string> PathHelpers(Model model, TypeNameResolver typeNames)
     {
@@ -613,7 +648,9 @@ internal static class RestClientEmitter
                 ArrayTypeRef array => array.Element,
                 _ => null,
             };
-            sb.Append(element is null ? lookups.Text(member.Type, plainValue) : $"{plainValue}.map((v) => {lookups.Text(element, "v")})");
+            // A collection the server needs is refused empty before the request (#275).
+            var collection = QueryObjectFields.MustNotBeEmpty(member) ? $"nonEmpty$({Quoted(member.Key)}, {plainValue})" : plainValue;
+            sb.Append(element is null ? lookups.Text(member.Type, plainValue) : $"{collection}.map((v) => {lookups.Text(element, "v")})");
             sb.AppendLine(",");
         }
     }
@@ -646,9 +683,11 @@ internal static class RestClientEmitter
             };
             var each = names.FormValue;
             // The value is read once: an expression with ?. is not narrowed by a check of its own.
+            // A collection the server needs is refused empty before the request (#275).
+            var collection = QueryObjectFields.MustNotBeEmpty(member) ? $"({value} == null ? [] : nonEmpty$({key}, {value}))" : $"{value} ?? []";
             sb.AppendLine(element is null
                 ? $"            for (const {each} of [{value}]) if ({each} != null) {data}.append({key}, {lookups.Text(member.Type, each)});"
-                : $"            for (const {each} of {value} ?? []) {data}.append({key}, {lookups.Text(element, each)});");
+                : $"            for (const {each} of {collection}) {data}.append({key}, {lookups.Text(element, each)});");
         }
     }
 
@@ -674,7 +713,9 @@ internal static class RestClientEmitter
             _ => null,
         };
         if (element is not null)
-            return $"{name} == null ? undefined : {name}.map((v) => {lookups.Text(element, "v")})";
+            return p.IsRefusedWithoutKey
+                ? $"{name} == null ? undefined : nonEmpty$({Quoted(p.BinderName ?? p.Name)}, {name}).map((v) => {lookups.Text(element, "v")})"
+                : $"{name} == null ? undefined : {name}.map((v) => {lookups.Text(element, "v")})";
         return $"{name} == null ? undefined : {lookups.Text(p.Type, name)}";
     }
 
@@ -840,10 +881,10 @@ internal static class RestClientEmitter
                     sb.AppendLine($"            for (const {each} of {value} ?? []) {data}.append({key}, {each});");
                     break;
                 case ArrayTypeRef { Element: var element }:
-                    sb.AppendLine($"            for (const {each} of {value} ?? []) {data}.append({key}, {lookups.Text(element, each)});");
+                    sb.AppendLine($"            for (const {each} of {FormCollection(field, key, value)}) {data}.append({key}, {lookups.Text(element, each)});");
                     break;
                 case ListTypeRef { Element: var element }:
-                    sb.AppendLine($"            for (const {each} of {value} ?? []) {data}.append({key}, {lookups.Text(element, each)});");
+                    sb.AppendLine($"            for (const {each} of {FormCollection(field, key, value)}) {data}.append({key}, {lookups.Text(element, each)});");
                     break;
                 default:
                     // A file goes in as is (a File keeps its name); any other value as its string
@@ -858,6 +899,17 @@ internal static class RestClientEmitter
             }
         }
     }
+
+    /// <summary>
+    /// The values of a form field that is a collection: none for a field that may be left out
+    /// and has no value, and a field the server needs refused empty before the request (#275).
+    /// </summary>
+    private static string FormCollection(RestFormField field, string key, string value)
+        => MustNotBeEmpty(field) ? $"nonEmpty$({key}, {value})" : $"{value} ?? []";
+
+    /// <summary>A form field that is a collection of values the server refuses a form without (#275).</summary>
+    private static bool MustNotBeEmpty(RestFormField field)
+        => field.IsRefusedWithoutKey && field.Type is ArrayTypeRef { Element: not BinaryRef } or ListTypeRef;
 
     private static string Key(string name) => TsSyntax.Key(name);
 

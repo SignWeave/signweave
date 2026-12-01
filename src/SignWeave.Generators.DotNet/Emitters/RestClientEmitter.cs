@@ -562,7 +562,7 @@ internal static class RestClientEmitter
                 sb.AppendLine(send);
                 break;
             case RestMethod.Post or RestMethod.Put or RestMethod.Patch when op.Form is not null:
-                AppendFormContent(sb, names, op.Form);
+                AppendFormContent(sb, names, op.Form, model);
                 // The members of an object next to the form's own fields: one form.
                 foreach (var p in formObjects)
                     AppendQueryMembers(sb, "        ", names, CSharpIdentifier.Escape(p.Name), p.Type, p.QueryMembers!, model, content);
@@ -966,7 +966,8 @@ internal static class RestClientEmitter
         }
 
         // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
-        AppendQueryValue(sb, "        ", names, q.BinderName is { } key ? global::System.Uri.EscapeDataString(key) : q.Name, parameter, q.Type, canBeNull: q.IsNullable || !q.IsRequired, model);
+        AppendQueryValue(sb, "        ", names, q.BinderName is { } key ? global::System.Uri.EscapeDataString(key) : q.Name, parameter, q.Type, canBeNull: q.IsNullable || !q.IsRequired, model,
+            refuseEmpty: q.IsRefusedWithoutKey ? (q.BinderName ?? q.Name, q.Name.TrimStart('@')) : null);
     }
 
     /// <summary>
@@ -976,8 +977,10 @@ internal static class RestClientEmitter
     /// <remarks>With <c>form</c>, the members are added to that form content as fields (#230), not to the query.</remarks>
     private static void AppendQueryMembers(
         StringBuilder sb, string indent, RestMethodNames names, string holder, TypeRef owner, IReadOnlyList<RestQueryMember> members, Model model,
-        string? form = null)
+        string? form = null, string? parameter = null)
     {
+        // The parameter an ArgumentException names: the one the object is passed in.
+        parameter ??= holder;
         sb.AppendLine($"{indent}if ({holder} is not null)");
         sb.AppendLine($"{indent}{{");
         foreach (var member in members)
@@ -986,7 +989,7 @@ internal static class RestClientEmitter
             var value = holder + "." + CSharpIdentifier.Escape(FieldNames.Of(owner, member.Field, model));
             if (member.Members is { } nested)
             {
-                AppendQueryMembers(sb, indent + "    ", names, value, member.Type, nested, model, form);
+                AppendQueryMembers(sb, indent + "    ", names, value, member.Type, nested, model, form, parameter);
                 continue;
             }
 
@@ -994,7 +997,8 @@ internal static class RestClientEmitter
             var canBeNull = member.IsNullable || !UrlValue.IsValueType(member.Type, model);
             AppendQueryValue(
                 sb, indent + "    ", names, global::System.Uri.EscapeDataString(member.Key), value, member.Type, canBeNull, model,
-                form is null ? null : (form, member.Key));
+                form is null ? null : (form, member.Key),
+                MustNotBeEmpty(member) ? (member.Key, parameter.TrimStart('@')) : null);
         }
         sb.AppendLine($"{indent}}}");
     }
@@ -1009,7 +1013,7 @@ internal static class RestClientEmitter
     /// </remarks>
     private static void AppendQueryValue(
         StringBuilder sb, string indent, RestMethodNames names, string key, string value, TypeRef type, bool canBeNull, Model model,
-        (string Content, string Key)? formField = null)
+        (string Content, string Key)? formField = null, (string Name, string Parameter)? refuseEmpty = null)
     {
         const string Escape = "global::System.Uri.EscapeDataString";
         if (canBeNull)
@@ -1038,9 +1042,40 @@ internal static class RestClientEmitter
         // expects repeated keys and does not split comma-joined values. An empty collection
         // adds no pair; a null element adds an empty value.
         var text = elementNullable ? UrlValue.TextOrEmpty(names.Item, element, model) : UrlValue.Text(names.Item, element, model);
+        if (refuseEmpty is var (name, parameter))
+        {
+            // A collection the server needs is refused empty before the request (#275).
+            var open = canBeNull ? indent[..^4] : indent;
+            if (canBeNull)
+            {
+                sb.AppendLine($"{open}{{");
+            }
+            sb.AppendLine($"{indent}{RefuseEmpty(value, name, parameter)}");
+            sb.AppendLine($"{indent}foreach (var {names.Item} in {value})");
+            sb.AppendLine($"{indent}    {Add(text)}");
+            if (canBeNull)
+                sb.AppendLine($"{open}}}");
+            return;
+        }
         sb.AppendLine($"{indent}foreach (var {names.Item} in {value})");
         sb.AppendLine($"{indent}    {Add(text)}");
     }
+
+    /// <summary>
+    /// The statement that refuses an empty collection a query or a form has to carry (#275): it
+    /// has no representation there, and the server refuses a request without its key.
+    /// </summary>
+    private static string RefuseEmpty(string value, string name, string parameter, bool orNull = false)
+        => $"if ({(orNull ? value + " is null || " : "")}!global::System.Linq.Enumerable.Any({value})) throw new global::System.ArgumentException("
+           + CSharpLiteral.String($"The collection '{name}' must not be empty: a query or a form has no representation for an empty one, and the server refuses a request without it.")
+           + $", {CSharpLiteral.String(parameter)});";
+
+    /// <summary>
+    /// Whether the member is a collection the request has to carry (#275): the server refuses a
+    /// request without its key, which is all an empty collection would be in a query or a form.
+    /// </summary>
+    private static bool MustNotBeEmpty(RestQueryMember member)
+        => member is { IsRefusedWithoutKey: true, Type: ListTypeRef or ArrayTypeRef };
 
     /// <summary>
     /// Sets the header of a header parameter on the request (#240): the value's text as model
@@ -1359,7 +1394,7 @@ internal static class RestClientEmitter
     }
 
     /// <summary>Builds the multipart content: one part per form key, in declaration order; a raw form as given.</summary>
-    private static void AppendFormContent(StringBuilder sb, RestMethodNames names, RestForm form)
+    private static void AppendFormContent(StringBuilder sb, RestMethodNames names, RestForm form, Model model)
     {
         var (content, item) = (names.Content, names.Item);
         if (form.IsRaw)
@@ -1383,7 +1418,24 @@ internal static class RestClientEmitter
                     sb.AppendLine($"        if ({value} is not null) foreach (var {item} in {value}) {item}.AddTo({content}, {key});");
                     break;
                 case ArrayTypeRef or ListTypeRef:
-                    sb.AppendLine($"        if ({value} is not null) foreach (var {item} in {value}) if ({item} is not null) {content}.Add({string.Format(text, item)}, {key});");
+                    // An element that cannot be null needs no check, which would not compile (#275).
+                    var (element, elementNullable) = field.Type switch
+                    {
+                        ListTypeRef list => (list.Element, list.ElementNullable),
+                        ArrayTypeRef array => (array.Element, array.ElementNullable),
+                        _ => throw new InvalidOperationException(),
+                    };
+                    var each = elementNullable || !UrlValue.IsValueType(element, model) ? $"if ({item} is not null) " : "";
+                    if (field.IsRefusedWithoutKey)
+                    {
+                        // A collection the server needs is refused empty before the request (#275).
+                        sb.AppendLine($"        {RefuseEmpty(value, field.Name, names.Form.TrimStart('@'), orNull: true)}");
+                        sb.AppendLine($"        foreach (var {item} in {value}) {each}{content}.Add({string.Format(text, item)}, {key});");
+                    }
+                    else
+                    {
+                        sb.AppendLine($"        if ({value} is not null) foreach (var {item} in {value}) {each}{content}.Add({string.Format(text, item)}, {key});");
+                    }
                     break;
                 default:
                     sb.Append("        ");

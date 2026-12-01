@@ -1998,6 +1998,7 @@
                 $type: PrimitiveRef,
                 Kind: String
               },
+              IsRefusedWithoutKey: false,
               IsRequired: true,
               IsNullable: false,
               MembersInForm: false
@@ -2085,7 +2086,8 @@
                   $type: BinaryRef
                 },
                 IsRequired: true,
-                IsNullable: false
+                IsNullable: false,
+                IsRefusedWithoutKey: false
               },
               {
                 Name: title,
@@ -2094,7 +2096,8 @@
                   Kind: String
                 },
                 IsRequired: false,
-                IsNullable: true
+                IsNullable: true,
+                IsRefusedWithoutKey: false
               }
             ],
             IsRaw: false
@@ -2156,7 +2159,8 @@
                   Kind: String
                 },
                 IsRequired: false,
-                IsNullable: false
+                IsNullable: false,
+                IsRefusedWithoutKey: false
               },
               {
                 Name: attachment,
@@ -2164,7 +2168,8 @@
                   $type: BinaryRef
                 },
                 IsRequired: true,
-                IsNullable: false
+                IsNullable: false,
+                IsRefusedWithoutKey: false
               },
               {
                 Name: tags,
@@ -2178,7 +2183,8 @@
                   Shape: List
                 },
                 IsRequired: false,
-                IsNullable: false
+                IsNullable: false,
+                IsRefusedWithoutKey: false
               }
             ],
             IsRaw: false
@@ -2243,7 +2249,8 @@
                   ElementNullable: false
                 },
                 IsRequired: false,
-                IsNullable: false
+                IsNullable: false,
+                IsRefusedWithoutKey: false
               }
             ],
             IsRaw: false
@@ -2395,6 +2402,7 @@
                 $type: PrimitiveRef,
                 Kind: Guid
               },
+              IsRefusedWithoutKey: false,
               IsRequired: true,
               IsNullable: false,
               MembersInForm: false
@@ -2485,6 +2493,7 @@
                 $type: PrimitiveRef,
                 Kind: Guid
               },
+              IsRefusedWithoutKey: false,
               IsRequired: true,
               IsNullable: false,
               MembersInForm: false
@@ -2550,6 +2559,7 @@
                 $type: PrimitiveRef,
                 Kind: Guid
               },
+              IsRefusedWithoutKey: false,
               IsRequired: true,
               IsNullable: false,
               MembersInForm: false
@@ -2593,6 +2603,7 @@
                 Kind: Int32
               },
               Location: Query,
+              IsRefusedWithoutKey: false,
               IsRequired: false,
               IsNullable: false,
               DefaultValue: 20,
@@ -2605,6 +2616,7 @@
                 Kind: String
               },
               Location: Query,
+              IsRefusedWithoutKey: false,
               IsRequired: false,
               IsNullable: true,
               MembersInForm: false
@@ -2728,6 +2740,7 @@
                 $type: PrimitiveRef,
                 Kind: String
               },
+              IsRefusedWithoutKey: false,
               IsRequired: true,
               IsNullable: false,
               MembersInForm: false
@@ -2804,6 +2817,7 @@
                 $type: PrimitiveRef,
                 Kind: String
               },
+              IsRefusedWithoutKey: false,
               IsRequired: true,
               IsNullable: false,
               MembersInForm: false
@@ -2846,6 +2860,7 @@
                 $type: PrimitiveRef,
                 Kind: String
               },
+              IsRefusedWithoutKey: false,
               IsRequired: false,
               IsNullable: true,
               MembersInForm: false
@@ -2965,6 +2980,7 @@
                 $type: PrimitiveRef,
                 Kind: Guid
               },
+              IsRefusedWithoutKey: false,
               IsRequired: true,
               IsNullable: false,
               MembersInForm: false
@@ -3008,6 +3024,7 @@
                 Kind: Int32
               },
               Location: Query,
+              IsRefusedWithoutKey: false,
               IsRequired: false,
               IsNullable: false,
               DefaultValue: 20,
@@ -3020,6 +3037,7 @@
                 Kind: String
               },
               Location: Query,
+              IsRefusedWithoutKey: false,
               IsRequired: false,
               IsNullable: true,
               MembersInForm: false

@@ -338,7 +338,17 @@ internal static class QueryObjects
                 readKeys.Add(key);
                 Require();
                 if (inClient)
-                    members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = typeRef, IsNullable = nullable });
+                {
+                    members.Add(new RestQueryMember
+                    {
+                        Field = property.Name,
+                        Key = key,
+                        Type = typeRef,
+                        IsNullable = nullable,
+                        // An empty collection is no key, which the server may refuse (#275).
+                        IsRefusedWithoutKey = NullabilityAnalyzer.IsRefusedWithoutKey(property, type, parameter, behavior == BindingBehavior.Required),
+                    });
+                }
             }
             else if (ObjectType(property.Type, registry) is { TypeKind: TypeKind.Struct })
             {

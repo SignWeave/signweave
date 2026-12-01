@@ -712,17 +712,23 @@ internal static class RestExtractor
                 isQueryObject: queryObject is not null,
                 appResponses.InvalidModelState);
 
+            var parameterType = isText ? new PrimitiveRef(PrimitiveKind.String) : TypeRefBuilder.Build(param.Type, registry);
             parameters.Add(new RestParameter
             {
                 Name = param.Name,
                 BinderName = binderName == param.Name ? null : binderName,
-                Type = isText ? new PrimitiveRef(PrimitiveKind.String) : TypeRefBuilder.Build(param.Type, registry),
+                Type = parameterType,
                 Location = location.Value,
                 // [BindRequired] and [Required] ask for a value whatever the C# default (#242).
                 // A null is not sent, so a value that must be sent has no null in the client.
                 IsRequired = (NullabilityAnalyzer.IsRequired(param) || NullabilityAnalyzer.IsExplicitlyRequired(param)) && !forbiddenHeader,
                 IsNullable = NullabilityAnalyzer.IsNullable(param) && !NullabilityAnalyzer.IsExplicitlyRequired(param),
                 DefaultValue = param.HasExplicitDefaultValue ? param.ExplicitDefaultValue : null,
+                // A collection parameter is an empty one without its key, unless [BindRequired]
+                // demands the key (#275): only then is an empty one, which is no key, refused.
+                IsRefusedWithoutKey = location == RestParameterLocation.Query && queryObject is null
+                    && parameterType is ArrayTypeRef or ListTypeRef
+                    && NullabilityAnalyzer.HasBindRequired(param),
             });
         }
 
@@ -976,6 +982,7 @@ internal static class RestExtractor
                         },
                         IsRequired = f.IsRequired,
                         IsNullable = f.IsNullable,
+                        IsRefusedWithoutKey = f.IsRefusedWithoutKey,
                     };
                     // Required after all where the DTO is a JSON body as well (#262).
                     if (f.DefaultsIn is { } dto)

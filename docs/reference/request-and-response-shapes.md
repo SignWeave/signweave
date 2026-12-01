@@ -93,6 +93,22 @@ export interface CustomerInput { name: string; note?: string | null; }    // sen
 | a `string`, an object or a list with `= default!` or `= null!` | 400 | 400 | 400 |
 | a `string` with `= ""` or `= string.Empty`, an object with `= new()`, a list with `= new()` or `= []` | the initializer | the initializer | the initializer |
 | an object or a list without an initializer | 400 | 400 | 400 |
+| a collection that may be `null` (`int[]?`, `List<int>?`, `HashSet<int>?`, `IEnumerable<int>?`) | `null` | `null` | `null` |
+| an array, a list, a set, an `IEnumerable<int>` without an initializer | 400 | 400, and an empty one cannot be sent (below) | 400, the same |
+| the same with `= []` | `[]` | `[]` | `[]` |
+| a list with `[Required]` and `= []` | `[]` | `[]` | `[]` |
+| a list with `[Required]`, no initializer | 400 | 400 | 400 |
+| a list with the `required` modifier and `= []` | 400 | `[]` | `[]` |
+| a list with the `required` modifier, no initializer | 400 | 400 | 400 |
+| a list with `[BindRequired]` and `= []` | `[]` | 400 | 400 |
+| a list or an array without nullable annotations | `null` | `null` | `null` |
+| the same with `[Required]` | 400 | 400 | 400 |
+| the same with `[BindRequired]` | `null` | 400 | 400 |
+| a positional record's `List<int> X` / `List<int> X = default!` | 400 / `null` | 400 / `null` | 400 / `null` |
+| a list a constructor sets (`public C() { X = []; }`), also a base's constructor, also through a method it calls | `[]` | `[]` | `[]` |
+| a list with a getter of its own (`get => _x ??= []`) | `[]` | `[]` | `[]` |
+| a collection parameter with `[BindRequired]` / with `[Required]` | | 400 / `[]` | |
+| a collection parameter of the action (`[FromQuery] int[] ids`, also `int[]?`, also `[FromForm]`) | | `[]` | `[]` |
 | a positional record's parameter `string X = default!` | `null` | `null` | `null` |
 | a `string`, an object or a list without nullable annotations (`#nullable disable`) | `null` | `null` | `null` |
 
@@ -104,6 +120,7 @@ What the generated request type makes of it:
 - **JSON bodies are unchanged:** a missing value there is its default as well, but a body member keeps the rules of [Optional fields](#optional-fields).
 - **A text that may not be null** (`string X`) stays required everywhere: the framework validates it as required and refuses a request without it, an empty one in a query or a form too.
 - **The null-forgiving default is no value** (#274): a reference that may not be null with `= default!`, `= null!` or `= default(string)!` is null when the key is missing, and the framework refuses that as it refuses a member without an initializer. Such a member is required in a JSON body, a query object and a form. An initializer that gives a value (`= ""`, `= string.Empty`, `= new()`, `= []`) makes the member optional, as any initializer does; so does a positional parameter's default, also `= default!`, which the framework does not validate. A value type is not affected: `int X = default!` is `0`.
+- **An empty collection has no representation in a query or a form** (#275): it is no key, and that is all a client can send for it. The server refuses a query or a form without the key of a collection exactly where `[BindRequired]` is on it, or where it is null without the key and model validation demands it (`[Required]`, or a type that may not be null in a nullable context). The client counts a collection as null without its key **only when nothing in the type's source can have set it**: no initializer (or the null-forgiving one), no constructor of the type or of a base that sets it or calls a method, no getter of its own, and every base's source at hand; a positional parameter without a default as well. A collection parameter of the action is refused empty only with `[BindRequired]`. There the member is required, also in a form, its doc comment says that it must not be empty, and the client refuses an empty one before the request with an error that names it, as it refuses an empty path value: a `RangeError` in TypeScript (`The collection 'Ids' must not be empty: …`), an `ArgumentException` naming the parameter in .NET. Everywhere else the server accepts no key (an initializer, also with `[Required]` or the `required` modifier, a nullable member, a member without nullable annotations, a parameter of the action), and an empty collection is simply not sent; the `required` modifier and `[Required]` keep the member required in the type, but an empty one is accepted. An `IEnumerable<T>` initialised with `[]` keeps that empty array in a query object and a form and drops the values a request sends: model binding cannot add to it; use a list or an array there.
 - **Without nullable annotations** nothing is validated, and a missing key is `null` in every source; the client still asks for such a member, which costs a caller an argument and never a refused request.
 - **An explicit `undefined`** is accepted by an optional member of a type that is only a query object, and by an optional form field: `Page?: number | undefined`. The client leaves such a value out of the request, so it is the same as leaving the key out, also under `exactOptionalPropertyTypes`. A body's optional member does not take it: there `JSON.stringify` drops it, and the type says what the server's type says.
 - **.NET:** a member of a query object's record has no constant to default to, so a caller still passes a value, which is what the server would have assumed. A form field of such a member is `int? Copies = null` in the operation's form record, behind the fields that have to be given, and left out when `null`.
