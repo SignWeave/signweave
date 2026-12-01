@@ -2,6 +2,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SignWeave.Cli.Cli;
+using SignWeave.Cli.Diagnostics;
 using SignWeave.Config;
 using SignWeave.Roslyn.Extraction;
 
@@ -60,6 +61,10 @@ internal static class InspectCommand
             else
                 WriteText(explanations, options.ExplainFilter, stdout);
             return 0;
+        }
+        catch (UnreadableBackendException ex)
+        {
+            return BackendErrors.Report(ex, stderr);
         }
         catch (Exception ex)
         {

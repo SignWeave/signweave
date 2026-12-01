@@ -85,7 +85,7 @@ public sealed class GenerateLoadDiagnosticsTests : IDisposable
         var (exit, stderr) = await GenerateAsync(project);
 
         Assert.Contains("error SW9001: Backend.csproj: ", stderr);
-        Assert.Equal(1, exit);
+        Assert.Equal(3, exit);
     }
 
     private string OutDir() => Path.Combine(_root, "out");

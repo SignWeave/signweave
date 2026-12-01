@@ -103,6 +103,10 @@ internal static class GenerateCommand
 
             return 0;
         }
+        catch (UnreadableBackendException ex)
+        {
+            return BackendErrors.Report(ex, stderr);
+        }
         catch (Exception ex)
         {
             stderr.WriteLine("error: " + ex.Message);
@@ -306,10 +310,15 @@ internal static class GenerateCommand
             stderr.WriteLine($"error {rejected}");
         foreach (var stale in gate.Stale)
         {
-            // An info is not checked against the baseline, so its entry is no stale warning (ADR 0039).
-            stderr.WriteLine(DiagnosticCatalog.All.Any(d => d.Code == stale.Code && d.Severity == DiagnosticSeverity.Info)
-                ? $"info: warnings baseline entry '{stale.Code} {stale.Subject}' is for an info, which needs no baseline entry; remove it."
-                : $"info: warnings baseline entry '{stale.Code} {stale.Subject}' no longer occurs; remove it or run with --update-warnings-baseline.");
+            // An info is not checked against the baseline, so its entry is no stale warning (ADR 0039);
+            // an error fails the run before the baseline is read (#260).
+            var severity = DiagnosticCatalog.All.FirstOrDefault(d => d.Code == stale.Code)?.Severity;
+            stderr.WriteLine(severity switch
+            {
+                DiagnosticSeverity.Info => $"info: warnings baseline entry '{stale.Code} {stale.Subject}' is for an info, which needs no baseline entry; remove it.",
+                DiagnosticSeverity.Error => $"info: warnings baseline entry '{stale.Code} {stale.Subject}' is for an error, which no baseline accepts; remove it.",
+                _ => $"info: warnings baseline entry '{stale.Code} {stale.Subject}' no longer occurs; remove it or run with --update-warnings-baseline.",
+            });
         }
 
         if (!gate.Failed)

@@ -19,6 +19,13 @@ public enum DiagnosticSeverity
     /// baseline entry. MSBuild logs it as a message.
     /// </summary>
     Info,
+
+    /// <summary>
+    /// The backend cannot be loaded or compiled well enough to trust a client of it (#260): the run
+    /// fails and writes nothing. Neither a flag nor a baseline accepts it; MSBuild logs it as an
+    /// error with its code.
+    /// </summary>
+    Error,
 }
 
 /// <summary>
@@ -40,6 +47,9 @@ public sealed record SignWeaveDiagnostic(DiagnosticDescriptor Descriptor, string
 
     /// <summary>Whether it is an info, which never fails a run (<see cref="DiagnosticSeverity.Info"/>).</summary>
     public bool IsInfo => Descriptor.Severity == DiagnosticSeverity.Info;
+
+    /// <summary>Whether it is an error, which fails every run (<see cref="DiagnosticSeverity.Error"/>).</summary>
+    public bool IsError => Descriptor.Severity == DiagnosticSeverity.Error;
 
     /// <summary><c>Subject: Message</c>, without the code.</summary>
     public string Text => $"{Subject}: {Message}";

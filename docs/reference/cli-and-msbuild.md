@@ -79,7 +79,14 @@ signweave inspect --explain [<symbol>] --project <csproj> [--target <name>] [--c
 | `--check` | Writes nothing. Compares the output directory with what the run would write. |
 | `-h`, `--help` | Prints the usage. |
 
-- **Exit codes:** `0` when the run succeeded, `1` when it failed (an error, a rejected warning, a difference under `--check`), `2` for a command line that cannot be read; the usage is then printed.
+- **Exit codes** ([ADR 0021](../adr/0021-diagnostics-with-stable-codes.md#addendum-2026-12-01-a-backend-that-cannot-be-read-fails-with-exit-code-3-260)), for `generate`, `generate --check` and `inspect`:
+
+  | Code | Meaning |
+  |---|---|
+  | `0` | The run succeeded; under `--check`, the output is up to date. |
+  | `1` | The run failed: a difference under `--check`, a rejected warning, a configuration error, a name collision, a `--project` or `--config` file that does not exist. |
+  | `2` | The command line cannot be read; the usage is printed. |
+  | `3` | The backend cannot be read: it prints `error SW9xxx: …` lines (`SW9001`, `SW9003` to `SW9006`) and no file list, also under `--check`. |
 - **Output:** one line `wrote <path>` per generated file and `deleted <path>` per stale file on stdout. Warnings and errors go to stderr.
 - **Every file is written on every run.** The run has no cache; the same input gives byte-identical files.
 - **A target is called a consumer in some messages** and in [ADR 0022](../adr/0022-config-consumers-and-key-validation.md). It is the same thing: one generated client with its adapter, its filters and its output.
@@ -101,11 +108,12 @@ Without an installed tool, inside a SignWeave checkout, the same arguments go to
 
 The generator reads the backend's source, not its compiled assemblies. It loads the project, and every project it references, the way an IDE does (a design-time build through `MSBuildWorkspace`), with the project's default build configuration:
 
-- **A restore is needed, a build is not.** `dotnet restore`, or any `dotnet build`, which restores first, writes the package assets the design-time build resolves package references from (`obj/project.assets.json`). The referenced projects are read from their source too, so none of them has to be compiled.
+- **A restore is needed, a build is not.** `dotnet restore`, or any `dotnet build`, which restores first, writes the package assets the design-time build resolves package references from (`obj/project.assets.json`). The referenced projects are read from their source too, so none of them has to be compiled, except a generator project of the solution (a `ProjectReference` with `OutputItemType="Analyzer"`): its generator runs from its built assembly, so build the solution once, or at least that project. Until then the run cannot load it (warning `SW9008`) and does not have what it generates.
 - **The configuration that is read is `Debug`,** the default; there is no option for another. A `Release` build is enough all the same: the assets of a restore are the same for every configuration. Code under `#if DEBUG` is read and code under `#if RELEASE` is not, and a project that chooses sources or references by configuration is read as in `Debug`.
 - **A change to the source is read without a build.** The next run sees it, also where only an older `Release` build exists.
-- **Without a restore** the run still writes a client, but the types of the backend's packages are not resolved (a reference to one is reported as not extracted, `SW4002`), so the client can be wrong without a warning that says why. A restore before the run avoids it.
-- **`SignWeave.Build`** loads the backend with the same loader, so the same holds there, whatever configuration the client project is built in.
+- **Without a restore the run fails.** The types of the backend's packages and of the projects behind its project references do not resolve then, and a client of it would be wrong without a sign (a DTO without its inherited members, a member typed `unknown`). The run reports error `SW9003` (compiler errors) or `SW9004` (a type the client reads that does not resolve: a base type, a member's type, an enum's converter), says to run `dotnet restore <project>`, writes nothing and exits with 3.
+- **The backend has to compile.** A compiler error in the backend or a project it references (`SW9003`, with the first errors and their files and lines), a missing referenced C# project (`SW9001`), a project without sources, the backend or a referenced one (`SW9005`), and an SDK that MSBuild cannot find (`SW9006`) fail the run the same way. The `Debug` configuration is compiled, so a backend that compiles only in `Release` fails. Warnings, also those the backend makes errors with `TreatWarningsAsErrors`, do not. A source generator SignWeave cannot load (built for a newer compiler, such as the .NET 11 SDK's Razor generator, or a generator project that was not built) and a referenced F# or Visual Basic project are warnings (`SW9008`, `SW9009`): no compiler error of the projects concerned stops the run, because none can be told apart from the missing generated code; `dotnet build` is the judge. See [When a backend cannot be read](../diagnostics.md#when-a-backend-cannot-be-read).
+- **`SignWeave.Build`** loads the backend with the same loader, so the same holds there, whatever configuration the client project is built in; an error is a build error with its code. Restoring the client project does not restore the backend: restore or build the backend first.
 
 What was measured: a backend with a referenced class library, a package reference and an action under `#if DEBUG` and one under `#if RELEASE`, generated after a restore, after a `Release` build only (from clean `bin` and `obj` folders), and after a source change without a new build. Each run read the library from its source and the `Debug` action, never the `Release` one.
 
@@ -153,7 +161,7 @@ With a pattern in `operations.queries` the last line would read `query (POST): T
 
 The line names the kind, the HTTP method and the rule: the method's default, `[ClientQuery]` or `[ClientMutation]` with its file and line, or the `operations` pattern. An action of a base class is classified once per controller that serves it, and the line names that controller (`query (GET under MyApp.Api.ItemsController): …`). In the JSON, such an action has `operations`, a list of `{ controller, method, kind, rule, because }` with `pattern` and `location` where they apply; `rule` is `Default`, `Attribute:ClientQuery`, `Attribute:ClientMutation`, `Config:Queries` or `Config:Mutations`. `--explain` finds an action also by the name an `operations` pattern gives it, the controller that serves it and the method (`--explain ItemsController.Search` for a `Search` that `ItemsController` has from a base class).
 
-What the report does not list is not read as one of these: a method without a route (conventional routing is not read) or that is not public, a class SignWeave does not read as a controller or a hub, a type no action or hub method reaches. The exit code is `0`, also when nothing matches, and `1` for an error such as a missing project or a name collision.
+What the report does not list is not read as one of these: a method without a route (conventional routing is not read) or that is not public, a class SignWeave does not read as a controller or a hub, a type no action or hub method reaches. The exit code is `0`, also when nothing matches, `1` for an error such as a missing project or a name collision, and `3` for a backend that cannot be read (`SW9xxx` errors, as for `generate`).
 
 ## MSBuild (`SignWeave.Build`)
 
@@ -244,7 +252,7 @@ You can list multiple `<SignWeaveBackend>` items — one client csproj can emit 
 - **Content, not times:** a file that is added, deleted, renamed, or changed (also one with an old time, from a branch switch or an archive) changes the fingerprint; a file only touched does not. A generated file that was deleted or edited by hand is generated again. Hashing costs little: about 5 ms for the sample backend, 55 ms for a backend of 500 files (2.7 MB); listing the projects' items takes longer, under a second for the sample.
 - **Still needs `--no-incremental`** (or `-t:Rebuild`): a change the fingerprint does not see, which are environment variables and global properties the backend is evaluated with, a file imported other than the nearest `Directory.Build.*` (an explicit `<Import>` of a parent's, a `.props` elsewhere), and an assets file outside `obj/`.
 - **Warnings:** the generator's warnings are kept in `obj/<Project>.signweave.warnings`, and every build logs them, also one that skips generating. So a warning is reported until the backend changes, and a warning made an error (`MSBuildWarningsAsErrors`, `-warnaserror`) fails every build, not only the one that generated.
-- **A failed run** (an error) writes no stamp, so the next build runs again.
+- **A failed run** (an error, such as a backend that is not restored, `SW9003`/`SW9004`) writes no stamp and no generated file, so the next build runs again and fails again until the backend is fixed.
 - **`dotnet clean`** deletes the stamp, the fingerprint and the warnings, never the generated files. The next build generates.
 - **Design-time builds** (Visual Studio, Rider) do not generate. Visual Studio's fast up-to-date check gets the inputs and the fingerprint as `UpToDateCheckInput` and the stamp as `UpToDateCheckBuilt`, in their own set `SignWeave`: an edit of a backend file makes it build the project.
 - **Visual Studio's MSBuild** runs on .NET Framework; the tasks are declared with `Runtime="NET"` (MSBuild 18), so they run in a .NET task host there.
@@ -270,7 +278,7 @@ dotnet build path/to/Backend.csproj
 signweave generate --project path/to/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline --check
 ```
 
-`--check` extracts and generates as usual, but writes nothing: no generated file, no manifest, and it deletes nothing. It compares what the run would write with the output folder, and exits with 1 when a file differs. Each differing file is one line on stdout, with its full path (shortened here):
+`--check` extracts and generates as usual, but writes nothing: no generated file, no manifest, and it deletes nothing. It compares what the run would write with the output folder, and exits with 1 when a file differs, with 3 when the backend cannot be read. Each differing file is one line on stdout, with its full path (shortened here):
 
 ```
 changed path/to/generated/rest-client.ts
@@ -284,7 +292,7 @@ error: 3 generated file(s) out of date (1 changed, 1 missing, 1 stale); nothing 
 - The manifest is checked like a generated file. A folder without one, or no folder at all, is a difference, not an error.
 - With several targets in `signweave.yaml`, each is checked against its own `output`, and one difference anywhere fails the run.
 - The warnings policy applies as in a normal run and fails first. `--check` can't be combined with `--update-warnings-baseline`, because a check writes nothing.
-- **Restore first.** The generator reads the backend and its referenced projects from their source, and their packages from the restore's assets ([what has to exist before a run](#what-has-to-exist-before-a-run)).
+- **Restore first.** The generator reads the backend and its referenced projects from their source, and their packages from the restore's assets ([what has to exist before a run](#what-has-to-exist-before-a-run)). A backend that is not restored or does not compile fails the check with its `SW9xxx` errors, before anything is compared: neither `up to date` nor a list of files.
 - **The same tool version as locally.** A generated file names the version that wrote it in its first line, so another version is a difference. Pin it, for example as a local tool in `.config/dotnet-tools.json`. When every differing file differs only in that line, the files are marked `(only the line that names the tool version)` and the run says so.
 - **Line endings.** Generated files have LF, and the check compares the bytes. A file that git checked out with CRLF (`core.autocrlf`) is a difference, marked `(only line endings: CRLF on disk, LF generated)`. A `.gitattributes` line such as `path/to/generated/** text eol=lf` keeps the files as written.
 - `--check` is a CLI flag. `SignWeave.Build` has no counterpart.

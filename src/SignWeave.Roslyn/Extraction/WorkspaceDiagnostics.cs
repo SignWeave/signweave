@@ -56,6 +56,20 @@ internal static partial class WorkspaceDiagnostics
         {
             if (diagnostic.Kind == WorkspaceDiagnosticKind.Failure)
             {
+                // A referenced F# or Visual Basic project: the workspace does not read its language,
+                // and its types are unknown to the run, which says so and goes on (#260).
+                if (ProjectFileName().Match(diagnostic.Message) is { Success: true } projectFile
+                    && !projectFile.Value.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Add(new SignWeaveDiagnostic(
+                        DiagnosticCatalog.ProjectLanguageNotRead,
+                        projectFile.Value,
+                        "The backend references a project in a language the generator does not read, so the types of that project are unknown to the run: "
+                        + "a reference to one of them is the any-type (SW4002), and the compiler errors that its missing types cause do not stop the run (SW9008). "
+                        + "Move the types the client needs into a C# project. The workspace said: " + diagnostic.Message));
+                    continue;
+                }
+
                 // Without a loaded project to check, a failure stays one.
                 if (failures[diagnostic] is { } project && cleanBuilds[project.Path])
                     continue;

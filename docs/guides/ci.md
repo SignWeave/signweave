@@ -56,7 +56,7 @@ error: 3 generated file(s) out of date (1 changed, 1 missing, 1 stale); nothing 
 
 Three things keep the check from failing for the wrong reason:
 
-- **Restore the backend first.** `dotnet restore`, or the `dotnet build` above, which restores. The generator reads the backend and the projects it references from their source, in the `Debug` configuration, whatever configuration the job builds: it needs the restore's package assets, not compiled assemblies, so a `Release` build is enough, and code under `#if DEBUG` is part of the client ([what has to exist before a run](../reference/cli-and-msbuild.md#what-has-to-exist-before-a-run)).
+- **Restore the backend first.** `dotnet restore`, or the `dotnet build` above, which restores. The generator reads the backend and the projects it references from their source, in the `Debug` configuration, whatever configuration the job builds: it needs the restore's package assets, not compiled assemblies, so a `Release` build is enough, and code under `#if DEBUG` is part of the client ([what has to exist before a run](../reference/cli-and-msbuild.md#what-has-to-exist-before-a-run)). Without the restore, or when the backend does not compile, the run fails with an error (`SW9003`, `SW9004`, …) that says what is wrong, writes nothing and compares nothing, whatever flags are set; a client it cannot trust is never reported as up to date ([when a backend cannot be read](../diagnostics.md#when-a-backend-cannot-be-read)).
 - **Use the same SignWeave version as locally.** A generated file names the version that wrote it. Pin the tool, for example as a local tool:
 
   ```bash
@@ -71,6 +71,8 @@ Three things keep the check from failing for the wrong reason:
   ```text
   web/src/generated/** text eol=lf
   ```
+
+The exit code says what to do: `0` the client is up to date, `1` regenerate and commit (or accept a warning; the output says which), `3` the backend is broken, not restored or does not compile, and nothing was compared ([exit codes](../reference/cli-and-msbuild.md#the-cli)). A step that only needs to tell the two apart checks for `3`.
 
 If the generated files are not committed, there is nothing to compare: generate in CI before the frontend builds, with the warnings policy above.
 

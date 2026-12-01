@@ -154,6 +154,17 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
 
             return !Log.HasLoggedErrors;
         }
+        catch (UnreadableBackendException ex)
+        {
+            // Each with its code (#260); the target writes no stamp, so the next build runs again.
+            foreach (var error in ex.Errors)
+            {
+                Log.LogError(
+                    subcategory: "SignWeave", errorCode: error.Code, helpKeyword: null, file: BackendProject,
+                    lineNumber: 0, columnNumber: 0, endLineNumber: 0, endColumnNumber: 0, message: "{0}", error.Text);
+            }
+            return false;
+        }
         catch (ArgumentException ex)
         {
             Log.LogError("SignWeave: {0}", ex.Message);

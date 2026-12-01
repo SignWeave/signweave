@@ -5,7 +5,7 @@ namespace SignWeave.Core.Diagnostics;
 /// SW1xxx serialization detection, SW2xxx REST operations, SW3xxx hubs, SW4xxx types,
 /// SW5xxx configuration, SW9xxx project loading. A code is never reused for a different meaning;
 /// each one is documented in <c>docs/diagnostics.md</c>. A code is a warning unless its descriptor says
-/// <see cref="DiagnosticSeverity.Info"/> (ADR 0039). Retired: SW2002 (file responses) and SW2003 (form-bound actions), ADR 0026.
+/// <see cref="DiagnosticSeverity.Info"/> (ADR 0039) or <see cref="DiagnosticSeverity.Error"/> (#260). Retired: SW2002 (file responses) and SW2003 (form-bound actions), ADR 0026.
 /// </summary>
 public static class DiagnosticCatalog
 {
@@ -187,10 +187,34 @@ public static class DiagnosticCatalog
         new("SW5007", "An operations pattern matches no action of the backend");
 
     public static readonly DiagnosticDescriptor ProjectLoadFailure =
-        new("SW9001", "The project could not be loaded completely");
+        new("SW9001", "The project could not be loaded completely", DiagnosticSeverity.Error);
 
     public static readonly DiagnosticDescriptor ProjectLoadWarning =
         new("SW9002", "Project load warning");
+
+    public static readonly DiagnosticDescriptor CompilerErrors =
+        new("SW9003", "The backend or a project it references does not compile", DiagnosticSeverity.Error);
+
+    public static readonly DiagnosticDescriptor UnresolvedReferencedTypes =
+        new("SW9004", "A type the model reads cannot be resolved in the backend's compilation", DiagnosticSeverity.Error);
+
+    public static readonly DiagnosticDescriptor NoSourceFiles =
+        new("SW9005", "The backend project has no source files", DiagnosticSeverity.Error);
+
+    public static readonly DiagnosticDescriptor ProjectNotOpened =
+        new("SW9006", "MSBuild could not open the project", DiagnosticSeverity.Error);
+
+    public static readonly DiagnosticDescriptor NothingToGenerate =
+        new("SW9007", "No controller and no hub is generated; the client has no operation");
+
+    public static readonly DiagnosticDescriptor CompilerErrorsOfUnloadedCode =
+        new("SW9008", "A source generator or a referenced project could not be loaded; the compiler errors it may explain do not stop the run");
+
+    public static readonly DiagnosticDescriptor ProjectLanguageNotRead =
+        new("SW9009", "A referenced project is in a language the generator does not read; its types are unknown");
+
+    public static readonly DiagnosticDescriptor ReferencedProjectWithoutSources =
+        new("SW9010", "A referenced project has no C# source");
 
     public static IReadOnlyList<DiagnosticDescriptor> All { get; } =
     [
@@ -252,5 +276,13 @@ public static class DiagnosticCatalog
         UnmatchedOperationPattern,
         ProjectLoadFailure,
         ProjectLoadWarning,
+        CompilerErrors,
+        UnresolvedReferencedTypes,
+        NoSourceFiles,
+        ProjectNotOpened,
+        NothingToGenerate,
+        CompilerErrorsOfUnloadedCode,
+        ProjectLanguageNotRead,
+        ReferencedProjectWithoutSources,
     ];
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using SignWeave.Core.Diagnostics;
 using Microsoft.Build.Locator;
 using Microsoft.CodeAnalysis;
@@ -47,6 +48,9 @@ public static class SymbolExtractor
     /// Loads the project once and extracts one model per entry of <paramref name="options"/>,
     /// e.g. one per configured consumer (ADR 0022). Results are in the order of the options.
     /// </summary>
+    /// <exception cref="UnreadableBackendException">
+    /// The backend cannot be loaded or compiled well enough to trust a client of it (#260).
+    /// </exception>
     public static async Task<IReadOnlyList<ExtractionResult>> ExtractFromProjectAsync(
         string projectPath,
         IReadOnlyList<ExtractionOptions> options,
@@ -54,8 +58,28 @@ public static class SymbolExtractor
     {
         EnsureMSBuildLocatorRegistered();
 
+        // The workspace reports in the UI language, and passes it on to its build host, MSBuild's
+        // messages included. SW9xxx are in English on every machine (#260); the change stays in
+        // this call and does not reach the caller.
+        CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+
         using var workspace = MSBuildWorkspace.Create();
-        var project = await workspace.OpenProjectAsync(projectPath, cancellationToken: cancellationToken);
+        Project project;
+        try
+        {
+            project = await workspace.OpenProjectAsync(projectPath, cancellationToken: cancellationToken);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // MSBuild's build host could not evaluate the project at all, e.g. because the SDK a
+            // global.json pins is not installed (#260).
+            throw new UnreadableBackendException([new SignWeaveDiagnostic(
+                DiagnosticCatalog.ProjectNotOpened,
+                Path.GetFileName(projectPath),
+                $"MSBuild could not open the project: {e.Message} "
+                + "The .NET SDK the project needs may not be installed: a global.json in its folder or above selects the SDK (`dotnet --list-sdks` lists the installed ones), "
+                + "and a workload or target framework may be missing (`dotnet workload restore`). `dotnet build` of the project shows the same problem.")]);
+        }
 
         var compilation = await project.GetCompilationAsync(cancellationToken)
             ?? throw new ExtractionException(
@@ -72,10 +96,11 @@ public static class SymbolExtractor
             if (await p.GetCompilationAsync(cancellationToken) is { } rc)
                 ownedIdentities.Add(rc.Assembly.Identity);
 
-        // Collect the load problems the workspace reported (SW9001/SW9002), so callers can surface
-        // them (e.g. the CLI) and the extraction result carries them as warnings.
-        var workspaceDiagnosticWarnings = await WorkspaceDiagnostics.CollectAsync(
+        // Collect the load problems the workspace reported: a project that did not load completely
+        // (SW9001) is an error, a load warning (SW9002) is carried by the extraction result.
+        var workspaceDiagnostics = await WorkspaceDiagnostics.CollectAsync(
             workspace.Diagnostics, workspace.CurrentSolution, DesignTimeBuild.IsCleanAsync, cancellationToken);
+        var workspaceDiagnosticWarnings = workspaceDiagnostics.Where(d => !d.IsError).ToList();
 
         // Phase 2: build the owned-assembly set from the entry compilation's perspective.
         // Walking compilation.References resolves PEAssemblySymbols as seen by the entry
@@ -86,14 +111,59 @@ public static class SymbolExtractor
                 && ownedIdentities.Contains(refAsm.Identity))
                 ownedAssemblies.Add(refAsm);
 
+        // A backend that is not restored, has no sources or does not compile gives a client that
+        // is wrong without a sign; the run fails before anything is extracted (#260). The
+        // workspace can report one failure once per project that runs into it, hence Distinct.
+        var unreadProjects = workspaceDiagnostics.Where(d => d.Descriptor == DiagnosticCatalog.ProjectLanguageNotRead).Select(d => d.Subject).Distinct().ToList();
+        var trust = await BackendTrust.CheckAsync(projectPath, project, compilation, unreadProjects, cancellationToken);
+        var errors = workspaceDiagnostics.Where(d => d.IsError).Distinct().Concat(trust.Errors).ToList();
+        if (errors.Count > 0)
+            throw new UnreadableBackendException(errors);
+
         // Prepend workspace diagnostics so callers see them first.
-        return options
+        var loadWarnings = workspaceDiagnosticWarnings.Concat(trust.Warnings).ToList();
+        var results = options
             .Select(o => ExtractCore(compilation, o with { ProjectDirectory = o.ProjectDirectory ?? Path.GetDirectoryName(Path.GetFullPath(projectPath)) }, ownedAssemblies))
-            .Select(r => workspaceDiagnosticWarnings.Count == 0
+            .Select(r => loadWarnings.Count == 0
                 ? r
-                : r with { Diagnostics = workspaceDiagnosticWarnings.Concat(r.Diagnostics).ToList() })
+                : r with { Diagnostics = loadWarnings.Concat(r.Diagnostics).ToList() })
             .ToList();
+
+        // A type the model reads that the backend's compilation cannot resolve (#260). The types of
+        // a project in a language the workspace does not read stay the any-type (SW9009, SW4002).
+        // A type of a package or the framework in a member, a type argument or a signature is the
+        // any-type whether it resolves or not (SW4002); one of the backend's own projects would
+        // have been generated, and a base type, an interface or an attribute decides the result.
+        var ownProjects = workspace.CurrentSolution.Projects.Select(p => p.AssemblyName).ToHashSet(StringComparer.Ordinal);
+        var unresolved = results.SelectMany(r => r.Unresolved)
+            .Where(u => !trust.UnreadAssemblies.Contains(u.Assembly) && (u.Decisive || ownProjects.Contains(u.Assembly)))
+            .Distinct()
+            .ToList();
+        if (unresolved.Count > 0)
+            throw new UnreadableBackendException(UnresolvedErrors(unresolved, trust.RestoreHint));
+
+        return results;
     }
+
+    /// <summary>SW9004, once per type, controller or hub that uses unresolved types.</summary>
+    private static List<SignWeaveDiagnostic> UnresolvedErrors(IReadOnlyList<UnresolvedModelType> unresolved, string? restoreHint)
+        => unresolved
+            .GroupBy(u => u.Subject, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g =>
+            {
+                var listed = g.Take(BackendTrust.Shown).Select(u => $"{u.Type} ({u.Where}, from '{u.Assembly}')");
+                var more = g.Count() > BackendTrust.Shown ? $"; and {g.Count() - BackendTrust.Shown} more" : "";
+                var assemblies = string.Join(", ", g.Select(u => $"'{u.Assembly}'").Distinct(StringComparer.Ordinal));
+                return new SignWeaveDiagnostic(
+                    DiagnosticCatalog.UnresolvedReferencedTypes,
+                    g.Key,
+                    $"The client would read types the backend's compilation cannot resolve: {string.Join("; ", listed)}{more}. "
+                    + $"The backend does not reference {assemblies}, so what depends on them (inherited members, member types, a converter's wire format) would be lost without a sign. "
+                    + (restoreHint
+                        ?? "Restore the backend again (`dotnet restore`); a reference that does not flow to the backend (PrivateAssets, DisableTransitiveProjectReferences) has to be added to the backend itself when the client reads its types."));
+            })
+            .ToList();
 
     private static ExtractionResult ExtractCore(
         Compilation compilation,
@@ -225,6 +295,11 @@ public static class SymbolExtractor
         var formChecked = TypeDirectionAnalysis.ApplyFormDefaults(registry, restBySource.Select(r => r.Resource).ToList(), hubsBySource.Select(h => h.Hub));
         restBySource = restBySource.Zip(formChecked, (r, resource) => (r.SourceName, Resource: resource)).ToList();
 
+        // A client without any operation is legitimate for a backend that loads cleanly, but it is
+        // most often the wrong project or patterns that match nothing; it is said, not passed over (#260).
+        if (restBySource.Count == 0 && hubsBySource.Count == 0)
+            warnings.Add(NothingToGenerate(options, discovery));
+
         // What resolving the attributes had to say: a new name that cannot be one, a form member
         // the target cannot rename (#56).
         warnings.AddRange(filter.Diagnostics);
@@ -305,9 +380,38 @@ public static class SymbolExtractor
 
         return new ExtractionResult(model, warnings)
         {
+            // Types the model reads that the compilation cannot resolve (#260); a project load fails on them.
+            Unresolved = ModelTypeScan.Find(compilation, discovery, registry.Symbols, ownedAssemblies),
             Explanation = filter.Recorder?.Explain(
                 filter.TargetName, filter.Adapter, options.Config?.FindTarget(options.Target), model, restBySource, hubsBySource, discovery, warnings, compilation.Assembly, classifier),
         };
+    }
+
+    private static SignWeaveDiagnostic NothingToGenerate(ExtractionOptions options, DiscoveryResult discovery)
+    {
+        var subject = string.IsNullOrEmpty(options.SourceProjectName) ? "backend" : options.SourceProjectName;
+        var found = discovery.Controllers.Count + discovery.Hubs.Count;
+        if (found == 0)
+        {
+            return new SignWeaveDiagnostic(
+                DiagnosticCatalog.NothingToGenerate,
+                subject,
+                "No controller and no hub was found in the project or the projects it references, so the client has no operation. "
+                + "Check that --project (or the SignWeaveBackend item) names the web project that has them, not a class library or a test project. "
+                + "A controller is a public class whose name ends with Controller or that has [ApiController] or [Controller] (ControllerBase has it); a hub derives from Hub. "
+                + "Minimal API endpoints are not read.");
+        }
+
+        var block = options.Config?.FindTarget(options.Target);
+        string Patterns(string key, IReadOnlyList<string>? patterns)
+            => patterns is { Count: > 0 } ? $" {key}: {string.Join(", ", patterns.Select(p => $"'{p}'"))}." : "";
+        var filters = Patterns("include", block?.Include) + Patterns("exclude", block?.Exclude);
+        return new SignWeaveDiagnostic(
+            DiagnosticCatalog.NothingToGenerate,
+            subject,
+            $"{discovery.Controllers.Count} controller(s) and {discovery.Hubs.Count} hub(s) were found, and target '{options.Target}' generates none of them, so the client has no operation."
+            + (filters.Length > 0 ? $" The target's patterns may leave them all out:{filters}" : "")
+            + " `signweave inspect --explain` says for each why it is not in the client.");
     }
 
     private static string WhyMissing(
@@ -448,6 +552,9 @@ public sealed record ExtractionResult(Model Model, IReadOnlyList<SignWeaveDiagno
 {
     /// <summary>Why each considered symbol is in the client or not; only with <see cref="ExtractionOptions.Explain"/> (#83).</summary>
     public FilterExplanation? Explanation { get; init; }
+
+    /// <summary>The types the model reads that the compilation cannot resolve (#260).</summary>
+    internal IReadOnlyList<UnresolvedModelType> Unresolved { get; init; } = [];
 
     /// <summary>The diagnostics as <c>Subject: Message</c> lines, without their codes.</summary>
     public IReadOnlyList<string> Warnings => Diagnostics.Select(d => d.Text).ToList();

@@ -95,33 +95,4 @@ public sealed class SymbolExtractorTests
         // Types — Foo and IPingClient should be present.
         Assert.Contains(model.Types, t => t.Name == "Foo");
     }
-
-    /// <summary>
-    /// Verifies that cross-project DTOs (from referenced projects) land in the
-    /// extracted IR when pointing the CLI at the project of a real backend.
-    /// Requires a local checkout of such a backend; skipped in CI.
-    /// </summary>
-    [Fact(Skip = "requires a local backend checkout — run locally with REAL_BACKEND_PATH set")]
-    public async Task ExtractFromProjectAsync_Emits_CrossProject_Types()
-    {
-        var backendPath = Environment.GetEnvironmentVariable("REAL_BACKEND_PATH");
-        if (string.IsNullOrWhiteSpace(backendPath))
-            throw new InvalidOperationException(
-                "Set REAL_BACKEND_PATH to the directory of its project before running this test.");
-
-        var projectFile = Path.Combine(backendPath, "Backend.csproj");
-        var result = await SymbolExtractor.ExtractFromProjectAsync(
-            projectFile,
-            new ExtractionOptions
-            {
-                IrVersion = "0.1.0",
-                GeneratorVersion = "0.1.0-test",
-                SourceProjectName = "ShopBackend",
-                Target = "typescript",
-            });
-
-        // AccountDto lives in a referenced project. It must appear when the
-        // identity-bridge correctly recognises the PEAssemblySymbol as an owned assembly.
-        Assert.Contains(result.Model.Types, t => t.Name == "AccountDto");
-    }
 }

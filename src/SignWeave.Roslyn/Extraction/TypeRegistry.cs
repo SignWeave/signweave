@@ -91,6 +91,9 @@ internal sealed class TypeRegistry
     /// <summary>The (open) symbol an id was created for, so a missing definition can be explained.</summary>
     public INamedTypeSymbol? SymbolFor(TypeId id) => _symbolsById.GetValueOrDefault(id.Value);
 
+    /// <summary>Every (open) symbol an id was created for: the types the walk reached.</summary>
+    public IEnumerable<INamedTypeSymbol> Symbols => _symbolsById.Values;
+
     public bool IsDefined(TypeId id) => _definitionsById.ContainsKey(id.Value);
 
     /// <summary>The definition registered for an id, or null when the model has none for it.</summary>

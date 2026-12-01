@@ -11,8 +11,17 @@ That is warning `SW1001`. SignWeave reads the backend's source for the calls tha
 **`signweave.yaml` fails to parse.**
 YAML is strict about indentation and the space after `:`. The CLI prints the parser's message (`error: Failed to parse signweave.yaml: …`) and exits with 1; the message names what the parser expected, not the line. A key that is spelled wrongly is not a parse error: it is warning `SW5001`, with a suggestion.
 
-**A warning `SW9001` or `SW9002` about loading the project.**
-SignWeave loads the backend with MSBuild. Run `dotnet restore` and `dotnet build` for the backend first, and see [Project loading](../diagnostics.md#project-loading-sw9xxx).
+**An error `SW9001`, `SW9003`, `SW9004`, `SW9005` or `SW9006`, and nothing was written.**
+The backend cannot be loaded or compiled well enough to trust a client of it. The message says why: not restored (run `dotnet restore` for the backend), compiler errors (the first ones with file and line; `dotnet build` of the backend lists them all), a referenced project that is missing, a project without source files, an SDK that MSBuild cannot find (check `global.json` against `dotnet --list-sdks`). No flag and no baseline accepts these errors. See [When a backend cannot be read](../diagnostics.md#when-a-backend-cannot-be-read).
+
+**A warning `SW9008` or `SW9009`.**
+A source generator SignWeave cannot load (built for a newer compiler than SignWeave's, such as the Razor generator of a newer SDK), or a referenced F# or Visual Basic project. The run goes on; what they would provide is unknown to it, so a reference to such a type is `unknown` (`SW4002`). If `dotnet build` of the backend has no error, the client is right apart from those types.
+
+**A warning `SW9002` about loading the project.**
+SignWeave loads the backend with MSBuild. Build the backend once, and see [Project loading](../diagnostics.md#project-loading-sw9xxx).
+
+**A warning `SW9007`, and the client has no operation.**
+The backend loads and compiles, and nothing in it is generated: `--project` (or the `SignWeaveBackend` item) names a project without controllers and hubs, such as a class library, or the target's `include` and `exclude` patterns leave them all out. The message says which.
 
 **A type is `unknown` (TypeScript) or `object` (.NET) in the client.**
 That is warning `SW4002`: the type is referenced but not generated, because it is outside the target's `include` list, excluded, or a framework or package type without a client counterpart. The message names the member and the reason.

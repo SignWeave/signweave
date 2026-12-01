@@ -40,3 +40,18 @@ Note: ADR 0039 adds a severity to the codes. A few are an info, which is printed
 ## Addendum (2026-12-01): a REST action that streams is left out (#268)
 
 Decision 9 holds for REST as it does for hubs (`SW3002`): an action whose signature or attributes show that it streams server-sent events (`ServerSentEventsResult<T>`, also in a `Task`, a `ValueTask` or a `Results<…>`; `text/event-stream` in `[Produces]` or `[ProducesResponseType]`) is left out of every client, with warning `SW2019`, which names the action and its URL. Generating it as a method that returns only a status was the alternative: it would never read the stream, and a later support for streams would have had to change that method's result. Leaving it out makes such support purely additive. As for a hub method, a type only the action uses is not generated, `inspect --explain` gives it as left out by the diagnostic, and a controller whose actions are all left out has no client. An action that only its code makes a stream is not seen and stays generated; the clients do not read an event stream where they have a choice.
+
+## Addendum (2026-12-01): a backend that cannot be read fails with exit code 3 (#260)
+
+A backend that cannot be loaded or compiled well enough to trust a client of it fails the run with an error of the `SW9xxx` family (`SW9001`, `SW9003` to `SW9006`). Such an error is no warning: neither `--warnings-as-errors` nor a baseline applies to it, and it fails `generate`, `generate --check` and `inspect` before anything is extracted, compared or written.
+
+It has an exit code of its own, so that a pipeline can tell "the backend is broken" from "regenerate and commit":
+
+| Exit code | Meaning |
+|---|---|
+| `0` | The run succeeded; under `--check`, the output is up to date. |
+| `1` | The run failed: a rejected warning, a difference under `--check`, a configuration error, a name collision, a `--project` or `--config` file that does not exist. |
+| `2` | The command line cannot be read; the usage is printed. |
+| `3` | The backend cannot be read (`SW9xxx` errors). |
+
+The MSBuild task is not affected: it logs each error as a build error with its code.

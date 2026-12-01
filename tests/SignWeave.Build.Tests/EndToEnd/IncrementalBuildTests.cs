@@ -179,7 +179,8 @@ public sealed class IncrementalBuildTests
         Assert.Contains(Generating, await BuildAsync(consumer.Project));
         Assert.DoesNotContain(Generating, await BuildAsync(consumer.Project));
 
-        File.WriteAllText(shared, "namespace Backend;\n\npublic sealed record Part(string Name, int Count);\n");
+        // The new member has a default, so the backend still compiles (#260).
+        File.WriteAllText(shared, "namespace Backend;\n\npublic sealed record Part(string Name, int Count = 0);\n");
         Assert.Contains(Generating, await BuildAsync(consumer.Project));
         Assert.Contains("count: number", File.ReadAllText(Path.Combine(consumer.Output, "schema.ts")), StringComparison.Ordinal);
     }
@@ -197,6 +198,43 @@ public sealed class IncrementalBuildTests
         Assert.NotEqual(0, exitCode);
         Assert.Contains("SignWeave: BackendProject not found", output, StringComparison.Ordinal);
         Assert.DoesNotContain("MSB4184", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_Backend_That_Was_Never_Restored_Fails_The_Build_With_A_Code_And_Writes_No_Stamp()
+    {
+        // #260: the library's type derives from one of a project the backend references only
+        // through the library, which without a restore the backend does not see.
+        var root = Path.Combine(_package.WorkRoot, "unrestored-backend");
+        var consumer = WriteConsumer(root, "net10.0");
+        Write(Path.Combine(root, "Base", "Base.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n"
+            + "  <PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup>\n"
+            + "</Project>\n");
+        Write(Path.Combine(root, "Base", "Entity.cs"), "namespace Base;\n\npublic abstract record Entity(int Id);\n");
+        File.WriteAllText(Path.Combine(root, "Library", "Library.csproj"),
+            File.ReadAllText(Path.Combine(root, "Library", "Library.csproj")).Replace(
+                "</Project>", "  <ItemGroup><ProjectReference Include=\"..\\Base\\Base.csproj\" /></ItemGroup>\n</Project>", StringComparison.Ordinal));
+        Write(Path.Combine(root, "Library", "Note.cs"), "namespace Library;\n\npublic sealed record Note(string Text) : Base.Entity(1);\n");
+
+        for (var i = 0; i < 2; i++)
+        {
+            var (exitCode, output) = await PackedSignWeaveBuild.RunDotnetAllowingFailureAsync(
+                $"build \"{consumer.Project}\" --configfile \"{NuGetConfig}\" --nologo -p:RestorePackagesPath=\"{PackagesDir}\"");
+
+            Assert.True(exitCode != 0, $"build {i + 1} passed:\n{output}");
+            // The backend's own code needs the base type (CS0012), so it is SW9003, with the restore hint.
+            Assert.Contains("error SW9003", output, StringComparison.Ordinal);
+            Assert.Contains("dotnet restore", output, StringComparison.Ordinal);
+            Assert.False(File.Exists(consumer.Stamp));
+            Assert.False(File.Exists(Path.Combine(consumer.Output, "schema.ts")));
+        }
+
+        // Restored, the next build generates the whole record.
+        await PackedSignWeaveBuild.RunDotnetAsync($"restore \"{Path.Combine(root, "Backend", "Backend.csproj")}\"");
+        Assert.Contains(Generating, await BuildAsync(consumer.Project));
+        Assert.True(File.Exists(consumer.Stamp));
+        Assert.Contains("id: number;", File.ReadAllText(Path.Combine(consumer.Output, "schema.ts")), StringComparison.Ordinal);
     }
 
     [Fact]

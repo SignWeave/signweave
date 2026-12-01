@@ -86,7 +86,8 @@ public sealed class MsbuildConsumerBuildTest
         Assert.Contains("tasks/net10.0/SignWeave.Build.dll", entries);
         Assert.Contains("tasks/net10.0/SignWeave.Roslyn.dll", entries);
         Assert.Contains("tasks/net10.0/BuildHost-netcore/Microsoft.CodeAnalysis.Workspaces.MSBuild.BuildHost.dll", entries);
-        Assert.Contains("tasks/net10.0/BuildHost-netcore/de/System.CommandLine.resources.dll", entries);
+        // Since Roslyn 5.9 the build host has no localized subfolders; its contracts are a file of their own.
+        Assert.Contains("tasks/net10.0/BuildHost-netcore/Microsoft.CodeAnalysis.Workspaces.MSBuild.Contracts.dll", entries);
     }
 
     // True for paths like "a/cs/cs/x" or "a/runtimes/browser/runtimes/browser/x".
