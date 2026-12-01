@@ -16,7 +16,7 @@ Where a controller or a hub already has the name the entry point would take, `Ap
 |---|---|
 | `baseUrl` | What stands in front of every path, for REST and the hubs: `"https://api.example.com"`, `"/backend"`, or `""` for the page's own origin. No query, no fragment. Required. |
 | `accessTokenFactory` | The bearer token, or `null`, `undefined` or `""` for none. Asked for every REST request without an `Authorization` header of its own (a header parameter), where it wins over one of `headers`, and by a hub connection whenever it connects. |
-| `headers`, `credentials`, `onUnauthorized` | As in [`createHttpAdapter`](http-adapter.md), for the REST requests. |
+| `headers`, `credentials`, `onUnauthorized` | As in [`createHttpAdapter`](http-adapter.md), for the REST requests. The `request` that `onUnauthorized` gets has the token of `accessTokenFactory` that went out. |
 | `adapter` | An [HTTP adapter of yours](http-adapter.md#writing-your-own-adapter) in place of the shipped one. The token is added to its requests; `headers`, `credentials` and `onUnauthorized` are refused next to it with a `TypeError`, since they are the adapter's business. |
 | `hubs` | Per hub, by its name in `hubs`: `path`, `url`, `autoReconnect`, `configure`; see below. Only when the backend has hubs. |
 | `configureHubs` | Changes the builder of every hub's connection, after the hub's own `configure`: logging, the protocol, the transport. |

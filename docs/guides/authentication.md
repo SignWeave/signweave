@@ -2,7 +2,7 @@
 
 # Sign in and send a bearer token
 
-SignWeave does not sign anyone in: where a token comes from is your backend's business. The generated clients do three things with it. They send the token you give them, they tell you in the types which operations need one, and the TypeScript adapter can renew it when a request is answered with 401.
+SignWeave does not sign anyone in: where a token comes from is your backend's business. The generated clients do three things with it. They send the token you give them, they tell you in the types which operations need one, and the TypeScript adapter can renew it when a request is answered with 401. One client does all of it, signing in included.
 
 The backend of the examples has two anonymous operations that hand out a session:
 
@@ -25,48 +25,72 @@ Its other controllers are under `[Authorize]`. Every operation behind an authent
 
 ## TypeScript, Vue, React
 
-Signing in is an ordinary call:
+Signing in is an ordinary call, with the client the application uses for everything else:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#sign-in -->
 ```ts
-export async function signIn(baseUrl: string, user: string, password: string): Promise<Session | undefined> {
-    // Signing in needs no token, so this client gets an adapter without one.
-    const session = createSessionClient(createHttpAdapter({ baseUrl }));
-
+export async function signIn(session: SessionClient, user: string, password: string): Promise<Session | undefined> {
     const result = await session.open({ user, password });
     return !result.unexpected && result.status === 200 ? result.body : undefined;      // 401: wrong password
 }
 ```
 
-The token is a matter of the HTTP adapter. `headers` is asked for every request, and `onUnauthorized` is called when a response is 401:
+The token is a matter of the HTTP adapter. `headers` is asked for every request, and `onUnauthorized` is called when a response of an operation that requires authorization is 401:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#bearer -->
 ```ts
-export function createAuthenticatedClients(baseUrl: string, current: Session) {
-    const anonymous = createHttpAdapter({ baseUrl });
-    const session = createSessionClient(anonymous);
-
-    const authenticated = createHttpAdapter({
+export function createAuthenticatedClients(baseUrl: string, store: SessionStore) {
+    const adapter = createHttpAdapter({
         baseUrl,
         // Asked for every request, and again when a request is repeated.
-        headers: () => ({ Authorization: `Bearer ${current.accessToken}` }),
-        // Called when a response is 401. One call at a time, however many requests failed.
-        onUnauthorized: async () => {
+        headers: () => (store.current ? { Authorization: `Bearer ${store.current.accessToken}` } : {}),
+        // Called when a response of an operation that is not anonymous is 401. One call at a time,
+        // however many requests failed.
+        onUnauthorized: async ({ request }) => {
+            const current = store.current;
+            if (current === undefined) return false;
+            // Renewed since this request was sent, by another tab or another call: send it once more.
+            if (request.headers?.["Authorization"] !== `Bearer ${current.accessToken}`) return true;
+            // session.refresh is anonymous, so its own 401 does not call this function again.
             const renewed = await session.refresh({ refreshToken: current.refreshToken });
             if (renewed.unexpected || renewed.status !== 200) return false;    // the session is over: the caller gets the 401
-            current = renewed.body;
+            store.current = renewed.body;
             return true;                                                        // the request is sent once more
         },
     });
+    const session = createSessionClient(adapter);
 
-    return { notes: createNotesClient(authenticated), session };
+    return { notes: createNotesClient(adapter), session };
 }
 ```
 
-- **Two adapters.** The client that signs in and renews the session uses the adapter without a token. On the authenticated adapter, a 401 from `refresh` would call `onUnauthorized` from inside itself and wait for its own result.
+- **One adapter for every client.** A request says which operation it belongs to, and `onUnauthorized` is not called for an anonymous one: a wrong password on `session.open` is the 401 arm of the result, and the 401 of `session.refresh` is its own, so renewing through the same client calls nothing from inside itself ([Anonymous operations](../reference/http-adapter.md#anonymous-operations)).
+- **The context of the 401.** `onUnauthorized` gets the request as it was sent, the 401 and the operation. The example compares the token that went out with the current one: when another tab or another call has renewed the session meanwhile, it sends the request once more without renewing again.
 - **One renewal, however many requests failed.** Requests that are answered with 401 while `onUnauthorized` runs wait for that call. When it resolves to `true`, each of them is sent once more, with the headers asked again.
 - **`false` hands the 401 to the caller,** as the 401 arm of the result. Return it when the session is over. Throw only for what the caller should see as a failure.
 - **A request is repeated at most once.**
+
+Where nothing can be renewed, `onUnauthorized` ends the session, and the code that signed in still sees a wrong password as its 401 arm:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#one-client -->
+```ts
+export function createNotebookClients(baseUrl: string, store: SessionStore, sessionEnded: (operation: HttpOperation) => void) {
+    const adapter = createHttpAdapter({
+        baseUrl,
+        headers: () => (store.current ? { Authorization: `Bearer ${store.current.accessToken}` } : {}),
+        // Not called for an anonymous operation: a wrong password is the 401 arm of session.open.
+        // Here a 401 means that the session has ended.
+        onUnauthorized: ({ operation }) => {
+            store.current = undefined;
+            sessionEnded(operation);        // e.g. "notes.list": go to the sign-in page
+            return false;                   // the caller gets the 401 arm
+        },
+    });
+
+    // One adapter for every client, the anonymous ones included.
+    return { session: createSessionClient(adapter), notes: createNotesClient(adapter) };
+}
+```
 
 ### One token for REST and the hubs
 
@@ -75,41 +99,49 @@ The entry point, `create<Backend>Client`, takes the token once, as a function, a
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/entry.ts#entry-auth -->
 ```ts
 export function createClient(baseUrl: string, store: SessionStore): NotebookClient {
-    // Renewing the session needs no token, so its client gets an adapter of its own.
-    const session = createSessionClient(createHttpAdapter({ baseUrl }));
-
-    return createNotebookClient({
+    const client: NotebookClient = createNotebookClient({
         baseUrl,
         // Asked for every REST request, and by a hub connection whenever it connects.
         accessTokenFactory: () => store.current?.accessToken,
-        // Called when a REST response is 401, as in createHttpAdapter.
-        onUnauthorized: async () => {
-            const refreshToken = store.current?.refreshToken;
-            if (refreshToken === undefined) return false;
-            const renewed = await session.refresh({ refreshToken });
+        // Called when a REST response is 401, as in createHttpAdapter: not for an anonymous
+        // operation, so renewing through this very client is no call from inside itself.
+        onUnauthorized: async ({ request }) => {
+            const current = store.current;
+            if (current === undefined) return false;
+            if (request.headers?.["Authorization"] !== `Bearer ${current.accessToken}`) return true;   // renewed meanwhile
+            const renewed = await client.rest.session.refresh({ refreshToken: current.refreshToken });
             if (renewed.unexpected || renewed.status !== 200) return false;    // the session is over
             store.current = renewed.body;
             return true;                                                        // the request is sent once more
         },
     });
+    return client;
 }
 ```
 
 - `accessTokenFactory` returns the token, or `null`, `undefined` or `""` for none. A REST request gets it as `Authorization: Bearer …` unless it has an `Authorization` header of its own (a header parameter); it wins over one from `headers`.
 - A hub connection asks for it whenever it connects: at `start()`, at `restart()` and when it reconnects by itself. A connection that is up keeps the token it connected with, so after signing in again call `client.hubs.<hub>.restart()` ([Subscribe to a hub](hubs.md#typescript)).
-- With an `adapter` of your own in the options, the token is added to its requests the same way; `headers`, `credentials` and `onUnauthorized` are then the adapter's business and are refused next to it.
+- `onUnauthorized` is that of `createHttpAdapter`, with the same context: its `request` has the token of `accessTokenFactory` that went out. It is not called for an anonymous operation, so the renewal goes through `client.rest.session` of the very client it renews.
+- With an `adapter` of your own in the options, the token is added to its requests the same way; `headers`, `credentials` and `onUnauthorized` are then the adapter's business and are refused next to it. Such an adapter gets each request's `operation` and may decide on it.
 
-In Vue and React the application provides this client once, and the composables and hooks take the token from it. The `auth-vue` sample reads it from its store:
+In Vue and React the application provides this client once, and the composables and hooks take the token from it. The `auth-vue` sample reads it from its store, signs in through the same client (`useAuthClient()` in its login page, which shows the 401 arm of a wrong password) and ends the session in `onUnauthorized`:
 
 <!-- snippet: samples/frontends/auth-vue/src/main.ts#auth-vue-entry -->
 ```ts
-// The token of the pinia store, for the REST requests and the hub alike. It is asked for when a
-// request is sent and whenever the hub connects, so a token set after signing in is the one sent.
-// There is no onUnauthorized: this backend cannot renew a token, so a 401 goes to the caller,
-// which sends the user to the login page (pages/Inbox.vue).
+// One client for the whole app, signing in included. The token of the pinia store goes with the
+// REST requests and the hub alike; it is asked for when a request is sent and whenever the hub
+// connects, so a token set after signing in is the one sent.
 app.use(SampleAuthBackendClientPlugin, createSampleAuthBackendClient({
     baseUrl: "",
     accessTokenFactory: () => useAuthStore(pinia).getToken(),
+    // A 401 of an operation that requires authorization: the session has ended, as this backend
+    // cannot renew a token. Not called for the anonymous sign-in, whose 401 is a wrong password
+    // that pages/Login.vue shows.
+    onUnauthorized: () => {
+        useAuthStore(pinia).clear();
+        void router.push("/login");
+        return false;                       // the caller gets the 401 arm
+    },
 }));
 ```
 
@@ -201,4 +233,4 @@ A hub with `[Authorize]` refuses a connection without a valid token: `StartAsync
 - [The TypeScript HTTP adapter](../reference/http-adapter.md): every rule of `onUnauthorized`, and how to write an adapter of your own.
 - [The .NET client](../reference/dotnet-client.md): the options of the façade.
 - [401 and 403 from `[Authorize]`](../reference/responses.md#401-and-403-from-authorize): which operations get which arm.
-- The `auth-vue` sample under [`samples/frontends`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/README.md): a login page, a bearer token for REST and for a hub.
+- The `auth-vue` sample under [`samples/frontends`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/README.md): one client for a login page, a bearer token for REST and for a hub.

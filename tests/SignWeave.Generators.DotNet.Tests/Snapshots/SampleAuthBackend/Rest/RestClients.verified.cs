@@ -25,6 +25,7 @@ public abstract record AuthLoginResult
 {
     public sealed record Ok(LoginResponse Value) : AuthLoginResult;
     public sealed record BadRequest(ValidationProblemDetails? Value) : AuthLoginResult;
+    public sealed record Unauthorized : AuthLoginResult;
     public sealed record Unexpected(int Status, string Body) : AuthLoginResult
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
@@ -40,6 +41,7 @@ public abstract record AuthLoginResult
 public interface IAuthClient
 {
     global::System.Threading.Tasks.Task<AuthExpireResult> ExpireAsync(global::System.Threading.CancellationToken ct = default);
+    /// <summary>Signs in. Anonymous: a wrong password is this action's own 401, which the client hands to the caller, not a session that has ended.</summary>
     global::System.Threading.Tasks.Task<AuthLoginResult> LoginAsync(LoginRequest body, global::System.Threading.CancellationToken ct = default);
 }
 
@@ -95,6 +97,7 @@ public sealed class AuthClient : IAuthClient
         {
             200 => new AuthLoginResult.Ok(ReadJson<LoginResponse>(response, __body, _json)),
             400 => new AuthLoginResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
+            401 => new AuthLoginResult.Unauthorized(),
             _ => new AuthLoginResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
     }

@@ -45,7 +45,7 @@ public sealed class HubAuthorizationTests
         }).Model.Hubs;
     }
 
-    private static string? Describe(HubAuthorization? authorization)
+    private static string? Describe(Authorization? authorization)
         => authorization is null ? null : "authenticated" + string.Concat(authorization.Requirements.Select(r => "; " + r));
 
     [Fact]

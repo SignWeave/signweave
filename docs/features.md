@@ -108,7 +108,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 |---|---|---|---|---|---|
 | 401 and 403 arms from `[Authorize]`, a fallback policy and `RequireAuthorization` | Partial | Partial | Partial | Partial | For REST operations. Also from attributes that implement `IAuthorizeData` or `IAuthorizationRequirementData` themselves. |
 | Sending a bearer token with REST requests | Yes | Yes | Yes | Yes | `accessTokenFactory` of the entry point, or `headers` of the shipped adapter; `AccessTokenProvider` of the façade. |
-| Renewing a token after a 401 and repeating the request | Yes | Yes | Yes | No | `onUnauthorized` of the shipped adapter. In .NET the 401 is an arm, and renewing is your code. |
+| Renewing a token after a 401 and repeating the request | Yes | Yes | Yes | No | `onUnauthorized` of the shipped adapter, with the request as sent, the 401 and the operation; not called for an anonymous operation, so one client signs in and renews. In .NET the 401 is an arm, and renewing is your code. |
 | A bearer token for a hub connection | Yes | Yes | Yes | Yes | `accessTokenFactory` of the entry point, for REST and the hubs alike, and `restart()` after the token changed; else SignalR's `accessTokenFactory`, as an option in Vue and React. .NET: `AccessTokenProvider`, and `RestartAsync` after the token changed. |
 | Cookies, API keys | Yes | Yes | Yes | Yes | No option of their own: `credentials` and `headers`; `ConfigureHttpClient` in .NET. |
 | Policies, roles and schemes in the generated docs | Partial | Partial | Partial | Partial | Hub clients name the roles and policies a hub and its methods require. REST operations do not (#121). |

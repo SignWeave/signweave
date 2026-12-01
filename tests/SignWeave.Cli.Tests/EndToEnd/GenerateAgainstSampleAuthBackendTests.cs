@@ -43,7 +43,9 @@ public sealed class GenerateAgainstSampleAuthBackendTests : IDisposable
 
         var client = await File.ReadAllTextAsync(Path.Combine(_outputDir, "rest-client.ts"));
         Assert.Contains("list(options?: RequestOptions): Promise<{ status: 200; body: Notification[]; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;", client);
-        Assert.Contains("login(body: LoginRequest, options?: RequestOptions): Promise<{ status: 200; body: LoginResponse; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;", client);
+        Assert.Contains("login(body: LoginRequest, options?: RequestOptions): Promise<{ status: 200; body: LoginResponse; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;", client);
+        // #266: the sign-in is anonymous, so the adapter hands its 401 to the caller.
+        Assert.Contains("const operation$auth$login = Object.freeze({ controller: \"auth\", action: \"login\", anonymous: true });", client);
     }
 
     [Fact(Timeout = 300_000)]

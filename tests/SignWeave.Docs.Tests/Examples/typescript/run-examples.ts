@@ -1,16 +1,16 @@
 // Runs every example of this folder against the example backends (DocsExamplesTests). Not shown
 // in the documentation.
 import { backendUrl } from "./backend-url";
-import { createAuthenticatedClients, signIn } from "./auth";
+import { createAuthenticatedClients, createNotebookClients, signIn } from "./auth";
 import { afterSignIn, createClient, showStatusOnce, watchNotesShared, type SessionStore } from "./entry";
 import { attach, describeExport, downloadTo, readExport } from "./files";
 import { showStatus } from "./first-call";
-import { createAttachmentsClient, createNotesClient, createStatusClient } from "./generated/rest-client";
+import { createAttachmentsClient, createNotesClient, createSessionClient, createStatusClient } from "./generated/rest-client";
 import { createHttpAdapter } from "./generated/runtime/http-client";
-import type { Note } from "./generated/schema";
+import type { Note, Session } from "./generated/schema";
 import { watchNotes } from "./hub";
 import type { HttpAdapter } from "./generated/runtime/http-adapter";
-import { createLibraryAdapter, reportingRefusals, type HttpLibrary } from "./own-adapter";
+import { createLibraryAdapter, reportingRefusals, sendingTheToken, type HttpLibrary } from "./own-adapter";
 import { yellowNotes } from "./query";
 import { addNote, describeUnexpected, findNote, listWithTimeout, noteTitle, reportTitle, ResultError, valueOrThrow } from "./responses";
 
@@ -32,10 +32,27 @@ async function main(): Promise<void> {
     expect(status === "Version 1.4.0, 0 notes", `first call: ${status}`);
 
     // Signing in, and a client that sends the token.
-    expect((await signIn(backendUrl, "ann", "wrong")) === undefined, "a wrong password is the 401 arm");
-    const session = await signIn(backendUrl, "ann", "secret");
+    const sessions = createSessionClient(createHttpAdapter({ baseUrl: backendUrl }));
+    expect((await signIn(sessions, "ann", "wrong")) === undefined, "a wrong password is the 401 arm");
+    const session = await signIn(sessions, "ann", "secret");
     expect(session, "sign in");
-    const { notes } = createAuthenticatedClients(backendUrl, session);
+    const signedIn: SessionStore = { current: session };
+    const { notes } = createAuthenticatedClients(backendUrl, signedIn);
+
+    // One client: a wrong password is the 401 arm of the sign-in, a 401 elsewhere ends the session.
+    {
+        const store: SessionStore = {};
+        const ended: string[] = [];
+        const app = createNotebookClients(backendUrl, store, (operation) => ended.push(`${operation.controller}.${operation.action}`));
+        expect((await signIn(app.session, "ann", "wrong")) === undefined && ended.length === 0, "one client: a wrong password does not end the session");
+        store.current = await signIn(app.session, "ann", "secret");
+        expect(store.current, "one client: sign in");
+        expect((await app.notes.list({})).status === 200 && ended.length === 0, "one client: the token is sent");
+        await send(`${backendUrl}/test/expire-tokens`, { method: "POST" });
+        const afterExpiry = await app.notes.list({});
+        expect(!afterExpiry.unexpected && afterExpiry.status === 401, "one client: the 401 arm after the session ended");
+        expect(ended.join() === "notes.list" && store.current === undefined, `one client: the session ended once: ${ended.join()}`);
+    }
 
     // Response arms.
     const added = await addNote(notes, "Milk");
@@ -69,6 +86,23 @@ async function main(): Promise<void> {
     const listed = await listWithTimeout(notes, 10_000);
     expect(listed.status === 200, "a request after the token expired");
     expect(urls.slice(before).map((url) => url.slice(backendUrl.length)).join(" ") === "/notes /session/refresh /notes", "one renewal, one repetition");
+
+    // Another tab renewed the session while a request was on its way: sent again with the new token, no renewal.
+    {
+        await send(`${backendUrl}/test/expire-tokens`, { method: "POST" });
+        const otherTab = await signIn(sessions, "ann", "secret");
+        expect(otherTab, "sign in in another tab");
+        const stale = signedIn.current;
+        const start = urls.length;
+        // The request goes out with the stale session; once it is sent, the store has the other tab's.
+        const shared: SessionStore = {
+            get current(): Session | undefined { return urls.length === start ? stale : otherTab; },
+            set current(_: Session | undefined) { /* not renewed here */ },
+        };
+        const { notes: tabNotes } = createAuthenticatedClients(backendUrl, shared);
+        expect((await tabNotes.list({})).status === 200, "a request after another tab renewed the session");
+        expect(urls.slice(start).map((url) => url.slice(backendUrl.length)).join(" ") === "/notes /notes", "no renewal of its own");
+    }
 
     // Files.
     const attachments = createAttachmentsClient(createHttpAdapter({ baseUrl: backendUrl }));
@@ -112,12 +146,29 @@ async function main(): Promise<void> {
     expect(codes.join() === "plan-expired,read-only" && refusedByLibrary.unexpected && refusedByLibrary.body === '{"code":"read-only"}', "the clone of an adapter of one's own");
     expect((await createStatusClient(reportingRefusals(createHttpAdapter({ baseUrl: backendUrl }), (code) => codes.push(code))).get()).version === "1.4.0", "the wrapper passes other responses on");
 
+    // A wrapper that decides on the operation: the token for operations that are not anonymous only.
+    {
+        const sent: string[] = [];
+        const shipped = createHttpAdapter({ baseUrl: backendUrl });
+        const recording: HttpAdapter = {
+            request(req) {
+                sent.push(`${req.operation.controller}.${req.operation.action} ${req.headers?.["Authorization"] === undefined ? "without" : "with"} token`);
+                return shipped.request(req);
+            },
+        };
+        let token: string | undefined;
+        const wrapped = sendingTheToken(recording, () => token);
+        token = (await signIn(createSessionClient(wrapped), "ann", "secret"))?.accessToken;
+        expect((await createNotesClient(wrapped).list({})).status === 200, "the wrapper sends the token");
+        expect(sent.join() === "session.open without token,notes.list with token", `the wrapper decides on the operation: ${sent.join()}`);
+    }
+
     // A global arm.
     expect((await reportTitle(backendUrl, 1)) === "Report 1", "the 200 arm next to a global arm");
     expect((await reportTitle(backendUrl, 13)) === "Failed: Report 13 cannot be built.", "the global arm");
 
     // A hub.
-    const hubSession = await signIn(backendUrl, "ann", "secret");
+    const hubSession = await signIn(sessions, "ann", "secret");
     expect(hubSession, "sign in for the hub");
     const changes: Note[] = [];
     const watching = await watchNotes(backendUrl, () => hubSession.accessToken, (note) => changes.push(note));
@@ -133,7 +184,7 @@ async function main(): Promise<void> {
     const entry = createClient(backendUrl, store);
     const anonymous = await entry.rest.notes.list({});
     expect(!anonymous.unexpected && anonymous.status === 401, "the entry point without a session");
-    const entrySession = await signIn(backendUrl, "ann", "secret");
+    const entrySession = await signIn(sessions, "ann", "secret");
     expect(entrySession, "sign in for the entry point");
     store.current = entrySession;
     const entryChanges: Note[] = [];

@@ -20,7 +20,7 @@ Five client apps. Four implement the same five screens (Restaurants → Details 
 
 2. Pick a frontend and follow its README.
 
-`auth-vue` has no README of its own. Start its backend with `dotnet run --project ../SampleAuthBackend` (it listens on `http://localhost:5081`), then run `npm install` and `npm run dev` in `auth-vue/` and open `http://localhost:5180`. Its `gen-client` script needs the SignWeave CLI, as the Vue sample does.
+`auth-vue` has no README of its own. Start its backend with `dotnet run --project ../SampleAuthBackend` (it listens on `http://localhost:5081`), then run `npm install` and `npm run dev` in `auth-vue/` and open `http://localhost:5180`. Its `gen-client` script needs the SignWeave CLI, as the Vue sample does. Sign in as `demo` with the password `demo`, a local demo value of the sample backend. The app has one client: a wrong password is the 401 arm of the sign-in, which the page shows, and a 401 of a protected call ends the session (`onUnauthorized` in `src/main.ts`).
 
 | Frontend | Dev server |
 |---|---|
@@ -46,7 +46,7 @@ Nothing but Docker is needed: the images publish the backends, generate each cli
 | vue | `http://localhost:15174` |
 | react | `http://localhost:15175` |
 | blazor | `http://localhost:15176` |
-| auth-vue | `http://localhost:15180`: any non-empty user name and password sign in, the tests use `demo` and `demo` |
+| auth-vue | `http://localhost:15180`: the user `demo` with the password `demo` signs in (a local demo value; any user name works with it, and the hub pushes to `demo`); a wrong password shows the sign-in's 401 |
 | SampleBackend | `http://localhost:15080/healthz` |
 | SampleAuthBackend | `http://localhost:15081/healthz` |
 

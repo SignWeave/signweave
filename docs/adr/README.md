@@ -53,7 +53,7 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0015 — JSON/enum detector defaults mirror ASP.NET framework defaults](0015-json-detector-framework-defaults.md)
 - [ADR 0016 — ProblemDetails as well-known types; records gain additional properties](0016-well-known-types-problem-details.md)
 - [ADR 0017 — Merge response arms that share a status code](0017-merge-same-status-response-arms.md)
-- [ADR 0018 — Derive 401/403 response arms from authorization metadata](0018-authorization-derived-response-arms.md)
+- [ADR 0018 — Derive 401/403 response arms from authorization metadata](0018-authorization-derived-response-arms.md) (the authorization of hubs, and of an operation in the model and the TypeScript adapter, in its addenda)
 - [ADR 0019 — Read response annotations with MVC ApiExplorer semantics](0019-response-annotations.md)
 - [ADR 0020 — The TypeScript catch-all arm carries an `unexpected` flag](0020-ts-catch-all-unexpected-flag.md)
 - [ADR 0021 — Diagnostics with stable codes, warnings as errors, and a warnings baseline](0021-diagnostics-with-stable-codes.md)

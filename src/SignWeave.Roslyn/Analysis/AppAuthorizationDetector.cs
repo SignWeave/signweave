@@ -23,18 +23,34 @@ internal static class AppAuthorizationDetector
 {
     private const string AuthorizationOptions = "Microsoft.AspNetCore.Authorization.AuthorizationOptions";
 
+    private const string AuthorizeFilter = "Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter";
+    private const string AuthorizationPolicy = "Microsoft.AspNetCore.Authorization.AuthorizationPolicy";
+
+    /// <summary>What an operation that is taken as anonymous means for the clients (#266), for the text of SW2009.</summary>
+    private const string TakenAsAnonymous =
+        "The operations without [Authorize] of their own are then taken as anonymous: they get no 401 or 403 arm from it, "
+        + "and the TypeScript adapter does not call onUnauthorized for their 401. ";
+
     /// <param name="compilation">The backend.</param>
     /// <param name="diagnostics">Receives SW2009 for a setting that is found but cannot be read.</param>
     /// <param name="fallback">The <c>responses.fallbackAuthorization</c> key; when set, the fallback policy in the source is not read.</param>
-    /// <param name="controllers">The <c>responses.controllerAuthorization</c> key; when set, the convention in the source is not read.</param>
-    public static (RequiredAuthorization Fallback, RequiredAuthorization Controllers) Detect(
+    /// <param name="controllers">
+    /// The <c>responses.controllerAuthorization</c> key; when set, neither the convention on the
+    /// controllers nor a global <c>AuthorizeFilter</c> is read: the key says what applies to every controller.
+    /// </param>
+    /// <returns>
+    /// What the fallback policy, the convention on the controllers and MVC's global
+    /// <c>AuthorizeFilter</c>s require. The filter is no endpoint metadata: the fallback policy
+    /// still applies next to it (<c>GlobalAuthorizeFilterPremiseTests</c>).
+    /// </returns>
+    public static (RequiredAuthorization Fallback, RequiredAuthorization Controllers, RequiredAuthorization Filters) Detect(
         Compilation compilation,
         ICollection<SignWeaveDiagnostic> diagnostics,
         RequiredAuthorization? fallback,
         RequiredAuthorization? controllers)
     {
         if (fallback is not null && controllers is not null)
-            return (fallback.Value, controllers.Value);
+            return (fallback.Value, controllers.Value, RequiredAuthorization.None);
 
         var found = Find(compilation);
 
@@ -48,12 +64,13 @@ internal static class AppAuthorizationDetector
                 diagnostics.Add(new SignWeaveDiagnostic(
                     DiagnosticCatalog.AppResponseSettingUnreadable,
                     "responses.fallbackAuthorization",
-                    "A fallback policy is set, but what it requires could not be read where it is set (a policy built elsewhere, or set in several ways), "
-                    + "so the operations without [Authorize] get no 401 or 403 arm from it. "
+                    "A fallback policy is set, but what it requires could not be read where it is set (a policy built elsewhere, or set in several ways). "
+                    + TakenAsAnonymous
                     + "Set responses.fallbackAuthorization in signweave.yaml: authenticated when it only requires an authenticated user, policy when it requires more, none when it requires nothing."));
             }
         }
 
+        var filters = RequiredAuthorization.None;
         if (controllers is null)
         {
             controllers = found.UnfollowableGroup
@@ -61,20 +78,34 @@ internal static class AppAuthorizationDetector
                 : found.Conventions.Count == 0
                     ? RequiredAuthorization.None
                     : Agree(found.Conventions.Select(c => Convention(c, found, compilation)));
-            if (controllers is null)
+            var readFilters = found.UnreadableFilter ? null : Strictest(found.AuthorizeFilters.Select(read => read(found)));
+            if (controllers is null || readFilters is null)
             {
+                var reasons = new List<string>();
+                if (controllers is null)
+                {
+                    reasons.Add(found.UnfollowableGroup
+                        ? "MapControllers() is called on a route group that comes from elsewhere (a parameter, a field), so whether the group requires authorization could not be read."
+                        : "RequireAuthorization(…) is called on the controllers or on the route group they are mapped on, but what it requires could not be read from its arguments (a policy built elsewhere).");
+                }
+                if (readFilters is null)
+                {
+                    reasons.Add("An AuthorizeFilter is added to MVC's global filters, but what it requires could not be read where it is added "
+                        + "(a filter in a variable or from a method, a class derived from AuthorizeFilter, a policy built elsewhere, a helper that is not followed).");
+                }
                 diagnostics.Add(new SignWeaveDiagnostic(
                     DiagnosticCatalog.AppResponseSettingUnreadable,
                     "responses.controllerAuthorization",
-                    (found.UnfollowableGroup
-                        ? "MapControllers() is called on a route group that comes from elsewhere (a parameter, a field), so whether the group requires authorization could not be read, "
-                        : "RequireAuthorization(…) is called on the controllers or on the route group they are mapped on, but what it requires could not be read from its arguments (a policy built elsewhere), ")
-                    + "and no operation gets a 401 or 403 arm from it. "
+                    "Authorization that applies to every controller is set up, but could not be read: " + string.Join(" ", reasons) + " "
+                    + TakenAsAnonymous
                     + "Set responses.controllerAuthorization in signweave.yaml: authenticated when it only requires an authenticated user, policy when it requires more, none when it requires nothing."));
+                // The key's absence is no reason to drop what could be read.
+                controllers ??= RequiredAuthorization.None;
             }
+            filters = readFilters ?? RequiredAuthorization.None;
         }
 
-        return (fallback ?? RequiredAuthorization.None, controllers ?? RequiredAuthorization.None);
+        return (fallback ?? RequiredAuthorization.None, controllers.Value, filters);
     }
 
     private sealed record Findings(
@@ -83,6 +114,12 @@ internal static class AppAuthorizationDetector
     {
         /// <summary>The controllers are mapped on a route group whose origin is not visible.</summary>
         public bool UnfollowableGroup { get; set; }
+
+        /// <summary>What each global <c>AuthorizeFilter</c> requires, read once the default policy is known; null for one that cannot be read.</summary>
+        public List<Func<Findings, RequiredAuthorization?>> AuthorizeFilters { get; } = [];
+
+        /// <summary>An <c>AuthorizeFilter</c> is added where the filters cannot be read (a helper without a model).</summary>
+        public bool UnreadableFilter { get; set; }
     }
 
     private static Findings Find(Compilation compilation)
@@ -124,6 +161,15 @@ internal static class AppAuthorizationDetector
                         findings.Conventions.Add(invocation);
                         break;
                     default:
+                        if (AppResponsesDetector.ConfiguresMvcOptions(member, invocation, semanticModel))
+                        {
+                            foreach (var body in arguments.SelectMany(a => ConfigurationLambda.Bodies(a.Expression, semanticModel)))
+                            {
+                                if (seen.Add(body))
+                                    ReadAuthorizeFilters(body, compilation, findings);
+                            }
+                            break;
+                        }
                         if (!ConfiguresAuthorizationOptions(member, invocation, semanticModel))
                             break;
                         // The options lambda, followed as far as the JSON options detection follows one.
@@ -155,6 +201,86 @@ internal static class AppAuthorizationDetector
         if (semanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol { TypeArguments: [var resolved] })
             return resolved.ToDisplayString() == AuthorizationOptions;
         return typeArgument.ToString().EndsWith("AuthorizationOptions", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The <c>AuthorizeFilter</c>s added to MVC's filters in an options body (#266):
+    /// <c>Filters.Add(new AuthorizeFilter(…))</c>, <c>Add&lt;AuthorizeFilter&gt;()</c>,
+    /// <c>Add(typeof(AuthorizeFilter))</c>, also <c>Insert</c>. MVC evaluates such a filter for every
+    /// action without <c>[AllowAnonymous]</c>, its policy combined with the action's attributes.
+    /// What is understood: no argument (the default policy), a policy name, and a policy written
+    /// where the filter is made. Anything else, a class derived from the filter included, cannot
+    /// be read.
+    /// </summary>
+    private static void ReadAuthorizeFilters(SyntaxNode body, Compilation compilation, Findings findings)
+    {
+        if (ConfigurationLambda.ModelFor(body, compilation) is not { } semanticModel)
+        {
+            findings.UnreadableFilter |= body.ToString().Contains("AuthorizeFilter", StringComparison.Ordinal);
+            return;
+        }
+
+        foreach (var call in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+        {
+            if (call.Expression is not MemberAccessExpressionSyntax { Name: var name, Expression: var collection }
+                || name.Identifier.ValueText is not ("Add" or "Insert")
+                || !AppResponsesDetector.IsFilterCollection(collection, semanticModel))
+            {
+                continue;
+            }
+
+            // Add<TFilter>() and Add(typeof(TFilter)): the filter is made by its constructor without arguments.
+            var arguments = call.ArgumentList.Arguments;
+            var filter = arguments.ElementAtOrDefault(name.Identifier.ValueText == "Insert" ? 1 : 0)?.Expression;
+            var created = name is GenericNameSyntax { TypeArgumentList.Arguments: [var typeArgument] }
+                ? semanticModel.GetTypeInfo(typeArgument).Type
+                : filter is TypeOfExpressionSyntax typeOf ? semanticModel.GetTypeInfo(typeOf.Type).Type : null;
+            if (created is not null)
+            {
+                if (IsAuthorizeFilter(created, exactly: false))
+                    findings.AuthorizeFilters.Add(IsAuthorizeFilter(created, exactly: true) ? DefaultPolicy : _ => null);
+                continue;
+            }
+
+            if (filter is null || !IsAuthorizeFilter(semanticModel.GetTypeInfo(filter).Type, exactly: false))
+                continue;
+            if (filter is not BaseObjectCreationExpressionSyntax creation || !IsAuthorizeFilter(semanticModel.GetTypeInfo(filter).Type, exactly: true))
+            {
+                findings.AuthorizeFilters.Add(_ => null);
+                continue;
+            }
+
+            findings.AuthorizeFilters.Add(creation.ArgumentList?.Arguments switch
+            {
+                null or { Count: 0 } => DefaultPolicy,
+                // A policy's name: not resolved, a requirement as [Authorize(Policy = …)] is (ADR 0018).
+                [var only] when semanticModel.GetConstantValue(only.Expression) is { HasValue: true, Value: string }
+                    => _ => RequiredAuthorization.Policy,
+                [var only] when semanticModel.GetTypeInfo(only.Expression).Type?.ToDisplayString() == AuthorizationPolicy
+                    => found => Policy(only.Expression, found),
+                // The attributes' data (IEnumerable<IAuthorizeData>) or something else.
+                _ => _ => null,
+            });
+        }
+    }
+
+    private static bool IsAuthorizeFilter(ITypeSymbol? type, bool exactly)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.ToDisplayString() == AuthorizeFilter)
+                return true;
+            if (exactly)
+                return false;
+        }
+        return false;
+    }
+
+    /// <summary>The strictest of what several filters require, which MVC combines; null when one cannot be read.</summary>
+    private static RequiredAuthorization? Strictest(IEnumerable<RequiredAuthorization?> values)
+    {
+        var all = values.ToList();
+        return all.Any(v => v is null) ? null : all.Select(v => v!.Value).DefaultIfEmpty(RequiredAuthorization.None).Max();
     }
 
     /// <summary>

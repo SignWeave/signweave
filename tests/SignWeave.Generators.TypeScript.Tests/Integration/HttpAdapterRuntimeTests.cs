@@ -17,6 +17,7 @@ public sealed class HttpAdapterRuntimeTests
     private const string Script = """
         import { createHttpAdapter } from "./runtime/http-client";
         import { createFilesClient } from "./rest-client";
+        import type { HttpRequest } from "./runtime/http-adapter";
 
         interface Call { url: string; method: string; headers: Record<string, string>; body: string | null; signal: boolean; credentials: string | null }
 
@@ -43,6 +44,9 @@ public sealed class HttpAdapterRuntimeTests
             answer = respond;
         }
 
+        // An operation that requires authorization, as a generated client says it.
+        const op = { controller: "notes", action: "list", anonymous: false };
+
         const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
         function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
             let resolve: (value: T) => void = () => undefined;
@@ -61,12 +65,13 @@ public sealed class HttpAdapterRuntimeTests
             // The URL: base URL, path and query.
             scenario();
             await createHttpAdapter({ baseUrl: "https://api.example.test/base/" }).request({
+                operation: op,
                 method: "GET",
                 path: "/orders/1",
                 query: { text: "x y", tags: ["a", "b"], none: undefined, "k&": "ä=1" },
             });
-            await createHttpAdapter({ baseUrl: "" }).request({ method: "DELETE", path: "/orders/2", query: { none: undefined } });
-            await createHttpAdapter({ baseUrl: "/" }).request({ method: "GET", path: "/orders" });
+            await createHttpAdapter({ baseUrl: "" }).request({ operation: op, method: "DELETE", path: "/orders/2", query: { none: undefined } });
+            await createHttpAdapter({ baseUrl: "/" }).request({ operation: op, method: "GET", path: "/orders" });
             out["urls"] = calls.map((call) => `${call.method} ${call.url}`);
             out["plainCall"] = calls[2];
 
@@ -74,27 +79,27 @@ public sealed class HttpAdapterRuntimeTests
             scenario();
             let asked = 0;
             const sync = createHttpAdapter({ baseUrl: "", headers: () => ({ Authorization: `Bearer s${++asked}`, "X-From": "headers" }) });
-            await sync.request({ method: "GET", path: "/a" });
-            await sync.request({ method: "POST", path: "/b", headers: { "Content-Type": "application/json", "X-From": "request" }, body: "{}" });
+            await sync.request({ operation: op, method: "GET", path: "/a" });
+            await sync.request({ operation: op, method: "POST", path: "/b", headers: { "Content-Type": "application/json", "X-From": "request" }, body: "{}" });
             const later = createHttpAdapter({ baseUrl: "", headers: async () => { await tick(); return { Authorization: "Bearer async" }; } });
-            await later.request({ method: "GET", path: "/c" });
+            await later.request({ operation: op, method: "GET", path: "/c" });
             out["headers"] = calls.map((call) => call.headers);
             out["jsonBody"] = calls[1]?.body;
 
             // credentials
             scenario();
-            await createHttpAdapter({ baseUrl: "", credentials: "include" }).request({ method: "GET", path: "/a" });
+            await createHttpAdapter({ baseUrl: "", credentials: "include" }).request({ operation: op, method: "GET", path: "/a" });
             out["credentials"] = calls[0]?.credentials;
 
             // The fetch Response is what the caller gets.
             scenario();
             const given = new Response("ok");
             answer = () => given;
-            out["sameResponse"] = (await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "/a" })) === given;
+            out["sameResponse"] = (await createHttpAdapter({ baseUrl: "" }).request({ operation: op, method: "GET", path: "/a" })) === given;
 
             // A 401 without onUnauthorized is the caller's.
             scenario(() => new Response("denied", { status: 401 }));
-            const plain = await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "/a" });
+            const plain = await createHttpAdapter({ baseUrl: "" }).request({ operation: op, method: "GET", path: "/a" });
             out["withoutHandler"] = { status: plain.status, calls: calls.length };
 
             // Several 401s at once: one call, then each request once more with fresh headers.
@@ -112,7 +117,7 @@ public sealed class HttpAdapterRuntimeTests
                         return true;
                     },
                 });
-                const responses = await Promise.all(["/a", "/b", "/c"].map((path) => adapter.request({ method: "GET", path })));
+                const responses = await Promise.all(["/a", "/b", "/c"].map((path) => adapter.request({ operation: op, method: "GET", path })));
                 out["singleFlight"] = {
                     renewed,
                     statuses: responses.map((r) => r.status),
@@ -122,7 +127,7 @@ public sealed class HttpAdapterRuntimeTests
                 // The call is over: the next 401 starts a new one.
                 token = "stale";
                 scenario(unauthorizedUnless("new"));
-                const next = await adapter.request({ method: "GET", path: "/d" });
+                const next = await adapter.request({ operation: op, method: "GET", path: "/d" });
                 out["nextRound"] = { renewed, status: next.status, calls: calls.length };
             }
 
@@ -138,8 +143,8 @@ public sealed class HttpAdapterRuntimeTests
                     headers: () => ({ Authorization: `Bearer ${token}` }),
                     onUnauthorized: () => { renewed++; token = "new"; return true; },
                 });
-                const slow = adapter.request({ method: "GET", path: "/slow" });
-                const fast = await adapter.request({ method: "GET", path: "/fast" });
+                const slow = adapter.request({ operation: op, method: "GET", path: "/slow" });
+                const fast = await adapter.request({ operation: op, method: "GET", path: "/fast" });
                 release(new Response("denied", { status: 401 }));
                 out["lateUnauthorized"] = { renewed, fast: fast.status, slow: (await slow).status, calls: calls.length };
             }
@@ -149,14 +154,14 @@ public sealed class HttpAdapterRuntimeTests
                 let renewed = 0;
                 scenario(() => new Response("denied", { status: 401 }));
                 const adapter = createHttpAdapter({ baseUrl: "", onUnauthorized: () => { renewed++; return true; } });
-                const response = await adapter.request({ method: "POST", path: "/a", headers: { "Content-Type": "application/json" }, body: "{\"a\":1}" });
+                const response = await adapter.request({ operation: op, method: "POST", path: "/a", headers: { "Content-Type": "application/json" }, body: "{\"a\":1}" });
                 out["onceOnly"] = { renewed, status: response.status, text: await response.text(), bodies: calls.map((call) => call.body) };
             }
 
             // false hands the 401 over, body unread.
             {
                 scenario(() => new Response("denied", { status: 401 }));
-                const response = await createHttpAdapter({ baseUrl: "", onUnauthorized: () => false }).request({ method: "GET", path: "/a" });
+                const response = await createHttpAdapter({ baseUrl: "", onUnauthorized: () => false }).request({ operation: op, method: "GET", path: "/a" });
                 out["handedOver"] = { status: response.status, text: await response.text(), calls: calls.length };
             }
 
@@ -164,20 +169,20 @@ public sealed class HttpAdapterRuntimeTests
             {
                 scenario();
                 const live = new AbortController();
-                await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "/a", signal: live.signal });
-                await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "/b" });
+                await createHttpAdapter({ baseUrl: "" }).request({ operation: op, method: "GET", path: "/a", signal: live.signal });
+                await createHttpAdapter({ baseUrl: "" }).request({ operation: op, method: "GET", path: "/b" });
                 const signals = calls.map((call) => call.signal);
 
                 scenario();
                 const before = new AbortController();
                 before.abort();
-                const aborted = await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "/a", signal: before.signal }).then(() => "sent", failure);
+                const aborted = await createHttpAdapter({ baseUrl: "" }).request({ operation: op, method: "GET", path: "/a", signal: before.signal }).then(() => "sent", failure);
 
                 let renewed = 0;
                 const during = new AbortController();
                 scenario(() => new Response("denied", { status: 401 }));
                 const adapter = createHttpAdapter({ baseUrl: "", onUnauthorized: () => { renewed++; during.abort(); return true; } });
-                const whileRenewing = await adapter.request({ method: "GET", path: "/a", signal: during.signal }).then(() => "sent", failure);
+                const whileRenewing = await adapter.request({ operation: op, method: "GET", path: "/a", signal: during.signal }).then(() => "sent", failure);
                 out["abort"] = { signals, aborted, whileRenewing, renewed, calls: calls.length };
             }
 
@@ -188,7 +193,7 @@ public sealed class HttpAdapterRuntimeTests
                 form.append("file", new Blob(["hello"]), "a.txt");
                 form.append("title", "Greeting");
                 const adapter = createHttpAdapter({ baseUrl: "", headers: () => ({ "content-type": "application/json", Authorization: "Bearer t" }) });
-                await adapter.request({ method: "POST", path: "/upload", headers: { "Content-Type": "text/plain" }, body: form });
+                await adapter.request({ operation: op, method: "POST", path: "/upload", headers: { "Content-Type": "text/plain" }, body: form });
                 out["form"] = calls[0];
             }
 
@@ -204,11 +209,11 @@ public sealed class HttpAdapterRuntimeTests
                         throw new Error("no session");
                     },
                 });
-                const failures = await Promise.all(["/a", "/b"].map((path) => adapter.request({ method: "GET", path }).then(() => "sent", failure)));
-                const afterwards = await adapter.request({ method: "GET", path: "/c" }).then(() => "sent", failure);
+                const failures = await Promise.all(["/a", "/b"].map((path) => adapter.request({ operation: op, method: "GET", path }).then(() => "sent", failure)));
+                const afterwards = await adapter.request({ operation: op, method: "GET", path: "/c" }).then(() => "sent", failure);
                 const throwing = createHttpAdapter({ baseUrl: "", onUnauthorized: () => { throw new Error("at once"); } });
-                const first = await throwing.request({ method: "GET", path: "/d" }).then(() => "sent", failure);
-                const second = await throwing.request({ method: "GET", path: "/e" }).then(() => "sent", failure);
+                const first = await throwing.request({ operation: op, method: "GET", path: "/d" }).then(() => "sent", failure);
+                const second = await throwing.request({ operation: op, method: "GET", path: "/e" }).then(() => "sent", failure);
                 out["throws"] = { renewed, failures, afterwards, synchronous: [first, second], calls: calls.length };
             }
 
@@ -229,9 +234,9 @@ public sealed class HttpAdapterRuntimeTests
                         return again;
                     },
                 });
-                const r = adapter.request({ method: "GET", path: "/r" });
-                const a = (await adapter.request({ method: "GET", path: "/a" })).status;
-                const b = adapter.request({ method: "GET", path: "/b" });
+                const r = adapter.request({ operation: op, method: "GET", path: "/r" });
+                const a = (await adapter.request({ operation: op, method: "GET", path: "/a" })).status;
+                const b = adapter.request({ operation: op, method: "GET", path: "/b" });
                 await tick();
                 heldR.resolve(denied());
                 await tick();
@@ -249,7 +254,7 @@ public sealed class HttpAdapterRuntimeTests
                 const held = [deferred<Response>(), deferred<Response>(), deferred<Response>()];
                 scenario((_call, index) => held[index]?.promise ?? denied());
                 const adapter = createHttpAdapter({ baseUrl: "", onUnauthorized: () => { renewed++; return false; } });
-                const requests = ["/a", "/b", "/c"].map((path) => adapter.request({ method: "GET", path }));
+                const requests = ["/a", "/b", "/c"].map((path) => adapter.request({ operation: op, method: "GET", path }));
                 await tick();
                 for (const one of held) {
                     one.resolve(denied());
@@ -257,7 +262,7 @@ public sealed class HttpAdapterRuntimeTests
                 }
                 const statuses = (await Promise.all(requests)).map((response) => response.status);
                 const renewedForTheThree = renewed;
-                const afterwards = (await adapter.request({ method: "GET", path: "/d" })).status;
+                const afterwards = (await adapter.request({ operation: op, method: "GET", path: "/d" })).status;
                 out["falseRemembered"] = { renewedForTheThree, statuses, afterwards, renewed, calls: calls.length };
             }
 
@@ -267,13 +272,13 @@ public sealed class HttpAdapterRuntimeTests
                 const late = deferred<Response>();
                 scenario((call) => (call.url === "/late" ? late.promise : denied()));
                 const adapter = createHttpAdapter({ baseUrl: "", onUnauthorized: () => { renewed++; throw new Error("no session"); } });
-                const waiting = adapter.request({ method: "GET", path: "/late" }).then(() => "sent", failure);
+                const waiting = adapter.request({ operation: op, method: "GET", path: "/late" }).then(() => "sent", failure);
                 await tick();
-                const first = await adapter.request({ method: "GET", path: "/a" }).then(() => "sent", failure);
+                const first = await adapter.request({ operation: op, method: "GET", path: "/a" }).then(() => "sent", failure);
                 late.resolve(denied());
                 const second = await waiting;
                 const renewedForBoth = renewed;
-                const fresh = await adapter.request({ method: "GET", path: "/b" }).then(() => "sent", failure);
+                const fresh = await adapter.request({ operation: op, method: "GET", path: "/b" }).then(() => "sent", failure);
                 out["throwRemembered"] = { first, second, renewedForBoth, fresh, renewed, calls: calls.length };
             }
 
@@ -283,8 +288,8 @@ public sealed class HttpAdapterRuntimeTests
                 const controller = new AbortController();
                 scenario(() => denied());
                 const adapter = createHttpAdapter({ baseUrl: "", onUnauthorized: () => hanging.promise });
-                const abortable = adapter.request({ method: "GET", path: "/a", signal: controller.signal }).then(() => "sent", failure);
-                const other = adapter.request({ method: "GET", path: "/b" }).then((response) => `status ${response.status}`, failure);
+                const abortable = adapter.request({ operation: op, method: "GET", path: "/a", signal: controller.signal }).then(() => "sent", failure);
+                const other = adapter.request({ operation: op, method: "GET", path: "/b" }).then((response) => `status ${response.status}`, failure);
                 await tick();
                 controller.abort();
                 const whileHanging = await Promise.race([abortable, tick().then(() => "still pending")]);
@@ -304,10 +309,10 @@ public sealed class HttpAdapterRuntimeTests
                     headers: () => ({ Authorization: `Bearer ${token}` }),
                     onUnauthorized: async () => { renewed++; const again = await renewal.promise; token = "new"; return again; },
                 });
-                const a = adapter.request({ method: "GET", path: "/a" });
+                const a = adapter.request({ operation: op, method: "GET", path: "/a" });
                 await tick();
-                const b = adapter.request({ method: "GET", path: "/b" });
-                const c = adapter.request({ method: "GET", path: "/c" });
+                const b = adapter.request({ operation: op, method: "GET", path: "/b" });
+                const c = adapter.request({ operation: op, method: "GET", path: "/c" });
                 await tick();
                 const duringRenewal = calls.map((call) => `${call.url} ${call.headers["Authorization"]}`);
                 renewal.resolve(true);
@@ -325,15 +330,15 @@ public sealed class HttpAdapterRuntimeTests
                     baseUrl: "",
                     headers: () => ({ "content-type": "text/plain", authorization: "Bearer a", "X-Tenant": undefined, "X-Kept": "yes" }),
                 });
-                await adapter.request({ method: "POST", path: "/a", headers: { "Content-Type": "application/json", Authorization: "Bearer b" }, body: "{}" });
+                await adapter.request({ operation: op, method: "POST", path: "/a", headers: { "Content-Type": "application/json", Authorization: "Bearer b" }, body: "{}" });
                 out["headerCase"] = calls[0]?.headers;
             }
 
             // The base URL has no query and no fragment; a path gets its "/".
             {
                 scenario();
-                await createHttpAdapter({ baseUrl: "https://h.example.test" }).request({ method: "GET", path: "o", query: { q: "1" } });
-                await createHttpAdapter({ baseUrl: "" }).request({ method: "GET", path: "o" });
+                await createHttpAdapter({ baseUrl: "https://h.example.test" }).request({ operation: op, method: "GET", path: "o", query: { q: "1" } });
+                await createHttpAdapter({ baseUrl: "" }).request({ operation: op, method: "GET", path: "o" });
                 out["baseUrl"] = {
                     query: attempt(() => createHttpAdapter({ baseUrl: "https://h.example.test/api?x=1" })),
                     fragment: attempt(() => createHttpAdapter({ baseUrl: "https://h.example.test/api#top" })),
@@ -355,6 +360,84 @@ public sealed class HttpAdapterRuntimeTests
                 out["client"] = {
                     url: calls[0]?.url, withSignal, withoutSignal: calls[1]?.signal, fileName: file.fileName, contentType: file.contentType, text, aborted,
                 };
+            }
+
+            // #266: onUnauthorized gets the request as it was sent, the 401 and the operation; an anonymous operation's 401 is the caller's.
+            {
+                scenario((call) => new Response(JSON.stringify({ sent: call.headers["Authorization"] ?? null }), { status: 401, headers: { "Content-Type": "application/json" } }));
+                const seen: unknown[] = [];
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => ({ Authorization: "Bearer current" }),
+                    onUnauthorized: async ({ request, response, operation }) => {
+                        seen.push({
+                            operation,
+                            sameOperation: operation === request.operation,
+                            authorization: request.headers?.["Authorization"] ?? null,
+                            own: request.headers?.["X-Own"] ?? null,
+                            method: request.method,
+                            path: request.path,
+                            status: response.status,
+                            body: await response.clone().text(),
+                        });
+                        return false;
+                    },
+                });
+                const login = { controller: "session", action: "open", anonymous: true };
+                const anonymous = await adapter.request({ operation: login, method: "POST", path: "/session" });
+                const seenForAnonymous = seen.length;
+                const handedOver = await adapter.request({ operation: op, method: "GET", path: "/notes", headers: { "X-Own": "yes" } });
+                out["context"] = {
+                    seenForAnonymous,
+                    anonymous: { status: anonymous.status, text: await anonymous.text() },
+                    seen,
+                    handedOver: { status: handedOver.status, text: await handedOver.text() },
+                    calls: calls.length,
+                };
+            }
+
+            // An adapter of one's own sees the operation of a generated method, and cannot change it for later requests.
+            {
+                scenario(() => new Response("id\n", { headers: { "Content-Type": "text/csv" } }));
+                const operations: unknown[] = [];
+                const changes: string[] = [];
+                const inner = createHttpAdapter({ baseUrl: "" });
+                const own = {
+                    request: (input: HttpRequest) => {
+                        operations.push({ ...input.operation });
+                        try {
+                            (input.operation as { anonymous: boolean }).anonymous = false;
+                            changes.push("changed");
+                        } catch (e) {
+                            changes.push(e instanceof Error ? e.name : String(e));
+                        }
+                        return inner.request(input);
+                    },
+                };
+                await createFilesClient(own).report("2026");
+                await createFilesClient(own).report("2026");
+                out["ownAdapter"] = operations;
+                out["changedOperation"] = changes;
+            }
+
+            // The context has the token that was sent, also when the token is replaced before the 401 is handled.
+            {
+                let token = "sent";
+                scenario(() => {
+                    token = "replaced";
+                    return denied();
+                });
+                const tokens: unknown[] = [];
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => ({ Authorization: `Bearer ${token}` }),
+                    onUnauthorized: ({ request }) => {
+                        tokens.push(request.headers?.["Authorization"] ?? null);
+                        return false;
+                    },
+                });
+                await adapter.request({ operation: op, method: "GET", path: "/notes" });
+                out["sentToken"] = tokens;
             }
 
             console.log(JSON.stringify(out));
@@ -640,6 +723,111 @@ public sealed class HttpAdapterRuntimeTests
         Assert.Contains("query", result.GetProperty("query").GetString());
         Assert.StartsWith("TypeError: ", result.GetProperty("fragment").GetString());
         Assert.Equal(["https://h.example.test/o?q=1", "/o"], Strings(result.GetProperty("urls")));
+    }
+
+    [TypeScriptFact]
+    public void OnUnauthorized_Is_Not_Called_For_An_Anonymous_Operation_Whose_401_Reaches_The_Caller_Unread()
+    {
+        var result = Result("context");
+
+        Assert.Equal(0, result.GetProperty("seenForAnonymous").GetInt32());
+        Assert.Equal(401, result.GetProperty("anonymous").GetProperty("status").GetInt32());
+        // The token goes with an anonymous operation too.
+        Assert.Equal("{\"sent\":\"Bearer current\"}", result.GetProperty("anonymous").GetProperty("text").GetString());
+        Assert.Equal(2, result.GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void OnUnauthorized_Gets_The_Request_As_Sent_The_401_And_The_Operation()
+    {
+        var seen = Assert.Single(Result("context").GetProperty("seen").EnumerateArray());
+
+        Assert.Equal("""{"controller":"notes","action":"list","anonymous":false}""", seen.GetProperty("operation").GetRawText());
+        Assert.True(seen.GetProperty("sameOperation").GetBoolean());
+        // The headers that went out: the adapter's token and the request's own.
+        Assert.Equal("Bearer current", seen.GetProperty("authorization").GetString());
+        Assert.Equal("yes", seen.GetProperty("own").GetString());
+        Assert.Equal("GET", seen.GetProperty("method").GetString());
+        Assert.Equal("/notes", seen.GetProperty("path").GetString());
+        Assert.Equal(401, seen.GetProperty("status").GetInt32());
+        Assert.Equal("{\"sent\":\"Bearer current\"}", seen.GetProperty("body").GetString());
+    }
+
+    [TypeScriptFact]
+    public void After_The_Callback_Read_A_Clone_False_Hands_Over_The_401_With_Its_Body()
+    {
+        var handedOver = Result("context").GetProperty("handedOver");
+
+        Assert.Equal(401, handedOver.GetProperty("status").GetInt32());
+        Assert.Equal("{\"sent\":\"Bearer current\"}", handedOver.GetProperty("text").GetString());
+    }
+
+    [TypeScriptFact]
+    public void An_Adapter_Of_Ones_Own_Gets_The_Operation_Of_A_Generated_Method()
+        => Assert.Equal(
+            """[{"controller":"files","action":"report","anonymous":true},{"controller":"files","action":"report","anonymous":true}]""",
+            Result("ownAdapter").GetRawText());
+
+    [TypeScriptFact]
+    public void The_Operation_Of_A_Generated_Method_Cannot_Be_Changed()
+        => Assert.Equal(["TypeError", "TypeError"], Strings(Result("changedOperation")));
+
+    [TypeScriptFact]
+    public void The_Context_Has_The_Token_That_Was_Sent_Not_The_Current_One()
+        => Assert.Equal(["Bearer sent"], Strings(Result("sentToken")));
+
+    /// <summary>
+    /// #266: a callback without parameters, one that destructures the context and one that
+    /// names it compile, with and without <c>exactOptionalPropertyTypes</c>.
+    /// </summary>
+    [TypeScriptTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Every_Way_To_Write_OnUnauthorized_Type_Checks(bool exactOptionalPropertyTypes)
+    {
+        const string Patterns = """
+            import type { HttpOperation, HttpRequest, HttpResponse } from "./runtime/http-adapter";
+            import { createHttpAdapter } from "./runtime/http-client";
+
+            declare function renew(): Promise<boolean>;
+            declare let current: string;
+
+            export const adapters = [
+                createHttpAdapter({ baseUrl: "", onUnauthorized: () => false }),
+                createHttpAdapter({ baseUrl: "", onUnauthorized: async () => renew() }),
+                createHttpAdapter({ baseUrl: "", onUnauthorized: ({ operation }) => !operation.anonymous && operation.controller !== "session" }),
+                createHttpAdapter({
+                    baseUrl: "",
+                    onUnauthorized: async ({ request, response }) => {
+                        if (request.headers?.["Authorization"] !== `Bearer ${current}`) return true;
+                        const body = await response.clone().text();
+                        return body === "" ? renew() : false;
+                    },
+                }),
+                createHttpAdapter({
+                    baseUrl: "",
+                    onUnauthorized: (context: { request: HttpRequest; response: HttpResponse; operation: HttpOperation }) => context.operation.action === "list",
+                }),
+            ];
+
+            // An adapter reads the operation; it cannot change it.
+            export function anonymous(input: HttpRequest): boolean {
+                const operation: HttpOperation = input.operation;
+                // @ts-expect-error The members are readonly.
+                input.operation.anonymous = true;
+                return operation.anonymous;
+            }
+
+            // A request a test of an adapter builds by hand names its operation.
+            export const request: HttpRequest = { operation: { controller: "notes", action: "list", anonymous: false }, method: "GET", path: "/notes" };
+            // @ts-expect-error operation is required.
+            export const withoutOperation: HttpRequest = { method: "GET", path: "/notes" };
+            """;
+        var runtime = Runtime().Select(file => (file.RelativePath, file.Contents));
+
+        TypeScriptCheck.AssertTypeChecks(
+            [.. runtime, ("callbacks.ts", Patterns)],
+            $$"""{ "exactOptionalPropertyTypes": {{(exactOptionalPropertyTypes ? "true" : "false")}} }""");
     }
 
     /// <summary>

@@ -26,6 +26,11 @@ internal sealed record GlobalResponse(int StatusCode, ITypeSymbol? Type, bool Ha
 /// What <c>MapControllers().RequireAuthorization(…)</c> requires, of every operation and next
 /// to its own metadata.
 /// </param>
+/// <param name="Filters">
+/// What the <c>AuthorizeFilter</c>s among MVC's global filters require (#266), of every operation
+/// without <c>[AllowAnonymous]</c>, next to its own metadata. Unlike <paramref name="Controllers"/>
+/// it is no endpoint metadata, so the fallback policy still applies next to it.
+/// </param>
 /// <param name="InvalidModelState">
 /// Which operations of a controller with <c>[ApiController]</c> get the 400 arm of the
 /// framework's automatic model validation, with a <c>ValidationProblemDetails</c> (ADR 0035).
@@ -35,7 +40,8 @@ internal sealed record AppResponses(
     bool EmptyErrorsAreProblemDetails = false,
     RequiredAuthorization Fallback = RequiredAuthorization.None,
     RequiredAuthorization Controllers = RequiredAuthorization.None,
-    InvalidModelStateResponse InvalidModelState = InvalidModelStateResponse.None)
+    InvalidModelStateResponse InvalidModelState = InvalidModelStateResponse.None,
+    RequiredAuthorization Filters = RequiredAuthorization.None)
 {
     public static AppResponses None { get; } = new([]);
 }
@@ -72,7 +78,7 @@ internal static class AppResponsesDetector
         var invalidRequests = config?.ResolveInvalidModelState()
             ?? (ApiBehaviorDetector.AnswersWithValidationProblem(compilation, diagnostics) ? InvalidModelStateResponse.Validation : InvalidModelStateResponse.None);
 
-        return new AppResponses(global, emptyErrors, authorization.Fallback, authorization.Controllers, invalidRequests);
+        return new AppResponses(global, emptyErrors, authorization.Fallback, authorization.Controllers, invalidRequests, authorization.Filters);
     }
 
     // ── responses.global ──
@@ -186,7 +192,7 @@ internal static class AppResponsesDetector
         return findings.Responses.Values.OrderBy(r => r.StatusCode).ToList();
     }
 
-    private static bool ConfiguresMvcOptions(MemberAccessExpressionSyntax member, InvocationExpressionSyntax invocation, SemanticModel semanticModel)
+    internal static bool ConfiguresMvcOptions(MemberAccessExpressionSyntax member, InvocationExpressionSyntax invocation, SemanticModel semanticModel)
     {
         if (member.Name.Identifier.ValueText is "AddControllers" or "AddControllersWithViews" or "AddMvc" or "AddMvcCore" or "AddMvcOptions")
             return true;
@@ -239,7 +245,7 @@ internal static class AppResponsesDetector
     /// MVC's filter collection, whatever it is called here: <c>options.Filters</c>, a variable it
     /// was assigned to, or a helper's parameter. Without a bound type, the name <c>Filters</c>.
     /// </summary>
-    private static bool IsFilterCollection(ExpressionSyntax collection, SemanticModel semanticModel)
+    internal static bool IsFilterCollection(ExpressionSyntax collection, SemanticModel semanticModel)
         => semanticModel.GetTypeInfo(collection).Type is { TypeKind: not TypeKind.Error } type
             ? type.ToDisplayString() == FilterCollection
             : collection is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Filters" };

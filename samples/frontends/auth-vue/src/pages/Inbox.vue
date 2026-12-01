@@ -39,13 +39,10 @@ hubClient.value.onNotificationReceived((n: Notification) => {
 onMounted(async () => {
     try {
         // The generated client types the 401 the auth middleware returns for [Authorize]
-        // endpoints, so an expired/missing token is a regular result, not an exception.
+        // endpoints, so an expired/missing token is a regular result, not an exception. The
+        // client's onUnauthorized (main.ts) has ended the session and gone to the login already.
         const result = await restClient.value.list();
-        if (result.status === 401) {
-            auth.clear();
-            router.push("/login");
-            return;
-        }
+        if (result.status === 401) return;
         // `unexpected` marks the catch-all arm; once it's ruled out, `status` narrows the result.
         if (result.unexpected || result.status !== 200) {
             error.value = `HTTP ${result.status}`;

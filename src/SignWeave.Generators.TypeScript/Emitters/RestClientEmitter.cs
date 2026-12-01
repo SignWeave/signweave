@@ -149,9 +149,37 @@ internal static class RestClientEmitter
         sb.AppendLine("}").AppendLine();
     }
 
+    /// <summary>
+    /// The name of the constant that says which operation a request belongs to (#266):
+    /// <c>operation$&lt;controller&gt;$&lt;method&gt;</c>. No C# name has a <c>$</c>, so neither a
+    /// parameter nor a schema type nor another operation's constant can have it.
+    /// </summary>
+    private static string OperationConstant(RestResource resource, RestOperation op)
+        => "operation$" + ClientEntry.MemberName(resource.Name) + "$" + LowerFirst(op.Name);
+
+    /// <summary>
+    /// The operations' constants, in front of the factory: the controller as the entry point
+    /// names its client (<c>rest.orders</c>), the action as the method is called, and whether the
+    /// operation is anonymous, which is when the IR has no authorization for it. One frozen object per
+    /// operation, made once, which every request of it passes on.
+    /// </summary>
+    private static void AppendOperations(StringBuilder sb, RestResource resource)
+    {
+        if (resource.Operations.Count == 0)
+            return;
+        foreach (var op in resource.Operations)
+        {
+            sb.Append("const ").Append(OperationConstant(resource, op)).Append(" = Object.freeze({ controller: ")
+              .Append(Quoted(ClientEntry.MemberName(resource.Name))).Append(", action: ").Append(Quoted(LowerFirst(op.Name)))
+              .Append(", anonymous: ").Append(op.Authorization is null ? "true" : "false").AppendLine(" });");
+        }
+        sb.AppendLine();
+    }
+
     private static void AppendFactory(
         StringBuilder sb, RestResource resource, TypeNameResolver typeNames, EnumMemberLookups lookups, QueryObjectFields fields)
     {
+        AppendOperations(sb, resource);
         sb.Append("export function create").Append(resource.Name)
           .Append("Client(adapter: HttpAdapter): ").Append(resource.Name).AppendLine("Client {");
 
@@ -216,6 +244,8 @@ internal static class RestClientEmitter
         var response = names.Response;
         sb.Append("            const ").Append(response).Append(" = await ").Append(names.Adapter).Append(".request({");
         sb.AppendLine();
+        // Which operation the request belongs to (#266), for the adapter's onUnauthorized and an adapter of one's own.
+        sb.Append("                operation: ").Append(OperationConstant(resource, op)).AppendLine(",");
         sb.Append("                method: \"").Append(op.Method.ToString().ToUpperInvariant()).AppendLine("\",");
         sb.Append("                path: ").Append(pathExpr).AppendLine(",");
 

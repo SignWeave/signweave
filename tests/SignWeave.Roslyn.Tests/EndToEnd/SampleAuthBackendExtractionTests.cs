@@ -35,8 +35,14 @@ public sealed class SampleAuthBackendExtractionTests
         => Assert.Equal([200, 401], Statuses(ExtractSampleAuthBackend(), "Auth", "Expire"));
 
     [Fact]
-    public void Login_Without_Authorization_Metadata_Has_No_401_But_The_400_Of_Its_Body()
-        => Assert.Equal([200, 400], Statuses(ExtractSampleAuthBackend(), "Auth", "Login"));
+    public void Login_Is_Anonymous_And_Answers_A_Wrong_Password_With_A_401_Of_Its_Own()
+    {
+        var model = ExtractSampleAuthBackend();
+
+        Assert.Equal([200, 400, 401], Statuses(model, "Auth", "Login"));
+        // #266: the 401 is the action's own; the operation stays anonymous.
+        Assert.Null(model.Rest.Single(r => r.Name == "Auth").Operations.Single(o => o.Name == "Login").Authorization);
+    }
 
     private static string LocateSampleAuthBackendFolder()
     {

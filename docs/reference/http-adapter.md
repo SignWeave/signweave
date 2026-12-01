@@ -4,28 +4,32 @@
 
 For the `typescript`, `vue` and `react` adapters.
 
-The TypeScript clients send every request through an `HttpAdapter` you pass in. SignWeave generates one, built on `fetch`, as `runtime/http-client.ts` (ADR 0034). An adapter with a bearer token that is renewed after a 401:
+The TypeScript clients send every request through an `HttpAdapter` you pass in. SignWeave generates one, built on `fetch`, as `runtime/http-client.ts` (ADR 0034). One adapter serves every client of an application, the anonymous operations included: each request says which operation it belongs to, and the adapter tells a 401 that ends a session from the 401 of a wrong password. An adapter with a bearer token that is renewed after a 401:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#bearer -->
 ```ts
-export function createAuthenticatedClients(baseUrl: string, current: Session) {
-    const anonymous = createHttpAdapter({ baseUrl });
-    const session = createSessionClient(anonymous);
-
-    const authenticated = createHttpAdapter({
+export function createAuthenticatedClients(baseUrl: string, store: SessionStore) {
+    const adapter = createHttpAdapter({
         baseUrl,
         // Asked for every request, and again when a request is repeated.
-        headers: () => ({ Authorization: `Bearer ${current.accessToken}` }),
-        // Called when a response is 401. One call at a time, however many requests failed.
-        onUnauthorized: async () => {
+        headers: () => (store.current ? { Authorization: `Bearer ${store.current.accessToken}` } : {}),
+        // Called when a response of an operation that is not anonymous is 401. One call at a time,
+        // however many requests failed.
+        onUnauthorized: async ({ request }) => {
+            const current = store.current;
+            if (current === undefined) return false;
+            // Renewed since this request was sent, by another tab or another call: send it once more.
+            if (request.headers?.["Authorization"] !== `Bearer ${current.accessToken}`) return true;
+            // session.refresh is anonymous, so its own 401 does not call this function again.
             const renewed = await session.refresh({ refreshToken: current.refreshToken });
             if (renewed.unexpected || renewed.status !== 200) return false;    // the session is over: the caller gets the 401
-            current = renewed.body;
+            store.current = renewed.body;
             return true;                                                        // the request is sent once more
         },
     });
+    const session = createSessionClient(adapter);
 
-    return { notes: createNotesClient(authenticated), session };
+    return { notes: createNotesClient(adapter), session };
 }
 ```
 
@@ -34,11 +38,38 @@ export function createAuthenticatedClients(baseUrl: string, current: Session) {
 | `baseUrl` | Stands in front of every path: `https://api.example.com`, `/backend`, or `""` for the page's own origin. A trailing `/` is ignored. A base URL with a query or a fragment is refused with a `TypeError` when the adapter is created. |
 | `headers` | A function that returns the headers for a request, or a promise of them. It is called for **every** request, and again for a repeated one, so it reads the token that is current. A header whose value is `undefined` is not sent, so `token ? { Authorization: … } : {}` and `{ Authorization: token && … }` both work. A header the client sets itself (`Content-Type` of a JSON body, the header of a `[FromHeader]` parameter) wins over one of the same name, whatever the case of the two names. |
 | `credentials` | Passed to `fetch`: `"include"` sends cookies to another origin. |
-| `onUnauthorized` | Called when a response is 401. Resolve to `true` to send the request once more, to `false` to hand the 401 to the caller. |
+| `onUnauthorized` | Called when a response is 401, except for an [anonymous operation](#anonymous-operations). It gets [the context of the 401](#the-context-of-a-401). Resolve to `true` to send the request once more, to `false` to hand the 401 to the caller. A function without parameters works as well. |
+
+## The context of a 401
+
+`onUnauthorized` gets one object, `{ request, response, operation }`:
+
+| Member | What it is |
+|---|---|
+| `operation` | The operation the request belongs to, an `HttpOperation`: the same object as `request.operation`. |
+| `request` | The request as it was sent: the client's `HttpRequest`, with the headers of `headers` merged in. `request.headers?.["Authorization"]` is the token that went out; compare it with the current one to notice that the token was replaced meanwhile, as the example above does. |
+| `response` | The 401. Read its body from `response.clone()`: the response itself is the caller's when the call resolves to `false`, and the client reads its body then, as the 401 arm. |
+
+**The operation** is an `HttpOperation` of `runtime/http-adapter.ts`, `{ readonly controller: string; readonly action: string; readonly anonymous: boolean }`. It names the request by the names of the generated client, so it can be compared with what the code calls:
+
+- `controller` is the client's name under `rest` of [the entry point](typescript-client.md): the controller's client name with a lower-case first letter, as in `rest.notes` and `createNotesClient` (`orderLines` for an `OrderLinesController`, a `[ClientRename]` included).
+- `action` is the method's name: `list` for `notes.list(…)`, the name of `[ClientRename]` where the action has one.
+- `anonymous` is `true` for an operation that requires no authorization.
+
+Each generated method passes the same object with every request: a frozen constant of the generated file, which an adapter reads and cannot change.
+
+### Anonymous operations
+
+An operation is anonymous when nothing requires authorization for it: no `[Authorize]` (or another authorization attribute) on the action, its controller or a base class, no `MapControllers().RequireAuthorization(…)`, no `AuthorizeFilter` among MVC's global filters and no fallback policy, or `[AllowAnonymous]` anywhere. It is exactly the operation that has no 401 arm derived from authorization ([401 and 403 from `[Authorize]`](responses.md#401-and-403-from-authorize)); a sign-in action that answers 401 itself is anonymous and has its own 401 arm.
+
+- **Its 401 is the caller's.** The adapter does not call `onUnauthorized` for it: a wrong password reaches the code that signed in as the `{ status: 401 }` arm, and a renewal through the same client cannot call `onUnauthorized` from inside itself.
+- **The token is sent along** when `headers` returns one. ASP.NET Core ignores a token on an `[AllowAnonymous]` action that is invalid or expired: authentication fails, nothing challenges, and the action answers.
+- **The exception:** a `JwtBearerEvents.OnAuthenticationFailed` of the backend that writes a 401 itself answers every request with such a token, anonymous or not, since it runs before anyone knows that the action is anonymous. The action still runs and fails on the response that has started, and the server aborts it. Set a header there instead (`Token-Expired`), or answer in `OnChallenge`, which runs only where authorization is required.
+- **App-wide authorization SignWeave cannot read** (warning `SW2009`: a fallback policy, a convention on the controllers or a global `AuthorizeFilter`) leaves the operations under it anonymous for the client, as it leaves them without a 401 arm: `onUnauthorized` is not called for them. Set `responses.fallbackAuthorization` or `responses.controllerAuthorization` ([Configuration](configuration.md)).
 
 **After a 401:**
 
-- **One call at a time.** Requests that are answered with 401 while a call of `onUnauthorized` runs wait for that call; it is not started a second time. A token is renewed once, however many requests were on their way.
+- **One call at a time.** Requests that are answered with 401 while a call of `onUnauthorized` runs wait for that call; it is not started a second time. A token is renewed once, however many requests were on their way. The call gets the context of the request whose 401 started it.
 - **A call's outcome is that of every request that was sent before it finished,** also of one whose 401 arrives later. Only a request that was sent after the call finished can start a new one.
   - **`true`:** the request is sent once more. `headers` is asked again, so it has the new token.
   - **`false`:** the caller gets the 401 as it is: as the `{ status: 401 }` arm of a result, or as an `ApiError`. Three requests on their way when the session ends are one call, not three.
@@ -64,13 +95,34 @@ export async function listWithTimeout(notes: NotesClient, milliseconds: number) 
 
 `RequestOptions` has `signal` today. It is an object so that a later option needs no new parameter. An action parameter that is itself called `options` keeps its name and its place; the generated one is then called `__options`. The Vue composables and React hooks hand out the client itself, so its methods take the same options.
 
-## A token for some clients only
+## One client for the application
 
-A client is created per controller and takes the adapter it sends with. An API with anonymous and authenticated endpoints therefore needs no switch inside one adapter: create two, and give each client the one that fits. The example at the top of this page does: `session` gets the adapter without a token, `notes` the one with it.
+A 401 of an operation that requires authorization means that the session has ended; a 401 of the sign-in means a wrong password. The adapter tells them apart, so the client that signs in is the one that sends the token:
 
-The client that renews the token uses the anonymous adapter. On the authenticated one, a 401 from the refresh endpoint would call `onUnauthorized` from inside itself and wait for its own result.
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#one-client -->
+```ts
+export function createNotebookClients(baseUrl: string, store: SessionStore, sessionEnded: (operation: HttpOperation) => void) {
+    const adapter = createHttpAdapter({
+        baseUrl,
+        headers: () => (store.current ? { Authorization: `Bearer ${store.current.accessToken}` } : {}),
+        // Not called for an anonymous operation: a wrong password is the 401 arm of session.open.
+        // Here a 401 means that the session has ended.
+        onUnauthorized: ({ operation }) => {
+            store.current = undefined;
+            sessionEnded(operation);        // e.g. "notes.list": go to the sign-in page
+            return false;                   // the caller gets the 401 arm
+        },
+    });
 
-Which operations need a token is in the generated types: an operation behind `[Authorize]` has a `{ status: 401 }` arm, an anonymous one has none (see [401 and 403 from `[Authorize]`](responses.md#401-and-403-from-authorize)). A controller that mixes both takes the authenticated adapter; a token on an anonymous call does no harm.
+    // One adapter for every client, the anonymous ones included.
+    return { session: createSessionClient(adapter), notes: createNotesClient(adapter) };
+}
+```
+
+- **`session.open` with a wrong password** returns `{ status: 401 }` to the code that signed in, and `onUnauthorized` is not called.
+- **`notes.list` after the session ended** calls `onUnauthorized`, which signs out here, and returns the 401 arm to its caller.
+- **A renewal** goes through the same client as well, as in the example at the top: `session.refresh` is anonymous, so its 401 is its own.
+- **A token that another tab renewed:** with a store that the tabs share (`localStorage`), the token of a request that was answered with 401 may already be replaced. The example at the top then returns `true` without renewing again: the request goes out once more with the current token, and a refresh token that can be used once is not spent twice.
 
 ## Writing your own adapter
 
@@ -126,6 +178,26 @@ export function createLibraryAdapter(http: HttpLibrary): HttpAdapter {
 - **`headers`** are the headers the client sets itself: `Content-Type` for a JSON body, and one header per [header parameter](routes-and-url-values.md#header-parameters-fromheader) that has a value. Pass them on as they are, and let them win over headers of the same name that the adapter adds. The client has checked each value before it calls the adapter.
 - **A `FormData` request body** must be passed on without a `Content-Type` header; the platform adds one with the multipart boundary.
 - **`signal`** is the caller's `options.signal`. An adapter that ignores it still works; its requests just cannot be aborted.
+- **`operation`** says which operation the request belongs to ([The context of a 401](#the-context-of-a-401)). An adapter may decide on it, for example send a token only where it is needed:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/own-adapter.ts#operation-wrapper -->
+```ts
+/**
+ * Wraps an adapter: adds the bearer token to the requests of operations that are not anonymous.
+ * Signing in and renewing the session go out without it.
+ */
+export function sendingTheToken(inner: HttpAdapter, token: () => string | undefined): HttpAdapter {
+    return {
+        request(req) {
+            const value = token();
+            if (req.operation.anonymous || value === undefined) return inner.request(req);
+            return inner.request({ ...req, headers: { ...req.headers, Authorization: `Bearer ${value}` } });
+        },
+    };
+}
+```
+
+  A request that a test of an adapter builds by hand has an `operation` too: `{ controller: "notes", action: "list", anonymous: false }`.
 
 To add to the shipped adapter instead of replacing it, wrap it: an `HttpAdapter` that calls `inner.request(…)` is one too.
 

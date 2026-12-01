@@ -60,3 +60,19 @@ export function reportingRefusals(inner: HttpAdapter, report: (code: string) => 
     };
 }
 // docs:end clone-wrapper
+
+// docs:begin operation-wrapper
+/**
+ * Wraps an adapter: adds the bearer token to the requests of operations that are not anonymous.
+ * Signing in and renewing the session go out without it.
+ */
+export function sendingTheToken(inner: HttpAdapter, token: () => string | undefined): HttpAdapter {
+    return {
+        request(req) {
+            const value = token();
+            if (req.operation.anonymous || value === undefined) return inner.request(req);
+            return inner.request({ ...req, headers: { ...req.headers, Authorization: `Bearer ${value}` } });
+        },
+    };
+}
+// docs:end operation-wrapper

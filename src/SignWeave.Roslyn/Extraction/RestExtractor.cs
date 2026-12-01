@@ -833,9 +833,11 @@ internal static class RestExtractor
         var ownArms = handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode)).Concat(annotatedArms).ToList();
         // What is declared once for the whole API (ADR 0032) comes last: it types the derived
         // 401/403 arms, joins the action's own arms of its statuses (#261) and adds the others.
+        // One decision gives the operation its authorization and its derived arms (#266).
+        var authorization = AuthorizationArms.Of(method, controller, appResponses.Fallback, appResponses.Controllers, appResponses.Filters);
         var (arms, globallyDeclared, ownEmptyJoined) = GlobalArms.Apply(
             ownArms,
-            AuthorizationArms.Derive(method, controller, appResponses.Fallback, appResponses.Controllers),
+            AuthorizationArms.Arms(authorization),
             appResponses.Global,
             () => ResponseAnnotations.DefaultErrorBody(method, controller, registry),
             registry);
@@ -933,6 +935,7 @@ internal static class RestExtractor
             Responses = responses,
             XmlDoc = XmlDocReader.GetSummary(method),
             Obsolete = ObsoleteReader.Read(method),
+            Authorization = authorization,
             Filter = filter.ToMetadata(operationDecision),
         };
         filter.Recorder?.Operation(method, operation.Method, operation.Path);

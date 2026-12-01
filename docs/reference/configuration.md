@@ -58,7 +58,7 @@ operations:                       # queries and mutations where the HTTP method 
 | `serialization.signalR.*` | The same for the hubs' serializer (`AddJsonProtocol`). | [Serialization](serialization.md#hubs-addjsonprotocol) |
 | `responses.global` | Global arms: a body type and the error statuses it is written for. | [Responses](responses.md#one-error-body-for-the-whole-api) |
 | `responses.emptyErrorBody` | Whether status code pages fill an empty error with `ProblemDetails`. | [Responses](responses.md#empty-errors-filled-by-status-code-pages) |
-| `responses.fallbackAuthorization`, `controllerAuthorization` | What app-wide authorization requires, for the 401 and 403 arms. | [Responses](responses.md#authorization-without-an-attribute) |
+| `responses.fallbackAuthorization`, `controllerAuthorization` | What app-wide authorization requires, for the 401 and 403 arms and whether an operation is anonymous; `controllerAuthorization` covers `MapControllers().RequireAuthorization(…)` and a global `AuthorizeFilter`. | [Responses](responses.md#authorization-without-an-attribute) |
 | `responses.invalidModelState` | Which operations of an `[ApiController]` get the 400 arm of automatic model validation: `validation` (those whose request is validated, the default), `all` or `none`. | [Responses](responses.md#400-from-model-validation) |
 | `operations.queries`, `operations.mutations` | Which actions are queries and which are mutations where their HTTP method says otherwise, for every target. | [Queries and mutations](#queries-and-mutations-operations) |
 

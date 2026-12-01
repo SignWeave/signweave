@@ -56,6 +56,17 @@ public sealed record RestOperation
     /// <summary>Set when the source action is <c>[Obsolete]</c>.</summary>
     public Obsolescence? Obsolete { get; init; }
 
+    /// <summary>
+    /// What calling the operation requires (ADR 0018, addendum of #266): the authorization
+    /// attributes of the action, the controller and its base classes, a
+    /// <c>MapControllers().RequireAuthorization(…)</c> convention, else the app's fallback policy
+    /// (ADR 0032). Null where it requires nothing: the operation is <b>anonymous</b>, which is
+    /// exactly when no 401 arm is derived from authorization for it. The derived 401 and 403
+    /// arms are made from this value: 401 where it is set, 403 as well where it has
+    /// <see cref="Authorization.Requirements"/>.
+    /// </summary>
+    public Authorization? Authorization { get; init; }
+
     public required FilterMetadata Filter { get; init; }
 }
 
@@ -306,7 +317,7 @@ public sealed record HubContract
     /// nothing. The server refuses a connection that fails it before one exists: the negotiation
     /// is answered 401, or 403 for an authenticated caller that fails a requirement.
     /// </summary>
-    public HubAuthorization? Authorization { get; init; }
+    public Authorization? Authorization { get; init; }
 
     public required FilterMetadata Filter { get; init; }
 }
@@ -343,16 +354,17 @@ public sealed record HubMethod
     /// that fails it gets an error for the call, and the connection stays. Always null on a
     /// receiver event.
     /// </summary>
-    public HubAuthorization? Authorization { get; init; }
+    public Authorization? Authorization { get; init; }
 
     public required FilterMetadata Filter { get; init; }
 }
 
 /// <summary>
 /// An authentication requirement, with the authorization requirements beyond it, as the
-/// attributes state them. Policies are not resolved: a policy's name is all a client is told.
+/// attributes state them: what a REST operation, a hub or a hub method requires (ADR 0018 and
+/// its addenda). Policies are not resolved: a policy's name is all a client is told.
 /// </summary>
-public sealed record HubAuthorization
+public sealed record Authorization
 {
     /// <summary>
     /// The requirements beyond being authenticated, in words, in the order of the attributes:
@@ -363,7 +375,7 @@ public sealed record HubAuthorization
     public IReadOnlyList<string> Requirements { get; init; } = [];
 
     /// <summary>Whether two say the same.</summary>
-    public bool SameAs(HubAuthorization? other) => other is not null && Requirements.SequenceEqual(other.Requirements, StringComparer.Ordinal);
+    public bool SameAs(Authorization? other) => other is not null && Requirements.SequenceEqual(other.Requirements, StringComparer.Ordinal);
 
     /// <summary>What it requires, in a sentence without a verb: <c>an authenticated user</c>, <c>an authenticated user with the role "admin"</c>.</summary>
     public string Describe() => Requirements.Count == 0 ? "an authenticated user" : "an authenticated user with " + string.Join(" and ", Requirements);

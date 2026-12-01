@@ -24,9 +24,13 @@
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "../stores/auth";
+import { useAuthClient } from "../generated/composables/useAuthClient";
 
 const router = useRouter();
 const auth = useAuthStore();
+// The app's one client (main.ts). Signing in is anonymous, so a wrong password is the 401 arm
+// of this call, and the client's onUnauthorized, which ends a session, is not called for it.
+const { client } = useAuthClient();
 const username = ref("demo");
 const password = ref("demo");
 const error = ref<string | null>(null);
@@ -36,19 +40,16 @@ async function onSubmit() {
     loading.value = true;
     error.value = null;
     try {
-        // Direct fetch — the login endpoint is unauthenticated and we have no
-        // generated client for it (auth is its own concern, intentionally).
-        const resp = await fetch("/auth/login", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username: username.value, password: password.value }),
-        });
-        if (!resp.ok) {
-            error.value = `Login failed: ${resp.status}`;
+        const result = await client.value.login({ username: username.value, password: password.value });
+        if (!result.unexpected && result.status === 401) {
+            error.value = "Wrong user name or password.";
             return;
         }
-        const json = await resp.json();
-        auth.setToken(json.token, new Date(json.expiresAt));
+        if (result.unexpected || result.status !== 200) {
+            error.value = `Login failed: HTTP ${result.status}`;
+            return;
+        }
+        auth.setToken(result.body.token, new Date(result.body.expiresAt));
         router.push("/inbox");
     } catch (e) {
         error.value = String(e);

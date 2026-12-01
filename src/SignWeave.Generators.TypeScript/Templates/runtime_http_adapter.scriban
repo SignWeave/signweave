@@ -7,7 +7,25 @@ export interface HttpAdapter {
     request(input: HttpRequest): Promise<HttpResponse>;
 }
 
+/**
+ * The operation a request belongs to, by the names the generated client has. Each generated
+ * method passes one frozen object of this type with every request.
+ */
+export interface HttpOperation {
+    /** The controller's client as in rest.<controller> of the entry point: create<Controller>Client's name with a lower-case first letter. */
+    readonly controller: string;
+    /** The client method's name. */
+    readonly action: string;
+    /**
+     * Whether the operation requires no authorization: its client has no 401 arm derived from
+     * [Authorize], and the shipped adapter does not call onUnauthorized for it.
+     */
+    readonly anonymous: boolean;
+}
+
 export interface HttpRequest {
+    /** The operation the request belongs to. */
+    operation: HttpOperation;
     method: string;
     path: string;
     query?: Record<string, string | readonly string[] | undefined>;

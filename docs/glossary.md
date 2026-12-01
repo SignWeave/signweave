@@ -116,3 +116,6 @@ An operation's demand that the caller be authenticated. Failing it yields 401.
 
 **Authorization requirement**:
 A demand beyond being authenticated: a policy, a role set, or a custom authorize attribute. Failing it yields 403.
+
+**Anonymous operation**:
+An operation whose effective authorization requires nothing, which is exactly when no 401 arm is derived for it. A 401 it answers itself (a wrong password) is its own, not an ended session.

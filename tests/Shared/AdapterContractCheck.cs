@@ -8,7 +8,10 @@ namespace SignWeave.Tests.Shared;
 /// </summary>
 internal static class AdapterContractCheck
 {
-    /// <summary><c>consumer.ts</c>, next to the output of any of the three adapters.</summary>
+    /// <summary>
+    /// <c>consumer.ts</c>, next to the output of any of the three adapters. Since #266 a request
+    /// names its operation, so a request built by hand has one, and an adapter may decide on it.
+    /// </summary>
     public const string Consumer = """
         import { createFilesClient, createPingClient } from "./rest-client";
         import type { FileResponse, HttpAdapter, HttpRequest, HttpResponse, RequestOptions } from "./runtime/http-adapter";
@@ -77,6 +80,20 @@ internal static class AdapterContractCheck
             onUnauthorized: () => true,
         });
         export const plain: HttpAdapter = createHttpAdapter({ baseUrl: "https://api.example.test", headers: () => ({}), onUnauthorized: async () => false });
+        // The context of a 401 (#266): the request as sent, the response, the operation.
+        export const deciding: HttpAdapter = createHttpAdapter({
+            baseUrl: "",
+            onUnauthorized: async ({ request, response, operation }) =>
+                !operation.anonymous && request.headers?.["Authorization"] !== undefined && (await response.clone().text()) === "",
+        });
+
+        // An adapter of one's own decides on the operation: no token for an anonymous one.
+        export const ownDecision: HttpAdapter = {
+            request: (input: HttpRequest): Promise<HttpResponse> =>
+                fetch(input.path, input.operation.anonymous ? { method: input.method } : { method: input.method, headers: { Authorization: "Bearer token" } }),
+        };
+        const operation: HttpRequest["operation"] = { controller: "ping", action: "ping", anonymous: true };
+        export const byHand: HttpRequest = { operation, method: "GET", path: "/ping" };
 
         export async function calls(signal: AbortSignal): Promise<void> {
             const options: RequestOptions = {};
@@ -113,7 +130,7 @@ internal static class AdapterContractCheck
 
         async function main(): Promise<void> {
             console.log("fetch: " + await cloneLeavesTheBody(new Response("body")));
-            console.log("hand-written: " + await cloneLeavesTheBody(await handWritten.request({ method: "GET", path: "/body" })));
+            console.log("hand-written: " + await cloneLeavesTheBody(await handWritten.request({ operation: { controller: "body", action: "get", anonymous: true }, method: "GET", path: "/body" })));
 
             let seen = "";
             const inner: HttpAdapter = { request: async () => new Response('{"note":"pong"}', { headers: { "Content-Type": "application/json" } }) };

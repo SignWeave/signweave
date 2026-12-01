@@ -10,13 +10,20 @@ const pinia = createPinia();
 const app = createApp(App).use(pinia).use(router);
 
 // docs:begin auth-vue-entry
-// The token of the pinia store, for the REST requests and the hub alike. It is asked for when a
-// request is sent and whenever the hub connects, so a token set after signing in is the one sent.
-// There is no onUnauthorized: this backend cannot renew a token, so a 401 goes to the caller,
-// which sends the user to the login page (pages/Inbox.vue).
+// One client for the whole app, signing in included. The token of the pinia store goes with the
+// REST requests and the hub alike; it is asked for when a request is sent and whenever the hub
+// connects, so a token set after signing in is the one sent.
 app.use(SampleAuthBackendClientPlugin, createSampleAuthBackendClient({
     baseUrl: "",
     accessTokenFactory: () => useAuthStore(pinia).getToken(),
+    // A 401 of an operation that requires authorization: the session has ended, as this backend
+    // cannot renew a token. Not called for the anonymous sign-in, whose 401 is a wrong password
+    // that pages/Login.vue shows.
+    onUnauthorized: () => {
+        useAuthStore(pinia).clear();
+        void router.push("/login");
+        return false;                       // the caller gets the 401 arm
+    },
 }));
 // docs:end auth-vue-entry
 

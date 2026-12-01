@@ -438,6 +438,7 @@
               IsBodyNullable: false
             }
           ],
+          Authorization: {},
           Filter: {
             PerTarget: {
               typescript: {
@@ -491,8 +492,14 @@
                 Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
               },
               ContentType: application/problem+json
+            },
+            {
+              StatusCode: 401,
+              IsBodyOptional: false,
+              IsBodyNullable: false
             }
           ],
+          XmlDoc: Signs in. Anonymous: a wrong password is this action's own 401, which the client hands to the caller, not a session that has ended.,
           Filter: {
             PerTarget: {
               typescript: {
@@ -552,6 +559,7 @@
               IsBodyNullable: false
             }
           ],
+          Authorization: {},
           Filter: {
             PerTarget: {
               typescript: {

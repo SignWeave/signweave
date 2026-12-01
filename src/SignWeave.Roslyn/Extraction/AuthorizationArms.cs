@@ -5,22 +5,30 @@ using SignWeave.Core.IR;
 namespace SignWeave.Roslyn.Extraction;
 
 /// <summary>
-/// Derives the response arms the authentication/authorization middleware produces before an
-/// action runs (ADR 0018). ASP.NET's policy evaluator challenges (401) when authentication
-/// fails and forbids (403) when an authenticated caller fails a requirement beyond "is
-/// authenticated".
+/// The authorization of a REST operation, and the response arms the authentication/authorization
+/// middleware produces from it before an action runs (ADR 0018). ASP.NET's policy evaluator
+/// challenges (401) when authentication fails and forbids (403) when an authenticated caller
+/// fails a requirement beyond "is authenticated".
 /// </summary>
+/// <remarks>
+/// <see cref="Of"/> makes the one decision, <see cref="Arms"/> derives the arms from it, so the
+/// operation's <see cref="RestOperation.Authorization"/> and its derived arms cannot disagree
+/// (#266): an operation is anonymous exactly when no 401 arm is derived for it.
+/// </remarks>
 internal static class AuthorizationArms
 {
-    private const string AuthorizeAttribute = "Microsoft.AspNetCore.Authorization.AuthorizeAttribute";
-    private const string AuthorizeData = "Microsoft.AspNetCore.Authorization.IAuthorizeData";
-    private const string RequirementData = "Microsoft.AspNetCore.Authorization.IAuthorizationRequirementData";
-    private const string AllowAnonymous = "Microsoft.AspNetCore.Authorization.IAllowAnonymous";
+    /// <summary>The requirement a <c>MapControllers().RequireAuthorization(…)</c> with a policy adds.</summary>
+    public const string ControllersPolicy = "the policy of the controllers' RequireAuthorization";
+
+    /// <summary>The requirement a fallback policy with more than an authenticated user adds.</summary>
+    public const string FallbackPolicy = "the fallback policy";
+
+    /// <summary>The requirement a global <c>AuthorizeFilter</c> with a policy adds (#266).</summary>
+    public const string FiltersPolicy = "the policy of the global AuthorizeFilter";
 
     /// <summary>
-    /// The derived arms for <paramref name="action"/>, bodyless: 401 when authentication is
-    /// required, plus 403 when an authorization requirement applies. Empty when nothing
-    /// requires authentication or anonymous access is allowed anywhere.
+    /// What calling <paramref name="action"/> requires; null where it requires nothing, or
+    /// anonymous access is allowed anywhere.
     /// </summary>
     /// <remarks>
     /// Collects the effective metadata like MVC does: the action plus the controller and its
@@ -28,9 +36,9 @@ internal static class AuthorizationArms
     /// every attribute that implements <c>IAuthorizeData</c>, whether or not it derives from
     /// <c>AuthorizeAttribute</c>, or <c>IAuthorizationRequirementData</c>.
     /// Policies are not resolved, so a named policy that only requires an authenticated user
-    /// still yields 403 — a declared arm that never occurs is harmless; a missing one is not.
-    /// A fallback policy and a <c>RequireAuthorization()</c> convention on the controllers are no
-    /// attributes; the caller passes what they require.
+    /// still is a requirement, and yields 403: a declared arm that never occurs is harmless; a
+    /// missing one is not. A fallback policy and a <c>RequireAuthorization()</c> convention on the
+    /// controllers are no attributes; the caller passes what they require.
     /// </remarks>
     /// <param name="action">The action.</param>
     /// <param name="controller">Its controller.</param>
@@ -43,67 +51,142 @@ internal static class AuthorizationArms
     /// What <c>MapControllers().RequireAuthorization(…)</c> requires (ADR 0032). It is metadata
     /// of every controller endpoint and is evaluated together with the operation's attributes.
     /// </param>
-    public static IReadOnlyList<RestResponse> Derive(
+    /// <param name="filters">
+    /// What the <c>AuthorizeFilter</c>s among MVC's global filters require (#266). MVC evaluates
+    /// them for every action without <c>[AllowAnonymous]</c>, their policy combined with the
+    /// action's attributes; they are no endpoint metadata, so the fallback policy still applies.
+    /// </param>
+    public static Authorization? Of(
         IMethodSymbol action,
         INamedTypeSymbol controller,
         RequiredAuthorization fallback = RequiredAuthorization.None,
-        RequiredAuthorization controllers = RequiredAuthorization.None)
+        RequiredAuthorization controllers = RequiredAuthorization.None,
+        RequiredAuthorization filters = RequiredAuthorization.None)
     {
         var attributes = InheritedAttributes.Of(action)
             .Concat(ClassChain(controller).SelectMany(c => c.GetAttributes()))
             .ToList();
 
         // Anonymous access wins over everything, also over the app-wide settings.
-        if (attributes.Any(a => Implements(a.AttributeClass, AllowAnonymous)))
-            return [];
+        if (AuthorizationAttributes.AllowAnonymous(attributes))
+            return null;
 
-        // An attribute that carries its requirements itself (IAuthorizationRequirementData,
-        // ASP.NET Core 8) is authorization metadata like [Authorize] with a policy (#119): the
-        // middleware challenges nobody and forbids a caller that fails the requirement.
-        var authorize = attributes
-            .Where(a => Implements(a.AttributeClass, AuthorizeData) || Implements(a.AttributeClass, RequirementData))
-            .ToList();
-        var required = authorize.Count == 0
-            ? RequiredAuthorization.None
-            : authorize.Any(HasRequirement) ? RequiredAuthorization.Policy : RequiredAuthorization.Authenticated;
-        if (controllers > required)
-            required = controllers;
-        if (authorize.Count == 0 && controllers == RequiredAuthorization.None)
-            required = fallback;
-
-        return required switch
+        var own = AuthorizationAttributes.Of(attributes);
+        // The fallback policy guards an endpoint without authorization metadata, which a
+        // convention on the controllers is and a filter is not.
+        var guards = new[]
         {
-            RequiredAuthorization.Policy => [new RestResponse { StatusCode = 401 }, new RestResponse { StatusCode = 403 }],
-            RequiredAuthorization.Authenticated => [new RestResponse { StatusCode = 401 }],
-            _ => [],
+            own,
+            controllers == RequiredAuthorization.None ? null : Required(controllers, ControllersPolicy),
+            own is null && controllers == RequiredAuthorization.None ? Required(fallback, FallbackPolicy) : null,
+            Required(filters, FiltersPolicy),
         };
+        if (guards.All(g => g is null))
+            return null;
+
+        // Evaluated together: the requirements of each.
+        return new Authorization { Requirements = guards.SelectMany(g => g?.Requirements ?? []).Distinct(StringComparer.Ordinal).ToList() };
     }
+
+    /// <summary>What an app-wide setting requires, with <paramref name="policy"/> as the words of a policy.</summary>
+    public static Authorization? Required(RequiredAuthorization setting, string policy) => setting switch
+    {
+        RequiredAuthorization.Authenticated => new Authorization(),
+        RequiredAuthorization.Policy => new Authorization { Requirements = [policy] },
+        _ => null,
+    };
 
     /// <summary>
-    /// A requirement beyond "is authenticated": a policy, a role set, or any attribute other
-    /// than <c>AuthorizeAttribute</c> itself: a subclass, which typically sets <c>Policy</c> in
-    /// its constructor, another implementation of <c>IAuthorizeData</c>, whose properties are
-    /// what its code returns, and an attribute that carries requirements
-    /// (<c>IAuthorizationRequirementData</c>). <c>AuthenticationSchemes</c> alone is not one.
+    /// The derived arms, bodyless: 401 where the operation requires anything, plus 403 where it
+    /// has a requirement beyond an authenticated user. None for an anonymous operation.
     /// </summary>
-    private static bool HasRequirement(AttributeData attribute)
+    public static IReadOnlyList<RestResponse> Arms(Authorization? authorization) => authorization switch
     {
-        if (attribute.AttributeClass?.ToDisplayString() != AuthorizeAttribute)
-            return true;
-
-        if (attribute.ConstructorArguments is [{ Value: string policy }] && policy.Length > 0)
-            return true;
-
-        return attribute.NamedArguments.Any(n =>
-            n.Key is "Policy" or "Roles" && n.Value.Value is string value && value.Length > 0);
-    }
-
-    private static bool Implements(INamedTypeSymbol? type, string interfaceName)
-        => type is not null && type.AllInterfaces.Any(i => i.ToDisplayString() == interfaceName);
+        null => [],
+        { Requirements.Count: > 0 } => [new RestResponse { StatusCode = 401 }, new RestResponse { StatusCode = 403 }],
+        _ => [new RestResponse { StatusCode = 401 }],
+    };
 
     private static IEnumerable<INamedTypeSymbol> ClassChain(INamedTypeSymbol controller)
     {
         for (var current = controller; current is { SpecialType: not SpecialType.System_Object }; current = current.BaseType)
             yield return current;
     }
+}
+
+/// <summary>
+/// The authorization attributes as the middleware reads them, for operations and hubs alike
+/// (ADR 0018): <c>IAuthorizeData</c> and <c>IAuthorizationRequirementData</c>, whatever class
+/// implements them, and <c>IAllowAnonymous</c>.
+/// </summary>
+internal static class AuthorizationAttributes
+{
+    private const string AuthorizeAttribute = "Microsoft.AspNetCore.Authorization.AuthorizeAttribute";
+    private const string AuthorizeData = "Microsoft.AspNetCore.Authorization.IAuthorizeData";
+    private const string RequirementData = "Microsoft.AspNetCore.Authorization.IAuthorizationRequirementData";
+    private const string AllowAnonymousData = "Microsoft.AspNetCore.Authorization.IAllowAnonymous";
+
+    /// <summary>Whether one of the attributes allows anonymous access.</summary>
+    public static bool AllowAnonymous(IEnumerable<AttributeData> attributes)
+        => attributes.Any(a => Implements(a.AttributeClass, AllowAnonymousData));
+
+    /// <summary>What the attributes require; null where none is an authorization attribute.</summary>
+    public static Authorization? Of(IEnumerable<AttributeData> attributes)
+    {
+        // An attribute that carries its requirements itself (IAuthorizationRequirementData,
+        // ASP.NET Core 8) is authorization metadata like [Authorize] with a policy (#119): the
+        // middleware challenges nobody and forbids a caller that fails the requirement.
+        var authorize = attributes
+            .Where(a => Implements(a.AttributeClass, AuthorizeData) || Implements(a.AttributeClass, RequirementData))
+            .ToList();
+        if (authorize.Count == 0)
+            return null;
+
+        return new Authorization { Requirements = authorize.SelectMany(Requirements).Distinct(StringComparer.Ordinal).ToList() };
+    }
+
+    /// <summary>
+    /// The requirements of an attribute beyond "is authenticated", in words: a policy, a role
+    /// set, or any attribute other than <c>AuthorizeAttribute</c> itself: a subclass, which
+    /// typically sets <c>Policy</c> in its constructor, another implementation of
+    /// <c>IAuthorizeData</c>, whose properties are what its code returns, and an attribute that
+    /// carries requirements (<c>IAuthorizationRequirementData</c>). <c>AuthenticationSchemes</c>
+    /// alone is none.
+    /// </summary>
+    private static IEnumerable<string> Requirements(AttributeData attribute)
+    {
+        if (attribute.AttributeClass?.ToDisplayString() != AuthorizeAttribute)
+        {
+            // What it requires is what its code says.
+            var name = attribute.AttributeClass!.Name;
+            yield return "[" + (name.EndsWith("Attribute", StringComparison.Ordinal) ? name[..^"Attribute".Length] : name) + "]";
+            yield break;
+        }
+
+        var policy = attribute.ConstructorArguments is [{ Value: string positional }] ? positional : null;
+        foreach (var named in attribute.NamedArguments)
+        {
+            if (named.Key == "Policy" && named.Value.Value is string value)
+                policy = value;
+        }
+
+        // White space is no policy: ASP.NET Core tests it with IsNullOrWhiteSpace.
+        if (!string.IsNullOrWhiteSpace(policy))
+            yield return $"the policy \"{policy}\"";
+
+        if (attribute.NamedArguments.FirstOrDefault(n => n.Key == "Roles").Value.Value is string { Length: > 0 } roles)
+        {
+            var names = roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            yield return names.Length switch
+            {
+                1 => $"the role \"{names[0]}\"",
+                > 1 => "one of the roles " + string.Join(", ", names.Select(n => $"\"{n}\"")),
+                // A role set without a role is a requirement too: the framework refuses it.
+                _ => $"the roles \"{roles}\"",
+            };
+        }
+    }
+
+    private static bool Implements(INamedTypeSymbol? type, string interfaceName)
+        => type is not null && type.AllInterfaces.Any(i => i.ToDisplayString() == interfaceName);
 }

@@ -21,22 +21,12 @@ namespace SignWeave.Roslyn.Extraction;
 /// </summary>
 internal static class HubAuthorizationReader
 {
-    private const string AuthorizeAttribute = "Microsoft.AspNetCore.Authorization.AuthorizeAttribute";
-    private const string AuthorizeData = "Microsoft.AspNetCore.Authorization.IAuthorizeData";
-    private const string RequirementData = "Microsoft.AspNetCore.Authorization.IAuthorizationRequirementData";
-    private const string AllowAnonymous = "Microsoft.AspNetCore.Authorization.IAllowAnonymous";
-
     public static HubContract Apply(HubContract hub, HubDiscovery discovery, RequiredAuthorization fallback)
     {
         var classAttributes = ClassChain(discovery.HubClass).SelectMany(c => c.GetAttributes()).ToList();
-        var classAnonymous = classAttributes.Any(a => Implements(a.AttributeClass, AllowAnonymous));
+        var classAnonymous = AuthorizationAttributes.AllowAnonymous(classAttributes);
 
-        var connecting = classAnonymous ? null : Of(classAttributes) ?? fallback switch
-        {
-            RequiredAuthorization.Authenticated => new HubAuthorization(),
-            RequiredAuthorization.Policy => new HubAuthorization { Requirements = ["the fallback policy"] },
-            _ => null,
-        };
+        var connecting = classAnonymous ? null : AuthorizationAttributes.Of(classAttributes) ?? AuthorizationArms.Required(fallback, AuthorizationArms.FallbackPolicy);
 
         var methods = HubExtractor.InvocableMethods(discovery.HubClass)
             .GroupBy(HubExtractor.InvocationName, StringComparer.Ordinal)
@@ -50,57 +40,12 @@ internal static class HubAuthorizationReader
                 if (!methods.TryGetValue(m.InvocationName ?? m.Name, out var symbol))
                     return m;
                 var own = InheritedAttributes.Of(symbol).ToList();
-                return own.Any(a => Implements(a.AttributeClass, AllowAnonymous)) || classAnonymous
+                return AuthorizationAttributes.AllowAnonymous(own) || classAnonymous
                     ? m
-                    : m with { Authorization = Of([.. classAttributes, .. own]) };
+                    : m with { Authorization = AuthorizationAttributes.Of([.. classAttributes, .. own]) };
             }).ToList(),
         };
     }
-
-    /// <summary>What the attributes require; null where none is an authorization attribute.</summary>
-    private static HubAuthorization? Of(IReadOnlyList<AttributeData> attributes)
-    {
-        var authorize = attributes
-            .Where(a => Implements(a.AttributeClass, AuthorizeData) || Implements(a.AttributeClass, RequirementData))
-            .ToList();
-        if (authorize.Count == 0)
-            return null;
-
-        return new HubAuthorization { Requirements = authorize.SelectMany(Requirements).Distinct(StringComparer.Ordinal).ToList() };
-    }
-
-    private static IEnumerable<string> Requirements(AttributeData attribute)
-    {
-        if (attribute.AttributeClass?.ToDisplayString() != AuthorizeAttribute)
-        {
-            // A subclass, another implementation of IAuthorizeData, or an attribute that carries
-            // its requirements: what it requires is what its code says.
-            var name = attribute.AttributeClass!.Name;
-            yield return "[" + (name.EndsWith("Attribute", StringComparison.Ordinal) ? name[..^"Attribute".Length] : name) + "]";
-            yield break;
-        }
-
-        var policy = attribute.ConstructorArguments is [{ Value: string positional }] ? positional : null;
-        foreach (var named in attribute.NamedArguments)
-        {
-            if (named.Key == "Policy" && named.Value.Value is string value)
-                policy = value;
-        }
-
-        if (!string.IsNullOrEmpty(policy))
-            yield return $"the policy \"{policy}\"";
-
-        if (attribute.NamedArguments.FirstOrDefault(n => n.Key == "Roles").Value.Value is string roles
-            && roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is { Length: > 0 } names)
-        {
-            yield return names.Length == 1
-                ? $"the role \"{names[0]}\""
-                : "one of the roles " + string.Join(", ", names.Select(n => $"\"{n}\""));
-        }
-    }
-
-    private static bool Implements(INamedTypeSymbol? type, string interfaceName)
-        => type is not null && type.AllInterfaces.Any(i => i.ToDisplayString() == interfaceName);
 
     private static IEnumerable<INamedTypeSymbol> ClassChain(INamedTypeSymbol hub)
     {

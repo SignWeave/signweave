@@ -32,7 +32,10 @@ export interface {{ root }}ClientOptions {
     headers?: HttpAdapterOptions["headers"];
     /** Whether the REST requests send cookies, as fetch has it. */
     credentials?: HttpAdapterOptions["credentials"];
-    /** Called when a REST response is 401, as createHttpAdapter has it: true sends the request once more. */
+    /**
+     * Called when a REST response is 401, as createHttpAdapter has it: true sends the request once
+     * more. Not called for an anonymous operation; its context's request has the token that went out.
+     */
     onUnauthorized?: HttpAdapterOptions["onUnauthorized"];
     /**
      * An HTTP adapter of yours, in place of the one SignWeave ships. It brings its own base URL,

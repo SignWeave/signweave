@@ -7,13 +7,18 @@ import type { LoginRequest, LoginResponse, Notification, ValidationProblemDetail
 
 export interface AuthClient {
     expire(options?: RequestOptions): Promise<{ status: 200; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
-    login(body: LoginRequest, options?: RequestOptions): Promise<{ status: 200; body: LoginResponse; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
+    /** Signs in. Anonymous: a wrong password is this action's own 401, which the client hands to the caller, not a session that has ended. */
+    login(body: LoginRequest, options?: RequestOptions): Promise<{ status: 200; body: LoginResponse; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
+
+const operation$auth$expire = Object.freeze({ controller: "auth", action: "expire", anonymous: false });
+const operation$auth$login = Object.freeze({ controller: "auth", action: "login", anonymous: true });
 
 export function createAuthClient(adapter: HttpAdapter): AuthClient {
     return {
         async expire(options?: RequestOptions): Promise<{ status: 200; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
+                operation: operation$auth$expire,
                 method: "POST",
                 path: `/auth/expire`,
                 ...(options?.signal && { signal: options.signal }),
@@ -24,8 +29,9 @@ export function createAuthClient(adapter: HttpAdapter): AuthClient {
                 default: return readUnexpected(response);
             }
         },
-        async login(body: LoginRequest, options?: RequestOptions): Promise<{ status: 200; body: LoginResponse; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
+        async login(body: LoginRequest, options?: RequestOptions): Promise<{ status: 200; body: LoginResponse; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
+                operation: operation$auth$login,
                 method: "POST",
                 path: `/auth/login`,
                 headers: { "Content-Type": "application/json" },
@@ -35,6 +41,7 @@ export function createAuthClient(adapter: HttpAdapter): AuthClient {
             switch (response.status) {
                 case 200: return { status: 200, body: jsonBody<LoginResponse>(response, await response.text()) };
                 case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
+                case 401: return { status: 401 };
                 default: return readUnexpected(response);
             }
         },
@@ -45,10 +52,13 @@ export interface NotificationsClient {
     list(options?: RequestOptions): Promise<{ status: 200; body: Notification[]; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
+const operation$notifications$list = Object.freeze({ controller: "notifications", action: "list", anonymous: false });
+
 export function createNotificationsClient(adapter: HttpAdapter): NotificationsClient {
     return {
         async list(options?: RequestOptions): Promise<{ status: 200; body: Notification[]; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
+                operation: operation$notifications$list,
                 method: "GET",
                 path: `/notifications`,
                 ...(options?.signal && { signal: options.signal }),

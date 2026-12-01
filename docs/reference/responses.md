@@ -138,12 +138,13 @@ The authentication/authorization middleware answers before your action runs, so 
 - **`[AllowAnonymous]`:** anywhere, it removes both.
 - **Merging:** derived arms merge with your own arms of the same status. A `ForbidHttpResult` in the handler and a derived 403 become one arm.
 - **Single-response endpoints become results:** an endpoint that used to return a bare `T` now returns a status-discriminated result, so callers handle 401 explicitly instead of catching an exception.
+- **Anonymous operations:** an operation that gets no derived 401 is anonymous, and its TypeScript requests say so (`operation.anonymous`). The shipped adapter's `onUnauthorized` is not called for it: a 401 the action answers itself, a wrong password on a sign-in, reaches the caller as that action's 401 arm ([Anonymous operations](http-adapter.md#anonymous-operations)). The model has this decision as `RestOperation.Authorization`; the arms are derived from it.
 
-SignalR hubs are not covered.
+SignalR hubs are not covered here; see [Hub clients](hub-clients.md#what-is-read-from-a-hub).
 
 ### Authorization without an attribute
 
-A fallback policy and `MapControllers().RequireAuthorization(…)` require authorization without any attribute. SignWeave detects both in the backend's source and derives the same arms from them (ADR 0032):
+A fallback policy, `MapControllers().RequireAuthorization(…)` and an `AuthorizeFilter` among MVC's global filters require authorization without any attribute. SignWeave detects them in the backend's source and derives the same arms from them (ADR 0032, and the addendum of ADR 0018 for the filter):
 
 <!-- illustration: backend configuration that is detected -->
 ```csharp
@@ -151,18 +152,21 @@ builder.Services.AddAuthorization(o =>
     o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 // or
 app.MapControllers().RequireAuthorization("staff");
+// or
+builder.Services.AddControllers(o => o.Filters.Add(new AuthorizeFilter()));
 ```
 
 - **A fallback policy** applies to the operations without authorization metadata of their own. An operation under `[Authorize]` is not affected by it, as in ASP.NET Core.
 - **`RequireAuthorization` on the controllers** applies to every operation, next to its own attributes: with a policy, an operation under a plain `[Authorize]` gets a 403 arm as well. A route group hands it down: `app.MapGroup("api").RequireAuthorization().MapControllers()` is read like the direct call, also through a local variable. Controllers mapped on a group that comes from another method are warning `SW2009`.
+- **A global `AuthorizeFilter`** (`Filters.Add(new AuthorizeFilter(…))` or `Filters.Add<AuthorizeFilter>()` in the options of `AddControllers`, `AddControllersWithViews`, `AddMvc` or `Configure<MvcOptions>`) applies to every operation, next to its own attributes, as MVC combines them. It is no endpoint metadata, so a fallback policy still applies next to it. Without an argument it requires an authenticated user (the default policy); with a policy's name, or a policy that requires more, it gives 403 as well. A filter in a variable, from a method, of a class derived from `AuthorizeFilter`, or added in a helper that is not followed is warning `SW2009`.
 - **`[AllowAnonymous]`** still removes both arms.
 - **401 only** when the policy recognisably requires an authenticated user and nothing else: `RequireAuthenticatedUser()` alone, `DefaultPolicy`, `RequireAuthorization()` without arguments. Anything more, also a policy name, gives 401 and 403.
-- **A policy built elsewhere** (a variable, a method) is not followed: warning `SW2009`, and no arm is derived from it. Say what it requires in `signweave.yaml`; a key that is present replaces the detection:
+- **A policy built elsewhere** (a variable, a method) is not followed: warning `SW2009`, and no arm is derived from it. The operations it guards are then taken as anonymous, also by the TypeScript adapter, which does not call `onUnauthorized` for them. Say what it requires in `signweave.yaml`; a key that is present replaces the detection:
 
 ```yaml
 responses:
   fallbackAuthorization: authenticated     # none | authenticated (401) | policy (401 and 403)
-  controllerAuthorization: policy          # what MapControllers().RequireAuthorization(…) requires
+  controllerAuthorization: policy          # what MapControllers().RequireAuthorization(…) or a global AuthorizeFilter requires
 ```
 
 ## 400 from model validation

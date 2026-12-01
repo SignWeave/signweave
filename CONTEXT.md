@@ -191,3 +191,7 @@ _Avoid_: permission, capability (those are one application's kinds of requiremen
 **Effective authorization**:
 The combined authentication and authorization requirements that apply to one operation, gathered from the action, its controller and the controller's base classes, where anonymous access overrides everything.
 _Avoid_: auth level
+
+**Anonymous operation**:
+An operation whose effective authorization requires nothing, which is exactly when no 401 arm is derived for it. A 401 it answers itself (a wrong password) is its own, not an ended session.
+_Avoid_: public endpoint, unauthenticated call

@@ -1,7 +1,8 @@
 import { test, expect } from "@playwright/test";
 
-// The generated client calls GET /notifications through the adapter SignWeave ships
-// (`createHttpAdapter`) inside the client that src/main.ts creates, whose `accessTokenFactory` adds the bearer token.
+// The generated client calls POST /auth/login and GET /notifications through the adapter SignWeave
+// ships (`createHttpAdapter`) inside the one client that src/main.ts creates, whose
+// `accessTokenFactory` adds the bearer token and whose `onUnauthorized` ends the session.
 
 test.beforeEach(async ({ page }) => {
     await page.goto("/");
@@ -37,6 +38,22 @@ test("auth-vue: after signing in, the generated client calls the authorized endp
     await expect(page.locator('[data-testid="inbox-error"]')).toHaveCount(0);
 });
 
+test("auth-vue: a wrong password is the sign-in's 401 arm: the page says so and stays", async ({ page }) => {
+    await page.goto("/");
+    await expect(page).toHaveURL(/#\/login/);
+
+    const login = page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/login");
+    await page.fill('[data-testid="username"]', "demo");
+    await page.fill('[data-testid="password"]', "wrong");
+    await page.click('[data-testid="login-submit"]');
+
+    expect((await login).status()).toBe(401);
+    // The sign-in is anonymous: its 401 reaches the page, onUnauthorized does not end a session.
+    await expect(page.locator('[data-testid="login-error"]')).toHaveText("Wrong user name or password.");
+    await expect(page).toHaveURL(/#\/login/);
+    expect(await page.evaluate(() => localStorage.getItem("auth-demo-token"))).toBeNull();
+});
+
 test("auth-vue: a token the backend refuses is a 401 arm, and the page goes back to the login", async ({ page }) => {
     await page.evaluate(() => localStorage.setItem("auth-demo-token", "not-a-token"));
 
@@ -50,5 +67,7 @@ test("auth-vue: a token the backend refuses is a 401 arm, and the page goes back
     const response = await list;
     expect(await response.request().headerValue("authorization")).toBe("Bearer not-a-token");
     expect(response.status()).toBe(401);
+    // onUnauthorized of the client (src/main.ts) ended the session and went to the login.
     await expect(page).toHaveURL(/#\/login/);
+    expect(await page.evaluate(() => localStorage.getItem("auth-demo-token"))).toBeNull();
 });

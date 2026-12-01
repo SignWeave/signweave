@@ -11,6 +11,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Lent to the backends of InlineBackend that authenticate with JWT bearer tokens (#266). -->
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
@@ -60,6 +62,7 @@
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\InlineBackend.cs" Link="Integration\Backends\InlineBackend.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\InlineBackends.cs" Link="Integration\Backends\InlineBackends.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\HubBackends.cs" Link="Integration\Backends\HubBackends.cs" />
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\SessionBackend.cs" Link="Integration\Backends\SessionBackend.cs" />
     <!-- The requests both clients are held to; not part of the backend, so not embedded. -->
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectCases.cs" Link="Integration\Backends\QueryObjectCases.cs" />
   </ItemGroup>

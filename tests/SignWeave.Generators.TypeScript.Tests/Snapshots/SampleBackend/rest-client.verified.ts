@@ -13,10 +13,17 @@ export interface FilesClient {
     uploadMany(form: { files?: Blob[] | undefined }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
+const operation$files$image = Object.freeze({ controller: "files", action: "image", anonymous: true });
+const operation$files$report = Object.freeze({ controller: "files", action: "report", anonymous: true });
+const operation$files$upload = Object.freeze({ controller: "files", action: "upload", anonymous: true });
+const operation$files$uploadDocument = Object.freeze({ controller: "files", action: "uploadDocument", anonymous: true });
+const operation$files$uploadMany = Object.freeze({ controller: "files", action: "uploadMany", anonymous: true });
+
 export function createFilesClient(adapter: HttpAdapter): FilesClient {
     return {
         async image(name: string, options?: RequestOptions): Promise<{ status: 200; body: FileResponse; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
+                operation: operation$files$image,
                 method: "GET",
                 path: `/files/images/${pathSegment("name", name)}`,
                 ...(options?.signal && { signal: options.signal }),
@@ -29,6 +36,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
         },
         async report(options?: RequestOptions): Promise<FileResponse> {
             const response = await adapter.request({
+                operation: operation$files$report,
                 method: "GET",
                 path: `/files/report`,
                 ...(options?.signal && { signal: options.signal }),
@@ -41,6 +49,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
             __form.append("file", form.file);
             if (form.title != null) __form.append("title", String(form.title));
             const response = await adapter.request({
+                operation: operation$files$upload,
                 method: "POST",
                 path: `/files/uploads`,
                 body: __form,
@@ -58,6 +67,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
             __form.append("attachment", form.attachment);
             for (const __value of form.tags ?? []) __form.append("tags", String(__value));
             const response = await adapter.request({
+                operation: operation$files$uploadDocument,
                 method: "POST",
                 path: `/files/documents`,
                 body: __form,
@@ -73,6 +83,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
             const __form = new FormData();
             for (const __value of form.files ?? []) __form.append("files", __value);
             const response = await adapter.request({
+                operation: operation$files$uploadMany,
                 method: "POST",
                 path: `/files/uploads/batch`,
                 body: __form,
@@ -93,10 +104,14 @@ export interface ItemsClient {
     get(id: string, options?: RequestOptions): Promise<{ status: 200; body: ItemDto; unexpected?: false } | { status: 400; body?: string; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
+const operation$items$create = Object.freeze({ controller: "items", action: "create", anonymous: true });
+const operation$items$get = Object.freeze({ controller: "items", action: "get", anonymous: true });
+
 export function createItemsClient(adapter: HttpAdapter): ItemsClient {
     return {
         async create(body: ItemDto, options?: RequestOptions): Promise<{ status: 201; body: ItemDto; unexpected?: false } | { status: 400; body?: HttpValidationProblemDetails; unexpected?: false } | { status: 409; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
+                operation: operation$items$create,
                 method: "POST",
                 path: `/items`,
                 headers: { "Content-Type": "application/json" },
@@ -112,6 +127,7 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClient {
         },
         async get(id: string, options?: RequestOptions): Promise<{ status: 200; body: ItemDto; unexpected?: false } | { status: 400; body?: string; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
+                operation: operation$items$get,
                 method: "GET",
                 path: `/items/${pathSegment("id", id)}`,
                 ...(options?.signal && { signal: options.signal }),
@@ -133,10 +149,16 @@ export interface OrdersClient {
     place(body: PlaceOrderRequest, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
+const operation$orders$cancel = Object.freeze({ controller: "orders", action: "cancel", anonymous: true });
+const operation$orders$get = Object.freeze({ controller: "orders", action: "get", anonymous: true });
+const operation$orders$list = Object.freeze({ controller: "orders", action: "list", anonymous: true });
+const operation$orders$place = Object.freeze({ controller: "orders", action: "place", anonymous: true });
+
 export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
     return {
         async cancel(id: string, body: CancelOrderRequest, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
+                operation: operation$orders$cancel,
                 method: "POST",
                 path: `/orders/${pathSegment("id", id)}/cancel`,
                 headers: { "Content-Type": "application/json" },
@@ -151,6 +173,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
         },
         async get(id: string, options?: RequestOptions): Promise<Order> {
             const response = await adapter.request({
+                operation: operation$orders$get,
                 method: "GET",
                 path: `/orders/${pathSegment("id", id)}`,
                 ...(options?.signal && { signal: options.signal }),
@@ -160,6 +183,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
         },
         async list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<Order>> {
             const response = await adapter.request({
+                operation: operation$orders$list,
                 method: "GET",
                 path: `/orders`,
                 query: {
@@ -173,6 +197,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
         },
         async place(body: PlaceOrderRequest, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
+                operation: operation$orders$place,
                 method: "POST",
                 path: `/orders`,
                 headers: { "Content-Type": "application/json" },
@@ -203,10 +228,18 @@ export interface PingClient {
     pingRoot(options?: RequestOptions): Promise<CrossProjectPing>;
 }
 
+const operation$ping$echo = Object.freeze({ controller: "ping", action: "echo", anonymous: true });
+const operation$ping$enumWire = Object.freeze({ controller: "ping", action: "enumWire", anonymous: true });
+const operation$ping$forget = Object.freeze({ controller: "ping", action: "forget", anonymous: true });
+const operation$ping$maybe = Object.freeze({ controller: "ping", action: "maybe", anonymous: true });
+const operation$ping$ping = Object.freeze({ controller: "ping", action: "ping", anonymous: true });
+const operation$ping$pingRoot = Object.freeze({ controller: "ping", action: "pingRoot", anonymous: true });
+
 export function createPingClient(adapter: HttpAdapter): PingClient {
     return {
         async echo(rest: string, options?: RequestOptions): Promise<CrossProjectPing> {
             const response = await adapter.request({
+                operation: operation$ping$echo,
                 method: "GET",
                 path: `/ping/echo/${pathRest("rest", rest)}`,
                 ...(options?.signal && { signal: options.signal }),
@@ -216,6 +249,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
         },
         async enumWire(options?: RequestOptions): Promise<EnumWire> {
             const response = await adapter.request({
+                operation: operation$ping$enumWire,
                 method: "GET",
                 path: `/ping/enum-wire`,
                 ...(options?.signal && { signal: options.signal }),
@@ -225,6 +259,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
         },
         async forget(id: string, options?: RequestOptions): Promise<void> {
             const response = await adapter.request({
+                operation: operation$ping$forget,
                 method: "DELETE",
                 path: `/ping/${pathSegment("id", id)}`,
                 ...(options?.signal && { signal: options.signal }),
@@ -234,6 +269,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
         },
         async maybe(id?: string | null, options?: RequestOptions): Promise<CrossProjectPing> {
             const response = await adapter.request({
+                operation: operation$ping$maybe,
                 method: "GET",
                 path: `/ping/maybe${hasPathValue(id) ? "/" + pathSegment("id", id) : ""}`,
                 ...(options?.signal && { signal: options.signal }),
@@ -243,6 +279,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
         },
         async ping(options?: RequestOptions): Promise<CrossProjectPing> {
             const response = await adapter.request({
+                operation: operation$ping$ping,
                 method: "GET",
                 path: `/ping`,
                 ...(options?.signal && { signal: options.signal }),
@@ -252,6 +289,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
         },
         async pingRoot(options?: RequestOptions): Promise<CrossProjectPing> {
             const response = await adapter.request({
+                operation: operation$ping$pingRoot,
                 method: "GET",
                 path: `/ping-root`,
                 ...(options?.signal && { signal: options.signal }),
@@ -267,10 +305,14 @@ export interface RestaurantsClient {
     list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<RestaurantSummary>>;
 }
 
+const operation$restaurants$get = Object.freeze({ controller: "restaurants", action: "get", anonymous: true });
+const operation$restaurants$list = Object.freeze({ controller: "restaurants", action: "list", anonymous: true });
+
 export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient {
     return {
         async get(id: string, options?: RequestOptions): Promise<RestaurantDetails> {
             const response = await adapter.request({
+                operation: operation$restaurants$get,
                 method: "GET",
                 path: `/restaurants/${pathSegment("id", id)}`,
                 ...(options?.signal && { signal: options.signal }),
@@ -280,6 +322,7 @@ export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient
         },
         async list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<RestaurantSummary>> {
             const response = await adapter.request({
+                operation: operation$restaurants$list,
                 method: "GET",
                 path: `/restaurants`,
                 query: {

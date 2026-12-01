@@ -27,8 +27,27 @@ public sealed class AuthDerivedArmsTests
         return RestExtractor.Extract(controller, new TypeRegistry(), new FilterContext("typescript", null))!;
     }
 
-    private static IEnumerable<int> Statuses(RestResource resource, string operation)
-        => resource.Operations.Single(o => o.Name == operation).Responses.Select(r => r.StatusCode);
+    /// <summary>
+    /// The statuses of an operation's arms. Checks on the way that the operation's authorization
+    /// and its derived arms agree (#266): it is anonymous exactly when it has no 401 arm, and has
+    /// requirements exactly when it has a 403 arm, unless the action declares that arm itself.
+    /// </summary>
+    private static IEnumerable<int> Statuses(RestResource resource, string operation, bool own401 = false, bool own403 = false)
+    {
+        var op = resource.Operations.Single(o => o.Name == operation);
+        var statuses = op.Responses.Select(r => r.StatusCode).ToList();
+        if (op.Authorization is not null || !own401)
+            Assert.Equal(op.Authorization is not null, statuses.Contains(401));
+        if (op.Authorization is { Requirements.Count: > 0 } || !own403)
+            Assert.Equal(op.Authorization is { Requirements.Count: > 0 }, statuses.Contains(403));
+        return statuses;
+    }
+
+    /// <summary>The operation's authorization in words: null for an anonymous one.</summary>
+    private static string? Describe(RestResource resource, string operation)
+        => resource.Operations.Single(o => o.Name == operation).Authorization is { } authorization
+            ? "authenticated" + string.Concat(authorization.Requirements.Select(r => "; " + r))
+            : null;
 
     [Fact]
     public void No_Authorization_Metadata_Derives_Nothing()
@@ -130,6 +149,7 @@ public sealed class AuthDerivedArmsTests
             { [Authorize(Policy = "Verified"), HttpGet] public Results<Ok<Dto>, ForbidHttpResult> Get() => default!; }
             """);
 
+        Assert.Equal([200, 401, 403], Statuses(resource, "Get", own403: true));
         var forbidden = Assert.Single(resource.Operations.Single().Responses, r => r.StatusCode == 403);
         Assert.Empty(forbidden.BodyTypes);
         Assert.False(forbidden.IsBodyOptional);
@@ -143,7 +163,9 @@ public sealed class AuthDerivedArmsTests
             { [AllowAnonymous, HttpPost("refresh")] public Results<Ok<Dto>, UnauthorizedHttpResult> Refresh() => default!; }
             """);
 
-        Assert.Equal([200, 401], Statuses(resource, "Refresh"));
+        Assert.Equal([200, 401], Statuses(resource, "Refresh", own401: true));
+        // Its own 401 is no requirement: the operation is anonymous.
+        Assert.Null(Describe(resource, "Refresh"));
     }
 
     private const string OwnAttributes = """
@@ -202,5 +224,48 @@ public sealed class AuthDerivedArmsTests
         var responses = resource.Operations.Single().Responses;
         Assert.Equal([200, 401], responses.Select(r => r.StatusCode));
         Assert.Equal(new TypeId("Test.Dto"), Assert.IsType<NamedTypeRef>(responses[0].Type).Target);
+    }
+
+    [Theory]
+    // #266: the operation carries the authorization its arms are derived from.
+    [InlineData("", "", null)]
+    [InlineData("", "Authorize, ", "authenticated")]
+    [InlineData("Authorize, ", "", "authenticated")]
+    [InlineData("Authorize(AuthenticationSchemes = \"Bearer\"), ", "", "authenticated")]
+    [InlineData("", "Authorize(\"Verified\"), ", "authenticated; the policy \"Verified\"")]
+    // White space is no policy, as ASP.NET Core reads it; a named Policy replaces the positional one.
+    [InlineData("", "Authorize(Policy = \" \"), ", "authenticated")]
+    [InlineData("", "Authorize(\"Admin\", Policy = \"\"), ", "authenticated")]
+    [InlineData("Authorize(Roles = \"admin, ops\"), ", "Authorize, ", "authenticated; one of the roles \"admin\", \"ops\"")]
+    [InlineData("Authorize(Roles = \"admin\"), ", "Authorize(Policy = \"Editors\"), ", "authenticated; the policy \"Editors\"; the role \"admin\"")]
+    [InlineData("", "RequirePermission(\"items.delete\"), ", "authenticated; [RequirePermission]")]
+    [InlineData("StaffOnly, ", "", "authenticated; [StaffOnly]")]
+    [InlineData("Authorize(Roles = \"admin\"), ", "AllowAnonymous, ", null)]
+    [InlineData("AllowAnonymous, ", "Authorize(Policy = \"Editors\"), ", null)]
+    public void The_Operation_Says_What_It_Requires_And_Its_Arms_Agree(string controllerAttributes, string actionAttributes, string? expected)
+    {
+        var resource = Extract(OwnAttributes + $$"""
+            [{{controllerAttributes}}ApiController, Route("t")] public sealed class TController : ControllerBase
+            { [{{actionAttributes}}HttpGet] public Results<Ok<Dto>, NotFound> Get() => default!; }
+            """);
+
+        Assert.Equal(expected, Describe(resource, "Get"));
+        Statuses(resource, "Get");
+    }
+
+    [Theory]
+    [InlineData("[Authorize] public abstract class SecuredBase : ControllerBase { }", "SecuredBase", "authenticated")]
+    [InlineData("[Authorize(Roles = \"admin\")] public abstract class SecuredBase : ControllerBase { }", "SecuredBase", "authenticated; the role \"admin\"")]
+    [InlineData("[AllowAnonymous] public abstract class OpenBase : ControllerBase { }", "OpenBase", null)]
+    public void A_Base_Class_Hands_Its_Authorization_Down(string baseClass, string baseName, string? expected)
+    {
+        var resource = Extract($$"""
+            {{baseClass}}
+            [ApiController, Authorize, Route("t")] public sealed class TController : {{baseName}}
+            { [HttpGet] public Ok<Dto> Get() => default!; }
+            """);
+
+        Assert.Equal(expected, Describe(resource, "Get"));
+        Statuses(resource, "Get");
     }
 }

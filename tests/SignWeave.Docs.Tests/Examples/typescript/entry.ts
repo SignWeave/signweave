@@ -1,5 +1,3 @@
-import { createSessionClient } from "./generated/rest-client";
-import { createHttpAdapter } from "./generated/runtime/http-client";
 import type { Note, Session } from "./generated/schema";
 // docs:begin entry-first-call
 import { createNotebookClient } from "./generated/client";
@@ -15,28 +13,28 @@ import type { NotebookClient } from "./generated/client";
 
 /** Where the application keeps its session. */
 export interface SessionStore {
-    current?: Session;
+    current?: Session | undefined;
 }
 
 // docs:begin entry-auth
 export function createClient(baseUrl: string, store: SessionStore): NotebookClient {
-    // Renewing the session needs no token, so its client gets an adapter of its own.
-    const session = createSessionClient(createHttpAdapter({ baseUrl }));
-
-    return createNotebookClient({
+    const client: NotebookClient = createNotebookClient({
         baseUrl,
         // Asked for every REST request, and by a hub connection whenever it connects.
         accessTokenFactory: () => store.current?.accessToken,
-        // Called when a REST response is 401, as in createHttpAdapter.
-        onUnauthorized: async () => {
-            const refreshToken = store.current?.refreshToken;
-            if (refreshToken === undefined) return false;
-            const renewed = await session.refresh({ refreshToken });
+        // Called when a REST response is 401, as in createHttpAdapter: not for an anonymous
+        // operation, so renewing through this very client is no call from inside itself.
+        onUnauthorized: async ({ request }) => {
+            const current = store.current;
+            if (current === undefined) return false;
+            if (request.headers?.["Authorization"] !== `Bearer ${current.accessToken}`) return true;   // renewed meanwhile
+            const renewed = await client.rest.session.refresh({ refreshToken: current.refreshToken });
             if (renewed.unexpected || renewed.status !== 200) return false;    // the session is over
             store.current = renewed.body;
             return true;                                                        // the request is sent once more
         },
     });
+    return client;
 }
 // docs:end entry-auth
 

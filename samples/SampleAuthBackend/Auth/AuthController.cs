@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
 namespace SampleAuthBackend.Auth;
@@ -6,20 +7,27 @@ namespace SampleAuthBackend.Auth;
 [Route("auth")]
 public sealed class AuthController : ControllerBase
 {
+    /// <summary>The password of the sample's demo user, a local demo value (see samples/frontends/README.md).</summary>
+    public const string DemoPassword = "demo";
+
     private readonly TokenIssuer _issuer;
 
     public AuthController(TokenIssuer issuer) => _issuer = issuer;
 
+    /// <summary>
+    /// Signs in. Anonymous: a wrong password is this action's own 401, which the client hands to the
+    /// caller, not a session that has ended.
+    /// </summary>
     [HttpPost("login")]
-    public ActionResult<LoginResponse> Login([FromBody] LoginRequest request)
+    public Results<Ok<LoginResponse>, UnauthorizedHttpResult> Login([FromBody] LoginRequest request)
     {
-        // Demo only: accept any non-empty username/password pair.
-        if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(request.Password))
-            return BadRequest("Username and password are required.");
+        // Demo only: any user name with the demo password.
+        if (string.IsNullOrWhiteSpace(request.Username) || request.Password != DemoPassword)
+            return TypedResults.Unauthorized();
 
         var lifetime = TimeSpan.FromMinutes(10);
         var token = _issuer.Issue(request.Username, lifetime);
-        return Ok(new LoginResponse(token, DateTimeOffset.UtcNow.Add(lifetime)));
+        return TypedResults.Ok(new LoginResponse(token, DateTimeOffset.UtcNow.Add(lifetime)));
     }
 
     [HttpPost("expire")]
