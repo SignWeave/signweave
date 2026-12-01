@@ -34,3 +34,5 @@ Failing on *all* warnings is too blunt for a real backend: some warnings are kno
 - **Breaking (CLI output):** warnings are printed as `warning SWxxxx: subject: message` instead of `warning: subject: message`. Scripts that parse the old prefix need updating.
 - **Breaking (`SignWeave.Roslyn` API):** `ExtractionResult` is `(Model, IReadOnlyList<SignWeaveDiagnostic> Diagnostics)`; `Warnings` remains as a read-only view of strings.
 - **New warnings need a code.** Adding a diagnostic means a catalog entry and a line in `docs/diagnostics.md`.
+
+Note: ADR 0039 adds a severity to the codes. A few are an info, which is printed, never fails a run with `--warnings-as-errors` or a baseline, and needs no baseline entry; MSBuild logs it as a message.

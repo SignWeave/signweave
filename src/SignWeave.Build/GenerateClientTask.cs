@@ -168,12 +168,23 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
 
     /// <summary>
     /// Logs each diagnostic as an MSBuild warning carrying its code (ADR 0021), so
-    /// <c>MSBuildWarningsAsErrors</c> and <c>MSBuildWarningsAsMessages</c> apply to it.
+    /// <c>MSBuildWarningsAsErrors</c> and <c>MSBuildWarningsAsMessages</c> apply to it; an info as a
+    /// message with its code (ADR 0039).
     /// </summary>
     internal void LogDiagnostics(IEnumerable<SignWeave.Core.Diagnostics.SignWeaveDiagnostic> diagnostics)
     {
         foreach (var diagnostic in diagnostics)
         {
+            // An info is a message with its code, which never fails a build (ADR 0039).
+            if (diagnostic.IsInfo)
+            {
+                Log.LogMessage(
+                    subcategory: "SignWeave", code: diagnostic.Code, helpKeyword: null, file: BackendProject,
+                    lineNumber: 0, columnNumber: 0, endLineNumber: 0, endColumnNumber: 0,
+                    importance: MessageImportance.High, message: "{0}", diagnostic.Text);
+                continue;
+            }
+
             Log.LogWarning(
                 subcategory: "SignWeave",
                 warningCode: diagnostic.Code,

@@ -322,6 +322,42 @@ public sealed class GenerateClientTaskTests : IDisposable
         Assert.Equal("Backend.csproj", warning.File);
     }
 
+    [Fact]
+    public void An_Info_Is_Logged_As_A_Message_With_Its_Code()
+    {
+        // ADR 0039: an info never fails a build, so it is no warning MSBuildWarningsAsErrors could turn into an error.
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask { BuildEngine = engine, BackendProject = "Backend.csproj", Target = "typescript", OutputDir = _outputDir };
+
+        task.LogDiagnostics([new SignWeave.Core.Diagnostics.SignWeaveDiagnostic(
+            SignWeave.Core.Diagnostics.DiagnosticCatalog.OperationPatternPartlyRepeatsMethod, "operations.queries[App.Api.ReportsController.*]", "1 of the 3 actions …")]);
+
+        Assert.Empty(engine.Warnings);
+        var message = Assert.Single(engine.Messages);
+        Assert.Equal("SW5006", message.Code);
+        Assert.Equal(Microsoft.Build.Framework.MessageImportance.High, message.Importance);
+        Assert.Equal("operations.queries[App.Api.ReportsController.*]: 1 of the 3 actions …", message.Message);
+    }
+
+    [Fact]
+    public void A_Saved_Info_Is_Logged_Again_As_A_Message_And_A_Saved_Warning_As_A_Warning()
+    {
+        // #75, ADR 0039: a build that skips generating logs the warnings of the last run again.
+        var file = Path.Combine(_outputDir, "warnings.jsonl");
+        GeneratorWarnings.Append(file, "Backend.csproj", [
+            new SignWeave.Core.Diagnostics.SignWeaveDiagnostic(SignWeave.Core.Diagnostics.DiagnosticCatalog.RuntimeStatusResult, "Items.Create", "a warning"),
+            new SignWeave.Core.Diagnostics.SignWeaveDiagnostic(SignWeave.Core.Diagnostics.DiagnosticCatalog.OperationPatternPartlyRepeatsMethod, "operations.queries[X.*]", "an info"),
+        ]);
+        // A line of a version without severities is a warning.
+        File.AppendAllText(file, "{\"Code\":\"SW2004\",\"File\":\"Backend.csproj\",\"Text\":\"Items.Get: old\"}\n");
+        var engine = new FakeBuildEngine();
+
+        Assert.True(new ReportWarningsTask { BuildEngine = engine, WarningsFile = file }.Execute());
+
+        Assert.Equal(["SW2001", "SW2004"], engine.Warnings.Select(w => w.Code));
+        Assert.Equal("SW5006", Assert.Single(engine.Messages).Code);
+    }
+
     private static string LocateSampleBackendCsproj()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

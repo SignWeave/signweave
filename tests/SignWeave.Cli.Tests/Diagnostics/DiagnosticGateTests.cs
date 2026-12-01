@@ -65,6 +65,31 @@ public sealed class DiagnosticGateTests
         Assert.Equal([new BaselineEntry("SW2001", "Items.Create"), new BaselineEntry("SW9002", "workspace")], entries);
     }
 
+    private static readonly SignWeaveDiagnostic Remark = new(
+        DiagnosticCatalog.OperationPatternPartlyRepeatsMethod, "operations.queries[App.Api.ReportsController.*]", "1 of the 3 actions …");
+
+    [Fact]
+    public void An_Info_Never_Fails_With_Warnings_As_Errors()
+    {
+        var gate = DiagnosticGate.Evaluate([Remark], warningsAsErrors: true, baseline: null);
+
+        Assert.False(gate.Failed);
+        Assert.Equal([Remark], gate.Infos);
+        Assert.Empty(gate.Accepted);
+        Assert.Empty(gate.Rejected);
+    }
+
+    [Fact]
+    public void An_Info_Needs_No_Baseline_Entry_And_Is_Never_Written_Into_One()
+    {
+        var gate = DiagnosticGate.Evaluate([Problem, Remark], warningsAsErrors: true, WarningsBaseline.Parse(["SW2001 Items.Create"]));
+
+        Assert.False(gate.Failed);
+        Assert.Equal([Remark], gate.Infos);
+        Assert.Equal([Problem], gate.Accepted);
+        Assert.DoesNotContain("SW5006", WarningsBaseline.Format([Problem, Remark]));
+    }
+
     [Fact]
     public void Formatted_Baseline_Is_Sorted_Deduplicated_And_Round_Trips()
     {

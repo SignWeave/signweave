@@ -108,6 +108,13 @@ internal static class Snapshots
 
     private const string ModelFileName = "model";
 
+    /// <summary>Compares a text with <c>Snapshots/&lt;folder&gt;/&lt;fileName&gt;.verified.txt</c>.</summary>
+    public static async Task MatchTextAsync(string folder, string fileName, string text, [CallerFilePath] string testFile = "")
+    {
+        var directory = Path.Combine(ProjectDirectory(testFile), "Snapshots", folder);
+        await Verifier.Verify(text, Settings(directory, fileName), testFile);
+    }
+
     /// <summary>A generated file and where its snapshot is.</summary>
     private sealed record Snapshot(string Root, string RelativePath, string Contents)
     {

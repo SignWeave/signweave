@@ -1,0 +1,12 @@
+﻿Items.Accept GET Mutation
+Items.Calculate POST Query
+Items.Confirm GET Mutation
+Items.Create POST Mutation
+Items.Head HEAD Query
+Items.List GET Query
+Items.Options OPTIONS Query
+Items.Preview POST Query
+Items.Remove DELETE Mutation
+Items.Replace PUT Mutation
+Items.Search POST Query
+Items.Update PATCH Mutation

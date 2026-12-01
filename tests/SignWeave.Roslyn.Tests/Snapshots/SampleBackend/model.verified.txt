@@ -2075,6 +2075,7 @@
         {
           Name: Upload,
           Method: Post,
+          Kind: Mutation,
           Path: uploads,
           Form: {
             Fields: [
@@ -2144,6 +2145,7 @@
         {
           Name: UploadDocument,
           Method: Post,
+          Kind: Mutation,
           Path: documents,
           Form: {
             Fields: [
@@ -2227,6 +2229,7 @@
         {
           Name: UploadMany,
           Method: Post,
+          Kind: Mutation,
           Path: uploads/batch,
           Form: {
             Fields: [
@@ -2313,6 +2316,7 @@
         {
           Name: Create,
           Method: Post,
+          Kind: Mutation,
           Path: ,
           Body: {
             Type: {
@@ -2472,6 +2476,7 @@
         {
           Name: Cancel,
           Method: Post,
+          Kind: Mutation,
           Path: {id:guid}/cancel,
           Parameters: [
             {
@@ -2647,6 +2652,7 @@
         {
           Name: Place,
           Method: Post,
+          Kind: Mutation,
           Path: ,
           Body: {
             Type: {
@@ -2789,6 +2795,7 @@
         {
           Name: Forget,
           Method: Delete,
+          Kind: Mutation,
           Path: {id},
           Parameters: [
             {

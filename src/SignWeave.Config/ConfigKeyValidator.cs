@@ -47,7 +47,7 @@ internal static class ConfigKeyValidator
             if (!properties.TryGetValue(key, out var property))
             {
                 diagnostics.Add(new SignWeaveDiagnostic(
-                    DiagnosticCatalog.UnknownConfigKey, keyPath, UnknownKeyMessage(key, properties.Keys)));
+                    DiagnosticCatalog.UnknownConfigKey, keyPath, UnknownKeyMessage(key, properties.Keys) + MisplacedHint(type, key)));
                 continue;
             }
 
@@ -85,6 +85,15 @@ internal static class ConfigKeyValidator
         => item.Children.TryGetValue(new YamlScalarNode("name"), out var name) && name is YamlScalarNode { Value: { Length: > 0 } label }
             ? label
             : index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// For a key of the file that is known elsewhere: where it belongs. <c>operations</c> applies to
+    /// every target and stands at the top level (ADR 0039).
+    /// </summary>
+    private static string MisplacedHint(Type type, string key)
+        => type != typeof(SignWeaveConfig) && KeysOf(typeof(SignWeaveConfig)).ContainsKey(key) && key == "operations"
+            ? " 'operations' is a top-level key: it applies to every target. Move it out of the target."
+            : string.Empty;
 
     private static string UnknownKeyMessage(string key, IEnumerable<string> known)
         => Spelling.Suggest(key, known) is { } suggestion

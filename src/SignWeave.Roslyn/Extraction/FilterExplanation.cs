@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using SignWeave.Config;
 using SignWeave.Core.Diagnostics;
 using SignWeave.Core.IR;
+using OperationKind = SignWeave.Core.IR.OperationKind;
 
 namespace SignWeave.Roslyn.Extraction;
 
@@ -56,6 +57,41 @@ public sealed record ExplainedSymbol
 
     /// <summary>The codes and messages of the warnings that left it out.</summary>
     public IReadOnlyList<string> Diagnostics { get; init; } = [];
+
+    /// <summary>
+    /// Of an action that is an operation: whether it is a query or a mutation and why (ADR 0039),
+    /// once per controller that serves it (an action of a base class may have several). Null for
+    /// any other symbol.
+    /// </summary>
+    public IReadOnlyList<ExplainedOperation>? Operations { get; init; }
+}
+
+/// <summary>How an action's operation is classified (ADR 0039), whether the action is generated or not.</summary>
+public sealed record ExplainedOperation
+{
+    /// <summary>The full name of the controller the action is served under, which the <c>operations</c> patterns name it by.</summary>
+    public required string Controller { get; init; }
+
+    /// <summary>The operation's HTTP method, in upper case.</summary>
+    public required string Method { get; init; }
+
+    /// <summary><c>query</c> or <c>mutation</c>.</summary>
+    public required string Kind { get; init; }
+
+    /// <summary>
+    /// The rule, as a token: <c>Default</c> (the HTTP method), <c>Attribute:ClientQuery</c>,
+    /// <c>Attribute:ClientMutation</c>, <c>Config:Queries</c>, <c>Config:Mutations</c>.
+    /// </summary>
+    public required string Rule { get; init; }
+
+    /// <summary>The rule as a sentence, with where it stands.</summary>
+    public required string Because { get; init; }
+
+    /// <summary>The <c>operations</c> pattern that decided it, if one did.</summary>
+    public string? Pattern { get; init; }
+
+    /// <summary>Where the attribute that decided it stands (<c>File.cs:12</c>), if one did.</summary>
+    public string? Location { get; init; }
 }
 
 /// <summary>
@@ -126,8 +162,10 @@ internal sealed class FilterRecorder
         IReadOnlyList<(string SourceName, HubContract Hub)> hubs,
         DiscoveryResult discovery,
         IReadOnlyList<SignWeaveDiagnostic> warnings,
-        IAssemblySymbol entryAssembly)
+        IAssemblySymbol entryAssembly,
+        OperationClassifier? classifier = null)
     {
+        classifier ??= OperationClassifier.None;
         var controllers = discovery.Controllers.Select(c => c.OriginalDefinition).ToHashSet<ISymbol>(SymbolEqualityComparer.Default);
         var hubClasses = discovery.Hubs.Select(h => h.HubClass.OriginalDefinition).ToHashSet<ISymbol>(SymbolEqualityComparer.Default);
         var typeIds = model.Types.Select(t => t.Id.Value).ToHashSet(StringComparer.Ordinal);
@@ -171,7 +209,7 @@ internal sealed class FilterRecorder
                 if (!generated)
                     entry = LeftOut(entry, kind, symbol, warnings);
             }
-            symbols.Add(entry with { Symbol = name, Project = ProjectOf(symbol, entryAssembly) });
+            symbols.Add(entry with { Symbol = name, Project = ProjectOf(symbol, entryAssembly), Operations = kind == "action" ? Classification(symbol, classifier) : null });
         }
 
         // The members of an excluded controller or hub, which nothing asked about: they go with it.
@@ -190,11 +228,50 @@ internal sealed class FilterRecorder
                     Because = $"Its {container.Kind} {container.Symbol} is excluded: {Lower(container.Because)}.",
                     Pattern = container.Pattern,
                     Project = container.Project,
+                    Operations = container.Kind == "controller" ? Classification(member, classifier) : null,
                 });
             }
         }
 
         return new FilterExplanation(target, adapter, symbols.OrderBy(s => s.Symbol, StringComparer.Ordinal).ThenBy(s => s.Kind, StringComparer.Ordinal).ToList());
+    }
+
+    /// <summary>
+    /// Whether the action is a query or a mutation under each controller that serves it, and why
+    /// (ADR 0039); null for an action that is no operation.
+    /// </summary>
+    private List<ExplainedOperation>? Classification(ISymbol action, OperationClassifier classifier)
+    {
+        var classified = classifier.Of(action);
+        if (classified.Count == 0)
+            return null;
+
+        return classified.Select(c =>
+        {
+            var verb = c.Method.ToString().ToUpperInvariant();
+            var kind = c.Kind == OperationKind.Query ? "query" : "mutation";
+            var attribute = c.Rule.StartsWith("Attribute:", StringComparison.Ordinal) ? c.Rule["Attribute:".Length..] : null;
+            var location = attribute is null ? null : AttributeLocation(c.Action, attribute + "Attribute");
+            var because = c.Rule switch
+            {
+                "Default" => c.Kind == OperationKind.Query
+                    ? $"{verb} is a safe HTTP method, so the action is a query by default."
+                    : $"{verb} is not a safe HTTP method, so the action is a mutation by default.",
+                "Config:Queries" => $"The pattern '{c.Pattern}' of operations.queries makes it a query (it is a {(OperationKinds.ByMethod(c.Method) == OperationKind.Query ? "query" : "mutation")} by its HTTP method, {verb}).",
+                "Config:Mutations" => $"The pattern '{c.Pattern}' of operations.mutations makes it a mutation (it is a {(OperationKinds.ByMethod(c.Method) == OperationKind.Query ? "query" : "mutation")} by its HTTP method, {verb}).",
+                _ => $"[{attribute}]{At(location)} makes it a {kind}, whatever its HTTP method ({verb}) and the operations patterns say.",
+            };
+            return new ExplainedOperation
+            {
+                Controller = c.Controller.ToDisplayString(FilterFormat),
+                Method = verb,
+                Kind = kind,
+                Rule = c.Rule,
+                Because = because,
+                Pattern = c.Pattern,
+                Location = location,
+            };
+        }).ToList();
     }
 
     private ExplainedSymbol Decision(string kind, Decided decided, string target, TargetConfig? config)

@@ -27,8 +27,10 @@ internal static class RestExtractor
         ICollection<string>? httpJsonOperations = null,
         AppResponses? appResponses = null,
         bool suppressAsyncSuffix = true,
-        ServiceRegistrations? services = null)
+        ServiceRegistrations? services = null,
+        OperationClassifier? classifier = null)
     {
+        classifier ??= OperationClassifier.None;
         appResponses ??= AppResponses.None;
         services ??= ServiceRegistrations.None;
         // Apply filter: skip excluded controllers entirely.
@@ -60,8 +62,11 @@ internal static class RestExtractor
             // other actions are reports nothing.
             var reported = new List<SignWeaveDiagnostic>();
             var operationLabel = $"{name}.{member.Name}";
-            var built = TryBuildOperation(member, controller, registry, routes, routePrefix, filter, decision, appResponses, services,
+            var built = TryBuildOperation(member, controller, registry, routes, routePrefix, filter, decision, appResponses, services, classifier,
                 report: (descriptor, message) => reported.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
+            // What the action's classification says, under the label of this target's run (ADR 0039).
+            foreach (var diagnostic in classifier.About(controller, member, operationLabel))
+                diagnostics?.Add(diagnostic);
             if (built is var (operation, writesBody, isRenamed))
             {
                 // Whether the bodies of an arm can be told apart is known once the model is (#269).
@@ -371,6 +376,7 @@ internal static class RestExtractor
         FilterDecision classDecision,
         AppResponses appResponses,
         ServiceRegistrations services,
+        OperationClassifier classifier,
         Action<SignWeaveDescriptor, string>? report)
     {
         // The action's routes: what its [Route] and HTTP method attributes make together (#227).
@@ -895,6 +901,8 @@ internal static class RestExtractor
             // cannot be one was taken back by the filter, so the action is named like any other.
             Name = operationDecision.RenamedTo ?? method.Name,
             Method = httpMethod.Value,
+            // A query or a mutation: the action's attribute or a pattern of operations, else the method (ADR 0039).
+            Kind = classifier.KindOf(controller, method) ?? OperationKinds.ByMethod(httpMethod.Value),
             Path = path,
             Parameters = parameters.Where((_, index) => !unreachable.Contains(index)).ToList(),
             Body = body,

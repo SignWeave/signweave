@@ -32,6 +32,14 @@ An operation parameter that is an object the action binds from the query with `[
 **Query member**:
 One member of a query object that a client sends: a value, a collection of values, or a nested object with members of its own.
 
+## Operations
+
+**Query**:
+An operation that only reads, so a client may send it again by itself and keep and share its result. `GET`, `HEAD` and `OPTIONS` are queries unless `[ClientMutation]` or `operations` in `signweave.yaml` say otherwise.
+
+**Mutation**:
+An operation that changes something, so a client sends it only when the caller asks, once. Every HTTP method other than `GET`, `HEAD` and `OPTIONS` is a mutation unless `[ClientQuery]` or `operations` say otherwise.
+
 ## Responses
 
 **Response arm**:

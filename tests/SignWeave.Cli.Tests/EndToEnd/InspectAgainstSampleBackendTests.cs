@@ -88,6 +88,27 @@ public sealed class InspectAgainstSampleBackendTests : IDisposable
         Assert.Equal("Inherited", orders.GetProperty("rule").GetString());
 
         Assert.Equal("generated", symbols["SampleBackend.Tracking.OrderTrackingHub"].GetProperty("status").GetString());
+
+        // ADR 0039: how the action's operation is classified, and why.
+        var operation = Assert.Single(orders.GetProperty("operations").EnumerateArray());
+        Assert.Equal("SampleBackend.Orders.OrdersController", operation.GetProperty("controller").GetString());
+        Assert.Equal("POST", operation.GetProperty("method").GetString());
+        Assert.Equal("mutation", operation.GetProperty("kind").GetString());
+        Assert.Equal("Default", operation.GetProperty("rule").GetString());
+        Assert.False(ping.TryGetProperty("operations", out _));
+    }
+
+    [Fact]
+    public async Task The_Text_Report_Says_Whether_An_Action_Is_A_Query_Or_A_Mutation()
+    {
+        var (exit, output, error) = await RunAsync("OrdersController.Place", json: false);
+
+        Assert.True(exit == 0, error);
+        Assert.Contains(
+            "  generated  action      SampleBackend.Orders.OrdersController.Place\n"
+            + "             It follows its controller: no attribute and no entry of signweave.yaml decides, and a symbol is included by default.\n"
+            + "             mutation (POST): POST is not a safe HTTP method, so the action is a mutation by default.\n",
+            output, StringComparison.Ordinal);
     }
 
     private static string LocateSampleBackendCsproj()

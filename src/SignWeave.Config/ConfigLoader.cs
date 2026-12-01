@@ -1,4 +1,5 @@
 using SignWeave.Core.Diagnostics;
+using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -40,14 +41,18 @@ public static class ConfigLoader
 
         try
         {
+            CheckShapes(yaml);
             var config = CreateDeserializer().Deserialize<SignWeaveConfig>(yaml)
                 ?? new SignWeaveConfig();
 
             ValidateTargets(config);
             ValidateSerialization(config);
             var responseWarnings = ValidateResponses(config);
+            var operationWarnings = new List<SignWeaveDiagnostic>();
+            if (config.Operations is { } operations)
+                config = config with { Operations = operations.Validated(operationWarnings) };
 
-            return config with { Diagnostics = [.. ConfigKeyValidator.Check(yaml), .. responseWarnings] };
+            return config with { Diagnostics = [.. ConfigKeyValidator.Check(yaml), .. responseWarnings, .. operationWarnings] };
         }
         catch (ConfigException)
         {
@@ -57,6 +62,15 @@ public static class ConfigLoader
         {
             throw new ConfigException($"Failed to parse signweave.yaml: {ex.Message}", ex);
         }
+    }
+
+    /// <summary>The shapes the deserializer would refuse without saying what is expected (ADR 0039).</summary>
+    private static void CheckShapes(string yaml)
+    {
+        var stream = new YamlStream();
+        stream.Load(new StringReader(yaml));
+        if (stream.Documents.Count > 0 && stream.Documents[0].RootNode is YamlMappingNode root)
+            OperationsConfig.CheckShape(root);
     }
 
     private static void ValidateTargets(SignWeaveConfig config)

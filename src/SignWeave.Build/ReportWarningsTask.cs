@@ -11,18 +11,19 @@ namespace SignWeave.Build;
 /// </summary>
 internal static class GeneratorWarnings
 {
-    private sealed record Entry(string Code, string File, string Text);
+    // Info is absent from the lines of a version before it, which were all warnings (ADR 0039).
+    private sealed record Entry(string Code, string File, string Text, bool Info = false);
 
     public static void Append(string path, string backendProject, IEnumerable<SignWeaveDiagnostic> diagnostics)
     {
-        var lines = diagnostics.Select(d => JsonSerializer.Serialize(new Entry(d.Code, backendProject, d.Text))).ToList();
+        var lines = diagnostics.Select(d => JsonSerializer.Serialize(new Entry(d.Code, backendProject, d.Text, d.IsInfo))).ToList();
         if (lines.Count == 0)
             return;
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         File.AppendAllText(path, string.Concat(lines.Select(l => l + "\n")));
     }
 
-    public static IEnumerable<(string Code, string File, string Text)> Read(string path)
+    public static IEnumerable<(string Code, string File, string Text, bool Info)> Read(string path)
     {
         foreach (var line in File.ReadAllLines(path))
         {
@@ -30,7 +31,7 @@ internal static class GeneratorWarnings
                 continue;
             var entry = JsonSerializer.Deserialize<Entry>(line);
             if (entry is not null)
-                yield return (entry.Code, entry.File, entry.Text);
+                yield return (entry.Code, entry.File, entry.Text, entry.Info);
         }
     }
 }
@@ -46,8 +47,18 @@ public sealed class ReportWarningsTask : Microsoft.Build.Utilities.Task
             return true;
         try
         {
-            foreach (var (code, file, text) in GeneratorWarnings.Read(WarningsFile))
+            foreach (var (code, file, text, info) in GeneratorWarnings.Read(WarningsFile))
             {
+                // An info is a message with its code, which never fails a build (ADR 0039).
+                if (info)
+                {
+                    Log.LogMessage(
+                        subcategory: "SignWeave", code: code, helpKeyword: null, file: file,
+                        lineNumber: 0, columnNumber: 0, endLineNumber: 0, endColumnNumber: 0,
+                        importance: MessageImportance.High, message: "{0}", text);
+                    continue;
+                }
+
                 Log.LogWarning(
                     subcategory: "SignWeave", warningCode: code, helpKeyword: null, file: file,
                     lineNumber: 0, columnNumber: 0, endLineNumber: 0, endColumnNumber: 0,

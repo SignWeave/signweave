@@ -33,6 +33,52 @@ public sealed class ClientExcludeAttribute : Attribute
 }
 
 /// <summary>
+/// Classifies a controller action as a query: it only reads, so a client may send it again by
+/// itself and keep and share its result, whatever its HTTP method. Meant for an action that reads
+/// through a <c>POST</c>: a search with a body, a preview, a calculation.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Without it, <c>GET</c>, <c>HEAD</c> and <c>OPTIONS</c> are queries and every other HTTP method is
+/// a mutation. The attribute wins over the <c>operations</c> patterns of <c>signweave.yaml</c>.
+/// The classification is the backend's, the same for every target, so the attribute has no
+/// <c>Targets</c>.
+/// </para>
+/// <para>
+/// It has no effect on the .NET client target, which calls every operation the same way. It has
+/// no effect on a hub method either: hub methods are not classified. Not inherited: an override
+/// is classified by its own attributes.
+/// </para>
+/// </remarks>
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
+public sealed class ClientQueryAttribute : Attribute
+{
+}
+
+/// <summary>
+/// Classifies a controller action as a mutation: it changes something, so a client sends it only
+/// when the caller asks, once, whatever its HTTP method. Meant for a <c>GET</c> with side
+/// effects, such as a link that confirms or accepts something.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Without it, <c>GET</c>, <c>HEAD</c> and <c>OPTIONS</c> are queries and every other HTTP method is
+/// a mutation. The attribute wins over the <c>operations</c> patterns of <c>signweave.yaml</c>.
+/// The classification is the backend's, the same for every target, so the attribute has no
+/// <c>Targets</c>.
+/// </para>
+/// <para>
+/// It has no effect on the .NET client target, which calls every operation the same way. It has
+/// no effect on a hub method either: hub methods are not classified. Not inherited: an override
+/// is classified by its own attributes.
+/// </para>
+/// </remarks>
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
+public sealed class ClientMutationAttribute : Attribute
+{
+}
+
+/// <summary>
 /// Renames a type, method, or property in the generated client output.
 /// </summary>
 [AttributeUsage(

@@ -23,6 +23,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 | `[Route]` on an action, `[AcceptVerbs]`, several routes for one action | Yes | Yes | Yes | Yes | One client method per action, for its first route; the others are named by `SW2014`. An action without an HTTP method attribute is left out (`SW2015`). [Details](reference/routes-and-url-values.md#an-actions-route). |
 | Overloaded actions | Yes | Yes | Yes | Yes | A method per overload a client can reach, named by what distinguishes its route (`get`, `getById`). Actions with the same HTTP method and route: one at most (`SW2010`, `SW2017`, `SW2018`). [Details](reference/routes-and-url-values.md#overloaded-actions). |
 | Services injected into an action | Yes | Yes | Yes | Yes | Left out of the client method: `[FromServices]`, the framework's own types, an interface or abstract class without a source attribute, and under `[ApiController]` a concrete class that the startup code registers (`AddScoped<T>()`, `AddDbContext<T>()`, `AddHttpClient<T>()`, …; a registration in a method nobody calls does not count). A registration that is not in the source (a package's own method) is not seen; a parameter that looks like a service without one stays a parameter, with `SW2052`. [Details](reference/routes-and-url-values.md#what-is-a-parameter-of-the-client-method). |
+| Queries and mutations | Partial | Partial | Partial | n/a | Every operation is classified in the model: `GET`, `HEAD` and `OPTIONS` are queries, other methods mutations, `[ClientQuery]`, `[ClientMutation]` or `operations` in `signweave.yaml` say otherwise; `inspect --explain` says why. No generated output uses it yet; the .NET client calls every operation the same way ([ADR 0039](adr/0039-queries-and-mutations.md), [Details](reference/configuration.md#queries-and-mutations-operations)). |
 | Minimal APIs (`MapGet`, …) | No | No | No | No | Not read. A backend that has some gets warning `SW2021`, once, with their number and the first routes. |
 | Route tokens | Yes | Yes | Yes | Yes | `[controller]`, `[action]` and `[area]`, also with `routeOptions.lowercaseUrls`. A token of a route value attribute of your own is not read; its action is left out (`SW2011`). [Details](reference/routes-and-url-values.md#route-tokens). |
 | Path parameters: constraints, optional and default-valued placeholders, catch-all placeholders | Yes | Yes | Yes | Yes | Values are percent-encoded, and a value that can never reach its route is refused. A parameter the route cannot do without is required, and an optional placeholder behind a dot is left out with its dot. A placeholder the route needs and nothing fills is sent as written (`SW2012`). |
@@ -119,10 +120,10 @@ These are the same for every target.
 | Feature | State | Notes |
 |---|---|---|
 | A warning with a stable code for everything that is approximated or left out | Yes | [All codes](diagnostics.md). |
-| Failing a run on warnings, and a warnings baseline | Yes | CLI. With `SignWeave.Build`, MSBuild's switches for the codes. |
+| Failing a run on warnings, and a warnings baseline | Yes | CLI. With `SignWeave.Build`, MSBuild's switches for the codes. An info (`SW5006`) is printed and never fails a run. |
 | Unknown and ineffective keys of `signweave.yaml` | Yes | `SW5001`, `SW5002`, with a suggestion. |
 | Name collisions | Yes | An error that lists every collision of the target. |
-| Explaining why something was included or left out | No | (#83) |
+| Explaining why something was included or left out | Yes | `signweave inspect --explain [<name>]`: the rule that decided each type, controller, action, hub, hub method and event, and whether an action is a query or a mutation ([CLI](reference/cli-and-msbuild.md#why-is-something-in-the-client-or-not-inspect---explain)). |
 
 ## Build integration
 

@@ -28,6 +28,12 @@ public sealed record SignWeaveConfig
     public ResponsesConfig? Responses { get; init; }
 
     /// <summary>
+    /// Which actions are queries and which are mutations where their HTTP method says otherwise
+    /// (ADR 0039). It applies to every target.
+    /// </summary>
+    public OperationsConfig? Operations { get; init; }
+
+    /// <summary>
     /// Warnings about the file itself — unknown (SW5001) or ineffective (SW5002) keys — reported
     /// together with the extraction's diagnostics (ADR 0021, ADR 0022).
     /// </summary>

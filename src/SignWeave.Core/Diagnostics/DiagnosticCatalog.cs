@@ -4,7 +4,8 @@ namespace SignWeave.Core.Diagnostics;
 /// Every diagnostic SignWeave reports, with its stable code (ADR 0021). Codes are grouped by area:
 /// SW1xxx serialization detection, SW2xxx REST operations, SW3xxx hubs, SW4xxx types,
 /// SW5xxx configuration, SW9xxx project loading. A code is never reused for a different meaning;
-/// each one is documented in <c>docs/diagnostics.md</c>. Retired: SW2002 (file responses) and SW2003 (form-bound actions), ADR 0026.
+/// each one is documented in <c>docs/diagnostics.md</c>. A code is a warning unless its descriptor says
+/// <see cref="DiagnosticSeverity.Info"/> (ADR 0039). Retired: SW2002 (file responses) and SW2003 (form-bound actions), ADR 0026.
 /// </summary>
 public static class DiagnosticCatalog
 {
@@ -89,6 +90,12 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor ApplicationPartsNotRead =
         new("SW2033", "The application parts are changed in code that is not read; a controller of a referenced project is generated as served by default");
 
+    public static readonly DiagnosticDescriptor ClassificationRepeatsMethod =
+        new("SW2034", "[ClientQuery] or [ClientMutation] says what the action's HTTP method says already");
+
+    public static readonly DiagnosticDescriptor QueryWithUnsafeMethod =
+        new("SW2035", "A PUT, PATCH or DELETE action is classified as a query");
+
     public static readonly DiagnosticDescriptor HeaderParameterOmitted =
         new("SW2050", "A [FromHeader] parameter can't be sent as a header by the client and is left out of the client method");
 
@@ -167,6 +174,15 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor UnknownConfigType =
         new("SW5004", "A type named in signweave.yaml is not a type of the backend");
 
+    public static readonly DiagnosticDescriptor OperationPatternRepeatsMethod =
+        new("SW5005", "An operations pattern without a wildcard classifies its action as its HTTP method does already");
+
+    public static readonly DiagnosticDescriptor OperationPatternPartlyRepeatsMethod =
+        new("SW5006", "An operations pattern classifies some of its actions as their HTTP method does already", DiagnosticSeverity.Info);
+
+    public static readonly DiagnosticDescriptor UnmatchedOperationPattern =
+        new("SW5007", "An operations pattern matches no action of the backend");
+
     public static readonly DiagnosticDescriptor ProjectLoadFailure =
         new("SW9001", "The project could not be loaded completely");
 
@@ -202,6 +218,8 @@ public static class DiagnosticCatalog
         ConventionalRouteNotRead,
         ControllerWithoutSource,
         ApplicationPartsNotRead,
+        ClassificationRepeatsMethod,
+        QueryWithUnsafeMethod,
         HeaderParameterOmitted,
         HeaderNotSettableInBrowser,
         ServiceNotProven,
@@ -225,6 +243,9 @@ public static class DiagnosticCatalog
         IneffectiveConfigKey,
         UnknownTargetName,
         UnknownConfigType,
+        OperationPatternRepeatsMethod,
+        OperationPatternPartlyRepeatsMethod,
+        UnmatchedOperationPattern,
         ProjectLoadFailure,
         ProjectLoadWarning,
     ];

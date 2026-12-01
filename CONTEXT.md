@@ -60,6 +60,20 @@ _Avoid_: query name, parameter name (that is the name in the method's signature)
 The name in front of every key of a query object (`filter.Page`): the parameter's name, or its explicit binder name. A query object has it only where model binding would read the query wrongly without it.
 _Avoid_: model name, namespace
 
+### Operations
+
+**Query**:
+An operation that only reads, so a client may send it again by itself and keep and share its result. `GET`, `HEAD` and `OPTIONS` are queries unless `[ClientMutation]` or `operations` in `signweave.yaml` say otherwise.
+_Avoid_: read, safe operation; "query" for the query string of a URL (say query string or query value there)
+
+**Mutation**:
+An operation that changes something, so a client sends it only when the caller asks, once. Every HTTP method other than `GET`, `HEAD` and `OPTIONS` is a mutation unless `[ClientQuery]` or `operations` say otherwise.
+_Avoid_: command, write, unsafe operation
+
+**Classification**:
+Whether an operation is a query or a mutation, and what decided it: the HTTP method, an attribute on the action, or a pattern of `operations`.
+_Avoid_: operation type, verb kind
+
 ### Responses
 
 **Response arm**:

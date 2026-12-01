@@ -22,6 +22,20 @@ public sealed record RestOperation
     public required RestMethod Method { get; init; }
 
     /// <summary>
+    /// Whether the operation is a query or a mutation (ADR 0039): <c>[ClientQuery]</c> or
+    /// <c>[ClientMutation]</c> on the action, else a pattern of <c>operations</c> in
+    /// <c>signweave.yaml</c>, else what <see cref="Method"/> says
+    /// (<see cref="OperationKinds.ByMethod"/>). Where it is not set, it is what the method says.
+    /// </summary>
+    public OperationKind Kind
+    {
+        get => _kind ?? OperationKinds.ByMethod(Method);
+        init => _kind = value;
+    }
+
+    private readonly OperationKind? _kind;
+
+    /// <summary>
     /// Path relative to the resource prefix, e.g. <c>"history/{roomId}"</c> — or, when it starts with
     /// <c>/</c>, an absolute path that replaces the prefix (an action template starting with
     /// <c>/</c> or <c>~/</c> in ASP.NET attribute routing), e.g. <c>"/orders/{id}/note"</c>.
@@ -43,6 +57,30 @@ public sealed record RestOperation
     public Obsolescence? Obsolete { get; init; }
 
     public required FilterMetadata Filter { get; init; }
+}
+
+/// <summary>
+/// What an operation does to the server's state (ADR 0039). The HTTP method is only the default:
+/// an action that only reads may take a POST, and a GET may change something.
+/// </summary>
+public enum OperationKind
+{
+    /// <summary>The operation only reads: a client may send it again by itself, and keep and share its result.</summary>
+    Query,
+
+    /// <summary>The operation changes something: a client sends it when the caller asks, once.</summary>
+    Mutation,
+}
+
+/// <summary>The default classification of operations (ADR 0039).</summary>
+public static class OperationKinds
+{
+    /// <summary>
+    /// What the HTTP method says: the safe methods <c>GET</c>, <c>HEAD</c> and <c>OPTIONS</c> are
+    /// queries, every other method is a mutation.
+    /// </summary>
+    public static OperationKind ByMethod(RestMethod method)
+        => method is RestMethod.Get or RestMethod.Head or RestMethod.Options ? OperationKind.Query : OperationKind.Mutation;
 }
 
 public enum RestMethod

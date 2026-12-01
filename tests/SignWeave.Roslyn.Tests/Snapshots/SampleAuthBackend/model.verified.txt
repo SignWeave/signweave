@@ -424,6 +424,7 @@
         {
           Name: Expire,
           Method: Post,
+          Kind: Mutation,
           Path: expire,
           Responses: [
             {
@@ -449,6 +450,7 @@
         {
           Name: Login,
           Method: Post,
+          Kind: Mutation,
           Path: login,
           Body: {
             Type: {

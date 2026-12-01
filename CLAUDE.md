@@ -22,7 +22,7 @@ C# source ──Roslyn──▶ SignWeave.Roslyn ──IR (SignWeave.Core)──
 
 Every project under `src/` is a NuGet package:
 
-- **`SignWeave.Attributes`** (netstandard2.0): `[ClientInclude]`/`[ClientExclude]`/`[ClientRename]`/`[HubReceiver]`/`[HubSendEvent]`. Referenced by the backend project.
+- **`SignWeave.Attributes`** (netstandard2.0): `[ClientInclude]`/`[ClientExclude]`/`[ClientRename]`/`[ClientQuery]`/`[ClientMutation]`/`[HubReceiver]`/`[HubSendEvent]`. Referenced by the backend project.
 - **`SignWeave.Core`** (net10.0): the IR (`IR/`: type graph, API graph, filter metadata) and the diagnostic catalog (`Diagnostics/`). No Roslyn dependency.
 - **`SignWeave.Config`** (net10.0): loads and validates `signweave.yaml`.
 - **`SignWeave.Roslyn`** (net10.0): the extractor. Produces a `SignWeave.Core.IR.Model` and its warnings from a compilation or a project.

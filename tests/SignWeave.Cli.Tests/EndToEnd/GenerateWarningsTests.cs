@@ -93,6 +93,31 @@ public sealed class GenerateWarningsTests : IDisposable
         Assert.Contains("error SW2001: T.Get: ", stderr);
     }
 
+    [Fact]
+    public async Task An_Info_Is_Printed_And_Fails_Neither_Warnings_As_Errors_Nor_A_Baseline()
+    {
+        // ADR 0039: a wildcard pattern that classifies a GET as a query repeats the default for
+        // it, which is SW5006, an info. SW2001 is accepted by the baseline; the info needs no entry.
+        Directory.CreateDirectory(_root);
+        var config = Path.Combine(_root, "signweave.yaml");
+        File.WriteAllText(config, "operations:\n  queries:\n    - TController.*\n");
+        var baseline = Path.Combine(_root, "signweave.warnings-baseline");
+        File.WriteAllLines(baseline, ["SW2001 T.Get", "SW5006 operations.queries[TController.*]"]);
+
+        var (exit, _, stderr) = await GenerateAsync(new CliOptions { Out = OutDir(), Config = config, WarningsBaseline = baseline, WarningsAsErrors = true });
+
+        Assert.True(exit == 0, stderr);
+        Assert.Contains("info SW5006: operations.queries[TController.*]: the only action the pattern classifies, TController.Get (GET), is a query by its HTTP method already.", stderr);
+        Assert.DoesNotContain("error SW5006", stderr);
+        // An entry for an info is no stale warning: the info is there, it just needs no entry.
+        Assert.Contains("info: warnings baseline entry 'SW5006 operations.queries[TController.*]' is for an info, which needs no baseline entry; remove it.", stderr);
+        Assert.DoesNotContain("'SW5006 operations.queries[TController.*]' no longer occurs", stderr);
+
+        var (updateExit, _, _) = await GenerateAsync(new CliOptions { Out = OutDir(), Config = config, WarningsBaseline = baseline, UpdateWarningsBaseline = true });
+        Assert.Equal(0, updateExit);
+        Assert.DoesNotContain(File.ReadAllLines(baseline), line => line.StartsWith("SW5006", StringComparison.Ordinal));
+    }
+
     private string OutDir() => Path.Combine(_root, "out");
 
     private async Task<(int Exit, string Stdout, string Stderr)> GenerateAsync(CliOptions options)

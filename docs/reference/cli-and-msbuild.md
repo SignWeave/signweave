@@ -141,6 +141,18 @@ Each entry has a **status**, a **rule** and a sentence that says where the rule 
 
 The rules are those of the filters (`Attribute:ClientExclude`, `Attribute:ClientInclude`, `Config:Exclude`, `Config:NotInIncludeSet`, `Config:Include`, `Config:IncludeByName`, `Default`), `Inherited` for an action, a hub method or an event that follows its controller or hub, and `Diagnostic`, `Unreferenced` or `Empty` for what is left out. A renamed symbol says its client name and where the name comes from (`[ClientRename]` with its file and line, or the target's `renames` entry). In the JSON, each symbol has `kind`, `symbol`, `status`, `rule`, `because` and `diagnostics`, and `pattern`, `location` (the file relative to the backend project, and the line), `project` (for a symbol of a referenced project, which the text output names too), `renamedTo` and `renameSource` where they apply; the keys are stable, the sentences may change. An action or a hub method of an excluded controller or hub is listed as excluded, with the rule that excludes its container.
 
+An action that is an operation also says whether it is a **query or a mutation** and why ([Queries and mutations](configuration.md#queries-and-mutations-operations), ADR 0039), whether it is generated or not:
+
+```text
+  generated  action      SampleBackend.Orders.OrdersController.Place
+             It follows its controller: no attribute and no entry of signweave.yaml decides, and a symbol is included by default.
+             mutation (POST): POST is not a safe HTTP method, so the action is a mutation by default.
+```
+
+With a pattern in `operations.queries` the last line would read `query (POST): The pattern 'SampleBackend.Orders.OrdersController.Place' of operations.queries makes it a query (it is a mutation by its HTTP method, POST).`
+
+The line names the kind, the HTTP method and the rule: the method's default, `[ClientQuery]` or `[ClientMutation]` with its file and line, or the `operations` pattern. An action of a base class is classified once per controller that serves it, and the line names that controller (`query (GET under MyApp.Api.ItemsController): …`). In the JSON, such an action has `operations`, a list of `{ controller, method, kind, rule, because }` with `pattern` and `location` where they apply; `rule` is `Default`, `Attribute:ClientQuery`, `Attribute:ClientMutation`, `Config:Queries` or `Config:Mutations`. `--explain` finds an action also by the name an `operations` pattern gives it, the controller that serves it and the method (`--explain ItemsController.Search` for a `Search` that `ItemsController` has from a base class).
+
 What the report does not list is not read as one of these: a method without a route (conventional routing is not read) or that is not public, a class SignWeave does not read as a controller or a hub, a type no action or hub method reaches. The exit code is `0`, also when nothing matches, and `1` for an error such as a missing project or a name collision.
 
 ## MSBuild (`SignWeave.Build`)

@@ -30,7 +30,9 @@ internal static class WarningsBaseline
 
     public static string Format(IEnumerable<SignWeaveDiagnostic> diagnostics)
     {
+        // An info needs no entry (ADR 0039).
         var lines = diagnostics
+            .Where(d => !d.IsInfo)
             .Select(d => $"{d.Code} {d.Subject}")
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal);

@@ -87,14 +87,18 @@ internal static class InspectCommand
     /// The entries whose full name contains the filter (ignoring case), or that a pattern with
     /// <c>*</c> matches, as <c>include</c> and <c>exclude</c> match.
     /// </summary>
-    private static FilterExplanation Narrowed(FilterExplanation explanation, string? filter)
+    internal static FilterExplanation Narrowed(FilterExplanation explanation, string? filter)
     {
         if (string.IsNullOrEmpty(filter))
             return explanation;
         bool Matches(string symbol) => filter.Contains('*')
             ? GlobMatcher.Matches(filter, symbol)
             : symbol.Contains(filter, StringComparison.OrdinalIgnoreCase);
-        return explanation with { Symbols = explanation.Symbols.Where(s => Matches(s.Symbol)).ToList() };
+        // An action is also named by the controller that serves it, as operations patterns and
+        // SW5007 name it; for an inherited action that is not the class that declares it (ADR 0039).
+        bool MatchesServed(ExplainedSymbol s)
+            => (s.Operations ?? []).Any(o => Matches($"{o.Controller}.{s.Symbol[(s.Symbol.LastIndexOf('.') + 1)..]}"));
+        return explanation with { Symbols = explanation.Symbols.Where(s => Matches(s.Symbol) || MatchesServed(s)).ToList() };
     }
 
     private static void WriteText(IReadOnlyList<FilterExplanation> explanations, string? filter, TextWriter stdout)
@@ -123,6 +127,12 @@ internal static class InspectCommand
                 var name = symbol.RenamedTo is null ? symbol.Symbol : $"{symbol.Symbol} as {symbol.RenamedTo} ({symbol.RenameSource})";
                 stdout.WriteLine($"  {symbol.Status,-10} {symbol.Kind,-11} {name}{(symbol.Project is null ? "" : $" (project {symbol.Project})")}");
                 stdout.WriteLine($"             {symbol.Because}");
+                // A query or a mutation (ADR 0039); an inherited action names the controller it is served under.
+                foreach (var operation in symbol.Operations ?? [])
+                {
+                    var under = symbol.Symbol.StartsWith(operation.Controller + ".", StringComparison.Ordinal) ? "" : $" under {operation.Controller}";
+                    stdout.WriteLine($"             {operation.Kind} ({operation.Method}{under}): {operation.Because}");
+                }
                 foreach (var diagnostic in symbol.Diagnostics)
                     stdout.WriteLine($"             {diagnostic}");
             }

@@ -77,6 +77,10 @@ Ask `signweave inspect --explain <name> --project <csproj> --config <signweave.y
 
 In the configuration, with a pattern in the target's `exclude` list that matches the full name: one class (`MyCompany.Api.OrdersController`) or a namespace (`MyCompany.Internal.**`). In the source, with `[ClientExclude]` on a controller, a hub, an action, a hub method or a type, for every target or for the targets it names. A single property cannot be left out of a type: `[JsonIgnore]` keeps it off the wire, and a filter for members in `signweave.yaml` does not exist yet (#84). See [Filters](reference/configuration.md#filters-include-and-exclude).
 
+### My `POST` only reads (or my `GET` changes something). How do I say so?
+
+Every operation is a query or a mutation, and the HTTP method decides by default: `GET`, `HEAD` and `OPTIONS` are queries, `POST`, `PUT`, `PATCH` and `DELETE` mutations. For a search with a body, a preview or a calculation behind a `POST`, put `[ClientQuery]` on the action; for a `GET` with a side effect, `[ClientMutation]`. Without touching the source, list the action in `operations.queries` or `operations.mutations` of `signweave.yaml`, by its controller's full name and its method name (`MyCompany.Api.ItemsController.Search`, globs allowed). The attribute wins over the list. No generated output uses the classification yet, and the .NET client never will; `signweave inspect --explain Search` shows how an action is classified and why. See [Queries and mutations](reference/configuration.md#queries-and-mutations-operations).
+
 ## Requests
 
 ### Why are my paths capitalised?

@@ -281,7 +281,7 @@ internal static class GenerateCommand
         if (options.UpdateWarningsBaseline && options.WarningsBaseline is { } target)
         {
             File.WriteAllText(target, WarningsBaseline.Format(diagnostics));
-            stdout.WriteLine($"wrote warnings baseline {target} ({diagnostics.Select(d => (d.Code, d.Subject)).Distinct().Count()} entries)");
+            stdout.WriteLine($"wrote warnings baseline {target} ({diagnostics.Where(d => !d.IsInfo).Select(d => (d.Code, d.Subject)).Distinct().Count()} entries)");
         }
 
         // A baseline that was just written is read back like any other, so the warnings in it are
@@ -298,12 +298,19 @@ internal static class GenerateCommand
         }
 
         var gate = DiagnosticGate.Evaluate(diagnostics, options.WarningsAsErrors, baseline);
+        foreach (var info in gate.Infos)
+            stderr.WriteLine($"info {info}");
         foreach (var accepted in gate.Accepted)
             stderr.WriteLine($"warning {accepted}");
         foreach (var rejected in gate.Rejected)
             stderr.WriteLine($"error {rejected}");
         foreach (var stale in gate.Stale)
-            stderr.WriteLine($"info: warnings baseline entry '{stale.Code} {stale.Subject}' no longer occurs; remove it or run with --update-warnings-baseline.");
+        {
+            // An info is not checked against the baseline, so its entry is no stale warning (ADR 0039).
+            stderr.WriteLine(DiagnosticCatalog.All.Any(d => d.Code == stale.Code && d.Severity == DiagnosticSeverity.Info)
+                ? $"info: warnings baseline entry '{stale.Code} {stale.Subject}' is for an info, which needs no baseline entry; remove it."
+                : $"info: warnings baseline entry '{stale.Code} {stale.Subject}' no longer occurs; remove it or run with --update-warnings-baseline.");
+        }
 
         if (!gate.Failed)
             return true;

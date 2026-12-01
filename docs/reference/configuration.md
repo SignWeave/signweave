@@ -38,6 +38,12 @@ responses:
   fallbackAuthorization: authenticated     # none | authenticated | policy
   controllerAuthorization: policy          # none | authenticated | policy
   invalidModelState: validation            # validation | all | none
+
+operations:                       # queries and mutations where the HTTP method says otherwise; every target
+  queries:
+    - MyCompany.Api.ItemsController.Search
+  mutations:
+    - MyCompany.Api.InvitationsController.Accept
 ```
 
 | Key | What it does | Details |
@@ -54,11 +60,12 @@ responses:
 | `responses.emptyErrorBody` | Whether status code pages fill an empty error with `ProblemDetails`. | [Responses](responses.md#empty-errors-filled-by-status-code-pages) |
 | `responses.fallbackAuthorization`, `controllerAuthorization` | What app-wide authorization requires, for the 401 and 403 arms. | [Responses](responses.md#authorization-without-an-attribute) |
 | `responses.invalidModelState` | Which operations of an `[ApiController]` get the 400 arm of automatic model validation: `validation` (those whose request is validated, the default), `all` or `none`. | [Responses](responses.md#400-from-model-validation) |
+| `operations.queries`, `operations.mutations` | Which actions are queries and which are mutations where their HTTP method says otherwise, for every target. | [Queries and mutations](#queries-and-mutations-operations) |
 
 - **Keys are case-sensitive camelCase.** An unknown key is warning `SW5001`, with a suggestion for a near miss; it has no effect.
 - **A key in `serialization.rest` or `responses` replaces what SignWeave detects** in the backend's source for that setting. Leave it out to keep the detection.
 - **Two keys are read and ignored** (warning `SW5002`): `sourceProject` and `targets[].extends`. Delete them.
-- **An invalid value fails the run:** a target without a `name`, a duplicate name, an adapter that does not exist, an unknown value of a `serialization` or `responses` key, a wrong target option, a `renames` entry that is a pattern or has no name.
+- **An invalid value fails the run:** a target without a `name`, a duplicate name, an adapter that does not exist, an unknown value of a `serialization` or `responses` key, a wrong target option, a `renames` entry that is a pattern or has no name, an `operations` list that is no list of patterns, an empty pattern, a pattern in both `queries` and `mutations`.
 - **Renames** are `[ClientRename]` in the source or a target's `renames` ([what a rename renames](#what-clientrename-renames), [renames in the config](#renames-in-the-config-renames)).
 
 ## Targets: `name`, `adapter`, `output`
@@ -179,6 +186,55 @@ This is the way to move to a generated client step by step: exclude the controll
 - **To keep such a type**, for example for a hand-written client that still uses it, put `[ClientInclude]` on it (for every target, or for the targets it names). An entry of the target's `include` list that is the type's full name, without a wildcard, does the same from the config (`"MyCompany.Api.Legacy.LegacyOrder"`; for a generic type the name without its type parameters). A type that is included explicitly in one of these two ways is generated whether or not something references it, as long as some action or hub method of the backend uses it.
 - **An `include` pattern with a wildcard keeps nothing by itself.** It says which types may be generated, not that they are wanted: a type `"MyCompany.**"` covers still goes when nothing generated references it.
 - `[ClientExclude]` on the controller does the same from the source, for every target, or for the targets it names.
+
+## Queries and mutations: `operations`
+
+Every operation of the model is a **query** (it only reads) or a **mutation** (it changes something) ([ADR 0039](../adr/0039-queries-and-mutations.md)). Outputs that treat the two differently, such as a client-side cache that sends a query again by itself and keeps its result, read it from there. No generated output uses it yet, and the .NET client never does: it calls every operation the same way.
+
+- **The HTTP method is the default.** The safe methods `GET`, `HEAD` and `OPTIONS` are queries; `POST`, `PUT`, `PATCH`, `DELETE` and any other method are mutations. An action with several HTTP methods is one operation, for its first route (warning `SW2014`), and that route's method counts.
+- **`[ClientQuery]` on an action makes it a query** whatever its method: a search with a body in a `POST`, a preview, a calculation. **`[ClientMutation]` makes it a mutation**: a `GET` with a side effect, such as a link that accepts an invitation.
+- **`operations` in `signweave.yaml` does the same without touching the source.** It is top-level and applies to every target.
+- **The attribute wins over `operations`,** which wins over the method.
+
+<!-- illustration: backend actions classified by attribute -->
+```csharp
+[HttpPost("search"), ClientQuery]
+public ActionResult<IReadOnlyList<Item>> Search(ItemSearch search) => …;
+
+[HttpGet("{id}/accept"), ClientMutation]
+public IActionResult Accept(Guid id) => …;
+```
+
+```yaml
+operations:
+  queries:
+    - MyCompany.Api.ItemsController.Search          # every overload of Search
+    - MyCompany.Api.ReportsController.Preview*      # PreviewTotals, PreviewLines, …
+    - MyCompany.Api.Calculations.**                  # every action below the namespace
+  mutations:
+    - MyCompany.Api.InvitationsController.Accept
+```
+
+- **A pattern names an action:** the full name of its controller (namespace, containing types and name, as `include` and `exclude` name a type), a `.`, and the action's C# method name. That is the name in the source: not the route, not a `[ClientRename]` name, and with an `Async` suffix where the method has one (`SearchAsync`), whatever `suppressAsyncSuffixInActionNames` says.
+- **The globs are those of `include` and `exclude`.** `*` stands for one part between dots, or for the rest of a part (`Preview*`); `**` for any number of parts. So `MyCompany.Api.ReportsController.*` is every action of that controller and `MyCompany.Api.**` every action of every controller below the namespace. `MyCompany.Api.*` matches no action: it names a type, and `*` never crosses a dot (write `MyCompany.Api.*.*` for the actions of the controllers directly in the namespace).
+- **A pattern matches every overload** of the method.
+- **An action of a base class is named by the controller it is served under:** `MyCompany.Api.ItemsController.List` for a `List` that `ItemsController` has from `ListingController`. A pattern that names an abstract base class matches nothing: it serves no action itself.
+- **Both attributes on one action fail the generation**, and so does an action that a pattern of `queries` and a pattern of `mutations` both match; the error names the action and both patterns. The same pattern in both lists fails when the file is loaded.
+
+What is reported ([Diagnostics](../diagnostics.md)):
+
+| What | Code |
+|---|---|
+| An attribute that says what the method says already (`[ClientQuery]` on a `GET`, `[ClientMutation]` on a `POST`). | warning `SW2034` |
+| A query on `PUT`, `PATCH` or `DELETE`, by the attribute or a `queries` pattern: it is obeyed. A client may send a query again by itself, which such a method rarely allows. Reported per action, also for a pattern with a wildcard. | warning `SW2035` |
+| A pattern without a wildcard that says what the method says already for the action it matches. | warning `SW5005` |
+| A pattern that says what the method says already for some of its matches (a pattern with a wildcard, or one whose overloads have different methods), once per pattern with the count. Listing a whole controller is normal. | info `SW5006` |
+| A pattern that matches no action, with the nearest name; a method that is no operation (`SW2015`, `SW2031`) does not count, and the message names it. | warning `SW5007` |
+| A pattern that an attribute overrules for some action, or whose every action has an attribute that says the same already. | warning `SW5002` |
+| A pattern listed twice in one list. | warning `SW5002` |
+| `[ClientQuery]` or `[ClientMutation]` on a method that is no operation: a hub method (hub methods are not classified), an action without a route through attribute routing and an HTTP method, or a method an override replaces (the attributes are not inherited, as `[ClientExclude]` and `[ClientRename]` are not; put them on the override). Where another controller serves the overridden action itself, the warning names the override the attribute does not reach. | warning `SW4005` |
+
+An info is printed and never fails a run, with `--warnings-as-errors` or a baseline alike. `signweave inspect --explain <action>` says how each action is classified and why ([CLI](cli-and-msbuild.md)).
 
 ## Name collisions
 

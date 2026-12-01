@@ -162,11 +162,14 @@ public static class SymbolExtractor
         // Each resource/hub keeps its source class's full name alongside, for the collision report.
         var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls ?? false;
         var httpJsonOperations = new List<string>();
+        // Queries and mutations (ADR 0039): over every action, whatever the target leaves out.
+        var classifier = OperationClassifier.Classify(
+            discovery.Controllers, ownedAssemblies ?? (IEnumerable<IAssemblySymbol>)[compilation.Assembly], options.Config?.Operations, warnings);
         var restBySource = discovery.Controllers
             .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(
                 c, registry, filter, lowercaseUrls, warnings, httpJsonOperations, appResponses,
                 suppressAsyncSuffix: options.Config?.RouteOptions?.SuppressAsyncSuffixInActionNames ?? true,
-                services: services)))
+                services: services, classifier: classifier)))
             .Where(r => r.Resource is not null)
             .Select(r => (r.SourceName, Resource: r.Resource!))
             // A controller left without operations for this target emits no client at all (#118).
@@ -303,7 +306,7 @@ public static class SymbolExtractor
         return new ExtractionResult(model, warnings)
         {
             Explanation = filter.Recorder?.Explain(
-                filter.TargetName, filter.Adapter, options.Config?.FindTarget(options.Target), model, restBySource, hubsBySource, discovery, warnings, compilation.Assembly),
+                filter.TargetName, filter.Adapter, options.Config?.FindTarget(options.Target), model, restBySource, hubsBySource, discovery, warnings, compilation.Assembly, classifier),
         };
     }
 
