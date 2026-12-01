@@ -56,11 +56,27 @@ internal sealed class InlineBackend : IAsyncDisposable
     static InlineBackend()
         => AppDomain.CurrentDomain.AssemblyResolve += (_, args) => Loaded.TryGetValue(args.Name, out var assembly) ? assembly : null;
 
+    // The emitted images of backends that are no longer hosted, by their whole source text, so a
+    // test that hosts the same source again (each row of a theory does) does not compile it
+    // again (#279). An image is in here only while no host has it loaded: two backends that are
+    // hosted at the same time always have assemblies of different names, which the lookup by name
+    // above needs. Every host loads its image anew, into an assembly of its own, with its own
+    // static state. Only an image that was emitted without errors is ever put back, so a source
+    // that does not compile fails every test that hosts it. Backends that reference a library
+    // are not kept: their image names the library's assembly of that one host.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<byte[]>> FreeImages = new(StringComparer.Ordinal);
+
     private readonly WebApplication _app;
 
-    private InlineBackend(WebApplication app, bool listen)
+    /// <summary>The source and image this backend gives back to <see cref="FreeImages"/> when it is disposed; null for one with a library.</summary>
+    private readonly (string Source, byte[] Image)? _reusable;
+
+    private int _disposed;
+
+    private InlineBackend(WebApplication app, bool listen, (string Source, byte[] Image)? reusable)
     {
         _app = app;
+        _reusable = reusable;
         BaseUrl = listen ? app.Urls.First() : null;
         Http = BaseUrl is null ? app.GetTestClient() : new HttpClient { BaseAddress = new Uri(BaseUrl) };
     }
@@ -162,10 +178,15 @@ internal sealed class InlineBackend : IAsyncDisposable
             Loaded[libraryAssembly.FullName!] = libraryAssembly;
         }
 
-        using var image = new MemoryStream();
-        var emitted = Compile(source, referenced).Emit(image);
-        Xunit.Assert.True(emitted.Success, "The backend could not be emitted:\n" + string.Join("\n", emitted.Diagnostics));
-        var assembly = Assembly.Load(image.ToArray());
+        byte[]? bytes = null;
+        if (library is not null || !(FreeImages.TryGetValue(source, out var free) && free.TryTake(out bytes)))
+        {
+            using var image = new MemoryStream();
+            var emitted = Compile(source, referenced).Emit(image);
+            Xunit.Assert.True(emitted.Success, "The backend could not be emitted:\n" + string.Join("\n", emitted.Diagnostics));
+            bytes = image.ToArray();
+        }
+        var assembly = Assembly.Load(bytes);
         Loaded[assembly.FullName!] = assembly;
 
         var builder = WebApplication.CreateBuilder();
@@ -187,7 +208,7 @@ internal sealed class InlineBackend : IAsyncDisposable
         // A backend maps its hubs in a static Startup.Map(WebApplication).
         assembly.GetTypes().SingleOrDefault(t => t.Name == "Startup")?.GetMethod("Map")?.Invoke(null, [app]);
         await app.StartAsync();
-        return new InlineBackend(app, listen);
+        return new InlineBackend(app, listen, library is null ? (source, bytes) : null);
     }
 
     /// <summary>
@@ -223,5 +244,8 @@ internal sealed class InlineBackend : IAsyncDisposable
     {
         Http.Dispose();
         await _app.DisposeAsync();
+        // Given back once only, also when disposed twice: two hosts must never share an image.
+        if (_reusable is (string source, byte[] image) && Interlocked.Exchange(ref _disposed, 1) == 0)
+            FreeImages.GetOrAdd(source, _ => []).Add(image);
     }
 }
