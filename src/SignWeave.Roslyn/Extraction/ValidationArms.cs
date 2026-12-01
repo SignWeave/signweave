@@ -96,12 +96,13 @@ internal static class ValidationArms
     /// </list>
     /// </summary>
     /// <param name="arms">The operation's arms: its own, the derived and the global ones.</param>
-    public static IReadOnlyList<RestResponse> Add(IReadOnlyList<RestResponse> arms)
+    /// <param name="registry">Notes that the framework writes the validation body as problem JSON (#269).</param>
+    public static IReadOnlyList<RestResponse> Add(IReadOnlyList<RestResponse> arms, TypeRegistry registry)
     {
         var validation = new RestResponse
         {
             StatusCode = 400,
-            Type = new NamedTypeRef { Target = WellKnownTypes.ValidationProblemDetailsId },
+            Type = registry.Problem(new NamedTypeRef { Target = WellKnownTypes.ValidationProblemDetailsId }),
             ContentType = "application/problem+json",
         };
 

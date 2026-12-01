@@ -293,6 +293,9 @@ public static class SymbolExtractor
             Serialization = serialization,
         };
 
+        // Which bodies of an arm a client can tell apart, now that every type is known (#269).
+        model = BodyForms.Apply(model, registry, warnings);
+
         // Last pass: no reference may point at a type without a definition (#45, ADR 0021).
         model = DanglingReferences.Repair(
             model, id => WhyMissing(id, registry, filter, compilation, ownedAssemblies), warnings);

@@ -51,6 +51,13 @@ public sealed class ErrorBodiesRoundTripTests
                 () => orders.lookup(-1),
                 () => orders.locate(0),
                 () => orders.locate(-1),
+                // #269: a body that is none of the forms, an empty one, and three forms on one 400.
+                () => orders.label(1),
+                () => orders.note(-2),
+                () => orders.locate(1),
+                () => orders.rename(0, { id: 1 }),
+                () => orders.rename(-1, { id: 1 }),
+                () => orders.rename(1, { id: "x" as unknown as number }),
             ];
             for (const call of calls) console.log("RESULT " + JSON.stringify(await call()));
         }
@@ -81,10 +88,11 @@ public sealed class ErrorBodiesRoundTripTests
             Script,
             app,
             [null, null, null, null, null, null, Ann, Ann, Admin, null, Ann,
-             null, JsonOnly, null, null, null, null, null, null, null, null, null, null, null]);
+             null, JsonOnly, null, null, null, null, null, null, null, null, null, null, null,
+             null, null, null, null, null, null]);
 
-        Assert.Equal(24, results.Count);
-        Assert.All(results, r => Assert.False(r.TryGetProperty("unexpected", out _), r.GetRawText()));
+        Assert.Equal(30, results.Count);
+        Assert.All(results.Take(24), r => Assert.False(r.TryGetProperty("unexpected", out _), r.GetRawText()));
 
         // What the exception middleware writes, for an action that declares no error.
         Assert.Equal((400, "invalid"), StatusAndCode(results[0]));
@@ -103,15 +111,18 @@ public sealed class ErrorBodiesRoundTripTests
         Assert.Equal("""{"status":401}""", results[10].GetRawText());
 
         // #261. The action's own text, written as text/plain (no Accept) and as a JSON string
-        // (Accept: application/json), and the middleware's ErrorInfo, in one arm.
-        Assert.Equal("""{"status":400,"body":"There is no order 0."}""", results[11].GetRawText());
-        Assert.Equal("""{"status":400,"body":"There is no order 0."}""", results[12].GetRawText());
-        Assert.Equal((400, "invalid"), StatusAndCode(results[13]));
+        // (Accept: application/json), and the middleware's ErrorInfo, in one arm, each with the
+        // kind of its form (#269).
+        Assert.Equal("""{"status":400,"kind":"string","body":"There is no order 0."}""", results[11].GetRawText());
+        Assert.Equal("""{"status":400,"kind":"string","body":"There is no order 0."}""", results[12].GetRawText());
+        Assert.Equal((400, "ErrorInfo", "invalid"), StatusKindAndCode(results[13]));
         // A typed BadRequest<string>, always a JSON string.
-        Assert.Equal("""{"status":400,"body":"There is no order 0."}""", results[14].GetRawText());
-        Assert.Equal((400, "invalid"), StatusAndCode(results[15]));
-        // A problem of the action's own.
+        Assert.Equal("""{"status":400,"kind":"string","body":"There is no order 0."}""", results[14].GetRawText());
+        Assert.Equal((400, "ErrorInfo", "invalid"), StatusKindAndCode(results[15]));
+        // A problem of the action's own, which TypedResults writes as application/json: nothing
+        // tells it from the ErrorInfo (SW2004), so the arm has no kind.
         Assert.Equal("There is no order 0.", results[16].GetProperty("body").GetProperty("title").GetString());
+        Assert.False(results[16].TryGetProperty("kind", out _));
         Assert.Equal((400, "invalid"), StatusAndCode(results[17]));
         // An empty 404 of the action's own, and the middleware's with its body.
         Assert.Equal("""{"status":404}""", results[18].GetRawText());
@@ -120,19 +131,43 @@ public sealed class ErrorBodiesRoundTripTests
         Assert.Equal((404, "unknown"), StatusAndCode(results[20]));
         Assert.Equal((404, "missing"), StatusAndCode(results[21]));
         // The ProblemDetails MVC writes into the action's own NotFound(), and the middleware's body.
+        // The content type application/problem+json tells them apart (#269).
+        Assert.Equal("ProblemDetails", results[22].GetProperty("kind").GetString());
         Assert.Equal("Not Found", results[22].GetProperty("body").GetProperty("title").GetString());
-        Assert.Equal((404, "missing"), StatusAndCode(results[23]));
+        Assert.Equal((404, "ErrorInfo", "missing"), StatusKindAndCode(results[23]));
+
+        // #269. A JSON object that is none of the forms: every form has a test of its own, so it
+        // arrives in the catch-all arm, with its text and its JSON, although its status is declared.
+        Assert.Equal("""{"status":400,"body":"{\"detail\":1}","json":{"detail":1},"unexpected":true}""", results[24].GetRawText());
+        // The status without a body has no kind.
+        Assert.Equal("""{"status":400}""", results[25].GetRawText());
+        Assert.Equal("""{"status":404,"body":"{\"detail\":1}","json":{"detail":1},"unexpected":true}""", results[26].GetRawText());
+        // Three forms on one 400: the action's own, the middleware's, MVC's validation problem.
+        Assert.Equal("""{"status":400,"kind":"Rejection","body":{"reason":"taken"}}""", results[27].GetRawText());
+        Assert.Equal((400, "ErrorInfo", "invalid"), StatusKindAndCode(results[28]));
+        Assert.Equal("ValidationProblemDetails", results[29].GetProperty("kind").GetString());
+        Assert.True(results[29].GetProperty("body").GetProperty("errors").EnumerateObject().Any());
     }
+
+    private static (int Status, string? Kind, string? Code) StatusKindAndCode(JsonElement result)
+        => (result.GetProperty("status").GetInt32(), result.GetProperty("kind").GetString(), result.GetProperty("body").GetProperty("code").GetString());
 
     [TypeScriptFact]
     public void The_Arms_Are_Typed_With_The_Bodies_Of_Both()
     {
         var client = RecordedRequests.Generate("ErrorBodiesBackend.cs", validationArm: true).Single(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("{ status: 400; body?: string | ErrorInfo; unexpected?: false }", client, StringComparison.Ordinal);
+        // Forms a client tells apart (#269): one member per form, and one without a body.
+        Assert.Contains(
+            "{ status: 400; kind: \"string\"; body: string; unexpected?: false } | { status: 400; kind: \"ErrorInfo\"; body: ErrorInfo; unexpected?: false } | { status: 400; kind?: undefined; body?: undefined; unexpected?: false }",
+            client, StringComparison.Ordinal);
+        Assert.Contains(
+            "{ status: 404; kind: \"ProblemDetails\"; body: ProblemDetails; unexpected?: false } | { status: 404; kind: \"ErrorInfo\"; body: ErrorInfo; unexpected?: false } | { status: 404; kind?: undefined; body?: undefined; unexpected?: false }",
+            client, StringComparison.Ordinal);
+        // Forms it cannot tell apart stay an untagged union.
         Assert.Contains("{ status: 400; body?: ProblemDetails | ErrorInfo; unexpected?: false }", client, StringComparison.Ordinal);
+        // An arm with one body is as it was.
         Assert.Contains("{ status: 404; body?: ErrorInfo; unexpected?: false }", client, StringComparison.Ordinal);
-        Assert.Contains("{ status: 404; body?: ProblemDetails | ErrorInfo; unexpected?: false }", client, StringComparison.Ordinal);
     }
 
     private static readonly Dictionary<string, string> JsonOnly = new() { ["Accept"] = "application/json" };

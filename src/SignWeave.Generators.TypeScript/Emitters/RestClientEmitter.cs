@@ -353,7 +353,7 @@ internal static class RestClientEmitter
             names.Add("stringBody");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(a => IsStringArm(a) && a.IsBodyNullable))))
             names.Add("stringBodyOrNull");
-        if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && !HasStringBody(a) && !HasUnknownBody(a) && !HasTextAmongBodies(a)))))
+        if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && a.Forms is null && !HasStringBody(a) && !HasUnknownBody(a) && !HasTextAmongBodies(a)))))
             names.Add("tryReadJson");
         if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && HasStringBody(a)))))
             names.Add("tryReadString");
@@ -438,7 +438,7 @@ internal static class RestClientEmitter
 
     /// <summary>A success arm whose JSON body has to be there, which <c>jsonBody</c> reads.</summary>
     private static bool NeedsJsonBody(RestResponse resp)
-        => resp.StatusCode is >= 200 and < 300 && resp.BodyTypes.Count > 0 && !IsBinary(resp) && !IsStringArm(resp) && !resp.IsBodyOptional && !resp.IsBodyNullable;
+        => resp.StatusCode is >= 200 and < 300 && resp.BodyTypes.Count > 0 && !IsBinary(resp) && !IsStringArm(resp) && !resp.IsBodyOptional && !resp.IsBodyNullable && resp.Forms is null;
 
     /// <summary>The type of a success arm's body: with <c>null</c> where the body may be null (#246).</summary>
     private static string SuccessBodyType(RestResponse resp, TypeNameResolver typeNames)
@@ -475,6 +475,8 @@ internal static class RestClientEmitter
         var status = resp.StatusCode;
         if (resp.BodyTypes.Count == 0)
             return $"return {{ status: {status} }};";
+        if (resp.Forms is { } forms && !IsBinary(resp))
+            return FormsStatement(resp, forms, typeNames, names);
         if (IsBinary(resp))
             return $"return {{ status: {status}, body: fileResponse({response}) }};";
         var type = BodyTypeExpression(resp, typeNames);
@@ -825,7 +827,18 @@ internal static class RestClientEmitter
         foreach (var resp in op.Responses)
         {
             if (resp.BodyTypes.Count == 0)
+            {
                 parts.Add($"{{ status: {resp.StatusCode}; unexpected?: false }}");
+            }
+            else if (resp.Forms is { } forms)
+            {
+                // Bodies a client tells apart (#269, ADR 0038): one member per form, named by
+                // its kind, and one without a body where the body may be absent.
+                foreach (var form in forms)
+                    parts.Add($"{{ status: {resp.StatusCode}; kind: {KindOf(form, typeNames)}; body: {TypeRenderer.Render(form.Type, typeNames)}; unexpected?: false }}");
+                if (resp.IsBodyOptional || IsLenientErrorArm(resp))
+                    parts.Add($"{{ status: {resp.StatusCode}; kind?: undefined; body?: undefined; unexpected?: false }}");
+            }
             else
                 parts.Add($"{{ status: {resp.StatusCode}; body{(resp.IsBodyOptional || IsLenientErrorArm(resp) ? "?" : "")}: {SuccessBodyType(resp, typeNames)}; unexpected?: false }}");
         }
@@ -836,6 +849,68 @@ internal static class RestClientEmitter
         // says it is JSON and the text parses (#195).
         parts.Add("{ status: number; body: string; json?: unknown; unexpected: true }");
         return string.Join(" | ", parts);
+    }
+
+    /// <summary>The <c>kind</c> of a body form (#269): the body's type as the client writes it, as a string literal.</summary>
+    private static string KindOf(BodyForm form, TypeNameResolver typeNames) => TsSyntax.Quoted(TypeRenderer.Render(form.Type, typeNames));
+
+    /// <summary>
+    /// The statement of an arm whose bodies the client tells apart (#269, ADR 0038). The body is
+    /// read once: a text that is no JSON is the string form's, if there is one; JSON is tested
+    /// form by form. A form without a test, the last, takes what no test took; where every form
+    /// has a test, a body that passes none is the catch-all arm's. An error arm reads leniently
+    /// (ADR 0027): no body, no JSON or the JSON null is the arm without a body.
+    /// </summary>
+    private static string FormsStatement(RestResponse resp, IReadOnlyList<BodyForm> forms, TypeNameResolver typeNames, RestMethodNames names)
+    {
+        var (response, read, value) = (names.Response, names.ErrorBody, names.Text);
+        var status = resp.StatusCode;
+        var lenient = IsLenientErrorArm(resp);
+        var empty = lenient || resp.IsBodyOptional
+            ? $"return {{ status: {status} }};"
+            : $"throw new SyntaxError(`The response has status ${{{response}.status}} and no body, where the operation declares one.`);";
+        var text = forms.FirstOrDefault(f => f.Type is PrimitiveRef { Kind: PrimitiveKind.String });
+        var notJson = text is not null
+            ? $"return {{ status: {status}, kind: {KindOf(text, typeNames)}, body: {read}.body }};"
+            : lenient ? $"return {{ status: {status} }};" : $"{value} = JSON.parse({read}.body) as unknown;";
+        var sb = new StringBuilder();
+        sb.Append($"{{ const {read} = await readUnexpected({response}); if (!{read}.body) {empty} ");
+        sb.Append($"let {value}: unknown; if (\"json\" in {read}) {value} = {read}.json; else {notJson} ");
+        sb.Append(lenient
+            ? $"if ({value} === null) return {{ status: {status} }}; "
+            : $"if ({value} === null) throw new TypeError(\"The response is the JSON null, where the operation declares a body that is not nullable.\"); ");
+        foreach (var form in forms)
+        {
+            var result = $"return {{ status: {status}, kind: {KindOf(form, typeNames)}, body: {value} as {TypeRenderer.Render(form.Type, typeNames)} }};";
+            sb.Append(form.Test is { } test ? $"if ({Condition(test, value, response)}) {result} " : result + " ");
+        }
+        // Every form has a test of its own: a body that passes none is none of them, and is the
+        // catch-all arm's, with its text and its JSON.
+        if (forms[^1].Test is not null)
+            sb.Append($"return {{ status: {response}.status, body: {read}.body, json: {value}, unexpected: true }}; ");
+        return sb.Append('}').ToString();
+    }
+
+    /// <summary>The TypeScript condition of a body test (#269) on the parsed value.</summary>
+    private static string Condition(BodyTest test, string value, string response)
+    {
+        var isObject = $"typeof {value} === \"object\" && {value} !== null && !Array.isArray({value})";
+        return test switch
+        {
+            JsonKindTest kinds => string.Join(" || ", new (JsonKinds Kind, string Check)[]
+                {
+                    (JsonKinds.String, $"typeof {value} === \"string\""),
+                    (JsonKinds.Number, $"typeof {value} === \"number\""),
+                    (JsonKinds.Boolean, $"typeof {value} === \"boolean\""),
+                    (JsonKinds.Object, $"({isObject})"),
+                    (JsonKinds.Array, $"Array.isArray({value})"),
+                }.Where(k => kinds.Kinds.HasFlag(k.Kind)).Select(k => k.Check)),
+            // A member's name is compared whatever its case, as the server's serializer reads it.
+            MemberTest member => $"{isObject} && Object.keys({value}).some((k) => k.toLowerCase() === {TsSyntax.Quoted(member.Member.ToLowerInvariant())})",
+            MemberValuesTest values => $"{isObject} && Object.entries({value}).some(([k, v]) => k.toLowerCase() === {TsSyntax.Quoted(values.Member.ToLowerInvariant())} && ([{string.Join(", ", values.Strings.Select(TsSyntax.Quoted).Concat(values.Numbers.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture))))}] as unknown[]).includes(v))",
+            ProblemContentTypeTest => $"/^application\\/problem\\+json\\s*(;|$)/i.test({response}.headers.get(\"Content-Type\") ?? \"\")",
+            _ => "false",
+        };
     }
 
     private static string LowerFirst(string s)

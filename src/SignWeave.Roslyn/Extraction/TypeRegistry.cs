@@ -68,6 +68,26 @@ internal sealed class TypeRegistry
     /// </summary>
     public Dictionary<RestFormField, TypeId> FormFieldDefaults { get; } = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>
+    /// The body types, as the instances an arm holds, that the framework writes itself and always
+    /// as <c>application/problem+json</c> (#269, <c>ProblemContentTypeTests</c>): the
+    /// <c>ProblemDetails</c> of the client error mapping and of status code pages, the default
+    /// error body of an annotation, the automatic validation response and a
+    /// <c>ValidationProblem</c>. A <c>ProblemDetails</c> an action returns in a typed result is
+    /// written as <c>application/json</c> and is not among them. <see cref="BodyForms"/> reads it.
+    /// </summary>
+    public HashSet<TypeRef> ProblemJson { get; } = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The diagnostic subject of each operation (<c>Orders.Get</c>), by its list of responses.</summary>
+    public Dictionary<IReadOnlyList<RestResponse>, string> OperationLabels { get; } = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>A reference the framework writes as <c>application/problem+json</c> (<see cref="ProblemJson"/>).</summary>
+    public TypeRef Problem(TypeRef type)
+    {
+        ProblemJson.Add(type);
+        return type;
+    }
+
     /// <summary>The (open) symbol an id was created for, so a missing definition can be explained.</summary>
     public INamedTypeSymbol? SymbolFor(TypeId id) => _symbolsById.GetValueOrDefault(id.Value);
 

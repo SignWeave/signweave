@@ -207,7 +207,7 @@ internal static class ResponseAnnotations
         var isApiController = ClassChain(controller).Cast<ISymbol>().Append(controller.ContainingAssembly)
             .SelectMany(s => s.GetAttributes())
             .Any(a => a.AttributeClass?.ToDisplayString() == ApiController);
-        return isApiController ? new NamedTypeRef { Target = ProblemDetailsId } : null;
+        return isApiController ? registry.Problem(new NamedTypeRef { Target = ProblemDetailsId }) : null;
     }
 
     private static IEnumerable<INamedTypeSymbol> ClassChain(INamedTypeSymbol controller)

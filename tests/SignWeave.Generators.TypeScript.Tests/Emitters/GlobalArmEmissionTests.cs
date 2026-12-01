@@ -41,7 +41,7 @@ public sealed class GlobalArmEmissionTests
         var replace = Client.Split('\n').First(line => line.TrimStart().StartsWith("replace(", StringComparison.Ordinal)).Trim();
 
         Assert.Equal(
-            "replace(id: number, body: Order, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: OwnError | ErrorInfo | ValidationProblemDetails; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
+            "replace(id: number, body: Order, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; kind: \"ValidationProblemDetails\"; body: ValidationProblemDetails; unexpected?: false } | { status: 400; kind: \"OwnError\"; body: OwnError; unexpected?: false } | { status: 400; kind: \"ErrorInfo\"; body: ErrorInfo; unexpected?: false } | { status: 400; kind?: undefined; body?: undefined; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
             replace);
     }
 

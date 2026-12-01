@@ -64,6 +64,8 @@ internal static class RestExtractor
                 report: (descriptor, message) => reported.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
             if (built is var (operation, writesBody, isRenamed))
             {
+                // Whether the bodies of an arm can be told apart is known once the model is (#269).
+                registry.OperationLabels[operation.Responses] = operationLabel;
                 actions.Add(new BuiltAction(member, operation, writesBody, isRenamed, operationLabel, reported));
             }
             else
@@ -371,8 +373,6 @@ internal static class RestExtractor
         ServiceRegistrations services,
         Action<SignWeaveDescriptor, string>? report)
     {
-        // ResponseMerger and BuildResponses only ever report merged bodies (SW2004).
-        Action<string>? warn = report is null ? null : message => report(DiagnosticCatalog.ResponseBodiesMerged, message);
         // The action's routes: what its [Route] and HTTP method attributes make together (#227).
         // An override without a route attribute of its own has those of the method it overrides (#47).
         // A template starting with "/" or "~/" is absolute: it replaces the controller's [Route]
@@ -800,7 +800,7 @@ internal static class RestExtractor
         // all merged by status (ADR 0017).
         // A file has no content type in its type; [Produces] can name one (ADR 0026).
         var binaryContentType = ResponseAnnotations.ProducedContentType(method, controller) ?? BinaryContentType;
-        var (handlerArms, isPlaceholder) = BuildResponses(method.ReturnType, registry, warn, binaryContentType, isApiController);
+        var (handlerArms, isPlaceholder) = BuildResponses(method.ReturnType, registry, binaryContentType, isApiController);
         var annotatedArms = ResponseAnnotations.Read(
             method, controller, handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry, binaryContentType);
         var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
@@ -832,15 +832,14 @@ internal static class RestExtractor
             AuthorizationArms.Derive(method, controller, appResponses.Fallback, appResponses.Controllers),
             appResponses.Global,
             () => ResponseAnnotations.DefaultErrorBody(method, controller, registry),
-            registry,
-            warn);
+            registry);
         // The automatic 400 of [ApiController] for a request model binding refuses (ADR 0035).
         if (isApiController && canBeRefused && appResponses.InvalidModelState != SignWeave.Config.InvalidModelStateResponse.None)
-            arms = ValidationArms.Add(arms);
-        var responses = ResponseMerger.MergeByStatus(arms, warn);
+            arms = ValidationArms.Add(arms, registry);
+        var responses = ResponseMerger.MergeByStatus(arms);
         // Last, what status code pages write into an error response that is still empty.
         if (appResponses.EmptyErrorsAreProblemDetails)
-            responses = GlobalArms.WithProblemDetails(responses, globallyDeclared, ownEmptyJoined);
+            responses = GlobalArms.WithProblemDetails(responses, globallyDeclared, ownEmptyJoined, registry);
 
         if (UntypedResult(method.ReturnType) is { } untyped && !(untyped.Status is >= 400 ? annotatedStatuses.Contains(untyped.Status.Value) : successIsAnnotated))
         {
@@ -940,7 +939,7 @@ internal static class RestExtractor
     /// then 200 without a body, standing in for a success nothing describes.
     /// </summary>
     private static (IReadOnlyList<RestResponse> Arms, bool IsPlaceholder) BuildResponses(
-        ITypeSymbol returnType, TypeRegistry registry, Action<string>? warn, string binaryContentType, bool isApiController)
+        ITypeSymbol returnType, TypeRegistry registry, string binaryContentType, bool isApiController)
     {
         // A result class with a status and a value only the action's code knows (#205): the
         // status is the class's, the body is not known. For a success status that arm is the
@@ -954,13 +953,13 @@ internal static class RestExtractor
                 : ([new RestResponse { StatusCode = status }], status is >= 200 and < 300);
         }
 
-        var arms = DeclaredResponses(returnType, registry, warn, binaryContentType, isApiController);
+        var arms = DeclaredResponses(returnType, registry, binaryContentType, isApiController);
         return arms.Count > 0 ? (arms, false) : ([new RestResponse { StatusCode = 200, Type = null, ContentType = null }], true);
     }
 
     /// <summary>The arms the return type declares; none for a type that names no status.</summary>
     private static IReadOnlyList<RestResponse> DeclaredResponses(
-        ITypeSymbol returnType, TypeRegistry registry, Action<string>? warn, string binaryContentType, bool isApiController)
+        ITypeSymbol returnType, TypeRegistry registry, string binaryContentType, bool isApiController)
     {
         var unwrapped = UnwrapTaskLike(returnType);
 
@@ -991,15 +990,14 @@ internal static class RestExtractor
             return ResponseMerger.MergeByStatus(
                 named.TypeArguments
                     .OfType<INamedTypeSymbol>()
-                    .Select(t => MapHttpResult(t, registry, warn, binaryContentType))
+                    .Select(t => MapHttpResult(t, registry, binaryContentType))
                     .Where(r => r is not null)
-                    .Select(r => r!),
-                warn);
+                    .Select(r => r!));
         }
 
         // Bare HttpResults type (Ok<T>, NotFound, etc.)
         if (named.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults")
-            return MapHttpResult(named, registry, warn, binaryContentType) is { } mapped ? [mapped] : [];
+            return MapHttpResult(named, registry, binaryContentType) is { } mapped ? [mapped] : [];
 
         // A file (an MVC FileResult, a Stream), also as ActionResult<T>'s T → 200/binary (ADR 0026).
         var value = named.OriginalDefinition.ToDisplayString() == "Microsoft.AspNetCore.Mvc.ActionResult<TValue>"
@@ -1030,7 +1028,7 @@ internal static class RestExtractor
                 ? new RestResponse
                 {
                     StatusCode = fixedStatus,
-                    Type = new NamedTypeRef { Target = WellKnownTypes.ProblemDetailsId },
+                    Type = registry.Problem(new NamedTypeRef { Target = WellKnownTypes.ProblemDetailsId }),
                     IsBodyOptional = true,
                     ContentType = "application/problem+json",
                 }
@@ -1070,7 +1068,7 @@ internal static class RestExtractor
 
     // Returns the mapped RestResponse for a bare HttpResults type (Ok, NotFound, etc.)
     // Returns null for unrecognised non-HttpResults types.
-    private static RestResponse? MapHttpResult(INamedTypeSymbol named, TypeRegistry registry, Action<string>? warn, string binaryContentType)
+    private static RestResponse? MapHttpResult(INamedTypeSymbol named, TypeRegistry registry, string binaryContentType)
     {
         if (named.ContainingNamespace?.ToDisplayString() != "Microsoft.AspNetCore.Http.HttpResults")
             return null;
@@ -1080,6 +1078,9 @@ internal static class RestExtractor
             : null;
         var contentType = bodyType is null ? null : "application/json";
         var arm = MapHttpResult(typeName, bodyType, contentType, binaryContentType);
+        // TypedResults.ValidationProblem writes application/problem+json (#269).
+        if (typeName == "ValidationProblem" && arm?.Type is { } validationProblem)
+            registry.Problem(validationProblem);
         // The value of a typed result may be null where its type argument says so (#246).
         return arm is { Type: not (null or BinaryRef) } && named.TypeArguments.Length == 1 && MayBeNull(named.TypeArguments[0])
             ? arm with { IsBodyNullable = true }

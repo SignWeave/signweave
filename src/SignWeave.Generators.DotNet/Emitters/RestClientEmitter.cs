@@ -168,6 +168,14 @@ internal static class RestClientEmitter
             AppendTryReadJson(sb);
         if (resource.Operations.Any(HasStatusResult))
             AppendReadUnexpectedJson(sb);
+        foreach (var op in resource.Operations.Where(HasStatusResult))
+        {
+            foreach (var resp in op.Responses)
+            {
+                if (FormsOf(resp) is { } forms)
+                    AppendFormReader(sb, resource, op, resp, forms, typeNames);
+            }
+        }
 
         AppendPathChecks(sb, pathChecks);
         AppendHeaderHelpers(sb, pathChecks);
@@ -228,7 +236,7 @@ internal static class RestClientEmitter
     /// <summary>A success arm of a result with several arms whose JSON body has to be there.</summary>
     private static bool NeedsReadJson(RestOperation op)
         => HasStatusResult(op) && op.Responses.Any(r => r.StatusCode is >= 200 and < 300 && r.BodyTypes.Count > 0 && !IsBinary(r)
-            && !IsStringArm(r) && !r.IsBodyOptional && !r.IsBodyNullable);
+            && !IsStringArm(r) && !r.IsBodyOptional && !r.IsBodyNullable && FormsOf(r) is null);
 
     /// <summary>The reader of a JSON body that has to be there (#246), emitted into each client class that has one.</summary>
     private static void AppendReadJson(StringBuilder sb)
@@ -505,6 +513,11 @@ internal static class RestClientEmitter
             foreach (var resp in op.Responses.Where(r => !IsBinary(r)))
             {
                 var caseName = StatusCodeToCaseName(resp.StatusCode);
+                if (FormsOf(resp) is not null)
+                {
+                    sb.AppendLine($"            {resp.StatusCode} => {FormReaderName(op, resp)}({response}, {text}, {json}),");
+                    continue;
+                }
                 sb.Append("            ").Append(resp.StatusCode).Append(" => new ").Append(unionName).Append('.').Append(caseName).Append('(');
                 if (IsLenientErrorArm(resp) && HasStringBody(resp))
                 {
@@ -1013,6 +1026,138 @@ internal static class RestClientEmitter
     private static string MethodName(RestOperation op)
         => op.Name.EndsWith("Async", StringComparison.Ordinal) ? op.Name : op.Name + "Async";
 
+    /// <summary>The forms of an arm whose bodies the client tells apart (#269); null for any other arm.</summary>
+    private static IReadOnlyList<BodyForm>? FormsOf(RestResponse resp) => IsBinary(resp) ? null : resp.Forms;
+
+    /// <summary>
+    /// The members of a case whose bodies the client tells apart: one per form, named after its
+    /// type (<c>ErrorInfo</c>, <c>ProblemDetails</c>, <c>String</c>, <c>Int32</c>, <c>ItemList</c>).
+    /// </summary>
+    private static IReadOnlyList<(string Type, string Name, BodyForm Form)> FormMembers(IReadOnlyList<BodyForm> forms, string caseName, TypeNameResolver typeNames)
+    {
+        var members = new List<(string, string, BodyForm)>();
+        var taken = new HashSet<string>(StringComparer.Ordinal) { caseName, "EqualityContract" };
+        foreach (var form in forms)
+        {
+            var name = FormMemberName(form.Type, typeNames);
+            var unique = name;
+            for (var i = 2; !taken.Add(unique); i++)
+                unique = name + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            members.Add((CSharpTypeRenderer.Render(form.Type, typeNames), unique, form));
+        }
+        return members;
+    }
+
+    private static string FormMemberName(TypeRef type, TypeNameResolver typeNames) => type switch
+    {
+        PrimitiveRef primitive => primitive.Kind switch
+        {
+            PrimitiveKind.Bytes => "Bytes",
+            PrimitiveKind.Object => "Value",
+            var kind => kind.ToString(),
+        },
+        NamedTypeRef => CSharpIdentifier.Escape(LastSegment(CSharpTypeRenderer.Render(type, typeNames))),
+        ArrayTypeRef array => FormMemberName(array.Element, typeNames) + "List",
+        ListTypeRef list => FormMemberName(list.Element, typeNames) + "List",
+        MapTypeRef => "Dictionary",
+        _ => "Value",
+    };
+
+    private static string LastSegment(string rendered)
+    {
+        var generic = rendered.IndexOf('<', StringComparison.Ordinal);
+        var name = generic >= 0 ? rendered[..generic] : rendered;
+        var dot = name.LastIndexOf('.');
+        return dot >= 0 ? name[(dot + 1)..] : name;
+    }
+
+    private static string FormReaderName(RestOperation op, RestResponse resp) => "Read" + MethodName(op) + resp.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The reader of an arm whose bodies the client tells apart (#269, ADR 0038), emitted into the
+    /// client class: the body is read once, a text that is no JSON is the string form's, and the
+    /// JSON is tested form by form. Where every form has a test, a body that passes none is the
+    /// <c>Unexpected</c> case. An error arm reads leniently (ADR 0027).
+    /// </summary>
+    private static void AppendFormReader(StringBuilder sb, RestResource resource, RestOperation op, RestResponse resp, IReadOnlyList<BodyForm> forms, TypeNameResolver typeNames)
+    {
+        var unionName = BuildUnionTypeName(resource, op);
+        var caseName = StatusCodeToCaseName(resp.StatusCode);
+        var created = $"{unionName}.{caseName}";
+        var members = FormMembers(forms, caseName, typeNames);
+        var lenient = IsLenientErrorArm(resp);
+        const string Json = "global::System.Text.Json";
+
+        sb.AppendLine($"    private static {unionName} {FormReaderName(op, resp)}(global::System.Net.Http.HttpResponseMessage response, string body, {Json}.JsonSerializerOptions json)");
+        sb.AppendLine("    {");
+        sb.AppendLine(lenient || resp.IsBodyOptional
+            ? $"        if (body.Length == 0) return new {created}();"
+            : $"        if (body.Length == 0) throw new {Json}.JsonException(\"The response has status \" + (int)response.StatusCode + \" and no body, where the operation declares one.\");");
+        sb.AppendLine("        var element = ReadUnexpectedJson(response, body);");
+        var text = members.FirstOrDefault(m => m.Form.Type is PrimitiveRef { Kind: PrimitiveKind.String });
+        sb.AppendLine("        if (element is null)");
+        sb.AppendLine(text.Name is not null
+            ? $"            return new {created}({text.Name}: body);"
+            : lenient
+                ? $"            return new {created}();"
+                : $"            element = {Json}.JsonSerializer.Deserialize<{Json}.JsonElement>(body);");
+        sb.AppendLine("        var value = element.Value;");
+        sb.AppendLine(lenient
+            ? $"        if (value.ValueKind == {Json}.JsonValueKind.Null) return new {created}();"
+            : $"        if (value.ValueKind == {Json}.JsonValueKind.Null) throw new global::System.InvalidOperationException(\"{NullBodyMessage}\");");
+        if (lenient)
+        {
+            sb.AppendLine("        try");
+            sb.AppendLine("        {");
+        }
+        var indent = lenient ? "            " : "        ";
+        for (var i = 0; i < members.Count; i++)
+        {
+            var (type, name, form) = members[i];
+            var result = $"return new {created}({name}: {Json}.JsonSerializer.Deserialize<{type}>(value.GetRawText(), json));";
+            sb.AppendLine(form.Test is { } test ? $"{indent}if ({Condition(test, i)}) {result}" : indent + result);
+        }
+        if (forms[^1].Test is not null)
+            sb.AppendLine($"{indent}return new {unionName}.Unexpected((int)response.StatusCode, body) {{ Json = value }};");
+        if (lenient)
+        {
+            sb.AppendLine("        }");
+            sb.AppendLine($"        catch ({Json}.JsonException)");
+            sb.AppendLine("        {");
+            sb.AppendLine($"            return new {created}();");
+            sb.AppendLine("        }");
+        }
+        sb.AppendLine("    }");
+        sb.AppendLine();
+
+        static string Condition(BodyTest test, int index)
+        {
+            const string Kind = "global::System.Text.Json.JsonValueKind";
+            var isObject = $"value.ValueKind == {Kind}.Object";
+            return test switch
+            {
+                JsonKindTest kinds => string.Join(" || ", new (JsonKinds Kind, string Check)[]
+                    {
+                        (JsonKinds.String, $"value.ValueKind == {Kind}.String"),
+                        (JsonKinds.Number, $"value.ValueKind == {Kind}.Number"),
+                        (JsonKinds.Boolean, $"value.ValueKind == {Kind}.True || value.ValueKind == {Kind}.False"),
+                        (JsonKinds.Object, isObject),
+                        (JsonKinds.Array, $"value.ValueKind == {Kind}.Array"),
+                    }.Where(k => kinds.Kinds.HasFlag(k.Kind)).Select(k => k.Check)),
+                // A member's name is compared whatever its case, as the server's serializer reads it.
+                MemberTest member => $"{isObject} && global::System.Linq.Enumerable.Any(value.EnumerateObject(), p => string.Equals(p.Name, {CSharpLiteral.String(member.Member)}, global::System.StringComparison.OrdinalIgnoreCase))",
+                MemberValuesTest values => $"{isObject} && global::System.Linq.Enumerable.Any(value.EnumerateObject(), p => string.Equals(p.Name, {CSharpLiteral.String(values.Member)}, global::System.StringComparison.OrdinalIgnoreCase) && ("
+                    + string.Join(" || ", new[]
+                    {
+                        values.Strings.Count == 0 ? null : $"(p.Value.ValueKind == {Kind}.String && p.Value.GetString() is {string.Join(" or ", values.Strings.Select(CSharpLiteral.String))})",
+                        values.Numbers.Count == 0 ? null : $"(p.Value.ValueKind == {Kind}.Number && p.Value.TryGetInt64(out var number{index}) && number{index} is {string.Join(" or ", values.Numbers.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)))})",
+                    }.OfType<string>()) + "))",
+                ProblemContentTypeTest => "string.Equals(response.Content.Headers.ContentType?.MediaType, \"application/problem+json\", global::System.StringComparison.OrdinalIgnoreCase)",
+                _ => "false",
+            };
+        }
+    }
+
     private static string BuildUnionTypeName(RestResource resource, RestOperation op) =>
         resource.Name + op.Name + "Result";
 
@@ -1119,7 +1264,13 @@ internal static class RestClientEmitter
         foreach (var resp in op.Responses)
         {
             var caseName = StatusCodeToCaseName(resp.StatusCode);
-            if (resp.BodyTypes.Count > 0)
+            if (FormsOf(resp) is { } forms)
+                // Bodies the client tells apart (#269, ADR 0038): one member per form, the one
+                // that arrived set, all null where the response has no body.
+                sb.Append("    public sealed record ").Append(caseName).Append('(')
+                  .Append(string.Join(", ", FormMembers(forms, caseName, typeNames).Select(m => $"{m.Type}? {m.Name} = null")))
+                  .Append(") : ").Append(unionName).AppendLine(";");
+            else if (resp.BodyTypes.Count > 0)
                 sb.Append("    public sealed record ").Append(caseName).Append('(')
                   // An error arm's value is nullable as well (ADR 0027): the response may not carry the JSON.
                   .Append(BodyTypeExpression(resp, typeNames)).Append(resp.IsBodyOptional || resp.IsBodyNullable || IsLenientErrorArm(resp) ? "?" : "")
@@ -1194,7 +1345,7 @@ internal static class RestClientEmitter
         => response.BodyTypes.Count > 1 && response.BodyTypes.Any(t => t is PrimitiveRef { Kind: PrimitiveKind.String or PrimitiveKind.Object });
 
     private static bool HasLenientErrorArm(RestResource resource, bool withStringBody)
-        => resource.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(arm => IsLenientErrorArm(arm) && HasStringBody(arm) == withStringBody));
+        => resource.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(arm => IsLenientErrorArm(arm) && FormsOf(arm) is null && HasStringBody(arm) == withStringBody));
 
     private static bool HasBinary(RestOperation op) => op.Responses.Any(IsBinary);
 

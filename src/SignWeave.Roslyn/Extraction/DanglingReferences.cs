@@ -62,7 +62,7 @@ internal static class DanglingReferences
                 // definition (#176). Its reference falls back like any other; there is nothing to report.
                 Parameters = op.Parameters.Select(p => p with { Type = Map(p.Type, subject, report: TypeReferences.IsEmitted(p)) }).ToList(),
                 Body = op.Body is { } body ? body with { Type = Map(body.Type, subject) } : null,
-                Responses = op.Responses.Select(r => r with { BodyTypes = r.BodyTypes.Select(b => Map(b, subject)).ToList() }).ToList(),
+                Responses = op.Responses.Select(r => r with { BodyTypes = r.BodyTypes.Select(b => Map(b, subject)).ToList(), Forms = r.Forms?.Select(f => f with { Type = Map(f.Type, subject) }).ToList() }).ToList(),
             };
         }
 

@@ -250,7 +250,7 @@ public static async Task<string> ReportTitleAsync(IReportingClient client, int i
     };
 ```
 
-- A global arm is declared for error statuses (400 to 599). An arm the action declares itself for the same status is joined with it: the arm has the action's body and the global one, and different types are reported with `SW2004`.
+- A global arm is declared for error statuses (400 to 599). An arm the action declares itself for the same status is joined with it: the arm has the action's body and the global one, and the client says which arrived where it can tell (`kind`, see [An arm with several bodies](../reference/responses.md#an-arm-with-several-bodies)).
 - A global 401 or 403 does not add an arm; it gives its body to the arm that authorization derives.
 - If the backend cannot declare it in code, `responses.global` in `signweave.yaml` says the same.
 

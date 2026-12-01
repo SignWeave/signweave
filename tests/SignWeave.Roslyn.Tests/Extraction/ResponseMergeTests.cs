@@ -37,7 +37,7 @@ public sealed class ResponseMergeTests
     private static TypeId Target(TypeRef typeRef) => Assert.IsType<NamedTypeRef>(typeRef).Target;
 
     [Fact]
-    public void Same_Status_Different_Bodies_Merge_Into_One_Arm_With_Both_Bodies_And_Warn()
+    public void Same_Status_Different_Bodies_Merge_Into_One_Arm_With_Both_Bodies()
     {
         var (op, warnings) = Extract("Results<Ok<A>, Ok<B>>");
 
@@ -45,10 +45,9 @@ public sealed class ResponseMergeTests
         Assert.Equal(200, ok.StatusCode);
         Assert.Equal([new TypeId("Test.A"), new TypeId("Test.B")], ok.BodyTypes.Select(Target));
         Assert.False(ok.IsBodyOptional);
-        var warning = Assert.Single(warnings);
-        Assert.Equal("SW2004", warning.Code);
-        Assert.Equal("T.Get", warning.Subject);
-        Assert.Contains("200", warning.Message);
+        // Whether a client tells them apart (SW2004 where not) is decided once the whole model
+        // is known (#269, BodyFormTests).
+        Assert.Empty(warnings);
     }
 
     [Theory]

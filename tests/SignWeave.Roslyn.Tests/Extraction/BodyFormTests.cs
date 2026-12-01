@@ -1,0 +1,237 @@
+using SignWeave.Core.IR;
+using SignWeave.Roslyn.Extraction;
+using SignWeave.Roslyn.Tests.Fixtures;
+
+namespace SignWeave.Roslyn.Tests.Extraction;
+
+/// <summary>
+/// #269, ADR 0038: whether a client can tell the bodies of one arm apart, by which evidence, and
+/// <c>SW2004</c> where it cannot. What the framework writes as problem JSON is pinned by
+/// <c>ProblemContentTypeTests</c> in the .NET generator's tests.
+/// </summary>
+public sealed class BodyFormTests
+{
+    private const string Types = """
+        public sealed record ErrorInfo(string Code, string Message);
+        public sealed record Other(string Reason);
+        public sealed record Loose(string? Note);
+        public sealed record Vague(string? Hint);
+        public sealed class Open
+        {
+            public string? Note { get; set; }
+            [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+        }
+        public enum Severity { Low = 1, High = 2 }
+        public enum Phase { Start = 10, End = 11 }
+        public sealed record Alert(Severity Level, string? Text);
+        public sealed record Step(Phase Level, string? Name);
+        public sealed class OutOfStock : ProblemDetails { public int Left { get; set; } }
+        public record Unsealed(string Why);
+        public record LooseEnd(string Tag);
+        public sealed record Counted([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Count);
+        public class OpenBase { [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; } }
+        public sealed class Extended : OpenBase { public string? Note { get; set; } }
+        [JsonConverter(typeof(JsonStringEnumConverter))] public enum Mood { Calm, Angry }
+        [JsonConverter(typeof(JsonStringEnumConverter))] public enum Weather { Sunny, Rainy }
+        public sealed record Feeling(Mood Mood);
+        public sealed record Forecast(Weather Mood);
+        public sealed record Shout([property: JsonPropertyName("CODE")] string Value);
+        public sealed record Quiet([property: JsonPropertyName("code")] string Value);
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+                => services.AddControllers(o => o.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(404)));
+        }
+        """;
+
+    private const string Actions = """
+        [HttpGet("kind")] public Results<Ok<int>, BadRequest<string>, BadRequest<ErrorInfo>> Kind() => default!;
+        [HttpGet("values")] public Results<Ok<int>, BadRequest<Alert>, BadRequest<Step>> Values() => default!;
+        [HttpGet("member")] public Results<Ok<int>, BadRequest<ErrorInfo>, BadRequest<Other>> Member() => default!;
+        [HttpGet("default")] public Results<Ok<int>, BadRequest<ErrorInfo>, BadRequest<Loose>> Default() => default!;
+        [HttpGet("problem"), ProducesResponseType<int>(200), ProducesResponseType(404), ProducesResponseType<ErrorInfo>(404)] public IActionResult Problem() => default!;
+        [HttpGet("optional-only")] public Results<Ok<int>, BadRequest<Loose>, BadRequest<Vague>> OptionalOnly() => default!;
+        [HttpGet("open")] public Results<Ok<int>, BadRequest<Open>, BadRequest<Other>> Opened() => default!;
+        [HttpPost("derived")] public Results<Ok<int>, BadRequest<OutOfStock>> Derived(Other body) => default!;
+        [HttpGet("success")] public Results<Ok<ErrorInfo>, Ok<Other>, NotFound> Success() => default!;
+        [HttpGet("same")] public Results<Ok<int>, BadRequest<string>, BadRequest<Guid>> Same() => default!;
+        [HttpGet("one-unsealed")] public Results<Ok<int>, BadRequest<Unsealed>, BadRequest<Other>> OneUnsealed() => default!;
+        [HttpGet("two-unsealed")] public Results<Ok<int>, BadRequest<Unsealed>, BadRequest<LooseEnd>> TwoUnsealed() => default!;
+        [HttpGet("ignored")] public Results<Ok<int>, BadRequest<Counted>, BadRequest<Other>> Ignored() => default!;
+        [HttpGet("dictionary")] public Results<Ok<int>, BadRequest<Dictionary<string, int>>, BadRequest<Other>> Dictionary() => default!;
+        [HttpGet("inherited")] public Results<Ok<int>, BadRequest<Extended>, BadRequest<Other>> Inherited() => default!;
+        [HttpGet("text-enum")] public Results<Ok<int>, BadRequest<string>, BadRequest<Mood>> TextEnum() => default!;
+        [HttpGet("number-enum")] public Results<Ok<int>, BadRequest<int>, BadRequest<Severity>> NumberEnum() => default!;
+        [HttpGet("bytes")] public Results<Ok<int>, BadRequest<byte[]>, BadRequest<string>> Bytes() => default!;
+        [HttpGet("nullable")] public Results<Ok<ErrorInfo?>, Ok<Other?>, NotFound> Nullable() => default!;
+        [HttpGet("file")] public Results<FileContentHttpResult, Ok<ErrorInfo>, NotFound> File() => default!;
+        [HttpGet("case")] public Results<Ok<int>, BadRequest<Shout>, BadRequest<Quiet>> Case() => default!;
+        [HttpGet("names")] public Results<Ok<int>, BadRequest<Feeling>, BadRequest<Forecast>> Names() => default!;
+        [HttpGet("lists")] public Results<Ok<int>, BadRequest<List<int>>, BadRequest<int[]>> Lists() => default!;
+        """;
+
+    private static readonly Lazy<ExtractionResult> Result = new(() =>
+    {
+        var compilation = CompilationFixture.Build($$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.Extensions.DependencyInjection;
+            namespace Test;
+            {{Types}}
+            [ApiController, Route("items")] public class ItemsController : ControllerBase
+            {
+                {{Actions}}
+            }
+            """);
+        var errors = compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).ToList();
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
+
+        return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "Test",
+            Target = "typescript",
+        });
+    });
+
+    /// <summary>The forms of an arm as <c>Type:test</c>, in the order a client tests them; null where there are none.</summary>
+    private static string? Forms(string operation, int status)
+    {
+        var arm = Result.Value.Model.Rest.Single().Operations.Single(o => o.Name == operation).Responses.Single(r => r.StatusCode == status);
+        return arm.Forms is null ? null : string.Join(", ", arm.Forms.Select(f => Name(f.Type) + ":" + f.Test switch
+        {
+            null => "default",
+            JsonKindTest kinds => "kind " + kinds.Kinds,
+            MemberTest member => "member " + member.Member,
+            MemberValuesTest values => $"values {values.Member} [{string.Join(",", values.Strings.Concat(values.Numbers.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture))))}]",
+            ProblemContentTypeTest => "problem",
+            _ => "?",
+        }));
+    }
+
+    private static string Name(TypeRef type) => type switch
+    {
+        NamedTypeRef named => named.Target.Value[(named.Target.Value.LastIndexOf('.') + 1)..],
+        PrimitiveRef primitive => primitive.Kind.ToString(),
+        _ => type.ToString()!,
+    };
+
+    private static string[] Warned() => Result.Value.Diagnostics.Where(d => d.Code == "SW2004").Select(d => d.Subject).Order(StringComparer.Ordinal).ToArray();
+
+    [Fact]
+    public void The_Json_Kind_Comes_First_And_The_Last_Form_Has_A_Member_Of_Its_Own()
+        => Assert.Equal("String:kind String, ErrorInfo:member code", Forms("Kind", 400));
+
+    [Fact]
+    public void An_Enum_Member_With_Values_Of_Its_Own_Separates()
+        // Every form is tested by its values: a member both have is no test of the last one,
+        // and a value in no set (0, the default of either enum) is none of them.
+        => Assert.Equal("Alert:values level [1,2], Step:values level [10,11]", Forms("Values", 400));
+
+    [Fact]
+    public void A_Member_One_Form_Always_Writes_Separates_It_From_A_Closed_Form()
+        => Assert.Equal("ErrorInfo:member code, Other:member reason", Forms("Member", 400));
+
+    [Fact]
+    public void An_Object_Without_A_Member_It_Always_Writes_Is_The_Default_Form()
+        => Assert.Equal("ErrorInfo:member code, Loose:default", Forms("Default", 400));
+
+    [Fact]
+    public void The_ProblemDetails_The_Framework_Writes_Is_Told_By_Its_Content_Type()
+        // [ProducesResponseType(404)] without a type is the ProblemDetails MVC writes (ADR 0019).
+        => Assert.Equal("ProblemDetails:problem, ErrorInfo:member code", Forms("Problem", 404));
+
+    [Fact]
+    public void Success_Bodies_Are_Told_Apart_In_A_Result()
+        => Assert.Equal("ErrorInfo:member code, Other:member reason", Forms("Success", 200));
+
+    [Fact]
+    public void What_Cannot_Be_Told_Apart_Is_Reported()
+    {
+        // Two objects with optional members only; an open object against one whose only member
+        // it may have as well; a ProblemDetails of the backend's own next to the validation
+        // problem (both problem JSON, both open); and two kinds of text.
+        Assert.Null(Forms("OptionalOnly", 400));
+        Assert.Null(Forms("Opened", 400));
+        Assert.Null(Forms("Derived", 400));
+        Assert.Null(Forms("Same", 400));
+        // Two types that are not sealed: the server writes the run-time type of a body, so a
+        // derived instance of either may have the other's member.
+        Assert.Null(Forms("TwoUnsealed", 400));
+        // A member WhenWritingDefault leaves out is not always written: Counted has none, and is
+        // the default form (below); a dictionary and inherited extension data may have any member.
+        Assert.Null(Forms("Dictionary", 400));
+        Assert.Null(Forms("Inherited", 400));
+        // A text and an enum written as names, a number and one written as numbers, Base64 and
+        // a text, a list and an array: one JSON kind, nothing else to test.
+        Assert.Null(Forms("TextEnum", 400));
+        Assert.Null(Forms("NumberEnum", 400));
+        Assert.Null(Forms("Bytes", 400));
+        Assert.Null(Forms("Lists", 400));
+        // Member names are compared whatever their case.
+        Assert.Null(Forms("Case", 400));
+        // A success body that may be null, and a file among the bodies, are not split.
+        Assert.Null(Forms("Nullable", 200));
+        Assert.Null(Forms("File", 200));
+        Assert.Equal(
+            ["Items.Bytes", "Items.Case", "Items.Derived", "Items.Dictionary", "Items.File", "Items.Inherited", "Items.Lists", "Items.Nullable",
+             "Items.NumberEnum", "Items.Opened", "Items.OptionalOnly", "Items.Same", "Items.TextEnum", "Items.TwoUnsealed"],
+            Warned());
+
+        // The forms by the names the client gives their types.
+        string Message(string subject) => Result.Value.Diagnostics.Single(d => d.Code == "SW2004" && d.Subject == subject).Message;
+        Assert.StartsWith("status 400 declares different bodies (Loose, Vague) that a client cannot tell apart", Message("Items.OptionalOnly"), StringComparison.Ordinal);
+        Assert.StartsWith("status 400 declares different bodies (List<int>, int[]) that a client cannot tell apart", Message("Items.Lists"), StringComparison.Ordinal);
+        Assert.StartsWith("status 400 declares different bodies (byte[], string) that a client cannot tell apart", Message("Items.Bytes"), StringComparison.Ordinal);
+        Assert.StartsWith("status 400 declares different bodies (Dictionary<string, int>, Other) that a client cannot tell apart", Message("Items.Dictionary"), StringComparison.Ordinal);
+        Assert.Contains("not sealed", Message("Items.TwoUnsealed"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void One_Type_That_Is_Not_Sealed_Is_Told_Apart_From_A_Sealed_One()
+        // Other is sealed, so no body of it has why; Unsealed always writes it.
+        => Assert.Equal("Unsealed:member why, Other:member reason", Forms("OneUnsealed", 400));
+
+    [Fact]
+    public void A_Member_Left_Out_When_Default_Is_Not_Always_Written()
+        => Assert.Equal("Other:member reason, Counted:default", Forms("Ignored", 400));
+
+    [Fact]
+    public void Enum_Names_Separate_By_Their_Values()
+        => Assert.Equal("Feeling:values mood [Calm,Angry], Forecast:values mood [Sunny,Rainy]", Forms("Names", 400));
+
+    [Fact]
+    public void An_Arm_With_One_Body_Has_No_Forms()
+        => Assert.Null(Forms("Kind", 200));
+
+    [Fact]
+    public void A_Method_That_Returns_Its_Body_Itself_Has_No_Place_For_A_Kind()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Http.HttpResults;
+            using Microsoft.AspNetCore.Mvc;
+            namespace Test;
+            public sealed record ErrorInfo(string Code);
+            public sealed record Other(string Reason);
+            [ApiController, Route("items")] public class ItemsController : ControllerBase
+            {
+                [HttpGet] public Results<Ok<ErrorInfo>, Ok<Other>> Bare() => default!;
+            }
+            """);
+        var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "Test",
+            Target = "typescript",
+        });
+
+        Assert.Null(Assert.Single(result.Model.Rest.Single().Operations.Single().Responses).Forms);
+        Assert.Contains("the client method returns the body itself", Assert.Single(result.Diagnostics, d => d.Code == "SW2004").Message, StringComparison.Ordinal);
+    }
+}

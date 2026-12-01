@@ -13,8 +13,9 @@ namespace SignWeave.Roslyn.Extraction;
 ///   <item>An arm the action declares itself for the status, through its return type or an
 ///   annotation, is joined with the global one (#261): the action writes its body, and whatever
 ///   the declaration stands for (an exception middleware) writes the global body for the same
-///   operation. Identical bodies are one; different bodies are their union, reported with
-///   <c>SW2004</c>; an arm of the action without a body gets the global body as an optional one.</item>
+///   operation. Identical bodies are one; different bodies are forms of the arm, which a client
+///   tells apart where it can (#269); an arm of the action without a body gets the global body as
+///   an optional one.</item>
 ///   <item>An arm of the action without a body, for a status authorization derives too
 ///   (<c>UnauthorizedHttpResult</c>, <c>ForbidHttpResult</c>), is the derived arm, which has the
 ///   global body: the middleware answers that status with it.</item>
@@ -29,7 +30,6 @@ internal static class GlobalArms
     /// <param name="global">The app-wide declarations.</param>
     /// <param name="defaultErrorBody">The body of an error status declared without a type, as for an annotation (ADR 0019).</param>
     /// <param name="registry">Receives the references to the body types.</param>
-    /// <param name="warn">Receives the message for an arm whose own body and global body differ (<c>SW2004</c>).</param>
     /// <returns>
     /// <c>Arms</c>: the arms of the operation, still to be merged by status: the action's own,
     /// joined with the global arm of their status, the derived arms, typed where a global
@@ -43,8 +43,7 @@ internal static class GlobalArms
         IReadOnlyList<RestResponse> derived,
         IReadOnlyList<GlobalResponse> global,
         Func<TypeRef?> defaultErrorBody,
-        TypeRegistry registry,
-        Action<string>? warn = null)
+        TypeRegistry registry)
     {
         var applied = new HashSet<int>();
         var ownEmpty = new HashSet<int>();
@@ -71,7 +70,7 @@ internal static class GlobalArms
                 {
                     if (ownArms[ownIndex].BodyTypes.Count == 0)
                         ownEmpty.Add(declared.StatusCode);
-                    ownArms[ownIndex] = Join(ownArms[ownIndex], arm, warn);
+                    ownArms[ownIndex] = Join(ownArms[ownIndex], arm);
                     // A derived arm of the status stands for the middleware's response, whose
                     // body is the global one: the joined arm has it.
                     if (derivedIndex >= 0)
@@ -100,11 +99,11 @@ internal static class GlobalArms
     ///   <item>An own arm without a body gets the global body, optional: the action answers the
     ///   status without one.</item>
     ///   <item>An own arm that has the global body already stays as it is.</item>
-    ///   <item>An own arm with another body has both, and <c>SW2004</c> says so: TypeScript types
-    ///   the union, .NET a <c>JsonElement</c>.</item>
+    ///   <item>An own arm with another body has both, as forms of the arm that a client tells
+    ///   apart where it can (<see cref="BodyForms"/>, #269).</item>
     /// </list>
     /// </summary>
-    private static RestResponse Join(RestResponse own, RestResponse global, Action<string>? warn)
+    private static RestResponse Join(RestResponse own, RestResponse global)
     {
         if (own.BodyTypes.Count == 0)
             return own with { BodyTypes = global.BodyTypes, IsBodyOptional = true, ContentType = global.ContentType };
@@ -115,10 +114,6 @@ internal static class GlobalArms
         if (added.Count == 0)
             return own;
 
-        warn?.Invoke(
-            $"status {own.StatusCode} has {string.Join(", ", own.BodyTypes.Select(ResponseMerger.Display))} from the action "
-            + $"and {string.Join(", ", added.Select(ResponseMerger.Display))} from the global declaration (responses.global), "
-            + "and the server answers with either. TypeScript clients type the body as a union of them; .NET clients fall back to JsonElement.");
         return own with { BodyTypes = [.. own.BodyTypes, .. added] };
     }
 
@@ -131,17 +126,17 @@ internal static class GlobalArms
     /// that status has no body (<paramref name="ownEmpty"/>, #261): the pages fill the action's
     /// empty response, the middleware writes the global body, so the arm has both.
     /// </summary>
-    public static IReadOnlyList<RestResponse> WithProblemDetails(IReadOnlyList<RestResponse> arms, IReadOnlySet<int> declared, IReadOnlySet<int> ownEmpty)
+    public static IReadOnlyList<RestResponse> WithProblemDetails(IReadOnlyList<RestResponse> arms, IReadOnlySet<int> declared, IReadOnlySet<int> ownEmpty, TypeRegistry registry)
         => arms
             .Select(arm => arm.StatusCode is >= 400 and <= 599 && arm.BodyTypes.Count == 0 && !declared.Contains(arm.StatusCode)
                 ? arm with
                 {
-                    Type = new NamedTypeRef { Target = ProblemDetailsId },
+                    Type = registry.Problem(new NamedTypeRef { Target = ProblemDetailsId }),
                     IsBodyOptional = true,
                     ContentType = "application/problem+json",
                 }
                 : ownEmpty.Contains(arm.StatusCode) && !arm.BodyTypes.Any(b => b is NamedTypeRef { TypeArguments.Count: 0 } n && n.Target == ProblemDetailsId)
-                    ? arm with { BodyTypes = [new NamedTypeRef { Target = ProblemDetailsId }, .. arm.BodyTypes], IsBodyOptional = true }
+                    ? arm with { BodyTypes = [registry.Problem(new NamedTypeRef { Target = ProblemDetailsId }), .. arm.BodyTypes], IsBodyOptional = true }
                     : arm)
             .ToList();
 

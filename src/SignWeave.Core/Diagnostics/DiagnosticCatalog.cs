@@ -27,7 +27,7 @@ public static class DiagnosticCatalog
         new("SW2005", "A form member can't be sent as a form value and is left out of the form");
 
     public static readonly DiagnosticDescriptor ResponseBodiesMerged =
-        new("SW2004", "A status declares different bodies");
+        new("SW2004", "A status has different bodies that a client cannot tell apart");
 
     public static readonly DiagnosticDescriptor UnknownSuccessResponse =
         new("SW2006", "Neither the return type nor an annotation says what an action answers on success");

@@ -65,7 +65,7 @@ public sealed class ModelValidationRoundTripTests
         Assert.Contains("at(id: number, options?: RequestOptions): Promise<string[]>;", client);
         Assert.Contains("named(name: string, options?: RequestOptions): Promise<string[]>;", client);
         // An arm of the action for 400 with another body shares the status: either body.
-        Assert.Contains("{ status: 400; body?: Item | ValidationProblemDetails; unexpected?: false }", client);
+        Assert.Contains("{ status: 400; kind: \"ValidationProblemDetails\"; body: ValidationProblemDetails; unexpected?: false } | { status: 400; kind: \"Item\"; body: Item; unexpected?: false } | { status: 400; kind?: undefined; body?: undefined; unexpected?: false }", client);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed class ModelValidationRoundTripTests
                 """),
             validationArm: true);
 
-        Assert.Contains("{ status: 400; body?: ErrorInfo | ValidationProblemDetails; unexpected?: false }", Client(files));
+        Assert.Contains("{ status: 400; kind: \"ValidationProblemDetails\"; body: ValidationProblemDetails; unexpected?: false } | { status: 400; kind: \"ErrorInfo\"; body: ErrorInfo; unexpected?: false } | { status: 400; kind?: undefined; body?: undefined; unexpected?: false }", Client(files));
         Assert.Contains($"none(options?: RequestOptions): Promise<{{ status: 200; body: string[]; unexpected?: false }} | {{ status: 400; body?: ErrorInfo; unexpected?: false }} | {Catch}>;", Client(files));
     }
 

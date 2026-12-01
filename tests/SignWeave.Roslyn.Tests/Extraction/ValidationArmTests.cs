@@ -321,11 +321,10 @@ public sealed class ValidationArmTests
     {
         var result = Extract("[HttpPost] public Results<Ok<Item>, BadRequest<Item>> Run(Item item) => default!;", Global400);
 
-        // Three bodies for one status (#261): only the action's against the global one is
-        // somebody's declaration of two bodies, and only that is reported.
+        // Three bodies for one status (#261), which a client tells apart by a member each of the
+        // closed ones always writes and the validation problem's errors (#269): no SW2004.
         Assert.Equal(["200:Item", "400:Item|ErrorInfo|ValidationProblemDetails"], Arms(result));
-        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2004");
-        Assert.DoesNotContain("ValidationProblemDetails", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
     }
 
     // ── The backend turns the response off, or replaces it ──

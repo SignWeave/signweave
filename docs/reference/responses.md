@@ -190,7 +190,7 @@ In .NET the result has the case `BadRequest(ValidationProblemDetails? Value)`. `
 - **Another arm for 400 shares the status:**
   - an arm of the action without a body (`BadRequest`): one arm, whose `ValidationProblemDetails` body is optional;
   - an arm of the action with a `ProblemDetails` body (`ValidationProblem`, `BadRequest<ProblemDetails>`, `[ProducesResponseType(400)]`): it stays as declared, since it describes the framework's response as well;
-  - an arm of the action with another body (`BadRequest<string>`, `[ProducesResponseType(typeof(ErrorInfo), 400)]`), a [global arm](#one-error-body-for-the-whole-api) for 400, or the two joined: the server answers with any of them, so the body is `ErrorInfo | ValidationProblemDetails` in TypeScript and `JsonElement?` in .NET. No `SW2004` is reported for the `ValidationProblemDetails`.
+  - an arm of the action with another body (`BadRequest<string>`, `[ProducesResponseType(typeof(ErrorInfo), 400)]`), a [global arm](#one-error-body-for-the-whole-api) for 400, or the two joined: the server answers with any of them, so the arm has each as a form, which a client tells apart where it can ([An arm with several bodies](#an-arm-with-several-bodies)).
 - **`SuppressModelStateInvalidFilter = true`** is detected wherever `ApiBehaviorOptions` is configured (`ConfigureApiBehaviorOptions`, `Configure<ApiBehaviorOptions>`, `AddOptions<ApiBehaviorOptions>().Configure`, an `IConfigureOptions<ApiBehaviorOptions>` class; with a lambda or a method group): no arm.
 - **`InvalidModelStateResponseFactory`** replaces the response with one SignWeave cannot read: no arm is derived, and warning `SW2009` asks for the key below. Declare what the factory writes as a [global arm](#one-error-body-for-the-whole-api). The same warning is reported when the options are configured by code that cannot be read.
 - **A bound controller property** (`[FromQuery] public string Tenant { get; set; }` on the controller) is not modelled: the client's methods have no parameter for it, and no arm stands for the 400 it can cause. Warning `SW2022` names each one.
@@ -275,6 +275,55 @@ public static string Describe(NotesGetResult.Unexpected unexpected)
 
 The value is not typed (`unknown`, `JsonElement?`). A response without a content type is not tried.
 
+## An arm with several bodies
+
+A status can carry more than one body: two results of the action (`Results<Ok<Shelf>, Ok<Crate>>`), the action's own error next to the [global one](#one-error-body-for-the-whole-api), the framework's `ProblemDetails` or `ValidationProblemDetails` next to either. The generator decides for each such arm whether a client can tell at run time which form arrived ([ADR 0038](../adr/0038-response-body-forms.md)), by this evidence, strongest first:
+
+1. **The JSON kind:** a string, a number, a boolean, an object, an array. A string form also takes a body that is no JSON.
+2. **An enum member every form always writes, with values of its own** in each (not a `[Flags]` enum). Each form is then tested by its values, and a value in no form's set, such as an enum's `default` written as `0`, is none of them.
+3. **A member one form always writes** (required, never null, no ignore condition such as `WhenWritingDefault`) **and the other forms do not have.** The others have to be closed: **sealed**, without extension data (`[JsonExtensionData]`, as `ProblemDetails` has, also a base's), and no dictionary. The server writes the run-time type of a response body, so an instance of a class derived from one that is not sealed may have any member; records are not sealed unless they say so. Two types that are not sealed are not told apart by their members; seal one of them.
+4. **The content type `application/problem+json`,** for a `ProblemDetails` or `ValidationProblemDetails` the framework writes (model validation, the client error mapping of `[ApiController]`, status code pages, the exception handler, `Problem()`, `ValidationProblem()`), where no other form is a `ProblemDetails`. A `ProblemDetails` an action returns in a typed result is written as `application/json`. This assumes that only the framework's problem details carry that content type: a middleware that writes a type of your own with it (`WriteAsJsonAsync(error, null, "application/problem+json")`) is not read, and its body arrives as the `ProblemDetails` form.
+
+Member names are compared whatever their case.
+
+**Where a client can tell them apart,** the arm is split. In TypeScript each form has its `kind`, the body's type as the client writes it, and the empty response has none:
+
+<!-- illustration: an excerpt of generated types -->
+```ts
+get(id: number): Promise<
+    | { status: 404; kind: "ProblemDetails"; body: ProblemDetails; unexpected?: false }
+    | { status: 404; kind: "ErrorInfo"; body: ErrorInfo; unexpected?: false }
+    | { status: 404; kind?: undefined; body?: undefined; unexpected?: false }
+    | { status: number; body: string; json?: unknown; unexpected: true }>;
+```
+
+In .NET the case of the status has one member per form, named after its type, and the one that arrived is set:
+
+<!-- illustration: an excerpt of generated types -->
+```csharp
+public sealed record NotFound(ProblemDetails? ProblemDetails = null, ErrorInfo? ErrorInfo = null) : OrdersGetResult;
+
+// case OrdersGetResult.NotFound { ErrorInfo: { } error }: …
+```
+
+- **The forms are tested in an order,** and each has a test of its own where it can: a member it always writes, an enum member's values, the problem content type, or its JSON kind if it is no object. **A body that passes none of the tests arrives in the catch-all arm** (`unexpected: true`, `Unexpected` in .NET), with its text and its JSON, although its status is declared: an answer of a proxy is not forced into a form.
+- **The default form:** an object form without a member it always writes has no test of its own, and is told apart only by not being the others. It is tested last and takes every body the other tests do not take; then nothing of that status reaches the catch-all arm.
+- **Reading is lenient for an error arm** (ADR 0027): an empty body, a text that is no JSON without a string form, and the JSON `null` are the arm without a body (in .NET also JSON that does not deserialize).
+- **Where a client cannot tell them apart,** the arm stays an untagged union, `body?: ErrorInfo | OtherError` in TypeScript and `JsonElement? Value` in .NET, and warning `SW2004` names the forms. Read such a `JsonElement` with the options the generated client deserializes with: the .NET façade builds them from the backend's options, with its naming policy and, where the backend writes enums as names, a `JsonStringEnumConverter`, then applies `ConfigureJson`. Default `JsonSerializerOptions` leave members of another casing `null` without an error:
+
+  <!-- illustration: an excerpt of the generated façade -->
+  ```csharp
+  var o = new global::System.Text.Json.JsonSerializerOptions
+  {
+      PropertyNamingPolicy = global::System.Text.Json.JsonNamingPolicy.CamelCase,
+  };
+  o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
+  _options.ConfigureJson?.Invoke(o);
+  ```
+
+  Build the same options where you deserialize such a value (`value.Deserialize<ErrorInfo>(options)`).
+- **Not split, with `SW2004` and its reason:** an arm with a file among its bodies, a success body that may be `null`, and a method that returns its body itself (its only arm is a success): a bare value has no place for a kind.
+
 ## One error body for the whole API
 
 When a middleware writes your errors (an exception handler that answers 400, 404 or 500 with one error type, an authorization result handler that writes 403), no action shows it. Declare it once, the way ASP.NET Core itself is told: as a response type among MVC's global filters (ADR 0032). ApiExplorer, and with it your OpenAPI document, reads the same declaration.
@@ -315,16 +364,18 @@ public static class Startup
 
   | The action's own arm | With a global `ErrorInfo` for the status | TypeScript | .NET |
   |---|---|---|---|
-  | `NotFound<ErrorInfo>`: the same type | one body, no warning | `body?: ErrorInfo` | `NotFound(ErrorInfo? Value)` |
-  | `TypedResults.NotFound()`: no body | the global body, optional; with status code pages (`AddProblemDetails()` and `UseStatusCodePages()`) also their `ProblemDetails` | `body?: ErrorInfo`, `body?: ProblemDetails \| ErrorInfo` | `NotFound(ErrorInfo? Value)`, `NotFound(JsonElement? Value)` |
-  | MVC's `NotFound()` (`NotFoundResult`), `[ProducesResponseType(404)]` without a type, under `[ApiController]` | the `ProblemDetails` MVC writes into it (ADR 0019) and the global body | `body?: ProblemDetails \| ErrorInfo` | `NotFound(JsonElement? Value)` |
-  | `BadRequest<OwnError>`, `BadRequest<ProblemDetails>`: another type | both, warning `SW2004` | `body?: OwnError \| ErrorInfo` | `BadRequest(JsonElement? Value)` |
-  | `BadRequest<string>`, `[ProducesResponseType<string>(400)]`: a text | both, warning `SW2004` | `body?: string \| ErrorInfo` | `BadRequest(JsonElement? Value)` |
+  | `NotFound<ErrorInfo>`: the same type | one body | `body?: ErrorInfo` | `NotFound(ErrorInfo? Value)` |
+  | `TypedResults.NotFound()`: no body | the global body, optional | `body?: ErrorInfo` | `NotFound(ErrorInfo? Value)` |
+  | the same with status code pages (`AddProblemDetails()` and `UseStatusCodePages()`) | their `ProblemDetails` and the global body, told apart by the content type | `kind: "ProblemDetails"` or `"ErrorInfo"` | `NotFound(ProblemDetails? ProblemDetails, ErrorInfo? ErrorInfo)` |
+  | MVC's `NotFound()` (`NotFoundResult`), `[ProducesResponseType(404)]` without a type, under `[ApiController]` | the `ProblemDetails` MVC writes into it (ADR 0019) and the global body, told apart by the content type | `kind: "ProblemDetails"` or `"ErrorInfo"` | `NotFound(ProblemDetails? ProblemDetails, ErrorInfo? ErrorInfo)` |
+  | `BadRequest<OwnError>`: another type that a member tells apart | both, told apart | `kind: "OwnError"` or `"ErrorInfo"` | `BadRequest(OwnError? OwnError, ErrorInfo? ErrorInfo)` |
+  | `BadRequest<string>`, `[ProducesResponseType<string>(400)]`: a text | both, told apart by the JSON kind | `kind: "string"` or `"ErrorInfo"` | `BadRequest(string? String, ErrorInfo? ErrorInfo)` |
+  | `TypedResults.BadRequest<ProblemDetails>`: a problem of the action's own | both, which nothing tells apart: warning `SW2004` | `body?: ProblemDetails \| ErrorInfo` | `BadRequest(JsonElement? Value)` |
 
-  - **A text among the bodies** is read by the response's content type: JSON is parsed, so a JSON string is the string without its quotes, and any other content type is the text as it is. `BadRequest("…")` behind `ActionResult<T>` is `text/plain` unless the request accepts JSON only ([above](#a-string-response)); in .NET the text is a `JsonElement` of kind `String`.
-  - **`SW2004`** names the action's body and the global one. Accept it for the operation (`SW2004 Orders.Get`, [Diagnostics](../diagnostics.md)), or declare one type for both.
+  - **Which form arrived** is said where a client can tell: see [An arm with several bodies](#an-arm-with-several-bodies). A `ProblemDetails` the action returns in a typed result is written as `application/json`, like the global body, and an open type with extension data may have any member, so nothing tells those two apart.
+  - **A text among the bodies** is read by the response's content type: JSON is parsed, so a JSON string is the string without its quotes, and any other content type is the text as it is. `BadRequest("…")` behind `ActionResult<T>` is `text/plain` unless the request accepts JSON only ([above](#a-string-response)).
   - An action under `[Authorize]` that answers 401 or 403 itself without a body (`UnauthorizedHttpResult`, `ForbidHttpResult`) shares the arm of the middleware's 401 or 403, which has the global body. An anonymous operation's own 401 or 403 stays as declared: the middleware never answers it with one.
-- **A global 400 next to the 400 of model validation is one arm with either body:** an operation whose request `[ApiController]` validates ([above](#400-from-model-validation)) answers 400 with the global type or with a `ValidationProblemDetails`. TypeScript types the body as the union, `body?: ErrorInfo | ValidationProblemDetails`; .NET has `JsonElement? Value` there, as for every status with different bodies. No `SW2004` is reported for the validation body. Where the action declares a 400 of its own as well, the arm has all three bodies, and only the action's against the global one is reported. Every other operation, and every operation of a backend that turns the validation response off or replaces it, has the global type alone.
+- **A global 400 next to the 400 of model validation is one arm with either body:** an operation whose request `[ApiController]` validates ([above](#400-from-model-validation)) answers 400 with the global type or with a `ValidationProblemDetails`. A client tells them apart where it can ([below](#an-arm-with-several-bodies)): by the `errors` the validation problem always has, where the global type is closed, or by its content type. Where the action declares a 400 of its own as well, the arm has all three bodies. Every other operation, and every operation of a backend that turns the validation response off or replaces it, has the global type alone.
 - **Every operation then returns a status-discriminated result, never a bare value.** An operation that returned `Promise<Order>` / `Task<Order>` and threw on an error status returns a result with a 200 arm and the global arms. A global 401 or 403 alone does not have this effect.
 - **Detected where it is written:** in the options lambda of `AddControllers`, `AddControllersWithViews`, `AddMvc`, `AddMvcOptions` or `Configure<MvcOptions>`, also in a helper method the lambda calls, with a constant status; `Filters.Insert` is read like `Filters.Add`. A filter SignWeave finds but cannot read is warning `SW2009`, for example one built elsewhere, or a subclass of the attribute that takes anything but a type and a status. Not followed, without a warning: a method group (`AddControllers(Configure)`) and a helper of a helper. A condition around the call is not evaluated: the filter counts as added.
 - **A type named `ApiError`** clashes with the TypeScript runtime's own `ApiError` (see [Name collisions](configuration.md#name-collisions)); name it otherwise or use `[ClientRename]`.

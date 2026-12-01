@@ -18,6 +18,8 @@ public sealed record ErrorInfo(string Code, string Message);
 
 public sealed record Order(int Id);
 
+public sealed record Rejection(string Reason);
+
 public static class Startup
 {
     public static IMvcBuilder AddBackend(IServiceCollection services)
@@ -43,6 +45,11 @@ public static class Startup
             try
             {
                 await next(context);
+            }
+            catch (TimeoutException)
+            {
+                // As a proxy in front of the backend might: the status without a body.
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
             }
             catch (KeyNotFoundException e)
             {
@@ -136,6 +143,9 @@ public sealed class ErrorBodiesOrdersController : ControllerBase
             throw new ArgumentException("An id is not negative.");
         if (id == 0)
             return BadRequest("There is no order 0.");
+        // A body that is neither form, as a proxy might answer (#269).
+        if (id == 1)
+            return BadRequest(new Dictionary<string, int> { ["detail"] = 1 });
         return new Order(id);
     }
 
@@ -143,6 +153,8 @@ public sealed class ErrorBodiesOrdersController : ControllerBase
     [HttpGet("{id:int}/note")]
     public Results<Ok<Order>, BadRequest<string>> Note(int id)
     {
+        if (id == -2)
+            throw new TimeoutException("Nothing came back.");
         if (id < 0)
             throw new ArgumentException("An id is not negative.");
         if (id == 0)
@@ -182,7 +194,26 @@ public sealed class ErrorBodiesOrdersController : ControllerBase
             throw new KeyNotFoundException("An id is not negative.");
         if (id == 0)
             return NotFound();
+        // A body that is neither form, as a proxy might answer (#269).
+        if (id == 1)
+            return NotFound(new Dictionary<string, int> { ["detail"] = 1 });
         return Ok(new Order(id));
+    }
+
+    /// <summary>
+    /// A 400 with three forms: a rejection of its own, the middleware's ErrorInfo, and the
+    /// ValidationProblemDetails of [ApiController] for a body it cannot read.
+    /// </summary>
+    [HttpPost("{id:int}/rename")]
+    [ProducesResponseType<Order>(StatusCodes.Status200OK)]
+    [ProducesResponseType<Rejection>(StatusCodes.Status400BadRequest)]
+    public IActionResult Rename(int id, Order order)
+    {
+        if (id < 0)
+            throw new ArgumentException("An id is not negative.");
+        if (id == 0)
+            return BadRequest(new Rejection("taken"));
+        return Ok(order);
     }
 
     /// <summary>A 404 of its own with the global body.</summary>

@@ -163,29 +163,38 @@ public sealed class ErrorBodiesRoundTripTests : IAsyncLifetime
         Assert.Equal(body, await response.Content.ReadAsStringAsync());
     }
 
+    /// <summary>The value of a member of a case, e.g. the <c>ErrorInfo</c> of a case whose bodies the client tells apart.</summary>
+    private static object? Member(object? result, string name) => result!.GetType().GetProperty(name)!.GetValue(result);
+
+    private static string? CodeOf(object? error) => (string?)Member(error, "Code");
+
     [Theory]
     [InlineData("LabelAsync", null)]
     [InlineData("LabelAsync", "application/json")]
     [InlineData("NoteAsync", null)]
-    public async Task An_Own_String_And_The_Global_Body_Arrive_In_One_Arm(string method, string? accept)
+    public async Task An_Own_String_And_The_Global_Body_Arrive_In_One_Arm_Each_In_Its_Member(string method, string? accept)
     {
-        // #261: the action's own text, whether the server wrote it as text or as a JSON string.
+        // #261: the action's own text, whether the server wrote it as text or as a JSON string;
+        // #269: each in the member of its form.
         var own = await Call(method, [0], accept: accept);
         Assert.Equal("BadRequest", Case(own));
-        var text = Assert.IsType<System.Text.Json.JsonElement>(Value(own));
-        Assert.Equal("There is no order 0.", text.GetString());
+        Assert.Equal("There is no order 0.", Member(own, "String"));
+        Assert.Null(Member(own, "ErrorInfo"));
 
         // The middleware's ErrorInfo, in the same arm.
         var global = await Call(method, [-1], accept: accept);
         Assert.Equal("BadRequest", Case(global));
-        Assert.Equal("invalid", ((System.Text.Json.JsonElement)Value(global)!).GetProperty("code").GetString());
+        Assert.Null(Member(global, "String"));
+        Assert.Equal("invalid", CodeOf(Member(global, "ErrorInfo")));
 
         Assert.Equal("Ok", Case(await Call(method, [7], accept: accept)));
     }
 
     [Fact]
-    public async Task An_Own_Problem_And_The_Global_Body_Arrive_In_One_Arm()
+    public async Task An_Own_Problem_And_The_Global_Body_That_Cannot_Be_Told_Apart_Are_A_JsonElement()
     {
+        // TypedResults writes the action's ProblemDetails as application/json: nothing tells it
+        // from the ErrorInfo (SW2004).
         var own = await Call("CheckAsync", [0]);
         Assert.Equal("BadRequest", Case(own));
         Assert.Equal("There is no order 0.", ((System.Text.Json.JsonElement)Value(own)!).GetProperty("title").GetString());
@@ -208,38 +217,70 @@ public sealed class ErrorBodiesRoundTripTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_ProblemDetails_Mvc_Writes_Into_An_Own_404_And_The_Middlewares_404_Share_The_Arm()
+    public async Task The_ProblemDetails_Mvc_Writes_Into_An_Own_404_And_The_Middlewares_404_Are_Told_Apart()
     {
+        // The content type application/problem+json says which (#269).
         var own = await Call("LocateAsync", [0]);
         Assert.Equal("NotFound", Case(own));
-        Assert.Equal("Not Found", ((System.Text.Json.JsonElement)Value(own)!).GetProperty("title").GetString());
+        Assert.Equal("Not Found", Member(Member(own, "ProblemDetails"), "Title"));
+        Assert.Null(Member(own, "ErrorInfo"));
 
         var global = await Call("LocateAsync", [-1]);
         Assert.Equal("NotFound", Case(global));
-        Assert.Equal("missing", ((System.Text.Json.JsonElement)Value(global)!).GetProperty("code").GetString());
+        Assert.Equal("missing", CodeOf(Member(global, "ErrorInfo")));
+        Assert.Null(Member(global, "ProblemDetails"));
+    }
+
+    [Theory]
+    [InlineData("LabelAsync")]
+    [InlineData("LocateAsync")]
+    public async Task A_Body_That_Is_None_Of_The_Forms_Arrives_In_The_Unexpected_Case(string method)
+    {
+        // Every form has a test of its own (#269): a JSON object that passes none, as a proxy
+        // might answer, is the catch-all case's, with its text and its JSON.
+        var unexpected = await Call(method, [1]);
+        Assert.Equal("Unexpected", Case(unexpected));
+        Assert.Equal("{\"detail\":1}", Member(unexpected, "Body"));
+        Assert.Equal(1, ((System.Text.Json.JsonElement?)Member(unexpected, "Json"))!.Value.GetProperty("detail").GetInt32());
     }
 
     [Fact]
-    public async Task An_Own_Arm_With_The_Global_Body_Is_Typed_With_It()
+    public async Task A_Status_Without_A_Body_Has_No_Member_Set()
     {
-        Assert.Equal("unknown", Code(await Call("LookupAsync", [0])));
-        Assert.Equal("missing", Code(await Call("LookupAsync", [-1])));
+        var empty = await Call("NoteAsync", [-2]);
+        Assert.Equal("BadRequest", Case(empty));
+        Assert.Null(Member(empty, "String"));
+        Assert.Null(Member(empty, "ErrorInfo"));
     }
 
     [Fact]
-    public void The_Arms_Have_The_Types_Of_Their_Bodies()
+    public async Task An_Own_Rejection_And_The_Global_Body_Are_Told_Apart_Next_To_The_Validation_Problem()
     {
-        // A union is a JsonElement (ADR 0017); one body is its type, also where the action's
-        // own arm had none.
-        string ValueType(string result, string arm)
-            => Client.Value.GetType($"ErrorBodiesBackend.Client.Rest.ErrorBodiesOrders{result}Result+{arm}", throwOnError: true)!
-                .GetProperty("Value")!.PropertyType.ToString();
+        var own = await Call("RenameAsync", [0, Order(1)]);
+        Assert.Equal("taken", Member(Member(own, "Rejection"), "Reason"));
+        var global = await Call("RenameAsync", [-1, Order(1)]);
+        Assert.Equal("invalid", CodeOf(Member(global, "ErrorInfo")));
+        Assert.Null(Member(global, "Rejection"));
+        Assert.Null(Member(global, "ValidationProblemDetails"));
+    }
 
-        Assert.Equal("System.Nullable`1[System.Text.Json.JsonElement]", ValueType("Label", "BadRequest"));
-        Assert.Equal("System.Nullable`1[System.Text.Json.JsonElement]", ValueType("Note", "BadRequest"));
-        Assert.Equal("System.Nullable`1[System.Text.Json.JsonElement]", ValueType("Check", "BadRequest"));
-        Assert.Equal("ErrorBodiesBackend.Client.Contracts.ErrorInfo", ValueType("Find", "NotFound"));
-        Assert.Equal("ErrorBodiesBackend.Client.Contracts.ErrorInfo", ValueType("Lookup", "NotFound"));
+    private static object Order(int id) => Activator.CreateInstance(Client.Value.GetType("ErrorBodiesBackend.Client.Contracts.Order", throwOnError: true)!, id)!;
+
+    [Fact]
+    public void The_Cases_Have_A_Member_Per_Form_Or_The_Type_Of_Their_Body()
+    {
+        static string Members(string result, string arm)
+            => string.Join(", ", Client.Value.GetType($"ErrorBodiesBackend.Client.Rest.ErrorBodiesOrders{result}Result+{arm}", throwOnError: true)!
+                .GetProperties().Where(p => p.Name != "EqualityContract").Select(p => $"{p.Name}: {p.PropertyType.Name}"));
+
+        Assert.Equal("String: String, ErrorInfo: ErrorInfo", Members("Label", "BadRequest"));
+        Assert.Equal("String: String, ErrorInfo: ErrorInfo", Members("Note", "BadRequest"));
+        Assert.Equal("ProblemDetails: ProblemDetails, ErrorInfo: ErrorInfo", Members("Locate", "NotFound"));
+        Assert.Equal("ValidationProblemDetails: ValidationProblemDetails, Rejection: Rejection, ErrorInfo: ErrorInfo", Members("Rename", "BadRequest"));
+        // Forms that cannot be told apart are a JsonElement (ADR 0017); one body is its type.
+        Assert.Equal("Value: Nullable`1", Members("Check", "BadRequest"));
+        Assert.Equal("Value: ErrorInfo", Members("Find", "NotFound"));
+        Assert.Equal("Value: ErrorInfo", Members("Lookup", "NotFound"));
     }
 
     private static Assembly GenerateClient()

@@ -147,6 +147,10 @@ export async function noteTitle(notes: NotesClient, id: number): Promise<string>
 
 Use it for a method that returns a result; a method with one arm returns its value already. In .NET the same is one pattern match per call, as in the guides: `await client.Rest.Notes.ListAsync(filter) is NotesListResult.Ok ok ? ok.Value : throw …`. See [Send a query object](guides/query-objects.md#net) for that line in context.
 
+### One status has two bodies. How do I know which one arrived?
+
+Look at `kind`: where a client can tell the bodies of a status apart, by their JSON kind, a member one of them always writes or the content type of the framework's problem details, the arm is split, `{ status: 404; kind: "ErrorInfo"; body: ErrorInfo }` next to `{ status: 404; kind: "ProblemDetails"; body: ProblemDetails }`. In .NET the case has one member per form, and the one that arrived is set. A body that is none of the forms arrives in the catch-all arm. Where nothing tells them apart, the body is their union (`JsonElement?` in .NET), and warning `SW2004` says why and what would separate them. See [An arm with several bodies](reference/responses.md#an-arm-with-several-bodies).
+
 ### Why does my method have a 400 arm I never declared, and how do I switch it off?
 
 A controller with `[ApiController]` answers a request that model binding refuses with a 400 and a `ValidationProblemDetails`, before the action runs. SignWeave derives that arm for the operations whose request is validated: those with a body, a form, a query object, a required text or a validation attribute. Such a method returns a result even when the action declares one response. `responses.invalidModelState: none` in `signweave.yaml` removes the arm everywhere; the 400 then arrives as an exception or in the catch-all arm. A backend that sets `SuppressModelStateInvalidFilter = true` gets no arm without the key. See [400 from model validation](reference/responses.md#400-from-model-validation).

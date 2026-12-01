@@ -68,6 +68,7 @@ A method of a REST client or of a hub client has the name of its action or hub m
 
 - **Two actions of one controller that differ only in the suffix** (`Get` and `GetAsync`) would be one method. Generation fails with the name-collision error; give one of them another name with `[ClientRename]`, which can be scoped to this target (`Targets = new[] { "dotnet" }`).
 - **The types named after an action keep its name:** the result record of `FindAsync` is `<Controller>FindAsyncResult`.
+- **A status with several bodies** that the client tells apart has one member per body in its case, named after the body's type (`NotFound(ProblemDetails? ProblemDetails, ErrorInfo? ErrorInfo)`); bodies it cannot tell apart are one `JsonElement? Value`, to read with the façade's JSON options ([An arm with several bodies](responses.md#an-arm-with-several-bodies)).
 - **A hub is invoked under the method's own name,** whatever the client method is called.
 ## The façade and its options
 

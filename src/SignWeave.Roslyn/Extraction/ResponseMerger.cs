@@ -5,19 +5,20 @@ namespace SignWeave.Roslyn.Extraction;
 /// <summary>
 /// Merges response arms that share a status code into one arm (ADR 0017): body types are
 /// combined, and the body becomes optional when any merged arm had none. Arms come out with
-/// success statuses first, then by ascending status code.
+/// success statuses first, then by ascending status code. Whether a client can tell several
+/// bodies of one arm apart is decided once the model is complete (<see cref="BodyForms"/>, #269).
 /// </summary>
 internal static class ResponseMerger
 {
-    public static IReadOnlyList<RestResponse> MergeByStatus(IEnumerable<RestResponse> arms, Action<string>? warn)
+    public static IReadOnlyList<RestResponse> MergeByStatus(IEnumerable<RestResponse> arms)
         => arms
             .GroupBy(a => a.StatusCode)
-            .Select(g => Merge(g.Key, g.ToList(), warn))
+            .Select(g => Merge(g.Key, g.ToList()))
             .OrderBy(r => r.StatusCode is >= 200 and < 300 ? 0 : 1)
             .ThenBy(r => r.StatusCode)
             .ToList();
 
-    private static RestResponse Merge(int statusCode, List<RestResponse> arms, Action<string>? warn)
+    private static RestResponse Merge(int statusCode, List<RestResponse> arms)
     {
         if (arms.Count == 1)
             return arms[0];
@@ -28,13 +29,6 @@ internal static class ResponseMerger
         {
             if (seen.Add(Key(body)))
                 bodies.Add(body);
-        }
-
-        if (bodies.Count > 1)
-        {
-            warn?.Invoke(
-                $"status {statusCode} declares different bodies ({string.Join(", ", bodies.Select(Display))}). "
-                + "TypeScript clients type the body as a union of them; .NET clients fall back to JsonElement.");
         }
 
         return new RestResponse

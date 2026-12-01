@@ -229,6 +229,13 @@ public sealed record RestResponse
     }
 
     public string? ContentType { get; init; }
+
+    /// <summary>
+    /// For an arm of several bodies that a client can tell apart (ADR 0038): the forms in the
+    /// order a client tests a body that arrived, the last one without a test. Null for an arm
+    /// with one body, and for one whose bodies cannot be told apart (warning <c>SW2004</c>).
+    /// </summary>
+    public IReadOnlyList<BodyForm>? Forms { get; init; }
 }
 
 // ── SignalR ──

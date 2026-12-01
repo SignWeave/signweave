@@ -139,17 +139,18 @@ public sealed class ModelValidationRoundTripTests
         // framework's answer was read as an Item without any of its members.
         await using var backend = await InlineBackend.HostAsync(InlineBackends.ModelValidation);
         var client = Client.Value;
-        Assert.Contains("public sealed record BadRequest(global::System.Text.Json.JsonElement? Value) : CheckedOwnResult;", client.RestClients);
+        // One member per form, which a client tells apart (#269).
+        Assert.Contains("public sealed record BadRequest(ValidationProblemDetails? ValidationProblemDetails = null, Item? Item = null) : CheckedOwnResult;", client.RestClients);
         Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW2004");
 
         // The framework refuses a request without a body …
-        var refused = await client.CallAsync(backend, "CheckedClient", "OwnAsync", [null]);
-        Assert.StartsWith("POST /api/own → BadRequest { Value = {", refused);
-        Assert.Contains("\"errors\":{", refused);
+        var (_, refused) = await client.ResultAsync(backend, "CheckedClient", "OwnAsync", [null]);
+        Assert.NotNull(refused!.GetType().GetProperty("ValidationProblemDetails")!.GetValue(refused));
+        Assert.Null(refused.GetType().GetProperty("Item")!.GetValue(refused));
 
         // … and the action one it does not like.
         var own = await client.CallAsync(backend, "CheckedClient", "OwnAsync", client.Create("Item", 0));
-        Assert.Equal("POST /api/own → BadRequest { Value = {\"id\":0} }", own);
+        Assert.Equal("POST /api/own → BadRequest { ValidationProblemDetails = , Item = Item { Id = 0 } }", own);
     }
 
     [Theory]
@@ -261,16 +262,18 @@ public sealed class ModelValidationRoundTripTests
         var client = InlineDotNetClient.Generate(GlobalSource, validationArm: true);
         await using var backend = await InlineBackend.HostAsync(GlobalSource);
 
-        // The validation body joins without a warning; only an action that declares a 400 body
-        // of its own next to the global one is reported (#261).
-        Assert.Equal(["Checked.Own"], client.Diagnostics.Where(d => d.Code == "SW2004").Select(d => d.Subject));
-        // Different bodies of one status are a JsonElement in .NET (ADR 0017).
-        Assert.Contains("public sealed record BadRequest(global::System.Text.Json.JsonElement? Value) : CheckedRangedResult;", client.RestClients);
+        // A client tells the validation problem, the global ErrorInfo and the action's own Item
+        // apart by a member each always writes (#269): no SW2004, and one member per form.
+        Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW2004");
+        Assert.Contains("public sealed record BadRequest(ValidationProblemDetails? ValidationProblemDetails = null, ErrorInfo? ErrorInfo = null) : CheckedRangedResult;", client.RestClients);
         // An operation with nothing to refuse has the global body alone.
         Assert.Contains("public sealed record BadRequest(ErrorInfo? Value) : CheckedNoneResult;", client.RestClients);
 
-        var answer = await client.CallAsync(backend, "CheckedClient", "RangedAsync", 9);
-        Assert.StartsWith("GET /api/ranged?n=9 → BadRequest { Value = {", answer);
-        Assert.Contains("\"errors\":{\"n\":", answer);
+        var (sent, result) = await client.ResultAsync(backend, "CheckedClient", "RangedAsync", 9);
+        Assert.Equal("GET /api/ranged?n=9", sent);
+        var problem = result!.GetType().GetProperty("ValidationProblemDetails")!.GetValue(result)!;
+        var errors = (System.Collections.IDictionary)problem.GetType().GetProperty("Errors")!.GetValue(problem)!;
+        Assert.True(errors.Contains("n"));
+        Assert.Null(result.GetType().GetProperty("ErrorInfo")!.GetValue(result));
     }
 }

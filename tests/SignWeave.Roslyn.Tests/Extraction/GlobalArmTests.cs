@@ -129,14 +129,11 @@ public sealed class GlobalArmTests
 
         // An annotation on the action, and the return type (#261): the action writes its body,
         // the middleware the global one, and MVC's model validation its own for these actions
-        // with a body (ADR 0035). Only the first two are somebody's declaration, so SW2004 names
-        // those.
+        // with a body (ADR 0035). A client tells the three apart (#269), so no SW2004.
         Assert.Equal(["200:Order", "400:OwnError|ErrorInfo|ValidationProblemDetails", "500:ErrorInfo"], Arms(result, "Create"));
         Assert.Equal(["200:Order", "400:OwnError|ErrorInfo|ValidationProblemDetails", "500:ErrorInfo"], Arms(result, "Replace"));
-        Assert.Equal(
-            ["Orders.Create: status 400 has OwnError from the action and ErrorInfo from the global declaration (responses.global), and the server answers with either. TypeScript clients type the body as a union of them; .NET clients fall back to JsonElement.",
-             "Orders.Replace: status 400 has OwnError from the action and ErrorInfo from the global declaration (responses.global), and the server answers with either. TypeScript clients type the body as a union of them; .NET clients fall back to JsonElement."],
-            result.Diagnostics.Where(d => d.Code == "SW2004").Select(d => $"{d.Subject}: {d.Message}").Order(StringComparer.Ordinal));
+        Assert.Equal("ValidationProblemDetails:member errors, OwnError:member reason, ErrorInfo:member code", Forms(result, "Create", 400));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
     }
 
     [Fact]
@@ -149,7 +146,8 @@ public sealed class GlobalArmTests
             """);
 
         Assert.Equal(["200:Order", "400:ErrorInfo", "500:OwnError|ErrorInfo"], Arms(result, "Get"));
-        Assert.Single(result.Diagnostics, d => d.Code == "SW2004");
+        Assert.Equal("OwnError:member reason, ErrorInfo:member code", Forms(result, "Get", 500));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
     }
 
     [Fact]
@@ -242,8 +240,21 @@ public sealed class GlobalArmTests
         // Nothing is derived for an anonymous operation, so its own 401 is all there is: the
         // middleware that writes the global 401 never answers it.
         Assert.Equal(["200:Order", "400:ErrorInfo", "401", "500:ErrorInfo"], Arms(result, "Open"));
-        Assert.Single(result.Diagnostics, d => d.Code == "SW2004");
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
     }
+
+    /// <summary>How a client tells the bodies of an arm apart (#269): <c>Type:test</c> per form, in order.</summary>
+    private static string Forms(ExtractionResult result, string operation, int status)
+        => string.Join(", ", result.Model.Rest.Single().Operations.Single(o => o.Name == operation).Responses.Single(r => r.StatusCode == status).Forms!
+            .Select(f => Name(f.Type) + ":" + f.Test switch
+            {
+                null => "default",
+                JsonKindTest kinds => "kind " + kinds.Kinds,
+                MemberTest member => "member " + member.Member,
+                MemberValuesTest values => "values " + values.Member,
+                ProblemContentTypeTest => "problem",
+                _ => "?",
+            }));
 
     [Theory]
     [InlineData("new ProducesResponseTypeAttribute(typeof(ErrorInfo), 202)")]

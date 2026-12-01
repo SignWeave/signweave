@@ -1,0 +1,317 @@
+using SignWeave.Core.Diagnostics;
+using SignWeave.Core.IR;
+using SignWeave.WireNaming;
+
+namespace SignWeave.Roslyn.Extraction;
+
+/// <summary>
+/// Decides, for every response arm with several bodies, whether a client can tell at run time
+/// which one arrived (#269, ADR 0038), and how: an ordered list of positive tests, one per form
+/// but the last, which takes every body the others do not. Evidence, strongest first:
+/// <list type="number">
+///   <item>The JSON kind (string, number, boolean, object, array): a form whose kinds no other
+///   form has. A string form also takes a body that is no JSON.</item>
+///   <item>A member every form always writes, with values that differ between them: an enum,
+///   written by name or by number.</item>
+///   <item>A member one form always writes (required in its response shape, not null, no ignore
+///   condition) and no other form has, where every other object form is closed: no extension
+///   data, no dictionary.</item>
+///   <item>The content type <c>application/problem+json</c>, for a <c>ProblemDetails</c> the
+///   framework writes, which it always writes with it (<c>ProblemContentTypeTests</c>), where no
+///   other form is a <c>ProblemDetails</c>: one of the backend's own may be written with it too,
+///   or without it.</item>
+/// </list>
+/// Forms that no test separates leave the arm an untagged union, reported with <c>SW2004</c>.
+/// </summary>
+internal static class BodyForms
+{
+    private static readonly HashSet<string> ProblemIds = new(StringComparer.Ordinal)
+    {
+        WellKnownTypes.ProblemDetailsId.Value,
+        WellKnownTypes.HttpValidationProblemDetailsId.Value,
+        WellKnownTypes.ValidationProblemDetailsId.Value,
+    };
+
+    public static Model Apply(Model model, TypeRegistry registry, List<SignWeaveDiagnostic> warnings)
+    {
+        var analysis = new Analysis(model, registry.ProblemJson, id => registry.SymbolFor(new TypeId(id)) is { } symbol && (symbol.IsSealed || symbol.IsValueType));
+        var rest = new List<RestResource>();
+        foreach (var resource in model.Rest)
+        {
+            var operations = new List<RestOperation>();
+            foreach (var operation in resource.Operations)
+            {
+                var label = registry.OperationLabels.GetValueOrDefault(operation.Responses) ?? $"{resource.Name}.{operation.Name}";
+                var responses = operation.Responses
+                    .Select(arm => Decide(arm, analysis, ReturnsResult(operation), message => warnings.Add(new SignWeaveDiagnostic(DiagnosticCatalog.ResponseBodiesMerged, label, message))))
+                    .ToList();
+                operations.Add(responses.SequenceEqual(operation.Responses, ReferenceEqualityComparer.Instance) ? operation : operation with { Responses = responses });
+            }
+            rest.Add(operations.SequenceEqual(resource.Operations, ReferenceEqualityComparer.Instance) ? resource : resource with { Operations = operations });
+        }
+        return model with { Rest = rest };
+    }
+
+    /// <summary>Whether a client method returns a status-discriminated result, which can carry a kind (ADR 0013).</summary>
+    private static bool ReturnsResult(RestOperation operation) => operation.Responses.Count >= 2 || operation.Responses is [{ StatusCode: >= 400 }];
+
+    private static RestResponse Decide(RestResponse arm, Analysis analysis, bool returnsResult, Action<string> warn)
+    {
+        if (arm.BodyTypes.Count < 2)
+            return arm;
+
+        var names = string.Join(", ", arm.BodyTypes.Select(ClientName));
+        const string Fallback = "TypeScript clients type the body as a union of them; .NET clients fall back to JsonElement.";
+        if (arm.BodyTypes.Any(t => t is BinaryRef))
+        {
+            warn($"status {arm.StatusCode} declares a file and other bodies ({names}), which a client cannot tell apart: the arm is read as a file. "
+                + "Declare a file and a JSON body for different statuses.");
+            return arm;
+        }
+        if (arm.IsBodyNullable)
+        {
+            warn($"status {arm.StatusCode} declares different bodies ({names}) that may be null, which a client cannot tell apart. {Fallback}");
+            return arm;
+        }
+        if (!returnsResult)
+        {
+            warn($"status {arm.StatusCode} declares different bodies ({names}), and the client method returns the body itself, which says nothing about which one arrived. "
+                + $"{Fallback} With a second status (an error the action declares, an annotation) the method returns a result that tells them apart where it can.");
+            return arm;
+        }
+
+        var remaining = arm.BodyTypes.ToList();
+        var forms = new List<BodyForm>();
+        while (remaining.Count > 1)
+        {
+            var next = analysis.NextTest(remaining);
+            if (next is not var (form, test))
+            {
+                warn($"status {arm.StatusCode} declares different bodies ({string.Join(", ", remaining.Select(ClientName))}) that a client cannot tell apart: "
+                    + "they are of one JSON kind, no member has values that differ between them, no member one of them always writes is missing from the others "
+                    + "(a type with extension data, a dictionary or a type that is not sealed may have any member: the server writes the run-time type of a body), "
+                    + "and the content type does not separate them. "
+                    + $"{Fallback} To make them distinguishable, give each a member the others do not have and that is always written, or an enum member "
+                    + "with values of its own, or use one body type for the status.");
+                return arm;
+            }
+            forms.Add(new BodyForm { Type = form, Test = test });
+            remaining.Remove(form);
+        }
+        // The last form is tested as well where it has a test of its own; a body that fits none of
+        // the forms is then the catch-all arm's. Only a form without one is the default. A test
+        // by values is not passed by every body of its form (a value no member has, 0 of an enum
+        // written as a number), so such a body reaches the last test: that test has to exclude it.
+        var partial = forms.Where(f => f.Test is MemberValuesTest).Select(f => f.Type).ToList();
+        forms.Add(new BodyForm { Type = remaining[0], Test = analysis.OwnTest(remaining[0], partial) });
+        return arm with { Forms = forms };
+    }
+
+    /// <summary>A body type by the name the backend, and the .NET client, give it (<c>ErrorInfo</c>, <c>List&lt;int&gt;</c>).</summary>
+    internal static string ClientName(TypeRef type) => type switch
+    {
+        NamedTypeRef named => named.Target.Value[(named.Target.Value.LastIndexOfAny(['.', '+']) + 1)..].Split('<')[0].Split('`')[0]
+            + (named.TypeArguments.Count == 0 ? "" : "<" + string.Join(", ", named.TypeArguments.Select(ClientName)) + ">"),
+        PrimitiveRef primitive => primitive.Kind switch
+        {
+            PrimitiveKind.Boolean => "bool",
+            PrimitiveKind.String => "string",
+            PrimitiveKind.Byte => "byte",
+            PrimitiveKind.SByte => "sbyte",
+            PrimitiveKind.Int16 => "short",
+            PrimitiveKind.UInt16 => "ushort",
+            PrimitiveKind.Int32 => "int",
+            PrimitiveKind.UInt32 => "uint",
+            PrimitiveKind.Int64 => "long",
+            PrimitiveKind.UInt64 => "ulong",
+            PrimitiveKind.Single => "float",
+            PrimitiveKind.Double => "double",
+            PrimitiveKind.Decimal => "decimal",
+            PrimitiveKind.Bytes => "byte[]",
+            PrimitiveKind.Object => "object",
+            var kind => kind.ToString(),
+        },
+        ArrayTypeRef array => ClientName(array.Element) + "[]",
+        ListTypeRef list => (list.Shape == CollectionShape.Set ? "HashSet<" : "List<") + ClientName(list.Element) + ">",
+        MapTypeRef map => $"Dictionary<{ClientName(map.Key)}, {ClientName(map.Value)}>",
+        BinaryRef => "file",
+        _ => type.ToString() ?? "?",
+    };
+
+    private sealed class Analysis(Model model, IReadOnlySet<TypeRef> problemJson, Func<string, bool> isSealed)
+    {
+        private readonly Dictionary<string, TypeDefinition> _types = model.Types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal);
+
+        /// <summary>The first form of <paramref name="forms"/> that a test separates from all the others, with that test; the strongest evidence first.</summary>
+        public (TypeRef Form, BodyTest Test)? NextTest(IReadOnlyList<TypeRef> forms)
+        {
+            var evidence = new Func<TypeRef, IReadOnlyList<TypeRef>, BodyTest?>[] { KindTest, ValuesTest, MemberTest, ProblemTest };
+            foreach (var test in evidence)
+            {
+                foreach (var form in forms)
+                {
+                    if (test(form, forms.Where(f => !ReferenceEquals(f, form)).ToList()) is { } found)
+                        return (form, found);
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// A test of its own for the form that is tested last, which every body of it passes: a
+        /// member it always writes, an enum member's values, the problem content type, or a JSON
+        /// kind other than an object's. It also has to exclude the bodies of the forms before it
+        /// that a test by values leaves through (<paramref name="partial"/>). Null for an object
+        /// without such a test, which is told apart only by not being the others: the default form.
+        /// </summary>
+        public BodyTest? OwnTest(TypeRef form, IReadOnlyList<TypeRef> partial)
+            => MemberTest(form, partial) ?? ValuesTest(form, partial) ?? ProblemTest(form, partial)
+                ?? ((Kinds(form) & JsonKinds.Object) == 0 ? KindTest(form, partial) : null);
+
+        private BodyTest? KindTest(TypeRef form, IReadOnlyList<TypeRef> others)
+        {
+            var kinds = Kinds(form);
+            return kinds != JsonKinds.Any && others.All(o => (Kinds(o) & kinds) == 0) ? new JsonKindTest(kinds) : null;
+        }
+
+        private BodyTest? ValuesTest(TypeRef form, IReadOnlyList<TypeRef> others)
+        {
+            if (Record(form) is not { } record || !IsObjectOnly(form))
+                return null;
+            foreach (var field in AlwaysWritten(record))
+            {
+                var name = WireName(record, field);
+                if (Values(record, field) is not { } values)
+                    continue;
+                var separates = others.All(o => Record(o) is { } other
+                    && IsObjectOnly(o)
+                    && AlwaysWritten(other).FirstOrDefault(f => string.Equals(WireName(other, f), name, StringComparison.OrdinalIgnoreCase)) is { } theirs
+                    && Values(other, theirs) is { } their
+                    && !values.Strings.Intersect(their.Strings, StringComparer.Ordinal).Any()
+                    && !values.Numbers.Intersect(their.Numbers).Any());
+                if (separates)
+                    return new MemberValuesTest(name, values.Strings, values.Numbers);
+            }
+            return null;
+        }
+
+        private BodyTest? MemberTest(TypeRef form, IReadOnlyList<TypeRef> others)
+        {
+            if (Record(form) is not { } record || !IsObjectOnly(form))
+                return null;
+            foreach (var field in AlwaysWritten(record))
+            {
+                var name = WireName(record, field);
+                // Another form is no object, or a closed one without the member.
+                var separates = others.All(o => (Kinds(o) & JsonKinds.Object) == 0
+                    || (Record(o) is { } other && IsClosed(other) && IsObjectOnly(o) && AllFields(other).All(f => !string.Equals(WireName(other, f), name, StringComparison.OrdinalIgnoreCase))));
+                if (separates)
+                    return new MemberTest(name);
+            }
+            return null;
+        }
+
+        private BodyTest? ProblemTest(TypeRef form, IReadOnlyList<TypeRef> others)
+            => problemJson.Contains(form) && IsProblem(form) && others.All(o => !IsProblem(o) && Kinds(o) != JsonKinds.Any)
+                ? new ProblemContentTypeTest()
+                : null;
+
+        private RecordType? Record(TypeRef type)
+            => type is NamedTypeRef { TypeArguments.Count: 0 } named && _types.GetValueOrDefault(named.Target.Value) is RecordType record ? record : null;
+
+        private bool IsObjectOnly(TypeRef type) => Kinds(type) == JsonKinds.Object;
+
+        /// <summary>
+        /// A record that has no member it does not declare: sealed (or a struct), and without
+        /// extension data, neither its own nor a base's. The server writes the run-time type of a
+        /// body (<c>RuntimeTypePremiseTests</c>), so an instance of a type derived from one that is
+        /// not sealed may have any member, a record's as well.
+        /// </summary>
+        private bool IsClosed(RecordType record)
+        {
+            if (!isSealed(record.Id.Value))
+                return false;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (RecordType? current = record; current is not null && seen.Add(current.Id.Value);)
+            {
+                if (current.AdditionalProperties is not null)
+                    return false;
+                current = current.BaseType is { } baseId ? _types.GetValueOrDefault(baseId.Value) as RecordType : null;
+            }
+            return true;
+        }
+
+        /// <summary>A <c>ProblemDetails</c>, a validation problem, or a type that derives from one.</summary>
+        private bool IsProblem(TypeRef type)
+        {
+            if (type is not NamedTypeRef named)
+                return false;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (var id = named.Target.Value; seen.Add(id);)
+            {
+                if (ProblemIds.Contains(id))
+                    return true;
+                if (_types.GetValueOrDefault(id) is not RecordType { BaseType: { } baseId })
+                    return false;
+                id = baseId.Value;
+            }
+            return false;
+        }
+
+        public JsonKinds Kinds(TypeRef type) => type switch
+        {
+            PrimitiveRef { Kind: PrimitiveKind.Boolean } => JsonKinds.Boolean,
+            PrimitiveRef { Kind: PrimitiveKind.Object } => JsonKinds.Any,
+            PrimitiveRef
+            {
+                Kind: PrimitiveKind.String or PrimitiveKind.Guid or PrimitiveKind.Uri or PrimitiveKind.DateTime or PrimitiveKind.DateTimeOffset
+                or PrimitiveKind.DateOnly or PrimitiveKind.TimeOnly or PrimitiveKind.TimeSpan or PrimitiveKind.Bytes
+            } => JsonKinds.String,
+            PrimitiveRef => JsonKinds.Number,
+            ArrayTypeRef or ListTypeRef => JsonKinds.Array,
+            MapTypeRef => JsonKinds.Object,
+            NamedTypeRef named => _types.GetValueOrDefault(named.Target.Value) switch
+            {
+                EnumType { WireFormat: StringEnumWireFormat, IsFlags: true } => JsonKinds.String | JsonKinds.Number,
+                EnumType { WireFormat: StringEnumWireFormat } => JsonKinds.String,
+                EnumType => JsonKinds.Number,
+                RecordType or UnionType => JsonKinds.Object,
+                AliasType alias => Kinds(alias.Target),
+                _ => JsonKinds.Any,
+            },
+            _ => JsonKinds.Any,
+        };
+
+        /// <summary>The fields of a record and of its bases, base-most first.</summary>
+        private IReadOnlyList<FieldShape> AllFields(RecordType record)
+        {
+            var chain = new List<RecordType>();
+            for (RecordType? current = record; current is not null && !chain.Contains(current);)
+            {
+                chain.Insert(0, current);
+                current = current.BaseType is { } baseId ? _types.GetValueOrDefault(baseId.Value) as RecordType : null;
+            }
+            return TypeShapes.Merge(chain.SelectMany(r => r.Fields));
+        }
+
+        /// <summary>The fields whose key the server always writes, and never as null.</summary>
+        private IEnumerable<FieldShape> AlwaysWritten(RecordType record)
+            => AllFields(record).Where(f => f.IsWrittenByServer && !f.MayBeOmittedByServer && !f.IsNullable);
+
+        private string WireName(RecordType record, FieldShape field)
+            => field.WireName ?? JsonNaming.Apply(field.Name, model.Serialization.Of(record).PropertyNaming);
+
+        /// <summary>The values a field of an enum type is written with; null for any other field and for a flags enum.</summary>
+        private (IReadOnlyList<string> Strings, IReadOnlyList<long> Numbers)? Values(RecordType record, FieldShape field)
+        {
+            if (field.Type is not NamedTypeRef { TypeArguments.Count: 0 } named || _types.GetValueOrDefault(named.Target.Value) is not EnumType { IsFlags: false } enumType)
+                return null;
+            var format = field.EnumWireFormat ?? enumType.WireFormat;
+            return format switch
+            {
+                StringEnumWireFormat naming => (enumType.Members.Select(m => m.ExplicitWireName ?? JsonNaming.Apply(m.Name, naming.Naming)).ToList(), []),
+                _ => ([], enumType.Members.Select(m => (long)enumType.NumberOf(m)).ToList()),
+            };
+        }
+    }
+}
