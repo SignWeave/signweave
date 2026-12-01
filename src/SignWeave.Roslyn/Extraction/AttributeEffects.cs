@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using SignWeave.Config;
 using SignWeave.Core.Diagnostics;
 using SignWeave.Roslyn.Analysis;
 
@@ -38,7 +39,10 @@ internal static class AttributeEffects
                 excluded.Add(receiver.OriginalDefinition);
         }
 
-        foreach (var type in assemblies.SelectMany(a => Types(a.GlobalNamespace)).OrderBy(t => t.ToDisplayString(), StringComparer.Ordinal))
+        var types = assemblies.SelectMany(a => Types(a.GlobalNamespace)).OrderBy(t => t.ToDisplayString(), StringComparer.Ordinal).ToList();
+        var unreached = ReportUnreachedOverrides(types, filter, warnings);
+
+        foreach (var type in types)
         {
             var inclusion = filter.InclusionOf(type);
 
@@ -60,7 +64,7 @@ internal static class AttributeEffects
 
                 switch (member)
                 {
-                    case IMethodSymbol { MethodKind: MethodKind.Ordinary } method when Renames(method):
+                    case IMethodSymbol { MethodKind: MethodKind.Ordinary } method when Renames(method) && !unreached.Contains(method.OriginalDefinition):
                         warnings.Add(Diagnostic(
                             $"{type.ToDisplayString()}.{method.Name}",
                             "[ClientRename] has no effect on this method: it is no controller action, no method a client can invoke on a hub and no "
@@ -83,6 +87,62 @@ internal static class AttributeEffects
         var seen = new HashSet<SignWeaveDiagnostic>();
         warnings.RemoveAll(w =>
             (w.Descriptor == DiagnosticCatalog.AttributeWithoutEffect || w.Descriptor == DiagnosticCatalog.PropertyRenameNotApplied) && !seen.Add(w));
+    }
+
+    /// <summary>
+    /// SW4005 for <c>[ClientRename]</c> or <c>[ClientExclude]</c> on a method that an action or a
+    /// hub method overrides without an attribute of that kind of its own (#271). The attributes
+    /// are read on the method a controller or a hub serves, its last override, and are not
+    /// inherited: they reach a controller that inherits the method, not one that overrides it, as
+    /// <c>[ClientQuery]</c> and <c>[ClientMutation]</c> do not (#265). Which declaration is read
+    /// stays as it is; the warning says where an attribute does not reach.
+    /// </summary>
+    /// <returns>The overridden methods reported, which need no other SW4005.</returns>
+    private static HashSet<IMethodSymbol> ReportUnreachedOverrides(
+        IEnumerable<INamedTypeSymbol> types, FilterContext filter, List<SignWeaveDiagnostic> warnings)
+    {
+        var reported = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var type in types)
+        {
+            if (filter.InclusionOf(type) == false)
+                continue;
+
+            foreach (var method in type.GetMembers().OfType<IMethodSymbol>().OrderBy(m => m.Name, StringComparer.Ordinal))
+            {
+                if (method.OverriddenMethod is null || !filter.WasRead(method))
+                    continue;
+
+                var own = AttributeReader.Read(method);
+                Report("[ClientRename]", own is { Renames.Count: > 0 }, info => info.Renames.Count > 0, "named");
+                Report("[ClientExclude]", own is { HasExclude: true }, info => info.HasExclude, "included or left out");
+
+                void Report(string attribute, bool hasOwn, Func<AttributeInfo, bool> has, string decided)
+                {
+                    if (hasOwn)
+                        return;
+                    for (var below = method.OverriddenMethod; below is not null; below = below.OverriddenMethod)
+                    {
+                        if (AttributeReader.Read(below) is not { } info || !has(info))
+                            continue;
+
+                        var subject = $"{below.OriginalDefinition.ContainingType.ToDisplayString()}.{below.Name}";
+                        var overrider = method.ContainingType.OriginalDefinition.ToDisplayString();
+                        reported.Add(below.OriginalDefinition);
+                        if (seen.Add(attribute + "\n" + subject + "\n" + overrider))
+                        {
+                            warnings.Add(Diagnostic(
+                                subject,
+                                $"{attribute} on this method does not reach its override in {overrider}, which is {decided} by its own attributes: "
+                                + "the attributes are not inherited, and a controller or a hub that overrides the method serves the override. "
+                                + "Put the attribute on the override as well."));
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+        return reported;
     }
 
     private static bool Renames(ISymbol symbol) => AttributeReader.Read(symbol) is { Renames.Count: > 0 };

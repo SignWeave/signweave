@@ -579,4 +579,88 @@ public sealed class MemberRenameTests
         Assert.Contains(result.Model.Types, t => t.Name == "Article");
         Assert.Contains(result.Model.Types, t => t.Name == "Level");
     }
+
+    /// <summary>
+    /// #271: <c>[ClientRename]</c> and <c>[ClientExclude]</c> are read on the action a controller
+    /// serves, which is the last override. On the overridden method they reach a controller that
+    /// inherits it and not one that overrides it, and SW4005 says so, as for <c>[ClientQuery]</c>
+    /// (#265). Which declaration is read is unchanged.
+    /// </summary>
+    [Theory]
+    [InlineData("typescript")]
+    [InlineData("dotnet")]
+    public void A_Rename_Or_An_Exclude_On_An_Overridden_Action_Does_Not_Reach_The_Override_And_Says_So(string target)
+    {
+        var result = Extract(target, """
+            using System.Threading.Tasks;
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.AspNetCore.SignalR;
+            using SignWeave;
+            namespace Test;
+
+            public abstract class CrudController : ControllerBase
+            {
+                [HttpGet("one"), ClientRename("Fetch")] public virtual int One() => 1;
+                [HttpGet("two"), ClientExclude] public virtual int Two() => 2;
+                [HttpGet("three"), ClientRename("Kept")] public virtual int Three() => 3;
+            }
+
+            [ApiController, Route("a")]
+            public sealed class AController : CrudController
+            {
+                public override int One() => 10;
+                public override int Two() => 20;
+                [ClientRename("Kept")] public override int Three() => 30;
+            }
+
+            [ApiController, Route("b")]
+            public sealed class BController : CrudController { }
+
+            // No controller serves the base's own method: only the override is an action.
+            public abstract class ReadController : ControllerBase
+            {
+                [HttpGet("x"), ClientRename("Fetch")] public abstract int X();
+                [HttpGet("y"), ClientExclude] public abstract int Y();
+            }
+
+            [ApiController, Route("c")]
+            public sealed class CController : ReadController
+            {
+                public override int X() => 1;
+                public override int Y() => 2;
+            }
+
+            public abstract class BaseHub : Hub
+            {
+                [ClientRename("Fetch")] public virtual Task<int> Count() => Task.FromResult(1);
+                [ClientExclude] public virtual Task Hidden() => Task.CompletedTask;
+            }
+
+            public sealed class FeedHub : BaseHub
+            {
+                public override Task<int> Count() => Task.FromResult(2);
+                public override Task Hidden() => Task.CompletedTask;
+            }
+            """);
+
+        // Which declaration is read is unchanged: the override's own attributes.
+        var operations = result.Model.Rest.ToDictionary(r => r.Name, r => r.Operations.Select(o => o.Name).Order(StringComparer.Ordinal).ToList());
+        Assert.Equal(["Kept", "One", "Two"], operations["A"]);
+        Assert.Equal(["Fetch", "Kept"], operations["B"]);
+        Assert.Equal(["X", "Y"], operations["C"]);
+        Assert.Equal(["Count", "Hidden"], result.Model.Hubs.Single().ServerMethods.Select(m => m.Name).Order(StringComparer.Ordinal));
+
+        var warnings = result.Diagnostics.Where(d => d.Descriptor == DiagnosticCatalog.AttributeWithoutEffect)
+            .ToDictionary(d => d.Subject, d => d.Message);
+        Assert.Equal(
+            ["Test.BaseHub.Count", "Test.BaseHub.Hidden", "Test.CrudController.One", "Test.CrudController.Two", "Test.ReadController.X", "Test.ReadController.Y"],
+            warnings.Keys.Order(StringComparer.Ordinal));
+        Assert.StartsWith("[ClientRename] on this method does not reach its override in Test.AController, ", warnings["Test.CrudController.One"], StringComparison.Ordinal);
+        Assert.StartsWith("[ClientExclude] on this method does not reach its override in Test.AController, ", warnings["Test.CrudController.Two"], StringComparison.Ordinal);
+        Assert.StartsWith("[ClientRename] on this method does not reach its override in Test.CController, ", warnings["Test.ReadController.X"], StringComparison.Ordinal);
+        Assert.StartsWith("[ClientExclude] on this method does not reach its override in Test.CController, ", warnings["Test.ReadController.Y"], StringComparison.Ordinal);
+        Assert.StartsWith("[ClientRename] on this method does not reach its override in Test.FeedHub, ", warnings["Test.BaseHub.Count"], StringComparison.Ordinal);
+        Assert.StartsWith("[ClientExclude] on this method does not reach its override in Test.FeedHub, ", warnings["Test.BaseHub.Hidden"], StringComparison.Ordinal);
+        Assert.All(warnings.Values, m => Assert.EndsWith("Put the attribute on the override as well.", m, StringComparison.Ordinal));
+    }
 }
