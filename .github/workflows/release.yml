@@ -90,9 +90,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Pull requests are tested on Linux only (ci.yml). Before anything is published, the whole
+  # suite runs on Windows too; a dry run includes it.
+  windows:
+    name: Windows
+    uses: ./.github/workflows/test-os.yml
+    with:
+      os: windows-latest
+
   publish:
     name: Publish to GitHub Packages and GitHub
-    needs: pack
+    needs: [pack, windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -132,7 +140,7 @@ jobs:
   # own, so that only it can get the OIDC token nuget.org's Trusted Publishing accepts.
   publish-nuget-org:
     name: Publish to nuget.org
-    needs: pack
+    needs: [pack, windows]
     if: github.ref_type == 'tag' && vars.PUBLISH_TO_NUGET_ORG == 'true'
     runs-on: ubuntu-latest
     permissions:

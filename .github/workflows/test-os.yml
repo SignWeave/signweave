@@ -1,0 +1,55 @@
+name: Test on one operating system
+
+# The whole build and test suite on the given runner. Called by release.yml before anything
+# is published, and by a manual run of ci.yml.
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: The runner label, e.g. windows-latest.
+        required: true
+        type: string
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  test:
+    name: Build & test (${{ inputs.os }})
+    runs-on: ${{ inputs.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tests/TypeScriptCheck/package-lock.json
+
+      - name: Install the TypeScript toolchain of the tests
+        working-directory: tests/TypeScriptCheck
+        run: npm ci --ignore-scripts
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test --no-build --configuration Release
+
+      - name: Upload differing snapshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: received-snapshots-${{ inputs.os }}
+          path: tests/**/*.received.*
+          if-no-files-found: ignore
+          retention-days: 7

@@ -17,6 +17,11 @@ on:
       - 'src/**'
   workflow_dispatch:
 
+# A newer push to a pull request makes the run of the older one pointless.
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   frontend:
     name: ${{ matrix.frontend }} e2e

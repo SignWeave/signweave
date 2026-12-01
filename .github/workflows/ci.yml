@@ -1,11 +1,19 @@
 name: CI
 
+# Pull requests and pushes to main build and test on Linux, with the test projects spread
+# over parallel jobs. Windows is tested before a release (release.yml) and in a manual run
+# of this workflow: its minutes count double on a private repository and it is the slowest leg.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+# A newer push to a pull request makes the run of the older one pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DOTNET_NOLOGO: true
@@ -14,21 +22,43 @@ env:
 
 jobs:
   build:
-    name: Build & test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Build & test (${{ matrix.shard }})
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Every test project is in exactly one shard; tests/SignWeave.Build.Tests checks that
+        # (CiShardsTests), so a new test project cannot be forgotten here.
+        include:
+          - shard: dotnet
+            projects: >-
+              tests/SignWeave.Generators.DotNet.Tests
+          - shard: typescript
+            projects: >-
+              tests/SignWeave.Generators.TypeScript.Tests
+              tests/SignWeave.Generators.Vue.Tests
+              tests/SignWeave.Generators.React.Tests
+              tests/SignWeave.Docs.Tests
+          - shard: core
+            projects: >-
+              tests/SignWeave.Roslyn.Tests
+              tests/SignWeave.Cli.Tests
+              tests/SignWeave.Build.Tests
+              tests/SignWeave.Config.Tests
+              tests/SampleBackend.Tests
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v4
         with:
           # SDK version pinned via global.json (10.0.x stable).
           global-json-file: global.json
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', 'global.json', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
 
       - uses: actions/setup-node@v4
         with:
@@ -49,14 +79,28 @@ jobs:
         run: dotnet build --no-restore --configuration Release
 
       - name: Test
-        run: dotnet test --no-build --configuration Release --verbosity normal
+        run: |
+          for project in ${{ matrix.projects }}; do
+            echo "::group::$project"
+            dotnet test "$project" --no-build --configuration Release
+            echo "::endgroup::"
+          done
 
       # What a snapshot test produced where it differs from its committed .verified. file.
       - name: Upload differing snapshots
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: received-snapshots-${{ matrix.os }}
+          name: received-snapshots-${{ matrix.shard }}
           path: tests/**/*.received.*
           if-no-files-found: ignore
           retention-days: 7
+
+  # The whole suite on Windows, on request only (Actions tab, "Run workflow"). The release
+  # workflow runs the same before it publishes.
+  windows:
+    name: Build & test (windows-latest)
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/test-os.yml
+    with:
+      os: windows-latest
