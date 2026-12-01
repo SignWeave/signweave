@@ -10,6 +10,7 @@ namespace SignWeave.Generators.DotNet.Tests.Integration;
 /// <c>ChannelReader&lt;T&gt;</c>) inside a payload: in a hub method's result, in an event's
 /// argument, in a hub method's parameter, and in a controller's response and request body.
 /// </summary>
+[Collection(AloneCollection.Name)]
 public sealed class HubStreamPayloadPremiseTests
 {
     private const string Source = """

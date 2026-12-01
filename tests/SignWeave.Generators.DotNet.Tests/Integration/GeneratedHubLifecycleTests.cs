@@ -17,6 +17,7 @@ namespace SignWeave.Generators.DotNet.Tests.Integration;
 /// controlled synchronization (a negotiate gate and a server-side hub-filter gate —
 /// never <c>Thread.Sleep</c>).
 /// </summary>
+[Collection(AloneCollection.Name)]
 public sealed class GeneratedHubLifecycleTests
     : IClassFixture<SampleBackendFactory>, IClassFixture<GeneratedDotNetClientFixture>
 {

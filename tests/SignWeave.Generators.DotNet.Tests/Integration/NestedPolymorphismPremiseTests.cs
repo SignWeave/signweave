@@ -10,6 +10,7 @@ namespace SignWeave.Generators.DotNet.Tests.Integration;
 /// #67, the premise: what the real System.Text.Json writes and reads for a polymorphic hierarchy
 /// whose variant is polymorphic itself, and around it. No generated client is involved.
 /// </summary>
+[Collection(AloneCollection.Name)]
 public sealed class NestedPolymorphismPremiseTests
 {
     // Two levels, each with a discriminator property of its own.
