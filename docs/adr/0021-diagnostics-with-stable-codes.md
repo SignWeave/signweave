@@ -36,3 +36,7 @@ Failing on *all* warnings is too blunt for a real backend: some warnings are kno
 - **New warnings need a code.** Adding a diagnostic means a catalog entry and a line in `docs/diagnostics.md`.
 
 Note: ADR 0039 adds a severity to the codes. A few are an info, which is printed, never fails a run with `--warnings-as-errors` or a baseline, and needs no baseline entry; MSBuild logs it as a message.
+
+## Addendum (2026-12-01): a REST action that streams is left out (#268)
+
+Decision 9 holds for REST as it does for hubs (`SW3002`): an action whose signature or attributes show that it streams server-sent events (`ServerSentEventsResult<T>`, also in a `Task`, a `ValueTask` or a `Results<…>`; `text/event-stream` in `[Produces]` or `[ProducesResponseType]`) is left out of every client, with warning `SW2019`, which names the action and its URL. Generating it as a method that returns only a status was the alternative: it would never read the stream, and a later support for streams would have had to change that method's result. Leaving it out makes such support purely additive. As for a hub method, a type only the action uses is not generated, `inspect --explain` gives it as left out by the diagnostic, and a controller whose actions are all left out has no client. An action that only its code makes a stream is not seen and stays generated; the clients do not read an event stream where they have a choice.

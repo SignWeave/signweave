@@ -176,6 +176,24 @@ In .NET the method returns `Task<object?>`, or the case has `object? Value` (`Ok
 
 A body a method does not read is let go of: a body the server sends on an arm declared without one (the framework's `ProblemDetails` behind `[ProducesResponseType(typeof(void), 404)]`, a value behind `[ProducesResponseType(201)]`), and the body of a method without a result. TypeScript cancels it through the response's `body`, which an adapter on `fetch` has; .NET disposes the response.
 
+## Streams
+
+The generated clients do not support streams: server-sent events (`text/event-stream`) never end, so a client that read them would never return. **An action that visibly streams is left out of the clients**, in every target, and warning `SW2019` names the action and its URL. Consume the endpoint outside the client: an `EventSource` or `fetch` on that URL, `SseParser` of `System.Net.ServerSentEvents` in .NET. When the clients support streams, the method can be added without changing any other; a method that returned only a status now would have had to change its result.
+
+- **Detected** from the signature and the attributes: a `ServerSentEventsResult<T>` return type (`TypedResults.ServerSentEvents`), also in a `Task`, a `ValueTask` or a `Results<…>` (the whole operation is left out, not one arm), and `text/event-stream` named by `[Produces]` or `[ProducesResponseType]` on the action or its controller, whatever type the annotation names.
+- **Left out as a hub method that streams is** (`SW3002`): a type only that action uses is not generated, `inspect --explain` gives the action as left out by `SW2019`, the entry point and the Vue and React wrappers do not have it, and a controller whose actions are all left out has no client.
+- **Not detected:** an action that only its code makes a stream, a `Task` that sets `Response.ContentType` and writes to `Response.Body`. It is generated (a method without a result), with no warning; declare `[Produces("text/event-stream")]` on it to have it left out and reported.
+- **An event stream is never read where a client has a choice:** a method without a result lets go of it, an untyped body is `undefined` (`null`), and on a status the operation does not declare the catch-all arm, and in TypeScript an `ApiError`, have an empty body text. In .NET the catch-all case does so for an operation sent with `ResponseHeadersRead` (one with a file or an untyped body).
+- **`IAsyncEnumerable<T>`** is no stream on the wire: MVC writes it as one JSON array, which the client reads as a list.
+- **An undetected stream called through the .NET client in a loop is slow:** after the response is disposed, `SocketsHttpHandler` drains what the server still sends for up to its drain timeout (`ResponseDrainTimeout`, 2 seconds by default) before it closes the connection, and that connection is not free meanwhile; where few connections per server are allowed (`MaxConnectionsPerServer`), a further call can wait that long.
+
+What still never returns, by design or because nothing shows the stream:
+
+- **A body that never ends where a client reads one:** a `text/plain` (or JSON) body of an untyped arm, an undetected event stream on a success arm declared with a type, or on an error arm declared as a `string`. TypeScript reads such a body to its end; abort it with `options.signal`.
+- **In .NET, an operation sent without `ResponseHeadersRead`** (one with neither a file nor an untyped body, such as an undetected stream's method without a result) buffers the whole response within `SendAsync`: `HttpClient.Timeout` and the token end it.
+
+Consume such endpoints outside the client: `EventSource` or `fetch` and the response's stream, `HttpClient` with `ResponseHeadersRead` and `SseParser` in .NET.
+
 ## 401 and 403 from `[Authorize]`
 
 The authentication/authorization middleware answers before your action runs, so its 401 and 403 aren't in the action's `Results<…>`. SignWeave derives them from the same metadata ASP.NET evaluates, on the action, the controller and its base classes: `[Authorize]` and subclasses of `AuthorizeAttribute`, an attribute of your own that implements `IAuthorizeData`, and one that carries its requirements itself (`IAuthorizationRequirementData`).

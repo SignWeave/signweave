@@ -436,12 +436,25 @@ export async function tryReadJson<T>(response: HttpResponse): Promise<T | undefi
 }
 
 /**
+ * The text of a response the client throws an ApiError for or hands to the catch-all arm. An
+ * event stream (text/event-stream) is not read, since it may never end, and is let go of: its
+ * text is empty.
+ */
+export async function errorText(response: HttpResponse): Promise<string> {
+    if (/^\s*text\/event-stream\s*(;|$)/i.test(response.headers.get("Content-Type") ?? "")) {
+        discardBody(response);
+        return "";
+    }
+    return response.text();
+}
+
+/**
  * Reads a response whose status the operation does not declare, for the catch-all arm. `body` is
  * the response's text, whatever it is. `json` is there as well when the Content-Type is JSON and
  * the text parses; a response without a Content-Type is not tried. This never throws.
  */
 export async function readUnexpected(response: HttpResponse): Promise<{ status: number; body: string; json?: unknown; unexpected: true }> {
-    const body = await response.text();
+    const body = await errorText(response);
     const contentType = response.headers.get("Content-Type");
     if (contentType && isJson(contentType)) {
         try {

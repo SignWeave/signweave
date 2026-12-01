@@ -468,6 +468,20 @@ internal static class RestExtractor
         }
         path = routes.Cased(path);
 
+        // An action that visibly streams (#268), as its signature and attributes show, is left
+        // out: the clients do not support streams, and a method added for it later is new rather
+        // than one whose result changes. One that only its code makes a stream (Response.Body of
+        // a Task action) is not seen.
+        if (StreamsItsResponse(method, controller) is { } streamed)
+        {
+            report?.Invoke(
+                DiagnosticCatalog.StreamingResponse,
+                $"The action {method.Name} streams its response ({streamed}), and the generated client does not support streams, "
+                + "so the operation is left out of the client. "
+                + $"Consume the endpoint outside the client, with an EventSource or fetch on its URL (/{FullRoute(routePrefix, path)}).");
+            return null;
+        }
+
         if (actionRoutes.Count > 1)
         {
             report?.Invoke(
@@ -1153,6 +1167,25 @@ internal static class RestExtractor
                 => new RestResponse { StatusCode = 200, Type = new BinaryRef(), ContentType = binaryContentType },
             _ => null, // unrecognised IResult — drop rather than emit status:0
         };
+    }
+
+    private const string EventStream = "text/event-stream";
+
+    /// <summary>
+    /// The streaming media type of an action whose signature or attributes say that it streams
+    /// its response (#268), else null: a <c>ServerSentEventsResult&lt;T&gt;</c> return type, also
+    /// in a <c>Task</c> or a <c>Results&lt;…&gt;</c>, or <c>text/event-stream</c> named by
+    /// <c>[Produces]</c> or <c>[ProducesResponseType]</c> on the action or its controller.
+    /// ASP.NET Core defines no other streaming media type for a response.
+    /// </summary>
+    private static string? StreamsItsResponse(IMethodSymbol method, INamedTypeSymbol controller)
+    {
+        if (HttpResultVariants(method.ReturnType).Any(t => t.Name == "ServerSentEventsResult"))
+            return EventStream;
+        return ResponseAnnotations.DeclaredContentTypes(method, controller)
+            .Any(c => string.Equals(c.Split(';')[0].Trim(), EventStream, StringComparison.OrdinalIgnoreCase))
+            ? EventStream
+            : null;
     }
 
     private static bool ReturnsProblemHttpResult(ITypeSymbol returnType)

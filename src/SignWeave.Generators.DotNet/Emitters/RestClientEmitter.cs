@@ -170,7 +170,7 @@ internal static class RestClientEmitter
             AppendReadUnexpectedJson(sb);
         if (resource.Operations.Any(op => op.Responses.Any(r => HandsOutUntyped(r, op))))
             AppendReadUntyped(sb);
-        if (resource.Operations.Any(HandsOutResponse))
+        if (resource.Operations.Any(op => HandsOutResponse(op) && HasStatusResult(op)) || resource.Operations.Any(op => op.Responses.Any(r => HandsOutUntyped(r, op))))
             AppendReadText(sb);
         foreach (var op in resource.Operations.Where(HasStatusResult))
         {
@@ -467,9 +467,15 @@ internal static class RestClientEmitter
                 /// <summary>
                 /// The body as text, for a response whose headers alone were awaited. The token cancels the
                 /// read: with an overload that takes it where there is one, else by disposing the response.
+                /// An event stream is not read, since it may never end: its text is empty.
                 /// </summary>
                 private static async global::System.Threading.Tasks.Task<string> ReadTextAsync(global::System.Net.Http.HttpResponseMessage response, global::System.Threading.CancellationToken ct)
                 {
+                    if (string.Equals(response.Content.Headers.ContentType?.MediaType, "text/event-stream", global::System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        response.Dispose();
+                        return "";
+                    }
             #if NET5_0_OR_GREATER
                     return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             #else
@@ -530,7 +536,8 @@ internal static class RestClientEmitter
         // so is a body nobody declares, which may be one (#267). A success without a body is not
         // read at all: it may be a stream that never ends (#268).
         var handsOut = HandsOutResponse(op);
-        var completion = handsOut ? ", global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead" : "";
+        var headersRead = handsOut;
+        var completion = headersRead ? ", global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead" : "";
         // The header parameters (#240) are set on the request once it exists, before it is sent.
         var headerParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Header).ToList();
         var headers = new StringBuilder();
@@ -631,7 +638,7 @@ internal static class RestClientEmitter
             foreach (var resp in op.Responses.Where(r => AnswersNullWith204(r, op)))
                 sb.AppendLine($"        if ((int){response}.StatusCode == 204) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}(null);");
             // After ResponseHeadersRead the token has to end the read (#267).
-            sb.AppendLine(handsOut
+            sb.AppendLine(headersRead
                 ? $"        var {text} = await ReadTextAsync({response}, {ct}).ConfigureAwait(false);"
                 : $"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
             sb.AppendLine($"        return (int){response}.StatusCode switch");

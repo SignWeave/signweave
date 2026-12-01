@@ -130,6 +130,19 @@ internal static class ResponseAnnotations
     }
 
     /// <summary>The first content type a <c>[Produces]</c> names, or null.</summary>
+    /// <summary>
+    /// Every content type that <c>[Produces]</c> or <c>[ProducesResponseType]</c> names on the
+    /// action or its controller chain, the additional ones included, as written (#268).
+    /// </summary>
+    public static IEnumerable<string> DeclaredContentTypes(IMethodSymbol action, INamedTypeSymbol controller)
+        => new ISymbol[] { action }.Concat(ClassChain(controller))
+            .SelectMany(s => InheritedAttributes.Of(s))
+            .Where(a => a.AttributeClass?.OriginalDefinition.ToDisplayString() is Produces or ProducesOfT or ProducesResponseType or ProducesResponseTypeOfT)
+            .SelectMany(a => a.ConstructorArguments)
+            .SelectMany(c => c.Kind == TypedConstantKind.Array ? c.Values : [c])
+            .Select(c => c.Value)
+            .OfType<string>();
+
     private static string? ProducesContentType(AttributeData attribute)
         => attribute.ConstructorArguments.FirstOrDefault(c => c.Kind != TypedConstantKind.Array && c.Value is string).Value as string;
 

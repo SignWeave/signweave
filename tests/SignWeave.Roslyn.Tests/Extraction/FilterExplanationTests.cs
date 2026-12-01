@@ -35,7 +35,7 @@ public sealed class FilterExplanationTests
                 [HttpGet] public ActionResult<App.Contracts.Item> Get() => throw null!;
                 [ClientExclude, HttpGet("orphan")] public ActionResult<App.Contracts.Orphan> GetOrphan() => throw null!;
                 [HttpGet("renamed")] public ActionResult<App.Contracts.Renamed> GetRenamed() => throw null!;
-                [HttpGet("configured")] public ActionResult<App.Contracts.Configured> GetConfigured() => throw null!;
+                [HttpGet("configured")] public ActionResult<App.Contracts.Configured> GetConfigured() => throw null!; [HttpGet("live"), Produces("text/event-stream")] public Task Live() => Task.CompletedTask;
             }
 
             [ClientExclude]
@@ -103,6 +103,7 @@ public sealed class FilterExplanationTests
                 "action App.Api.ItemsController.GetConfigured generated",
                 "action App.Api.ItemsController.GetOrphan excluded",
                 "action App.Api.ItemsController.GetRenamed generated",
+                "action App.Api.ItemsController.Live left out",
                 "action App.Api.LegacyController.Get excluded",
                 "controller App.Api.AdminController excluded",
                 "controller App.Api.ItemsController generated",
@@ -223,6 +224,12 @@ public sealed class FilterExplanationTests
         var ticks = Entry("App.Api.FeedHub.Ticks");
         Assert.Equal("Diagnostic", ticks.Rule);
         Assert.StartsWith("SW3002: ", Assert.Single(ticks.Diagnostics), StringComparison.Ordinal);
+
+        // A streaming action is left out like a streaming hub method (#268).
+        var live = Entry("App.Api.ItemsController.Live");
+        Assert.Equal("left out", live.Status);
+        Assert.Equal("Diagnostic", live.Rule);
+        Assert.StartsWith("SW2019: ", Assert.Single(live.Diagnostics), StringComparison.Ordinal);
     }
 
     [Fact]

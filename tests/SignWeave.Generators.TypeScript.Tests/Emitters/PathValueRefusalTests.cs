@@ -199,7 +199,7 @@ public sealed class PathValueRefusalTests
     {
         var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("import { ApiError, jsonBody, hasPathValue, pathPart, pathRest, pathSegment } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { ApiError, errorText, jsonBody, hasPathValue, pathPart, pathRest, pathSegment } from \"./runtime/http-adapter\";", client);
         Assert.Contains("path: `/things/${pathSegment(\"id\", id)}`,", client);
         Assert.Contains("path: `/things/num/${pathSegment(\"n\", n)}`,", client);
         Assert.Contains("path: `/things/files/${pathRest(\"path\", path)}`,", client);

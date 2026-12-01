@@ -312,7 +312,7 @@ internal static class RestClientEmitter
             {
                 // A bodyless single response still has to be a success (#50): the adapter returns
                 // non-2xx responses as data (ADR 0013), so the method must check the status itself.
-                sb.AppendLine($"            if ({response}.status < 200 || {response}.status >= 300) throw new ApiError({response}.status, await {response}.text());");
+                sb.AppendLine($"            if ({response}.status < 200 || {response}.status >= 300) throw new ApiError({response}.status, await errorText({response}));");
                 // Nothing is read: the body, if the server sent one all the same, is let go of (#267).
                 sb.AppendLine($"            discardBody({response});");
                 sb.AppendLine("            return;");
@@ -322,7 +322,7 @@ internal static class RestClientEmitter
                 // Bare-return form (single success status). Guard against a non-2xx BEFORE parsing:
                 // otherwise a wrong-shape error body is silently mis-typed or throws a raw SyntaxError.
                 // The return type is unchanged — only the error path differs.
-                sb.AppendLine($"            if ({response}.status < 200 || {response}.status >= 300) throw new ApiError({response}.status, await {response}.text());");
+                sb.AppendLine($"            if ({response}.status < 200 || {response}.status >= 300) throw new ApiError({response}.status, await errorText({response}));");
                 var single = op.Responses[0];
                 if (HasUntypedBody(single))
                 {
@@ -386,6 +386,9 @@ internal static class RestClientEmitter
             names.Add("ApiError");
         if (model.Rest.Any(r => r.Operations.Any(NeedsDiscardBody)))
             names.Add("discardBody");
+        // The text of an ApiError, which does not read an event stream (#268).
+        if (ModelNeedsApiError(model))
+            names.Add("errorText");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
             names.Add("fileResponse");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(NeedsJsonBody))))

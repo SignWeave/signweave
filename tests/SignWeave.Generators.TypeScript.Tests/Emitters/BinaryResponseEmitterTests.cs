@@ -57,10 +57,10 @@ public sealed class BinaryResponseEmitterTests
         var client = Emit(File);
 
         Assert.Contains("download(name: string, options?: RequestOptions): Promise<FileResponse>;", client);
-        Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());", client);
+        Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));", client);
         Assert.Contains("return fileResponse(response);", client);
         Assert.Contains("import type { FileResponse, HttpAdapter, RequestOptions } from \"./runtime/http-adapter\";", client);
-        Assert.Contains("import { ApiError, fileResponse, pathSegment } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { ApiError, errorText, fileResponse, pathSegment } from \"./runtime/http-adapter\";", client);
         Assert.DoesNotContain("Blob", client);
         Assert.DoesNotContain("JSON.parse", client);
     }

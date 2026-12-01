@@ -69,6 +69,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor OverloadNotReached =
         new("SW2018", "An action that consumes another content type than the client sends is left out");
 
+    public static readonly DiagnosticDescriptor StreamingResponse =
+        new("SW2019", "An action streams its response, which the clients do not support; it is left out of the client");
+
     public static readonly DiagnosticDescriptor MemoryTypeNotBound =
         new("SW2020", "A memory type of bytes is read from the route, the query or a form, where model binding cannot read it");
 
@@ -211,6 +214,7 @@ public static class DiagnosticCatalog
         OverloadsNumbered,
         ActionsNotToldApart,
         OverloadNotReached,
+        StreamingResponse,
         MemoryTypeNotBound,
         MinimalApisNotRead,
         BoundControllerProperty,

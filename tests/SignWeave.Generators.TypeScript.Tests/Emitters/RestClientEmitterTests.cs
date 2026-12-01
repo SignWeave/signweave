@@ -269,11 +269,11 @@ public sealed class RestClientEmitterTests
 
         Assert.Contains("forget(id: string, options?: RequestOptions): Promise<void>;", client);
         Assert.Contains(
-            "if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());\n            discardBody(response);\n            return;",
+            "if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));\n            discardBody(response);\n            return;",
             client.Replace("\r\n", "\n"));
         Assert.DoesNotContain("void response;", client);
         // A model whose only operation is void still needs the ApiError import, and lets go of a body it does not read (#267).
-        Assert.Contains("import { ApiError, discardBody, pathSegment } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { ApiError, discardBody, errorText, pathSegment } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]
@@ -759,11 +759,11 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         // Guard is emitted before the parse, throwing the typed error on any non-2xx.
-        Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());", client);
+        Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));", client);
         // Success path still parses; the return type is unchanged.
         Assert.Contains("return jsonBody<Verification[]>(response, await response.text());", client);
         // The typed error is imported from the runtime (value import, not type-only).
-        Assert.Contains("import { ApiError, jsonBody } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { ApiError, errorText, jsonBody } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]

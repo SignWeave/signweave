@@ -191,6 +191,10 @@ Events are the methods of the hub's receiver interface: `TClient` of `Hub<TClien
 
 The hub's JSON options (`AddJsonProtocol`) write a type the method reaches otherwise than the controllers' (`AddJsonOptions`), and REST uses that type too. The client has the controllers' form of the type, so the hub method would be typed wrongly on the wire, and it is left out. The usual cause is a `JsonStringEnumConverter` registered for MVC only; add it to the hub protocol as well, `AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()))`, or configure both from one helper. See [Serialization: Hubs](reference/serialization.md#hubs-addjsonprotocol).
 
+### Why is my streaming endpoint missing from the client?
+
+Because the generated clients do not support streams. An action that returns `ServerSentEventsResult<T>` or declares `text/event-stream` with `[Produces]` or `[ProducesResponseType]` is left out, with warning `SW2019`, which names its URL. Call it outside the client: an `EventSource` or `fetch` on that URL in the browser, `HttpClient` with `SseParser` in .NET. See [Streams](reference/responses.md#streams).
+
 ### Can I call a streaming hub method?
 
 Not through the generated client yet (#80). A hub method that returns a stream is left out, with warning `SW3002`; the hub's other methods are generated. A stream parameter is untyped, with `SW3003`. Call such a method with SignalR's own API on a connection of yours. See [Streams](reference/hub-clients.md#streams).

@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { FileResponse, HttpAdapter, RequestOptions } from "./runtime/http-adapter";
-import { ApiError, fileResponse, jsonBody, hasPathValue, pathRest, pathSegment, readUnexpected, tryReadJson, tryReadString, untypedBody } from "./runtime/http-adapter";
+import { ApiError, errorText, fileResponse, jsonBody, hasPathValue, pathRest, pathSegment, readUnexpected, tryReadJson, tryReadString, untypedBody } from "./runtime/http-adapter";
 import type { CancelOrderRequest, CrossProjectPing, EnumWire, HttpValidationProblemDetails, ItemDto, Order, Page, PlaceOrderRequest, ProblemDetails, RestaurantDetails, RestaurantSummary, UploadReceipt, ValidationProblemDetails } from "./schema";
 
 export interface FilesClient {
@@ -41,7 +41,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
                 path: `/files/report`,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
+            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return fileResponse(response);
         },
         async upload(form: { file: Blob; title?: string | null | undefined }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
@@ -178,7 +178,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
                 path: `/orders/${pathSegment("id", id)}`,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
+            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return jsonBody<Order>(response, await response.text());
         },
         async list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<Order>> {
@@ -192,7 +192,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
                 },
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
+            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return jsonBody<Page<Order>>(response, await response.text());
         },
         async place(body: PlaceOrderRequest, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
@@ -244,7 +244,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 path: `/ping/echo/${pathRest("rest", rest)}`,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
+            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return jsonBody<CrossProjectPing>(response, await response.text());
         },
         async enumWire(options?: RequestOptions): Promise<EnumWire> {
@@ -254,7 +254,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 path: `/ping/enum-wire`,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
+            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return jsonBody<EnumWire>(response, await response.text());
         },
         async forget(id: string, options?: RequestOptions): Promise<unknown> {
@@ -264,7 +264,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 path: `/ping/${pathSegment("id", id)}`,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
+            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return untypedBody(response, false);
         },
         async maybe(id?: string | null, options?: RequestOptions): Promise<CrossProjectPing> {
@@ -274,7 +274,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 path: `/ping/maybe${hasPathValue(id) ? "/" + pathSegment("id", id) : ""}`,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
+            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return jsonBody<CrossProjectPing>(response, await response.text());
         },
         async ping(options?: RequestOptions): Promise<CrossProjectPing> {
@@ -284,7 +284,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 path: `/ping`,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
+            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return jsonBody<CrossProjectPing>(response, await response.text());
         },
         async pingRoot(options?: RequestOptions): Promise<CrossProjectPing> {
@@ -294,7 +294,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 path: `/ping-root`,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
+            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return jsonBody<CrossProjectPing>(response, await response.text());
         },
     };
@@ -317,7 +317,7 @@ export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient
                 path: `/restaurants/${pathSegment("id", id)}`,
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
+            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return jsonBody<RestaurantDetails>(response, await response.text());
         },
         async list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<RestaurantSummary>> {
@@ -331,7 +331,7 @@ export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient
                 },
                 ...(options?.signal && { signal: options.signal }),
             });
-            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
+            if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return jsonBody<Page<RestaurantSummary>>(response, await response.text());
         },
     };

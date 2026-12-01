@@ -236,9 +236,15 @@ public sealed class AuthClient : IAuthClient
     /// <summary>
     /// The body as text, for a response whose headers alone were awaited. The token cancels the
     /// read: with an overload that takes it where there is one, else by disposing the response.
+    /// An event stream is not read, since it may never end: its text is empty.
     /// </summary>
     private static async global::System.Threading.Tasks.Task<string> ReadTextAsync(global::System.Net.Http.HttpResponseMessage response, global::System.Threading.CancellationToken ct)
     {
+        if (string.Equals(response.Content.Headers.ContentType?.MediaType, "text/event-stream", global::System.StringComparison.OrdinalIgnoreCase))
+        {
+            response.Dispose();
+            return "";
+        }
 #if NET5_0_OR_GREATER
         return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 #else

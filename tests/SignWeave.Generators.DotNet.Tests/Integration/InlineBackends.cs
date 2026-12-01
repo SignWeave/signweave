@@ -1730,4 +1730,121 @@ internal static class InlineBackends
             [HttpGet("error")] public BadRequestObjectResult Error() => BadRequest(new ErrorInfo("taken"));
         }
         """;
+
+    /// <summary>
+    /// #268: actions that stream their response as server-sent events and never end: those
+    /// whose signature or attributes show it, which the clients leave out, and those that only
+    /// their code makes a stream, which the clients have and must not read; and an async
+    /// enumerable, which MVC writes as one JSON array.
+    /// </summary>
+    public const string Streams = """
+        using System.Runtime.CompilerServices;
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Http.HttpResults;
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        /// <summary>A type that only a stream's annotation names.</summary>
+        public record Tick(string Data);
+
+        /// <summary>A type that only a stream's parameter names.</summary>
+        public record Filter(string Topic);
+
+        public static class Endless
+        {
+            /// <summary>Server-sent events with the given status, until the client goes.</summary>
+            public static async Task Write(HttpContext context, int status)
+            {
+                context.Response.StatusCode = status;
+                context.Response.ContentType = "text/event-stream";
+                try
+                {
+                    while (true)
+                    {
+                        await context.Response.WriteAsync("data: tick\n\n", context.RequestAborted);
+                        await context.Response.Body.FlushAsync(context.RequestAborted);
+                        await Task.Delay(50, context.RequestAborted);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+
+            public static async IAsyncEnumerable<string> Ticks([EnumeratorCancellation] CancellationToken ct)
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    yield return "tick";
+                    try
+                    {
+                        await Task.Delay(50, ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        yield break;
+                    }
+                }
+            }
+        }
+
+        public sealed class EndlessResult(int status) : IActionResult
+        {
+            public Task ExecuteResultAsync(ActionContext context) => Endless.Write(context.HttpContext, status);
+        }
+
+        [ApiController, Route("api/streams")]
+        public class StreamsController : ControllerBase
+        {
+            // A status the action may give it: 200, or one the operation does not declare.
+            [HttpGet("ticks"), Produces("text/event-stream")]
+            public Task Ticks(int code = 200) => Endless.Write(HttpContext, code);
+
+            [HttpGet("events")]
+            public ServerSentEventsResult<string> Events(CancellationToken ct) => TypedResults.ServerSentEvents(Endless.Ticks(ct));
+
+            [HttpGet("events-later")]
+            public async Task<ServerSentEventsResult<string>> EventsLater(CancellationToken ct) { await Task.Yield(); return TypedResults.ServerSentEvents(Endless.Ticks(ct)); }
+
+            [HttpGet("events-or-none")]
+            public Results<ServerSentEventsResult<string>, NotFound> EventsOrNone(CancellationToken ct) => TypedResults.ServerSentEvents(Endless.Ticks(ct));
+
+            // A typed annotation for the stream: the type is not read.
+            [HttpGet("typed"), ProducesResponseType(typeof(Tick), 200, "text/event-stream")]
+            public IActionResult Typed(int code = 200) => new EndlessResult(code);
+
+            [HttpPost("filtered"), Produces("text/event-stream")]
+            public Task Filtered(Filter filter) => Endless.Write(HttpContext, 200);
+
+            // Streams that nothing in the signature shows: generated, and never read.
+            [HttpGet("hidden")]
+            public Task Hidden(int code = 200) => Endless.Write(HttpContext, code);
+
+            [HttpGet("hidden-arm"), ProducesResponseType<NotFoundInfo>(404)]
+            public IActionResult HiddenArm(int code = 200) => new EndlessResult(code);
+
+            // Several arms: a stream, a declared 404, and the catch-all case for any other status.
+            [HttpGet("ticks-or-none"), Produces("text/event-stream"), ProducesResponseType(404)]
+            public Task TicksOrNone(int code = 200) => Endless.Write(HttpContext, code);
+
+            [HttpGet("numbers")]
+            public async IAsyncEnumerable<int> Numbers()
+            {
+                for (var i = 1; i <= 3; i++)
+                {
+                    await Task.Yield();
+                    yield return i;
+                }
+            }
+        }
+
+        public record NotFoundInfo(string Reason);
+
+        [ApiController, Route("api/feed"), Produces("text/event-stream")]
+        public class FeedController : ControllerBase
+        {
+            [HttpGet] public Task Get() => Endless.Write(HttpContext, 200);
+        }
+        """;
 }
