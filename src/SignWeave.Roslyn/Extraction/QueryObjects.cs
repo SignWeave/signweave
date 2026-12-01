@@ -353,6 +353,9 @@ internal static class QueryObjects
             else if (ObjectType(property.Type, registry) is { TypeKind: TypeKind.Struct })
             {
                 // The binder sets the members of a copy, which is lost: nothing of a struct is bound.
+                // So the server never reads it, and a type that is only bound has no such member
+                // in its request shape, as for [BindNever] (#276, StructMemberBindingTests).
+                registry.NeverBound.Add(declared);
                 Omit("is a struct, whose members model binding does not set", MakeItAClass);
             }
             else if (ObjectType(property.Type, registry) is { } uncreatable && !CanBeCreated(uncreatable))

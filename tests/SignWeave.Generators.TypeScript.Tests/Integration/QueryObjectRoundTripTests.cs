@@ -68,8 +68,8 @@ public sealed class QueryObjectRoundTripTests
             await query.propertyNamed({ search: "a", page: 2, tag: "x" });
             // a record that is read through its setters
             await query.setterNamed({ search: "a", page: 2 });
-            // a byte array, structs and members with another source
-            await query.places("north", { name: "n", at: { x: 1, y: 2 }, maybe: { x: 3, y: 4 }, data: "AQID", tenant: "t", region: "south" });
+            // a byte array and members with another source; the structs are no part of the type (#276)
+            await query.places("north", { name: "n", data: "AQID", tenant: "t", region: "south" });
             // a member that is not sent has the key of a plain parameter
             await query.versions({ name: "n" }, "1.2");
             // a plain parameter with an explicit name next to an object
