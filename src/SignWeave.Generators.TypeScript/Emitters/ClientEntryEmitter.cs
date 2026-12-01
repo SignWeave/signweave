@@ -31,7 +31,7 @@ internal static class ClientEntryEmitter
         {
             var member = ClientEntry.MemberName(resource.Name);
             restMembers.Append("        readonly ").Append(member).Append(": restClients.").Append(resource.Name).AppendLine("Client;");
-            restValues.Append("            ").Append(member).Append(": restClients.create").Append(resource.Name).AppendLine("Client(adapter),");
+            restValues.Append("            ").Append(TsSyntax.LiteralPropertyKey(member)).Append(": restClients.create").Append(resource.Name).AppendLine("Client(adapter),");
         }
 
         var hubOptions = new StringBuilder();

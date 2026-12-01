@@ -51,6 +51,20 @@ internal static class TsSyntax
     /// <summary>The name as a property key of a type or an object literal: as it is, or quoted.</summary>
     public static string Key(string name) => IsIdentifier(name) ? name : Quoted(name);
 
+    /// <summary>
+    /// A method's name in an interface (#270). Every word is a method's name there except
+    /// <c>new</c>, which makes a construct signature; quoted it is a method like any other, and a
+    /// caller still writes <c>client.new()</c>.
+    /// </summary>
+    public static string MethodSignatureName(string name) => name == "new" ? Quoted(name) : Key(name);
+
+    /// <summary>
+    /// The key of a property of an object literal that holds a value (#270): <c>__proto__: value</c>,
+    /// quoted or not, sets the object's prototype instead of a property; as a computed key it is
+    /// a property.
+    /// </summary>
+    public static string LiteralPropertyKey(string name) => name == "__proto__" ? "[" + Quoted(name) + "]" : Key(name);
+
     /// <summary>The access of the property behind an expression: <c>.name</c> or <c>["na-me"]</c>.</summary>
     public static string Access(string name) => IsIdentifier(name) ? "." + name : "[" + Quoted(name) + "]";
 

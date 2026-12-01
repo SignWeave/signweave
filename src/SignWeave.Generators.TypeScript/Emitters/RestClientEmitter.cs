@@ -141,7 +141,7 @@ internal static class RestClientEmitter
         foreach (var op in resource.Operations)
         {
             DocComments.Append(sb, op.XmlDoc, op.Obsolete, indent: "    ");
-            sb.Append("    ").Append(LowerFirst(op.Name)).Append('(');
+            sb.Append("    ").Append(TsSyntax.MethodSignatureName(LowerFirst(op.Name))).Append('(');
             sb.Append(BuildParameterList(op, typeNames));
             sb.Append("): Promise<");
             sb.Append(BuildReturnType(op, typeNames));

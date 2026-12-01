@@ -47,6 +47,8 @@
     <!-- The backend whose names TypeScript reserves (#243). -->
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\InlineBackends.cs" Link="Integration\Backends\InlineBackends.cs" />
     <Compile Include="..\SignWeave.Generators.TypeScript.Tests\Integration\TypeNameMatrix.cs" Link="Integration\Backends\TypeNameMatrix.cs" />
+    <!-- The names a member of a client can have (#270). -->
+    <Compile Include="..\SignWeave.Generators.TypeScript.Tests\Integration\MethodNameMatrix.cs" Link="Integration\Backends\MethodNameMatrix.cs" />
   </ItemGroup>
 
 </Project>

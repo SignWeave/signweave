@@ -90,11 +90,12 @@ internal static class HubClientEmitter
         sb.Append("export interface ").Append(hub.Name).AppendLine("HubClient {");
 
         // Server-invokable methods (client → server).
+        var methodNames = MethodNames(hub);
         foreach (var method in hub.ServerMethods)
         {
             DocComments.Append(sb, HubAuthorizationDocs.Join(method.XmlDoc, HubAuthorizationDocs.Invoke(hub, method,
                 "the server refuses a call of a user that fails it, and the promise rejects; the connection stays open.")), method.Obsolete, indent: "    ");
-            sb.Append("    ").Append(LowerFirst(method.Name)).Append('(');
+            sb.Append("    ").Append(TsSyntax.MethodSignatureName(methodNames[method])).Append('(');
             sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent, ParameterNames(method, ServerMethodNames)));
             sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : TypeRenderer.Render(method.ReturnType, typeNames)).AppendLine(">;");
         }
@@ -121,10 +122,11 @@ internal static class HubClientEmitter
           .AppendLine("    return {");
 
         // Server methods.
+        var methodNames = MethodNames(hub);
         foreach (var method in hub.ServerMethods)
         {
             var names = ParameterNames(method, ServerMethodNames);
-            sb.Append("        ").Append(LowerFirst(method.Name)).Append('(');
+            sb.Append("        ").Append(methodNames[method]).Append('(');
             sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent, names));
             sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : TypeRenderer.Render(method.ReturnType, typeNames)).Append("> {");
             sb.AppendLine();
@@ -213,6 +215,33 @@ internal static class HubClientEmitter
             while (!taken.Add(name))
                 name += "_";
             names.Add(name);
+        }
+        return names;
+    }
+
+    /// <summary>
+    /// The client's names of a hub's methods (#270): the method's name with its first letter in
+    /// lower case, with a trailing underscore where that is the subscription of an event
+    /// (<c>on</c> and the event's name), and more of them until no other member has it, as a
+    /// parameter that hides a name the method uses gets one. The subscriptions keep their names;
+    /// SignalR calls the method by its own name, whatever the client calls it.
+    /// </summary>
+    private static Dictionary<HubMethod, string> MethodNames(HubContract hub)
+    {
+        var taken = new HashSet<string>(hub.ReceiverMethods.Select(e => "on" + e.Name), StringComparer.Ordinal);
+        var methods = hub.ServerMethods.Select(m => LowerFirst(m.Name)).ToList();
+        var names = new Dictionary<HubMethod, string>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < hub.ServerMethods.Count; i++)
+        {
+            var name = methods[i];
+            if (taken.Contains(name))
+            {
+                name += "_";
+                while (taken.Contains(name) || methods.Contains(name))
+                    name += "_";
+            }
+            taken.Add(name);
+            names[hub.ServerMethods[i]] = name;
         }
         return names;
     }
