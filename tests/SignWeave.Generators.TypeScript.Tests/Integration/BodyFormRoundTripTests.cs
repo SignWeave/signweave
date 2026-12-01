@@ -62,6 +62,22 @@ public sealed class BodyFormRoundTripTests
                 2 => TypedResults.Ok<Bin>(new BinPlus(3, "top")),
                 _ => TypedResults.NotFound(),
             };
+
+            [HttpGet("plain/{id:int}")]
+            public Results<Ok<Tray>, Ok<Pallet>, NotFound> Plain(int id) => id switch
+            {
+                1 => TypedResults.Ok(new Tray("top")),
+                2 => TypedResults.Ok(new Pallet(3)),
+                _ => TypedResults.NotFound(),
+            };
+
+            [HttpGet("mixed/{id:int}")]
+            public Results<Ok<Bin>, Ok<Tray>, NotFound> Mixed(int id) => id switch
+            {
+                1 => TypedResults.Ok(new Tray("top")),
+                2 => TypedResults.Ok<Bin>(new BinPlus(3, "top")),
+                _ => TypedResults.NotFound(),
+            };
         }
 
         public enum Severity { Low = 1, High = 2 }
@@ -73,6 +89,9 @@ public sealed class BodyFormRoundTripTests
         public record Rack(string Label);
         public record Bin(int Count);
         public sealed record BinPlus(int Count, string Label) : Bin(Count);
+        public sealed record RackPlus(string Label, int Count) : Rack(Label);
+        public record Tray(string Label);
+        public record Pallet(int Count);
         """;
 
     private const string MoreScript = """
@@ -85,13 +104,15 @@ public sealed class BodyFormRoundTripTests
             for (const id of [1, 2, 3]) console.log("RESULT " + JSON.stringify(await forms.values(id)));
             for (const id of [1, 2, 3]) console.log("RESULT " + JSON.stringify(await forms.default(id)));
             for (const id of [1, 2]) console.log("RESULT " + JSON.stringify(await forms.derived(id)));
+            for (const id of [1, 2]) console.log("RESULT " + JSON.stringify(await forms.plain(id)));
+            for (const id of [1, 2]) console.log("RESULT " + JSON.stringify(await forms.mixed(id)));
         }
 
         void main();
         """;
 
     [TypeScriptFact]
-    public async Task Values_The_Default_Form_And_Types_That_Are_Not_Sealed()
+    public async Task Values_The_Default_Form_And_Types_With_And_Without_Derived_Types()
     {
         var files = RecordedRequests.Generate(InlineBackend.Compile(Backend));
         await using var backend = await InlineBackend.HostAsync(Backend);
@@ -108,9 +129,17 @@ public sealed class BodyFormRoundTripTests
                 """{"status":200,"kind":"Marked","body":{"code":"m"}}""",
                 """{"status":200,"kind":"Loose","body":{"note":"n"}}""",
                 """{"status":200,"kind":"Loose","body":{"detail":1}}""",
-                // Types that are not sealed: a union, without a kind (SW2004).
+                // Types with derived types: a union, without a kind (SW2004). A RackPlus would
+                // have the count of a Bin, and a BinPlus has the label of a Rack.
                 """{"status":200,"body":{"label":"top"}}""",
                 """{"status":200,"body":{"label":"top","count":3}}""",
+                // Records that are not sealed, without derived types, are told apart.
+                """{"status":200,"kind":"Tray","body":{"label":"top"}}""",
+                """{"status":200,"kind":"Pallet","body":{"count":3}}""",
+                // A Bin, which has a derived type, next to a Tray, which has none: tested first by
+                // its count, which no Tray has; the derived BinPlus arrives as a Bin.
+                """{"status":200,"kind":"Tray","body":{"label":"top"}}""",
+                """{"status":200,"kind":"Bin","body":{"label":"top","count":3}}""",
             ],
             results.Select(r => r.GetRawText()));
     }

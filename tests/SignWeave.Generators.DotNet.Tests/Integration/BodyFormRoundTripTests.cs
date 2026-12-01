@@ -57,11 +57,27 @@ public sealed class BodyFormRoundTripTests
                 _ => TypedResults.NotFound(),
             };
 
-            // Types that are not sealed: the server writes the run-time type, a BinPlus with a label.
+            // Types with derived types: the server writes the run-time type, a BinPlus with a label.
             [HttpGet("derived/{id:int}")]
             public Results<Ok<Rack>, Ok<Bin>, NotFound> Derived(int id) => id switch
             {
                 1 => TypedResults.Ok(new Rack("top")),
+                2 => TypedResults.Ok<Bin>(new BinPlus(3, "top")),
+                _ => TypedResults.NotFound(),
+            };
+
+            [HttpGet("plain/{id:int}")]
+            public Results<Ok<Tray>, Ok<Pallet>, NotFound> Plain(int id) => id switch
+            {
+                1 => TypedResults.Ok(new Tray("top")),
+                2 => TypedResults.Ok(new Pallet(3)),
+                _ => TypedResults.NotFound(),
+            };
+
+            [HttpGet("mixed/{id:int}")]
+            public Results<Ok<Bin>, Ok<Tray>, NotFound> Mixed(int id) => id switch
+            {
+                1 => TypedResults.Ok(new Tray("top")),
                 2 => TypedResults.Ok<Bin>(new BinPlus(3, "top")),
                 _ => TypedResults.NotFound(),
             };
@@ -76,6 +92,9 @@ public sealed class BodyFormRoundTripTests
         public record Rack(string Label);
         public record Bin(int Count);
         public sealed record BinPlus(int Count, string Label) : Bin(Count);
+        public sealed record RackPlus(string Label, int Count) : Rack(Label);
+        public record Tray(string Label);
+        public record Pallet(int Count);
         """;
 
     [Fact]
@@ -116,15 +135,32 @@ public sealed class BodyFormRoundTripTests
     }
 
     [Fact]
-    public async Task Types_That_Are_Not_Sealed_Are_Not_Told_Apart()
+    public async Task Types_With_Derived_Types_Are_Not_Told_Apart()
     {
         // The derived BinPlus has a label, as a Rack: a member test would read it as a Rack.
         var client = InlineDotNetClient.Generate(Backend);
         await using var backend = await InlineBackend.HostAsync(Backend);
 
-        Assert.Contains(client.Diagnostics, d => d.Code == "SW2004" && d.Subject == "Forms.Derived");
+        Assert.EndsWith(
+            "Rack has the derived type RackPlus, which may carry any member. Bin has the derived type BinPlus, which may carry any member.",
+            Assert.Single(client.Diagnostics, d => d.Code == "SW2004" && d.Subject == "Forms.Derived").Message, StringComparison.Ordinal);
         Assert.Contains("public sealed record Ok(global::System.Text.Json.JsonElement Value) : FormsDerivedResult;", client.RestClients);
         var (_, result) = await client.ResultAsync(backend, "FormsClient", "DerivedAsync", 2);
         Assert.Equal("""{"label":"top","count":3}""", ((System.Text.Json.JsonElement)result!.GetType().GetProperty("Value")!.GetValue(result)!).GetRawText());
+    }
+
+    [Fact]
+    public async Task Records_That_Are_Not_Sealed_Without_Derived_Types_Are_Told_Apart()
+    {
+        var client = InlineDotNetClient.Generate(Backend);
+        await using var backend = await InlineBackend.HostAsync(Backend);
+
+        Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW2004" && d.Subject is "Forms.Plain" or "Forms.Mixed");
+        Assert.Equal("GET /api/forms/plain/1 → Ok { Tray = Tray { Label = top }, Pallet =  }", await client.CallAsync(backend, "FormsClient", "PlainAsync", 1));
+        Assert.Equal("GET /api/forms/plain/2 → Ok { Tray = , Pallet = Pallet { Count = 3 } }", await client.CallAsync(backend, "FormsClient", "PlainAsync", 2));
+        // A Bin, which has a derived type, next to a Tray, which has none: the derived BinPlus has
+        // the count no Tray has, and arrives as a Bin.
+        Assert.Equal("GET /api/forms/mixed/1 → Ok { Bin = , Tray = Tray { Label = top } }", await client.CallAsync(backend, "FormsClient", "MixedAsync", 1));
+        Assert.Equal("GET /api/forms/mixed/2 → Ok { Bin = Bin { Count = 3 }, Tray =  }", await client.CallAsync(backend, "FormsClient", "MixedAsync", 2));
     }
 }

@@ -87,3 +87,20 @@ Section 5 left a method that returns its body itself as it was: an action whose 
 - **A success arm whose bodies may be null** is split like any other. The JSON `null`, an empty body and the 204 MVC answers for a null value are no form: their JSON kind is one no splittable form has (a form whose kinds include null, `object`, makes the arm indistinguishable anyway). They arrive as the arm without a kind: `{ status: 200; kind?: undefined; body: null; unexpected?: false }` in TypeScript, the case with every member null in .NET (`Ok(Shelf? Shelf = null, Crate? Crate = null)`), as an absent body does for an error arm. The null is not given a kind of its own (`kind: "null"`): no kind names a body that is no form, and a caller tests `body === null` as for an arm with one body.
 
 **Consequences:** breaking for the methods concerned, whose return type changes from the body to a result; the type of a method with exactly one success form is unchanged, and so is the output of both sample backends. Vue and React follow through the types of the TypeScript client.
+
+## Addendum (2026-12-01): a type without a derived type in the source counts as closed (#269)
+
+Evidence 3 counted member absence only against a sealed type or a struct, because the server writes the run-time type of a body (`Ok<Crate>(new CratePlus { Label = … })` writes `label`). Records are not sealed unless they say so, so two ordinary records of a backend were `SW2004`, and the way out was to make the backend add `sealed`, which the generator should not require. The open question of the Consequences is answered by the source instead.
+
+**Decision:** a class or record that is not sealed also counts as closed when **no type of the source the generator reads derives from it**: the backend's project and the referenced projects whose source is at hand, the set the type graph walks. `DerivedTypes` walks every type of that source once per run and notes each of its base types, direct or indirect (a generic type's definition for a class deriving from one of its instantiations, a record for a record deriving from it, nested types included). What stays **open**:
+
+- a type with a derived type anywhere in that source;
+- a type declared only in metadata (a package, a prebuilt assembly), whose derived types cannot be excluded, unless it is sealed or a struct;
+- an abstract type and an interface: what arrives is an instance of something else;
+- a type with extension data, its own or a base's, and a dictionary, as before; `object`; a type parameter.
+
+Where forms stay indistinguishable because one of them has a derived type, `SW2004` names it: "Crate has the derived type CratePlus, which may carry any member" (likewise for an abstract type, an interface and a type of a compiled assembly).
+
+**The limit:** a type deriving from a public type of the backend in an assembly whose source is not read (a plug-in, a package built on the backend's contracts) is not seen. Such an instance carries its base's members and maybe another form's distinguishing member; the forms are tested in their order, so it arrives under the kind of the first form whose test it passes, which may be the other form's. `sealed` on the type rules it out.
+
+**Consequences:** breaking for backends with such arms: they are split by `kind` where they were an untagged union, and their `SW2004` entries become stale. A form with a derived type in the source is still told apart from a closed one by a member of its own, which every derived instance carries too.

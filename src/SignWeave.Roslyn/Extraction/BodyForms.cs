@@ -14,8 +14,8 @@ namespace SignWeave.Roslyn.Extraction;
 ///   <item>A member every form always writes, with values that differ between them: an enum,
 ///   written by name or by number.</item>
 ///   <item>A member one form always writes (required in its response shape, not null, no ignore
-///   condition) and no other form has, where every other object form is closed: no extension
-///   data, no dictionary.</item>
+///   condition) and no other form has, where every other object form is closed: no instance of
+///   another type can stand for it (<see cref="DerivedTypes"/>), no extension data, no dictionary.</item>
 ///   <item>The content type <c>application/problem+json</c>, for a <c>ProblemDetails</c> the
 ///   framework writes, which it always writes with it (<c>ProblemContentTypeTests</c>), where no
 ///   other form is a <c>ProblemDetails</c>: one of the backend's own may be written with it too,
@@ -32,9 +32,14 @@ internal static class BodyForms
         WellKnownTypes.ValidationProblemDetailsId.Value,
     };
 
-    public static Model Apply(Model model, TypeRegistry registry, List<SignWeaveDiagnostic> warnings)
+    /// <param name="model">The model, with every type known.</param>
+    /// <param name="registry">The symbols of the model's types.</param>
+    /// <param name="derived">Which types of the source have derived types, computed once per run.</param>
+    /// <param name="warnings">Receives <c>SW2004</c>.</param>
+    public static Model Apply(Model model, TypeRegistry registry, DerivedTypes derived, List<SignWeaveDiagnostic> warnings)
     {
-        var analysis = new Analysis(model, registry.ProblemJson, id => registry.SymbolFor(new TypeId(id)) is { } symbol && (symbol.IsSealed || symbol.IsValueType));
+        // A type without a symbol is not known well enough to be closed.
+        var analysis = new Analysis(model, registry.ProblemJson, id => registry.SymbolFor(new TypeId(id)) is { } symbol ? derived.WhyOpen(symbol) : $"{id} is not known");
         var rest = new List<RestResource>();
         foreach (var resource in model.Rest)
         {
@@ -79,12 +84,15 @@ internal static class BodyForms
             var next = analysis.NextTest(remaining);
             if (next is not var (form, test))
             {
+                // Why a type may have any member, where another type can stand for it.
+                var open = remaining.Select(analysis.WhyOpen).OfType<string>().Select(reason => " " + char.ToUpperInvariant(reason[0]) + reason[1..] + ".");
                 warn($"status {arm.StatusCode} declares different bodies ({string.Join(", ", remaining.Select(ClientName))}) that a client cannot tell apart: "
                     + "they are of one JSON kind, no member has values that differ between them, no member one of them always writes is missing from the others "
-                    + "(a type with extension data, a dictionary or a type that is not sealed may have any member: the server writes the run-time type of a body), "
+                    + "(a type with extension data, a dictionary, or a type with derived types may have any member: the server writes the run-time type of a body), "
                     + "and the content type does not separate them. "
                     + $"{Fallback} To make them distinguishable, give each a member the others do not have and that is always written, or an enum member "
-                    + "with values of its own, or use one body type for the status.");
+                    + "with values of its own, seal a type that has derived types, or use one body type for the status."
+                    + string.Concat(open));
                 return arm;
             }
             forms.Add(new BodyForm { Type = form, Test = test });
@@ -130,7 +138,10 @@ internal static class BodyForms
         _ => type.ToString() ?? "?",
     };
 
-    private sealed class Analysis(Model model, IReadOnlySet<TypeRef> problemJson, Func<string, bool> isSealed)
+    /// <param name="model">The model, whose types the tests read.</param>
+    /// <param name="problemJson">The bodies the framework writes as <c>application/problem+json</c>.</param>
+    /// <param name="whyOpen">Why an instance of another type may stand for the type of this id; null where none can (<see cref="DerivedTypes.WhyOpen"/>).</param>
+    private sealed class Analysis(Model model, IReadOnlySet<TypeRef> problemJson, Func<string, string?> whyOpen)
     {
         private readonly Dictionary<string, TypeDefinition> _types = model.Types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal);
 
@@ -214,23 +225,32 @@ internal static class BodyForms
         private bool IsObjectOnly(TypeRef type) => Kinds(type) == JsonKinds.Object;
 
         /// <summary>
-        /// A record that has no member it does not declare: sealed (or a struct), and without
-        /// extension data, neither its own nor a base's. The server writes the run-time type of a
-        /// body (<c>RuntimeTypePremiseTests</c>), so an instance of a type derived from one that is
-        /// not sealed may have any member, a record's as well.
+        /// A record that has no member it does not declare: no instance of another type can stand
+        /// for it (sealed, a struct, or no type of the source derives from it; ADR 0038, addendum),
+        /// and without extension data, neither its own nor a base's. The server writes the run-time
+        /// type of a body (<c>RuntimeTypePremiseTests</c>), so an instance of a derived type may
+        /// have any member, a record's as well.
         /// </summary>
-        private bool IsClosed(RecordType record)
+        private bool IsClosed(RecordType record) => whyOpen(record.Id.Value) is null && !HasExtensionData(record);
+
+        /// <summary>
+        /// Why an object form may carry any member because another type can stand for it, for the
+        /// text of <c>SW2004</c>; null for any other form, and for one with extension data, which
+        /// is open whatever stands for it.
+        /// </summary>
+        public string? WhyOpen(TypeRef form)
+            => Record(form) is { } record && !HasExtensionData(record) ? whyOpen(record.Id.Value) : null;
+
+        private bool HasExtensionData(RecordType record)
         {
-            if (!isSealed(record.Id.Value))
-                return false;
             var seen = new HashSet<string>(StringComparer.Ordinal);
             for (RecordType? current = record; current is not null && seen.Add(current.Id.Value);)
             {
                 if (current.AdditionalProperties is not null)
-                    return false;
+                    return true;
                 current = current.BaseType is { } baseId ? _types.GetValueOrDefault(baseId.Value) as RecordType : null;
             }
-            return true;
+            return false;
         }
 
         /// <summary>A <c>ProblemDetails</c>, a validation problem, or a type that derives from one.</summary>

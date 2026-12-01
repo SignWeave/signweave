@@ -28,6 +28,10 @@ public sealed class BodyFormTests
         public sealed class OutOfStock : ProblemDetails { public int Left { get; set; } }
         public record Unsealed(string Why);
         public record LooseEnd(string Tag);
+        public record Parent(string Kin);
+        public sealed record Child(string Kin, string Toy) : Parent(Kin);
+        public record Mother(string Care);
+        public sealed record Son(string Care, string Kin) : Mother(Care);
         public sealed record Counted([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Count);
         public class OpenBase { [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; } }
         public sealed class Extended : OpenBase { public string? Note { get; set; } }
@@ -57,6 +61,8 @@ public sealed class BodyFormTests
         [HttpGet("same")] public Results<Ok<int>, BadRequest<string>, BadRequest<Guid>> Same() => default!;
         [HttpGet("one-unsealed")] public Results<Ok<int>, BadRequest<Unsealed>, BadRequest<Other>> OneUnsealed() => default!;
         [HttpGet("two-unsealed")] public Results<Ok<int>, BadRequest<Unsealed>, BadRequest<LooseEnd>> TwoUnsealed() => default!;
+        [HttpGet("two-derived")] public Results<Ok<int>, BadRequest<Parent>, BadRequest<Mother>> TwoDerived() => default!;
+        [HttpGet("one-derived")] public Results<Ok<int>, BadRequest<Parent>, BadRequest<Unsealed>> OneDerived() => default!;
         [HttpGet("ignored")] public Results<Ok<int>, BadRequest<Counted>, BadRequest<Other>> Ignored() => default!;
         [HttpGet("dictionary")] public Results<Ok<int>, BadRequest<Dictionary<string, int>>, BadRequest<Other>> Dictionary() => default!;
         [HttpGet("inherited")] public Results<Ok<int>, BadRequest<Extended>, BadRequest<Other>> Inherited() => default!;
@@ -160,9 +166,9 @@ public sealed class BodyFormTests
         Assert.Null(Forms("Opened", 400));
         Assert.Null(Forms("Derived", 400));
         Assert.Null(Forms("Same", 400));
-        // Two types that are not sealed: the server writes the run-time type of a body, so a
-        // derived instance of either may have the other's member.
-        Assert.Null(Forms("TwoUnsealed", 400));
+        // Two types with derived types: the server writes the run-time type of a body, so a
+        // derived instance of either may have the other's member (a Son has a kin).
+        Assert.Null(Forms("TwoDerived", 400));
         // A member WhenWritingDefault leaves out is not always written: Counted has none, and is
         // the default form (below); a dictionary and inherited extension data may have any member.
         Assert.Null(Forms("Dictionary", 400));
@@ -179,7 +185,7 @@ public sealed class BodyFormTests
         Assert.Null(Forms("File", 200));
         Assert.Equal(
             ["Items.Bytes", "Items.Case", "Items.Derived", "Items.Dictionary", "Items.File", "Items.Inherited", "Items.Lists",
-             "Items.NumberEnum", "Items.Opened", "Items.OptionalOnly", "Items.Same", "Items.TextEnum", "Items.TwoUnsealed"],
+             "Items.NumberEnum", "Items.Opened", "Items.OptionalOnly", "Items.Same", "Items.TextEnum", "Items.TwoDerived"],
             Warned());
 
         // The forms by the names the client gives their types.
@@ -188,13 +194,25 @@ public sealed class BodyFormTests
         Assert.StartsWith("status 400 declares different bodies (List<int>, int[]) that a client cannot tell apart", Message("Items.Lists"), StringComparison.Ordinal);
         Assert.StartsWith("status 400 declares different bodies (byte[], string) that a client cannot tell apart", Message("Items.Bytes"), StringComparison.Ordinal);
         Assert.StartsWith("status 400 declares different bodies (Dictionary<string, int>, Other) that a client cannot tell apart", Message("Items.Dictionary"), StringComparison.Ordinal);
-        Assert.Contains("not sealed", Message("Items.TwoUnsealed"), StringComparison.Ordinal);
+        Assert.EndsWith(
+            "Parent has the derived type Child, which may carry any member. Mother has the derived type Son, which may carry any member.",
+            Message("Items.TwoDerived"), StringComparison.Ordinal);
     }
 
     [Fact]
     public void One_Type_That_Is_Not_Sealed_Is_Told_Apart_From_A_Sealed_One()
         // Other is sealed, so no body of it has why; Unsealed always writes it.
         => Assert.Equal("Unsealed:member why, Other:member reason", Forms("OneUnsealed", 400));
+
+    [Fact]
+    public void Two_Types_That_Are_Not_Sealed_Without_Derived_Types_Are_Told_Apart()
+        // ADR 0038, addendum: no type of the source derives from either, so no body of one has the other's member.
+        => Assert.Equal("Unsealed:member why, LooseEnd:member tag", Forms("TwoUnsealed", 400));
+
+    [Fact]
+    public void A_Type_With_A_Derived_Type_Is_Told_Apart_From_A_Closed_One_By_Its_Own_Member()
+        // A Child is a Parent, and has its kin: tested first by the kin, which Unsealed, closed, lacks.
+        => Assert.Equal("Parent:member kin, Unsealed:member why", Forms("OneDerived", 400));
 
     [Fact]
     public void A_Member_Left_Out_When_Default_Is_Not_Always_Written()
