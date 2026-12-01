@@ -43,9 +43,13 @@ jobs:
             projects: >-
               tests/SignWeave.Roslyn.Tests
               tests/SignWeave.Cli.Tests
-              tests/SignWeave.Build.Tests
               tests/SignWeave.Config.Tests
               tests/SampleBackend.Tests
+          # The build task's tests pack SignWeave.Build and run real builds of consumers, one
+          # of them about thirty in a row; on their own they are the longest job (#279).
+          - shard: build
+            projects: >-
+              tests/SignWeave.Build.Tests
     steps:
       - uses: actions/checkout@v4
 
