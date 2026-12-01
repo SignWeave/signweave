@@ -10,8 +10,9 @@ namespace SignWeave.Generators.DotNet.Emitters;
 /// </summary>
 internal static class FileResponseEmitter
 {
+    /// <summary>A client with downloads, or with a body nobody declares, which may be a file (#267).</summary>
     public static bool IsNeeded(Model model)
-        => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(resp => resp.BodyTypes.Any(t => t is BinaryRef))));
+        => model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(resp => resp.BodyTypes.Any(t => t is BinaryRef) || RestClientEmitter.HandsOutUntyped(resp, op))));
 
     public static EmittedFile Emit(GeneratorOptions options)
     {
@@ -62,6 +63,37 @@ internal static class FileResponseEmitter
                 internal static async global::System.Threading.Tasks.Task<FileResponse> ReadAsync(global::System.Net.Http.HttpResponseMessage response)
                     => new FileResponse(response, await response.Content.ReadAsStreamAsync().ConfigureAwait(false));
 
+                /// <summary>
+                /// The file of a body nobody declares (#267): null, with the response disposed, where a
+                /// body without a length ends before its first byte. Only that first read is awaited.
+                /// </summary>
+                internal static async global::System.Threading.Tasks.Task<FileResponse?> ReadNonEmptyAsync(global::System.Net.Http.HttpResponseMessage response, global::System.Threading.CancellationToken ct)
+                {
+                    var content = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                    if (response.Content.Headers.ContentLength is not null)
+                        return new FileResponse(response, content);
+                    var first = new byte[8192];
+                    int read;
+                    using (ct.Register(response.Dispose))
+                    {
+                        try
+                        {
+                            read = await content.ReadAsync(first, 0, first.Length, ct).ConfigureAwait(false);
+                        }
+                        catch (global::System.Exception) when (ct.IsCancellationRequested)
+                        {
+                            throw new global::System.OperationCanceledException(ct);
+                        }
+                    }
+                    if (read == 0)
+                    {
+                        content.Dispose();
+                        response.Dispose();
+                        return null;
+                    }
+                    return new FileResponse(response, new StartedStream(first, read, content));
+                }
+
                 /// <inheritdoc />
                 public void Dispose()
                 {
@@ -74,6 +106,57 @@ internal static class FileResponseEmitter
                 {
                     Dispose();
                     return default;
+                }
+
+                /// <summary>A body whose first bytes have been read already, followed by the rest of it.</summary>
+                private sealed class StartedStream : global::System.IO.Stream
+                {
+                    private readonly byte[] _first;
+                    private readonly int _count;
+                    private readonly global::System.IO.Stream _rest;
+                    private int _offset;
+
+                    public StartedStream(byte[] first, int count, global::System.IO.Stream rest)
+                    {
+                        _first = first;
+                        _count = count;
+                        _rest = rest;
+                    }
+
+                    public override bool CanRead => true;
+                    public override bool CanSeek => false;
+                    public override bool CanWrite => false;
+                    public override long Length => throw new global::System.NotSupportedException();
+                    public override long Position { get => throw new global::System.NotSupportedException(); set => throw new global::System.NotSupportedException(); }
+
+                    public override int Read(byte[] buffer, int offset, int count)
+                        => _offset < _count ? TakeFirst(buffer, offset, count) : _rest.Read(buffer, offset, count);
+
+                    public override global::System.Threading.Tasks.Task<int> ReadAsync(byte[] buffer, int offset, int count, global::System.Threading.CancellationToken cancellationToken)
+                        => _offset < _count ? global::System.Threading.Tasks.Task.FromResult(TakeFirst(buffer, offset, count)) : _rest.ReadAsync(buffer, offset, count, cancellationToken);
+
+                    private int TakeFirst(byte[] buffer, int offset, int count)
+                    {
+                        var taken = global::System.Math.Min(count, _count - _offset);
+                        global::System.Array.Copy(_first, _offset, buffer, offset, taken);
+                        _offset += taken;
+                        return taken;
+                    }
+
+                    public override void Flush()
+                    {
+                    }
+
+                    public override long Seek(long offset, global::System.IO.SeekOrigin origin) => throw new global::System.NotSupportedException();
+                    public override void SetLength(long value) => throw new global::System.NotSupportedException();
+                    public override void Write(byte[] buffer, int offset, int count) => throw new global::System.NotSupportedException();
+
+                    protected override void Dispose(bool disposing)
+                    {
+                        if (disposing)
+                            _rest.Dispose();
+                        base.Dispose(disposing);
+                    }
                 }
             }
 

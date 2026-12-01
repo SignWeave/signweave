@@ -70,6 +70,8 @@ public static async Task<string> SaveExportAsync(INotebookClient client, string 
 
 Content types come from `[ProducesResponseType(…, "image/png")]` or `[Produces("text/csv")]`; otherwise a file is `application/octet-stream`. A `byte[]` body stays JSON: System.Text.Json writes it as a Base64 string, which is a `string` in TypeScript and a `byte[]` in .NET. A `byte[]` form field is sent as its Base64 text, which form binding reads.
 
+**A file from an action that does not say so** (`IActionResult Export() => File(bytes, "application/pdf", "a.pdf")`, warning `SW2006`) arrives as well: such an action's body is handed out untyped, and a body that is neither JSON nor text is the same `FileResponse`, as `unknown` in TypeScript and `object` in .NET ([A body nobody declares](responses.md#a-body-nobody-declares)). Check for it with `isFileResponse(body)` of the TypeScript runtime, which a parsed JSON object with a `fileName` does not pass ([A body nobody declares](responses.md#a-body-nobody-declares) has the example), and with `Value is FileResponse file` in .NET, where you dispose it. For the typed form, return a file result type (`FileContentResult`, `FileStreamResult`, `TypedResults.File`) or declare it: `[ProducesResponseType(typeof(FileContentResult), 200, "application/pdf")]`.
+
 **Cross-origin frontends** can read the file name only if the backend exposes the header: `policy.WithExposedHeaders("Content-Disposition")`. Without it, `fileName` is `undefined`.
 
 ## File uploads

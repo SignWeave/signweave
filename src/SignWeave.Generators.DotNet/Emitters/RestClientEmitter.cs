@@ -168,6 +168,10 @@ internal static class RestClientEmitter
             AppendTryReadJson(sb);
         if (resource.Operations.Any(HasStatusResult))
             AppendReadUnexpectedJson(sb);
+        if (resource.Operations.Any(op => op.Responses.Any(r => HandsOutUntyped(r, op))))
+            AppendReadUntyped(sb);
+        if (resource.Operations.Any(HandsOutResponse))
+            AppendReadText(sb);
         foreach (var op in resource.Operations.Where(HasStatusResult))
         {
             foreach (var resp in op.Responses)
@@ -389,6 +393,103 @@ internal static class RestClientEmitter
             """);
     }
 
+    /// <summary>The reader of a body nobody declares (#241, #267), emitted into each client class that has one.</summary>
+    private static void AppendReadUntyped(StringBuilder sb)
+    {
+        sb.AppendLine("""
+                /// <summary>
+                /// Reads a body of a type the operation does not declare, by its content type, and disposes
+                /// the response unless it hands it out as a file:
+                /// <list type="bullet">
+                ///   <item>no body (204, 205, 304, or a length of 0 without a text or JSON type): null;</item>
+                ///   <item>an event stream (text/event-stream): null, not read, since it may never end;</item>
+                ///   <item>JSON: a JsonElement, the JSON null included; an empty body is null. JSON that does
+                ///   not parse throws a JsonException, as for a declared success body; where lenient (an
+                ///   error arm) it is null;</item>
+                ///   <item>text (text/*): a string, decoded with the charset the content type names;</item>
+                ///   <item>anything else, a response without a content type included: a FileResponse, which
+                ///   owns the response; without a length only when a first byte arrives, and nothing more
+                ///   is read before it is handed out.</item>
+                /// </list>
+                /// The token cancels reading the body as well.
+                /// </summary>
+                private static async global::System.Threading.Tasks.Task<object?> ReadUntypedAsync(global::System.Net.Http.HttpResponseMessage response, bool lenient, global::System.Threading.CancellationToken ct)
+                {
+                    var content = response.Content;
+                    var mediaType = content?.Headers.ContentType?.MediaType;
+                    var status = (int)response.StatusCode;
+                    if (content is null || status == 204 || status == 205 || status == 304
+                        || string.Equals(mediaType, "text/event-stream", global::System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        response.Dispose();
+                        return null;
+                    }
+                    var isJson = mediaType is not null
+                        && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                            || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+                    if (isJson || (mediaType is not null && mediaType.StartsWith("text/", global::System.StringComparison.OrdinalIgnoreCase)))
+                    {
+                        string text;
+                        using (response)
+                            text = await ReadTextAsync(response, ct).ConfigureAwait(false);
+                        if (!isJson)
+                            return text;
+                        if (text.Length == 0)
+                            return null;
+                        try
+                        {
+                            using var document = global::System.Text.Json.JsonDocument.Parse(text);
+                            return document.RootElement.Clone();
+                        }
+                        catch (global::System.Text.Json.JsonException) when (lenient)
+                        {
+                            return null;
+                        }
+                    }
+                    if (content.Headers.ContentLength == 0)
+                    {
+                        response.Dispose();
+                        return null;
+                    }
+                    return await FileResponse.ReadNonEmptyAsync(response, ct).ConfigureAwait(false);
+                }
+
+            """);
+    }
+
+    /// <summary>
+    /// The reader of a body's text for an operation sent with <c>ResponseHeadersRead</c> (#267):
+    /// <c>HttpClient.Timeout</c> ends with the headers, so the token has to end the read.
+    /// </summary>
+    private static void AppendReadText(StringBuilder sb)
+    {
+        sb.AppendLine("""
+                /// <summary>
+                /// The body as text, for a response whose headers alone were awaited. The token cancels the
+                /// read: with an overload that takes it where there is one, else by disposing the response.
+                /// </summary>
+                private static async global::System.Threading.Tasks.Task<string> ReadTextAsync(global::System.Net.Http.HttpResponseMessage response, global::System.Threading.CancellationToken ct)
+                {
+            #if NET5_0_OR_GREATER
+                    return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            #else
+                    using (ct.Register(response.Dispose))
+                    {
+                        try
+                        {
+                            return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        }
+                        catch (global::System.Exception) when (ct.IsCancellationRequested)
+                        {
+                            throw new global::System.OperationCanceledException(ct);
+                        }
+                    }
+            #endif
+                }
+
+            """);
+    }
+
     private static void AppendMethodBody(
         StringBuilder sb, RestResource resource, RestOperation op, Model model, TypeNameResolver typeNames, ISet<string> pathChecks)
     {
@@ -425,15 +526,19 @@ internal static class RestClientEmitter
             sb.AppendLine($"        var {url} = {names.Path};");
         }
 
-        // A file is streamed: the response is handed over once its headers are in (ADR 0026).
-        var completion = HasBinary(op) ? ", global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead" : "";
+        // A file is streamed: the response is handed over once its headers are in (ADR 0026), and
+        // so is a body nobody declares, which may be one (#267). A success without a body is not
+        // read at all: it may be a stream that never ends (#268).
+        var handsOut = HandsOutResponse(op);
+        var completion = handsOut ? ", global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead" : "";
         // The header parameters (#240) are set on the request once it exists, before it is sent.
         var headerParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Header).ToList();
         var headers = new StringBuilder();
         foreach (var h in headerParams)
             AppendHeader(headers, names, h, model, pathChecks);
         var send = $"{headers}        if (this._requests is not null)\n            await this._requests.PrepareAsync({request}, {ct}).ConfigureAwait(false);\n"
-            + $"        var {response} = await {http}.SendAsync({request}{completion}, {ct}).ConfigureAwait(false);";
+            // The response is disposed on every path, unless the method hands it out (#267).
+            + $"        {(handsOut ? "" : "using ")}var {response} = await {http}.SendAsync({request}{completion}, {ct}).ConfigureAwait(false);";
         switch (op.Method)
         {
             // A JSON body on a method that usually has none (#172): the action reads it all the
@@ -507,10 +612,31 @@ internal static class RestClientEmitter
                 sb.AppendLine($"        if ((int){response}.StatusCode == {resp.StatusCode}) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}"
                     + $"(await FileResponse.ReadAsync({response}).ConfigureAwait(false));");
             }
-            sb.AppendLine($"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
+            // A body nobody declares (#241, #267), read by its content type: the reader disposes
+            // the response unless it hands it out as a file.
+            foreach (var resp in op.Responses.Where(r => HandsOutUntyped(r, op)))
+            {
+                sb.AppendLine($"        if ((int){response}.StatusCode == {resp.StatusCode}) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}"
+                    + $"(await ReadUntypedAsync({response}, lenient: {(IsLenientErrorArm(resp) ? "true" : "false")}, {ct}).ConfigureAwait(false));");
+            }
+            // Every other path disposes the response.
+            if (handsOut)
+                sb.AppendLine($"        using var {names.Owned} = {response};");
+            // An arm without a body reads none (#267); neither does a 204 that is the null of an arm (#246).
+            foreach (var resp in op.Responses.Where(r => !IsBinary(r) && IsBodyless(r, op)))
+            {
+                sb.AppendLine($"        if ((int){response}.StatusCode == {resp.StatusCode}) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}"
+                    + (resp.BodyTypes.Count == 0 ? "();" : "(null);"));
+            }
+            foreach (var resp in op.Responses.Where(r => AnswersNullWith204(r, op)))
+                sb.AppendLine($"        if ((int){response}.StatusCode == 204) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}(null);");
+            // After ResponseHeadersRead the token has to end the read (#267).
+            sb.AppendLine(handsOut
+                ? $"        var {text} = await ReadTextAsync({response}, {ct}).ConfigureAwait(false);"
+                : $"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
             sb.AppendLine($"        return (int){response}.StatusCode switch");
             sb.AppendLine("        {");
-            foreach (var resp in op.Responses.Where(r => !IsBinary(r)))
+            foreach (var resp in op.Responses.Where(r => !IsBinary(r) && !HandsOutUntyped(r, op) && !IsBodyless(r, op)))
             {
                 var caseName = StatusCodeToCaseName(resp.StatusCode);
                 if (FormsOf(resp) is not null)
@@ -523,12 +649,6 @@ internal static class RestClientEmitter
                 {
                     // A string of an error arm is the text or a JSON string, as the content type says (#232).
                     sb.Append($"TryReadString({response}, {text}, {json})");
-                }
-                else if (IsLenientErrorArm(resp) && resp.BodyTypes is [PrimitiveRef { Kind: PrimitiveKind.Object }])
-                {
-                    // A body of a type nobody declares (#241): the JSON where the response is
-                    // JSON (a JsonElement), else its text.
-                    sb.Append($"TryReadJson<object>({response}, {text}, {json}) ?? ({text}.Length == 0 ? null : {text})");
                 }
                 else if (IsLenientErrorArm(resp) && HasTextAmongBodies(resp))
                 {
@@ -548,10 +668,6 @@ internal static class RestClientEmitter
                     sb.Append(SuccessValue(resp, model, typeNames, response, text, json));
                 }
                 sb.AppendLine("),");
-
-                // A null the server answers with 204 is the null of the arm that may be null (#246).
-                if (AnswersNullWith204(resp, op))
-                    sb.AppendLine($"            204 => new {unionName}.{caseName}(null),");
             }
             // The catch-all case: the text, and the parsed JSON when the response is JSON (#195).
             sb.AppendLine($"            _ => new {unionName}.Unexpected((int){response}.StatusCode, {text}) {{ Json = ReadUnexpectedJson({response}, {text}) }},");
@@ -559,18 +675,31 @@ internal static class RestClientEmitter
         }
         else
         {
-            // Single-status: keep original EnsureSuccessStatusCode + deserialization shape.
+            // Single-status: keep original EnsureSuccessStatusCode + deserialization shape. A
+            // response the method would hand out is disposed where it throws instead (#267).
+            if (handsOut)
+                sb.AppendLine($"        if (!{response}.IsSuccessStatusCode) {response}.Dispose();");
             sb.AppendLine($"        {response}.EnsureSuccessStatusCode();");
 
             var returnType = BuildReturnType(op, typeNames, resource);
             if (returnType == "global::System.Threading.Tasks.Task")
             {
-                // Void return — nothing more to do.
+                // Void return: nothing is read, and the response is disposed (#267).
             }
             else if (IsBinary(op.Responses[0]))
             {
                 // A file: the caller streams and disposes it (ADR 0026).
                 sb.AppendLine($"        return await FileResponse.ReadAsync({response}).ConfigureAwait(false);");
+            }
+            else if (HandsOutUntyped(op.Responses[0], op))
+            {
+                // A body nobody declares (#267): JSON, text or a file, by its content type.
+                sb.AppendLine($"        return await ReadUntypedAsync({response}, lenient: false, {ct}).ConfigureAwait(false);");
+            }
+            else if (HasUntypedBody(op.Responses[0]))
+            {
+                // HEAD: no body, whatever the headers say.
+                sb.AppendLine("        return null;");
             }
             else if (op.Responses[0].IsBodyOptional || op.Responses[0].IsBodyNullable || IsStringArm(op.Responses[0]))
             {
@@ -1271,10 +1400,19 @@ internal static class RestClientEmitter
                   .Append(string.Join(", ", FormMembers(forms, caseName, typeNames).Select(m => $"{m.Type}? {m.Name} = null")))
                   .Append(") : ").Append(unionName).AppendLine(";");
             else if (resp.BodyTypes.Count > 0)
+            {
+                if (ReadsUntyped(resp))
+                {
+                    // A body nobody declares (#267): what it can hold.
+                    sb.AppendLine("    /// <param name=\"Value\">The body, which the operation does not declare, by its content type: a <c>JsonElement</c> for JSON "
+                        + "(the JSON null included), a <c>string</c> for text, a <c>FileResponse</c> for anything else, which the caller disposes; "
+                        + "null where the response has none.</param>");
+                }
                 sb.Append("    public sealed record ").Append(caseName).Append('(')
                   // An error arm's value is nullable as well (ADR 0027): the response may not carry the JSON.
                   .Append(BodyTypeExpression(resp, typeNames)).Append(resp.IsBodyOptional || resp.IsBodyNullable || IsLenientErrorArm(resp) ? "?" : "")
                   .Append(" Value) : ").Append(unionName).AppendLine(";");
+            }
             else
                 sb.Append("    public sealed record ").Append(caseName).Append(" : ").Append(unionName).AppendLine(";");
         }
@@ -1310,6 +1448,7 @@ internal static class RestClientEmitter
     /// </summary>
     private static string BodyTypeExpression(RestResponse response, TypeNameResolver typeNames)
         => IsBinary(response) ? "FileResponse"
+            : ReadsUntyped(response) ? "object"
             : response.BodyTypes.Count == 1
                 ? CSharpTypeRenderer.Render(response.BodyTypes[0], typeNames)
                 : "global::System.Text.Json.JsonElement";
@@ -1345,7 +1484,36 @@ internal static class RestClientEmitter
         => response.BodyTypes.Count > 1 && response.BodyTypes.Any(t => t is PrimitiveRef { Kind: PrimitiveKind.String or PrimitiveKind.Object });
 
     private static bool HasLenientErrorArm(RestResource resource, bool withStringBody)
-        => resource.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(arm => IsLenientErrorArm(arm) && FormsOf(arm) is null && HasStringBody(arm) == withStringBody));
+        => resource.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(arm => IsLenientErrorArm(arm) && FormsOf(arm) is null && !HasUntypedBody(arm) && HasStringBody(arm) == withStringBody));
+
+    /// <summary>
+    /// An arm whose body nobody declares (<c>object?</c>): the placeholder of an untyped result
+    /// (#267) and the value of a result class such as <c>OkObjectResult</c> or
+    /// <c>BadRequestObjectResult</c> (#241). A success body declared as <c>object</c>, which has
+    /// to be there, is JSON as declared.
+    /// </summary>
+    internal static bool HasUntypedBody(RestResponse response)
+        => response.BodyTypes is [PrimitiveRef { Kind: PrimitiveKind.Object }] && (response.IsBodyOptional || response.StatusCode is < 200 or >= 300);
+
+    /// <summary>An untyped body the method reads and hands out (<c>ReadUntypedAsync</c>); a HEAD response has none.</summary>
+    internal static bool HandsOutUntyped(RestResponse response, RestOperation op)
+        => ReadsUntyped(response) && op.Method != RestMethod.Head;
+
+    /// <summary>
+    /// An arm read by its content type (<c>ReadUntypedAsync</c>): one whose body nobody declares,
+    /// and one of several bodies of which one nobody declares, which no client tells apart (#267).
+    /// Its value is an <c>object?</c>.
+    /// </summary>
+    internal static bool ReadsUntyped(RestResponse response)
+        => HasUntypedBody(response)
+            || (response.BodyTypes.Count > 1 && FormsOf(response) is null && !IsBinary(response) && response.BodyTypes.Any(t => t is PrimitiveRef { Kind: PrimitiveKind.Object }));
+
+    /// <summary>Whether some path of the method hands the response out: a file, or an untyped body that may be one.</summary>
+    private static bool HandsOutResponse(RestOperation op) => HasBinary(op) || op.Responses.Any(r => HandsOutUntyped(r, op));
+
+    /// <summary>An arm the method reads no body for: one without a body, and an untyped body of a HEAD request.</summary>
+    private static bool IsBodyless(RestResponse response, RestOperation op)
+        => response.BodyTypes.Count == 0 || (ReadsUntyped(response) && op.Method == RestMethod.Head);
 
     private static bool HasBinary(RestOperation op) => op.Responses.Any(IsBinary);
 

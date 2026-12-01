@@ -1576,4 +1576,158 @@ internal static class InlineBackends
             [HttpGet("made")] public string[] Made(Made made, int n) => [$"Made {made?.Name} {n}"];
         }
         """;
+
+    /// <summary>
+    /// #267: actions whose success body nobody declares (<c>IActionResult</c>, a result class with
+    /// a value), and arms declared without a body that the server answers with one all the same.
+    /// </summary>
+    public const string UnknownBodies = """
+        using System.Text;
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        public record Item(int Id, string Name);
+
+        /// <summary>A body without a Content-Type.</summary>
+        public sealed class RawResult : IActionResult
+        {
+            public Task ExecuteResultAsync(ActionContext context) => context.HttpContext.Response.Body.WriteAsync(new byte[] { 1, 2, 3 }).AsTask();
+        }
+
+        /// <summary>Server-sent events that never end.</summary>
+        public sealed class EventsResult : IActionResult
+        {
+            public async Task ExecuteResultAsync(ActionContext context)
+            {
+                var response = context.HttpContext.Response;
+                response.ContentType = "text/event-stream";
+                try
+                {
+                    while (true)
+                    {
+                        await response.WriteAsync("data: tick\n\n", context.HttpContext.RequestAborted);
+                        await response.Body.FlushAsync(context.HttpContext.RequestAborted);
+                        await Task.Delay(50, context.HttpContext.RequestAborted);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+        }
+
+        /// <summary>A response whose headers are sent without a Content-Type, and then no byte.</summary>
+        public sealed class StartedEmptyResult : IActionResult
+        {
+            public Task ExecuteResultAsync(ActionContext context) => context.HttpContext.Response.StartAsync();
+        }
+
+        /// <summary>
+        /// A file whose first part arrives at once and whose rest only after a long while, or a
+        /// text that never ends, with the given status and content type.
+        /// </summary>
+        public sealed class SlowResult(int status, string contentType, bool endless) : IActionResult
+        {
+            public async Task ExecuteResultAsync(ActionContext context)
+            {
+                var response = context.HttpContext.Response;
+                response.StatusCode = status;
+                response.ContentType = contentType;
+                try
+                {
+                    await response.Body.WriteAsync(new byte[64 * 1024], context.HttpContext.RequestAborted);
+                    await response.Body.FlushAsync(context.HttpContext.RequestAborted);
+                    do
+                    {
+                        await Task.Delay(endless ? 50 : 30_000, context.HttpContext.RequestAborted);
+                        await response.Body.WriteAsync(new byte[] { 0x41 }, context.HttpContext.RequestAborted);
+                        await response.Body.FlushAsync(context.HttpContext.RequestAborted);
+                    }
+                    while (endless);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+        }
+
+        [ApiController, Route("api/unknown")]
+        public class UnknownController : ControllerBase
+        {
+            // A status only the action knows, and never a body (#267): no untyped body.
+            [HttpGet("status")] public StatusCodeResult Status() => StatusCode(202);
+            [HttpGet("started-empty")] public IActionResult StartedEmpty() => new StartedEmptyResult();
+            [HttpGet("csv")] public IActionResult Csv() => Content("a,b\n1,2\n", "text/csv");
+            [HttpGet("html")] public IActionResult Html() => Content("<p>x</p>", "text/html");
+            [HttpGet("slow")] public IActionResult Slow() => new SlowResult(200, "application/octet-stream", endless: false);
+
+            // A body that never ends, on a declared error status and on one nobody declares,
+            // of an untyped and of a typed operation.
+            [HttpGet("endless"), ProducesResponseType<Item>(404)]
+            public IActionResult Endless(int code) => new SlowResult(code, "application/json", endless: true);
+            [HttpGet("endless-typed")]
+            public async Task<Microsoft.AspNetCore.Http.HttpResults.Results<Microsoft.AspNetCore.Http.HttpResults.Ok<Item>, Microsoft.AspNetCore.Http.HttpResults.NotFound<Item>>> EndlessTyped(int code)
+            {
+                await new SlowResult(code, "application/json", endless: true).ExecuteResultAsync(ControllerContext);
+                return TypedResults.NotFound(new Item(0, "never"));
+            }
+
+            private static readonly byte[] Pdf = [0x25, 0x50, 0x44, 0x46, 0x2D, 0x00, 0xFF, 0x0A];
+
+            [HttpGet("json")] public IActionResult Json() => Ok(new Item(1, "one"));
+            [HttpGet("text")] public IActionResult Text() => Ok("plain");
+            [HttpGet("empty-text")] public IActionResult EmptyText() => Content("", "text/plain");
+            [HttpGet("latin")] public IActionResult Latin() => Content("Grüße", "text/plain", Encoding.Latin1);
+            [HttpGet("pdf")] public IActionResult File() => File(Pdf, "application/pdf", "report.pdf");
+            [HttpGet("octets")] public async Task<IActionResult> Octets() { await Task.Yield(); return File(new byte[] { 1, 2, 3 }, "application/octet-stream"); }
+            [HttpGet("none")] public IActionResult None() => NoContent();
+            [HttpGet("empty")] public IActionResult Empty() => Ok();
+            [HttpGet("null")] public IActionResult Null() => Content("null", "application/json");
+            [HttpGet("broken")] public IActionResult Broken() => Content("{oops", "application/json");
+            [HttpGet("raw")] public IActionResult Raw() => new RawResult();
+            [HttpGet("events")] public IActionResult Events() => new EventsResult();
+            [HttpHead("head")] public IActionResult Head() => File(Pdf, "application/pdf", "report.pdf");
+            [HttpGet("result")] public IResult Result() => Results.Ok(new Item(2, "two"));
+
+            // A result class with a value on a success status, and on an error status.
+            [HttpPost("created")] public CreatedResult Created() => Created("/api/unknown/json", new Item(3, "three"));
+            [HttpGet("accepted")] public AcceptedResult Accepted() => Accepted(new Item(4, "four"));
+            [HttpGet("refused")] public BadRequestObjectResult Refused() => BadRequest("no");
+            [HttpGet("taken")] public ConflictObjectResult Taken() => new(new System.IO.MemoryStream(Pdf)) { ContentTypes = { "application/pdf" } };
+
+            // The status declared, the body not: the server answers with one all the same.
+            [HttpPost("made"), ProducesResponseType(201), ProducesResponseType(typeof(void), 404)]
+            public IActionResult Made(int id) => id == 0 ? NotFound() : Created("/api/unknown/json", new Item(id, "made"));
+            [HttpPost("touched"), ProducesResponseType(200)] public IActionResult Touched() => Ok(new Item(5, "touched"));
+        }
+        """;
+
+    /// <summary>
+    /// #267: an error status whose value nobody declares, next to a global body for the same
+    /// status. The arm has both bodies, which a client cannot tell apart.
+    /// </summary>
+    public const string UnknownBesideGlobal = """
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public sealed record ErrorInfo(string Code);
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+                => services.Configure<MvcOptions>(options => options.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(400)));
+        }
+
+        [ApiController, Route("api/refusals")]
+        public class RefusalsController : ControllerBase
+        {
+            [HttpGet("file")] public BadRequestObjectResult File() => new(new System.IO.MemoryStream([0x25, 0x50, 0x44, 0x46, 0x00, 0xFF])) { ContentTypes = { "application/pdf" } };
+            [HttpGet("text")] public BadRequestObjectResult Text() => BadRequest("no");
+            [HttpGet("error")] public BadRequestObjectResult Error() => BadRequest(new ErrorInfo("taken"));
+        }
+        """;
 }

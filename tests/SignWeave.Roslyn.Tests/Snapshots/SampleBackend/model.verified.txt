@@ -2812,8 +2812,18 @@
           Responses: [
             {
               StatusCode: 200,
-              IsBodyOptional: false,
-              IsBodyNullable: false
+              BodyTypes: [
+                {
+                  $type: PrimitiveRef,
+                  Kind: Object
+                }
+              ],
+              IsBodyOptional: true,
+              IsBodyNullable: false,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: Object
+              }
             }
           ],
           XmlDoc: A bodyless single-response action: 204 for known, 404 otherwise. The generated TypeScript method must throw on the 404 rather than return as if it succeeded.,

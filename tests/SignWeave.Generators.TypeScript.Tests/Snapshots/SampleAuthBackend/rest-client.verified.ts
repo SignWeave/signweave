@@ -2,11 +2,11 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { HttpAdapter, RequestOptions } from "./runtime/http-adapter";
-import { jsonBody, readUnexpected, tryReadJson } from "./runtime/http-adapter";
+import { discardBody, jsonBody, readUnexpected, tryReadJson, untypedBody } from "./runtime/http-adapter";
 import type { LoginRequest, LoginResponse, Notification, ValidationProblemDetails } from "./schema";
 
 export interface AuthClient {
-    expire(options?: RequestOptions): Promise<{ status: 200; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
+    expire(options?: RequestOptions): Promise<{ status: 200; body?: unknown; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
     /** Signs in. Anonymous: a wrong password is this action's own 401, which the client hands to the caller, not a session that has ended. */
     login(body: LoginRequest, options?: RequestOptions): Promise<{ status: 200; body: LoginResponse; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
@@ -16,7 +16,7 @@ const operation$auth$login = Object.freeze({ controller: "auth", action: "login"
 
 export function createAuthClient(adapter: HttpAdapter): AuthClient {
     return {
-        async expire(options?: RequestOptions): Promise<{ status: 200; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
+        async expire(options?: RequestOptions): Promise<{ status: 200; body?: unknown; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 operation: operation$auth$expire,
                 method: "POST",
@@ -24,8 +24,8 @@ export function createAuthClient(adapter: HttpAdapter): AuthClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
-                case 200: return { status: 200 };
-                case 401: return { status: 401 };
+                case 200: { const __body = await untypedBody(response, false); return __body === undefined ? { status: 200 } : { status: 200, body: __body }; }
+                case 401: discardBody(response); return { status: 401 };
                 default: return readUnexpected(response);
             }
         },
@@ -41,7 +41,7 @@ export function createAuthClient(adapter: HttpAdapter): AuthClient {
             switch (response.status) {
                 case 200: return { status: 200, body: jsonBody<LoginResponse>(response, await response.text()) };
                 case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
-                case 401: return { status: 401 };
+                case 401: discardBody(response); return { status: 401 };
                 default: return readUnexpected(response);
             }
         },
@@ -65,7 +65,7 @@ export function createNotificationsClient(adapter: HttpAdapter): NotificationsCl
             });
             switch (response.status) {
                 case 200: return { status: 200, body: jsonBody<Notification[]>(response, await response.text()) };
-                case 401: return { status: 401 };
+                case 401: discardBody(response); return { status: 401 };
                 default: return readUnexpected(response);
             }
         },

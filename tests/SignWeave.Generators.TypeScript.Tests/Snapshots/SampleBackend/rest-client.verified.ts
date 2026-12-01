@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { FileResponse, HttpAdapter, RequestOptions } from "./runtime/http-adapter";
-import { ApiError, fileResponse, jsonBody, hasPathValue, pathRest, pathSegment, readUnexpected, tryReadJson, tryReadString } from "./runtime/http-adapter";
+import { ApiError, fileResponse, jsonBody, hasPathValue, pathRest, pathSegment, readUnexpected, tryReadJson, tryReadString, untypedBody } from "./runtime/http-adapter";
 import type { CancelOrderRequest, CrossProjectPing, EnumWire, HttpValidationProblemDetails, ItemDto, Order, Page, PlaceOrderRequest, ProblemDetails, RestaurantDetails, RestaurantSummary, UploadReceipt, ValidationProblemDetails } from "./schema";
 
 export interface FilesClient {
@@ -219,7 +219,7 @@ export interface PingClient {
     /** The same enum value in each wire form the server can produce (see `PingController.EnumWire`). An ActionResult, so the MVC formatter writes it with the AddJsonOptions settings. */
     enumWire(options?: RequestOptions): Promise<EnumWire>;
     /** A bodyless single-response action: 204 for known, 404 otherwise. The generated TypeScript method must throw on the 404 rather than return as if it succeeded. */
-    forget(id: string, options?: RequestOptions): Promise<void>;
+    forget(id: string, options?: RequestOptions): Promise<unknown>;
     /** An optional placeholder: echoes its value, or none when the client leaves the segment out. */
     maybe(id?: string | null, options?: RequestOptions): Promise<CrossProjectPing>;
     /** Returns a cross-project DTO to verify owned-assembly extraction. */
@@ -257,7 +257,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
             return jsonBody<EnumWire>(response, await response.text());
         },
-        async forget(id: string, options?: RequestOptions): Promise<void> {
+        async forget(id: string, options?: RequestOptions): Promise<unknown> {
             const response = await adapter.request({
                 operation: operation$ping$forget,
                 method: "DELETE",
@@ -265,7 +265,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());
-            return;
+            return untypedBody(response, false);
         },
         async maybe(id?: string | null, options?: RequestOptions): Promise<CrossProjectPing> {
             const response = await adapter.request({

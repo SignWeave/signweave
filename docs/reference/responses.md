@@ -129,6 +129,53 @@ typed(id: number, options?: RequestOptions): Promise<Item | null>;
 - **A `string`:** an empty 200 is the empty string, nullable or not, because that is how a server writes `""` as text. So a backend without the no-content formatter cannot tell a null string from an empty one in `text/plain`, and neither can a client; with it, null is 204 and arrives as `null`.
 - **Optional and nullable are two things:** a body that may be absent because a second result has none (`Results<Ok<Item>, Ok>`) is `Item | undefined`, as before.
 
+## A body nobody declares
+
+An action that returns `IActionResult`, `ActionResult` or `IResult` without a success annotation, or a result class that carries a value (`OkObjectResult`, `CreatedResult`, `BadRequestObjectResult`), says nothing about the body it writes (warning `SW2006`). The client hands that body out untyped, as it arrives ([ADR 0019, addendum](../adr/0019-response-annotations.md)):
+
+<!-- illustration: an excerpt of generated types -->
+```ts
+export(options?: RequestOptions): Promise<unknown>;                    // the only arm: the body itself
+expire(options?: RequestOptions): Promise<
+    | { status: 200; body?: unknown; unexpected?: false }
+    | { status: 401; unexpected?: false }
+    | { status: number; body: string; json?: unknown; unexpected: true }>;
+```
+
+In .NET the method returns `Task<object?>`, or the case has `object? Value` (`Ok(object? Value)`). What the value is depends on the response's content type:
+
+| The response | TypeScript | .NET |
+|---|---|---|
+| JSON (`application/json`, `+json`) | the parsed value, the JSON `null` included | a `JsonElement` (`ValueKind.Null` for the JSON `null`) |
+| `text/*` | a `string` in the charset it names, `""` for an empty one | a `string` |
+| anything else, also no `Content-Type` | a [`FileResponse`](files.md#file-downloads) | a [`FileResponse`](files.md#file-downloads): dispose it |
+| no body: 204, an empty 200, a body without a `Content-Type` that ends before its first byte, `HEAD` | `undefined` | `null` |
+| an event stream (`text/event-stream`) | `undefined`: not read, the stream is let go of | `null`: not read, the response disposed |
+
+- **JSON that does not parse** is an error on a success status, as for a declared body (a `SyntaxError`, a `JsonException`), and no body on an error status.
+- **The type of the value is yours to check.** In TypeScript `isFileResponse` of the runtime tells a file from a parsed JSON object that has the same members; in .NET `Value is FileResponse file`, `Value is JsonElement json`, `Value is string text`. Read a `JsonElement` with the options the client deserializes with ([above](#an-arm-with-several-bodies)).
+
+  <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/files.ts#untyped-body -->
+  ```ts
+  export async function describeBody(body: unknown): Promise<string> {
+      // A file: the body of a file result, or a body nobody declares that is neither JSON nor text.
+      // A parsed JSON object with a fileName is none.
+      if (isFileResponse(body)) {
+          await body.stream().cancel();                   // only the headers were wanted
+          return `file ${body.fileName ?? "without a name"}`;
+      }
+      if (typeof body === "string") return `text of ${body.length} characters`;
+      return body === undefined ? "no body" : `JSON ${JSON.stringify(body)}`;
+  }
+  ```
+- **A file is handed out unread,** as a file result is: only the headers are awaited, and for a body without a `Content-Length` its first chunk, which tells a file from no body. A text is read whole: an untyped `text/plain` body that never ends never returns; consume such an endpoint outside the client, with `fetch` on its URL and the response's stream.
+- **Next to another body of its status** (a `BadRequestObjectResult` next to a [global](#one-error-body-for-the-whole-api) 400 type) the untyped body makes the arm one no client tells apart (`SW2004`): `body?: unknown`, `object? Value`, read the same way, so a JSON body of the other type arrives as parsed JSON (a `JsonElement`).
+- **A declared `object`** (`ActionResult<object>`, a return type `object`) is no untyped body: it names a type, JSON, and is read as JSON only. A text or a file such an action answers with makes the success arm throw (`SyntaxError`, `JsonException`). Declare what it writes, or return `IActionResult` to have it read by its content type.
+- **`StatusCodeResult`** (`StatusCode(202)`) never writes a body: its success has none, whatever status the action gives it.
+- **To get a typed body,** return a type that says it (`ActionResult<Item>`, `FileContentResult`, `Results<Ok<Item>, NotFound>`), or declare it: `[ProducesResponseType<Item>(200)]`, `[Produces(typeof(Item))]`. A status declared without a type (`[ProducesResponseType(201)]`) has no body.
+
+A body a method does not read is let go of: a body the server sends on an arm declared without one (the framework's `ProblemDetails` behind `[ProducesResponseType(typeof(void), 404)]`, a value behind `[ProducesResponseType(201)]`), and the body of a method without a result. TypeScript cancels it through the response's `body`, which an adapter on `fetch` has; .NET disposes the response.
+
 ## 401 and 403 from `[Authorize]`
 
 The authentication/authorization middleware answers before your action runs, so its 401 and 403 aren't in the action's `Results<…>`. SignWeave derives them from the same metadata ASP.NET evaluates, on the action, the controller and its base classes: `[Authorize]` and subclasses of `AuthorizeAttribute`, an attribute of your own that implements `IAuthorizeData`, and one that carries its requirements itself (`IAuthorizationRequirementData`).
@@ -416,10 +463,10 @@ public IActionResult Delete(Guid id) => ...;
 - **Where:** annotations on the action and on the controller (or its base classes) are read. For the same status, the action's annotation wins.
 - **Precedence over `Results<…>`:** for a status an annotation declares, the annotation replaces the arm from `Results<…>`.
 - **Untyped annotations:** a success status takes the declared return type. An error status takes `[ProducesErrorResponseType]`, otherwise `ProblemDetails` under `[ApiController]`.
-- **Untyped results:** `IActionResult`, `ActionResult` and `IResult` say nothing about success, so the client expects status 200 without a body (warning `SW2006`). An annotation for a success status replaces that 200: with `[ProducesResponseType<ItemDto>(201)]` the result has a 201 arm and no 200 arm. Annotations for error statuses alone leave it, and the warning.
+- **Untyped results:** `IActionResult`, `ActionResult` and `IResult` say nothing about success, so the client expects status 200 and hands out its body untyped ([A body nobody declares](#a-body-nobody-declares), warning `SW2006`). An annotation for a success status replaces that 200: with `[ProducesResponseType<ItemDto>(201)]` the result has a 201 arm and no 200 arm. Annotations for error statuses alone leave it, and the warning.
 - **A concrete MVC result class as the return type** is read for what the class fixes, never as a body of its own type:
   - **A fixed status and no value** (`OkResult`, `NoContentResult`, `EmptyResult`, `NotFoundResult`, `ConflictResult`, …): that status without a body. For an error status under `[ApiController]` the body is an optional `ProblemDetails`, which the framework writes into such a result.
-  - **A fixed status and a value the action hands it** (`OkObjectResult`, `CreatedResult`, `CreatedAtActionResult`, `AcceptedResult`, `NotFoundObjectResult`, …): that status, and the body is not known (warning `SW2006`) until an annotation declares it: `[ProducesResponseType<ItemDto>(201)]` on a `CreatedResult`. For an error status (`BadRequestObjectResult`, `NotFoundObjectResult`, `ConflictObjectResult`, …) the arm has the value as an untyped body (#241): `body?: unknown` in TypeScript, `object? Value` in .NET, which is the parsed JSON (a `JsonElement` in .NET) where the response is JSON and the text otherwise.
+  - **A fixed status and a value the action hands it** (`OkObjectResult`, `CreatedResult`, `CreatedAtActionResult`, `AcceptedResult`, `NotFoundObjectResult`, …): that status, with the value as an untyped body ([A body nobody declares](#a-body-nobody-declares), #241, #267): `body?: unknown` in TypeScript, `object? Value` in .NET, the parsed JSON, the text or a file, for a success status (`CreatedResult`) as for an error status (`BadRequestObjectResult`, `NotFoundObjectResult`, `ConflictObjectResult`, …). Warning `SW2006` reports it until an annotation declares it: `[ProducesResponseType<ItemDto>(201)]` on a `CreatedResult`.
   - **A status only the action's code knows** (`ObjectResult`, `JsonResult`, `ContentResult`, `StatusCodeResult`, a redirect, a result class of your own): an untyped result, as above.
 - **`[Produces(typeof(T))]` and `[Produces<T>]`** say what an untyped result writes on success, on the action or on the controller: `IActionResult` with `[Produces(typeof(ItemDto))]` has the body `ItemDto`. They change nothing for an action whose return type says its response (`ActionResult<T>`, `void`, `NoContentResult`): the server writes what the action returns, whatever the attribute names. `[ProducesResponseType]` for a success status wins over it. `[Produces("application/json")]` with content types alone declares nothing, and neither does one for a content type that is no JSON.
 - **Not read:** `[ProducesDefaultResponseType]` and API conventions.

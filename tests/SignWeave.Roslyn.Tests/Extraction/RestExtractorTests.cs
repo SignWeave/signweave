@@ -138,7 +138,7 @@ public sealed class RestExtractorTests
     }
 
     [Fact]
-    public void Untyped_IActionResult_Returns_200_With_Null_Type()
+    public void Untyped_IActionResult_Returns_200_With_An_Untyped_Body()
     {
         var resource = ExtractFirst("""
             using Microsoft.AspNetCore.Mvc;
@@ -153,7 +153,9 @@ public sealed class RestExtractorTests
         var op = Assert.Single(resource.Operations);
         var resp = Assert.Single(op.Responses);
         Assert.Equal(200, resp.StatusCode);
-        Assert.Null(resp.Type);
+        // A body of a type nobody declares (#267), which may be absent.
+        Assert.Equal(PrimitiveKind.Object, Assert.IsType<PrimitiveRef>(resp.Type).Kind);
+        Assert.True(resp.IsBodyOptional);
     }
 
     [Theory]

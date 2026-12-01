@@ -54,7 +54,14 @@ internal sealed class RestMethodNames
         Item = Take("__item");
         SegmentPart = Take("__s");
         HeaderValues = Take("__header");
+        Owned = Take("__owned");
     }
+
+    /// <summary>
+    /// The local that disposes the response once the method has not handed it out: after the
+    /// checks of the arms that hand it out (a file, a body nobody declares, #267).
+    /// </summary>
+    public string Owned { get; }
 
     /// <summary>The names of the client class's checks on path values (ADR 0030).</summary>
     public const string PathSegmentMethod = "PathSegment", PathPartMethod = "PathPart", PathRestMethod = "PathRest";

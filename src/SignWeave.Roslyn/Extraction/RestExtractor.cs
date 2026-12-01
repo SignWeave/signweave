@@ -807,8 +807,10 @@ internal static class RestExtractor
         // A file has no content type in its type; [Produces] can name one (ADR 0026).
         var binaryContentType = ResponseAnnotations.ProducedContentType(method, controller) ?? BinaryContentType;
         var (handlerArms, isPlaceholder) = BuildResponses(method.ReturnType, registry, binaryContentType, isApiController);
+        // An annotation without a type takes the success body the return type declares; the
+        // placeholder's untyped body is none it declares (#267).
         var annotatedArms = ResponseAnnotations.Read(
-            method, controller, handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry, binaryContentType);
+            method, controller, isPlaceholder ? null : handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry, binaryContentType);
         var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
         // The 200 arm of a return type that names no status is a placeholder: an untyped result,
         // or one whose statuses are only known at run time (#196). The action's body, which says
@@ -826,8 +828,8 @@ internal static class RestExtractor
             // whatever the attribute names. The status stays the placeholder's, which a result
             // class may have said (CreatedResult: 201).
             handlerArms = [FileResponses.IsFile(produced)
-                ? handlerArms[0] with { Type = new BinaryRef(), ContentType = binaryContentType }
-                : handlerArms[0] with { Type = TypeRefBuilder.Build(produced, registry), ContentType = "application/json" }];
+                ? handlerArms[0] with { Type = new BinaryRef(), IsBodyOptional = false, ContentType = binaryContentType }
+                : handlerArms[0] with { Type = TypeRefBuilder.Build(produced, registry), IsBodyOptional = false, ContentType = "application/json" }];
             successIsAnnotated = true;
         }
         var ownArms = handlerArms.Where(a => !annotatedStatuses.Contains(a.StatusCode)).Concat(annotatedArms).ToList();
@@ -857,13 +859,15 @@ internal static class RestExtractor
                 untyped.Status is { } status
                     // A result class with a status and a value that only the action's code knows (#205).
                     ? $"The return type {returnTypeName} says the status {status} but not what the action writes with it, "
-                      + (status >= 400
-                          ? $"and no annotation declares it, so the client reads the body of status {status} untyped (unknown in TypeScript, object in .NET), as JSON or as text. "
-                          : $"and no annotation declares it, so the client expects status {status} without a body. ")
+                      + $"and no annotation declares it, so the client hands out the body of status {status} untyped (unknown in TypeScript, object in .NET), "
+                      + "read by its content type: parsed JSON, text, or a file. "
                       + (status >= 400 ? "Return a type that says it, " : "Return a type that says it (ActionResult<T>, Results<…> with TypedResults), ")
                       + $"or declare the response with [ProducesResponseType<T>({status})]."
                     : $"The return type {returnTypeName} does not say what the action answers on success, "
-                      + "and no annotation declares it, so the client expects status 200 without a body. "
+                      + (untyped.WritesNothing
+                          ? "and no annotation declares it, so the client expects status 200 without a body. "
+                          : "and no annotation declares it, so the client expects status 200 and hands out its body untyped (unknown in TypeScript, object in .NET), "
+                            + "read by its content type: parsed JSON, text, or a file. ")
                       + "Return a type that says it (ActionResult<T>, a file result, Results<…> with TypedResults), "
                       + "or declare the response with [ProducesResponseType].");
         }
@@ -939,7 +943,8 @@ internal static class RestExtractor
             Filter = filter.ToMetadata(operationDecision),
         };
         filter.Recorder?.Operation(method, operation.Method, operation.Path);
-        return (operation, ownArms.Any(a => a.BodyTypes.Count > 0), operationDecision.RenamedTo is not null);
+        // A body of a type nobody declares (#267) is handed out as it arrives, whatever options wrote it.
+        return (operation, ownArms.Any(a => a.BodyTypes is [_, ..] and not [PrimitiveRef { Kind: PrimitiveKind.Object }]), operationDecision.RenamedTo is not null);
     }
 
     private const string BinaryContentType = "application/octet-stream";
@@ -947,26 +952,35 @@ internal static class RestExtractor
     /// <summary>
     /// The arms the return type declares. <c>IsPlaceholder</c> is true when it declares none
     /// (an untyped result, or results whose status is only known at run time): the one arm is
-    /// then 200 without a body, standing in for a success nothing describes.
+    /// then 200 with a body of a type nobody declares, standing in for a success nothing
+    /// describes. That body is optional and untyped (<c>object</c>): the clients hand out what
+    /// arrives, read by its content type (#267).
     /// </summary>
     private static (IReadOnlyList<RestResponse> Arms, bool IsPlaceholder) BuildResponses(
         ITypeSymbol returnType, TypeRegistry registry, string binaryContentType, bool isApiController)
     {
         // A result class with a status and a value only the action's code knows (#205): the
-        // status is the class's, the body is not known. For a success status that arm is the
-        // placeholder, with the status the class says.
-        // An error status with a value has a body of a type only that code knows (#241): unknown,
-        // which the clients read as JSON or as text, as the response says.
+        // status is the class's, the body is of a type only that code knows (#241, #267). For a
+        // success status that arm is the placeholder, with the status the class says.
         if (UntypedResult(returnType) is { Status: { } status } result)
         {
-            return status >= 400 && result.HasValue
-                ? ([new RestResponse { StatusCode = status, Type = new PrimitiveRef(PrimitiveKind.Object), IsBodyOptional = true }], false)
+            return result.HasValue
+                ? ([UnknownBody(status)], status is >= 200 and < 300)
                 : ([new RestResponse { StatusCode = status }], status is >= 200 and < 300);
         }
 
+        // A status only the action knows that never writes a body (StatusCodeResult): the
+        // placeholder without a body.
+        if (UntypedResult(returnType) is { WritesNothing: true })
+            return ([new RestResponse { StatusCode = 200 }], true);
+
         var arms = DeclaredResponses(returnType, registry, binaryContentType, isApiController);
-        return arms.Count > 0 ? (arms, false) : ([new RestResponse { StatusCode = 200, Type = null, ContentType = null }], true);
+        return arms.Count > 0 ? (arms, false) : ([UnknownBody(200)], true);
     }
+
+    /// <summary>An arm whose body nobody declares: optional, of no known type (#241, #267).</summary>
+    private static RestResponse UnknownBody(int status)
+        => new() { StatusCode = status, Type = new PrimitiveRef(PrimitiveKind.Object), IsBodyOptional = true };
 
     /// <summary>The arms the return type declares; none for a type that names no status.</summary>
     private static IReadOnlyList<RestResponse> DeclaredResponses(

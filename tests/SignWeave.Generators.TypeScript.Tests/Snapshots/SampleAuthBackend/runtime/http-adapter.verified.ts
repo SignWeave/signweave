@@ -77,6 +77,17 @@ export interface FileResponse {
     blob(): Promise<Blob>;
 }
 
+/** Marks the FileResponse objects this runtime makes; JSON cannot carry a symbol. */
+const fileResponseBrand: unique symbol = Symbol("FileResponse");
+
+/**
+ * Whether a value is a FileResponse of this runtime: the body of a file result, or an untyped
+ * body that is a file. A parsed JSON object with the same members is none.
+ */
+export function isFileResponse(value: unknown): value is FileResponse {
+    return typeof value === "object" && value !== null && fileResponseBrand in value;
+}
+
 /** The FileResponse of a response. It reads the headers only; the body stays with the response. */
 export function fileResponse(response: HttpResponse): FileResponse {
     const name = fileName(response.headers.get("Content-Disposition"));
@@ -85,7 +96,7 @@ export function fileResponse(response: HttpResponse): FileResponse {
         if (taken) throw new TypeError("The body of a FileResponse can be read only once.");
         taken = true;
     };
-    return {
+    const file: FileResponse = {
         fileName: name,
         contentType: response.headers.get("Content-Type"),
         size: fileSize(response.headers),
@@ -99,6 +110,8 @@ export function fileResponse(response: HttpResponse): FileResponse {
             return name !== undefined && typeof File !== "undefined" ? new File([blob], name, { type: blob.type }) : blob;
         },
     };
+    Object.defineProperty(file, fileResponseBrand, { value: true });
+    return file;
 }
 
 /**
@@ -301,14 +314,116 @@ function keepsHeader(name: string, value: string): boolean {
 }
 
 /**
+ * Lets go of a response whose body the client does not read: an arm declared without a body, an
+ * event stream. Unread, the body keeps its connection until the response is garbage-collected.
+ * An adapter without a body stream has nothing to let go of. This never throws.
+ */
+export function discardBody(response: HttpResponse): void {
+    try {
+        void response.body?.cancel().catch(() => undefined);
+    } catch {
+        // A body that cannot be cancelled is not this client's to let go of.
+    }
+}
+
+/**
+ * Reads a body of a type the operation does not declare, by the response's Content-Type:
+ * - no body (204, 205, 304, no body stream, or Content-Length 0 without a text or JSON type): undefined;
+ * - an event stream (text/event-stream): undefined, not read, since it may never end, and let go of;
+ * - JSON (application/json, +json): the parsed value, the JSON null included; an empty body is
+ *   undefined. JSON that does not parse throws a SyntaxError, as for a declared success body;
+ *   where lenient (an error arm) it is undefined;
+ * - text (text/*): the text, decoded with the charset the Content-Type names; the empty string as well;
+ * - anything else, a response without a Content-Type included: the FileResponse of a file
+ *   download, whose body is not read yet. Without a Content-Length it is a file only when a
+ *   first chunk arrives: a body that ends without one is undefined. That first chunk is all
+ *   that is read before the file is handed out.
+ */
+export async function untypedBody(response: HttpResponse, lenient: boolean): Promise<unknown> {
+    const contentType = response.headers.get("Content-Type") ?? "";
+    const mediaType = (contentType.split(";")[0] ?? "").trim().toLowerCase();
+    if (response.status === 204 || response.status === 205 || response.status === 304 || response.body === null || mediaType === "text/event-stream") {
+        discardBody(response);
+        return undefined;
+    }
+    if (isJson(contentType)) {
+        const text = await response.text();
+        if (!text) return undefined;
+        try {
+            return JSON.parse(text) as unknown;
+        } catch (error) {
+            if (lenient) return undefined;
+            throw error;
+        }
+    }
+    if (mediaType.startsWith("text/")) return responseText(response);
+    if (response.headers.get("Content-Length")?.trim() === "0") {
+        discardBody(response);
+        return undefined;
+    }
+    if (response.headers.get("Content-Length") === null && response.body) {
+        const reader = response.body.getReader();
+        const first = await reader.read();
+        if (first.done) return undefined;
+        return fileResponse(withFirstChunk(response, first.value, reader));
+    }
+    return fileResponse(response);
+}
+
+/**
+ * A response whose body is a first chunk that was read already and the rest of a reader, for
+ * a FileResponse. Nothing more is read until the file's body is.
+ */
+function withFirstChunk(response: HttpResponse, first: Uint8Array, rest: ReadableStreamDefaultReader<Uint8Array>): HttpResponse {
+    let pending: Uint8Array | undefined = first;
+    const body = new ReadableStream<Uint8Array>(
+        {
+            async pull(controller) {
+                if (pending !== undefined) {
+                    controller.enqueue(pending);
+                    pending = undefined;
+                    return;
+                }
+                const chunk = await rest.read();
+                if (chunk.done) controller.close();
+                else controller.enqueue(chunk.value);
+            },
+            cancel(reason) {
+                return rest.cancel(reason);
+            },
+        },
+        { highWaterMark: 0 },
+    );
+    const blob = async (): Promise<Blob> => {
+        const parts: BlobPart[] = [];
+        const reader = body.getReader();
+        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) parts.push(chunk.value.slice());
+        return new Blob(parts, { type: response.headers.get("Content-Type") ?? "" });
+    };
+    return {
+        status: response.status,
+        headers: response.headers,
+        body,
+        blob,
+        text: async () => (await blob()).text(),
+        clone: () => {
+            throw new TypeError("A response whose body has been started cannot be cloned.");
+        },
+    };
+}
+
+/**
  * Reads the JSON body of an error response the operation declares. A proxy or CDN in front of the
  * backend can answer the same status with plain text, HTML or nothing, so this never throws: it
- * returns undefined for an empty body, a Content-Type that isn't JSON, or malformed JSON. A
- * response without a Content-Type is parsed if it can be.
+ * returns undefined for an empty body, a Content-Type that isn't JSON (whose body it lets go of),
+ * or malformed JSON. A response without a Content-Type is parsed if it can be.
  */
 export async function tryReadJson<T>(response: HttpResponse): Promise<T | undefined> {
     const contentType = response.headers.get("Content-Type");
-    if (contentType && !isJson(contentType)) return undefined;
+    if (contentType && !isJson(contentType)) {
+        discardBody(response);
+        return undefined;
+    }
     const text = await response.text();
     if (!text) return undefined;
     try {

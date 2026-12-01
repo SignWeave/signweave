@@ -148,16 +148,19 @@ public sealed class UnknownSuccessResponseTests
     // Under [ApiController] the framework writes a ProblemDetails into an empty error result.
     [InlineData("public NotFoundResult Export() => NotFound();", 404, "Microsoft.AspNetCore.Mvc.ProblemDetails")]
     [InlineData("public UnprocessableEntityResult Export() => UnprocessableEntity();", 422, "Microsoft.AspNetCore.Mvc.ProblemDetails")]
-    // A value only the action knows: the status of the class, without a body.
-    [InlineData("public OkObjectResult Export() => Ok(new Item(1));", 200, null)]
-    [InlineData("public CreatedAtActionResult Export() => CreatedAtAction(\"Export\", new Item(1));", 201, null)]
-    [InlineData("public AcceptedResult Export() => Accepted(new Item(1));", 202, null)]
+    // A value only the action knows: the status of the class, with a body of a type only that
+    // code knows (#241, #267), on a success status as on an error status.
+    [InlineData("public OkObjectResult Export() => Ok(new Item(1));", 200, "unknown")]
+    [InlineData("public CreatedAtActionResult Export() => CreatedAtAction(\"Export\", new Item(1));", 201, "unknown")]
+    [InlineData("public AcceptedResult Export() => Accepted(new Item(1));", 202, "unknown")]
     [InlineData("public ConflictObjectResult Export() => Conflict(new Item(1));", 409, "unknown")]
     [InlineData("public BadRequestObjectResult Export() => BadRequest(\"x\");", 400, "unknown")]
-    // A status only the action knows: the placeholder.
-    [InlineData("public JsonResult Export() => new(new Item(1));", 200, null)]
-    [InlineData("public ObjectResult Export() => StatusCode(200, new Item(1));", 200, null)]
-    [InlineData("public OwnResult Export() => new();", 200, null)]
+    // A status only the action knows: the placeholder, whose body is unknown as well (#267).
+    [InlineData("public JsonResult Export() => new(new Item(1));", 200, "unknown")]
+    [InlineData("public ObjectResult Export() => StatusCode(200, new Item(1));", 200, "unknown")]
+    [InlineData("public OwnResult Export() => new();", 200, "unknown")]
+    // A status only the action knows, and never a body (#267): no body, as before.
+    [InlineData("public StatusCodeResult Export() => StatusCode(202);", 200, null)]
     public void A_Result_Class_Is_Its_Status_And_Never_A_Body_Of_Its_Own_Type(string action, int status, string? body)
     {
         var result = Extract($"[HttpGet] {action}");
@@ -168,6 +171,51 @@ public sealed class UnknownSuccessResponseTests
         Assert.Equal(body, arm.Type is SignWeave.Core.IR.PrimitiveRef { Kind: SignWeave.Core.IR.PrimitiveKind.Object } ? "unknown" : (arm.Type as SignWeave.Core.IR.NamedTypeRef)?.Target.Value);
         Assert.Equal(body is not null, arm.IsBodyOptional);
         Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW4002");
+    }
+
+    [Theory]
+    [InlineData("public IActionResult Export() => Ok(new Item(1));")]
+    [InlineData("public ActionResult Export() => Ok(new Item(1));")]
+    [InlineData("public async Task<IActionResult> Export() { await Task.Yield(); return Ok(new Item(1)); }")]
+    [InlineData("public IResult Export() => Results.Ok(new Item(1));")]
+    // A status declared for errors only leaves the placeholder, and its body.
+    [InlineData("[ProducesResponseType(404)] public IActionResult Export() => Ok(new Item(1));")]
+    public void The_Placeholder_Has_A_Body_Of_A_Type_Nobody_Declares(string action)
+    {
+        // #267: the action writes something on success; the client hands it out untyped.
+        var result = Extract($"[HttpGet] {action}");
+
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses, r => r.StatusCode == 200);
+        Assert.Equal(SignWeave.Core.IR.PrimitiveKind.Object, Assert.IsType<SignWeave.Core.IR.PrimitiveRef>(arm.Type).Kind);
+        Assert.True(arm.IsBodyOptional);
+        Assert.Null(arm.ContentType);
+        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2006");
+        Assert.Contains("untyped", warning.Message);
+        Assert.DoesNotContain("without a body", warning.Message);
+    }
+
+    [Theory]
+    [InlineData("[HttpPost, ProducesResponseType(201)] public IActionResult Export() => Created(\"/items/1\", new Item(1));", 201)]
+    [InlineData("[HttpGet, ProducesResponseType(typeof(void), 200)] public IActionResult Export() => Ok(new Item(1));", 200)]
+    [InlineData("[HttpGet, ProducesResponseType(204)] public OkObjectResult Export() => Ok(new Item(1));", 204)]
+    public void A_Success_Status_Declared_Without_A_Type_Has_No_Body(string action, int status)
+    {
+        var result = Extract(action);
+
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
+        Assert.Equal(status, arm.StatusCode);
+        Assert.Empty(arm.BodyTypes);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2006");
+    }
+
+    [Fact]
+    public void Produces_Gives_The_Placeholder_A_Body_That_Has_To_Be_There()
+    {
+        var result = Extract("[HttpGet, Produces(typeof(Item))] public IActionResult Export() => Ok(new Item(1));");
+
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
+        Assert.IsType<SignWeave.Core.IR.NamedTypeRef>(arm.Type);
+        Assert.False(arm.IsBodyOptional);
     }
 
     [Theory]

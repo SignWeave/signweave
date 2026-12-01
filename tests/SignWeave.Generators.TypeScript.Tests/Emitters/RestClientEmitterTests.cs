@@ -269,11 +269,11 @@ public sealed class RestClientEmitterTests
 
         Assert.Contains("forget(id: string, options?: RequestOptions): Promise<void>;", client);
         Assert.Contains(
-            "if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());\n            return;",
+            "if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await response.text());\n            discardBody(response);\n            return;",
             client.Replace("\r\n", "\n"));
         Assert.DoesNotContain("void response;", client);
-        // A model whose only operation is void still needs the ApiError import.
-        Assert.Contains("import { ApiError, pathSegment } from \"./runtime/http-adapter\";", client);
+        // A model whose only operation is void still needs the ApiError import, and lets go of a body it does not read (#267).
+        Assert.Contains("import { ApiError, discardBody, pathSegment } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]
@@ -597,7 +597,8 @@ public sealed class RestClientEmitterTests
         // Factory body has switch
         Assert.Contains("switch (response.status)", client);
         Assert.Contains("case 200: return { status: 200, body: jsonBody<ItemDto>(response, await response.text()) };", client);
-        Assert.Contains("case 404: return { status: 404 };", client);
+        // An arm without a body lets go of one the server sends all the same (#267).
+        Assert.Contains("case 404: discardBody(response); return { status: 404 };", client);
         // The catch-all arm (ADR 0020) is read by the runtime: the text, and the JSON when it is JSON (#195).
         Assert.Contains("default: return readUnexpected(response);", client);
     }

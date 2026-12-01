@@ -57,7 +57,7 @@ internal sealed class InlineDotNetClient
             RootNamespace = "Backend.Client",
             EmitBanner = false,
         });
-        var assembly = GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Forms.cs" or "Rest/RestClients.cs" || f.RelativePath.StartsWith("Internal/", StringComparison.Ordinal)));
+        var assembly = GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Forms.cs" or "FileResponse.cs" or "Rest/RestClients.cs" || f.RelativePath.StartsWith("Internal/", StringComparison.Ordinal)));
         return new InlineDotNetClient(assembly, files, extraction.Diagnostics);
     }
 

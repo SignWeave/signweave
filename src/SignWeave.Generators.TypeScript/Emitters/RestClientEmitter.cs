@@ -313,6 +313,8 @@ internal static class RestClientEmitter
                 // A bodyless single response still has to be a success (#50): the adapter returns
                 // non-2xx responses as data (ADR 0013), so the method must check the status itself.
                 sb.AppendLine($"            if ({response}.status < 200 || {response}.status >= 300) throw new ApiError({response}.status, await {response}.text());");
+                // Nothing is read: the body, if the server sent one all the same, is let go of (#267).
+                sb.AppendLine($"            discardBody({response});");
                 sb.AppendLine("            return;");
             }
             else
@@ -322,7 +324,21 @@ internal static class RestClientEmitter
                 // The return type is unchanged — only the error path differs.
                 sb.AppendLine($"            if ({response}.status < 200 || {response}.status >= 300) throw new ApiError({response}.status, await {response}.text());");
                 var single = op.Responses[0];
-                if (IsBinary(single))
+                if (HasUntypedBody(single))
+                {
+                    // A body of a type nobody declares (#267), read by its content type. A HEAD
+                    // response has none, whatever its headers say.
+                    if (op.Method == RestMethod.Head)
+                    {
+                        sb.AppendLine($"            discardBody({response});");
+                        sb.AppendLine("            return undefined;");
+                    }
+                    else
+                    {
+                        sb.AppendLine($"            return untypedBody({response}, false);");
+                    }
+                }
+                else if (IsBinary(single))
                 {
                     // A file (ADR 0026) as a FileResponse, whose body is not read yet (ADR 0034).
                     sb.AppendLine($"            return fileResponse({response});");
@@ -368,6 +384,8 @@ internal static class RestClientEmitter
         var names = new List<string>();
         if (ModelNeedsApiError(model))
             names.Add("ApiError");
+        if (model.Rest.Any(r => r.Operations.Any(NeedsDiscardBody)))
+            names.Add("discardBody");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
             names.Add("fileResponse");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(NeedsJsonBody))))
@@ -383,10 +401,12 @@ internal static class RestClientEmitter
             names.Add("stringBody");
         if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(a => IsStringArm(a) && a.IsBodyNullable))))
             names.Add("stringBodyOrNull");
-        if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && a.Forms is null && !HasStringBody(a) && !HasUnknownBody(a) && !HasTextAmongBodies(a)))))
+        if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && a.Forms is null && !HasStringBody(a) && !HasUntypedBody(a) && !HasTextAmongBodies(a)))))
             names.Add("tryReadJson");
         if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && HasStringBody(a)))))
             names.Add("tryReadString");
+        if (model.Rest.Any(r => r.Operations.Any(op => op.Method != RestMethod.Head && op.Responses.Any(ReadsUntyped))))
+            names.Add("untypedBody");
         return names.Count == 0 ? "" : "import { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
     }
 
@@ -416,8 +436,32 @@ internal static class RestClientEmitter
     private static bool IsLenientErrorArm(RestResponse response)
         => response.StatusCode is < 200 or >= 300 && response.BodyTypes.Count > 0 && !IsBinary(response);
 
-    /// <summary>An arm whose body has no declared type (<c>unknown</c>), such as the value of <c>BadRequestObjectResult</c> (#241).</summary>
-    private static bool HasUnknownBody(RestResponse response) => response.BodyTypes is [PrimitiveRef { Kind: PrimitiveKind.Object }];
+    /// <summary>
+    /// An arm whose body nobody declares (<c>unknown</c>): the placeholder of an untyped result
+    /// (#267) and the value of a result class such as <c>OkObjectResult</c> or
+    /// <c>BadRequestObjectResult</c> (#241). It is read by its content type (<c>untypedBody</c>).
+    /// A success body declared as <c>object</c>, which has to be there, is JSON as declared.
+    /// </summary>
+    private static bool HasUntypedBody(RestResponse response)
+        => response.BodyTypes is [PrimitiveRef { Kind: PrimitiveKind.Object }] && (response.IsBodyOptional || response.StatusCode is < 200 or >= 300);
+
+    /// <summary>
+    /// An arm read by its content type (<c>untypedBody</c>): one whose body nobody declares, and
+    /// one of several bodies of which one nobody declares, which no client tells apart (#267).
+    /// </summary>
+    private static bool ReadsUntyped(RestResponse response)
+        => HasUntypedBody(response)
+            || (response.BodyTypes.Count > 1 && response.Forms is null && !IsBinary(response) && response.BodyTypes.Any(t => t is PrimitiveRef { Kind: PrimitiveKind.Object }));
+
+    /// <summary>
+    /// Whether the method returns without reading the body on some path (#267): an arm without a
+    /// body, a single success without one, a 204 that is the null of an arm, an untyped body of a
+    /// HEAD request. Such a body is let go of (<c>discardBody</c>).
+    /// </summary>
+    private static bool NeedsDiscardBody(RestOperation op)
+        => HasStatusResult(op)
+            ? op.Responses.Any(r => r.BodyTypes.Count == 0 || AnswersNullWith204(r, op) || (op.Method == RestMethod.Head && HasUntypedBody(r)))
+            : op.Responses is [{ BodyTypes.Count: 0 }] || (op.Method == RestMethod.Head && op.Responses is [var single] && HasUntypedBody(single));
 
     /// <summary>
     /// An arm whose body is a string (#232). The server writes it as text or as a JSON string,
@@ -489,22 +533,25 @@ internal static class RestClientEmitter
         sb.AppendLine($"            switch ({response}.status) {{");
         foreach (var resp in op.Responses)
         {
-            sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, typeNames, names)).AppendLine();
+            sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, op, typeNames, names)).AppendLine();
             // A null the server answers with 204 is the null of the arm that may be null (#246).
             if (AnswersNullWith204(resp, op))
-                sb.Append("                case 204: return { status: ").Append(resp.StatusCode).AppendLine(", body: null };");
+                sb.Append($"                case 204: discardBody({response}); return {{ status: ").Append(resp.StatusCode).AppendLine(", body: null };");
         }
         // The catch-all arm (ADR 0020): the text, and the parsed JSON when the response is JSON (#195).
         sb.AppendLine($"                default: return readUnexpected({response});");
         sb.AppendLine("            }");
     }
 
-    private static string ArmStatement(RestResponse resp, TypeNameResolver typeNames, RestMethodNames names)
+    private static string ArmStatement(RestResponse resp, RestOperation op, TypeNameResolver typeNames, RestMethodNames names)
     {
         var (response, text, body) = (names.Response, names.Text, names.ErrorBody);
         var status = resp.StatusCode;
-        if (resp.BodyTypes.Count == 0)
-            return $"return {{ status: {status} }};";
+        // An arm without a body reads none: a body the server sends all the same (the
+        // framework's ProblemDetails, a value behind [ProducesResponseType(201)]) is let go of (#267).
+        // So is an untyped body of a HEAD request, which has none whatever its headers say.
+        if (resp.BodyTypes.Count == 0 || (op.Method == RestMethod.Head && HasUntypedBody(resp)))
+            return $"discardBody({response}); return {{ status: {status} }};";
         if (resp.Forms is { } forms && !IsBinary(resp))
             return FormsStatement(resp, forms, typeNames, names);
         if (IsBinary(resp))
@@ -512,10 +559,10 @@ internal static class RestClientEmitter
         var type = BodyTypeExpression(resp, typeNames);
         // An error arm (ADR 0027) has a body only when the response carries the declared JSON (#151).
         // A string of an error arm is the text or a JSON string, as the content type says (#232).
-        // A body of a type nobody declares (#241) is the JSON where the response is JSON, else
-        // its text, as the catch-all arm reads it.
-        if (IsLenientErrorArm(resp) && HasUnknownBody(resp))
-            return $"{{ const {body} = await readUnexpected({response}); return {body}.body ? {{ status: {status}, body: \"json\" in {body} ? {body}.json : {body}.body }} : {{ status: {status} }}; }}";
+        // A body of a type nobody declares (#241, #267), on a success or an error status: read by
+        // its content type, as JSON, text or a file; an error arm reads it leniently (ADR 0027).
+        if (ReadsUntyped(resp))
+            return $"{{ const {body} = await untypedBody({response}, {(IsLenientErrorArm(resp) ? "true" : "false")}); return {body} === undefined ? {{ status: {status} }} : {{ status: {status}, body: {body} }}; }}";
         // Several bodies, one of them a string (#261): JSON where the response is JSON, which
         // makes a JSON string the string, and the text as it is otherwise.
         if (IsLenientErrorArm(resp) && HasTextAmongBodies(resp))
@@ -843,6 +890,9 @@ internal static class RestClientEmitter
         var primary = op.Responses.FirstOrDefault();
         if (primary is null || primary.BodyTypes.Count == 0)
             return "void";
+        // A body nobody declares (#267): unknown, which has undefined in it.
+        if (HasUntypedBody(primary))
+            return "unknown";
         var body = SuccessBodyType(primary, typeNames);
         return primary.IsBodyOptional ? body + " | undefined" : body;
     }

@@ -137,7 +137,7 @@ public sealed class RestClientUrlValueTests
         Assert.Contains("var __query = new global::System.Collections.Generic.List<string>();", contents);
         Assert.Contains($"__query.Add(\"query=\" + {Escape}(query));", contents);
         Assert.Contains("var __url = __query.Count > 0 ? path + \"?\" + string.Join(\"&\", __query) : path;", contents);
-        Assert.Contains("var __response = await _http.SendAsync(request, ct).ConfigureAwait(false);", contents);
+        Assert.Contains("using var __response = await _http.SendAsync(request, ct).ConfigureAwait(false);", contents);
         Assert.Contains("__response.EnsureSuccessStatusCode();", contents);
     }
 

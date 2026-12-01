@@ -1,5 +1,6 @@
 import type { AttachmentsClient } from "./generated/rest-client";
 import type { Attachment } from "./generated/schema";
+import { isFileResponse } from "./generated/runtime/http-adapter";
 
 // docs:begin upload
 export async function attach(attachments: AttachmentsClient, file: Blob, caption: string): Promise<Attachment> {
@@ -43,3 +44,16 @@ export async function downloadTo(attachments: AttachmentsClient, id: number, tar
     return true;
 }
 // docs:end download-stream
+
+// docs:begin untyped-body
+export async function describeBody(body: unknown): Promise<string> {
+    // A file: the body of a file result, or a body nobody declares that is neither JSON nor text.
+    // A parsed JSON object with a fileName is none.
+    if (isFileResponse(body)) {
+        await body.stream().cancel();                   // only the headers were wanted
+        return `file ${body.fileName ?? "without a name"}`;
+    }
+    if (typeof body === "string") return `text of ${body.length} characters`;
+    return body === undefined ? "no body" : `JSON ${JSON.stringify(body)}`;
+}
+// docs:end untyped-body

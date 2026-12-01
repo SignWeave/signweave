@@ -7,7 +7,8 @@ using SampleAuthBackend.Client.Contracts;
 
 public abstract record AuthExpireResult
 {
-    public sealed record Ok : AuthExpireResult;
+    /// <param name="Value">The body, which the operation does not declare, by its content type: a <c>JsonElement</c> for JSON (the JSON null included), a <c>string</c> for text, a <c>FileResponse</c> for anything else, which the caller disposes; null where the response has none.</param>
+    public sealed record Ok(object? Value) : AuthExpireResult;
     public sealed record Unauthorized : AuthExpireResult;
     public sealed record Unexpected(int Status, string Body) : AuthExpireResult
     {
@@ -72,12 +73,13 @@ public sealed class AuthClient : IAuthClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        var response = await _http.SendAsync(request, global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if ((int)response.StatusCode == 200) return new AuthExpireResult.Ok(await ReadUntypedAsync(response, lenient: false, ct).ConfigureAwait(false));
+        using var __owned = response;
+        if ((int)response.StatusCode == 401) return new AuthExpireResult.Unauthorized();
+        var __body = await ReadTextAsync(response, ct).ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
-            200 => new AuthExpireResult.Ok(),
-            401 => new AuthExpireResult.Unauthorized(),
             _ => new AuthExpireResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
     }
@@ -91,13 +93,13 @@ public sealed class AuthClient : IAuthClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        if ((int)response.StatusCode == 401) return new AuthLoginResult.Unauthorized();
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
             200 => new AuthLoginResult.Ok(ReadJson<LoginResponse>(response, __body, _json)),
             400 => new AuthLoginResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
-            401 => new AuthLoginResult.Unauthorized(),
             _ => new AuthLoginResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
     }
@@ -174,6 +176,86 @@ public sealed class AuthClient : IAuthClient
         }
     }
 
+    /// <summary>
+    /// Reads a body of a type the operation does not declare, by its content type, and disposes
+    /// the response unless it hands it out as a file:
+    /// <list type="bullet">
+    ///   <item>no body (204, 205, 304, or a length of 0 without a text or JSON type): null;</item>
+    ///   <item>an event stream (text/event-stream): null, not read, since it may never end;</item>
+    ///   <item>JSON: a JsonElement, the JSON null included; an empty body is null. JSON that does
+    ///   not parse throws a JsonException, as for a declared success body; where lenient (an
+    ///   error arm) it is null;</item>
+    ///   <item>text (text/*): a string, decoded with the charset the content type names;</item>
+    ///   <item>anything else, a response without a content type included: a FileResponse, which
+    ///   owns the response; without a length only when a first byte arrives, and nothing more
+    ///   is read before it is handed out.</item>
+    /// </list>
+    /// The token cancels reading the body as well.
+    /// </summary>
+    private static async global::System.Threading.Tasks.Task<object?> ReadUntypedAsync(global::System.Net.Http.HttpResponseMessage response, bool lenient, global::System.Threading.CancellationToken ct)
+    {
+        var content = response.Content;
+        var mediaType = content?.Headers.ContentType?.MediaType;
+        var status = (int)response.StatusCode;
+        if (content is null || status == 204 || status == 205 || status == 304
+            || string.Equals(mediaType, "text/event-stream", global::System.StringComparison.OrdinalIgnoreCase))
+        {
+            response.Dispose();
+            return null;
+        }
+        var isJson = mediaType is not null
+            && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+        if (isJson || (mediaType is not null && mediaType.StartsWith("text/", global::System.StringComparison.OrdinalIgnoreCase)))
+        {
+            string text;
+            using (response)
+                text = await ReadTextAsync(response, ct).ConfigureAwait(false);
+            if (!isJson)
+                return text;
+            if (text.Length == 0)
+                return null;
+            try
+            {
+                using var document = global::System.Text.Json.JsonDocument.Parse(text);
+                return document.RootElement.Clone();
+            }
+            catch (global::System.Text.Json.JsonException) when (lenient)
+            {
+                return null;
+            }
+        }
+        if (content.Headers.ContentLength == 0)
+        {
+            response.Dispose();
+            return null;
+        }
+        return await FileResponse.ReadNonEmptyAsync(response, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The body as text, for a response whose headers alone were awaited. The token cancels the
+    /// read: with an overload that takes it where there is one, else by disposing the response.
+    /// </summary>
+    private static async global::System.Threading.Tasks.Task<string> ReadTextAsync(global::System.Net.Http.HttpResponseMessage response, global::System.Threading.CancellationToken ct)
+    {
+#if NET5_0_OR_GREATER
+        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+#else
+        using (ct.Register(response.Dispose))
+        {
+            try
+            {
+                return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            }
+            catch (global::System.Exception) when (ct.IsCancellationRequested)
+            {
+                throw new global::System.OperationCanceledException(ct);
+            }
+        }
+#endif
+    }
+
 }
 
 public abstract record NotificationsListResult
@@ -222,12 +304,12 @@ public sealed class NotificationsClient : INotificationsClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        if ((int)response.StatusCode == 401) return new NotificationsListResult.Unauthorized();
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
             200 => new NotificationsListResult.Ok(ReadJson<global::System.Collections.Generic.IReadOnlyList<Notification>>(response, __body, _json)),
-            401 => new NotificationsListResult.Unauthorized(),
             _ => new NotificationsListResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
     }

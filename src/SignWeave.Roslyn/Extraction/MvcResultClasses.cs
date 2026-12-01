@@ -48,7 +48,11 @@ internal static class MvcResultClasses
     /// <summary>What a result type says about the response.</summary>
     /// <param name="Status">The status the class fixes; null when it is only known at run time.</param>
     /// <param name="HasValue">Whether the class writes a value the action hands it at run time.</param>
-    public readonly record struct Result(int? Status, bool HasValue)
+    /// <param name="WritesNothing">
+    /// Whether the class never writes a body, whatever status the action gives it: a
+    /// <c>StatusCodeResult</c> and a class derived from it that the tables do not name (#267).
+    /// </param>
+    public readonly record struct Result(int? Status, bool HasValue, bool WritesNothing = false)
     {
         /// <summary>Whether the type says the whole response: a status, and that nothing is written.</summary>
         public bool IsKnown => Status is not null && !HasValue;
@@ -88,7 +92,22 @@ internal static class MvcResultClasses
             if (WithValue.TryGetValue(name, out status))
                 return new Result(status, HasValue: true);
         }
+        // A status code alone (StatusCode(202)): the status only the action knows, never a body.
+        if (InheritsFrom(named, StatusCodeResult))
+            return new Result(null, HasValue: false, WritesNothing: true);
         return new Result(null, HasValue: false);
+    }
+
+    private const string StatusCodeResult = "Microsoft.AspNetCore.Mvc.StatusCodeResult";
+
+    private static bool InheritsFrom(INamedTypeSymbol type, string name)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.ToDisplayString() == name)
+                return true;
+        }
+        return false;
     }
 
     private static bool Is(INamedTypeSymbol type, string interfaceName)

@@ -171,8 +171,8 @@ public sealed class ResponseAnnotationTests
     [Fact]
     public void Error_Annotations_Alone_Leave_The_Placeholder_Arm_And_Its_Warning()
     {
-        // Nothing says what the action answers on success, so the client still expects 200
-        // without a body, and SW2006 still says so (#192).
+        // Nothing says what the action answers on success, so the client still expects 200,
+        // with a body of a type nobody declares (#267), and SW2006 still says so (#192).
         var result = Extract("""
             [ApiController, Route("t")] public sealed class TController : ControllerBase
             { [HttpGet, ProducesResponseType<ErrorDto>(404)] public IActionResult Get() => default!; }
@@ -180,7 +180,7 @@ public sealed class ResponseAnnotationTests
 
         var responses = Responses(result);
         Assert.Equal([200, 404], responses.Select(r => r.StatusCode));
-        Assert.Null(Body(responses[0]));
+        Assert.Equal(PrimitiveKind.Object, Assert.IsType<PrimitiveRef>(responses[0].Type).Kind);
         Assert.Single(result.Diagnostics, d => d.Code == "SW2006");
     }
 
@@ -308,15 +308,15 @@ public sealed class ResponseAnnotationTests
     [Fact]
     public void A_Result_Of_Runtime_Statuses_Only_Has_The_Placeholder_Arm_Until_A_Success_Is_Annotated()
     {
-        // Like an untyped result (#197): the type names no status, so 200 without a body
-        // stands in for "some success" until an annotation says which.
+        // Like an untyped result (#197): the type names no status, so 200 with a body nobody
+        // declares stands in for "some success" until an annotation says which.
         var bare = Extract("""
             [ApiController, Route("t")] public sealed class TController : ControllerBase
             { [HttpGet] public JsonHttpResult<Dto> Get() => default!; }
             """);
         var only = Assert.Single(Responses(bare));
         Assert.Equal(200, only.StatusCode);
-        Assert.Null(Body(only));
+        Assert.Equal(PrimitiveKind.Object, Assert.IsType<PrimitiveRef>(only.Type).Kind);
         Assert.Single(bare.Diagnostics, d => d.Code == "SW2001");
 
         var annotated = Extract("""

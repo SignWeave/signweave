@@ -429,8 +429,18 @@
           Responses: [
             {
               StatusCode: 200,
-              IsBodyOptional: false,
-              IsBodyNullable: false
+              BodyTypes: [
+                {
+                  $type: PrimitiveRef,
+                  Kind: Object
+                }
+              ],
+              IsBodyOptional: true,
+              IsBodyNullable: false,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: Object
+              }
             },
             {
               StatusCode: 401,

@@ -123,6 +123,7 @@ options.ConfigureAllHubs = builder => builder.Services.Configure<HttpConnectionO
 - The per-controller clients (`new OrdersClient(httpClient)`) are public and take any `HttpClient`.
 - **A hub's URL** is the base address plus the path of the hub's `MapHub<T>(…)` call, with the prefixes of its route groups ([what is read](hub-clients.md#what-is-read-from-a-hub)). `<Hub>Hub.Url` replaces both, `<Hub>Hub.Path` the path; a path segment of `BaseAddress` (`https://host/app/`) stays in front of the path. Where the path cannot be read (`SW3007`) and neither option is set, building the hub's connection throws and names the two options.
 - Every method takes a `CancellationToken` as its last parameter.
+- **Timeouts:** a method reads the whole response within `SendAsync`, so `HttpClient.Timeout` covers it, except where the response may be handed out: an operation with a file (`FileResponse`) or a body nobody declares ([A body nobody declares](responses.md#a-body-nobody-declares)) is sent with `HttpCompletionOption.ResponseHeadersRead`. There `HttpClient.Timeout` covers the headers only, and the `CancellationToken` covers the rest: the method reads an error body or the catch-all case's text with it, and stops when it is cancelled. Pass a token with a timeout (`new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token`) for such an operation.
 
 ## What the project needs
 

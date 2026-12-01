@@ -3,7 +3,7 @@
 import { backendUrl } from "./backend-url";
 import { createAuthenticatedClients, createNotebookClients, signIn } from "./auth";
 import { afterSignIn, createClient, showStatusOnce, watchNotesShared, type SessionStore } from "./entry";
-import { attach, describeExport, downloadTo, readExport } from "./files";
+import { attach, describeBody, describeExport, downloadTo, readExport } from "./files";
 import { showStatus } from "./first-call";
 import { createAttachmentsClient, createNotesClient, createSessionClient, createStatusClient } from "./generated/rest-client";
 import { createHttpAdapter } from "./generated/runtime/http-client";
@@ -117,6 +117,9 @@ async function main(): Promise<void> {
     expect(await downloadTo(attachments, attachment.id, target()), "the download as a stream");
     expect(new TextDecoder().decode(chunks[0]) === "hello", "the streamed bytes");
     expect(!(await downloadTo(attachments, 999, target())), "the 404 arm of a download");
+    expect((await describeBody(await attachments.export())) === "file attachments.csv", "a file response is one");
+    const lookalike = await describeBody(JSON.parse('{"fileName":"x.csv"}'));
+    expect(lookalike === 'JSON {"fileName":"x.csv"}', `a JSON object with a file name is no file response: ${lookalike}`);
 
     // An adapter of one's own, on a library that is not fetch.
     const library: HttpLibrary = {

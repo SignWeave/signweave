@@ -120,8 +120,10 @@ public sealed class MvcResultClassesTests
             var (type, status, hasValue) = action.Class;
             var arm = Assert.Single(operations[action.Name].Responses);
             // No class is typed as a body of that class: the body is none, or not known; an error
-            // status with a value has that value, of a type only the action's code knows (#241).
-            if (status is >= 400 && hasValue)
+            // status with a value has that value, of a type only the action's code knows (#241),
+            // and so has a success status with a value, or one only the action knows (#267).
+            // A StatusCodeResult never writes a body, whatever status the action gives it.
+            if (hasValue || (status is null && !typeof(StatusCodeResult).IsAssignableFrom(type)))
                 Assert.True(arm.BodyTypes is [SignWeave.Core.IR.PrimitiveRef { Kind: SignWeave.Core.IR.PrimitiveKind.Object }], type.Name);
             else
                 Assert.True(arm.BodyTypes.Count == 0, type.Name);

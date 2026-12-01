@@ -18,12 +18,11 @@ public sealed class MvcResultClassesRoundTripTests
     {
         var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.DoesNotContain("unknown>", client);
         Assert.Contains("ok(options?: RequestOptions): Promise<void>;", client);
         Assert.Contains("gone(options?: RequestOptions): Promise<void>;", client);
         Assert.Contains("empty(options?: RequestOptions): Promise<void>;", client);
-        // A value only the action knows: no body, until an annotation says it.
-        Assert.Contains("item(options?: RequestOptions): Promise<void>;", client);
+        // A value only the action knows: a body of no known type (#267), until an annotation says it.
+        Assert.Contains("item(options?: RequestOptions): Promise<unknown>;", client);
         Assert.Contains("made(options?: RequestOptions): Promise<string[]>;", client);
         // An error status under [ApiController] has the ProblemDetails the framework writes.
         Assert.Contains("missing(options?: RequestOptions): Promise<{ status: 200; body: Item; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | ", client);

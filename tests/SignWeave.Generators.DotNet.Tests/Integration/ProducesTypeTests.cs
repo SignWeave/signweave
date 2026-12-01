@@ -144,7 +144,7 @@ public sealed class ProducesTypeTests
         Assert.Equal(
             ["Things.Content", "Things.Text"],
             Client.Value.Diagnostics.Where(d => d.Code == "SW2006").Select(d => d.Subject).Order(StringComparer.Ordinal));
-        Assert.Contains("Task TextAsync(", Client.Value.RestClients);
+        Assert.Contains("Task<object?> TextAsync(", Client.Value.RestClients);
     }
 
     [Theory]

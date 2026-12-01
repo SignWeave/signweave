@@ -115,7 +115,8 @@ public sealed class FilesClient : IFilesClient
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         var response = await _http.SendAsync(request, global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if ((int)response.StatusCode == 200) return new FilesImageResult.Ok(await FileResponse.ReadAsync(response).ConfigureAwait(false));
-        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        using var __owned = response;
+        var __body = await ReadTextAsync(response, ct).ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
             404 => new FilesImageResult.NotFound(TryReadJson<ProblemDetails>(response, __body, _json)),
@@ -131,6 +132,7 @@ public sealed class FilesClient : IFilesClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         var response = await _http.SendAsync(request, global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) response.Dispose();
         response.EnsureSuccessStatusCode();
         return await FileResponse.ReadAsync(response).ConfigureAwait(false);
     }
@@ -145,7 +147,7 @@ public sealed class FilesClient : IFilesClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
@@ -166,7 +168,7 @@ public sealed class FilesClient : IFilesClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
@@ -187,7 +189,7 @@ public sealed class FilesClient : IFilesClient
             request.Content = new global::System.Net.Http.FormUrlEncodedContent(global::System.Array.Empty<global::System.Collections.Generic.KeyValuePair<string, string>>());
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
@@ -267,6 +269,29 @@ public sealed class FilesClient : IFilesClient
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// The body as text, for a response whose headers alone were awaited. The token cancels the
+    /// read: with an overload that takes it where there is one, else by disposing the response.
+    /// </summary>
+    private static async global::System.Threading.Tasks.Task<string> ReadTextAsync(global::System.Net.Http.HttpResponseMessage response, global::System.Threading.CancellationToken ct)
+    {
+#if NET5_0_OR_GREATER
+        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+#else
+        using (ct.Register(response.Dispose))
+        {
+            try
+            {
+                return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            }
+            catch (global::System.Exception) when (ct.IsCancellationRequested)
+            {
+                throw new global::System.OperationCanceledException(ct);
+            }
+        }
+#endif
     }
 
     /// <summary>
@@ -353,7 +378,7 @@ public sealed class ItemsClient : IItemsClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
@@ -372,7 +397,7 @@ public sealed class ItemsClient : IItemsClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
@@ -579,7 +604,7 @@ public sealed class OrdersClient : IOrdersClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
@@ -597,7 +622,7 @@ public sealed class OrdersClient : IOrdersClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
             throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
@@ -618,7 +643,7 @@ public sealed class OrdersClient : IOrdersClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
             throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
@@ -636,7 +661,7 @@ public sealed class OrdersClient : IOrdersClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return (int)response.StatusCode switch
         {
@@ -727,7 +752,7 @@ public interface IPingClient
     /// <summary>The same enum value in each wire form the server can produce (see `PingController.EnumWire`). An ActionResult, so the MVC formatter writes it with the AddJsonOptions settings.</summary>
     global::System.Threading.Tasks.Task<EnumWire> EnumWireAsync(global::System.Threading.CancellationToken ct = default);
     /// <summary>A bodyless single-response action: 204 for known, 404 otherwise. The generated TypeScript method must throw on the 404 rather than return as if it succeeded.</summary>
-    global::System.Threading.Tasks.Task ForgetAsync(string id, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<object?> ForgetAsync(string id, global::System.Threading.CancellationToken ct = default);
     /// <summary>An optional placeholder: echoes its value, or none when the client leaves the segment out.</summary>
     global::System.Threading.Tasks.Task<CrossProjectPing> MaybeAsync(string? id = null, global::System.Threading.CancellationToken ct = default);
     /// <summary>Returns a cross-project DTO to verify owned-assembly extraction.</summary>
@@ -762,7 +787,7 @@ public sealed class PingClient : IPingClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
             throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
@@ -778,7 +803,7 @@ public sealed class PingClient : IPingClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
             throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
@@ -787,7 +812,7 @@ public sealed class PingClient : IPingClient
             ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
     }
 
-    public async global::System.Threading.Tasks.Task ForgetAsync(string id, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<object?> ForgetAsync(string id, global::System.Threading.CancellationToken ct = default)
     {
         var __seg_id = global::System.Uri.EscapeDataString(PathSegment(id, "id"));
         var path = $"ping/{__seg_id}";
@@ -795,8 +820,10 @@ public sealed class PingClient : IPingClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Delete, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        var response = await _http.SendAsync(request, global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) response.Dispose();
         response.EnsureSuccessStatusCode();
+        return await ReadUntypedAsync(response, lenient: false, ct).ConfigureAwait(false);
     }
 
     public async global::System.Threading.Tasks.Task<CrossProjectPing> MaybeAsync(string? id = null, global::System.Threading.CancellationToken ct = default)
@@ -807,7 +834,7 @@ public sealed class PingClient : IPingClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
             throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
@@ -823,7 +850,7 @@ public sealed class PingClient : IPingClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
             throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
@@ -839,7 +866,7 @@ public sealed class PingClient : IPingClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
             throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
@@ -856,6 +883,86 @@ public sealed class PingClient : IPingClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
+    }
+
+    /// <summary>
+    /// Reads a body of a type the operation does not declare, by its content type, and disposes
+    /// the response unless it hands it out as a file:
+    /// <list type="bullet">
+    ///   <item>no body (204, 205, 304, or a length of 0 without a text or JSON type): null;</item>
+    ///   <item>an event stream (text/event-stream): null, not read, since it may never end;</item>
+    ///   <item>JSON: a JsonElement, the JSON null included; an empty body is null. JSON that does
+    ///   not parse throws a JsonException, as for a declared success body; where lenient (an
+    ///   error arm) it is null;</item>
+    ///   <item>text (text/*): a string, decoded with the charset the content type names;</item>
+    ///   <item>anything else, a response without a content type included: a FileResponse, which
+    ///   owns the response; without a length only when a first byte arrives, and nothing more
+    ///   is read before it is handed out.</item>
+    /// </list>
+    /// The token cancels reading the body as well.
+    /// </summary>
+    private static async global::System.Threading.Tasks.Task<object?> ReadUntypedAsync(global::System.Net.Http.HttpResponseMessage response, bool lenient, global::System.Threading.CancellationToken ct)
+    {
+        var content = response.Content;
+        var mediaType = content?.Headers.ContentType?.MediaType;
+        var status = (int)response.StatusCode;
+        if (content is null || status == 204 || status == 205 || status == 304
+            || string.Equals(mediaType, "text/event-stream", global::System.StringComparison.OrdinalIgnoreCase))
+        {
+            response.Dispose();
+            return null;
+        }
+        var isJson = mediaType is not null
+            && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+        if (isJson || (mediaType is not null && mediaType.StartsWith("text/", global::System.StringComparison.OrdinalIgnoreCase)))
+        {
+            string text;
+            using (response)
+                text = await ReadTextAsync(response, ct).ConfigureAwait(false);
+            if (!isJson)
+                return text;
+            if (text.Length == 0)
+                return null;
+            try
+            {
+                using var document = global::System.Text.Json.JsonDocument.Parse(text);
+                return document.RootElement.Clone();
+            }
+            catch (global::System.Text.Json.JsonException) when (lenient)
+            {
+                return null;
+            }
+        }
+        if (content.Headers.ContentLength == 0)
+        {
+            response.Dispose();
+            return null;
+        }
+        return await FileResponse.ReadNonEmptyAsync(response, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The body as text, for a response whose headers alone were awaited. The token cancels the
+    /// read: with an overload that takes it where there is one, else by disposing the response.
+    /// </summary>
+    private static async global::System.Threading.Tasks.Task<string> ReadTextAsync(global::System.Net.Http.HttpResponseMessage response, global::System.Threading.CancellationToken ct)
+    {
+#if NET5_0_OR_GREATER
+        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+#else
+        using (ct.Register(response.Dispose))
+        {
+            try
+            {
+                return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            }
+            catch (global::System.Exception) when (ct.IsCancellationRequested)
+            {
+                throw new global::System.OperationCanceledException(ct);
+            }
+        }
+#endif
     }
 
     /// <summary>
@@ -925,7 +1032,7 @@ public sealed class RestaurantsClient : IRestaurantsClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
             throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
@@ -946,7 +1053,7 @@ public sealed class RestaurantsClient : IRestaurantsClient
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
-        var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
             throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");

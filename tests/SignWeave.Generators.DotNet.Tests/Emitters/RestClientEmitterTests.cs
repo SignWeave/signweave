@@ -402,7 +402,8 @@ public sealed class RestClientEmitterTests
 
         Assert.Contains("(int)response.StatusCode switch", file.Contents);
         Assert.Contains("200 => new ItemsGetResult.Ok(", file.Contents);
-        Assert.Contains("404 => new ItemsGetResult.NotFound()", file.Contents);
+        // An arm without a body reads none: the response is disposed unread (#267).
+        Assert.Contains("if ((int)response.StatusCode == 404) return new ItemsGetResult.NotFound();", file.Contents);
         Assert.Contains("_ => new ItemsGetResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },", file.Contents);
         Assert.Contains("private static global::System.Text.Json.JsonElement? ReadUnexpectedJson(", file.Contents);
         Assert.DoesNotContain("EnsureSuccessStatusCode", file.Contents);
