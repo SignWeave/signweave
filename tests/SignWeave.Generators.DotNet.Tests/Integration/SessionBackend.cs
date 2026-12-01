@@ -110,6 +110,19 @@ internal static class SessionBackend
         .Replace("[ApiController, Route(\"session\")]", "[ApiController, Route(\"session\"), AllowAnonymous]", StringComparison.Ordinal);
 
     /// <summary>
+    /// The backend with its authorization in a fallback policy built in a local variable, which
+    /// the generator cannot read (<c>SW2009</c>, #266), in place of <c>[Authorize]</c> on the notes,
+    /// and <c>[AllowAnonymous]</c> on the session.
+    /// </summary>
+    public static readonly string WithUnreadableFallbackPolicy = Source
+        .Replace(
+            "services.AddAuthorization();",
+            "var policy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build(); services.AddAuthorization(o => o.FallbackPolicy = policy);",
+            StringComparison.Ordinal)
+        .Replace("[ApiController, Route(\"notes\"), Authorize]", "[ApiController, Route(\"notes\")]", StringComparison.Ordinal)
+        .Replace("[ApiController, Route(\"session\")]", "[ApiController, Route(\"session\"), AllowAnonymous]", StringComparison.Ordinal);
+
+    /// <summary>
     /// The backend with a <c>JwtBearerEvents.OnAuthenticationFailed</c> that writes a 401 of its
     /// own, as some applications do to say that a token has expired.
     /// </summary>

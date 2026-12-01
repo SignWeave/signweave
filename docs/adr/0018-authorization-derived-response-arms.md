@@ -77,3 +77,25 @@ A second kind of derived arm was added later: the 400 of `[ApiController]`'s aut
 6. **Hubs:** unchanged. A global `AuthorizeFilter` is an MVC filter and does not guard a hub.
 
 `OperationContextRoundTripTests` runs the generated client in Node against a hosted backend that signs in and issues JWT bearer tokens: a wrong password on the anonymous sign-in is its 401 arm without a call of `onUnauthorized`, a protected operation calls it with the operation, the token that went out and a readable clone of the 401 body, `true` renews through the same client and repeats once, `false` hands over the 401 arm with its body, three requests that fail at once make one call and one renewal, and an adapter of one's own sees each operation.
+
+## Addendum (2026-12-01): authorization that cannot be read counts as required (#266)
+
+Point 2 of the addendum above left an operation anonymous where app-wide authorization is set but cannot be read (`SW2009`): no 401 or 403 arm, `anonymous: true`, and the shipped adapter did not call `onUnauthorized`, although the server answers such an operation with 401 (`UnreadableAuthorizationTests` hosts a backend whose fallback policy is built in a local variable). An ended session went unnoticed. The open question of point 2 is answered by the server.
+
+**Decision:** in exactly the `SW2009` situations, the unreadable setting is a policy of **unknown content** where it applies. An operation it applies to, unless it is `[AllowAnonymous]` (on the action or the controller, with the usual precedence), is not anonymous and gets a 401 and a 403 arm, shaped like the arms of a readable policy with a requirement, with the global bodies where `responses.global` declares them. Its `Authorization` has the requirement `the fallback policy, which could not be read` or `the authorization of every controller, which could not be read`; the flag and the arms still come from one decision (`AuthorizationArms.Of`, then `Arms`), so an operation is anonymous exactly when no 401 arm is derived for it.
+
+Where it applies follows the server, as hosted backends showed (`AppWideResponsesTests`, `GlobalAuthorizeFilterPremiseTests`):
+
+| Unreadable setting | Applies to | Next to an action's own `[Authorize]` |
+|---|---|---|
+| A fallback policy | Operations without authorization metadata of their own, and only while no convention on the controllers gives them some | Not applied: the action keeps its own arms (a plain `[Authorize]` stays 401 only) |
+| `RequireAuthorization(…)` on the controllers or their route group whose argument cannot be read, or controllers mapped (in code that runs at startup) on a group that cannot be followed while a `RequireAuthorization(…)` on a route group is seen | Every operation: it is endpoint metadata, so a fallback policy no longer applies | Combined: a plain `[Authorize]` gets a 403 as well |
+| A global `AuthorizeFilter` | Every operation: it is no endpoint metadata, so a fallback policy still applies next to it | Combined: a plain `[Authorize]` gets a 403 as well |
+
+A group that cannot be followed **without** a `RequireAuthorization(…)` on a route group in sight is no authorization that is seen: it stays a warning `SW2009` that says nothing is assumed, and the operations keep what their attributes give them, as the server answers them (`UnfollowableGroupTests`). A helper that maps the controllers on a group and is never called is not read at all: only the code that runs at startup counts, as for service registrations and hub routes.
+
+`SW2009` stays a warning. Its text says what is assumed (authorization of unknown content: 401 and 403 arms, operations not anonymous unless `[AllowAnonymous]`) and which key states the truth: `responses.fallbackAuthorization` or `responses.controllerAuthorization`. With the key set, nothing is read and nothing is assumed, as before.
+
+**Hubs** are unchanged: a hub reads the fallback policy for its connection (addendum of 2026-11-25), and an unreadable one still requires nothing there.
+
+**Consequences:** breaking for backends that see `SW2009` for authorization: their operations under it get 401 and 403 arms (a method that returned its body returns a result), and the TypeScript adapter calls `onUnauthorized` for their 401 again. Backends without `SW2009` are unchanged.

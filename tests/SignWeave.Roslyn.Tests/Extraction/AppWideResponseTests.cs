@@ -251,13 +251,26 @@ public sealed class AppWideResponseTests
     [InlineData("services.AddAuthorization(o => o.FallbackPolicy = Build());")]
     [InlineData("var policy = Build(); services.AddAuthorization(o => o.FallbackPolicy = policy);")]
     [InlineData("services.AddAuthorizationBuilder().SetFallbackPolicy(Build());")]
-    public void A_Fallback_Policy_Built_Elsewhere_Warns_Instead_Of_Guessing(string setup)
+    public void A_Fallback_Policy_Built_Elsewhere_Warns_And_Counts_As_A_Policy_Of_Unknown_Content(string setup)
     {
         var result = Extract(setup, helpers: "private static AuthorizationPolicy Build() => new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();");
 
-        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+        // #266: the server answers 401 there; what else the policy requires is not known, so 403 as well.
+        Assert.Equal(["200:Order", "401", "403"], Arms(result, "Plain"));
+        Assert.Equal(["200:Order", "401", "403", "404"], Arms(result, "Get"));
+        Assert.Equal(UnknownFallback, Requires(result, "Plain"));
+        // [AllowAnonymous] still wins.
+        Assert.Equal(["200:Order"], Arms(result, "Open"));
+        Assert.Null(Requires(result, "Open"));
+        // A fallback policy does not apply to an operation with authorization metadata of its own.
+        Assert.Equal(["200:Order", "401"], Arms(result, "Mine"));
+        Assert.Equal(["200:Order", "401", "403"], Arms(result, "Admin"));
         Assert.Equal(["responses.fallbackAuthorization"], Unreadable(result));
     }
+
+    private const string UnknownFallback = "authenticated; the fallback policy, which could not be read";
+
+    private const string UnknownControllers = "authenticated; the authorization of every controller, which could not be read";
 
     [Fact]
     public void A_Fallback_Policy_Set_To_Null_Is_None()
@@ -317,13 +330,17 @@ public sealed class AppWideResponseTests
     }
 
     [Fact]
-    public void RequireAuthorization_With_A_Policy_Built_Elsewhere_Warns_Instead_Of_Guessing()
+    public void RequireAuthorization_With_A_Policy_Built_Elsewhere_Warns_And_Counts_As_A_Policy_Of_Unknown_Content()
     {
         var result = Extract(
             "app.MapControllers().RequireAuthorization(Build());",
             helpers: "private static AuthorizationPolicy Build() => new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();");
 
-        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+        Assert.Equal(["200:Order", "401", "403"], Arms(result, "Plain"));
+        Assert.Equal(UnknownControllers, Requires(result, "Plain"));
+        // The convention is metadata of every endpoint, next to the action's own [Authorize].
+        Assert.Equal(["200:Order", "401", "403"], Arms(result, "Mine"));
+        Assert.Equal(["200:Order"], Arms(result, "Open"));
         Assert.Equal(["responses.controllerAuthorization"], Unreadable(result));
     }
 
@@ -347,8 +364,52 @@ public sealed class AppWideResponseTests
         // The group comes from elsewhere: whether it requires authorization is not visible here.
         var result = Extract("Map(app.MapGroup(\"api\").RequireAuthorization());", helpers: "private static void Map(RouteGroupBuilder group) => group.MapControllers();");
 
-        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+        Assert.Equal(["200:Order", "401", "403"], Arms(result, "Plain"));
+        Assert.Equal(["200:Order", "401", "403"], Arms(result, "Mine"));
+        Assert.Equal(["200:Order"], Arms(result, "Open"));
         Assert.Equal(["responses.controllerAuthorization"], Unreadable(result));
+    }
+
+    /// <summary>A helper that maps the controllers on a group it is given, in a class whose methods run only where they are called.</summary>
+    private const string GroupHelper = "public static class Routes { public static void MapApi(RouteGroupBuilder group) => group.MapControllers(); }";
+
+    [Fact]
+    public void A_Helper_That_Maps_On_A_Group_And_Is_Never_Called_Says_Nothing()
+    {
+        // The server never runs it: the operations are anonymous, as it answers them.
+        var result = Extract("", helpers: GroupHelper);
+
+        Assert.Empty(Unreadable(result));
+        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+        Assert.Null(Requires(result, "Plain"));
+    }
+
+    [Fact]
+    public void A_Group_That_Cannot_Be_Followed_Without_RequireAuthorization_In_Sight_Assumes_Nothing()
+    {
+        // No authorization is seen anywhere: the warning says what could not be followed, and
+        // the operations stay as their attributes make them.
+        var result = Extract("Routes.MapApi(app.MapGroup(\"api\"));", helpers: GroupHelper);
+
+        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2009");
+        Assert.Equal("responses.controllerAuthorization", warning.Subject);
+        Assert.Contains("nothing is assumed", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("unknown content", warning.Message, StringComparison.Ordinal);
+        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+        Assert.Null(Requires(result, "Plain"));
+        Assert.Equal(["200:Order", "401"], Arms(result, "Mine"));
+        Assert.Equal(["200:Order", "401", "403"], Arms(result, "Admin"));
+    }
+
+    [Fact]
+    public void A_Group_That_Cannot_Be_Followed_With_RequireAuthorization_In_Sight_Is_Of_Unknown_Content()
+    {
+        var result = Extract("Routes.MapApi(app.MapGroup(\"api\").RequireAuthorization(\"staff\"));", helpers: GroupHelper);
+
+        Assert.Equal(["responses.controllerAuthorization"], Unreadable(result));
+        Assert.Equal(UnknownControllers, Requires(result, "Plain"));
+        Assert.Equal(["200:Order", "401", "403"], Arms(result, "Mine"));
+        Assert.Equal(["200:Order"], Arms(result, "Open"));
     }
 
     [Theory]
@@ -480,13 +541,38 @@ public sealed class AppWideResponseTests
     }
 
     [Fact]
-    public void An_Unreadable_Fallback_Policy_Leaves_The_Operation_Anonymous()
+    public void An_Unreadable_Fallback_Policy_Takes_The_Global_Bodies_Of_401_And_403()
     {
-        var result = Extract("services.AddAuthorization(o => o.FallbackPolicy = Build());", helpers: "private static AuthorizationPolicy Build() => new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();");
+        var result = Extract(
+            "services.AddAuthorization(o => o.FallbackPolicy = Build()); services.Configure<MvcOptions>(o => o.Filters.Add(new ProducesResponseTypeAttribute<ErrorInfo>(401)));",
+            helpers: "private static AuthorizationPolicy Build() => new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();");
 
         Assert.Equal(["responses.fallbackAuthorization"], Unreadable(result));
-        Assert.Null(Requires(result, "Plain"));
-        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+        Assert.Equal(["200:Order", "401:ErrorInfo", "403"], Arms(result, "Plain"));
+    }
+
+    [Fact]
+    public void Unreadable_Authorization_Of_The_Controllers_Hides_A_Fallback_Policy_As_A_Readable_One_Does()
+    {
+        var result = Extract(
+            "services.AddAuthorization(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireRole(\"staff\").Build()); app.MapControllers().RequireAuthorization(Build());",
+            helpers: "private static AuthorizationPolicy Build() => new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();");
+
+        Assert.Equal(UnknownControllers, Requires(result, "Plain"));
+    }
+
+    [Fact]
+    public void A_Fallback_Policy_Still_Applies_Next_To_An_Unreadable_Global_AuthorizeFilter()
+    {
+        var result = Extract("""
+            var filter = new AuthorizeFilter();
+            services.AddControllers(o => o.Filters.Add(filter));
+            services.AddAuthorization(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireRole("staff").Build());
+            """);
+
+        Assert.Equal("authenticated; the fallback policy; the authorization of every controller, which could not be read", Requires(result, "Plain"));
+        Assert.Equal(UnknownControllers, Requires(result, "Mine"));
+        Assert.Null(Requires(result, "Open"));
     }
 
     [Fact]
@@ -559,7 +645,7 @@ public sealed class AppWideResponseTests
     [InlineData("services.AddControllers(o => o.Filters.Add<StaffFilter>());")]
     [InlineData("services.AddControllers(o => o.Filters.Add(Build()));")]
     [InlineData("services.AddControllers(o => o.Filters.Add(new AuthorizeFilter(Policy())));")]
-    public void A_Global_AuthorizeFilter_That_Cannot_Be_Read_Warns_And_Leaves_The_Operations_Anonymous(string setup)
+    public void A_Global_AuthorizeFilter_That_Cannot_Be_Read_Warns_And_Counts_As_A_Policy_Of_Unknown_Content(string setup)
     {
         var result = Extract(setup, helpers: """
             private static AuthorizeFilter Build() => new AuthorizeFilter();
@@ -569,8 +655,12 @@ public sealed class AppWideResponseTests
 
         Assert.Equal(["responses.controllerAuthorization"], Unreadable(result));
         Assert.Contains(result.Diagnostics, d => d.Code == "SW2009" && d.Message.Contains("AuthorizeFilter", StringComparison.Ordinal));
-        Assert.Null(Requires(result, "Plain"));
-        Assert.Equal(["200:Order"], Arms(result, "Plain"));
+        Assert.Equal(UnknownControllers, Requires(result, "Plain"));
+        Assert.Equal(["200:Order", "401", "403"], Arms(result, "Plain"));
+        // The filter's policy is combined with the action's own [Authorize].
+        Assert.Equal(["200:Order", "401", "403"], Arms(result, "Mine"));
+        Assert.Equal(["200:Order"], Arms(result, "Open"));
+        Assert.Null(Requires(result, "Open"));
     }
 
     [Fact]
@@ -597,12 +687,26 @@ public sealed class AppWideResponseTests
     // ── What SW2009 says about authorization it cannot read (#266) ──
 
     [Fact]
-    public void The_Warning_Says_That_The_Operations_Are_Taken_As_Anonymous()
+    public void The_Warning_Says_What_Is_Assumed_And_How_To_State_The_Truth()
     {
-        var result = Extract("services.AddAuthorization(o => o.FallbackPolicy = Build());", helpers: "private static AuthorizationPolicy Build() => new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();");
+        var fallback = Assert.Single(
+            Extract("services.AddAuthorization(o => o.FallbackPolicy = Build());", helpers: "private static AuthorizationPolicy Build() => new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();").Diagnostics,
+            d => d.Code == "SW2009");
+        Assert.Contains(
+            "It is taken as authorization of unknown content: every operation it applies to, unless it is [AllowAnonymous], gets a 401 and a 403 arm and is not anonymous, "
+            + "so the TypeScript adapter calls onUnauthorized for its 401. ",
+            fallback.Message, StringComparison.Ordinal);
+        Assert.EndsWith(
+            "Set responses.fallbackAuthorization in signweave.yaml to say what it requires: authenticated when only an authenticated user, policy when more, none when nothing.",
+            fallback.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("taken as anonymous", fallback.Message, StringComparison.Ordinal);
 
-        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2009");
-        Assert.Contains("taken as anonymous", warning.Message, StringComparison.Ordinal);
-        Assert.Contains("onUnauthorized", warning.Message, StringComparison.Ordinal);
+        var controllers = Assert.Single(
+            Extract("var filter = new AuthorizeFilter(); services.AddControllers(o => o.Filters.Add(filter));").Diagnostics,
+            d => d.Code == "SW2009");
+        Assert.Contains("It is taken as authorization of unknown content: every operation it applies to", controllers.Message, StringComparison.Ordinal);
+        Assert.EndsWith(
+            "Set responses.controllerAuthorization in signweave.yaml to say what it requires: authenticated when only an authenticated user, policy when more, none when nothing.",
+            controllers.Message, StringComparison.Ordinal);
     }
 }

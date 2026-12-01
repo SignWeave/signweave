@@ -7,6 +7,25 @@ using SignWeave.Core.Diagnostics;
 namespace SignWeave.Roslyn.Analysis;
 
 /// <summary>
+/// The authorization settings that are set in the source but cannot be read (<c>SW2009</c>, #266).
+/// Each counts as a policy of unknown content where it applies (ADR 0018, addendum).
+/// </summary>
+[Flags]
+internal enum UnreadableAuthorization
+{
+    None = 0,
+
+    /// <summary>A fallback policy: it guards the operations without authorization metadata.</summary>
+    Fallback = 1,
+
+    /// <summary>A <c>RequireAuthorization(…)</c> on the controllers or their route group, or a group that cannot be followed: metadata of every controller endpoint.</summary>
+    Conventions = 2,
+
+    /// <summary>A global <c>AuthorizeFilter</c>: combined with every action's attributes, and no endpoint metadata.</summary>
+    Filters = 4,
+}
+
+/// <summary>
 /// Finds the authorization a backend requires without an attribute (#53, ADR 0032):
 /// <list type="bullet">
 ///   <item>a fallback policy, <c>AddAuthorization(o =&gt; o.FallbackPolicy = …)</c> or
@@ -17,7 +36,8 @@ namespace SignWeave.Roslyn.Analysis;
 /// </list>
 /// A policy is read where it is written: a chain on <c>new AuthorizationPolicyBuilder()</c>, a
 /// builder lambda, <c>DefaultPolicy</c>, or policy names. One that is built elsewhere is not
-/// followed; it is reported (SW2009) and requires nothing, instead of a guess.
+/// followed; it is reported (SW2009) and counts as a policy of unknown content (#266): the
+/// server answers 401 where it applies, so those operations are not taken as anonymous.
 /// </summary>
 internal static class AppAuthorizationDetector
 {
@@ -26,10 +46,14 @@ internal static class AppAuthorizationDetector
     private const string AuthorizeFilter = "Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter";
     private const string AuthorizationPolicy = "Microsoft.AspNetCore.Authorization.AuthorizationPolicy";
 
-    /// <summary>What an operation that is taken as anonymous means for the clients (#266), for the text of SW2009.</summary>
-    private const string TakenAsAnonymous =
-        "The operations without [Authorize] of their own are then taken as anonymous: they get no 401 or 403 arm from it, "
-        + "and the TypeScript adapter does not call onUnauthorized for their 401. ";
+    /// <summary>What is assumed for authorization that cannot be read (#266), for the text of SW2009.</summary>
+    private const string TakenAsUnknown =
+        "It is taken as authorization of unknown content: every operation it applies to, unless it is [AllowAnonymous], gets a 401 and a 403 arm and is not anonymous, "
+        + "so the TypeScript adapter calls onUnauthorized for its 401. ";
+
+    /// <summary>How to state what it requires, for the text of SW2009.</summary>
+    private static string StateIt(string key)
+        => $"Set responses.{key} in signweave.yaml to say what it requires: authenticated when only an authenticated user, policy when more, none when nothing.";
 
     /// <param name="compilation">The backend.</param>
     /// <param name="diagnostics">Receives SW2009 for a setting that is found but cannot be read.</param>
@@ -41,18 +65,21 @@ internal static class AppAuthorizationDetector
     /// <returns>
     /// What the fallback policy, the convention on the controllers and MVC's global
     /// <c>AuthorizeFilter</c>s require. The filter is no endpoint metadata: the fallback policy
-    /// still applies next to it (<c>GlobalAuthorizeFilterPremiseTests</c>).
+    /// still applies next to it (<c>GlobalAuthorizeFilterPremiseTests</c>). A setting that cannot
+    /// be read requires <see cref="RequiredAuthorization.None"/> here and is in
+    /// <c>Unreadable</c>: a hub reads the fallback policy without it.
     /// </returns>
-    public static (RequiredAuthorization Fallback, RequiredAuthorization Controllers, RequiredAuthorization Filters) Detect(
+    public static (RequiredAuthorization Fallback, RequiredAuthorization Controllers, RequiredAuthorization Filters, UnreadableAuthorization Unreadable) Detect(
         Compilation compilation,
         ICollection<SignWeaveDiagnostic> diagnostics,
         RequiredAuthorization? fallback,
         RequiredAuthorization? controllers)
     {
         if (fallback is not null && controllers is not null)
-            return (fallback.Value, controllers.Value, RequiredAuthorization.None);
+            return (fallback.Value, controllers.Value, RequiredAuthorization.None, UnreadableAuthorization.None);
 
         var found = Find(compilation);
+        var unreadable = UnreadableAuthorization.None;
 
         if (fallback is null)
         {
@@ -61,35 +88,56 @@ internal static class AppAuthorizationDetector
                 : Agree(found.FallbackPolicies.Select(p => Policy(p, found)));
             if (fallback is null)
             {
+                unreadable |= UnreadableAuthorization.Fallback;
                 diagnostics.Add(new SignWeaveDiagnostic(
                     DiagnosticCatalog.AppResponseSettingUnreadable,
                     "responses.fallbackAuthorization",
                     "A fallback policy is set, but what it requires could not be read where it is set (a policy built elsewhere, or set in several ways). "
-                    + TakenAsAnonymous
-                    + "Set responses.fallbackAuthorization in signweave.yaml: authenticated when it only requires an authenticated user, policy when it requires more, none when it requires nothing."));
+                    + TakenAsUnknown
+                    + StateIt("fallbackAuthorization")));
             }
         }
 
         var filters = RequiredAuthorization.None;
         if (controllers is null)
         {
-            controllers = found.UnfollowableGroup
+            // A group that cannot be followed hides authorization only where some is seen: a
+            // RequireAuthorization(…) on a route group. Without one nothing is assumed (#266).
+            var unknownGroup = found.UnfollowableGroup && found.GroupRequiresAuthorization;
+            var plainGroup = found.UnfollowableGroup && !found.GroupRequiresAuthorization;
+            controllers = unknownGroup
                 ? null
                 : found.Conventions.Count == 0
                     ? RequiredAuthorization.None
                     : Agree(found.Conventions.Select(c => Convention(c, found, compilation)));
             var readFilters = found.UnreadableFilter ? null : Strictest(found.AuthorizeFilters.Select(read => read(found)));
+            if (plainGroup && controllers is not null && readFilters is not null)
+            {
+                diagnostics.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.AppResponseSettingUnreadable,
+                    "responses.controllerAuthorization",
+                    "MapControllers() is called on a route group that comes from elsewhere (a parameter, a field), so whether the group requires authorization could not be read. "
+                    + "No RequireAuthorization(…) on a route group is seen, so nothing is assumed: the operations without [Authorize] of their own are taken as anonymous, "
+                    + "with no 401 or 403 arm from the group, and the TypeScript adapter does not call onUnauthorized for their 401. "
+                    + StateIt("controllerAuthorization")));
+            }
             if (controllers is null || readFilters is null)
             {
                 var reasons = new List<string>();
                 if (controllers is null)
                 {
-                    reasons.Add(found.UnfollowableGroup
-                        ? "MapControllers() is called on a route group that comes from elsewhere (a parameter, a field), so whether the group requires authorization could not be read."
+                    unreadable |= UnreadableAuthorization.Conventions;
+                    reasons.Add(unknownGroup
+                        ? "MapControllers() is called on a route group that comes from elsewhere (a parameter, a field), and RequireAuthorization(…) is called on a route group, so the group may require authorization that could not be read."
                         : "RequireAuthorization(…) is called on the controllers or on the route group they are mapped on, but what it requires could not be read from its arguments (a policy built elsewhere).");
+                }
+                else if (plainGroup)
+                {
+                    reasons.Add("MapControllers() is called on a route group that comes from elsewhere (a parameter, a field), so whether the group requires authorization could not be read.");
                 }
                 if (readFilters is null)
                 {
+                    unreadable |= UnreadableAuthorization.Filters;
                     reasons.Add("An AuthorizeFilter is added to MVC's global filters, but what it requires could not be read where it is added "
                         + "(a filter in a variable or from a method, a class derived from AuthorizeFilter, a policy built elsewhere, a helper that is not followed).");
                 }
@@ -97,23 +145,29 @@ internal static class AppAuthorizationDetector
                     DiagnosticCatalog.AppResponseSettingUnreadable,
                     "responses.controllerAuthorization",
                     "Authorization that applies to every controller is set up, but could not be read: " + string.Join(" ", reasons) + " "
-                    + TakenAsAnonymous
-                    + "Set responses.controllerAuthorization in signweave.yaml: authenticated when it only requires an authenticated user, policy when it requires more, none when it requires nothing."));
+                    + TakenAsUnknown
+                    + StateIt("controllerAuthorization")));
                 // The key's absence is no reason to drop what could be read.
                 controllers ??= RequiredAuthorization.None;
             }
             filters = readFilters ?? RequiredAuthorization.None;
         }
 
-        return (fallback ?? RequiredAuthorization.None, controllers.Value, filters);
+        return (fallback ?? RequiredAuthorization.None, controllers.Value, filters, unreadable);
     }
 
     private sealed record Findings(
         Compilation Compilation,
         List<ExpressionSyntax> FallbackPolicies, List<ExpressionSyntax> DefaultPolicies, HashSet<InvocationExpressionSyntax> Conventions)
     {
-        /// <summary>The controllers are mapped on a route group whose origin is not visible.</summary>
+        /// <summary>The controllers are mapped, in code that runs at startup, on a route group whose origin is not visible.</summary>
         public bool UnfollowableGroup { get; set; }
+
+        /// <summary>
+        /// <c>RequireAuthorization(…)</c> is called on a route group in code that runs at startup:
+        /// with a group that cannot be followed, authorization is then seen and cannot be read.
+        /// </summary>
+        public bool GroupRequiresAuthorization { get; set; }
 
         /// <summary>What each global <c>AuthorizeFilter</c> requires, read once the default policy is known; null for one that cannot be read.</summary>
         public List<Func<Findings, RequiredAuthorization?>> AuthorizeFilters { get; } = [];
@@ -126,6 +180,10 @@ internal static class AppAuthorizationDetector
     {
         var findings = new Findings(compilation, [], [], []);
         var seen = new HashSet<SyntaxNode>();
+        // A route group that cannot be followed counts only where its code runs at startup (#266).
+        var reachable = ServiceRegistrationDetector.ReachableCode(compilation)
+            .GroupBy(r => r.Body.SyntaxTree)
+            .ToDictionary(g => g.Key, g => g.Select(r => r.Body.Span).ToList());
 
         foreach (var tree in compilation.SyntaxTrees)
         {
@@ -144,12 +202,18 @@ internal static class AppAuthorizationDetector
                     continue;
 
                 var arguments = invocation.ArgumentList.Arguments;
+                if (member.Name.Identifier.ValueText == "RequireAuthorization"
+                    && semanticModel.GetTypeInfo(member.Expression).Type is { Name: "RouteGroupBuilder" }
+                    && HubRouteDetector.Runs(invocation, reachable))
+                {
+                    findings.GroupRequiresAuthorization = true;
+                }
                 switch (member.Name.Identifier.ValueText)
                 {
                     // The controllers are mapped on something: a route group hands its
                     // conventions down to them.
                     case "MapControllers" or "MapDefaultControllerRoute" or "MapControllerRoute" or "MapAreaControllerRoute":
-                        ReadGroup(member.Expression, semanticModel, onLocals, findings);
+                        ReadGroup(member.Expression, semanticModel, onLocals, findings, HubRouteDetector.Runs(invocation, reachable));
                         break;
                     case "SetFallbackPolicy" when arguments.Count == 1:
                         findings.FallbackPolicies.Add(arguments[0].Expression);
@@ -318,10 +382,11 @@ internal static class AppAuthorizationDetector
     /// Reads what <c>MapControllers()</c> is called on: every <c>RequireAuthorization(…)</c> in
     /// that chain, through local variables and on them, is a convention of the controllers
     /// (<c>app.MapGroup("api").RequireAuthorization().MapControllers()</c>). A route group that
-    /// comes from where it cannot be followed is noted.
+    /// comes from where it cannot be followed is noted, where the call runs at startup
+    /// (<paramref name="runs"/>): a helper nobody calls maps nothing.
     /// </summary>
     private static void ReadGroup(
-        ExpressionSyntax receiver, SemanticModel semanticModel, ILookup<ISymbol, InvocationExpressionSyntax> onLocals, Findings findings)
+        ExpressionSyntax receiver, SemanticModel semanticModel, ILookup<ISymbol, InvocationExpressionSyntax> onLocals, Findings findings, bool runs)
     {
         for (var hops = 0; hops < 32; hops++)
         {
@@ -352,7 +417,7 @@ internal static class AppAuthorizationDetector
 
                     // The application itself (WebApplication, IEndpointRouteBuilder) carries no
                     // conventions. A group that is a parameter or a field does, unseen.
-                    if (semanticModel.GetTypeInfo(identifier).Type is { Name: "RouteGroupBuilder" })
+                    if (runs && semanticModel.GetTypeInfo(identifier).Type is { Name: "RouteGroupBuilder" })
                         findings.UnfollowableGroup = true;
                     return;
                 default:

@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using SignWeave.Config;
 using SignWeave.Core.IR;
+using SignWeave.Roslyn.Analysis;
 
 namespace SignWeave.Roslyn.Extraction;
 
@@ -25,6 +26,16 @@ internal static class AuthorizationArms
 
     /// <summary>The requirement a global <c>AuthorizeFilter</c> with a policy adds (#266).</summary>
     public const string FiltersPolicy = "the policy of the global AuthorizeFilter";
+
+    /// <summary>The requirement a fallback policy adds that is set but cannot be read (<c>SW2009</c>, #266).</summary>
+    public const string UnreadableFallback = "the fallback policy, which could not be read";
+
+    /// <summary>
+    /// The requirement that authorization of every controller adds which is set but cannot be read
+    /// (<c>SW2009</c>, #266): a <c>RequireAuthorization(…)</c> on the controllers or their route
+    /// group, a route group that cannot be followed, or a global <c>AuthorizeFilter</c>.
+    /// </summary>
+    public const string UnreadableControllers = "the authorization of every controller, which could not be read";
 
     /// <summary>
     /// What calling <paramref name="action"/> requires; null where it requires nothing, or
@@ -56,12 +67,18 @@ internal static class AuthorizationArms
     /// them for every action without <c>[AllowAnonymous]</c>, their policy combined with the
     /// action's attributes; they are no endpoint metadata, so the fallback policy still applies.
     /// </param>
+    /// <param name="unreadable">
+    /// The settings that are set but cannot be read (<c>SW2009</c>, #266). Each is a policy of
+    /// unknown content where it applies: 401 and 403, as a readable policy with a requirement gives,
+    /// so an operation the server answers 401 for is not taken as anonymous.
+    /// </param>
     public static Authorization? Of(
         IMethodSymbol action,
         INamedTypeSymbol controller,
         RequiredAuthorization fallback = RequiredAuthorization.None,
         RequiredAuthorization controllers = RequiredAuthorization.None,
-        RequiredAuthorization filters = RequiredAuthorization.None)
+        RequiredAuthorization filters = RequiredAuthorization.None,
+        UnreadableAuthorization unreadable = UnreadableAuthorization.None)
     {
         var attributes = InheritedAttributes.Of(action)
             .Concat(ClassChain(controller).SelectMany(c => c.GetAttributes()))
@@ -73,13 +90,19 @@ internal static class AuthorizationArms
 
         var own = AuthorizationAttributes.Of(attributes);
         // The fallback policy guards an endpoint without authorization metadata, which a
-        // convention on the controllers is and a filter is not.
+        // convention on the controllers is and a filter is not. A convention that cannot be read
+        // is metadata all the same.
+        var convention = controllers != RequiredAuthorization.None || unreadable.HasFlag(UnreadableAuthorization.Conventions);
         var guards = new[]
         {
             own,
             controllers == RequiredAuthorization.None ? null : Required(controllers, ControllersPolicy),
-            own is null && controllers == RequiredAuthorization.None ? Required(fallback, FallbackPolicy) : null,
+            unreadable.HasFlag(UnreadableAuthorization.Conventions) ? Unknown(UnreadableControllers) : null,
+            own is null && !convention
+                ? unreadable.HasFlag(UnreadableAuthorization.Fallback) ? Unknown(UnreadableFallback) : Required(fallback, FallbackPolicy)
+                : null,
             Required(filters, FiltersPolicy),
+            unreadable.HasFlag(UnreadableAuthorization.Filters) ? Unknown(UnreadableControllers) : null,
         };
         if (guards.All(g => g is null))
             return null;
@@ -95,6 +118,9 @@ internal static class AuthorizationArms
         RequiredAuthorization.Policy => new Authorization { Requirements = [policy] },
         _ => null,
     };
+
+    /// <summary>A policy of unknown content (<c>SW2009</c>): what it requires beyond an authenticated user is not known, so it may forbid.</summary>
+    private static Authorization Unknown(string policy) => new() { Requirements = [policy] };
 
     /// <summary>
     /// The derived arms, bodyless: 401 where the operation requires anything, plus 403 where it

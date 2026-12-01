@@ -106,13 +106,23 @@ public sealed class OperationContextRoundTripTests
         return output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
-    /// <param name="backend">[Authorize] on the controller, or a global AuthorizeFilter of MVC's options.</param>
+    /// <param name="backend">
+    /// [Authorize] on the controller, a global AuthorizeFilter of MVC's options, or a fallback
+    /// policy built in a local variable, which the generator cannot read (SW2009): it is taken as
+    /// authorization of unknown content, so the notes are not anonymous (#266).
+    /// </param>
     [TypeScriptTheory(Timeout = 60_000)]
     [InlineData("attribute")]
     [InlineData("global filter")]
+    [InlineData("unreadable fallback policy")]
     public async Task One_Client_Tells_A_Wrong_Password_From_An_Ended_Session(string backend)
     {
-        var lines = await RunAsync(backend == "attribute" ? SessionBackend.Source : SessionBackend.WithGlobalAuthorizeFilter);
+        var lines = await RunAsync(backend switch
+        {
+            "attribute" => SessionBackend.Source,
+            "global filter" => SessionBackend.WithGlobalAuthorizeFilter,
+            _ => SessionBackend.WithUnreadableFallbackPolicy,
+        });
 
         Assert.Equal(
             [

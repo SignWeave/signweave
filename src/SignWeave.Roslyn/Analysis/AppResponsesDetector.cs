@@ -35,13 +35,18 @@ internal sealed record GlobalResponse(int StatusCode, ITypeSymbol? Type, bool Ha
 /// Which operations of a controller with <c>[ApiController]</c> get the 400 arm of the
 /// framework's automatic model validation, with a <c>ValidationProblemDetails</c> (ADR 0035).
 /// </param>
+/// <param name="UnreadableAuthorization">
+/// The authorization settings that are set but cannot be read (<c>SW2009</c>, #266), each a
+/// policy of unknown content where it applies.
+/// </param>
 internal sealed record AppResponses(
     IReadOnlyList<GlobalResponse> Global,
     bool EmptyErrorsAreProblemDetails = false,
     RequiredAuthorization Fallback = RequiredAuthorization.None,
     RequiredAuthorization Controllers = RequiredAuthorization.None,
     InvalidModelStateResponse InvalidModelState = InvalidModelStateResponse.None,
-    RequiredAuthorization Filters = RequiredAuthorization.None)
+    RequiredAuthorization Filters = RequiredAuthorization.None,
+    UnreadableAuthorization UnreadableAuthorization = UnreadableAuthorization.None)
 {
     public static AppResponses None { get; } = new([]);
 }
@@ -78,7 +83,7 @@ internal static class AppResponsesDetector
         var invalidRequests = config?.ResolveInvalidModelState()
             ?? (ApiBehaviorDetector.AnswersWithValidationProblem(compilation, diagnostics) ? InvalidModelStateResponse.Validation : InvalidModelStateResponse.None);
 
-        return new AppResponses(global, emptyErrors, authorization.Fallback, authorization.Controllers, invalidRequests, authorization.Filters);
+        return new AppResponses(global, emptyErrors, authorization.Fallback, authorization.Controllers, invalidRequests, authorization.Filters, authorization.Unreadable);
     }
 
     // ── responses.global ──

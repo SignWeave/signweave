@@ -83,7 +83,7 @@ internal static class HubRouteDetector
     /// Whether the node is in a body of the code that runs at startup. Top-level statements are
     /// the program, also where the compilation is a library (as in a test).
     /// </summary>
-    private static bool Runs(SyntaxNode node, IReadOnlyDictionary<SyntaxTree, List<Microsoft.CodeAnalysis.Text.TextSpan>> reachable)
+    internal static bool Runs(SyntaxNode node, IReadOnlyDictionary<SyntaxTree, List<Microsoft.CodeAnalysis.Text.TextSpan>> reachable)
         => (reachable.TryGetValue(node.SyntaxTree, out var spans) && spans.Any(s => s.Contains(node.Span)))
             || node.Ancestors().Any(a => a is GlobalStatementSyntax);
 
