@@ -125,6 +125,28 @@ public sealed class UnknownBodyRoundTripTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
+    /// <summary>The client as its modern targets (net8.0, net10.0) build it, where the token goes to the read itself.</summary>
+    private static readonly Lazy<InlineDotNetClient> ModernClient = new(() => InlineDotNetClient.Generate(
+        InlineBackends.UnknownBodies,
+        symbols: ["NET", "NETCOREAPP", "NET5_0_OR_GREATER", "NET6_0_OR_GREATER", "NET7_0_OR_GREATER", "NET8_0_OR_GREATER"]));
+
+    [Theory(Timeout = 60_000)]
+    [InlineData("EndlessAsync", 404)]
+    [InlineData("EndlessAsync", 500)]
+    [InlineData("EndlessTypedAsync", 404)]
+    [InlineData("EndlessTypedAsync", 500)]
+    public async Task The_Token_Cancels_A_Body_That_Is_Being_Read_On_A_Modern_Target(string method, int code)
+    {
+        await using var backend = await InlineBackend.HostAsync(InlineBackends.UnknownBodies, listen: true);
+        using var http = new HttpClient { BaseAddress = new Uri(backend.BaseUrl!) };
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        var type = ModernClient.Value.Type("UnknownClient");
+
+        var call = (Task)type.GetMethod(method)!.Invoke(Activator.CreateInstance(type, http, null), [code, cancel.Token])!;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
     /// <summary>A value as the test describes it; a FileResponse is read and disposed.</summary>
     private static async Task<string> ShownAsync(object? value)
     {

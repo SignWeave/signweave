@@ -38,7 +38,8 @@ internal sealed class InlineDotNetClient
     /// (ADR 0035). Most backends here are about what a client sends, and their operations keep
     /// the result their action declares.
     /// </param>
-    public static InlineDotNetClient Generate(string source, SignWeaveConfig? config = null, bool validationArm = false)
+    /// <param name="symbols">The preprocessor symbols the generated client is compiled with, e.g. those of a modern target framework.</param>
+    public static InlineDotNetClient Generate(string source, SignWeaveConfig? config = null, bool validationArm = false, IReadOnlyList<string>? symbols = null)
     {
         if (!validationArm)
             config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(config);
@@ -57,7 +58,7 @@ internal sealed class InlineDotNetClient
             RootNamespace = "Backend.Client",
             EmitBanner = false,
         });
-        var assembly = GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Forms.cs" or "FileResponse.cs" or "Rest/RestClients.cs" || f.RelativePath.StartsWith("Internal/", StringComparison.Ordinal)));
+        var assembly = GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Forms.cs" or "FileResponse.cs" or "Rest/RestClients.cs" || f.RelativePath.StartsWith("Internal/", StringComparison.Ordinal)), symbols);
         return new InlineDotNetClient(assembly, files, extraction.Diagnostics);
     }
 

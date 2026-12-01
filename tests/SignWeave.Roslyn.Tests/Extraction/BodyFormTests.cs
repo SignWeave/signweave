@@ -175,11 +175,10 @@ public sealed class BodyFormTests
         Assert.Null(Forms("Lists", 400));
         // Member names are compared whatever their case.
         Assert.Null(Forms("Case", 400));
-        // A success body that may be null, and a file among the bodies, are not split.
-        Assert.Null(Forms("Nullable", 200));
+        // A file among the bodies is not split.
         Assert.Null(Forms("File", 200));
         Assert.Equal(
-            ["Items.Bytes", "Items.Case", "Items.Derived", "Items.Dictionary", "Items.File", "Items.Inherited", "Items.Lists", "Items.Nullable",
+            ["Items.Bytes", "Items.Case", "Items.Derived", "Items.Dictionary", "Items.File", "Items.Inherited", "Items.Lists",
              "Items.NumberEnum", "Items.Opened", "Items.OptionalOnly", "Items.Same", "Items.TextEnum", "Items.TwoUnsealed"],
             Warned());
 
@@ -206,32 +205,72 @@ public sealed class BodyFormTests
         => Assert.Equal("Feeling:values mood [Calm,Angry], Forecast:values mood [Sunny,Rainy]", Forms("Names", 400));
 
     [Fact]
+    public void Success_Bodies_That_May_Be_Null_Are_Told_Apart_And_Null_Is_None_Of_The_Forms()
+        // The JSON null is a kind of its own, which no form has: the forms are split as without it.
+        => Assert.Equal("ErrorInfo:member code, Other:member reason", Forms("Nullable", 200));
+
+    [Fact]
     public void An_Arm_With_One_Body_Has_No_Forms()
         => Assert.Null(Forms("Kind", 200));
 
-    [Fact]
-    public void A_Method_That_Returns_Its_Body_Itself_Has_No_Place_For_A_Kind()
-    {
-        var compilation = CompilationFixture.Build("""
-            using Microsoft.AspNetCore.Http.HttpResults;
-            using Microsoft.AspNetCore.Mvc;
-            namespace Test;
-            public sealed record ErrorInfo(string Code);
-            public sealed record Other(string Reason);
-            [ApiController, Route("items")] public class ItemsController : ControllerBase
-            {
-                [HttpGet] public Results<Ok<ErrorInfo>, Ok<Other>> Bare() => default!;
-            }
-            """);
-        var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+    private static ExtractionResult ExtractOnly(string actions) => SymbolExtractor.ExtractFromCompilation(CompilationFixture.Build($$"""
+        using Microsoft.AspNetCore.Http.HttpResults;
+        using Microsoft.AspNetCore.Mvc;
+        namespace Test;
+        public sealed record ErrorInfo(string Code);
+        public sealed record Other(string Reason);
+        public sealed record Loose(string? Note);
+        public sealed record Vague(string? Hint);
+        [ApiController, Route("items")] public class ItemsController : ControllerBase
         {
-            IrVersion = "0.1.0",
-            GeneratorVersion = "0.1.0-test",
-            SourceProjectName = "Test",
-            Target = "typescript",
-        });
+            {{actions}}
+        }
+        """), new ExtractionOptions
+    {
+        IrVersion = "0.1.0",
+        GeneratorVersion = "0.1.0-test",
+        SourceProjectName = "Test",
+        Target = "typescript",
+    });
+
+    [Fact]
+    public void A_Method_Whose_Only_Arm_Has_Several_Bodies_Returns_A_Result_That_Tells_Them_Apart()
+    {
+        // ADR 0038, addendum: several success forms make the method return a result, so the forms carry a kind.
+        var result = ExtractOnly("""[HttpGet] public Results<Ok<ErrorInfo>, Ok<Other>> Bare() => default!;""");
+
+        var arm = Assert.Single(result.Model.Rest.Single().Operations.Single().Responses);
+        Assert.Equal(["ErrorInfo", "Other"], arm.Forms!.Select(f => Name(f.Type)));
+        Assert.True(RestResults.IsResult(result.Model.Rest.Single().Operations.Single()));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
+    }
+
+    [Fact]
+    public void Forms_A_Result_Cannot_Tell_Apart_Are_Reported_For_What_They_Are()
+    {
+        var result = ExtractOnly("""[HttpGet] public Results<Ok<Loose>, Ok<Vague>> Bare() => default!;""");
 
         Assert.Null(Assert.Single(result.Model.Rest.Single().Operations.Single().Responses).Forms);
-        Assert.Contains("the client method returns the body itself", Assert.Single(result.Diagnostics, d => d.Code == "SW2004").Message, StringComparison.Ordinal);
+        var message = Assert.Single(result.Diagnostics, d => d.Code == "SW2004").Message;
+        Assert.StartsWith("status 200 declares different bodies (Loose, Vague) that a client cannot tell apart", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("itself", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_Method_With_One_Success_Form_Returns_Its_Body()
+    {
+        var result = ExtractOnly("""
+            [HttpGet("one")] public Ok<ErrorInfo> One() => default!;
+            [HttpGet("none")] public NoContent None() => default!;
+            [HttpGet("two")] public Results<Ok<ErrorInfo>, Created<Other>> Two() => default!;
+            [HttpGet("same")] public Results<Ok<ErrorInfo>, Ok<ErrorInfo>> Same() => default!;
+            """);
+
+        var operations = result.Model.Rest.Single().Operations.ToDictionary(o => o.Name, RestResults.IsResult);
+        Assert.False(operations["One"]);
+        Assert.False(operations["None"]);
+        Assert.False(operations["Same"]);
+        // Two success statuses are two arms: a result, as every method with several arms.
+        Assert.True(operations["Two"]);
     }
 }

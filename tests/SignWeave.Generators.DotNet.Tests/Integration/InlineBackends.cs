@@ -1847,4 +1847,104 @@ internal static class InlineBackends
             [HttpGet] public Task Get() => Endless.Write(HttpContext, 200);
         }
         """;
+
+    /// <summary>
+    /// #269: methods whose success side has several forms and no other arm. Each returns a result
+    /// (ADR 0038, addendum): forms a client tells apart by kind, forms it cannot as a union, 200
+    /// and 201 with bodies of their own, and forms that may be null.
+    /// </summary>
+    public const string SuccessForms = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Http.HttpResults;
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        public sealed record Shelf(string Label);
+        public sealed record Crate(int Count);
+        public sealed record Loose(string? Note);
+        public sealed record Vague(string? Hint);
+
+        public static class Startup
+        {
+            public static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+                => Microsoft.Extensions.DependencyInjection.MvcServiceCollectionExtensions.AddControllers(services);
+        }
+
+        [ApiController, Route("api/stock")]
+        public class StockController : ControllerBase
+        {
+            [HttpGet("{id:int}")]
+            public Results<Ok<Shelf>, Ok<Crate>> Get(int id)
+                => id == 1 ? TypedResults.Ok(new Shelf("top")) : TypedResults.Ok(new Crate(3));
+
+            [HttpGet("vague/{id:int}")]
+            public Results<Ok<Loose>, Ok<Vague>> Vague(int id)
+                => id == 1 ? TypedResults.Ok(new Loose("n")) : TypedResults.Ok(new Vague("h"));
+
+            [HttpPost("{id:int}")]
+            public Results<Ok<Shelf>, Created<Crate>> Store(int id)
+                => id == 1 ? TypedResults.Ok(new Shelf("top")) : TypedResults.Created("/api/stock/2", new Crate(3));
+
+            [HttpGet("maybe/{id:int}")]
+            public Results<Ok<Shelf?>, Ok<Crate?>> Maybe(int id) => id switch
+            {
+                1 => TypedResults.Ok<Shelf?>(new Shelf("top")),
+                2 => TypedResults.Ok<Crate?>(new Crate(3)),
+                _ => TypedResults.Ok<Shelf?>(null),
+            };
+
+            [HttpGet("one")]
+            public Ok<Shelf> One() => TypedResults.Ok(new Shelf("one"));
+
+            // A file next to a JSON body: the arm is read as a file, its one form.
+            [HttpGet("file")]
+            public Results<FileContentHttpResult, Ok<Shelf>> Download() => TypedResults.File(new byte[] { 1, 2 }, "application/octet-stream");
+        }
+        """;
+
+    /// <summary>
+    /// #269: a success arm with a typed body next to one nobody declares (an interface is read as
+    /// <c>object</c>), alone and next to another arm. Such an arm is read by its content type, and
+    /// its body may be absent: an empty response arrives without one.
+    /// </summary>
+    public const string MixedUntyped = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Http.HttpResults;
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        public interface IShape { string Name { get; } }
+        public sealed record Circle(string Name, double Radius) : IShape;
+        public sealed record Shelf(string Label);
+
+        public static class Startup
+        {
+            public static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+                => Microsoft.Extensions.DependencyInjection.MvcServiceCollectionExtensions.AddControllers(services);
+        }
+
+        [ApiController, Route("api/mixed")]
+        public class MixedController : ControllerBase
+        {
+            [HttpGet("alone/{id:int}")]
+            public Results<Ok<Shelf>, Ok<IShape>> Alone(int id) => id switch
+            {
+                1 => TypedResults.Ok(new Shelf("top")),
+                2 => TypedResults.Ok<IShape>(new Circle("round", 2)),
+                _ => TypedResults.Ok<IShape>(null!),
+            };
+
+            [HttpGet("next/{id:int}")]
+            public Results<Ok<Shelf>, Ok<IShape>, NotFound> Next(int id) => id switch
+            {
+                1 => TypedResults.Ok(new Shelf("top")),
+                2 => TypedResults.Ok<IShape>(new Circle("round", 2)),
+                3 => TypedResults.Ok<IShape>(null!),
+                _ => TypedResults.NotFound(),
+            };
+        }
+        """;
+
 }

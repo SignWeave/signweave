@@ -149,7 +149,7 @@ export async function noteTitle(notes: NotesClient, id: number): Promise<string>
 }
 ```
 
-Use it for a method that returns a result; a method with one arm returns its value already. In .NET the same is one pattern match per call, as in the guides: `await client.Rest.Notes.ListAsync(filter) is NotesListResult.Ok ok ? ok.Value : throw …`. See [Send a query object](guides/query-objects.md#net) for that line in context.
+Use it for a method that returns a result; a method with exactly one success form and no other arm returns its value already ([the rule](reference/responses.md#what-a-rest-method-returns)). In .NET the same is one pattern match per call, as in the guides: `await client.Rest.Notes.ListAsync(filter) is NotesListResult.Ok ok ? ok.Value : throw …`. See [Send a query object](guides/query-objects.md#net) for that line in context.
 
 ### One status has two bodies. How do I know which one arrived?
 

@@ -8,8 +8,13 @@ What a generated REST method returns, and where its response arms come from: the
 
 An operation's result is built from its response arms: the statuses it declares, each with the body that may come with it.
 
-- **One arm:** the method returns the body itself (`Promise<Order>`, `Task<Order>`), or nothing. A status that is not 2xx throws: an `ApiError` with `status` and `body` in TypeScript, an `HttpRequestException` in .NET. Not where that one arm is an error status (`NotFoundResult Gone() => NotFound()`): such an operation returns the status-discriminated result below, with its arm and the catch-all arm, since a bare value would throw on every call (ADR 0013, amendment).
-- **Several arms:** the method returns a status-discriminated result and does not throw for a status (ADR 0013). That is the case for a `Results<Ok<T>, NotFound>` return type, for an operation behind `[Authorize]` (it has a 401 arm, see below), for an operation of an `[ApiController]` whose request is validated (it has a 400 arm, see below), and for every operation once the backend declares global arms.
+**The rule: a method returns its body itself only when the operation has exactly one success form and no other arm, where a file counts as the form of its arm.** Every other method returns a result. The other sections of this page say where arms come from; this rule decides what the method returns from them.
+
+- **Exactly one success form, no other arm:** the method returns the body itself (`Promise<Order>`, `Task<Order>`), or nothing where the arm has no body. An arm with a file is read as a file whatever else it declares, so a file next to a JSON body is still `Promise<FileResponse>`, `Task<FileResponse>`. A status that is not 2xx throws: an `ApiError` with `status` and `body` in TypeScript, an `HttpRequestException` in .NET.
+- **Anything else:** the method returns a status-discriminated result and does not throw for a status (ADR 0013). That is the case for:
+  - several arms: a `Results<Ok<T>, NotFound>` return type, two success statuses (200 and 201), an operation behind `[Authorize]` (it has a 401 arm, see below), an operation of an `[ApiController]` whose request is validated (it has a 400 arm, see below), and every operation once the backend declares global arms;
+  - one arm that is an error status (`NotFoundResult Gone() => NotFound()`): a bare value would throw on every call (ADR 0013, amendment);
+  - one success arm with several bodies and no file (`Results<Ok<Shelf>, Ok<Crate>>` without any other arm): the result tells the forms apart by `kind` where a client can ([An arm with several bodies](#an-arm-with-several-bodies); ADR 0038, addendum).
 - **Every other status** arrives in the catch-all arm, with the response's text.
 - A failure that is no response still throws: a network error, an abort.
 
@@ -378,6 +383,7 @@ public sealed record NotFound(ProblemDetails? ProblemDetails = null, ErrorInfo? 
 - **The forms are tested in an order,** and each has a test of its own where it can: a member it always writes, an enum member's values, the problem content type, or its JSON kind if it is no object. **A body that passes none of the tests arrives in the catch-all arm** (`unexpected: true`, `Unexpected` in .NET), with its text and its JSON, although its status is declared: an answer of a proxy is not forced into a form.
 - **The default form:** an object form without a member it always writes has no test of its own, and is told apart only by not being the others. It is tested last and takes every body the other tests do not take; then nothing of that status reaches the catch-all arm.
 - **Reading is lenient for an error arm** (ADR 0027): an empty body, a text that is no JSON without a string form, and the JSON `null` are the arm without a body (in .NET also JSON that does not deserialize).
+- **A typed body next to one nobody declares** (`Results<Ok<Shelf>, Ok<IShape>>`, where an interface or a type of a package is read as `object`) is read by its content type, as [a body nobody declares](#a-body-nobody-declares): `body?: unknown` in TypeScript, `object? Value` in .NET, and `SW2004` says that the typed form is not told apart.
 - **Where a client cannot tell them apart,** the arm stays an untagged union, `body?: ErrorInfo | OtherError` in TypeScript and `JsonElement? Value` in .NET, and warning `SW2004` names the forms. Read such a `JsonElement` with the options the generated client deserializes with: the .NET façade builds them from the backend's options, with its naming policy and, where the backend writes enums as names, a `JsonStringEnumConverter`, then applies `ConfigureJson`. Default `JsonSerializerOptions` leave members of another casing `null` without an error:
 
   <!-- illustration: an excerpt of the generated façade -->
@@ -391,7 +397,9 @@ public sealed record NotFound(ProblemDetails? ProblemDetails = null, ErrorInfo? 
   ```
 
   Build the same options where you deserialize such a value (`value.Deserialize<ErrorInfo>(options)`).
-- **Not split, with `SW2004` and its reason:** an arm with a file among its bodies, a success body that may be `null`, and a method that returns its body itself (its only arm is a success): a bare value has no place for a kind.
+- **A success body that may be `null`** is split as well. The JSON `null`, an empty body and the 204 MVC answers for a null value are none of the forms: they arrive as the arm without a kind, `{ status: 200; kind?: undefined; body: null }` in TypeScript, the case with every member null in .NET.
+- **A method never returns several forms as its body itself:** an operation whose only arm is a success with several bodies returns a result ([What a REST method returns](#what-a-rest-method-returns)), so its forms have a place for their kind.
+- **Not split, with `SW2004` and its reason:** an arm with a file among its bodies, which is read as a file.
 
 ## One error body for the whole API
 

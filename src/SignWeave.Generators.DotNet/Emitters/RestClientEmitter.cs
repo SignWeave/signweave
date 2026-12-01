@@ -190,11 +190,10 @@ internal static class RestClientEmitter
     private static string ClassName(RestResource resource) => resource.Name + "Client";
 
     /// <summary>
-    /// Whether the method returns a status-keyed result (ADR 0013) and not a bare value: an
-    /// operation with several arms, and one whose only arm is an error status (#241). A bare
-    /// value is returned for a success only, so that one would throw on every call.
+    /// Whether the method returns a status-keyed result (ADR 0013) and not a bare value: unless
+    /// the operation has exactly one success form and no other arm (<see cref="RestResults.IsResult"/>).
     /// </summary>
-    private static bool HasStatusResult(RestOperation op) => op.Responses.Count >= 2 || op.Responses is [{ StatusCode: >= 400 }];
+    private static bool HasStatusResult(RestOperation op) => RestResults.IsResult(op);
 
     private const string NullBodyMessage = "The response is the JSON null, where the operation declares a body that is not nullable.";
 
@@ -635,8 +634,9 @@ internal static class RestClientEmitter
                 sb.AppendLine($"        if ((int){response}.StatusCode == {resp.StatusCode}) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}"
                     + (resp.BodyTypes.Count == 0 ? "();" : "(null);"));
             }
+            // A case of forms (#269) has every member null for it.
             foreach (var resp in op.Responses.Where(r => AnswersNullWith204(r, op)))
-                sb.AppendLine($"        if ((int){response}.StatusCode == 204) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}(null);");
+                sb.AppendLine($"        if ((int){response}.StatusCode == 204) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}({(FormsOf(resp) is null ? "null" : "")});");
             // After ResponseHeadersRead the token has to end the read (#267).
             sb.AppendLine(headersRead
                 ? $"        var {text} = await ReadTextAsync({response}, {ct}).ConfigureAwait(false);"
@@ -1226,7 +1226,10 @@ internal static class RestClientEmitter
 
         sb.AppendLine($"    private static {unionName} {FormReaderName(op, resp)}(global::System.Net.Http.HttpResponseMessage response, string body, {Json}.JsonSerializerOptions json)");
         sb.AppendLine("    {");
-        sb.AppendLine(lenient || resp.IsBodyOptional
+        // A success body that may be null (#246) is null where the response has none, and for
+        // the JSON null: every member is null then.
+        var nullable = resp.IsBodyNullable && !lenient;
+        sb.AppendLine(lenient || resp.IsBodyOptional || nullable
             ? $"        if (body.Length == 0) return new {created}();"
             : $"        if (body.Length == 0) throw new {Json}.JsonException(\"The response has status \" + (int)response.StatusCode + \" and no body, where the operation declares one.\");");
         sb.AppendLine("        var element = ReadUnexpectedJson(response, body);");
@@ -1238,7 +1241,7 @@ internal static class RestClientEmitter
                 ? $"            return new {created}();"
                 : $"            element = {Json}.JsonSerializer.Deserialize<{Json}.JsonElement>(body);");
         sb.AppendLine("        var value = element.Value;");
-        sb.AppendLine(lenient
+        sb.AppendLine(lenient || nullable
             ? $"        if (value.ValueKind == {Json}.JsonValueKind.Null) return new {created}();"
             : $"        if (value.ValueKind == {Json}.JsonValueKind.Null) throw new global::System.InvalidOperationException(\"{NullBodyMessage}\");");
         if (lenient)
@@ -1417,7 +1420,8 @@ internal static class RestClientEmitter
                 }
                 sb.Append("    public sealed record ").Append(caseName).Append('(')
                   // An error arm's value is nullable as well (ADR 0027): the response may not carry the JSON.
-                  .Append(BodyTypeExpression(resp, typeNames)).Append(resp.IsBodyOptional || resp.IsBodyNullable || IsLenientErrorArm(resp) ? "?" : "")
+                  // So is a body read by its content type (#267), which may be none.
+                  .Append(BodyTypeExpression(resp, typeNames)).Append(resp.IsBodyOptional || resp.IsBodyNullable || IsLenientErrorArm(resp) || ReadsUntyped(resp) ? "?" : "")
                   .Append(" Value) : ").Append(unionName).AppendLine(";");
             }
             else

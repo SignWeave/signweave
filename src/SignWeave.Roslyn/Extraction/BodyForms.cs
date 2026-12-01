@@ -43,7 +43,7 @@ internal static class BodyForms
             {
                 var label = registry.OperationLabels.GetValueOrDefault(operation.Responses) ?? $"{resource.Name}.{operation.Name}";
                 var responses = operation.Responses
-                    .Select(arm => Decide(arm, analysis, ReturnsResult(operation), message => warnings.Add(new SignWeaveDiagnostic(DiagnosticCatalog.ResponseBodiesMerged, label, message))))
+                    .Select(arm => Decide(arm, analysis, message => warnings.Add(new SignWeaveDiagnostic(DiagnosticCatalog.ResponseBodiesMerged, label, message))))
                     .ToList();
                 operations.Add(responses.SequenceEqual(operation.Responses, ReferenceEqualityComparer.Instance) ? operation : operation with { Responses = responses });
             }
@@ -52,10 +52,13 @@ internal static class BodyForms
         return model with { Rest = rest };
     }
 
-    /// <summary>Whether a client method returns a status-discriminated result, which can carry a kind (ADR 0013).</summary>
-    private static bool ReturnsResult(RestOperation operation) => operation.Responses.Count >= 2 || operation.Responses is [{ StatusCode: >= 400 }];
-
-    private static RestResponse Decide(RestResponse arm, Analysis analysis, bool returnsResult, Action<string> warn)
+    /// <remarks>
+    /// Every arm with several bodies is an arm of a result (<see cref="RestResults.IsResult"/>), so
+    /// its forms have a place for their kind. An arm whose body may be null is split as well: the
+    /// JSON <c>null</c> (or no body) is a JSON kind of its own, which no form that can be split has,
+    /// and arrives as the arm without a kind.
+    /// </remarks>
+    private static RestResponse Decide(RestResponse arm, Analysis analysis, Action<string> warn)
     {
         if (arm.BodyTypes.Count < 2)
             return arm;
@@ -66,17 +69,6 @@ internal static class BodyForms
         {
             warn($"status {arm.StatusCode} declares a file and other bodies ({names}), which a client cannot tell apart: the arm is read as a file. "
                 + "Declare a file and a JSON body for different statuses.");
-            return arm;
-        }
-        if (arm.IsBodyNullable)
-        {
-            warn($"status {arm.StatusCode} declares different bodies ({names}) that may be null, which a client cannot tell apart. {Fallback}");
-            return arm;
-        }
-        if (!returnsResult)
-        {
-            warn($"status {arm.StatusCode} declares different bodies ({names}), and the client method returns the body itself, which says nothing about which one arrived. "
-                + $"{Fallback} With a second status (an error the action declares, an annotation) the method returns a result that tells them apart where it can.");
             return arm;
         }
 

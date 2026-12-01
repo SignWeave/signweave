@@ -41,8 +41,8 @@ The controller is under `[Authorize]`, so every operation also has a 401 arm tha
 
 ## One arm or several
 
-- **An operation with one arm** returns its body and throws for a status that is not 2xx: `Promise<ServiceStatus>`, `Task<ServiceStatus>`. [Getting started](../getting-started.md) shows that case. An operation whose one arm is an error status returns a result like the second kind, so the status it answers is received.
-- **An operation with several arms** returns a result that carries the status. It does not throw for a status; only for a failure without a response, such as a network error or an abort.
+- **An operation with exactly one success form and no other arm** returns its body and throws for a status that is not 2xx: `Promise<ServiceStatus>`, `Task<ServiceStatus>`. [Getting started](../getting-started.md) shows that case.
+- **Every other operation** returns a result that carries the status: one with several arms, one whose only arm is an error status, and one whose only arm has several bodies. It does not throw for a status; only for a failure without a response, such as a network error or an abort. The rule is in [What a REST method returns](../reference/responses.md#what-a-rest-method-returns).
 
 `Get` above has three arms (200, 404, and 401 from `[Authorize]`), so it is the second kind.
 

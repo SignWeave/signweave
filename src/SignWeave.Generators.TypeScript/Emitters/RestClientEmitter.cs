@@ -56,7 +56,8 @@ internal static class RestClientEmitter
                     CollectNamedTypes(op.Body.Type, typeNames, names, TypeDirections.Sent);
                 foreach (var field in op.Form?.Fields ?? [])
                     CollectNamedTypes(field.Type, typeNames, names, TypeDirections.Sent);
-                foreach (var body in op.Responses.SelectMany(r => r.BodyTypes))
+                // An arm read by its content type names none of its bodies: it is unknown (#267).
+                foreach (var body in op.Responses.Where(r => !ReadsUntyped(r)).SelectMany(r => r.BodyTypes))
                     CollectNamedTypes(body, typeNames, names, TypeDirections.Received);
             }
         }
@@ -358,11 +359,10 @@ internal static class RestClientEmitter
     }
 
     /// <summary>
-    /// Whether the method returns a status-keyed result (ADR 0013) and not a bare value: an
-    /// operation with several arms, and one whose only arm is an error status (#241). A bare
-    /// value is returned for a success only, so that one would throw on every call.
+    /// Whether the method returns a status-keyed result (ADR 0013) and not a bare value: unless
+    /// the operation has exactly one success form and no other arm (<see cref="RestResults.IsResult"/>).
     /// </summary>
-    private static bool HasStatusResult(RestOperation op) => op.Responses.Count >= 2 || op.Responses is [{ StatusCode: >= 400 }];
+    private static bool HasStatusResult(RestOperation op) => RestResults.IsResult(op);
 
     /// <summary>
     /// True when the model contains at least one single-response operation — bare return or void —
@@ -515,7 +515,7 @@ internal static class RestClientEmitter
 
     /// <summary>A success arm whose JSON body has to be there, which <c>jsonBody</c> reads.</summary>
     private static bool NeedsJsonBody(RestResponse resp)
-        => resp.StatusCode is >= 200 and < 300 && resp.BodyTypes.Count > 0 && !IsBinary(resp) && !IsStringArm(resp) && !resp.IsBodyOptional && !resp.IsBodyNullable && resp.Forms is null;
+        => resp.StatusCode is >= 200 and < 300 && resp.BodyTypes.Count > 0 && !IsBinary(resp) && !IsStringArm(resp) && !resp.IsBodyOptional && !resp.IsBodyNullable && resp.Forms is null && !ReadsUntyped(resp);
 
     /// <summary>The type of a success arm's body: with <c>null</c> where the body may be null (#246).</summary>
     private static string SuccessBodyType(RestResponse resp, TypeNameResolver typeNames)
@@ -919,9 +919,16 @@ internal static class RestClientEmitter
                 // its kind, and one without a body where the body may be absent.
                 foreach (var form in forms)
                     parts.Add($"{{ status: {resp.StatusCode}; kind: {KindOf(form, typeNames)}; body: {TypeRenderer.Render(form.Type, typeNames)}; unexpected?: false }}");
+                // A body that may be null (#246): the JSON null, or no body, is none of the forms.
+                if (resp.IsBodyNullable && !IsLenientErrorArm(resp))
+                    parts.Add($"{{ status: {resp.StatusCode}; kind?: undefined; body: null; unexpected?: false }}");
                 if (resp.IsBodyOptional || IsLenientErrorArm(resp))
                     parts.Add($"{{ status: {resp.StatusCode}; kind?: undefined; body?: undefined; unexpected?: false }}");
             }
+            else if (ReadsUntyped(resp))
+                // Read by its content type (#267): anything, or nothing. A typed body next to one
+                // nobody declares is no form of its own (SW2004 says so); its union with unknown is unknown.
+                parts.Add($"{{ status: {resp.StatusCode}; body?: unknown; unexpected?: false }}");
             else
                 parts.Add($"{{ status: {resp.StatusCode}; body{(resp.IsBodyOptional || IsLenientErrorArm(resp) ? "?" : "")}: {SuccessBodyType(resp, typeNames)}; unexpected?: false }}");
         }
@@ -949,9 +956,11 @@ internal static class RestClientEmitter
         var (response, read, value) = (names.Response, names.ErrorBody, names.Text);
         var status = resp.StatusCode;
         var lenient = IsLenientErrorArm(resp);
+        // A success body that may be null (#246) is null where the response has none, and for the JSON null.
+        var isNull = resp.IsBodyNullable && !lenient ? $"return {{ status: {status}, body: null }};" : null;
         var empty = lenient || resp.IsBodyOptional
             ? $"return {{ status: {status} }};"
-            : $"throw new SyntaxError(`The response has status ${{{response}.status}} and no body, where the operation declares one.`);";
+            : isNull ?? $"throw new SyntaxError(`The response has status ${{{response}.status}} and no body, where the operation declares one.`);";
         var text = forms.FirstOrDefault(f => f.Type is PrimitiveRef { Kind: PrimitiveKind.String });
         var notJson = text is not null
             ? $"return {{ status: {status}, kind: {KindOf(text, typeNames)}, body: {read}.body }};"
@@ -961,7 +970,9 @@ internal static class RestClientEmitter
         sb.Append($"let {value}: unknown; if (\"json\" in {read}) {value} = {read}.json; else {notJson} ");
         sb.Append(lenient
             ? $"if ({value} === null) return {{ status: {status} }}; "
-            : $"if ({value} === null) throw new TypeError(\"The response is the JSON null, where the operation declares a body that is not nullable.\"); ");
+            : isNull is not null
+                ? $"if ({value} === null) {isNull} "
+                : $"if ({value} === null) throw new TypeError(\"The response is the JSON null, where the operation declares a body that is not nullable.\"); ");
         foreach (var form in forms)
         {
             var result = $"return {{ status: {status}, kind: {KindOf(form, typeNames)}, body: {value} as {TypeRenderer.Render(form.Type, typeNames)} }};";

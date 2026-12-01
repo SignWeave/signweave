@@ -94,6 +94,24 @@ public static class OperationKinds
         => method is RestMethod.Get or RestMethod.Head or RestMethod.Options ? OperationKind.Query : OperationKind.Mutation;
 }
 
+/// <summary>What a client method of an operation returns (ADR 0013; ADR 0038, addendum of #269).</summary>
+public static class RestResults
+{
+    /// <summary>
+    /// Whether the method returns a status-discriminated result, and not its body itself. A
+    /// method returns its body itself only where the operation has exactly one success form and
+    /// no other arm: one arm, of a status below 400, with at most one body, where a file counts as
+    /// the form of its arm (an arm with a file is read as a file, whatever else it declares).
+    /// Several arms, an only arm that is an error status (which a bare value would throw for on
+    /// every call), and an only arm with several bodies and no file (which a bare value has no
+    /// place to tell apart) make a result.
+    /// </summary>
+    public static bool IsResult(RestOperation operation)
+        => operation.Responses.Count >= 2
+            || operation.Responses is [{ StatusCode: >= 400 }]
+            || (operation.Responses is [{ BodyTypes.Count: >= 2 } only] && !only.BodyTypes.Any(t => t is BinaryRef));
+}
+
 public enum RestMethod
 {
     Get,

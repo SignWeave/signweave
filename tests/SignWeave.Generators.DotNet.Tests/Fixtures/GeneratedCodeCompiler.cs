@@ -12,7 +12,12 @@ namespace SignWeave.Generators.DotNet.Tests.Fixtures;
 internal static class GeneratedCodeCompiler
 {
     /// <summary>Compiles files that need the base class library only: contracts and REST clients.</summary>
-    public static Assembly Compile(IEnumerable<EmittedFile> files) => Compile(files, References.Value);
+    /// <param name="files">The emitted files.</param>
+    /// <param name="symbols">
+    /// The preprocessor symbols of the target framework the generated project builds for, e.g.
+    /// <c>NET5_0_OR_GREATER</c> for its modern targets; none by default.
+    /// </param>
+    public static Assembly Compile(IEnumerable<EmittedFile> files, IReadOnlyList<string>? symbols = null) => Compile(files, References.Value, symbols);
 
     /// <summary>
     /// Compiles a whole client, hub clients and façade included, against the live runtime and
@@ -22,12 +27,12 @@ internal static class GeneratedCodeCompiler
     /// </summary>
     public static Assembly CompileWholeClient(IEnumerable<EmittedFile> files) => Compile(files, WholeClientReferences.Value);
 
-    private static Assembly Compile(IEnumerable<EmittedFile> files, IReadOnlyList<MetadataReference> references)
+    private static Assembly Compile(IEnumerable<EmittedFile> files, IReadOnlyList<MetadataReference> references, IReadOnlyList<string>? symbols = null)
     {
         var trees = files
             .Where(f => f.RelativePath.EndsWith(".cs", StringComparison.Ordinal))
             .Select(f => CSharpSyntaxTree.ParseText(
-                f.Contents, new CSharpParseOptions(LanguageVersion.CSharp12), f.RelativePath))
+                f.Contents, new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: symbols), f.RelativePath))
             .ToList();
 
         var compilation = CSharpCompilation.Create(
