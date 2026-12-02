@@ -1,10 +1,10 @@
 import type { Note, Session } from "./generated/schema";
 // docs:begin entry-first-call
-import { createNotebookClient } from "./generated/client";
+import { createNotebookClient, ok } from "./generated/client";
 
 export async function showStatusOnce(baseUrl: string): Promise<string> {
     const client = createNotebookClient({ baseUrl });    // one per application
-    const status = await client.rest.status.get();       // ServiceStatus
+    const status = await ok(client.rest.status.get());   // ServiceStatus
     return `Version ${status.version}, ${status.notes} notes`;
 }
 // docs:end entry-first-call

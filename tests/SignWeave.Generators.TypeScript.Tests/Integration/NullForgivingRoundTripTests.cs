@@ -46,12 +46,13 @@ public sealed class NullForgivingRoundTripTests
     private const string Script = """
         import { createNotesClient } from "./rest-client";
         import { adapter } from "./recorder";
+        import { ok } from "./runtime/http-adapter";
 
         async function main(): Promise<void> {
             const notes = createNotesClient(adapter);
-            console.log("RESULT " + JSON.stringify(await notes.find({ Text: "a" })));
-            console.log("RESULT " + JSON.stringify(await notes.print({ title: "t" })));
-            console.log("RESULT " + JSON.stringify(await notes.add({ Text: "b" })));
+            console.log("RESULT " + JSON.stringify(await ok(notes.find({ Text: "a" }))));
+            console.log("RESULT " + JSON.stringify(await ok(notes.print({ title: "t" }))));
+            console.log("RESULT " + JSON.stringify(await ok(notes.add({ Text: "b" }))));
         }
 
         void main();

@@ -1,0 +1,46 @@
+using System.Text;
+
+namespace SignWeave.Generators.TypeScript;
+
+/// <summary>
+/// Names of the runtime that more than one template writes (#292): the helpers and types of a
+/// result, which the entry point of every TypeScript target exports. The helper that lets the
+/// named statuses through has a working name; it is set here only, so a rename is one line.
+/// </summary>
+internal static class RuntimeNames
+{
+    /// <summary>The helper that resolves to the arms of the statuses named and throws an ApiError for every other arm.</summary>
+    public const string Expect = "expect";
+
+    /// <summary>The values an entry point exports: the error and the helpers.</summary>
+    private static readonly string[] Values = ["ApiError", Expect, "isErrorOf", "ok"];
+
+    /// <summary>
+    /// The types an entry point exports: the arms of a result, SuccessStatus (every 2xx status, the
+    /// status of a success nothing declares, ADR 0040), and ResponseOf to name the arms of a
+    /// method. The types the helpers are typed with (DeclaredResponse, AnyApiResponse,
+    /// DeclaredStatus, SuccessBody) stay in the runtime: a caller's code does not name them, and
+    /// the declarations of a caller's module do not need them, since a call resolves them (#292).
+    /// </summary>
+    private static readonly string[] Types =
+    [
+        "ApiResponse", "ApiResponseNoBody", "ApiResponseNullWithoutKind", "ApiResponseOptionalBody",
+        "ApiResponseWithKind", "ApiResponseWithoutKind", "ResponseOf", "SuccessStatus", "UnexpectedResponse",
+    ];
+
+    /// <summary>
+    /// The export of the result's helpers and types from <paramref name="module"/>, each line ending
+    /// in a line break: the entry point's re-export of what a caller of the REST clients needs.
+    /// </summary>
+    public static string Exports(string module)
+    {
+        var sb = new StringBuilder();
+        sb.Append("export { ").Append(string.Join(", ", Values.Order(StringComparer.Ordinal))).Append(" } from \"").Append(module).AppendLine("\";");
+        sb.AppendLine("export type {");
+        foreach (var type in Types.Order(StringComparer.Ordinal))
+            sb.Append("    ").Append(type).AppendLine(",");
+        sb.Append("} from \"").Append(module).AppendLine("\";");
+        // EmittedFile makes the line endings LF.
+        return sb.ToString();
+    }
+}

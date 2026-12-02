@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router";
 import { HubConnectionState } from "@microsoft/signalr";
 import { useOrderTrackingHub } from "../generated/hooks/useOrderTrackingHub";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
+import { ok } from "../generated/hooks/useSampleBackendClient";
 import { formatPrice } from "../utils/formatPrice";
 import { useCart } from "../context/CartContext";
 import type { Order as OrderType, OrderStatus, DriverLocation } from "../generated/schema";
@@ -55,8 +56,7 @@ export default function Order() {
     // Load order details
     useEffect(() => {
         if (!id) return;
-        ordersClient
-            .get(id)
+        ok(ordersClient.get(id))
             .then(setOrder)
             .finally(() => setLoading(false));
     }, [ordersClient, id]);

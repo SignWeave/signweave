@@ -27,13 +27,14 @@ public sealed class KeywordNameTests
             import { watch } from "vue";
             import { useeventClient } from "./composables/useeventClient";
             import { useoperatorHub } from "./composables/useoperatorHub";
+            import { ok } from "./runtime/http-adapter";
             import { createHttpAdapter } from "./runtime/http-client";
             import type { Klass, params } from "./schema";
 
             export function use(): void {
                 const { client } = useeventClient({ adapter: createHttpAdapter({ baseUrl: "/" }) });
-                void client.value.while(7, "a", "event", null, [1]).then((lines: string[]) => lines);
-                void client.value.using({ out: { new: 1 }, ref: [] }).then((p: params<Klass>) => p.out.default);
+                void ok(client.value.while(7, "a", "event", null, [1])).then((lines: string[]) => lines);
+                void ok(client.value.using({ out: { new: 1 }, ref: [] })).then((p: params<Klass>) => p.out.default);
                 const hub = useoperatorHub({ url: "/hubs/op" });
                 watch(hub.client, (c) => {
                     if (!c) return;

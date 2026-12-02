@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted, inject, type Ref } from "vue";
 import { useOrdersClient } from "../generated/composables/useOrdersClient";
+import { ok } from "../generated/composables/useSampleBackendClient";
 import { useOrderTrackingHub } from "../generated/composables/useOrderTrackingHub";
 import { formatPrice } from "../utils/formatPrice";
 import { HubConnectionState } from "@microsoft/signalr";
@@ -116,11 +117,10 @@ async function cancelOrder(): Promise<void> {
     if (!order.value) return;
     cancelling.value = true;
     try {
-        const result = await ordersClient.value.cancel(order.value.id, {
+        // Any answer but the 200 throws an ApiError, whose message is "HTTP <status>".
+        order.value = await ok(ordersClient.value.cancel(order.value.id, {
             reason: cancellationReason.value || "Customer request",
-        });
-        if (result.unexpected || result.status !== 200) throw new Error(`HTTP ${result.status}`);
-        order.value = result.body;
+        }));
         showCancelInput.value = false;
     } catch (err) {
         lastError.value = `Cancel failed: ${String(err)}`;
@@ -132,7 +132,7 @@ async function cancelOrder(): Promise<void> {
 onMounted(async () => {
     connectionActive.value = true;
     try {
-        order.value = await ordersClient.value.get(props.id);
+        order.value = await ok(ordersClient.value.get(props.id));
     } catch (err) {
         lastError.value = `Failed to load order: ${String(err)}`;
     } finally {

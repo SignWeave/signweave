@@ -57,28 +57,29 @@ public sealed class ShapeEchoTypeCheckTests
     /// </param>
     private static string Usage(string expectError) => $$"""
         import type { ShapesClient } from "./rest-client";
+        import { ok } from "./runtime/http-adapter";
 
         export async function roundTrip(client: ShapesClient): Promise<void> {
-            await client.product(await client.product({ id: "i", name: "n" }));
-            await client.tag(await client.tag({ label: "l" }));
-            await client.fixedTag(await client.fixedTag({ weight: 1 }));
-            await client.memo(await client.memo({ name: "n", text: null }));
-            await client.tally(await client.tally({ count: 1, flag: true, limit: null, token: "t", note: null }));
-            await client.legacy(await client.legacy({ name: "n", next: { name: "m", next: null as never, number: 0 }, number: 1 }));
-            await client.conditional(await client.conditional({}));
-            await client.figure(await client.figure({ kind: "circle", label: "c", radius: 1, hint: null }));
-            await client.figure(await client.figure({ kind: "square", label: "s", side: 1 }));
+            await client.product(await ok(client.product({ id: "i", name: "n" })));
+            await client.tag(await ok(client.tag({ label: "l" })));
+            await client.fixedTag(await ok(client.fixedTag({ weight: 1 })));
+            await client.memo(await ok(client.memo({ name: "n", text: null })));
+            await client.tally(await ok(client.tally({ count: 1, flag: true, limit: null, token: "t", note: null })));
+            await client.legacy(await ok(client.legacy({ name: "n", next: { name: "m", next: null as never, number: 0 }, number: 1 })));
+            await client.conditional(await ok(client.conditional({})));
+            await client.figure(await ok(client.figure({ kind: "circle", label: "c", radius: 1, hint: null })));
+            await client.figure(await ok(client.figure({ kind: "square", label: "s", side: 1 })));
 
             // The required modifier, [JsonRequired] and [Required] on a nullable member; the
             // required payload of an envelope, whose type is a type parameter.
             {{expectError}}
-            await client.strict(await client.strict({ key: null, code: null, mark: "m" }));
+            await client.strict(await ok(client.strict({ key: null, code: null, mark: "m" })));
             {{expectError}}
-            await client.number(await client.number({ payload: 1 }));
+            await client.number(await ok(client.number({ payload: 1 })));
             {{expectError}}
-            await client.text(await client.text({ payload: "p" }));
+            await client.text(await ok(client.text({ payload: "p" })));
             {{expectError}}
-            await client.wrapped(await client.wrapped({ payload: { name: "n", text: null } }));
+            await client.wrapped(await ok(client.wrapped({ payload: { name: "n", text: null } })));
         }
         """;
 

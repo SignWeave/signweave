@@ -33,9 +33,10 @@ public sealed class PascalCaseNamingRoundTripTests
         const string Script = """
             import { createNotesClient } from "./rest-client";
             import { adapter } from "./recorder";
+            import { ok } from "./runtime/http-adapter";
 
             async function main(): Promise<void> {
-                const note = await createNotesClient(adapter).echo({ Id: "a", Title: "t", Mood: "Calm", Other: "Busy" });
+                const note = await ok(createNotesClient(adapter).echo({ Id: "a", Title: "t", Mood: "Calm", Other: "Busy" }));
                 console.log("RESULT " + JSON.stringify(note));
             }
 

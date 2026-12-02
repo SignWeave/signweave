@@ -1,5 +1,6 @@
 import { createOrdersClient } from "../generated/rest-client";
 import { createHttpAdapter } from "../generated/runtime/http-client";
+import { ok } from "../generated/runtime/http-adapter";
 import { setError } from "../store";
 import { formatPrice } from "../utils/formatPrice";
 import type { RouteParams } from "../router";
@@ -93,7 +94,7 @@ export function render(el: HTMLElement, _params: RouteParams): void {
 
     const list = el.querySelector<HTMLElement>("#orders-list")!;
 
-    client.list(10).then((page) => {
+    ok(client.list(10)).then((page) => {
         if (page.items.length === 0) {
             list.innerHTML = `<p class="muted">No orders yet. <a href="#/" class="back-link">Order something!</a></p>`;
             return;

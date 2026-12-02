@@ -7,6 +7,21 @@ import { createHttpAdapter, type HttpAdapterOptions } from "./runtime/http-clien
 import * as restClients from "./rest-client";
 import * as hubClients from "./hub-client";
 
+// What a caller of the REST clients needs from the runtime: the arms of a result, and the
+// helpers that take a call's result apart or throw an ApiError.
+export { ApiError, expect, isErrorOf, ok } from "./runtime/http-adapter";
+export type {
+    ApiResponse,
+    ApiResponseNoBody,
+    ApiResponseNullWithoutKind,
+    ApiResponseOptionalBody,
+    ApiResponseWithKind,
+    ApiResponseWithoutKind,
+    ResponseOf,
+    SuccessStatus,
+    UnexpectedResponse,
+} from "./runtime/http-adapter";
+
 /** What createSampleAuthBackendClient is given: the backend's address, the token, and the settings of the REST requests and the hubs. */
 export interface SampleAuthBackendClientOptions {
     /**

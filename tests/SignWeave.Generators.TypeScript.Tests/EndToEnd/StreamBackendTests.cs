@@ -38,11 +38,11 @@ public sealed class StreamBackendTests
     {
         var rest = File("rest-client.ts");
 
-        Assert.Contains("stream(options?: RequestOptions): Promise<Item[]>;", rest);
-        Assert.Contains("taskStream(options?: RequestOptions): Promise<Item[]>;", rest);
-        Assert.Contains("valueTaskStream(options?: RequestOptions): Promise<Item[]>;", rest);
-        Assert.Contains("actionStream(options?: RequestOptions): Promise<Item[]>;", rest);
-        Assert.Contains("typedStream(options?: RequestOptions): Promise<{ status: 200; body: Item[]; unexpected?: false } | { status: 404;", rest);
+        Assert.Contains("stream(options?: RequestOptions): Promise<ApiResponse<200, Item[]> | UnexpectedResponse>;", rest);
+        Assert.Contains("taskStream(options?: RequestOptions): Promise<ApiResponse<200, Item[]> | UnexpectedResponse>;", rest);
+        Assert.Contains("valueTaskStream(options?: RequestOptions): Promise<ApiResponse<200, Item[]> | UnexpectedResponse>;", rest);
+        Assert.Contains("actionStream(options?: RequestOptions): Promise<ApiResponse<200, Item[]> | UnexpectedResponse>;", rest);
+        Assert.Matches(@"typedStream\(options\?: RequestOptions\): Promise<ApiResponse<200, Item\[\]> \| ApiResponse\w*<404\b", rest);
         // No JSON registration in this backend, so names are as written.
         Assert.Contains("Items: Item[];", File("schema.ts"));
         Assert.DoesNotContain("IAsyncEnumerable", rest);

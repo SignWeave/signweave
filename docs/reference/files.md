@@ -22,7 +22,7 @@ The examples use the attachments controller of the guide [Upload and download a 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/files.ts#file-response -->
 ```ts
 export async function describeExport(attachments: AttachmentsClient): Promise<string> {
-    const file = await attachments.export();
+    const file = await ok(attachments.export());
     const name = file.fileName;          // "attachments.csv", from Content-Disposition; undefined without one
     const type = file.contentType;       // "text/csv", or null
     const size = file.size;              // bytes, from Content-Length; undefined without one, or when compressed

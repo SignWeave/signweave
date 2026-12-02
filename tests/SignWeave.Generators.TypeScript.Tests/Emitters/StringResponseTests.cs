@@ -59,16 +59,14 @@ public sealed class StringResponseTests
     [Fact]
     public void A_String_Body_Of_A_Success_Arm_Is_Read_With_StringBody()
     {
-        Assert.Contains("import { ApiError, discardBody, errorText, jsonBody, pathSegment, queryString, readUnexpected, responseText, stringBody, tryReadString } from \"./runtime/http-adapter\";", Client);
+        Assert.Contains("import { discardBody, jsonBody, pathSegment, queryString, readUnexpected, responseText, stringBody, tryReadString } from \"./runtime/http-adapter\";", Client);
         // A single response.
-        Assert.Contains("one(options?: RequestOptions): Promise<string>;", Client);
-        Assert.Equal(3, Client.Split("return stringBody(response, await responseText(response));").Length - 1);
-        // Every success arm of a result.
-        Assert.Contains("case 200: return { status: 200, body: stringBody(response, await responseText(response)) };", Client);
+        Assert.Contains("one(options?: RequestOptions): Promise<ApiResponse<200, string> | UnexpectedResponse>;", Client);
+        // Every success arm: of the three single responses, and of the result with several.
+        Assert.Equal(4, Client.Split("case 200: return { status: 200, body: stringBody(response, await responseText(response)) };").Length - 1);
         Assert.Contains("case 201: return { status: 201, body: stringBody(response, await responseText(response)) };", Client);
-        // An optional body is there when the response has text.
-        Assert.Contains("            return stringBody(response, __text);", Client);
-        Assert.Contains("case 200: { const __text = await responseText(response); return __text ? { status: 200, body: stringBody(response, __text) } : { status: 200 }; }", Client);
+        // An optional body is there when the response has text: of a single response, and of a result.
+        Assert.Equal(2, Client.Split("case 200: { const __text = await responseText(response); return __text ? { status: 200, body: stringBody(response, __text) } : { status: 200 }; }").Length - 1);
     }
 
     [Fact]
@@ -81,15 +79,15 @@ public sealed class StringResponseTests
     [Fact]
     public void A_Body_That_Is_No_String_Is_Read_As_Before()
     {
-        Assert.Contains("return jsonBody<string[]>(response, await response.text());", Client);
-        Assert.Contains("return jsonBody<string>(response, await response.text());", Client); // the Guid
-        Assert.Contains("return jsonBody<ItemDto>(response, await response.text());", Client);
+        Assert.Contains("case 200: return { status: 200, body: jsonBody<string[]>(response, await response.text()) };", Client);
+        Assert.Contains("case 200: return { status: 200, body: jsonBody<string>(response, await response.text()) };", Client); // the Guid
+        Assert.Contains("case 200: return { status: 200, body: jsonBody<ItemDto>(response, await response.text()) };", Client);
     }
 
     [Fact]
     public void A_Parameter_Named_Like_A_Helper_Steps_Aside()
     {
-        Assert.Contains("param(stringBody_: string, options?: RequestOptions): Promise<string>;", Client);
+        Assert.Contains("param(stringBody_: string, options?: RequestOptions): Promise<ApiResponse<200, string> | UnexpectedResponse>;", Client);
     }
 
     [Fact]
@@ -120,7 +118,7 @@ public sealed class StringResponseTests
     // client returns. text() decodes the bytes as UTF-8, as fetch does whatever the charset is.
     private const string Script = """
         import { createNamesClient } from "./rest-client";
-        import type { HttpAdapter, HttpResponse } from "./runtime/http-adapter";
+        import { ok, type HttpAdapter, type HttpResponse } from "./runtime/http-adapter";
 
         const answers: [string | null, string][] = __ANSWERS__;
         const status: number = __STATUS__;
@@ -144,7 +142,7 @@ public sealed class StringResponseTests
                 };
                 try {
                     if (status === 200) {
-                        const one: string = await createNamesClient(adapter).one();
+                        const one: string = await ok(createNamesClient(adapter).one());
                         print(one);
                     } else {
                         print(await createNamesClient(adapter).arms(1));

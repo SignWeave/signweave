@@ -24,8 +24,8 @@ public sealed class Customer
 export interface Customer { id: number; name: string; display: string; }
 export interface CustomerInput { id: number; name: string; }
 
-// replace(id: number, body: CustomerInput): Promise<Customer>
-const customer = await customers.get(1);
+// replace(id: number, body: CustomerInput): Promise<ApiResponse<200, Customer> | UnexpectedResponse>
+const customer = await ok(customers.get(1));
 customer.name = "changed";
 await customers.replace(customer.id, customer);                 // a Customer is a CustomerInput
 await customers.replace(2, { id: 2, name: "new" });            // nothing to make up for `display`

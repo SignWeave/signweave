@@ -12,8 +12,8 @@ namespace SignWeave.Generators.TypeScript.Tests.Emitters;
 public sealed class RequirementDataArmsTests
 {
     private const string Guarded =
-        "Promise<{ status: 200; body: string[]; unexpected?: false } | { status: 401; unexpected?: false } | { status: 403; unexpected?: false } "
-        + "| { status: number; body: string; json?: unknown; unexpected: true }>;";
+        "Promise<ApiResponse<200, string[]> | ApiResponseNoBody<401> | ApiResponseNoBody<403> "
+        + "| UnexpectedResponse>;";
 
     private static readonly Lazy<string> Client = new(()
         => RecordedRequests.Generate(InlineBackend.Compile(InlineBackends.RequirementData)).First(f => f.RelativePath == "rest-client.ts").Contents);
@@ -30,7 +30,7 @@ public sealed class RequirementDataArmsTests
     [Fact]
     public void AllowAnonymous_Leaves_The_Value()
     {
-        Assert.Contains("    open(options?: RequestOptions): Promise<string[]>;", Client.Value);
-        Assert.Contains("    free(options?: RequestOptions): Promise<string[]>;", Client.Value);
+        Assert.Contains("    open(options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", Client.Value);
+        Assert.Contains("    free(options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", Client.Value);
     }
 }

@@ -2,6 +2,7 @@
 import { ref, onMounted, inject, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { useOrdersClient } from "../generated/composables/useOrdersClient";
+import { ok } from "../generated/composables/useSampleBackendClient";
 import { formatPrice } from "../utils/formatPrice";
 import type { Order, OrderStatus } from "../generated/schema";
 
@@ -38,7 +39,7 @@ function statusClass(s: OrderStatus): string {
 
 onMounted(async () => {
     try {
-        const page = await client.value.list(10);
+        const page = await ok(client.value.list(10));
         orders.value = page.items;
         if (page.nextCursor) {
             console.log("[orders] nextCursor:", page.nextCursor, "(ignored in v1)");

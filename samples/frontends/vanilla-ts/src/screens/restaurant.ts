@@ -1,5 +1,6 @@
 import { createRestaurantsClient } from "../generated/rest-client";
 import { createHttpAdapter } from "../generated/runtime/http-client";
+import { ok } from "../generated/runtime/http-adapter";
 import { addToCart, getState, setError, setLastRestaurantAddress, setLastRestaurantId } from "../store";
 import { formatPrice } from "../utils/formatPrice";
 import type { RouteParams } from "../router";
@@ -26,7 +27,7 @@ export function render(el: HTMLElement, params: RouteParams): void {
 
     const content = el.querySelector<HTMLElement>("#restaurant-content")!;
 
-    client.get(id).then((restaurant) => {
+    ok(client.get(id)).then((restaurant) => {
         // Save address and ID for checkout prefill
         setLastRestaurantAddress(restaurant.address);
         setLastRestaurantId(restaurant.id);

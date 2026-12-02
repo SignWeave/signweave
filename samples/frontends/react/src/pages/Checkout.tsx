@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
+import { expect } from "../generated/hooks/useSampleBackendClient";
 import { formatPrice } from "../utils/formatPrice";
 import { useCart } from "../context/CartContext";
 import type { Address, PaymentMethod } from "../generated/schema";
@@ -48,16 +49,15 @@ export default function Checkout() {
         }
         setSubmitting(true);
         try {
-            const result = await ordersClient.place({
+            // expect(): the arms of the 200 and the 400; any other answer throws an ApiError.
+            const result = await expect(ordersClient.place({
                 restaurantId: lastRestaurantId,
                 items: items.map(i => ({ menuItemId: i.menuItemId, quantity: i.quantity })),
                 deliveryAddress: address,
                 payment: buildPayment(),
-            });
+            }), 200, 400);
             // 400: the backend refused the request; its ValidationProblemDetails names the fields.
-            if (result.unexpected || result.status !== 200) {
-                throw new Error(!result.unexpected && result.body?.title ? result.body.title : `HTTP ${result.status}`);
-            }
+            if (result.status === 400) throw new Error(result.body?.title ?? "HTTP 400");
             clearCart();
             navigate(`/orders/${result.body.id}`);
         } catch (err) {

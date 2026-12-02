@@ -440,12 +440,14 @@
               Type: {
                 $type: PrimitiveRef,
                 Kind: Object
-              }
+              },
+              TakesAnySuccessStatus: true
             },
             {
               StatusCode: 401,
               IsBodyOptional: false,
-              IsBodyNullable: false
+              IsBodyNullable: false,
+              TakesAnySuccessStatus: false
             }
           ],
           Authorization: {},
@@ -486,7 +488,8 @@
                 $type: NamedTypeRef,
                 Target: SampleAuthBackend.Auth.LoginResponse
               },
-              ContentType: application/json
+              ContentType: application/json,
+              TakesAnySuccessStatus: false
             },
             {
               StatusCode: 400,
@@ -502,12 +505,14 @@
                 $type: NamedTypeRef,
                 Target: Microsoft.AspNetCore.Mvc.ValidationProblemDetails
               },
-              ContentType: application/problem+json
+              ContentType: application/problem+json,
+              TakesAnySuccessStatus: false
             },
             {
               StatusCode: 401,
               IsBodyOptional: false,
-              IsBodyNullable: false
+              IsBodyNullable: false,
+              TakesAnySuccessStatus: false
             }
           ],
           XmlDoc: Signs in. Anonymous: a wrong password is this action's own 401, which the client hands to the caller, not a session that has ended.,
@@ -563,12 +568,14 @@
                 ElementNullable: false,
                 Shape: ReadOnlyList
               },
-              ContentType: application/json
+              ContentType: application/json,
+              TakesAnySuccessStatus: false
             },
             {
               StatusCode: 401,
               IsBodyOptional: false,
-              IsBodyNullable: false
+              IsBodyNullable: false,
+              TakesAnySuccessStatus: false
             }
           ],
           Authorization: {},

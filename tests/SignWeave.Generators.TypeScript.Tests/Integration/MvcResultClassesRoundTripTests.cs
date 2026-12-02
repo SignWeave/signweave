@@ -18,41 +18,44 @@ public sealed class MvcResultClassesRoundTripTests
     {
         var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("ok(options?: RequestOptions): Promise<void>;", client);
-        Assert.Contains("gone(options?: RequestOptions): Promise<void>;", client);
-        Assert.Contains("empty(options?: RequestOptions): Promise<void>;", client);
+        Assert.Contains("ok(options?: RequestOptions): Promise<ApiResponseNoBody<200> | UnexpectedResponse>;", client);
+        Assert.Contains("gone(options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
+        Assert.Contains("empty(options?: RequestOptions): Promise<ApiResponseNoBody<200> | UnexpectedResponse>;", client);
         // A value only the action knows: a body of no known type (#267), until an annotation says it.
-        Assert.Contains("item(options?: RequestOptions): Promise<unknown>;", client);
-        Assert.Contains("made(options?: RequestOptions): Promise<string[]>;", client);
+        Assert.Contains("item(options?: RequestOptions): Promise<ApiResponseOptionalBody<200, unknown> | UnexpectedResponse>;", client);
+        Assert.Contains("made(options?: RequestOptions): Promise<ApiResponse<201, string[]> | UnexpectedResponse>;", client);
         // An error status under [ApiController] has the ProblemDetails the framework writes.
-        Assert.Contains("missing(options?: RequestOptions): Promise<{ status: 200; body: Item; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | ", client);
+        Assert.Contains("missing(options?: RequestOptions): Promise<ApiResponse<200, Item> | ApiResponseOptionalBody<404, ProblemDetails> | ", client);
     }
 
     [Fact]
     public void An_Operation_Whose_Only_Answer_Is_An_Error_Status_Returns_A_Result()
     {
-        // #241: a bare value is returned for a success only, so it would throw on every call.
+        // #241: its only arm is the error status, received and not thrown. Since #292 every
+        // method returns a result.
         var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("removed(options?: RequestOptions): Promise<{ status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;", client);
-        Assert.Contains("refused(options?: RequestOptions): Promise<{ status: 422; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;", client);
-        Assert.Contains("removed(options?: RequestOptions): Promise<{ status: 404; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;", client);
+        Assert.Contains("removed(options?: RequestOptions): Promise<ApiResponseOptionalBody<404, ProblemDetails> | UnexpectedResponse>;", client);
+        Assert.Contains("refused(options?: RequestOptions): Promise<ApiResponseOptionalBody<422, ProblemDetails> | UnexpectedResponse>;", client);
+        Assert.Contains("removed(options?: RequestOptions): Promise<ApiResponseNoBody<404> | UnexpectedResponse>;", client);
         // An error class with a value: its body is unknown, not absent.
-        Assert.Contains("bad(options?: RequestOptions): Promise<{ status: 400; body?: unknown; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;", client);
+        Assert.Contains("bad(options?: RequestOptions): Promise<ApiResponseOptionalBody<400, unknown> | UnexpectedResponse>;", client);
     }
 
     private const string Script = """
         import { createPlainResultsClient, createResultsClient } from "./rest-client";
         import { adapter } from "./recorder";
+        import { ok } from "./runtime/http-adapter";
 
         const api = createResultsClient(adapter);
         const plain = createPlainResultsClient(adapter);
 
         async function main() {
             const calls = [
-                () => api.ok(),
+                () => ok(api.ok()),
+                // Not 200: the arm itself, so that the recording run, which answers 200, gets on.
                 () => api.gone(),
-                () => api.empty(),
+                () => ok(api.empty()),
                 () => api.made(),
                 () => api.missing(),
                 () => api.conflict(),
@@ -76,9 +79,9 @@ public sealed class MvcResultClassesRoundTripTests
 
         Assert.Equal(11, results.Count);
         Assert.Equal("null", results[0].GetRawText());
-        Assert.Equal("null", results[1].GetRawText());
+        Assert.Equal("""{"status":204}""", results[1].GetRawText());
         Assert.Equal("null", results[2].GetRawText());
-        Assert.Equal("""["Made"]""", results[3].GetRawText());
+        Assert.Equal("""{"status":201,"body":["Made"]}""", results[3].GetRawText());
         Assert.Equal(404, results[4].GetProperty("status").GetInt32());
         Assert.Equal(404, results[4].GetProperty("body").GetProperty("status").GetInt32());
         Assert.Equal(409, results[5].GetProperty("status").GetInt32());

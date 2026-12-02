@@ -42,11 +42,11 @@ public sealed class BytesRoundTripTests
     [Fact]
     public void Bytes_Are_A_String_In_Every_Signature()
     {
-        Assert.Contains("raw(body: string, options?: RequestOptions): Promise<string>;", Client);
-        Assert.Contains("byPath(p: string, options?: RequestOptions): Promise<string[]>;", Client);
-        Assert.Contains("byQuery(q: string, n?: string | null, options?: RequestOptions): Promise<string[]>;", Client);
-        Assert.Contains("byForm(form: { hash: string; name?: string | null | undefined }, options?: RequestOptions): Promise<string[]>;", Client);
-        Assert.Contains("byUpload(form: { hash?: string | null | undefined; name?: string | null | undefined }, options?: RequestOptions): Promise<string[]>;", Client);
+        Assert.Contains("raw(body: string, options?: RequestOptions): Promise<ApiResponse<200, string> | UnexpectedResponse>;", Client);
+        Assert.Contains("byPath(p: string, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", Client);
+        Assert.Contains("byQuery(q: string, n?: string | null, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", Client);
+        Assert.Contains("byForm(form: { hash: string; name?: string | null | undefined }, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", Client);
+        Assert.Contains("byUpload(form: { hash?: string | null | undefined; name?: string | null | undefined }, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", Client);
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public sealed class BytesRoundTripTests
 
     private const string BodyScript = """
         import { createPacketsClient } from "./rest-client";
-        import type { HttpAdapter, HttpResponse } from "./runtime/http-adapter";
+        import { ok, type HttpAdapter, type HttpResponse } from "./runtime/http-adapter";
         import type { Packet } from "./schema";
 
         const sample = __SAMPLE__;
@@ -186,7 +186,7 @@ public sealed class BytesRoundTripTests
         }
 
         async function main(): Promise<void> {
-            const packet: Packet = await packets.sample();
+            const packet: Packet = await ok(packets.sample());
             const read = {
                 data: bytes(packet.data),
                 maybe: packet.maybe,
@@ -198,7 +198,7 @@ public sealed class BytesRoundTripTests
             };
             // What was received is sent back as it is.
             await packets.describe(packet);
-            const reversed: string = await packets.raw(btoa(String.fromCharCode(1, 2, 3)));
+            const reversed: string = await ok(packets.raw(btoa(String.fromCharCode(1, 2, 3))));
             console.log(JSON.stringify({ read, reversed: bytes(reversed), bodies }));
         }
 

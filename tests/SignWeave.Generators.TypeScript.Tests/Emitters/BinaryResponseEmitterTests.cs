@@ -52,15 +52,14 @@ public sealed class BinaryResponseEmitterTests
     private static readonly RestResponse File = new() { StatusCode = 200, Type = new BinaryRef(), ContentType = "image/png" };
 
     [Fact]
-    public void A_Single_File_Response_Returns_A_FileResponse()
+    public void A_Single_File_Response_Is_An_Arm_With_A_FileResponse()
     {
         var client = Emit(File);
 
-        Assert.Contains("download(name: string, options?: RequestOptions): Promise<FileResponse>;", client);
-        Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));", client);
-        Assert.Contains("return fileResponse(response);", client);
-        Assert.Contains("import type { FileResponse, HttpAdapter, RequestOptions } from \"./runtime/http-adapter\";", client);
-        Assert.Contains("import { ApiError, errorText, fileResponse, pathSegment, queryString } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("download(name: string, options?: RequestOptions): Promise<ApiResponse<200, FileResponse> | UnexpectedResponse>;", client);
+        Assert.Contains("case 200: return { status: 200, body: fileResponse(response) };", client);
+        Assert.Contains("import type { ApiResponse, FileResponse, HttpAdapter, RequestOptions, UnexpectedResponse } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { fileResponse, pathSegment, queryString, readUnexpected } from \"./runtime/http-adapter\";", client);
         Assert.DoesNotContain("Blob", client);
         Assert.DoesNotContain("JSON.parse", client);
     }
@@ -70,7 +69,7 @@ public sealed class BinaryResponseEmitterTests
     {
         var client = Emit(File, new RestResponse { StatusCode = 404, Type = new NamedTypeRef { Target = new TypeId("Test.Problem") } });
 
-        Assert.Contains("{ status: 200; body: FileResponse; unexpected?: false } | { status: 404; body?: Problem; unexpected?: false }", client);
+        Assert.Contains("ApiResponse<200, FileResponse> | ApiResponseOptionalBody<404, Problem>", client);
         Assert.Contains("case 200: return { status: 200, body: fileResponse(response) };", client);
         Assert.Contains("case 404: { const __body = await tryReadJson<Problem>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }", client);
         Assert.Contains("import { fileResponse, pathSegment, queryString, readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
@@ -88,7 +87,7 @@ public sealed class BinaryResponseEmitterTests
     {
         var client = Emit(new RestResponse { StatusCode = 204 });
 
-        Assert.Contains("import type { HttpAdapter, RequestOptions } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import type { ApiResponseNoBody, HttpAdapter, RequestOptions, UnexpectedResponse } from \"./runtime/http-adapter\";", client);
         Assert.DoesNotContain("fileResponse", client);
     }
 }

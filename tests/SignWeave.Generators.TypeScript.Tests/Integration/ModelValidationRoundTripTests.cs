@@ -12,7 +12,7 @@ namespace SignWeave.Generators.TypeScript.Tests.Integration;
 /// </summary>
 public sealed class ModelValidationRoundTripTests
 {
-    private const string Catch = "{ status: number; body: string; json?: unknown; unexpected: true }";
+    private const string Catch = "UnexpectedResponse";
 
     // The backend's enum is a number on the wire, which schema.ts declares as a `const enum`; the
     // compiler refuses that under erasableSyntaxOnly, which is not what these tests are about.
@@ -35,11 +35,11 @@ public sealed class ModelValidationRoundTripTests
         var client = Client(AllFiles.Value);
 
         Assert.Contains(
-            "number(n: number, options?: RequestOptions): Promise<{ status: 200; body: string[]; unexpected?: false } "
-            + $"| {{ status: 400; body?: ValidationProblemDetails; unexpected?: false }} | {Catch}>;",
+            "number(n: number, options?: RequestOptions): Promise<ApiResponse<200, string[]> "
+            + $"| ApiResponseOptionalBody<400, ValidationProblemDetails> | {Catch}>;",
             client);
-        Assert.Contains($"named(name: string, options?: RequestOptions): Promise<{{ status: 200; body: string[]; unexpected?: false }} | {{ status: 400;", client);
-        Assert.Contains("typed(id: number, options?: RequestOptions): Promise<string[]>;", client);
+        Assert.Matches(@"named\(name: string, options\?: RequestOptions\): Promise<ApiResponse<200, string\[\]> \| ApiResponse\w*<400, ", client);
+        Assert.Contains($"typed(id: number, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
     }
 
     [Fact]
@@ -48,24 +48,24 @@ public sealed class ModelValidationRoundTripTests
         var client = Client(Files.Value);
 
         Assert.Contains(
-            "needed(q: string, options?: RequestOptions): Promise<{ status: 200; body: string[]; unexpected?: false } "
-            + $"| {{ status: 400; body?: ValidationProblemDetails; unexpected?: false }} | {Catch}>;",
+            "needed(q: string, options?: RequestOptions): Promise<ApiResponse<200, string[]> "
+            + $"| ApiResponseOptionalBody<400, ValidationProblemDetails> | {Catch}>;",
             client);
         Assert.Contains(
-            "body(body: Item, options?: RequestOptions): Promise<{ status: 200; body: string[]; unexpected?: false } "
-            + $"| {{ status: 400; body?: ValidationProblemDetails; unexpected?: false }} | {Catch}>;",
+            "body(body: Item, options?: RequestOptions): Promise<ApiResponse<200, string[]> "
+            + $"| ApiResponseOptionalBody<400, ValidationProblemDetails> | {Catch}>;",
             client);
         Assert.Contains("case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response);", client);
-        // Nothing to refuse: the value itself.
-        Assert.Contains("none(options?: RequestOptions): Promise<string[]>;", client);
-        Assert.Contains("text(q: string | null, options?: RequestOptions): Promise<string[]>;", client);
-        Assert.Contains("typed(id: number, options?: RequestOptions): Promise<string[]>;", client);
+        // Nothing to refuse: no 400 arm, only the value's arm and the catch-all arm.
+        Assert.Contains($"none(options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
+        Assert.Contains($"text(q: string | null, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
+        Assert.Contains($"typed(id: number, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
         // Only converted from text, or a text of the route: no arm by default.
-        Assert.Contains("number(n: number, options?: RequestOptions): Promise<string[]>;", client);
-        Assert.Contains("at(id: number, options?: RequestOptions): Promise<string[]>;", client);
-        Assert.Contains("named(name: string, options?: RequestOptions): Promise<string[]>;", client);
+        Assert.Contains($"number(n: number, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
+        Assert.Contains($"at(id: number, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
+        Assert.Contains($"named(name: string, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
         // An arm of the action for 400 with another body shares the status: either body.
-        Assert.Contains("{ status: 400; kind: \"ValidationProblemDetails\"; body: ValidationProblemDetails; unexpected?: false } | { status: 400; kind: \"Item\"; body: Item; unexpected?: false } | { status: 400; kind?: undefined; body?: undefined; unexpected?: false }", client);
+        Assert.Contains("ApiResponseWithKind<400, \"ValidationProblemDetails\", ValidationProblemDetails> | ApiResponseWithKind<400, \"Item\", Item> | ApiResponseWithoutKind<400>", client);
     }
 
     [Fact]
@@ -94,13 +94,13 @@ public sealed class ModelValidationRoundTripTests
                 """),
             validationArm: true);
 
-        Assert.Contains("{ status: 400; kind: \"ValidationProblemDetails\"; body: ValidationProblemDetails; unexpected?: false } | { status: 400; kind: \"ErrorInfo\"; body: ErrorInfo; unexpected?: false } | { status: 400; kind?: undefined; body?: undefined; unexpected?: false }", Client(files));
-        Assert.Contains($"none(options?: RequestOptions): Promise<{{ status: 200; body: string[]; unexpected?: false }} | {{ status: 400; body?: ErrorInfo; unexpected?: false }} | {Catch}>;", Client(files));
+        Assert.Contains("ApiResponseWithKind<400, \"ValidationProblemDetails\", ValidationProblemDetails> | ApiResponseWithKind<400, \"ErrorInfo\", ErrorInfo> | ApiResponseWithoutKind<400>", Client(files));
+        Assert.Contains($"none(options?: RequestOptions): Promise<ApiResponse<200, string[]> | ApiResponseOptionalBody<400, ErrorInfo> | {Catch}>;", Client(files));
     }
 
     private const string Script = """
         import { createCheckedClient } from "./rest-client";
-        import { ApiError } from "./runtime/http-adapter";
+        import { ApiError, ok } from "./runtime/http-adapter";
         import { adapter } from "./recorder";
 
         const api = createCheckedClient(adapter);
@@ -123,9 +123,10 @@ public sealed class ModelValidationRoundTripTests
                 const errors = body !== undefined && "errors" in body ? Object.keys(body.errors as object) : null;
                 console.log("RESULT " + JSON.stringify({ result: r, errors }));
             }
-            // Not validated, only converted: a wrong value is a status the method throws for.
+            // Not validated, only converted: a wrong value is a status the method does not declare,
+            // which ok() throws for (#292).
             try {
-                await api.number(1.5);
+                await ok(api.number(1.5));
                 console.log("RESULT " + JSON.stringify({ thrown: null }));
             } catch (e) {
                 console.log("RESULT " + JSON.stringify({ thrown: e instanceof ApiError ? e.status : String(e) }));

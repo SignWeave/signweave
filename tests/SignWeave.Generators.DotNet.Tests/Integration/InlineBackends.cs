@@ -1849,6 +1849,81 @@ internal static class InlineBackends
         """;
 
     /// <summary>
+    /// #292: one operation per shape a result can have, for the helpers of the TypeScript runtime
+    /// (<c>ok</c>, <c>expect</c>, <c>ApiError</c>): one success form, a 204, several success forms
+    /// with a kind, a declared error arm with a typed body, a file, and a body of no declared type.
+    /// <c>Status</c> declares 200 and 404 and answers any status it is given. <c>Untyped</c> and
+    /// <c>Bare</c> return <c>IActionResult</c>, so every 2xx is their success (ADR 0040):
+    /// <c>Untyped</c> declares 404, <c>Bare</c> does not.
+    /// </summary>
+    public const string ResultHelpers = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Http.HttpResults;
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        public sealed record Item(int Id, string Name);
+        public sealed record Missing(string Code);
+        public sealed record Shelf(string Label);
+        public sealed record Crate(int Count);
+
+        public static class Startup
+        {
+            public static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+                => Microsoft.Extensions.DependencyInjection.MvcServiceCollectionExtensions.AddControllers(services);
+        }
+
+        [ApiController, Route("api/helpers")]
+        public class HelpersController : ControllerBase
+        {
+            [HttpGet("one")]
+            public Ok<Item> One() => TypedResults.Ok(new Item(1, "one"));
+
+            [HttpDelete("gone")]
+            public NoContent Gone() => TypedResults.NoContent();
+
+            [HttpGet("forms/{id:int}")]
+            public Results<Ok<Shelf>, Ok<Crate>> Forms(int id)
+                => id == 1 ? TypedResults.Ok(new Shelf("top")) : TypedResults.Ok(new Crate(3));
+
+            [HttpGet("item/{id:int}")]
+            public Results<Ok<Item>, NotFound<Missing>> Find(int id)
+                => id == 1 ? TypedResults.Ok(new Item(1, "one")) : TypedResults.NotFound(new Missing("missing"));
+
+            [HttpGet("status/{code:int}")]
+            [ProducesResponseType<Missing>(404)]
+            public ActionResult<Item> Status(int code) => StatusCode(code);
+
+            [HttpGet("file")]
+            public FileContentHttpResult Download() => TypedResults.File(new byte[] { 1, 2 }, "application/octet-stream", "a.bin");
+
+            [HttpGet("unknown")]
+            public IActionResult Unknown() => Ok(new { a = 1 });
+
+            [HttpGet("untyped/{code:int}")]
+            [ProducesResponseType<Missing>(404)]
+            public IActionResult Untyped(int code) => code switch
+            {
+                200 => Ok(new Item(1, "one")),
+                201 => Created("/api/helpers/item/3", new Item(3, "three")),
+                202 => Accepted(new Item(2, "two")),
+                204 => NoContent(),
+                404 => NotFound(new Missing("missing")),
+                _ => StatusCode(code),
+            };
+
+            [HttpGet("bare/{code:int}")]
+            public IActionResult Bare(int code) => code switch
+            {
+                202 => Accepted(new Item(2, "two")),
+                404 => NotFound(new Missing("missing")),
+                _ => StatusCode(code),
+            };
+        }
+        """;
+
+    /// <summary>
     /// #269: methods whose success side has several forms and no other arm. Each returns a result
     /// (ADR 0038, addendum): forms a client tells apart by kind, forms it cannot as a union, 200
     /// and 201 with bodies of their own, and forms that may be null.

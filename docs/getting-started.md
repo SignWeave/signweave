@@ -72,11 +72,11 @@ The way in is `create<Backend>Client`, named after the backend project. Create i
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/entry.ts#entry-first-call -->
 ```ts
-import { createNotebookClient } from "./generated/client";
+import { createNotebookClient, ok } from "./generated/client";
 
 export async function showStatusOnce(baseUrl: string): Promise<string> {
     const client = createNotebookClient({ baseUrl });    // one per application
-    const status = await client.rest.status.get();       // ServiceStatus
+    const status = await ok(client.rest.status.get());   // ServiceStatus
     return `Version ${status.version}, ${status.notes} notes`;
 }
 ```
@@ -86,7 +86,7 @@ Its options and the hubs are in [The TypeScript entry point](reference/typescrip
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/first-call.ts#first-call -->
 ```ts
 import { createHttpAdapter } from "./generated/runtime/http-client";
-import { ApiError } from "./generated/runtime/http-adapter";
+import { ApiError, ok } from "./generated/runtime/http-adapter";
 import { createStatusClient } from "./generated/rest-client";
 
 export async function showStatus(baseUrl: string): Promise<string> {
@@ -94,7 +94,7 @@ export async function showStatus(baseUrl: string): Promise<string> {
     const status = createStatusClient(adapter);
 
     try {
-        const current = await status.get();              // ServiceStatus
+        const current = await ok(status.get());          // ServiceStatus, or an ApiError
         return `Version ${current.version}, ${current.notes} notes`;
     } catch (e) {
         if (e instanceof ApiError) return `The backend answered ${e.status}`;
@@ -103,8 +103,8 @@ export async function showStatus(baseUrl: string): Promise<string> {
 }
 ```
 
-- `status.get()` is typed from the action: it takes no arguments and returns a `ServiceStatus`.
-- This operation declares one response, so the method returns the value and throws an `ApiError` for a status that is not 2xx. An operation that declares several returns a result you branch on instead: see [Call an endpoint and handle its response arms](guides/responses.md).
+- `status.get()` is typed from the action: it takes no arguments, and its result has a 200 arm with a `ServiceStatus`.
+- Every method returns a result with the status, and does not throw for a status. `ok()` takes that result apart: it gives the body of a success and throws an `ApiError` for any other status. To branch on the statuses yourself, see [Call an endpoint and handle its response arms](guides/responses.md).
 - `baseUrl` is `""` for the page's own origin, or the address of the backend.
 
 **A browser frontend on another origin than the backend** (`localhost:5173` against `localhost:5080` in development, two hosts in production) is refused by the browser unless one of two things is set up. Either the backend allows the frontend's origin with a CORS policy (`AddCors`, `UseCors`; with `WithExposedHeaders("Content-Disposition")` if downloads should have their file name, and with the headers of your `[FromHeader]` parameters among the allowed ones, see [Header parameters](reference/routes-and-url-values.md#header-parameters-fromheader)), or the frontend's dev server or reverse proxy forwards the API paths to the backend, so that the page and the API share an origin and `baseUrl` stays `""`. The sample frontends use a Vite proxy ([`vite.config.ts`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vue/vite.config.ts)), the Blazor sample uses CORS ([`Program.cs`](https://github.com/SignWeave/signweave/blob/main/samples/SampleBackend/Program.cs)). This holds for Vue and React as well.
@@ -142,7 +142,8 @@ const { client } = useRestaurantsClient();
 ```ts
 onMounted(async () => {
     try {
-        const page = await client.value.list(10);
+        // ok(): the body of the 200, or an ApiError for any other answer.
+        const page = await ok(client.value.list(10));
         restaurants.value = page.items;
         if (page.nextCursor) {
             console.log("[restaurants] nextCursor:", page.nextCursor, "(ignored in v1)");
@@ -156,6 +157,7 @@ onMounted(async () => {
 ```
 
 - `client` is a `Ref` of the same client the TypeScript target generates (`rest.restaurants` of the provided entry point), so everything in the guides about calling a method holds for `client.value`.
+- `ok` comes from the entry composable: `import { ok } from "../generated/composables/useSampleBackendClient"`. It gives the body of the 200, or throws an `ApiError` for any other answer ([The value or an error](guides/responses.md#the-value-or-an-error)).
 - `useSampleBackendClient()` returns the provided entry point itself, for its `adapter` or its hubs; it throws when none is provided. `provideSampleBackendClient(client)` provides one in a component's `setup()` instead of the whole application. Code outside a component, such as a Pinia store's action, cannot inject it: pass the client in, or import it from the module that creates it ([outside a component](reference/typescript-client.md#vue)). `app.unmount()` stops its hub connections.
 - `useRestaurantsClient({ adapter })` still creates a client on an adapter of its own, without the plugin. A project that creates its clients elsewhere, in stores for example, can call `createRestaurantsClient(adapter)` from `rest-client.ts` itself and switch the REST composables off ([`restWrappers`](reference/configuration.md#vue-and-react)).
 - Hubs: `useOrderTrackingHub()` follows the provided client's shared connection; see [Subscribe to a hub](guides/hubs.md).
@@ -199,14 +201,15 @@ const [loading, setLoading] = useState(true);
 const navigate = useNavigate();
 
 useEffect(() => {
-    client
-        .list(20)
+    // ok(): the body of the 200, or an ApiError for any other answer.
+    ok(client.list(20))
         .then(p => setRestaurants(p.items))
         .finally(() => setLoading(false));
 }, [client]);
 ```
 
 - The hook returns the same client the TypeScript target generates (`rest.restaurants` of the provided entry point), so everything in the guides about calling a method holds for it.
+- `ok` comes from the entry hook: `import { ok } from "../generated/hooks/useSampleBackendClient"`. It gives the body of the 200, or throws an `ApiError` for any other answer.
 - `useSampleBackendClient()` returns the provided entry point itself; it throws outside the provider. `useRestaurantsClient(adapter)` still creates a client on an adapter of its own, memoised on it, without a provider.
 - Hubs: `useOrderTrackingHub()` follows the provided client's shared connection; see [Subscribe to a hub](guides/hubs.md).
 

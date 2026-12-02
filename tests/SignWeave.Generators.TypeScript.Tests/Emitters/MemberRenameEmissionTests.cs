@@ -74,8 +74,8 @@ public sealed class MemberRenameEmissionTests
     {
         var client = File("rest-client.ts");
 
-        Assert.Contains("fetchItem(id: number, options?: RequestOptions): Promise<Article>;", client);
-        Assert.Contains("add(body: ArticleInput, options?: RequestOptions): Promise<Article>;", client);
+        Assert.Contains("fetchItem(id: number, options?: RequestOptions): Promise<ApiResponse<200, Article> | UnexpectedResponse>;", client);
+        Assert.Contains("add(body: ArticleInput, options?: RequestOptions): Promise<ApiResponse<200, Article> | UnexpectedResponse>;", client);
         Assert.Contains("path: `/items/${pathSegment(\"id\", id)}`,", client);
         Assert.DoesNotContain(" get(", client);
         Assert.DoesNotContain(" create(", client);
@@ -84,7 +84,7 @@ public sealed class MemberRenameEmissionTests
     [Fact]
     public void A_Rename_Scoped_To_Another_Target_Is_Not_Applied()
     {
-        Assert.Contains("list(options?: RequestOptions): Promise<Article[]>;", File("rest-client.ts"));
+        Assert.Contains("list(options?: RequestOptions): Promise<ApiResponse<200, Article[]> | UnexpectedResponse>;", File("rest-client.ts"));
         Assert.DoesNotContain("netList", File("rest-client.ts"));
     }
 
@@ -140,12 +140,12 @@ public sealed class MemberRenameEmissionTests
                 import type { HubConnection } from "@microsoft/signalr";
                 import { createFeedHubClient } from "./hub-client";
                 import { createItemsClient } from "./rest-client";
-                import type { HttpAdapter } from "./runtime/http-adapter";
+                import { ok, type HttpAdapter } from "./runtime/http-adapter";
                 import type { Article } from "./schema";
 
                 export async function use(adapter: HttpAdapter, connection: HubConnection): Promise<number> {
                     const items = createItemsClient(adapter);
-                    const one: Article = await items.fetchItem(1);
+                    const one: Article = await ok(items.fetchItem(1));
                     await items.add({ id: 2, title: one.title });
                     const feed = createFeedHubClient(connection);
                     const off = feed.onItemArrived((item) => void item.title);

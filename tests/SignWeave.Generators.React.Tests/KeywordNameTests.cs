@@ -27,15 +27,15 @@ public sealed class KeywordNameTests
             import { useEffect } from "react";
             import { useeventClient } from "./hooks/useeventClient";
             import { useoperatorHub } from "./hooks/useoperatorHub";
-            import type { HttpAdapter } from "./runtime/http-adapter";
+            import { ok, type HttpAdapter } from "./runtime/http-adapter";
             import type { Klass, params } from "./schema";
 
             export function useBoth(adapter: HttpAdapter): void {
                 const client = useeventClient(adapter);
                 const { client: hub } = useoperatorHub({ url: "/hubs/op" });
                 useEffect(() => {
-                    void client.while(7, "a", "event", null, [1]).then((lines: string[]) => lines);
-                    void client.using({ out: { new: 1 }, ref: [] }).then((p: params<Klass>) => p.out.default);
+                    void ok(client.while(7, "a", "event", null, [1])).then((lines: string[]) => lines);
+                    void ok(client.using({ out: { new: 1 }, ref: [] })).then((p: params<Klass>) => p.out.default);
                     if (!hub) return;
                     const off = hub.onevent((s, n: number) => void [s.namespace, n]);
                     void hub.void(1);

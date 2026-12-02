@@ -27,13 +27,14 @@ public sealed class StringFlagsTests
             import { watch } from "vue";
             import { useGrantsClient } from "./composables/useGrantsClient";
             import { useGrantsHub } from "./composables/useGrantsHub";
+            import { ok } from "./runtime/http-adapter";
             import { createHttpAdapter } from "./runtime/http-client";
             import type { Access } from "./schema";
 
             export function use(): void {
                 const { client } = useGrantsClient({ adapter: createHttpAdapter({ baseUrl: "/" }) });
                 const both: Access = "read, may-write";
-                void client.value.echo({ access: both, maybe: 9 }).then((grant) => grant.access);
+                void ok(client.value.echo({ access: both, maybe: 9 })).then((grant) => grant.access);
                 void client.value.byQuery(5);
                 const hub = useGrantsHub({ url: "/hubs/grants" });
                 watch(hub.client, (c) => {

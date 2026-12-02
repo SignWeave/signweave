@@ -1,5 +1,6 @@
 import { createRestaurantsClient } from "../generated/rest-client";
 import { createHttpAdapter } from "../generated/runtime/http-client";
+import { ok } from "../generated/runtime/http-adapter";
 import { setError } from "../store";
 import type { RouteParams } from "../router";
 
@@ -16,7 +17,7 @@ export function render(el: HTMLElement, _params: RouteParams): void {
 
     const grid = el.querySelector<HTMLElement>("#restaurant-grid")!;
 
-    client.list(10).then((page) => {
+    ok(client.list(10)).then((page) => {
         if (page.items.length === 0) {
             grid.innerHTML = `<p class="muted">No restaurants found.</p>`;
             return;

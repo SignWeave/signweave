@@ -19,7 +19,7 @@ public sealed class ClientEntryTests
         import { LogLevel } from "@microsoft/signalr";
         import { createBackendClient, type BackendClient } from "./client";
         import { createHttpAdapter } from "./runtime/http-client";
-        import { BackendClientPlugin, provideBackendClient, useBackendClient } from "./composables/useBackendClient";
+        import { BackendClientPlugin, ok, provideBackendClient, useBackendClient } from "./composables/useBackendClient";
         import { useMeClient } from "./composables/useMeClient";
         import { useStatsClient } from "./composables/useStatsClient";
         import { useSecureHub } from "./composables/useSecureHub";
@@ -61,7 +61,7 @@ public sealed class ClientEntryTests
             print("provided", used.root === client, toRaw(used.me.client.value) === client.rest.me);
 
             await until(() => used.second.state.value === "Connected");
-            print("shared", used.first.state.value, used.second.state.value, await used.second.client.value!.who(), await used.stats.client.value.connections());
+            print("shared", used.first.state.value, used.second.state.value, await used.second.client.value!.who(), await ok(used.stats.client.value.connections()));
             print("rest", await used.me.client.value.get());
 
             const other = effectScope();
@@ -73,7 +73,7 @@ public sealed class ClientEntryTests
             token = "bob";
             await client.hubs.secure.restart();
             await until(() => used.first.state.value === "Connected");
-            print("restarted", used.first.state.value, await used.first.client.value!.who(), await client.rest.stats.connections());
+            print("restarted", used.first.state.value, await used.first.client.value!.who(), await ok(client.rest.stats.connections()));
 
             await used.second.stop();
             print("stopped", used.first.state.value, used.first.client.value === null, used.first.error.value === null);
@@ -85,7 +85,7 @@ public sealed class ClientEntryTests
                 me: useMeClient({ adapter: createHttpAdapter({ baseUrl: url, headers: () => ({ Authorization: "Bearer dan" }) }) }),
             }))!;
             await mine.hub.start();
-            print("own", await mine.hub.client.value!.who(), await mine.me.client.value.get(), await client.rest.stats.connections());
+            print("own", await mine.hub.client.value!.who(), await mine.me.client.value.get(), await ok(client.rest.stats.connections()));
             own.stop();
 
             let seen: BackendClient | undefined;
@@ -170,6 +170,51 @@ public sealed class ClientEntryTests
         else
             TypeScriptCheck.AssertTypeChecks(files, compilerOptions);
     }
+
+    /// <summary>
+    /// The entry Composable exports the helpers and the arm types of a result (#292), as client.ts does:
+    /// each one is imported from there and used.
+    /// </summary>
+    private const string EntryExports = """
+        import { ApiError, expect, isErrorOf, ok } from "./composables/useBackendClient";
+        import type {
+            ApiResponse,
+            ApiResponseNoBody,
+            ApiResponseNullWithoutKind,
+            ApiResponseOptionalBody,
+            ApiResponseWithKind,
+            ApiResponseWithoutKind,
+            ResponseOf,
+            UnexpectedResponse,
+        } from "./composables/useBackendClient";
+        import type { BackendClient } from "./client";
+
+        export type Arms =
+            | ApiResponse<200, string>
+            | ApiResponseNoBody<204>
+            | ApiResponseNullWithoutKind<200>
+            | ApiResponseOptionalBody<404, number>
+            | ApiResponseWithKind<200, "A", string>
+            | ApiResponseWithoutKind<404>
+            | UnexpectedResponse;
+
+        export async function use(client: BackendClient): Promise<number> {
+            const result: ResponseOf<typeof client.rest.stats.connections> = await client.rest.stats.connections();
+            void result;
+            try {
+                const arm = await expect(client.rest.stats.connections(), 200);
+                return arm.body;
+            } catch (error) {
+                if (isErrorOf<typeof client.rest.stats.connections>(error)) return error.status;
+                if (error instanceof ApiError) return error.status;
+                return ok(client.rest.stats.connections());
+            }
+        }
+        """;
+
+    [TypeScriptFact]
+    public void The_Entry_Composable_Exports_The_Helpers_And_The_Arms_Of_A_Result()
+        => TypeScriptCheck.AssertTypeChecks(Generate().Select(f => (f.RelativePath, f.Contents)).Append(("exports.ts", EntryExports)));
 
     private const string Subscriptions = """
         import { createApp, createRenderer, defineComponent, effectScope } from "vue";

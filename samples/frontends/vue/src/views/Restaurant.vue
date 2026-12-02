@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, inject, type Ref } from "vue";
 import { useRestaurantsClient } from "../generated/composables/useRestaurantsClient";
+import { ok } from "../generated/composables/useSampleBackendClient";
 import { formatPrice } from "../utils/formatPrice";
 import type { RestaurantDetails, MenuItem } from "../generated/schema";
 import type { CartItem, RestaurantAddress } from "../state/cart";
@@ -39,7 +40,7 @@ function handleAdd(item: MenuItem): void {
 
 onMounted(async () => {
     try {
-        const r = await client.value.get(props.id);
+        const r = await ok(client.value.get(props.id));
         restaurant.value = r;
         lastRestaurantAddress.value = r.address;
         lastRestaurantId.value = r.id;

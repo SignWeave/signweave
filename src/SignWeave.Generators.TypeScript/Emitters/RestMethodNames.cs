@@ -26,7 +26,7 @@ internal sealed class RestMethodNames
         // Not allowed as a parameter of a strict function.
         "arguments", "eval",
         // Globals and imports a method calls; a parameter of the same name would hide them.
-        "String", "JSON", "FormData", "undefined", "ApiError", "fileResponse", "hasPathValue", "pathPart", "pathRest", "pathSegment",
+        "String", "JSON", "FormData", "undefined", "fileResponse", "hasPathValue", "isSuccessStatus", "pathPart", "pathRest", "pathSegment",
         "jsonBody", "readUnexpected", "requestHeader", "responseText", "stringBody", "stringBodyOrNull", "tryReadJson", "tryReadString",
     };
 

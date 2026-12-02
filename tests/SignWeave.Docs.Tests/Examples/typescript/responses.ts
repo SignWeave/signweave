@@ -66,40 +66,36 @@ export async function reportTitle(baseUrl: string, id: number): Promise<string> 
 }
 // docs:end global-arm
 
-// docs:begin value-or-throw
-/** A result of a generated method, as far as this helper looks at it. */
-type AnyResult = { status: number; body?: unknown; unexpected?: boolean };
+// docs:begin ok
+import { ok } from "./generated/runtime/http-adapter";
 
-/** The arms of a result that have a 2xx status. */
-type Success<R> = R extends { status: infer S extends number; unexpected?: false }
-    ? (`${S}` extends `2${number}` ? R : never)
-    : never;
-
-/** The body of such an arm; undefined for an arm without one. */
-type Value<A> = A extends unknown ? ("body" extends keyof A ? A["body"] : undefined) : never;
-
-/** Thrown for every arm that is not a 2xx arm; `result` is that arm. */
-export class ResultError extends Error {
-    readonly result: AnyResult;
-
-    constructor(result: AnyResult) {
-        super(`HTTP ${result.status}`);
-        this.name = "ResultError";
-        this.result = result;
-    }
-}
-
-/** The body of the 2xx arm, or a ResultError for any other arm. */
-export async function valueOrThrow<R extends AnyResult>(call: Promise<R>): Promise<Value<Success<R>>> {
-    const result = await call;
-    if (result.unexpected || result.status < 200 || result.status > 299) throw new ResultError(result);
-    return result.body as Value<Success<R>>;
-}
-// docs:end value-or-throw
-
-// docs:begin value-or-throw-use
 export async function noteTitle(notes: NotesClient, id: number): Promise<string> {
-    const note = await valueOrThrow(notes.get(id));     // Note; a 404, a 401 or any other status throws
+    const note = await ok(notes.get(id));       // Note; a 404, a 401 or any other status throws an ApiError
     return note.title;
 }
-// docs:end value-or-throw-use
+// docs:end ok
+
+// docs:begin expect
+import { expect } from "./generated/runtime/http-adapter";
+
+export async function noteOrNothing(notes: NotesClient, id: number): Promise<Note | undefined> {
+    const result = await expect(notes.get(id), 200, 404);   // a 401 or any other status throws an ApiError
+    return result.status === 200 ? result.body : undefined;
+}
+// docs:end expect
+
+// docs:begin api-error
+import { isErrorOf } from "./generated/runtime/http-adapter";
+
+export async function titleOrReason(notes: NotesClient, id: number): Promise<string> {
+    try {
+        return await noteTitle(notes, id);
+    } catch (e) {
+        if (!isErrorOf<typeof notes.get>(e)) throw e;   // no response at all: the network, an abort
+        const response = e.response;                    // the arm that arrived
+        if (response.unexpected) return `HTTP ${response.status}: ${response.body}`;
+        if (response.status === 404) return response.body?.title ?? "Not found";   // ProblemDetails
+        return "Sign in first.";                         // 401
+    }
+}
+// docs:end api-error

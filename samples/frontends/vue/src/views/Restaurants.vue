@@ -3,6 +3,7 @@ import { ref, onMounted, inject, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { useFilesClient } from "../generated/composables/useFilesClient";
 import { useRestaurantsClient } from "../generated/composables/useRestaurantsClient";
+import { ok } from "../generated/composables/useSampleBackendClient";
 import type { RestaurantSummary } from "../generated/schema";
 
 const lastError = inject<Ref<string | null>>("lastError")!;
@@ -31,7 +32,8 @@ function formatAddress(a: { line1: string; line2: string | null; city: string; p
 // docs:begin vue-call
 onMounted(async () => {
     try {
-        const page = await client.value.list(10);
+        // ok(): the body of the 200, or an ApiError for any other answer.
+        const page = await ok(client.value.list(10));
         restaurants.value = page.items;
         if (page.nextCursor) {
             console.log("[restaurants] nextCursor:", page.nextCursor, "(ignored in v1)");

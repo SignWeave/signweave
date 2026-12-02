@@ -90,16 +90,23 @@ internal static class RestClientEmitter
 
     /// <summary>
     /// The types of the runtime a client names: the adapter, the per-call options of every
-    /// method, and <c>FileResponse</c> where an operation answers with a file (ADR 0034).
+    /// method, <c>FileResponse</c> where an operation answers with a file (ADR 0034), and the
+    /// types of the arms its methods return (#292).
     /// </summary>
     private static string BuildAdapterImport(Model model)
     {
-        var names = new List<string>();
+        var names = new SortedSet<string>(StringComparer.Ordinal) { "HttpAdapter" };
         if (Callable(model).Any(op => op.Responses.Any(IsBinary)))
             names.Add("FileResponse");
-        names.Add("HttpAdapter");
         if (Callable(model).Any())
             names.Add("RequestOptions");
+        // The types the methods' results name (#292). A schema type of the same name is
+        // imported under an alias (TypeNameResolver.ClientGlobals).
+        var typeNames = TypeNameResolver.For(model).ImportingInto();
+        foreach (var op in Callable(model))
+            names.UnionWith(Arms(op, typeNames).Select(a => a.Name));
+        if (Callable(model).Any(TakesAnySuccessStatus))
+            names.Add(SuccessStatusType);
         return "import type { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
     }
 
@@ -112,6 +119,7 @@ internal static class RestClientEmitter
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
         so["ir_version"] = options.IrVersion;
+        so["expect_name"] = RuntimeNames.Expect;
         ctx.PushGlobal(so);
 
         return new EmittedFile(path, template.Render(ctx));
@@ -486,79 +494,13 @@ internal static class RestClientEmitter
 
         sb.AppendLine("            });");
 
-        if (HasStatusResult(op))
-        {
-            AppendMultiStatusSwitch(sb, op, typeNames, names);
-        }
-        else
-        {
-            var ret = BuildReturnType(op, typeNames);
-            if (ret == "void")
-            {
-                // A bodyless single response still has to be a success (#50): the adapter returns
-                // non-2xx responses as data (ADR 0013), so the method must check the status itself.
-                sb.AppendLine($"            if ({response}.status < 200 || {response}.status >= 300) throw new ApiError({response}.status, await errorText({response}));");
-                // Nothing is read: the body, if the server sent one all the same, is let go of (#267).
-                sb.AppendLine($"            discardBody({response});");
-                sb.AppendLine("            return;");
-            }
-            else
-            {
-                // Bare-return form (single success status). Guard against a non-2xx BEFORE parsing:
-                // otherwise a wrong-shape error body is silently mis-typed or throws a raw SyntaxError.
-                // The return type is unchanged — only the error path differs.
-                sb.AppendLine($"            if ({response}.status < 200 || {response}.status >= 300) throw new ApiError({response}.status, await errorText({response}));");
-                var single = op.Responses[0];
-                if (HasUntypedBody(single))
-                {
-                    // A body of a type nobody declares (#267), read by its content type. A HEAD
-                    // response has none, whatever its headers say.
-                    if (op.Method == RestMethod.Head)
-                    {
-                        sb.AppendLine($"            discardBody({response});");
-                        sb.AppendLine("            return undefined;");
-                    }
-                    else
-                    {
-                        sb.AppendLine($"            return untypedBody({response}, false);");
-                    }
-                }
-                else if (IsBinary(single))
-                {
-                    // A file (ADR 0026) as a FileResponse, whose body is not read yet (ADR 0034).
-                    sb.AppendLine($"            return fileResponse({response});");
-                }
-                else if (single.IsBodyOptional)
-                {
-                    sb.AppendLine($"            const {names.Text} = await {ReadText(single, names)};");
-                    sb.AppendLine($"            if (!{names.Text}) return undefined;");
-                    sb.AppendLine($"            return {ParsedBody(single, names.Text, typeNames, names)};");
-                }
-                else
-                {
-                    sb.AppendLine($"            return {ParsedBody(single, $"await {ReadText(single, names)}", typeNames, names)};");
-                }
-            }
-        }
+        // Every method returns a result (#292): the arms its operation declares and the catch-all arm.
+        AppendMultiStatusSwitch(sb, op, typeNames, names);
     }
 
     /// <summary>
-    /// Whether the method returns a status-keyed result (ADR 0013) and not a bare value: unless
-    /// the operation has exactly one success form and no other arm (<see cref="RestResults.IsResult"/>).
-    /// </summary>
-    private static bool HasStatusResult(RestOperation op) => RestResults.IsResult(op);
-
-    /// <summary>
-    /// True when the model contains at least one single-response operation — bare return or void —
-    /// the forms that throw <c>ApiError</c> on a non-2xx status. Multi-status operations return
-    /// the status as data instead (ADR 0013).
-    /// </summary>
-    private static bool ModelNeedsApiError(Model model)
-        => Callable(model).Any(op => !HasStatusResult(op));
-
-    /// <summary>
-    /// The runtime values the client calls: ApiError (single-response operations), the path
-    /// helpers (path values), fileResponse (file arms), readUnexpected (the catch-all arm),
+    /// The runtime values the client calls: the path helpers (path values), fileResponse (file
+    /// arms), readUnexpected (the catch-all arm),
     /// requestHeader (header parameters), responseText and stringBody (success arms whose body is
     /// a string), tryReadJson (error arms with a JSON body) and tryReadString (error arms whose
     /// body is a string).
@@ -566,22 +508,19 @@ internal static class RestClientEmitter
     private static string BuildRuntimeImport(Model model, TypeNameResolver typeNames)
     {
         var names = new List<string>();
-        if (ModelNeedsApiError(model))
-            names.Add("ApiError");
         if (Callable(model).Any(NeedsDiscardBody))
             names.Add("discardBody");
-        // The text of an ApiError, which does not read an event stream (#268).
-        if (ModelNeedsApiError(model))
-            names.Add("errorText");
         if (Callable(model).Any(op => op.Responses.Any(IsBinary)))
             names.Add("fileResponse");
+        if (Callable(model).Any(TakesAnySuccessStatus))
+            names.Add("isSuccessStatus");
         if (Callable(model).Any(op => op.Responses.Any(NeedsJsonBody)))
             names.Add("jsonBody");
         names.AddRange(PathHelpers(model, typeNames));
         // What the url of every operation writes its query with (#272).
         if (HasOperations(model))
             names.Add("queryString");
-        if (Callable(model).Any(HasStatusResult))
+        if (Callable(model).Any())
             names.Add("readUnexpected");
         if (Callable(model).Any(op => op.Parameters.Any(p => p.Location == RestParameterLocation.Header)))
             names.Add("requestHeader");
@@ -591,9 +530,9 @@ internal static class RestClientEmitter
             names.Add("stringBody");
         if (Callable(model).Any(op => op.Responses.Any(a => IsStringArm(a) && a.IsBodyNullable)))
             names.Add("stringBodyOrNull");
-        if (Callable(model).Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && a.Forms is null && !HasStringBody(a) && !HasUntypedBody(a) && !HasTextAmongBodies(a))))
+        if (Callable(model).Any(op => op.Responses.Any(a => IsLenientErrorArm(a) && a.Forms is null && !HasStringBody(a) && !HasUntypedBody(a) && !HasTextAmongBodies(a))))
             names.Add("tryReadJson");
-        if (Callable(model).Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && HasStringBody(a))))
+        if (Callable(model).Any(op => op.Responses.Any(a => IsLenientErrorArm(a) && HasStringBody(a))))
             names.Add("tryReadString");
         if (Callable(model).Any(op => op.Method != RestMethod.Head && op.Responses.Any(ReadsUntyped)))
             names.Add("untypedBody");
@@ -648,6 +587,9 @@ internal static class RestClientEmitter
         return helpers;
     }
 
+    /// <summary>Whether an operation has the success of an action that says nothing about it, which takes every 2xx status (ADR 0040).</summary>
+    private static bool TakesAnySuccessStatus(RestOperation op) => op.Responses.Any(r => r.TakesAnySuccessStatus);
+
     /// <summary>A file arm (ADR 0026); a status that merged a file with other bodies is read as a file too.</summary>
     private static bool IsBinary(RestResponse response) => response.BodyTypes.Any(t => t is BinaryRef);
 
@@ -681,9 +623,7 @@ internal static class RestClientEmitter
     /// HEAD request. Such a body is let go of (<c>discardBody</c>).
     /// </summary>
     private static bool NeedsDiscardBody(RestOperation op)
-        => HasStatusResult(op)
-            ? op.Responses.Any(r => r.BodyTypes.Count == 0 || AnswersNullWith204(r, op) || (op.Method == RestMethod.Head && HasUntypedBody(r)))
-            : op.Responses is [{ BodyTypes.Count: 0 }] || (op.Method == RestMethod.Head && op.Responses is [var single] && HasUntypedBody(single));
+        => op.Responses.Any(r => r.BodyTypes.Count == 0 || AnswersNullWith204(r, op) || (op.Method == RestMethod.Head && HasUntypedBody(r)));
 
     /// <summary>
     /// An arm whose body is a string (#232). The server writes it as text or as a JSON string,
@@ -753,22 +693,32 @@ internal static class RestClientEmitter
         var response = names.Response;
         // Each arm reads the body at most once, with the reader it needs (ADR 0026).
         sb.AppendLine($"            switch ({response}.status) {{");
-        foreach (var resp in op.Responses)
+        foreach (var resp in op.Responses.Where(r => !r.TakesAnySuccessStatus))
         {
-            sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, op, typeNames, names)).AppendLine();
+            sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, op, typeNames, names, resp.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture))).AppendLine();
             // A null the server answers with 204 is the null of the arm that may be null (#246).
             if (AnswersNullWith204(resp, op))
                 sb.Append($"                case 204: discardBody({response}); return {{ status: ").Append(resp.StatusCode).AppendLine(", body: null };");
         }
+        // The success of an action that says nothing about it (ADR 0040): every 2xx status the
+        // other arms leave, with the status that arrived.
+        sb.Append("                default:");
+        if (op.Responses.FirstOrDefault(r => r.TakesAnySuccessStatus) is { } anySuccess)
+        {
+            // The statement may be several, which the if has to hold as one block.
+            var statement = ArmStatement(anySuccess, op, typeNames, names, $"{response}.status");
+            sb.Append($" if (isSuccessStatus({response}.status)) ").Append(statement.StartsWith('{') ? statement : "{ " + statement + " }");
+        }
         // The catch-all arm (ADR 0020): the text, and the parsed JSON when the response is JSON (#195).
-        sb.AppendLine($"                default: return readUnexpected({response});");
+        sb.AppendLine($" return readUnexpected({response});");
         sb.AppendLine("            }");
     }
 
-    private static string ArmStatement(RestResponse resp, RestOperation op, TypeNameResolver typeNames, RestMethodNames names)
+    // The statement of one arm. status is the arm's status as the statement writes it: a number,
+    // or the response's status where the arm takes several (ADR 0040).
+    private static string ArmStatement(RestResponse resp, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, string status)
     {
         var (response, text, body) = (names.Response, names.Text, names.ErrorBody);
-        var status = resp.StatusCode;
         // An arm without a body reads none: a body the server sends all the same (the
         // framework's ProblemDetails, a value behind [ProducesResponseType(201)]) is let go of (#267).
         // So is an untyped body of a HEAD request, which has none whatever its headers say.
@@ -1130,60 +1080,88 @@ internal static class RestClientEmitter
         return $"{names.Parameter(p)}{optional}: {typeExpr}{nullSuffix}";
     }
 
+    /// <summary>
+    /// What every method returns (#292): the union of its operation's arms and the catch-all arm,
+    /// each named by the runtime's type of its shape.
+    /// </summary>
     private static string BuildReturnType(RestOperation op, TypeNameResolver typeNames)
-    {
-        if (HasStatusResult(op))
-            return BuildUnionReturnType(op, typeNames);
-        var primary = op.Responses.FirstOrDefault();
-        if (primary is null || primary.BodyTypes.Count == 0)
-            return "void";
-        // A body nobody declares (#267): unknown, which has undefined in it.
-        if (HasUntypedBody(primary))
-            return "unknown";
-        var body = SuccessBodyType(primary, typeNames);
-        return primary.IsBodyOptional ? body + " | undefined" : body;
-    }
+        => string.Join(" | ", Arms(op, typeNames).Select(a => a.Type));
 
     /// <summary>The body's type; several merged bodies (ADR 0017) become a union.</summary>
     private static string BodyTypeExpression(RestResponse response, TypeNameResolver typeNames)
         => IsBinary(response) ? "FileResponse" : string.Join(" | ", response.BodyTypes.Select(t => TypeRenderer.Render(t, typeNames)));
 
-    private static string BuildUnionReturnType(RestOperation op, TypeNameResolver typeNames)
+    /// <summary>
+    /// The arms of an operation's result, each as the runtime's type of its shape (#292) and
+    /// that type's name, for the import. The types have the shapes the arms had inline
+    /// before: a status that has several forms is one arm per form (ADR 0038), a body that may be
+    /// missing is optional, and the catch-all arm (ADR 0020) comes last.
+    /// </summary>
+    private static IEnumerable<(string Name, string Type)> Arms(RestOperation op, TypeNameResolver typeNames)
     {
-        var parts = new List<string>();
         foreach (var resp in op.Responses)
         {
+            // The success of an action that says nothing about it takes every 2xx status (ADR 0040).
+            var status = resp.TakesAnySuccessStatus ? SuccessStatusType : resp.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (resp.BodyTypes.Count == 0)
             {
-                parts.Add($"{{ status: {resp.StatusCode}; unexpected?: false }}");
+                yield return (NoBodyArm, $"{NoBodyArm}<{status}>");
             }
             else if (resp.Forms is { } forms)
             {
                 // Bodies a client tells apart (#269, ADR 0038): one member per form, named by
                 // its kind, and one without a body where the body may be absent.
                 foreach (var form in forms)
-                    parts.Add($"{{ status: {resp.StatusCode}; kind: {KindOf(form, typeNames)}; body: {TypeRenderer.Render(form.Type, typeNames)}; unexpected?: false }}");
+                    yield return (KindArm, $"{KindArm}<{status}, {KindOf(form, typeNames)}, {TypeRenderer.Render(form.Type, typeNames)}>");
                 // A body that may be null (#246): the JSON null, or no body, is none of the forms.
                 if (resp.IsBodyNullable && !IsLenientErrorArm(resp))
-                    parts.Add($"{{ status: {resp.StatusCode}; kind?: undefined; body: null; unexpected?: false }}");
+                    yield return (NullWithoutKindArm, $"{NullWithoutKindArm}<{status}>");
                 if (resp.IsBodyOptional || IsLenientErrorArm(resp))
-                    parts.Add($"{{ status: {resp.StatusCode}; kind?: undefined; body?: undefined; unexpected?: false }}");
+                    yield return (WithoutKindArm, $"{WithoutKindArm}<{status}>");
             }
             else if (ReadsUntyped(resp))
+            {
                 // Read by its content type (#267): anything, or nothing. A typed body next to one
                 // nobody declares is no form of its own (SW2004 says so); its union with unknown is unknown.
-                parts.Add($"{{ status: {resp.StatusCode}; body?: unknown; unexpected?: false }}");
+                yield return (OptionalBodyArm, $"{OptionalBodyArm}<{status}, unknown>");
+            }
             else
-                parts.Add($"{{ status: {resp.StatusCode}; body{(resp.IsBodyOptional || IsLenientErrorArm(resp) ? "?" : "")}: {SuccessBodyType(resp, typeNames)}; unexpected?: false }}");
+            {
+                var arm = resp.IsBodyOptional || IsLenientErrorArm(resp) ? OptionalBodyArm : BodyArm;
+                yield return (arm, $"{arm}<{status}, {SuccessBodyType(resp, typeNames)}>");
+            }
         }
         // Catch-all (ADR 0020): its `status: number` overlaps every declared status, so checking
         // `status` alone can't narrow the union. The `unexpected` flag can: after
-        // `if (!r.unexpected)`, `r.status` discriminates the declared arms.
-        // `body` is the response's text whatever it is; `json` is there as well when the response
-        // says it is JSON and the text parses (#195).
-        parts.Add("{ status: number; body: string; json?: unknown; unexpected: true }");
-        return string.Join(" | ", parts);
+        // `if (!r.unexpected)`, `r.status` discriminates the declared arms. `body` is the
+        // response's text whatever it is; `json` is there as well when the response says it is
+        // JSON and the text parses (#195).
+        yield return (UnexpectedArm, UnexpectedArm);
     }
+
+    /// <summary>The runtime's type of a declared arm with a body (#292).</summary>
+    private const string BodyArm = "ApiResponse";
+
+    /// <summary>The runtime's type of a declared arm whose body may be missing.</summary>
+    private const string OptionalBodyArm = "ApiResponseOptionalBody";
+
+    /// <summary>The runtime's type of a declared arm without a body.</summary>
+    private const string NoBodyArm = "ApiResponseNoBody";
+
+    /// <summary>The runtime's type of one form of a status with several bodies (ADR 0038).</summary>
+    private const string KindArm = "ApiResponseWithKind";
+
+    /// <summary>The runtime's type of a status with several bodies, answered without one.</summary>
+    private const string WithoutKindArm = "ApiResponseWithoutKind";
+
+    /// <summary>The runtime's type of a success status with several bodies, answered with null.</summary>
+    private const string NullWithoutKindArm = "ApiResponseNullWithoutKind";
+
+    /// <summary>The runtime's type of the catch-all arm.</summary>
+    private const string UnexpectedArm = "UnexpectedResponse";
+
+    /// <summary>The runtime's type of every 2xx status, the status of a success nothing declares (ADR 0040).</summary>
+    internal const string SuccessStatusType = "SuccessStatus";
 
     /// <summary>The <c>kind</c> of a body form (#269): the body's type as the client writes it, as a string literal.</summary>
     private static string KindOf(BodyForm form, TypeNameResolver typeNames) => TsSyntax.Quoted(TypeRenderer.Render(form.Type, typeNames));

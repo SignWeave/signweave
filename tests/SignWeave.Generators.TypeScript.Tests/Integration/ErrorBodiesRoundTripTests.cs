@@ -159,15 +159,15 @@ public sealed class ErrorBodiesRoundTripTests
 
         // Forms a client tells apart (#269): one member per form, and one without a body.
         Assert.Contains(
-            "{ status: 400; kind: \"string\"; body: string; unexpected?: false } | { status: 400; kind: \"ErrorInfo\"; body: ErrorInfo; unexpected?: false } | { status: 400; kind?: undefined; body?: undefined; unexpected?: false }",
+            "ApiResponseWithKind<400, \"string\", string> | ApiResponseWithKind<400, \"ErrorInfo\", ErrorInfo> | ApiResponseWithoutKind<400>",
             client, StringComparison.Ordinal);
         Assert.Contains(
-            "{ status: 404; kind: \"ProblemDetails\"; body: ProblemDetails; unexpected?: false } | { status: 404; kind: \"ErrorInfo\"; body: ErrorInfo; unexpected?: false } | { status: 404; kind?: undefined; body?: undefined; unexpected?: false }",
+            "ApiResponseWithKind<404, \"ProblemDetails\", ProblemDetails> | ApiResponseWithKind<404, \"ErrorInfo\", ErrorInfo> | ApiResponseWithoutKind<404>",
             client, StringComparison.Ordinal);
         // Forms it cannot tell apart stay an untagged union.
-        Assert.Contains("{ status: 400; body?: ProblemDetails | ErrorInfo; unexpected?: false }", client, StringComparison.Ordinal);
+        Assert.Contains("ApiResponseOptionalBody<400, ProblemDetails | ErrorInfo>", client, StringComparison.Ordinal);
         // An arm with one body is as it was.
-        Assert.Contains("{ status: 404; body?: ErrorInfo; unexpected?: false }", client, StringComparison.Ordinal);
+        Assert.Contains("ApiResponseOptionalBody<404, ErrorInfo>", client, StringComparison.Ordinal);
     }
 
     private static readonly Dictionary<string, string> JsonOnly = new() { ["Accept"] = "application/json" };

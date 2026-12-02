@@ -19,7 +19,7 @@ public sealed class ClientEntryRuntimeTests
         await using var backend = await InlineBackend.HostAsync(backendSource, listen: true);
         var script = $$"""
             import { LogLevel } from "@microsoft/signalr";
-            import { createBackendClient, type BackendClientOptions } from "./client";
+            import { createBackendClient, ok, type BackendClientOptions } from "./client";
             import { refusedStatus } from "./hub-client";
             import { createHttpAdapter } from "./runtime/http-client";
             import type { HttpAdapter } from "./runtime/http-adapter";
@@ -39,7 +39,7 @@ public sealed class ClientEntryRuntimeTests
             }
 
             // Not every test uses every import.
-            export { refusedStatus, createHttpAdapter, quiet, message };
+            export { refusedStatus, createHttpAdapter, quiet, message, ok };
             export type { HttpAdapter };
 
             async function main(): Promise<void> {
@@ -66,10 +66,10 @@ public sealed class ClientEntryRuntimeTests
             print("me", await client.rest.me.get());
             token = "bob";
             print("me", await client.rest.me.get());
-            print("trace", await client.rest.stats.trace());
+            print("trace", await ok(client.rest.stats.trace()));
             token = undefined;
             print("me", await client.rest.me.get());
-            print("trace", await client.rest.stats.trace());
+            print("trace", await ok(client.rest.stats.trace()));
 
             const seen: string[] = [];
             const shipped = createHttpAdapter({ baseUrl: url });
@@ -108,7 +108,7 @@ public sealed class ClientEntryRuntimeTests
             print("created", first === second, first.state, first.connectionId);
 
             await Promise.all([first.start(), second.start()]);
-            print("started", first.state, await second.client.who(), await client.rest.stats.connections());
+            print("started", first.state, await second.client.who(), await ok(client.rest.stats.connections()));
 
             const notices: string[] = [];
             const off = first.client.onNotice(text => notices.push(text));
@@ -119,7 +119,7 @@ public sealed class ClientEntryRuntimeTests
             const unsubscribe = first.onStateChanged(state => states.push(state));
             token = "bob";
             await second.restart();
-            print("restarted", await first.client.who(), await client.rest.stats.connections(), states, notices);
+            print("restarted", await first.client.who(), await ok(client.rest.stats.connections()), states, notices);
             unsubscribe();
 
             await client.stop();

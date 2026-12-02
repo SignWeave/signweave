@@ -42,3 +42,7 @@ We considered changing `body` to the parsed value (`body: unknown`). That breaks
 - **.NET:** the catch-all case keeps its positional members and gains a member next to them: `Unexpected(int Status, string Body) { JsonElement? Json { get; init; } }`. Its constructor and its deconstruction are unchanged, so code that builds or takes apart the case keeps compiling, also for netstandard2.0. Each client class with a result type has a private `ReadUnexpectedJson`. The case stays equal by status and body text alone: `Json` is that text parsed and a `JsonElement` has no value equality, so as part of the record's equality it would make two received values unequal and `new R.Unexpected(500, body) == received` false. The case therefore declares its own `Equals` and `GetHashCode`.
 - **Not typed.** The value is `unknown` / `JsonElement`. A body that should be typed is declared: per action, or once for the whole API.
 - **Single-response operations are unchanged:** `ApiError.body` and `HttpRequestException` are as before.
+
+## Addendum (2026-12-02): the catch-all arm has a name (#292)
+
+The catch-all arm is the runtime's object type `UnexpectedResponse`, with the members above, and every declared arm is one of the runtime's `ApiResponse…` types, with `unexpected?: false`. `ApiError.body` is gone: `ApiError.response` is the arm that arrived ([ADR 0040](0040-results-and-helpers-typescript.md)).

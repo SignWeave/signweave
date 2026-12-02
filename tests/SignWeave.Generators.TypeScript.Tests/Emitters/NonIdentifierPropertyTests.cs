@@ -154,7 +154,7 @@ public sealed class NonIdentifierPropertyTests
     private const string Consumer = """
         import type { Figure, Item } from "./schema";
         import { createItemsClient } from "./rest-client";
-        import type { HttpAdapter } from "./runtime/http-adapter";
+        import { ok, type HttpAdapter } from "./runtime/http-adapter";
 
         export function read(item: Item): string {
             return item["x-id"] + String(item["1st"]) + (item["a b"] ?? "") + (item["a.b"] ?? "") + (item["say \"hi\""] ?? "") + item__PLAIN__;
@@ -168,7 +168,7 @@ public sealed class NonIdentifierPropertyTests
             const client = createItemsClient(adapter);
             await client.find({ "search-text": "a", "the-paging": { "page-no": 2 } });
             await client.upload({ "file-name": "a.txt" });
-            return client.create({ "x-id": "a", "1st": 1, "a b": null, "a.b": null, "say \"hi\"": null, __PLAIN_KEY__: "p" });
+            return ok(client.create({ "x-id": "a", "1st": 1, "a b": null, "a.b": null, "say \"hi\"": null, __PLAIN_KEY__: "p" }));
         }
         """;
 

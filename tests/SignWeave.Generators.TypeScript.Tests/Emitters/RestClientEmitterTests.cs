@@ -83,7 +83,7 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         Assert.Contains("export interface RestaurantsClient {", client);
-        Assert.Contains("list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<RestaurantSummary>>;", client);
+        Assert.Contains("list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<ApiResponse<200, Page<RestaurantSummary>> | UnexpectedResponse>;", client);
         Assert.Contains("export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClientWithUrls {", client);
         Assert.Contains("method: \"GET\"", client);
     }
@@ -116,7 +116,7 @@ public sealed class RestClientEmitterTests
         var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("get(id: string, options?: RequestOptions): Promise<RestaurantDetails>;", client);
+        Assert.Contains("get(id: string, options?: RequestOptions): Promise<ApiResponse<200, RestaurantDetails> | UnexpectedResponse>;", client);
         Assert.Contains("path: `/restaurants/${pathSegment(\"id\", id)}`", client);
     }
 
@@ -204,7 +204,7 @@ public sealed class RestClientEmitterTests
     {
         var client = EmitThings(path, PathParam("id", required: false, nullable: true));
 
-        Assert.Contains("get(id?: string | null, options?: RequestOptions): Promise<void>;", client);
+        Assert.Contains("get(id?: string | null, options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
         Assert.Contains("path: `/things/opt${hasPathValue(id) ? \"/\" + pathSegment(\"id\", id) : \"\"}`", client);
     }
 
@@ -223,7 +223,7 @@ public sealed class RestClientEmitterTests
     {
         var client = EmitThings("def/{page:int=1}", PathParam("page", PrimitiveKind.Int32));
 
-        Assert.Contains("get(page: number, options?: RequestOptions): Promise<void>;", client);
+        Assert.Contains("get(page: number, options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
         Assert.Contains("path: `/things/def/${pathSegment(\"page\", page)}`", client);
     }
 
@@ -237,7 +237,7 @@ public sealed class RestClientEmitterTests
             new RestParameter { Name = "limit", Type = new PrimitiveRef(PrimitiveKind.Int32), Location = RestParameterLocation.Query, IsRequired = true },
             new RestParameter { Name = "cursor", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Query, IsRequired = false });
 
-        Assert.Contains("get(limit: number, term?: string | null, cursor?: string, options?: RequestOptions): Promise<void>;", client);
+        Assert.Contains("get(limit: number, term?: string | null, cursor?: string, options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
     }
 
     [Fact]
@@ -257,9 +257,10 @@ public sealed class RestClientEmitterTests
     }
 
     [Fact]
-    public void Single_Response_Void_Operation_Throws_On_Non_2xx()
+    public void Single_Response_Void_Operation_Returns_Its_Arm_And_The_Catch_All_Arm()
     {
         // #50: a bodyless single-response operation used to return without looking at the status.
+        // Since #292 it returns a result like every method: its arm, and the catch-all arm for any other status.
         var resource = new RestResource
         {
             Name = "Items",
@@ -281,13 +282,13 @@ public sealed class RestClientEmitterTests
 
         var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("forget(id: string, options?: RequestOptions): Promise<void>;", client);
-        Assert.Contains(
-            "if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));\n            discardBody(response);\n            return;",
-            client.Replace("\r\n", "\n"));
+        Assert.Contains("forget(id: string, options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
+        Assert.Contains("case 204: discardBody(response); return { status: 204 };", client);
+        Assert.Contains("default: return readUnexpected(response);", client);
         Assert.DoesNotContain("void response;", client);
-        // A model whose only operation is void still needs the ApiError import, and lets go of a body it does not read (#267).
-        Assert.Contains("import { ApiError, discardBody, errorText, pathSegment, queryString } from \"./runtime/http-adapter\";", client);
+        // Nothing throws for a status, so nothing imports ApiError; a body it does not read is let go of (#267).
+        Assert.Contains("import { discardBody, pathSegment, queryString, readUnexpected } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import type { ApiResponseNoBody, HttpAdapter, RequestOptions, UnexpectedResponse } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]
@@ -363,12 +364,12 @@ public sealed class RestClientEmitterTests
 
         var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("import type { HttpAdapter, RequestOptions } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import type { ApiResponse, ApiResponseNoBody, HttpAdapter, RequestOptions, UnexpectedResponse } from \"./runtime/http-adapter\";", client);
         // In the interface and in the factory alike, after the optional parameters.
-        Assert.Contains("    list(limit?: number, options?: RequestOptions): Promise<Order>;", client);
-        Assert.Contains("    clear(options?: RequestOptions): Promise<void>;", client);
-        Assert.Contains("async list(limit?: number, options?: RequestOptions): Promise<Order> {", client);
-        Assert.Contains("async clear(options?: RequestOptions): Promise<void> {", client);
+        Assert.Contains("    list(limit?: number, options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse>;", client);
+        Assert.Contains("    clear(options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
+        Assert.Contains("async list(limit?: number, options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse> {", client);
+        Assert.Contains("async clear(options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse> {", client);
         // No signal member without a signal: an explicit undefined fails exactOptionalPropertyTypes.
         Assert.Equal(2, client.Split("                ...(options?.signal && { signal: options.signal }),\n            });").Length - 1);
     }
@@ -428,7 +429,7 @@ public sealed class RestClientEmitterTests
         var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("place(body: PlaceOrderRequest, options?: RequestOptions): Promise<Order>;", client);
+        Assert.Contains("place(body: PlaceOrderRequest, options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse>;", client);
         Assert.Contains("method: \"POST\"", client);
         Assert.Contains("body: JSON.stringify(body)", client);
     }
@@ -458,7 +459,7 @@ public sealed class RestClientEmitterTests
         var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("delete(id: string, options?: RequestOptions): Promise<void>;", client);
+        Assert.Contains("delete(id: string, options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
         Assert.Contains("method: \"DELETE\"", client);
     }
 
@@ -550,7 +551,7 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         // The required body must precede the optional query param in the emitted signature.
-        Assert.Contains("addMember(id: string, body: AddTeamMemberRequest, notifyOwner?: boolean, options?: RequestOptions): Promise<TeamMember>;", client);
+        Assert.Contains("addMember(id: string, body: AddTeamMemberRequest, notifyOwner?: boolean, options?: RequestOptions): Promise<ApiResponse<200, TeamMember> | UnexpectedResponse>;", client);
 
         // Guard against regression: no required parameter (one without `?`) may follow an
         // optional one (`?:`) within any emitted method signature.
@@ -612,8 +613,8 @@ public sealed class RestClientEmitterTests
         var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        // Interface uses inline union
-        Assert.Contains("{ status: 200; body: ItemDto; unexpected?: false } | { status: 404; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }", client);
+        // The interface names the runtime's interface of each arm (#292).
+        Assert.Contains("ApiResponse<200, ItemDto> | ApiResponseNoBody<404> | UnexpectedResponse", client);
         // Factory body has switch
         Assert.Contains("switch (response.status)", client);
         Assert.Contains("case 200: return { status: 200, body: jsonBody<ItemDto>(response, await response.text()) };", client);
@@ -654,7 +655,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 200, BodyTypes = [Named("ItemDto")], IsBodyOptional = true },
             new RestResponse { StatusCode = 404 });
 
-        Assert.Contains("{ status: 200; body?: ItemDto; unexpected?: false }", client);
+        Assert.Contains("ApiResponseOptionalBody<200, ItemDto>", client);
         Assert.Contains(
             "case 200: { const __text = await response.text(); return __text ? { status: 200, body: JSON.parse(__text) as ItemDto } : { status: 200 }; }",
             client);
@@ -672,7 +673,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
             new RestResponse { StatusCode = 404, Type = Named("ProblemDetails") });
 
-        Assert.Contains("{ status: 404; body?: ProblemDetails; unexpected?: false }", client);
+        Assert.Contains("ApiResponseOptionalBody<404, ProblemDetails>", client);
         Assert.Contains(
             "case 404: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }",
             client);
@@ -686,7 +687,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
             new RestResponse { StatusCode = 404, Type = Named("ProblemDetails") });
 
-        Assert.Contains("{ status: 200; body: ItemDto; unexpected?: false }", client);
+        Assert.Contains("ApiResponse<200, ItemDto>", client);
         Assert.Contains("case 200: return { status: 200, body: jsonBody<ItemDto>(response, await response.text()) };", client);
     }
 
@@ -698,9 +699,9 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 403, BodyTypes = [Named("ProblemDetails")], IsBodyOptional = true },
             new RestResponse { StatusCode = 409, BodyTypes = [Named("A"), Named("B")] });
 
-        Assert.Contains("{ status: 403; body?: ProblemDetails; unexpected?: false }", client);
+        Assert.Contains("ApiResponseOptionalBody<403, ProblemDetails>", client);
         Assert.Contains("case 403: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 403 } : { status: 403, body: __body }; }", client);
-        Assert.Contains("{ status: 409; body?: A | B; unexpected?: false }", client);
+        Assert.Contains("ApiResponseOptionalBody<409, A | B>", client);
         Assert.Contains("case 409: { const __body = await tryReadJson<A | B>(response); return __body === undefined ? { status: 409 } : { status: 409, body: __body }; }", client);
     }
 
@@ -734,28 +735,29 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 200, BodyTypes = [Named("A"), Named("B")] },
             new RestResponse { StatusCode = 404 });
 
-        Assert.Contains("{ status: 200; body: A | B; unexpected?: false }", client);
+        Assert.Contains("ApiResponse<200, A | B>", client);
         Assert.Contains("case 200: return { status: 200, body: jsonBody<A | B>(response, await response.text()) };", client);
         Assert.Contains("import type { A, B } from \"./schema\";", client);
     }
 
     [Fact]
-    public void Single_Optional_Body_Response_Returns_Undefined_For_An_Empty_Body()
+    public void Single_Optional_Body_Response_Has_An_Arm_Without_A_Body_For_An_Empty_Body()
     {
         var client = EmitClient(new RestResponse { StatusCode = 200, BodyTypes = [Named("ItemDto")], IsBodyOptional = true });
 
-        Assert.Contains("get(options?: RequestOptions): Promise<ItemDto | undefined>;", client);
-        Assert.Contains("const __text = await response.text();", client);
-        Assert.Contains("if (!__text) return undefined;", client);
-        Assert.Contains("return JSON.parse(__text) as ItemDto;", client);
+        Assert.Contains("get(options?: RequestOptions): Promise<ApiResponseOptionalBody<200, ItemDto> | UnexpectedResponse>;", client);
+        Assert.Contains(
+            "case 200: { const __text = await response.text(); return __text ? { status: 200, body: JSON.parse(__text) as ItemDto } : { status: 200 }; }",
+            client);
     }
 
     [Fact]
-    public void Emits_Status_Guard_That_Throws_ApiError_For_Bare_Return_Operation()
+    public void A_Single_Success_Arm_Is_A_Result_Whose_Other_Statuses_Are_The_Catch_All_Arm()
     {
         // A single-success-status endpoint (e.g. Ok<T[]>) previously generated a bare
         // `return JSON.parse(response.body) as T[];` with NO status check — a non-2xx body
-        // would silently mis-type or throw a raw SyntaxError. It must guard first.
+        // would silently mis-type or throw a raw SyntaxError. Since #292 every other status is the
+        // catch-all arm, and nothing throws for a status.
         var resource = new RestResource
         {
             Name = "Verifications",
@@ -778,23 +780,26 @@ public sealed class RestClientEmitterTests
         var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        // Guard is emitted before the parse, throwing the typed error on any non-2xx.
-        Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));", client);
-        // Success path still parses; the return type is unchanged.
-        Assert.Contains("return jsonBody<Verification[]>(response, await response.text());", client);
-        // The typed error is imported from the runtime (value import, not type-only).
-        Assert.Contains("import { ApiError, errorText, jsonBody, queryString } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("list(options?: RequestOptions): Promise<ApiResponse<200, Verification[]> | UnexpectedResponse>;", client);
+        // The status is looked at before the parse.
+        Assert.Contains("case 200: return { status: 200, body: jsonBody<Verification[]>(response, await response.text()) };", client);
+        Assert.Contains("default: return readUnexpected(response);", client);
+        Assert.Contains("import { jsonBody, queryString, readUnexpected } from \"./runtime/http-adapter\";", client);
+        Assert.DoesNotContain("ApiError", client);
     }
 
     [Fact]
-    public void Runtime_Adapter_Defines_ApiError_Class_With_Status_And_Body()
+    public void Runtime_Adapter_Defines_ApiError_With_Status_And_Response()
     {
+        // #292: the arm that arrived, not its text; a generic interface and a class behind it.
         var files = RestClientEmitter.Emit(BuildModel(), DefaultOptions);
         var runtime = files.First(f => f.RelativePath == "runtime/http-adapter.ts").Contents;
 
-        Assert.Contains("export class ApiError extends Error {", runtime);
-        Assert.Contains("public readonly status: number", runtime);
-        Assert.Contains("public readonly body: string", runtime);
+        Assert.Contains("export interface ApiError<TResponse extends AnyApiResponse = AnyApiResponse> extends Error {", runtime);
+        Assert.Contains("} = class ApiError<TResponse extends AnyApiResponse = AnyApiResponse> extends Error {", runtime);
+        Assert.Contains("public readonly status: number;", runtime);
+        Assert.Contains("public readonly response: TResponse;", runtime);
+        Assert.DoesNotContain("public readonly body: string", runtime);
     }
 
     [Fact]
@@ -810,14 +815,16 @@ public sealed class RestClientEmitterTests
         Assert.Contains("body?: string | FormData;", runtime);
         Assert.Contains("export function fileResponse(response: HttpResponse): FileResponse {", runtime);
         Assert.DoesNotContain("readFile", runtime);
-        Assert.DoesNotContain("status: number;\n    body: string;", runtime.Replace("\r\n", "\n"));
+        // The response is no catch-all arm: it has no text of its own as a member.
+        var response = runtime[runtime.IndexOf("export interface HttpResponse {", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("status: number;\n    body: string;", response[..response.IndexOf('}')].Replace("\r\n", "\n"));
     }
 
     [Fact]
     public void Does_Not_Import_ApiError_When_Only_Multi_Status_Operations_Exist()
     {
-        // Multi-status operations return every status as data (ADR 0013) and never throw, so a
-        // model with only those must NOT import ApiError (single-response ones do, incl. void: #50).
+        // Every operation returns every status as data (ADR 0013, #292) and never throws for one,
+        // so no client imports ApiError.
         var resource = new RestResource
         {
             Name = "Things",

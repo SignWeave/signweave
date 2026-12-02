@@ -38,6 +38,8 @@ internal static class ResponseMerger
             IsBodyOptional = bodies.Count > 0 && arms.Any(a => a.BodyTypes.Count == 0 || a.IsBodyOptional),
             IsBodyNullable = arms.Any(a => a.IsBodyNullable),
             ContentType = arms.Select(a => a.ContentType).FirstOrDefault(c => c is not null),
+            // Only an arm that stands for every success alone (ADR 0040).
+            TakesAnySuccessStatus = arms.All(a => a.TakesAnySuccessStatus),
         };
     }
 

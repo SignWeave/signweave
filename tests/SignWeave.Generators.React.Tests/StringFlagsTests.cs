@@ -27,7 +27,7 @@ public sealed class StringFlagsTests
             import { useEffect } from "react";
             import { useGrantsClient } from "./hooks/useGrantsClient";
             import { useGrantsHub } from "./hooks/useGrantsHub";
-            import type { HttpAdapter } from "./runtime/http-adapter";
+            import { ok, type HttpAdapter } from "./runtime/http-adapter";
             import type { Access } from "./schema";
 
             export function useGrants(adapter: HttpAdapter): void {
@@ -35,7 +35,7 @@ public sealed class StringFlagsTests
                 const { client: hub } = useGrantsHub({ url: "/hubs/grants" });
                 useEffect(() => {
                     const both: Access = "read, may-write";
-                    void client.echo({ access: both, maybe: 9 }).then((grant) => grant.access);
+                    void ok(client.echo({ access: both, maybe: 9 })).then((grant) => grant.access);
                     void client.byQuery(5);
                     if (!hub) return;
                     const off = hub.onGranted((grant) => void [grant.access]);

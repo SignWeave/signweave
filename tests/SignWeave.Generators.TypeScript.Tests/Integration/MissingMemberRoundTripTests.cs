@@ -69,7 +69,7 @@ public sealed class MissingMemberRoundTripTests
         // required where the server writes it.
         Assert.Contains("export interface Window {\n    Width: number;\n}", schema);
         Assert.Contains("export interface WindowInput {\n    Width?: number | undefined;\n}", schema);
-        Assert.Contains("size(window: WindowInput, options?: RequestOptions): Promise<Window>;", File("rest-client.ts"));
+        Assert.Contains("size(window: WindowInput, options?: RequestOptions): Promise<ApiResponse<200, Window> | UnexpectedResponse>;", File("rest-client.ts"));
     }
 
     private const string Script = """
@@ -105,11 +105,12 @@ public sealed class MissingMemberRoundTripTests
         var script = """
             import { createMissingClient } from "./rest-client";
             import { createHttpAdapter } from "./runtime/http-client";
+            import { ok } from "./runtime/http-adapter";
 
             async function main(): Promise<void> {
                 const missing = createMissingClient(createHttpAdapter({ baseUrl: "__BASE__" }));
-                console.log(JSON.stringify(await missing.print({})));
-                console.log(JSON.stringify(await missing.print({ copies: undefined })));
+                console.log(JSON.stringify(await ok(missing.print({}))));
+                console.log(JSON.stringify(await ok(missing.print({ copies: undefined }))));
             }
 
             void main();

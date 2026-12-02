@@ -18,13 +18,14 @@ public sealed class EnumConverterOptionsRoundTripTests
         import { createJobsClient } from "./rest-client";
         import type { Job, Priority } from "./schema";
         import { adapter } from "./recorder";
+        import { ok } from "./runtime/http-adapter";
 
         const jobs = createJobsClient(adapter);
         const low: Priority = "very_low";
         const job: Job = { priority: "very_high", colour: __COLOUR__, asWritten: "VeryLow" };
 
         async function main() {
-            const calls = [() => jobs.get(), () => jobs.echo(job)];
+            const calls = [() => ok(jobs.get()), () => ok(jobs.echo(job))];
             for (const call of calls) console.log("RESULT " + JSON.stringify(await call()));
             if (low !== "very_low") throw new Error();
         }

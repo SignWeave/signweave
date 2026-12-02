@@ -18,6 +18,7 @@ public sealed class TextResponseRoundTripTests
     private const string Script = """
         import { createJsonTextClient, createPlainTextClient, createTextClient } from "./rest-client";
         import { createHttpAdapter } from "./runtime/http-client";
+        import { ok } from "./runtime/http-adapter";
 
         async function run(accept: string | undefined) {
             const adapter = createHttpAdapter({ baseUrl: "__BASE__", headers: () => ({ Accept: accept }) });
@@ -25,37 +26,37 @@ public sealed class TextResponseRoundTripTests
             const json = createJsonTextClient(adapter);
             const plain = createPlainTextClient(adapter);
             const calls: Record<string, () => Promise<unknown>> = {
-                plain: () => text.plain(),
-                awaited: () => text.awaited(),
-                wrapped: () => text.wrapped(),
-                annotated: () => text.annotated(),
-                digits: () => text.digits(),
-                quoted: () => text.quoted(),
-                blank: () => text.blank(),
-                typed: () => text.typed(),
-                typedDigits: () => text.typedDigits(),
-                produces: () => text.produces(),
-                producesText: () => text.producesText(),
-                written: () => text.written(),
-                writtenJson: () => text.writtenJson(),
-                latin: () => text.latin(),
-                noString: () => text.noString(),
+                plain: () => ok(text.plain()),
+                awaited: () => ok(text.awaited()),
+                wrapped: () => ok(text.wrapped()),
+                annotated: () => ok(text.annotated()),
+                digits: () => ok(text.digits()),
+                quoted: () => ok(text.quoted()),
+                blank: () => ok(text.blank()),
+                typed: () => ok(text.typed()),
+                typedDigits: () => ok(text.typedDigits()),
+                produces: () => ok(text.produces()),
+                producesText: () => ok(text.producesText()),
+                written: () => ok(text.written()),
+                writtenJson: () => ok(text.writtenJson()),
+                latin: () => ok(text.latin()),
+                noString: () => ok(text.noString()),
                 refused: () => text.refused(),
                 found: () => text.found(1),
                 notFound: () => text.found(0),
                 union: () => text.union(1),
                 noUnion: () => text.union(0),
-                nothing: () => text.nothing(),
-                nothingWrapped: () => text.nothingWrapped(),
-                nothingTyped: () => text.nothingTyped(),
-                item: () => text.item(),
-                accepted: () => text.accepted(),
-                jsonPlain: () => json.plain(),
-                jsonNothing: () => json.nothing(),
-                plainPlain: () => plain.plain(),
-                plainWrapped: () => plain.wrapped(),
-                plainTyped: () => plain.typed(),
-                plainProduces: () => plain.produces(),
+                nothing: () => ok(text.nothing()),
+                nothingWrapped: () => ok(text.nothingWrapped()),
+                nothingTyped: () => ok(text.nothingTyped()),
+                item: () => ok(text.item()),
+                accepted: () => ok(text.accepted()),
+                jsonPlain: () => ok(json.plain()),
+                jsonNothing: () => ok(json.nothing()),
+                plainPlain: () => ok(plain.plain()),
+                plainWrapped: () => ok(plain.wrapped()),
+                plainTyped: () => ok(plain.typed()),
+                plainProduces: () => ok(plain.produces()),
             };
             const results: Record<string, unknown> = {};
             for (const [name, call] of Object.entries(calls)) {

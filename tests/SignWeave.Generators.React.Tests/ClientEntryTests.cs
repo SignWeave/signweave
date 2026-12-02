@@ -21,7 +21,7 @@ public sealed class ClientEntryTests
         import { createBackendClient, type BackendClient } from "./client";
         import type { MeClient } from "./rest-client";
         import { createHttpAdapter } from "./runtime/http-client";
-        import { BackendClientProvider, useBackendClient } from "./hooks/useBackendClient";
+        import { BackendClientProvider, ok, useBackendClient } from "./hooks/useBackendClient";
         import { useMeClient } from "./hooks/useMeClient";
         import { useSecureHub } from "./hooks/useSecureHub";
 
@@ -79,7 +79,7 @@ public sealed class ClientEntryTests
             });
             await settle(() => must(seen.second).state === "Connected");
             print("provided", seen.root === client, seen.me === client.rest.me);
-            print("shared", must(seen.first).state, must(seen.second).state, await must(must(seen.second).client).who(), await client.rest.stats.connections());
+            print("shared", must(seen.first).state, must(seen.second).state, await must(must(seen.second).client).who(), await ok(client.rest.stats.connections()));
             print("rest", await must(seen.me).get());
 
             await act(async () => { renderer!.update(createElement(BackendClientProvider, { client }, createElement(First))); });
@@ -89,7 +89,7 @@ public sealed class ClientEntryTests
             token = "bob";
             await act(async () => { await client.hubs.secure.restart(); });
             await settle(() => must(seen.first).state === "Connected");
-            print("restarted", must(seen.first).state, await must(must(seen.first).client).who(), await client.rest.stats.connections());
+            print("restarted", must(seen.first).state, await must(must(seen.first).client).who(), await ok(client.rest.stats.connections()));
 
             await act(async () => { await must(seen.first).stop(); });
             await settle(() => must(seen.first).state === "Disconnected");
@@ -98,7 +98,7 @@ public sealed class ClientEntryTests
 
             await act(async () => { renderer = TestRenderer.create(createElement(Own)); });
             await settle(() => must(seen.own).client !== null);
-            print("own", await must(must(seen.own).client).who(), await must(seen.ownMe).get(), await client.rest.stats.connections());
+            print("own", await must(must(seen.own).client).who(), await must(seen.ownMe).get(), await ok(client.rest.stats.connections()));
             await act(async () => { renderer!.unmount(); });
             await client.stop();
         }
@@ -275,4 +275,49 @@ public sealed class ClientEntryTests
             string.Join("\n", output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(l => !l.StartsWith('[') && !l.StartsWith("react-test-renderer is deprecated", StringComparison.Ordinal))));
     }
+
+    /// <summary>
+    /// The entry Hook exports the helpers and the arm types of a result (#292), as client.ts does:
+    /// each one is imported from there and used.
+    /// </summary>
+    private const string EntryExports = """
+        import { ApiError, expect, isErrorOf, ok } from "./hooks/useBackendClient";
+        import type {
+            ApiResponse,
+            ApiResponseNoBody,
+            ApiResponseNullWithoutKind,
+            ApiResponseOptionalBody,
+            ApiResponseWithKind,
+            ApiResponseWithoutKind,
+            ResponseOf,
+            UnexpectedResponse,
+        } from "./hooks/useBackendClient";
+        import type { BackendClient } from "./client";
+
+        export type Arms =
+            | ApiResponse<200, string>
+            | ApiResponseNoBody<204>
+            | ApiResponseNullWithoutKind<200>
+            | ApiResponseOptionalBody<404, number>
+            | ApiResponseWithKind<200, "A", string>
+            | ApiResponseWithoutKind<404>
+            | UnexpectedResponse;
+
+        export async function use(client: BackendClient): Promise<number> {
+            const result: ResponseOf<typeof client.rest.stats.connections> = await client.rest.stats.connections();
+            void result;
+            try {
+                const arm = await expect(client.rest.stats.connections(), 200);
+                return arm.body;
+            } catch (error) {
+                if (isErrorOf<typeof client.rest.stats.connections>(error)) return error.status;
+                if (error instanceof ApiError) return error.status;
+                return ok(client.rest.stats.connections());
+            }
+        }
+        """;
+
+    [TypeScriptFact]
+    public void The_Entry_Hook_Exports_The_Helpers_And_The_Arms_Of_A_Result()
+        => TypeScriptCheck.AssertTypeChecks(Generate().Select(f => (f.RelativePath, f.Contents)).Append(("exports.ts", EntryExports)));
 }

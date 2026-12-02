@@ -58,17 +58,18 @@ public sealed class StringFlagsRoundTripTests
     private const string Script = """
         import { createGrantsClient } from "./rest-client";
         import { adapter } from "./recorder";
+        import { ok } from "./runtime/http-adapter";
         import type { Access } from "./schema";
 
         async function main(): Promise<void> {
             const grants = createGrantsClient(adapter);
             const all: Access = "read, may-write, runAll";
-            console.log("RESULT " + JSON.stringify(await grants.echo({ access: all, maybe: null })));
-            console.log("RESULT " + JSON.stringify(await grants.echo({ access: 3, maybe: 8 })));
-            console.log("RESULT " + JSON.stringify(await grants.odd()));
-            console.log("RESULT " + JSON.stringify(await grants.byPath("read, may-write")));
-            console.log("RESULT " + JSON.stringify(await grants.byQuery("runAll,may-write")));
-            console.log("RESULT " + JSON.stringify(await grants.byQuery(5)));
+            console.log("RESULT " + JSON.stringify(await ok(grants.echo({ access: all, maybe: null }))));
+            console.log("RESULT " + JSON.stringify(await ok(grants.echo({ access: 3, maybe: 8 }))));
+            console.log("RESULT " + JSON.stringify(await ok(grants.odd())));
+            console.log("RESULT " + JSON.stringify(await ok(grants.byPath("read, may-write"))));
+            console.log("RESULT " + JSON.stringify(await ok(grants.byQuery("runAll,may-write"))));
+            console.log("RESULT " + JSON.stringify(await ok(grants.byQuery(5))));
         }
 
         void main();

@@ -457,7 +457,7 @@ export async function tryReadJson<T>(response: HttpResponse): Promise<T | undefi
 }
 
 /**
- * The text of a response the client throws an ApiError for or hands to the catch-all arm. An
+ * The text of a response the client hands to the catch-all arm. An
  * event stream (text/event-stream) is not read, since it may never end, and is let go of: its
  * text is empty.
  */
@@ -474,7 +474,7 @@ export async function errorText(response: HttpResponse): Promise<string> {
  * the response's text, whatever it is. `json` is there as well when the Content-Type is JSON and
  * the text parses; a response without a Content-Type is not tried. This never throws.
  */
-export async function readUnexpected(response: HttpResponse): Promise<{ status: number; body: string; json?: unknown; unexpected: true }> {
+export async function readUnexpected(response: HttpResponse): Promise<UnexpectedResponse> {
     const body = await errorText(response);
     const contentType = response.headers.get("Content-Type");
     if (contentType && isJson(contentType)) {
@@ -575,20 +575,217 @@ function isJson(contentType: string): boolean {
     return /^[^;]*[/+]json\s*(;|$)/i.test(contentType);
 }
 
-/**
- * Thrown by generated bare-return client methods when the response status is not 2xx,
- * so callers get a typed failure instead of a mis-parsed body or a raw SyntaxError.
+/*
+ * The arms of a result. Every generated REST method returns a result: the union of the arms its
+ * operation declares and UnexpectedResponse. Each arm is one of the object types below; the status
+ * tells the declared arms apart once unexpected is ruled out. They are type aliases, not
+ * interfaces: an object type alias fits where an index signature is asked for
+ * (Record<string, unknown>), as the arms written out did, and keeps its name in errors and hovers.
  */
-export class ApiError extends Error {
+
+/** A declared arm with a body: { status: S; body: B }. */
+export type ApiResponse<S extends number, B> = {
+    status: S;
+    body: B;
+    unexpected?: false;
+};
+
+/**
+ * A declared arm whose body may be missing: an error arm, whose status something in front of the
+ * backend can answer without the declared body; an optional body; a body of no declared type.
+ */
+export type ApiResponseOptionalBody<S extends number, B> = {
+    status: S;
+    body?: B;
+    unexpected?: false;
+};
+
+/** A declared arm without a body. */
+export type ApiResponseNoBody<S extends number> = {
+    status: S;
+    unexpected?: false;
+};
+
+/** One form of a status that has several bodies: kind says which one arrived. */
+export type ApiResponseWithKind<S extends number, K extends string, B> = {
+    status: S;
+    kind: K;
+    body: B;
+    unexpected?: false;
+};
+
+/** A status that has several bodies, answered without one. */
+export type ApiResponseWithoutKind<S extends number> = {
+    status: S;
+    kind?: undefined;
+    body?: undefined;
+    unexpected?: false;
+};
+
+/** A success status that has several bodies, answered with null: no body, or the JSON null. */
+export type ApiResponseNullWithoutKind<S extends number> = {
+    status: S;
+    kind?: undefined;
+    body: null;
+    unexpected?: false;
+};
+
+/**
+ * The catch-all arm: a status the operation does not declare, or a body that is none of the
+ * declared forms. body is the response's text; json is there as well when the response says it is
+ * JSON and the text parses.
+ */
+export type UnexpectedResponse = {
+    status: number;
+    body: string;
+    json?: unknown;
+    unexpected: true;
+};
+
+/**
+ * Every 2xx status: the status of a success that nothing declares, an action that returns
+ * IActionResult or IResult and has no annotation for its success. Such an arm takes whatever 2xx
+ * status arrives. It is a union of the numbers, not number, so that a check such as
+ * r.status === 404 still picks out the arm of a declared error status.
+ */
+export type SuccessStatus =
+    | 200 | 201 | 202 | 203 | 204 | 205 | 206 | 207 | 208 | 209 | 210 | 211 | 212 | 213 | 214 | 215 | 216 | 217 | 218 | 219
+    | 220 | 221 | 222 | 223 | 224 | 225 | 226 | 227 | 228 | 229 | 230 | 231 | 232 | 233 | 234 | 235 | 236 | 237 | 238 | 239
+    | 240 | 241 | 242 | 243 | 244 | 245 | 246 | 247 | 248 | 249 | 250 | 251 | 252 | 253 | 254 | 255 | 256 | 257 | 258 | 259
+    | 260 | 261 | 262 | 263 | 264 | 265 | 266 | 267 | 268 | 269 | 270 | 271 | 272 | 273 | 274 | 275 | 276 | 277 | 278 | 279
+    | 280 | 281 | 282 | 283 | 284 | 285 | 286 | 287 | 288 | 289 | 290 | 291 | 292 | 293 | 294 | 295 | 296 | 297 | 298 | 299;
+
+/** Whether a status is a 2xx status: the success of an operation that declares none takes it. */
+export function isSuccessStatus(status: number): status is SuccessStatus {
+    return status >= 200 && status < 300;
+}
+
+/** Any declared arm. */
+export type DeclaredResponse = { status: number; kind?: string | undefined; body?: unknown; unexpected?: false };
+
+/** Any arm: a declared one or the catch-all arm. */
+export type AnyApiResponse = DeclaredResponse | UnexpectedResponse;
+
+/** The arms of a generated method's result: ResponseOf<typeof client.rest.items.get>. */
+export type ResponseOf<F> = F extends (...args: never) => Promise<infer R> ? R : never;
+
+/**
+ * The statuses a result declares; the catch-all arm has none. For a success nothing declares,
+ * that is every 2xx status.
+ */
+export type DeclaredStatus<R> = R extends { unexpected: true } ? never : R extends { status: infer S extends number } ? S : never;
+
+/**
+ * The declared arms of a result that one of the statuses S can be. That is an arm of one of them,
+ * and the arm of a success nothing declares where S has a 2xx status: the arm stays as it is,
+ * with SuccessStatus as its status.
+ */
+export type ArmsOfStatus<R, S> = R extends { unexpected: true }
+    ? never
+    : R extends { status: infer T }
+      ? [Extract<T, S>] extends [never]
+          ? never
+          : R
+      : never;
+
+/**
+ * What ok() resolves to for a result: the body of each declared arm with a 2xx status, and
+ * undefined for such an arm without a body.
+ */
+export type SuccessBody<R> = R extends { unexpected: true }
+    ? never
+    : R extends { status: infer S extends number }
+      ? `${S}` extends `2${number}`
+          ? "body" extends keyof R
+              ? R["body" & keyof R]
+              : undefined
+          : never
+      : never;
+
+/**
+ * The error ok() and {{ expect_name }}() throw for an arm the caller does not take. response is
+ * that arm: a declared one, with its kind and typed body, or the catch-all arm with the text.
+ * TResponse says which arms it may be, e.g. ApiError<ResponseOf<typeof client.rest.items.get>>.
+ */
+export interface ApiError<TResponse extends AnyApiResponse = AnyApiResponse> extends Error {
+    readonly status: number;
+    readonly response: TResponse;
+}
+
+/**
+ * Marks an ApiError, in every copy of this runtime: two generated clients in one application have
+ * a class each, and an error of one is an ApiError for the other as well. Symbol.for gives the
+ * same symbol everywhere; the mark is not enumerable, so JSON and equality in tests leave it out.
+ */
+const apiErrorBrand: symbol = Symbol.for("SignWeave.ApiError");
+
+/**
+ * ApiError is a class with a constructor of its own and a prototype typed without arms, so
+ * that `error instanceof ApiError` gives ApiError<AnyApiResponse> and not ApiError<any>, which
+ * a generic class would give. `instanceof ApiError` looks for the mark, so it holds for an
+ * ApiError of another copy of the runtime; for a class derived from ApiError it is the usual test.
+ */
+export const ApiError: {
+    new <TResponse extends AnyApiResponse>(response: TResponse): ApiError<TResponse>;
+    readonly prototype: ApiError;
+    [Symbol.hasInstance](value: unknown): value is ApiError;
+} = class ApiError<TResponse extends AnyApiResponse = AnyApiResponse> extends Error {
     // Plain fields rather than constructor parameter properties, so the file also compiles
     // under TypeScript's erasableSyntaxOnly.
     public readonly status: number;
-    public readonly body: string;
+    public readonly response: TResponse;
 
-    constructor(status: number, body: string) {
-        super(`HTTP ${status}`);
+    constructor(response: TResponse) {
+        super(`HTTP ${response.status}`);
         this.name = "ApiError";
-        this.status = status;
-        this.body = body;
+        this.status = response.status;
+        this.response = response;
+        Object.defineProperty(this, apiErrorBrand, { value: true });
     }
+
+    static override [Symbol.hasInstance](value: unknown): value is ApiError {
+        // A derived class keeps the test of its own prototype chain.
+        if (this !== ApiError) return Function.prototype[Symbol.hasInstance].call(this, value);
+        return typeof value === "object" && value !== null && apiErrorBrand in value;
+    }
+};
+
+/**
+ * The body of a call's success, or an ApiError: await ok(client.rest.items.get(id)). Success is
+ * a declared arm with a 2xx status; with several, the result is the union of their bodies, and an
+ * arm without a body gives undefined. Every other arm is thrown, the catch-all arm also when its
+ * status is 2xx. What the call itself throws (a network failure, an abort) is thrown as it is.
+ */
+export async function ok<R extends AnyApiResponse>(call: Promise<R>): Promise<SuccessBody<R>> {
+    const response = await call;
+    if (response.unexpected !== true && response.status >= 200 && response.status < 300)
+        return (response as { body?: unknown }).body as SuccessBody<R>;
+    throw new ApiError(response);
+}
+
+/**
+ * The arms of the statuses named, or an ApiError for every other arm:
+ * const r = await {{ expect_name }}(client.rest.items.get(id), 200, 404). At least one status is named, and
+ * only a status the operation declares; the catch-all arm is always thrown, whatever its status.
+ * Where nothing declares the success, every 2xx status can be named, and only the statuses named
+ * are let through.
+ */
+export async function {{ expect_name }}<R extends AnyApiResponse, S extends DeclaredStatus<R>>(
+    call: Promise<R>,
+    ...statuses: [S, ...S[]]
+): Promise<ArmsOfStatus<R, S>> {
+    const response = await call;
+    if (response.unexpected !== true && (statuses as number[]).includes(response.status))
+        return response as ArmsOfStatus<R, S>;
+    throw new ApiError(response);
+}
+
+/**
+ * Whether an error is an ApiError, typed with the arms of the method F:
+ * if (isErrorOf<typeof client.rest.items.get>(error)) error.response.status. It checks that the
+ * error is an ApiError (of any copy of this runtime), not which call threw it: use it where one
+ * call can have thrown.
+ */
+export function isErrorOf<F>(error: unknown): error is ApiError<Extract<ResponseOf<F>, AnyApiResponse>> {
+    return error instanceof ApiError;
 }

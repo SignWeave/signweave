@@ -14,13 +14,13 @@ public sealed class GlobalArmEmissionTests
 
     private static string Client => Files.Value.Single(f => f.RelativePath == "rest-client.ts").Contents;
 
-    private const string CatchAll = " | { status: number; body: string; json?: unknown; unexpected: true }>;";
+    private const string CatchAll = " | UnexpectedResponse>;";
 
     [Fact]
     public void An_Operation_That_Declares_Nothing_Returns_A_Result_With_The_Global_Arms()
     {
         Assert.Contains(
-            "get(id: number, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ErrorInfo; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
+            "get(id: number, options?: RequestOptions): Promise<ApiResponse<200, Order> | ApiResponseOptionalBody<400, ErrorInfo> | ApiResponseOptionalBody<500, ErrorInfo>" + CatchAll,
             Client);
     }
 
@@ -28,7 +28,7 @@ public sealed class GlobalArmEmissionTests
     public void Derived_401_And_403_Arms_Have_The_Global_Body()
     {
         Assert.Contains(
-            "delete(id: number, options?: RequestOptions): Promise<{ status: 204; unexpected?: false } | { status: 400; body?: ErrorInfo; unexpected?: false } | { status: 401; body?: ErrorInfo; unexpected?: false } | { status: 403; body?: ErrorInfo; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
+            "delete(id: number, options?: RequestOptions): Promise<ApiResponseNoBody<204> | ApiResponseOptionalBody<400, ErrorInfo> | ApiResponseOptionalBody<401, ErrorInfo> | ApiResponseOptionalBody<403, ErrorInfo> | ApiResponseOptionalBody<500, ErrorInfo>" + CatchAll,
             Client);
         Assert.Contains("case 403: { const __body = await tryReadJson<ErrorInfo>(response);", Client);
     }
@@ -41,7 +41,7 @@ public sealed class GlobalArmEmissionTests
         var replace = Client.Split('\n').First(line => line.TrimStart().StartsWith("replace(", StringComparison.Ordinal)).Trim();
 
         Assert.Equal(
-            "replace(id: number, body: Order, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; kind: \"ValidationProblemDetails\"; body: ValidationProblemDetails; unexpected?: false } | { status: 400; kind: \"OwnError\"; body: OwnError; unexpected?: false } | { status: 400; kind: \"ErrorInfo\"; body: ErrorInfo; unexpected?: false } | { status: 400; kind?: undefined; body?: undefined; unexpected?: false } | { status: 500; body?: ErrorInfo; unexpected?: false }" + CatchAll,
+            "replace(id: number, body: Order, options?: RequestOptions): Promise<ApiResponse<200, Order> | ApiResponseWithKind<400, \"ValidationProblemDetails\", ValidationProblemDetails> | ApiResponseWithKind<400, \"OwnError\", OwnError> | ApiResponseWithKind<400, \"ErrorInfo\", ErrorInfo> | ApiResponseWithoutKind<400> | ApiResponseOptionalBody<500, ErrorInfo>" + CatchAll,
             replace);
     }
 

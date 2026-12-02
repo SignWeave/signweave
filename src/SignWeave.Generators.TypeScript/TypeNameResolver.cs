@@ -23,11 +23,15 @@ internal sealed class TypeNameResolver
     /// <summary>
     /// The globals the code of <c>rest-client.ts</c> and <c>hub-client.ts</c> itself uses, as a
     /// type or a value (#243). A schema type of such a name would hide the global there, so those
-    /// files import it under an alias: the name behind a <c>$</c>, which no C# name has.
+    /// files import it under an alias: the name behind a <c>$</c>, which no C# name has. The
+    /// types of the arms (#292) are imported into <c>rest-client.ts</c> from the runtime, so a
+    /// schema type of such a name, which a backend may well have (<c>ApiResponse</c>), is aliased too.
     /// </summary>
     public static readonly IReadOnlySet<string> ClientGlobals = new HashSet<string>(StringComparer.Ordinal)
     {
         "Promise", "String", "JSON", "Error", "Map", "ReadonlyMap", "FormData", "Blob", "Object", "Record",
+        "ApiResponse", "ApiResponseOptionalBody", "ApiResponseNoBody", "ApiResponseWithKind", "ApiResponseWithoutKind",
+        "ApiResponseNullWithoutKind", "UnexpectedResponse", "SuccessStatus",
     };
 
     /// <summary>What an alias starts with.</summary>

@@ -2,6 +2,7 @@
 import { ref, computed, inject, watch, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { useOrdersClient } from "../generated/composables/useOrdersClient";
+import { expect } from "../generated/composables/useSampleBackendClient";
 import { formatPrice } from "../utils/formatPrice";
 import type { PlaceOrderRequest } from "../generated/schema";
 import type { CartItem, RestaurantAddress } from "../state/cart";
@@ -72,11 +73,10 @@ async function placeOrder(): Promise<void> {
             payment,
         };
 
-        const result = await client.value.place(body);
+        // expect(): the arms of the 200 and the 400; any other answer throws an ApiError.
+        const result = await expect(client.value.place(body), 200, 400);
         // 400: the backend refused the request; its ValidationProblemDetails names the fields.
-        if (result.unexpected || result.status !== 200) {
-            throw new Error(!result.unexpected && result.body?.title ? result.body.title : `HTTP ${result.status}`);
-        }
+        if (result.status === 400) throw new Error(result.body?.title ?? "HTTP 400");
         clearCartFn();
         await router.push(`/orders/${result.body.id}`);
     } catch (err) {

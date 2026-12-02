@@ -104,3 +104,7 @@ Where forms stay indistinguishable because one of them has a derived type, `SW20
 **The limit:** a type deriving from a public type of the backend in an assembly whose source is not read (a plug-in, a package built on the backend's contracts) is not seen. Such an instance carries its base's members and maybe another form's distinguishing member; the forms are tested in their order, so it arrives under the kind of the first form whose test it passes, which may be the other form's. `sealed` on the type rules it out.
 
 **Consequences:** breaking for backends with such arms: they are split by `kind` where they were an untagged union, and their `SW2004` entries become stale. A form with a derived type in the source is still told apart from a closed one by a member of its own, which every derived instance carries too.
+
+## Addendum (2026-12-02): the rule of the TypeScript family is one result for all (#292)
+
+The rule of the first addendum ("a method returns its body itself only when the operation has exactly one success form and no other arm") now holds for the .NET client only. In TypeScript, Vue and React every method returns a result; `ok()` gives the body of such a method ([ADR 0040](0040-results-and-helpers-typescript.md)). The arms of section 4 are the runtime's `ApiResponseWithKind` and `ApiResponseWithoutKind`, and the null of the first addendum `ApiResponseNullWithoutKind`.

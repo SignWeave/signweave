@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router";
 import { useRestaurantsClient } from "../generated/hooks/useRestaurantsClient";
+import { ok } from "../generated/hooks/useSampleBackendClient";
 import { formatPrice } from "../utils/formatPrice";
 import { useCart } from "../context/CartContext";
 import type { RestaurantDetails, MenuItem } from "../generated/schema";
@@ -15,8 +16,7 @@ export default function Restaurant() {
 
     useEffect(() => {
         if (!id) return;
-        client
-            .get(id)
+        ok(client.get(id))
             .then(r => {
                 setRestaurant(r);
                 setLastRestaurant(r.id, r.address);

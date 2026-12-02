@@ -64,9 +64,9 @@ public sealed class AppWideResponsesEmissionTests
     public void Every_Error_Arm_Has_An_Optional_ProblemDetails_Body_Derived_Arms_Included()
     {
         Assert.Contains(
-            "get(id: number, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 401; body?: ProblemDetails; unexpected?: false } "
-            + "| { status: 403; body?: ProblemDetails; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } "
-            + "| { status: number; body: string; json?: unknown; unexpected: true }>;",
+            "get(id: number, options?: RequestOptions): Promise<ApiResponse<200, Order> | ApiResponseOptionalBody<401, ProblemDetails> "
+            + "| ApiResponseOptionalBody<403, ProblemDetails> | ApiResponseOptionalBody<404, ProblemDetails> "
+            + "| UnexpectedResponse>;",
             Client);
         Assert.Contains("case 401: { const __body = await tryReadJson<ProblemDetails>(response);", Client);
     }
@@ -74,7 +74,7 @@ public sealed class AppWideResponsesEmissionTests
     [Fact]
     public void An_Anonymous_Operation_Is_Not_Under_The_Convention()
     {
-        Assert.Contains("open(options?: RequestOptions): Promise<Order>;", Client);
+        Assert.Contains("open(options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse>;", Client);
     }
 
     [TypeScriptFact]

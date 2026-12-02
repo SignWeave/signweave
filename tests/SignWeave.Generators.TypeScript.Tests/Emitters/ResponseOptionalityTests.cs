@@ -139,7 +139,7 @@ public sealed class ResponseOptionalityTests
 
         Assert.Contains("export interface Address {\n    city: string;\n}", Schema(Plain));
         Assert.Contains("export interface AddressInput {\n    city?: string;\n}", Schema(Plain));
-        Assert.Contains("replace(id: number, body: CustomerInput, options?: RequestOptions): Promise<Customer>;", RestClient(Plain));
+        Assert.Contains("replace(id: number, body: CustomerInput, options?: RequestOptions): Promise<ApiResponse<200, Customer> | UnexpectedResponse>;", RestClient(Plain));
     }
 
     [Fact]
@@ -233,9 +233,10 @@ public sealed class ResponseOptionalityTests
         => TypeScriptCheck.AssertTypeChecks(Plain.Value.Select(f => (f.RelativePath, f.Contents)).Append(("usage.ts", """
             import type { Customer, CustomerInput, Receipt } from "./schema";
             import type { CustomersClient } from "./rest-client";
+            import { ok } from "./runtime/http-adapter";
 
             export async function roundTrip(client: CustomersClient): Promise<void> {
-                const customer = await client.get(1);
+                const customer = await ok(client.get(1));
 
                 // The server always writes these keys: no `undefined` to handle.
                 const note: string | null = customer.note;
@@ -243,13 +244,13 @@ public sealed class ResponseOptionalityTests
                 const city: string | undefined = customer.address?.city;
 
                 customer.note = "changed";
-                const replaced: Customer = await client.replace(1, customer);
+                const replaced: Customer = await ok(client.replace(1, customer));
                 const input: CustomerInput = replaced;
 
                 // What a client builds may leave out what the server has a default for.
-                await client.replace(2, { name: "n" });
+                await ok(client.replace(2, { name: "n" }));
 
-                const receipt: Receipt = await client.find({});
+                const receipt: Receipt = await ok(client.find({}));
                 // @ts-expect-error The server leaves `warning` out when it is null.
                 const warning: string | null = receipt.warning;
 
@@ -275,7 +276,7 @@ public sealed class ResponseOptionalityTests
                 : "export interface Memo {\n    name: string;\n    text?: string | null;\n    count: number;\n}",
             schema);
         Assert.DoesNotContain("MemoInput", schema);
-        Assert.Contains("keep(body: Memo, options?: RequestOptions): Promise<Memo>;", RestClient(ignoringDefault ? IgnoringDefault : IgnoringNull));
+        Assert.Contains("keep(body: Memo, options?: RequestOptions): Promise<ApiResponse<200, Memo> | UnexpectedResponse>;", RestClient(ignoringDefault ? IgnoringDefault : IgnoringNull));
     }
 
     [Fact]
@@ -292,23 +293,24 @@ public sealed class ResponseOptionalityTests
         => TypeScriptCheck.AssertTypeChecks((ignoringDefault ? IgnoringDefault : IgnoringNull).Value.Select(f => (f.RelativePath, f.Contents)).Append(("usage.ts", """
             import type { Memo, TicketInput } from "./schema";
             import type { CustomersClient } from "./rest-client";
+            import { ok } from "./runtime/http-adapter";
 
             export async function roundTrip(client: CustomersClient): Promise<void> {
                 // Fetch, change, send back: every type goes back as it came.
-                const memo: Memo = await client.keep({ name: "n", count: 1 });
+                const memo: Memo = await ok(client.keep({ name: "n", count: 1 }));
                 memo.text = "changed";
-                await client.keep(memo);
+                await ok(client.keep(memo));
 
-                const customer = await client.get(1);
+                const customer = await ok(client.get(1));
                 customer.note = "changed";
-                await client.replace(1, customer);
+                await ok(client.replace(1, customer));
 
                 // The one exception: the backend requires `code` explicitly (the required
                 // modifier), and leaves it out when it is null.
-                const ticket = await client.stamp({ code: null });
+                const ticket = await ok(client.stamp({ code: null }));
                 // @ts-expect-error `code` is required in a request, and the response may lack it.
                 const input: TicketInput = ticket;
-                await client.stamp({ code: ticket.code ?? null });
+                await ok(client.stamp({ code: ticket.code ?? null }));
 
                 console.log(input);
             }

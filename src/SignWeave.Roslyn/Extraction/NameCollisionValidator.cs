@@ -71,11 +71,12 @@ internal static class NameCollisionValidator
     /// <c>hub-client.ts</c> import exactly the types named in their signatures (see the TS
     /// emitters' <c>BuildSchemaImport</c>); <c>runtime/http-adapter.ts</c> (<c>HttpRequest</c>,
     /// <c>HttpResponse</c>) and the Vue/React wrappers import no schema types. <c>ApiError</c> is
-    /// treated as reserved even when the model happens not to need its import.
+    /// not reserved: since #292 no client method throws it, so <c>rest-client.ts</c> does not
+    /// import it, and the runtime's names it does import (the arms' types) are generated
+    /// under an alias where a schema type has one of them.
     /// </summary>
     private static readonly ReservedName[] TypeScriptReserved =
     [
-        new("ApiError", "the generator-owned 'ApiError' imported into rest-client.ts", ReservedScope.RestSignatures),
         new("HttpAdapter", "the generator-owned 'HttpAdapter' imported into rest-client.ts", ReservedScope.RestSignatures),
         new("RequestOptions", "the generator-owned 'RequestOptions' that every REST method takes as its last parameter", ReservedScope.RestSignatures),
         new("HubConnection", "'HubConnection' imported into hub-client.ts from @microsoft/signalr", ReservedScope.HubSignatures),

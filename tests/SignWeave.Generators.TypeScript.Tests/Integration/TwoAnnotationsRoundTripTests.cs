@@ -95,7 +95,7 @@ public sealed class TwoAnnotationsRoundTripTests
     {
         var restClient = RecordedRequests.Generate(InlineBackend.Compile(Backend)).Single(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("""{ status: 400; kind: "Other"; body: Other; unexpected?: false } | { status: 400; kind: "string"; body: string; unexpected?: false }""", restClient, StringComparison.Ordinal);
-        Assert.Contains("""{ status: 200; kind: "Shelf"; body: Shelf; unexpected?: false } | { status: 200; kind: "Crate"; body: Crate; unexpected?: false }""", restClient, StringComparison.Ordinal);
+        Assert.Contains("""ApiResponseWithKind<400, "Other", Other> | ApiResponseWithKind<400, "string", string>""", restClient, StringComparison.Ordinal);
+        Assert.Contains("""ApiResponseWithKind<200, "Shelf", Shelf> | ApiResponseWithKind<200, "Crate", Crate>""", restClient, StringComparison.Ordinal);
     }
 }

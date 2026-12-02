@@ -171,9 +171,9 @@ public sealed class QueryObjectRoundTripTests
     {
         var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents.Replace("\r\n", "\n");
 
-        Assert.Contains("items(filter: ItemFilter, options?: RequestOptions): Promise<string[]>;", client);
-        Assert.Contains("optional(paging?: Paging | null, options?: RequestOptions): Promise<string[]>;", client);
-        Assert.Contains("mixed(paging: Paging, page?: number | null, text?: string | null, options?: RequestOptions): Promise<string[]>;", client);
+        Assert.Contains("items(filter: ItemFilter, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
+        Assert.Contains("optional(paging?: Paging | null, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
+        Assert.Contains("mixed(paging: Paging, page?: number | null, text?: string | null, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
 
         // The key is what model binding reads; the member is read by its name in the TypeScript type.
         Assert.Contains("            Text: filter?.text == null ? undefined : String(filter.text),", client);

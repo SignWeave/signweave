@@ -48,7 +48,7 @@ Running SignWeave:
 How a backend is mapped:
 
 - **[Routes and URL values](reference/routes-and-url-values.md):** path parameters, lower-case paths, query objects.
-- **[Responses](reference/responses.md):** results and response arms, 401 and 403, error bodies, global arms, response annotations.
+- **[Responses](reference/responses.md):** results and response arms, `ok()` and `ApiError`, 401 and 403, error bodies, global arms, response annotations.
 - **[Request and response shapes](reference/request-and-response-shapes.md):** what a type has where it is sent and where it is received; optional fields.
 - **[Files](reference/files.md):** downloads and uploads.
 - **[Serialization settings](reference/serialization.md):** what is detected, the two JSON option sets of a controller, and how to pin the settings.

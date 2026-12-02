@@ -56,6 +56,17 @@ export interface SampleBackendClient {
 
 There is no singleton: two calls create two clients with nothing in common. Create one per application, and on a server one per request.
 
+## The helpers it exports
+
+Every REST method returns a result: the response arms of its operation and the catch-all arm. Where the backend has REST, `client.ts` also exports what takes such a result apart, so one import is enough:
+
+- **`ok(call)`** gives the body of a success, or throws an `ApiError`.
+- **`expect(call, ...statuses)`** gives the arms of the statuses named, or throws an `ApiError`.
+- **`ApiError`** and **`isErrorOf`**, the error and its guard.
+- The types of the arms (`ApiResponse`, `UnexpectedResponse`, …) and `ResponseOf`.
+
+The Vue and React entry files (`composables/use<Backend>Client.ts`, `hooks/use<Backend>Client.ts`) export the same. [Taking a result apart](responses.md#taking-a-result-apart-typescript) describes each, and [ADR 0040](../adr/0040-results-and-helpers-typescript.md) the decision.
+
 ## The URL of an operation
 
 Every operation has `url`, on the operation's own member. It builds the URL a call would request and sends nothing:
@@ -82,7 +93,7 @@ Use it for a download link, an `EventSource`, a prefetch hint, or a `fetch` of y
 <!-- illustration: an excerpt of the generated rest-client.ts -->
 ```ts
 export interface OrdersClient {
-    get(id: string, options?: RequestOptions): Promise<Order>;
+    get(id: string, options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse>;
 }
 
 export interface OrdersClientWithUrls extends OrdersClient {
@@ -95,7 +106,7 @@ export interface OrdersClientWithUrls extends OrdersClient {
 - **`<Controller>ClientWithUrls`** is what you get: from `create<Controller>Client`, from `rest.<controller>` of the entry point, from `use<Controller>Client()` in Vue (`Ref<…WithUrls>`) and React.
 - **The wider type goes wherever the narrow one is expected:** a function with a `url` property is still a function. Passing a method as a callback, destructuring it, and `ReturnType` or `Parameters` of it work as before.
 - **A fake typed as the narrow interface is not the wider type.** Code that takes `OrdersClientWithUrls` needs a fake with `url` on each member. The simplest one is the real client on a fake adapter. Or add `url` yourself: `get: Object.assign(async () => order, { url: () => "/orders/7" })`.
-- **In an editor** a method shows as a property: `(property) OrdersClientWithUrls.get: (id: string, options?: RequestOptions) => Promise<Order>`, with its doc comment. Before, it was `(method) OrdersClient.get(…)`.
+- **In an editor** a method shows as a property: `(property) OrdersClientWithUrls.get: (id: string, options?: RequestOptions) => Promise<ApiResponse<200, Order> | UnexpectedResponse>`, with its doc comment. Before, it was `(method) OrdersClient.get(…)`.
 
 ### Spies and mocks
 

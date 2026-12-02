@@ -9,10 +9,10 @@ import { createAttachmentsClient, createNotesClient, createSessionClient, create
 import { createHttpAdapter } from "./generated/runtime/http-client";
 import type { Note, Session } from "./generated/schema";
 import { watchNotes } from "./hub";
-import type { HttpAdapter } from "./generated/runtime/http-adapter";
+import { ApiError, ok, type HttpAdapter } from "./generated/runtime/http-adapter";
 import { createLibraryAdapter, reportingRefusals, sendingTheToken, type HttpLibrary } from "./own-adapter";
 import { yellowNotes } from "./query";
-import { addNote, describeUnexpected, findNote, listWithTimeout, noteTitle, reportTitle, ResultError, valueOrThrow } from "./responses";
+import { addNote, describeUnexpected, findNote, listWithTimeout, noteOrNothing, noteTitle, reportTitle, titleOrReason } from "./responses";
 
 function expect(condition: unknown, what: string): asserts condition {
     if (!condition) throw new Error(`Example failed: ${what}`);
@@ -63,14 +63,21 @@ async function main(): Promise<void> {
     expect((await findNote(notes, 999)) === undefined, "the 404 arm");
     const withoutToken = createNotesClient(createHttpAdapter({ baseUrl: backendUrl }));
     expect(await findNote(withoutToken, added.id).then(() => false, (e: Error) => e.message === "Sign in first."), "the 401 arm");
-    // "Just the value or throw": a helper of the project's own (the FAQ).
-    expect((await noteTitle(notes, added.id)) === "Milk", "valueOrThrow: the body of the 2xx arm");
+    // "Just the value or throw": ok(), expect() and ApiError of the runtime.
+    expect((await noteTitle(notes, added.id)) === "Milk", "ok: the body of the 2xx arm");
     const missing: unknown = await noteTitle(notes, 999).then(() => undefined, (e: unknown) => e);
-    expect(missing instanceof ResultError && missing.result.status === 404, "valueOrThrow: the 404 arm throws");
+    expect(missing instanceof ApiError && missing.status === 404 && missing.response.status === 404, "ok: the 404 arm throws");
     const denied: unknown = await noteTitle(withoutToken, added.id).then(() => undefined, (e: unknown) => e);
-    expect(denied instanceof ResultError && denied.result.status === 401, "valueOrThrow: the 401 arm throws");
-    const firstPage = await valueOrThrow(notes.list({}));
-    expect(firstPage.total === 1 && firstPage.items[0]?.title === "Milk", "valueOrThrow: the 2xx body keeps its type");
+    expect(denied instanceof ApiError && denied.status === 401, "ok: the 401 arm throws");
+    const firstPage = await ok(notes.list({}));
+    expect(firstPage.total === 1 && firstPage.items[0]?.title === "Milk", "ok: the 2xx body keeps its type");
+    expect((await noteOrNothing(notes, added.id))?.title === "Milk", "expect: the 200 arm");
+    expect((await noteOrNothing(notes, 999)) === undefined, "expect: the 404 arm");
+    const refusedByExpect: unknown = await noteOrNothing(withoutToken, added.id).then(() => undefined, (e: unknown) => e);
+    expect(refusedByExpect instanceof ApiError && refusedByExpect.status === 401, "expect: the 401 arm throws");
+    expect((await titleOrReason(notes, added.id)) === "Milk", "isErrorOf: no error");
+    expect((await titleOrReason(notes, 999)) === "There is no note 999.", "isErrorOf: the 404 arm with its body");
+    expect((await titleOrReason(withoutToken, added.id)) === "Sign in first.", "isErrorOf: the 401 arm");
     expect(describeUnexpected({ status: 502, body: "Bad Gateway" }) === "HTTP 502: Bad Gateway", "the catch-all arm, text");
     expect(describeUnexpected({ status: 500, body: "{}", json: { message: "down" } }) === "down", "the catch-all arm, JSON");
 
@@ -117,7 +124,7 @@ async function main(): Promise<void> {
     expect(await downloadTo(attachments, attachment.id, target()), "the download as a stream");
     expect(new TextDecoder().decode(chunks[0]) === "hello", "the streamed bytes");
     expect(!(await downloadTo(attachments, 999, target())), "the 404 arm of a download");
-    expect((await describeBody(await attachments.export())) === "file attachments.csv", "a file response is one");
+    expect((await describeBody(await ok(attachments.export()))) === "file attachments.csv", "a file response is one");
     const lookalike = await describeBody(JSON.parse('{"fileName":"x.csv"}'));
     expect(lookalike === 'JSON {"fileName":"x.csv"}', `a JSON object with a file name is no file response: ${lookalike}`);
 
@@ -132,7 +139,7 @@ async function main(): Promise<void> {
             return { status: answer.status, headers: Object.fromEntries(answer.headers.entries()), data: await answer.blob() };
         },
     };
-    expect((await createStatusClient(createLibraryAdapter(library)).get()).version === "1.4.0", "an adapter of one's own");
+    expect((await ok(createStatusClient(createLibraryAdapter(library)).get())).version === "1.4.0", "an adapter of one's own");
 
     // A wrapper that reads a clone of the response and hands the response itself on.
     const codes: string[] = [];
@@ -147,7 +154,7 @@ async function main(): Promise<void> {
     };
     const refusedByLibrary = await createNotesClient(reportingRefusals(createLibraryAdapter(libraryRefusing), (code) => codes.push(code))).get(1);
     expect(codes.join() === "plan-expired,read-only" && refusedByLibrary.unexpected && refusedByLibrary.body === '{"code":"read-only"}', "the clone of an adapter of one's own");
-    expect((await createStatusClient(reportingRefusals(createHttpAdapter({ baseUrl: backendUrl }), (code) => codes.push(code))).get()).version === "1.4.0", "the wrapper passes other responses on");
+    expect((await ok(createStatusClient(reportingRefusals(createHttpAdapter({ baseUrl: backendUrl }), (code) => codes.push(code))).get())).version === "1.4.0", "the wrapper passes other responses on");
 
     // A wrapper that decides on the operation: the token for operations that are not anonymous only.
     {

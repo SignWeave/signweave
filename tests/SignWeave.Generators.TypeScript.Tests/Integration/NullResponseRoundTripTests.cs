@@ -23,6 +23,7 @@ public sealed class NullResponseRoundTripTests
         import { createMaybeClient, createObliviousClient } from "./rest-client";
         import type { Item } from "./schema";
         import { createHttpAdapter } from "./runtime/http-client";
+        import { ok } from "./runtime/http-adapter";
 
         async function run(accept: string | undefined) {
             const adapter = createHttpAdapter({ baseUrl: "__BASE__", headers: () => ({ Accept: accept }) });
@@ -30,15 +31,15 @@ public sealed class NullResponseRoundTripTests
             const oblivious = createObliviousClient(adapter);
 
             const types = async () => {
-                const plain: Item | null = await maybe.plain(1);
-                const never: Item = await maybe.never(1);
-                const annotated: Item = await maybe.annotated(1);
-                const count: number | null = await maybe.number(1);
-                const text: string | null = await maybe.text(1);
-                const neverText: string = await maybe.neverText(1);
-                const list: Item[] | null = await maybe.list(1);
-                const item: Item | null = await oblivious.item(1);
-                const always: number = await oblivious.number(1);
+                const plain: Item | null = await ok(maybe.plain(1));
+                const never: Item = await ok(maybe.never(1));
+                const annotated: Item = await ok(maybe.annotated(1));
+                const count: number | null = await ok(maybe.number(1));
+                const text: string | null = await ok(maybe.text(1));
+                const neverText: string = await ok(maybe.neverText(1));
+                const list: Item[] | null = await ok(maybe.list(1));
+                const item: Item | null = await ok(oblivious.item(1));
+                const always: number = await ok(oblivious.number(1));
                 const union = await maybe.union(1);
                 if (!union.unexpected && union.status === 200) {
                     const body: Item | null = union.body;
@@ -52,34 +53,34 @@ public sealed class NullResponseRoundTripTests
             };
 
             const calls: Record<string, () => Promise<unknown>> = {
-                plain: () => maybe.plain(0),
-                awaited: () => maybe.awaited(0),
-                valueTasked: () => maybe.valueTasked(0),
-                wrapped: () => maybe.wrapped(0),
-                awaitedWrapped: () => maybe.awaitedWrapped(0),
-                typed: () => maybe.typed(0),
+                plain: () => ok(maybe.plain(0)),
+                awaited: () => ok(maybe.awaited(0)),
+                valueTasked: () => ok(maybe.valueTasked(0)),
+                wrapped: () => ok(maybe.wrapped(0)),
+                awaitedWrapped: () => ok(maybe.awaitedWrapped(0)),
+                typed: () => ok(maybe.typed(0)),
                 union: () => maybe.union(0),
                 noUnion: () => maybe.union(-1),
-                number: () => maybe.number(0),
-                typedNumber: () => maybe.typedNumber(0),
-                text: () => maybe.text(0),
-                typedText: () => maybe.typedText(0),
-                list: () => maybe.list(0),
-                obliviousItem: () => oblivious.item(0),
-                obliviousText: () => oblivious.text(0),
+                number: () => ok(maybe.number(0)),
+                typedNumber: () => ok(maybe.typedNumber(0)),
+                text: () => ok(maybe.text(0)),
+                typedText: () => ok(maybe.typedText(0)),
+                list: () => ok(maybe.list(0)),
+                obliviousItem: () => ok(oblivious.item(0)),
+                obliviousText: () => ok(oblivious.text(0)),
                 // Values.
-                plainValue: () => maybe.plain(7),
+                plainValue: () => ok(maybe.plain(7)),
                 unionValue: () => maybe.union(7),
-                numberValue: () => maybe.number(7),
-                textValue: () => maybe.text(7),
-                emptyText: () => maybe.text(-1),
-                emptyTypedText: () => maybe.typedText(-1),
-                emptyNeverText: () => maybe.neverText(-1),
-                neverValue: () => maybe.never(7),
+                numberValue: () => ok(maybe.number(7)),
+                textValue: () => ok(maybe.text(7)),
+                emptyText: () => ok(maybe.text(-1)),
+                emptyTypedText: () => ok(maybe.typedText(-1)),
+                emptyNeverText: () => ok(maybe.neverText(-1)),
+                neverValue: () => ok(maybe.never(7)),
                 // Null where the type has none.
-                never: () => maybe.never(0),
-                annotated: () => maybe.annotated(0),
-                neverText: () => maybe.neverText(0),
+                never: () => ok(maybe.never(0)),
+                annotated: () => ok(maybe.annotated(0)),
+                neverText: () => ok(maybe.neverText(0)),
                 neverUnion: () => maybe.neverUnion(0),
                 types,
             };
@@ -163,8 +164,9 @@ public sealed class NullResponseRoundTripTests
             Assert.Equal("""{"id":7}""", Raw("neverValue"));
 
             // Null where the type has none: what MVC writes is 204, or the JSON null without the formatter.
+            // A 204 the operation does not declare is the catch-all arm, which ok() throws (#292).
             var fromMvc = formatter == NoContent.Default
-                ? """{"threw":"SyntaxError","message":"The response has status 204 and no body, where the operation declares one."}"""
+                ? """{"threw":"ApiError","message":"HTTP 204"}"""
                 : """{"threw":"TypeError","message":"The response is the JSON null, where the operation declares a body that is not nullable."}""";
             Assert.Equal(fromMvc, Raw("never"));
             Assert.Equal(fromMvc, Raw("annotated"));

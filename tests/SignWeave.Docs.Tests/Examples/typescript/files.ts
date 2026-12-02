@@ -1,6 +1,6 @@
 import type { AttachmentsClient } from "./generated/rest-client";
 import type { Attachment } from "./generated/schema";
-import { isFileResponse } from "./generated/runtime/http-adapter";
+import { isFileResponse, ok } from "./generated/runtime/http-adapter";
 
 // docs:begin upload
 export async function attach(attachments: AttachmentsClient, file: Blob, caption: string): Promise<Attachment> {
@@ -15,7 +15,7 @@ export async function attach(attachments: AttachmentsClient, file: Blob, caption
 
 // docs:begin download
 export async function readExport(attachments: AttachmentsClient): Promise<{ name: string; text: string }> {
-    const file = await attachments.export();            // resolves when the headers are in
+    const file = await ok(attachments.export());        // resolves when the headers are in
     const name = file.fileName ?? "export.csv";         // from Content-Disposition
     const blob = await file.blob();                     // reads the body; it can be read once
     return { name, text: await blob.text() };
@@ -24,7 +24,7 @@ export async function readExport(attachments: AttachmentsClient): Promise<{ name
 
 // docs:begin file-response
 export async function describeExport(attachments: AttachmentsClient): Promise<string> {
-    const file = await attachments.export();
+    const file = await ok(attachments.export());
     const name = file.fileName;          // "attachments.csv", from Content-Disposition; undefined without one
     const type = file.contentType;       // "text/csv", or null
     const size = file.size;              // bytes, from Content-Length; undefined without one, or when compressed

@@ -4,6 +4,21 @@
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import type { SampleAuthBackendClient } from "../client";
 
+// What a caller of the REST clients needs from the runtime: the arms of a result, and the
+// helpers that take a call's result apart or throw an ApiError.
+export { ApiError, expect, isErrorOf, ok } from "../runtime/http-adapter";
+export type {
+    ApiResponse,
+    ApiResponseNoBody,
+    ApiResponseNullWithoutKind,
+    ApiResponseOptionalBody,
+    ApiResponseWithKind,
+    ApiResponseWithoutKind,
+    ResponseOf,
+    SuccessStatus,
+    UnexpectedResponse,
+} from "../runtime/http-adapter";
+
 /** The context the SampleAuthBackendClient is provided in; null outside a SampleAuthBackendClientProvider. */
 export const SampleAuthBackendClientContext = createContext<SampleAuthBackendClient | null>(null);
 

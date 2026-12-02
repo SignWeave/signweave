@@ -72,14 +72,14 @@ An operation is anonymous when nothing requires authorization for it: no `[Autho
 - **One call at a time.** Requests that are answered with 401 while a call of `onUnauthorized` runs wait for that call; it is not started a second time. A token is renewed once, however many requests were on their way. The call gets the context of the request whose 401 started it.
 - **A call's outcome is that of every request that was sent before it finished,** also of one whose 401 arrives later. Only a request that was sent after the call finished can start a new one.
   - **`true`:** the request is sent once more. `headers` is asked again, so it has the new token.
-  - **`false`:** the caller gets the 401 as it is: as the `{ status: 401 }` arm of a result, or as an `ApiError`. Three requests on their way when the session ends are one call, not three.
+  - **`false`:** the caller gets the 401 as it is, as the `{ status: 401 }` arm of the result. Three requests on their way when the session ends are one call, not three.
   - **A throw:** the request fails with that error, and nothing is repeated. Return `false` for "the session is over", and throw only for what the caller should see as a failure.
 - **Each request is repeated at most once.** If the answer is 401 again, the caller gets it, and `onUnauthorized` is not called for it.
 - **A request that starts while a call runs is not held back.** It goes out with the headers of that moment, is answered with 401, and is repeated after the call: one round trip that a queue would have saved, and no request that hangs because a renewal does.
 - **An abort ends the wait.** A request whose signal is aborted while `onUnauthorized` runs fails with the abort at once and is not repeated; the call goes on for the others.
 - **Without `onUnauthorized`** a 401 is a response like any other.
 
-A status that is not 2xx is not an error for the adapter: the generated client decides what it is. The adapter throws only what `fetch` throws, a network failure or an abort.
+A status that is not 2xx is not an error for the adapter. The generated client puts it into an arm of the result. The adapter throws only what `fetch` throws, a network failure or an abort.
 
 ## Aborting a request
 

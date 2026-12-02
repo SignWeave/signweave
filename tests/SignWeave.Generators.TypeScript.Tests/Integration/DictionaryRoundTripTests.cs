@@ -71,6 +71,7 @@ public sealed class DictionaryRoundTripTests
     private const string Script = """
         import { createMapsClient } from "./rest-client";
         import { adapter } from "./recorder";
+        import { ok } from "./runtime/http-adapter";
 
         async function attempt(call: () => Promise<unknown>): Promise<void> {
             try {
@@ -83,17 +84,17 @@ public sealed class DictionaryRoundTripTests
         async function main(): Promise<void> {
             const maps = createMapsClient(adapter);
             const odd = { "a]b": "1", "x.y": "2", "a b&c=d": "3", "[0]": null };
-            await attempt(async () => [maps.text.url(odd, 7), await maps.text(odd, 7)]);
-            await attempt(async () => [maps.text.url({}, 7), await maps.text({}, 7)]);
-            await attempt(async () => [maps.text.url(null, 7), await maps.text(null, 7)]);
-            await attempt(async () => [maps.colors.url({ Green: [1, 2], Red: [3] }), await maps.colors({ Green: [1, 2], Red: [3] })]);
-            await attempt(async () => [maps.required.url({ a: "1" }), await maps.required({ a: "1" })]);
-            await attempt(async () => [maps.find.url({ Tags: { a: "1" }, Z: 7 }), await maps.find({ Tags: { a: "1" }, Z: 7 })]);
-            await attempt(async () => [maps.find.url({ Tags: {}, Z: 7 }), await maps.find({ Tags: {}, Z: 7 })]);
-            await attempt(async () => [maps.find.url({ Tags: null, Z: 7 }), await maps.find({ Tags: null, Z: 7 })]);
-            await attempt(() => maps.form({ map: { "a]b": "1" }, z: 7 }));
-            await attempt(() => maps.form({ z: 7 }));
-            await attempt(() => maps.send({ counts: { a: 1, b: 2 }, name: "n" }));
+            await attempt(async () => [maps.text.url(odd, 7), await ok(maps.text(odd, 7))]);
+            await attempt(async () => [maps.text.url({}, 7), await ok(maps.text({}, 7))]);
+            await attempt(async () => [maps.text.url(null, 7), await ok(maps.text(null, 7))]);
+            await attempt(async () => [maps.colors.url({ Green: [1, 2], Red: [3] }), await ok(maps.colors({ Green: [1, 2], Red: [3] }))]);
+            await attempt(async () => [maps.required.url({ a: "1" }), await ok(maps.required({ a: "1" }))]);
+            await attempt(async () => [maps.find.url({ Tags: { a: "1" }, Z: 7 }), await ok(maps.find({ Tags: { a: "1" }, Z: 7 }))]);
+            await attempt(async () => [maps.find.url({ Tags: {}, Z: 7 }), await ok(maps.find({ Tags: {}, Z: 7 }))]);
+            await attempt(async () => [maps.find.url({ Tags: null, Z: 7 }), await ok(maps.find({ Tags: null, Z: 7 }))]);
+            await attempt(() => ok(maps.form({ map: { "a]b": "1" }, z: 7 })));
+            await attempt(() => ok(maps.form({ z: 7 })));
+            await attempt(() => ok(maps.send({ counts: { a: 1, b: 2 }, name: "n" })));
             await attempt(async () => maps.required.url({}));
             await attempt(async () => maps.colors.url({ Red: [] }));
         }
@@ -270,6 +271,7 @@ public sealed class DictionaryRoundTripTests
     private const string OtherScript = """
         import { createOtherClient, createPlainClient } from "./rest-client";
         import { adapter } from "./recorder";
+        import { ok } from "./runtime/http-adapter";
 
         async function attempt(call: () => Promise<unknown>): Promise<void> {
             try {
@@ -282,22 +284,22 @@ public sealed class DictionaryRoundTripTests
         async function main(): Promise<void> {
             const other = createOtherClient(adapter);
             const plain = createPlainClient(adapter);
-            await attempt(() => other.dow("Tuesday", "NotFound"));
-            await attempt(() => other.days(["Monday", "Friday"]));
-            await attempt(() => other.mapDow({ a: "Sunday" }));
-            await attempt(() => other.shades({ "dark-red": "pale-blue" }));
-            await attempt(() => other.tagsOf({ "a]b": "1" }));
-            await attempt(() => other.binder("abc"));
-            await attempt(() => other.qBinder({ Text: "abc" }));
-            await attempt(() => other.rangeQ({ X: 1, Y: 2 }));
-            await attempt(() => other.rangeU("1,2"));
-            await attempt(() => other.monies(["$1.5", "$2"]));
-            await attempt(() => other.codes({ a: ["$1", "$2"] }));
-            await attempt(() => other.moneyForm({ v: ["$3"] }));
-            await attempt(() => other.must({ map: { a: "1" } }));
-            await attempt(() => plain.map({}, 7));
-            await attempt(() => other.must({ map: {} }));
-            await attempt(() => other.tagsOf({ "": "1" }));
+            await attempt(() => ok(other.dow("Tuesday", "NotFound")));
+            await attempt(() => ok(other.days(["Monday", "Friday"])));
+            await attempt(() => ok(other.mapDow({ a: "Sunday" })));
+            await attempt(() => ok(other.shades({ "dark-red": "pale-blue" })));
+            await attempt(() => ok(other.tagsOf({ "a]b": "1" })));
+            await attempt(() => ok(other.binder("abc")));
+            await attempt(() => ok(other.qBinder({ Text: "abc" })));
+            await attempt(() => ok(other.rangeQ({ X: 1, Y: 2 })));
+            await attempt(() => ok(other.rangeU("1,2")));
+            await attempt(() => ok(other.monies(["$1.5", "$2"])));
+            await attempt(() => ok(other.codes({ a: ["$1", "$2"] })));
+            await attempt(() => ok(other.moneyForm({ v: ["$3"] })));
+            await attempt(() => ok(other.must({ map: { a: "1" } })));
+            await attempt(() => ok(plain.map({}, 7)));
+            await attempt(() => ok(other.must({ map: {} })));
+            await attempt(() => ok(other.tagsOf({ "": "1" })));
         }
 
         void main();

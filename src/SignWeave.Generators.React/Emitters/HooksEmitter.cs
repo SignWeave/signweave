@@ -17,7 +17,7 @@ internal static class HooksEmitter
         // The context of the entry point (#88, ADR 0037), which the other hooks take their client
         // from when they are called without an adapter or a URL.
         var root = ClientEntry.RootName(model);
-        files.Add(EmitEntryHook(root, options));
+        files.Add(EmitEntryHook(root, model.Rest.Count > 0, options));
 
         if (options.RestWrappers)
         {
@@ -35,10 +35,12 @@ internal static class HooksEmitter
     private static string NoClient(string root, string? caller = null)
         => $"{caller ?? $"use{root}Client"}() found no {root}Client: render the component inside <{root}ClientProvider client={{create{root}Client({{ baseUrl }})}}>.";
 
-    private static TsFile EmitEntryHook(string root, GeneratorOptions options)
+    private static TsFile EmitEntryHook(string root, bool hasRest, GeneratorOptions options)
     {
         var template = TemplateLoader.Load("hook_entry");
-        var (ctx, _) = BuildContext(options, root);
+        var (ctx, so) = BuildContext(options, root);
+        // The helpers and types of a result (#292), as client.ts exports them.
+        so["runtime_exports"] = hasRest ? RuntimeNames.Exports("../runtime/http-adapter") : "";
         return new TsFile($"hooks/use{root}Client.ts", template.Render(ctx));
     }
 

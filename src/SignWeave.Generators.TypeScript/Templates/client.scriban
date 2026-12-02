@@ -13,7 +13,11 @@ import * as restClients from "./rest-client";
 {{ end -}}
 {{- if has_hubs -}}
 import * as hubClients from "./hub-client";
-{{ end }}
+{{ end -}}
+{{- if has_rest }}
+// What a caller of the REST clients needs from the runtime: the arms of a result, and the
+// helpers that take a call's result apart or throw an ApiError.
+{{ runtime_exports }}{{ end }}
 /** What create{{ root }}Client is given: the backend's address, the token, and the settings of the REST requests and the hubs. */
 export interface {{ root }}ClientOptions {
     /**

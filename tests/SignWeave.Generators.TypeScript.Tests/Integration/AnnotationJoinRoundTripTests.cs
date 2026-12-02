@@ -74,7 +74,7 @@ public sealed class AnnotationJoinRoundTripTests
             .Single(f => f.RelativePath == "rest-client.ts").Contents;
 
         // Wider has Extra, which ProductDto does not have; ProductDto has Price.
-        Assert.Contains("""{ status: 200; kind: "ProductDto"; body: ProductDto; unexpected?: false } | { status: 200; kind: "Wider"; body: Wider; unexpected?: false }""", restClient, StringComparison.Ordinal);
+        Assert.Contains("""ApiResponseWithKind<200, "ProductDto", ProductDto> | ApiResponseWithKind<200, "Wider", Wider>""", restClient, StringComparison.Ordinal);
     }
 
 
@@ -107,7 +107,7 @@ public sealed class AnnotationJoinRoundTripTests
         var results = await ReplayedResponses.RoundTripAsync(files, DifferingScript, backend.Http);
 
         var restClient = files.Single(f => f.RelativePath == "rest-client.ts").Contents;
-        Assert.Contains("plain(options?: RequestOptions): Promise<{ status: 200; body: ProductDto; unexpected?: false }", restClient, StringComparison.Ordinal);
+        Assert.Contains("plain(options?: RequestOptions): Promise<ApiResponse<200, ProductDto>", restClient, StringComparison.Ordinal);
         Assert.Equal(
             [
                 """{"status":200,"kind":"Named","body":{"c":"Green"}}""",

@@ -47,9 +47,9 @@ public sealed class TypeRenameEmissionTests
         var client = Generate("rest-client.ts");
 
         Assert.Contains("import type { BItem, BPage, BShape } from \"./schema\";", client);
-        Assert.Contains("get(options?: RequestOptions): Promise<BPage<BItem>>;", client);
-        Assert.Contains("put(body: BShape, options?: RequestOptions): Promise<void>;", client);
-        Assert.Contains("return jsonBody<BPage<BItem>>(response, await response.text());", client);
+        Assert.Contains("get(options?: RequestOptions): Promise<ApiResponse<200, BPage<BItem>> | UnexpectedResponse>;", client);
+        Assert.Contains("put(body: BShape, options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
+        Assert.Contains("case 200: return { status: 200, body: jsonBody<BPage<BItem>>(response, await response.text()) };", client);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class TypeRenameEmissionTests
         Assert.DoesNotContain(" Rank ", schema);
 
         Assert.Contains("import type { PlayerProfile } from \"./schema\";", client);
-        Assert.Contains("get(options?: RequestOptions): Promise<PlayerProfile>;", client);
+        Assert.Contains("get(options?: RequestOptions): Promise<ApiResponse<200, PlayerProfile> | UnexpectedResponse>;", client);
     }
 
     [Fact]

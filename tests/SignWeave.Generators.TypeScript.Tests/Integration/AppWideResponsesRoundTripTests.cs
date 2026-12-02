@@ -75,8 +75,8 @@ public sealed class AppWideResponsesRoundTripTests
         Assert.Equal(5, results[3].GetProperty("body").GetProperty("id").GetInt32());
         // The middleware's 403.
         Assert.Equal((403, 403), StatusAndProblem(results[4]));
-        // An anonymous operation has one arm and returns its value.
-        Assert.Equal("""{"id":1}""", results[5].GetRawText());
+        // An anonymous operation has one arm, and its result is that arm (#292).
+        Assert.Equal("""{"status":200,"body":{"id":1}}""", results[5].GetRawText());
         // An action without a result (#213): 200 for a caller, 401 without one.
         Assert.Equal("""{"status":200}""", results[6].GetRawText());
         Assert.Equal(401, results[7].GetProperty("status").GetInt32());

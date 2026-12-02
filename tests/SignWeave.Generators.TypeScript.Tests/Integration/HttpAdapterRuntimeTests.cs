@@ -17,7 +17,7 @@ public sealed class HttpAdapterRuntimeTests
     private const string Script = """
         import { createHttpAdapter } from "./runtime/http-client";
         import { createFilesClient } from "./rest-client";
-        import type { HttpRequest } from "./runtime/http-adapter";
+        import { ok, type HttpRequest } from "./runtime/http-adapter";
 
         interface Call { url: string; method: string; headers: Record<string, string>; body: string | null; signal: boolean; credentials: string | null }
 
@@ -351,7 +351,7 @@ public sealed class HttpAdapterRuntimeTests
                 scenario(() => new Response("id,name\n", { headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=\"report.csv\"" } }));
                 const files = createFilesClient(createHttpAdapter({ baseUrl: "https://api.example.test" }));
                 const controller = new AbortController();
-                const file = await files.report("2026", { signal: controller.signal });
+                const file = await ok(files.report("2026", { signal: controller.signal }));
                 const withSignal = calls[0]?.signal;
                 const text = await new Response(file.stream()).text();
                 await files.report("2026");
@@ -892,7 +892,7 @@ public sealed class HttpAdapterRuntimeTests
             .Where(file => file.RelativePath.StartsWith("runtime/", StringComparison.Ordinal));
 
     [TypeScriptFact]
-    public void A_Generated_Client_Passes_Its_Options_On_And_Returns_A_FileResponse()
+    public void A_Generated_Client_Passes_Its_Options_On_And_Downloads_A_FileResponse()
     {
         var result = Result("client");
 

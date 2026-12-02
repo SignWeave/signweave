@@ -80,7 +80,7 @@ public static async Task<Attachment> AttachAsync(INotebookClient client, string 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/files.ts#download -->
 ```ts
 export async function readExport(attachments: AttachmentsClient): Promise<{ name: string; text: string }> {
-    const file = await attachments.export();            // resolves when the headers are in
+    const file = await ok(attachments.export());        // resolves when the headers are in
     const name = file.fileName ?? "export.csv";         // from Content-Disposition
     const blob = await file.blob();                     // reads the body; it can be read once
     return { name, text: await blob.text() };

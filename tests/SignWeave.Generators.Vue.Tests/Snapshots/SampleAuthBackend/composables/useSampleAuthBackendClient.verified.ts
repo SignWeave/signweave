@@ -4,6 +4,21 @@
 import { hasInjectionContext, inject, provide, type InjectionKey, type Plugin } from "vue";
 import type { SampleAuthBackendClient } from "../client";
 
+// What a caller of the REST clients needs from the runtime: the arms of a result, and the
+// helpers that take a call's result apart or throw an ApiError.
+export { ApiError, expect, isErrorOf, ok } from "../runtime/http-adapter";
+export type {
+    ApiResponse,
+    ApiResponseNoBody,
+    ApiResponseNullWithoutKind,
+    ApiResponseOptionalBody,
+    ApiResponseWithKind,
+    ApiResponseWithoutKind,
+    ResponseOf,
+    SuccessStatus,
+    UnexpectedResponse,
+} from "../runtime/http-adapter";
+
 /** The key the SampleAuthBackendClient is provided under. */
 export const SampleAuthBackendClientKey: InjectionKey<SampleAuthBackendClient> = Symbol("SampleAuthBackendClient");
 

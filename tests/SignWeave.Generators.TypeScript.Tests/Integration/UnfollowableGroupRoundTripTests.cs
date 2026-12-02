@@ -13,9 +13,10 @@ public sealed class UnfollowableGroupRoundTripTests
     private const string Script = """
         import { createPlainClient } from "./rest-client";
         import { adapter } from "./recorder";
+        import { ok } from "./runtime/http-adapter";
 
         async function main(): Promise<void> {
-            console.log("RESULT " + JSON.stringify(await createPlainClient(adapter).get()));
+            console.log("RESULT " + JSON.stringify(await ok(createPlainClient(adapter).get())));
         }
 
         void main();
@@ -32,7 +33,7 @@ public sealed class UnfollowableGroupRoundTripTests
         var client = files.Single(f => f.RelativePath == "rest-client.ts").Contents;
 
         Assert.Contains("const operation$plain$get = Object.freeze({ controller: \"plain\", action: \"get\", anonymous: true });", client, StringComparison.Ordinal);
-        Assert.Contains("get(options?: RequestOptions): Promise<string[]>;", client, StringComparison.Ordinal);
+        Assert.Contains("get(options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client, StringComparison.Ordinal);
         var results = await ReplayedResponses.RoundTripAsync(files, Script, backend.Http);
         Assert.Equal(["""["plain"]"""], results.Select(r => r.GetRawText()));
     }

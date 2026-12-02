@@ -54,6 +54,7 @@ public sealed class EmptyCollectionRoundTripTests
     private const string LenientScript = """
         import { createIdsClient } from "./rest-client";
         import { adapter } from "./recorder";
+        import { ok } from "./runtime/http-adapter";
 
         async function attempt(call: () => Promise<unknown>): Promise<void> {
             try {
@@ -65,15 +66,15 @@ public sealed class EmptyCollectionRoundTripTests
 
         async function main(): Promise<void> {
             const ids = createIdsClient(adapter);
-            await attempt(() => ids.lenient({ Marked: [], Modified: [] }));
-            await attempt(() => ids.lenientForm({ marked: [], modified: [] }));
-            await attempt(() => ids.loose({ Ids: [], Must: [7] }));
-            await attempt(() => ids.looseForm({ ids: [], must: [7] }));
-            await attempt(() => ids.loose({ Ids: [1], Must: [] }));
-            await attempt(() => ids.builtQuery({ Ids: [] }));
-            await attempt(() => ids.builtForm({ ids: [] }));
-            await attempt(() => ids.must([]));
-            await attempt(() => ids.marked([]));
+            await attempt(() => ok(ids.lenient({ Marked: [], Modified: [] })));
+            await attempt(() => ok(ids.lenientForm({ marked: [], modified: [] })));
+            await attempt(() => ok(ids.loose({ Ids: [], Must: [7] })));
+            await attempt(() => ok(ids.looseForm({ ids: [], must: [7] })));
+            await attempt(() => ok(ids.loose({ Ids: [1], Must: [] })));
+            await attempt(() => ok(ids.builtQuery({ Ids: [] })));
+            await attempt(() => ok(ids.builtForm({ ids: [] })));
+            await attempt(() => ok(ids.must([])));
+            await attempt(() => ok(ids.marked([])));
         }
 
         void main();
@@ -129,6 +130,7 @@ public sealed class EmptyCollectionRoundTripTests
     private const string Script = """
         import { createIdsClient } from "./rest-client";
         import { adapter } from "./recorder";
+        import { ok } from "./runtime/http-adapter";
 
         async function attempt(call: () => Promise<unknown>): Promise<void> {
             try {
@@ -140,12 +142,12 @@ public sealed class EmptyCollectionRoundTripTests
 
         async function main(): Promise<void> {
             const ids = createIdsClient(adapter);
-            await attempt(() => ids.find({ Ids: [1, 2] }));
-            await attempt(() => ids.find({ Ids: [1], Tags: [], More: [] }));
-            await attempt(() => ids.find({ Ids: [] }));
-            await attempt(() => ids.print({ ids: [3], tags: [] }));
-            await attempt(() => ids.print({ ids: [] }));
-            await attempt(() => ids.plain([]));
+            await attempt(() => ok(ids.find({ Ids: [1, 2] })));
+            await attempt(() => ok(ids.find({ Ids: [1], Tags: [], More: [] })));
+            await attempt(() => ok(ids.find({ Ids: [] })));
+            await attempt(() => ok(ids.print({ ids: [3], tags: [] })));
+            await attempt(() => ok(ids.print({ ids: [] })));
+            await attempt(() => ok(ids.plain([])));
         }
 
         void main();

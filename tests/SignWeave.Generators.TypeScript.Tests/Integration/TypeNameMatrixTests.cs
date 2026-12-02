@@ -40,8 +40,13 @@ public sealed class TypeNameMatrixTests
         var files = Plain(TypeNameMatrix.Renamed("Backend.Zr", "Promise")).ToDictionary(f => f.Item1, f => f.Item2);
 
         Assert.Matches("import type \\{ [^}]*\\bPromise as \\$Promise\\b[^}]* \\} from \"./schema\";", files["rest-client.ts"]);
-        Assert.Contains("r(body: $Promise, options?: RequestOptions): Promise<$Promise>;", files["rest-client.ts"], StringComparison.Ordinal);
+        Assert.Contains("r(body: $Promise, options?: RequestOptions): Promise<ApiResponse<200, $Promise> | UnexpectedResponse>;", files["rest-client.ts"], StringComparison.Ordinal);
         Assert.Contains("echo(r: $Promise, i: Zi, s: Zs): Promise<$Promise>;", files["hub-client.ts"], StringComparison.Ordinal);
         Assert.Contains("export interface Promise {", files["schema.ts"], StringComparison.Ordinal);
+
+        // The interface of an arm, which rest-client.ts imports from the runtime (#292), the same way.
+        var arm = Plain(TypeNameMatrix.Renamed("Backend.Zr", "ApiResponse")).ToDictionary(f => f.Item1, f => f.Item2)["rest-client.ts"];
+        Assert.Matches("import type \\{ [^}]*\\bApiResponse as \\$ApiResponse\\b[^}]* \\} from \"./schema\";", arm);
+        Assert.Contains("r(body: $ApiResponse, options?: RequestOptions): Promise<ApiResponse<200, $ApiResponse> | UnexpectedResponse>;", arm, StringComparison.Ordinal);
     }
 }

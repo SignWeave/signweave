@@ -27,6 +27,7 @@ public sealed class OperationUrlRoundTripTests
     /// </summary>
     private const string Prelude = """
         import { createHttpAdapter } from "./runtime/http-client";
+        import { ok, type AnyApiResponse } from "./runtime/http-adapter";
 
         const requested: string[] = [];
         const realFetch = globalThis.fetch;
@@ -50,11 +51,11 @@ public sealed class OperationUrlRoundTripTests
             return response.status === 200 ? await response.json() : response.status;
         }
 
-        async function check(name: string, call: () => Promise<unknown>, address: () => string, method = "GET", body?: unknown): Promise<void> {
+        async function check(name: string, call: () => Promise<AnyApiResponse>, address: () => string, method = "GET", body?: unknown): Promise<void> {
             const before = requested.length;
             let called: string;
             try {
-                called = JSON.stringify(await call());
+                called = JSON.stringify(await ok(call()));
             } catch (e) {
                 called = describe(e);
             }

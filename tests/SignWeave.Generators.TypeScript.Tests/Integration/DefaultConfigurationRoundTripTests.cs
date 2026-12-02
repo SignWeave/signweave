@@ -21,28 +21,29 @@ public sealed class DefaultConfigurationRoundTripTests
             .ToList());
 
     [Fact]
-    public void The_Validated_Operations_Return_A_Result_And_The_Others_Their_Value()
+    public void The_Validated_Operations_Have_The_400_Arm_And_The_Others_Only_Their_Value()
     {
         var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("upload(form: { file: Blob; title?: string | null | undefined }, options?: RequestOptions): Promise<{ status: 200; body: string[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails;", client);
-        Assert.Contains("search(paging: Paging, options?: RequestOptions): Promise<{ status: 200; body: string[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails;", client);
-        Assert.Contains("values(id: number, at: string, key: string, flag?: boolean, options?: RequestOptions): Promise<string[]>;", client);
-        Assert.Contains("byColour(colour: Colour, options?: RequestOptions): Promise<string[]>;", client);
+        Assert.Contains("upload(form: { file: Blob; title?: string | null | undefined }, options?: RequestOptions): Promise<ApiResponse<200, string[]> | ApiResponseOptionalBody<400, ValidationProblemDetails> | UnexpectedResponse>;", client);
+        Assert.Contains("search(paging: Paging, options?: RequestOptions): Promise<ApiResponse<200, string[]> | ApiResponseOptionalBody<400, ValidationProblemDetails> | UnexpectedResponse>;", client);
+        Assert.Contains("values(id: number, at: string, key: string, flag?: boolean, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
+        Assert.Contains("byColour(colour: Colour, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
     }
 
     private const string Script = """
         import { createMixedClient } from "./rest-client";
         import { Colour } from "./schema";
         import { adapter } from "./recorder";
+        import { ok } from "./runtime/http-adapter";
 
         const api = createMixedClient(adapter);
 
         async function main() {
             const calls: (() => Promise<unknown>)[] = [
                 () => api.search({ Page: 2, Text: "x" }),
-                () => api.values(5, "2024-01-02", "6f9619ff-8b86-d011-b42d-00c04fc964ff", true),
-                () => api.byColour(Colour.Green),
+                () => ok(api.values(5, "2024-01-02", "6f9619ff-8b86-d011-b42d-00c04fc964ff", true)),
+                () => ok(api.byColour(Colour.Green)),
                 // The recorder cannot carry a Blob to the test, so the backend gets a form
                 // without its file and refuses it: the answer arrives in the 400 arm.
                 () => api.upload({ file: new Blob(["hello"]), title: "T" }),
@@ -60,9 +61,9 @@ public sealed class DefaultConfigurationRoundTripTests
         var results = await ReplayedResponses.RoundTripAsync(Files.Value, Script, backend.Http);
 
         Assert.Equal(4, results.Count);
-        // A query object: a result, here its 200 arm.
+        // A query object: its 200 arm.
         Assert.Equal("""{"status":200,"body":["Search 2 x"]}""", results[0].GetRawText());
-        // URL values and an enum behind a constraint: the value itself.
+        // URL values and an enum behind a constraint: the value, through ok().
         Assert.Equal("""["Values 5 2024-01-02 6f9619ff-8b86-d011-b42d-00c04fc964ff True"]""", results[1].GetRawText());
         Assert.Equal("""["ByColour Green"]""", results[2].GetRawText());
         // The refused form: the 400 arm, with the field the framework misses.

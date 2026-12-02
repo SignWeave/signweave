@@ -36,6 +36,9 @@ internal static class TypeNameMatrix
         "Date", "Response", "Request", "Headers", "URL", "URLSearchParams", "AbortSignal", "File", "Uint8Array", "Set", "Symbol",
         "Function", "RegExp", "Math", "Partial", "Readonly", "Iterable", "Awaited", "Exclude", "Pick", "Omit", "NonNullable",
         "ReturnType", "Parameters", "Element", "Event", "Node", "Document", "Location", "Window", "encodeURIComponent",
+        // The interfaces of the arms, which rest-client.ts imports from the runtime (#292).
+        "ApiResponse", "ApiResponseOptionalBody", "ApiResponseNoBody", "ApiResponseWithKind", "ApiResponseWithoutKind",
+        "ApiResponseNullWithoutKind", "UnexpectedResponse",
     ];
 
     /// <summary>A backend whose three types <c>Zr</c>, <c>Zi</c> and <c>Zs</c> are renamed in the model, one per case.</summary>

@@ -2,6 +2,7 @@ import { HubConnectionBuilder, HubConnectionState } from "@microsoft/signalr";
 import { createOrdersClient } from "../generated/rest-client";
 import { createOrderTrackingHubClient } from "../generated/hub-client";
 import { createHttpAdapter } from "../generated/runtime/http-client";
+import { ok } from "../generated/runtime/http-adapter";
 import { setConnectionState, setError } from "../store";
 import { formatPrice } from "../utils/formatPrice";
 import type { RouteParams } from "../router";
@@ -63,7 +64,7 @@ export function render(el: HTMLElement, params: RouteParams): void {
 
     const content = el.querySelector<HTMLElement>("#order-content")!;
 
-    ordersClient.get(id).then((order) => {
+    ok(ordersClient.get(id)).then((order) => {
         renderOrder(content, order);
         startHub(id, content);
     }).catch((err: unknown) => {
@@ -111,9 +112,9 @@ function renderOrder(content: HTMLElement, order: Order): void {
         cancelBtn.addEventListener("click", () => {
             const reason = window.prompt("Reason for cancellation:") ?? "Customer request";
             cancelBtn.disabled = true;
-            ordersClient.cancel(order.id, { reason }).then((result) => {
-                if (result.unexpected || result.status !== 200) throw new Error(`HTTP ${result.status}`);
-                renderOrder(content, result.body);
+            // Any answer but the 200 rejects with an ApiError, whose message is "HTTP <status>".
+            ok(ordersClient.cancel(order.id, { reason })).then((cancelled) => {
+                renderOrder(content, cancelled);
             }).catch((err: unknown) => {
                 setError(`Cancel failed: ${String(err)}`);
                 cancelBtn.disabled = false;

@@ -96,6 +96,22 @@ _Avoid_: default arm, common arm, shared error
 The arm that receives every status the operation does not declare, with its body left untyped.
 _Avoid_: default arm, fallback arm
 
+**Result**:
+What a generated REST method returns: the union of its operation's response arms and the catch-all arm. In the TypeScript family every method returns one; each arm is one of the runtime's `ApiResponse…` types or `UnexpectedResponse`.
+_Avoid_: response object, envelope
+
+**Success body**:
+The body of a response arm that the operation declares with a 2xx status, as `ok()` hands it out; `undefined` for such an arm without a body. The catch-all arm has none, whatever its status.
+_Avoid_: data, payload
+
+**Untyped success**:
+The success arm of an action that says neither its success status nor its body (`IActionResult`, `IResult`, warning `SW2006`). In the TypeScript family it takes every 2xx status (`SuccessStatus`), with the status that arrived and the body as `unknown`.
+_Avoid_: placeholder arm (in user-facing text), wildcard arm
+
+**`ApiError`**:
+The error the TypeScript runtime's `ok()` and `expect()` throw for an arm the caller does not take. It carries the status and that arm as `response`. A generated method never throws it itself.
+_Avoid_: HTTP error, failed response
+
 **Optional body**:
 A response arm's body that may be absent on the wire, because one of the results merged into the arm has none. It is independent of whether the body may be `null`.
 _Avoid_: nullable body

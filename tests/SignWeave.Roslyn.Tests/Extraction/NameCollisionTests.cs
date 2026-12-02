@@ -110,17 +110,12 @@ public sealed class NameCollisionTests
     [InlineData("typescript")]
     [InlineData("vue")]
     [InlineData("react")]
-    public void Dto_Named_ApiError_In_A_Rest_Signature_Collides_With_The_Generated_Import(string target)
+    public void Dto_Named_ApiError_In_A_Rest_Signature_Is_Fine(string target)
     {
+        // #292: rest-client.ts no longer imports ApiError, since no method throws it.
         var compilation = CompilationFixture.Build(SingleDtoController("ApiError"));
 
-        var ex = Assert.Throws<ExtractionException>(() => Extract(compilation, target));
-
-        Assert.Equal(
-            $"Type name collision for target '{target}': 'Test.Contracts.ApiError' would be emitted as 'ApiError', "
-            + "which clashes with the generator-owned 'ApiError' imported into rest-client.ts. "
-            + "Rename it with " + Hint,
-            ex.Message);
+        Assert.Contains(Extract(compilation, target).Types, t => t.Name == "ApiError");
     }
 
     [Theory]
@@ -471,7 +466,7 @@ public sealed class NameCollisionTests
     }
 
     [Theory]
-    [InlineData("ApiError", "the generator-owned 'ApiError' imported into rest-client.ts")]
+    [InlineData("HttpAdapter", "the generator-owned 'HttpAdapter' imported into rest-client.ts")]
     [InlineData("DateOnly", "the generator-owned global using alias 'DateOnly' in Internal/GlobalUsings.cs")]
     public void Target_Outside_The_Known_Adapters_Checks_Every_Adapters_Reserved_Names(string dtoName, string clash)
     {

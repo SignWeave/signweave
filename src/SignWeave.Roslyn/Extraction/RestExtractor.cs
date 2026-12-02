@@ -958,6 +958,13 @@ internal static class RestExtractor
                 : handlerArms[0] with { Type = TypeRefBuilder.Build(produced, registry), IsBodyOptional = false, ContentType = "application/json" }];
             successIsAnnotated = true;
         }
+        else if (isPlaceholder && UntypedResult(method.ReturnType) is not { Status: not null })
+        {
+            // Nothing says which success status the action answers with, 200 no more than 204, so
+            // a client takes every 2xx status as the placeholder, with the status that arrived
+            // (ADR 0040). A result class that says its status (CreatedResult: 201) keeps it.
+            handlerArms = [handlerArms[0] with { TakesAnySuccessStatus = true }];
+        }
         // An annotation joins an arm the return type declares for its status, as the server may
         // write either (#273): Results<Ok<Item>, BadRequest<Error>> with an annotation of a text
         // for 400 has both bodies. An arm the return type does not declare, the placeholder and
@@ -1022,11 +1029,15 @@ internal static class RestExtractor
                       + "read by its content type: parsed JSON, text, or a file. "
                       + (status >= 400 ? "Return a type that says it, " : "Return a type that says it (ActionResult<T>, Results<…> with TypedResults), ")
                       + $"or declare the response with [ProducesResponseType<T>({status})]."
+                    // Nothing says the status (ADR 0040): the TypeScript family takes every 2xx
+                    // status as the success, the .NET client still only 200.
                     : $"The return type {returnTypeName} does not say what the action answers on success, "
                       + (untyped.WritesNothing
-                          ? "and no annotation declares it, so the client expects status 200 without a body. "
-                          : "and no annotation declares it, so the client expects status 200 and hands out its body untyped (unknown in TypeScript, object in .NET), "
-                            + "read by its content type: parsed JSON, text, or a file. ")
+                          ? "and no annotation declares it, so the TypeScript client takes any 2xx status as the success, with the status that arrived and without a body; "
+                            + "the .NET client expects status 200 without a body. "
+                          : "and no annotation declares it, so the TypeScript client takes any 2xx status as the success, with the status that arrived, "
+                            + "and hands out its body untyped (unknown), read by its content type: parsed JSON, text, or a file. "
+                            + "The .NET client expects status 200 and hands out its body as object, read the same way. ")
                       + "Return a type that says it (ActionResult<T>, a file result, Results<…> with TypedResults), "
                       + "or declare the response with [ProducesResponseType].");
         }

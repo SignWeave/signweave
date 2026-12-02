@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
+import { ok } from "../generated/hooks/useSampleBackendClient";
 import { formatPrice } from "../utils/formatPrice";
 import type { Order, OrderStatus } from "../generated/schema";
 
@@ -24,8 +25,7 @@ export default function Orders() {
     const navigate = useNavigate();
 
     useEffect(() => {
-        client
-            .list(20)
+        ok(client.list(20))
             .then(p => setOrders(p.items))
             .finally(() => setLoading(false));
     }, [client]);

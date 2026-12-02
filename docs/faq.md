@@ -107,53 +107,25 @@ Pass it as an argument: a `[FromHeader]` parameter of the action is a parameter 
 
 ### Why does a call return `{ status, body }` instead of the value?
 
-Because the operation can answer in more than one way. An operation with one response arm returns its value and throws for a status that is not 2xx (unless that arm is an error status: then it returns a result). An operation with several arms returns a result that carries the status, and does not throw for a status: each arm has its own typed body, and the compiler makes you look at the 404 or the 401. In TypeScript, rule out the catch-all arm first (`if (result.unexpected) …`), then `result.status` narrows the type of `result.body`. In .NET the result is a record with one nested record per status. See [Call an endpoint and handle its response arms](guides/responses.md).
+Because the operation can answer in more than one way. Each response arm has its own typed body, and the compiler makes you look at the 404 or the 401. In TypeScript every method returns such a result and does not throw for a status. Rule out the catch-all arm first (`if (result.unexpected) …`), then `result.status` narrows the type of `result.body`. In .NET a method with exactly one success form and no other arm returns its value and throws for a status that is not 2xx; every other method returns a record with one nested record per status. See [Call an endpoint and handle its response arms](guides/responses.md).
 
 ### How do I get "just the value or throw"?
 
-SignWeave generates no helper for that. In TypeScript a project writes it once; this is the project's own code, not part of the generated output:
+In TypeScript, pass the call to `ok()`. It gives the body of a success and throws an `ApiError` for every other arm:
 
-<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#value-or-throw -->
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#ok -->
 ```ts
-/** A result of a generated method, as far as this helper looks at it. */
-type AnyResult = { status: number; body?: unknown; unexpected?: boolean };
+import { ok } from "./generated/runtime/http-adapter";
 
-/** The arms of a result that have a 2xx status. */
-type Success<R> = R extends { status: infer S extends number; unexpected?: false }
-    ? (`${S}` extends `2${number}` ? R : never)
-    : never;
-
-/** The body of such an arm; undefined for an arm without one. */
-type Value<A> = A extends unknown ? ("body" extends keyof A ? A["body"] : undefined) : never;
-
-/** Thrown for every arm that is not a 2xx arm; `result` is that arm. */
-export class ResultError extends Error {
-    readonly result: AnyResult;
-
-    constructor(result: AnyResult) {
-        super(`HTTP ${result.status}`);
-        this.name = "ResultError";
-        this.result = result;
-    }
-}
-
-/** The body of the 2xx arm, or a ResultError for any other arm. */
-export async function valueOrThrow<R extends AnyResult>(call: Promise<R>): Promise<Value<Success<R>>> {
-    const result = await call;
-    if (result.unexpected || result.status < 200 || result.status > 299) throw new ResultError(result);
-    return result.body as Value<Success<R>>;
-}
-```
-
-<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#value-or-throw-use -->
-```ts
 export async function noteTitle(notes: NotesClient, id: number): Promise<string> {
-    const note = await valueOrThrow(notes.get(id));     // Note; a 404, a 401 or any other status throws
+    const note = await ok(notes.get(id));       // Note; a 404, a 401 or any other status throws an ApiError
     return note.title;
 }
 ```
 
-Use it for a method that returns a result; a method with exactly one success form and no other arm returns its value already ([the rule](reference/responses.md#what-a-rest-method-returns)). In .NET the same is one pattern match per call, as in the guides: `await client.Rest.Notes.ListAsync(filter) is NotesListResult.Ok ok ? ok.Value : throw …`. See [Send a query object](guides/query-objects.md#net) for that line in context.
+The error's `response` is the arm that arrived, with its typed body. `expect(call, 200, 404)` keeps the arms of the statuses you name and throws for the others. Both are exported by `runtime/http-adapter.ts` and by the client entry point. See [The value or an error](guides/responses.md#the-value-or-an-error).
+
+In .NET the same is one pattern match per call, as in the guides: `await client.Rest.Notes.ListAsync(filter) is NotesListResult.Ok ok ? ok.Value : throw …`. See [Send a query object](guides/query-objects.md#net) for that line in context.
 
 ### One status has two bodies. How do I know which one arrived?
 
@@ -161,11 +133,11 @@ Look at `kind`: where a client can tell the bodies of a status apart, by their J
 
 ### Why does my method return `unknown` (`object?` in .NET)?
 
-Because the action does not say what it writes: it returns `IActionResult`, `ActionResult` or `IResult` without a success annotation, or a result class with a value such as `OkObjectResult` (warning `SW2006`). The client hands out the body as it arrives: the parsed JSON (a `JsonElement` in .NET), the text, or a file response for anything else; `undefined` (`null`) where there is none. Return a type that says it (`ActionResult<Item>`, `Results<Ok<Item>, NotFound>`) or declare it with `[ProducesResponseType<Item>(200)]`, and the method returns an `Item`. See [A body nobody declares](reference/responses.md#a-body-nobody-declares).
+Because the action does not say what it writes: it returns `IActionResult`, `ActionResult` or `IResult` without a success annotation, or a result class with a value such as `OkObjectResult` (warning `SW2006`). The client hands out the body as it arrives: the parsed JSON (a `JsonElement` in .NET), the text, or a file response for anything else; `undefined` (`null`) where there is none. Return a type that says it (`ActionResult<Item>`, `Results<Ok<Item>, NotFound>`) or declare it with `[ProducesResponseType<Item>(200)]`, and the success arm has an `Item` (the .NET method returns it). See [A body nobody declares](reference/responses.md#a-body-nobody-declares).
 
 ### Why does my method have a 400 arm I never declared, and how do I switch it off?
 
-A controller with `[ApiController]` answers a request that model binding refuses with a 400 and a `ValidationProblemDetails`, before the action runs. SignWeave derives that arm for the operations whose request is validated: those with a body, a form, a query object, a required text or a validation attribute. Such a method returns a result even when the action declares one response. `responses.invalidModelState: none` in `signweave.yaml` removes the arm everywhere; the 400 then arrives as an exception or in the catch-all arm. A backend that sets `SuppressModelStateInvalidFilter = true` gets no arm without the key. See [400 from model validation](reference/responses.md#400-from-model-validation).
+A controller with `[ApiController]` answers a request that model binding refuses with a 400 and a `ValidationProblemDetails`, before the action runs. SignWeave derives that arm for the operations whose request is validated: those with a body, a form, a query object, a required text or a validation attribute. In .NET such a method returns a result even when the action declares one response. `responses.invalidModelState: none` in `signweave.yaml` removes the arm everywhere. The 400 then arrives in the catch-all arm, or as an exception from a .NET method that returns its body. A backend that sets `SuppressModelStateInvalidFilter = true` gets no arm without the key. See [400 from model validation](reference/responses.md#400-from-model-validation).
 
 ### How do I download a large file without holding it in memory?
 

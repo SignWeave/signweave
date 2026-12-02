@@ -20,22 +20,23 @@ public sealed class UnknownBodyRoundTripTests
     [Fact]
     public void The_Placeholder_Arm_Carries_The_Body_Untyped()
     {
-        // One arm: the body itself, as a typed single success arm returns it.
-        Assert.Contains("json(options?: RequestOptions): Promise<unknown>;", Client);
-        Assert.Contains("result(options?: RequestOptions): Promise<unknown>;", Client);
-        Assert.Contains("created(options?: RequestOptions): Promise<unknown>;", Client);
+        // One arm, whose body may be anything or nothing, for any 2xx status (ADR 0040).
+        Assert.Contains("json(options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus, unknown> | UnexpectedResponse>;", Client);
+        Assert.Contains("result(options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus, unknown> | UnexpectedResponse>;", Client);
+        // A result class that says its status keeps it.
+        Assert.Contains("created(options?: RequestOptions): Promise<ApiResponseOptionalBody<201, unknown> | UnexpectedResponse>;", Client);
         // An error status with a value has the same untyped body.
-        Assert.Contains("refused(options?: RequestOptions): Promise<{ status: 400; body?: unknown; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;", Client);
+        Assert.Contains("refused(options?: RequestOptions): Promise<ApiResponseOptionalBody<400, unknown> | UnexpectedResponse>;", Client);
         // A status declared without a type has no body.
-        Assert.Contains("made(id: number, options?: RequestOptions): Promise<{ status: 201; unexpected?: false } | { status: 404; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;", Client);
-        Assert.Contains("touched(options?: RequestOptions): Promise<void>;", Client);
-        // A status only the action knows, and never a body: no body.
-        Assert.Contains("status(options?: RequestOptions): Promise<void>;", Client);
+        Assert.Contains("made(id: number, options?: RequestOptions): Promise<ApiResponseNoBody<201> | ApiResponseNoBody<404> | UnexpectedResponse>;", Client);
+        Assert.Contains("touched(options?: RequestOptions): Promise<ApiResponseNoBody<200> | UnexpectedResponse>;", Client);
+        // A status only the action knows, and never a body: any 2xx, without a body.
+        Assert.Contains("status(options?: RequestOptions): Promise<ApiResponseNoBody<SuccessStatus> | UnexpectedResponse>;", Client);
     }
 
     private const string Script = """
         import { createUnknownClient } from "./rest-client";
-        import { isFileResponse, type HttpAdapter, type HttpResponse } from "./runtime/http-adapter";
+        import { isFileResponse, ok, type HttpAdapter, type HttpResponse } from "./runtime/http-adapter";
         import { createHttpAdapter } from "./runtime/http-client";
 
         // ASCII only, whatever the console's code page: any other character as U+XXXX.
@@ -85,35 +86,35 @@ public sealed class UnknownBodyRoundTripTests
         }
 
         async function main(): Promise<void> {
-            await call("json", () => api.json());
-            await call("text", () => api.text());
-            await call("emptyText", () => api.emptyText());
-            await call("latin", () => api.latin());
-            await call("file", () => api.file());
-            await call("octets", () => api.octets());
+            await call("json", () => ok(api.json()));
+            await call("text", () => ok(api.text()));
+            await call("emptyText", () => ok(api.emptyText()));
+            await call("latin", () => ok(api.latin()));
+            await call("file", () => ok(api.file()));
+            await call("octets", () => ok(api.octets()));
             await call("none", () => api.none());
-            await call("empty", () => api.empty());
-            await call("null", () => api.null());
-            await call("broken", () => api.broken());
-            await call("raw", () => api.raw());
-            await call("events", () => api.events());
-            await call("head", () => api.head());
-            await call("result", () => api.result());
-            await call("created", () => api.created());
-            await call("accepted", () => api.accepted());
+            await call("empty", () => ok(api.empty()));
+            await call("null", () => ok(api.null()));
+            await call("broken", () => ok(api.broken()));
+            await call("raw", () => ok(api.raw()));
+            await call("events", () => ok(api.events()));
+            await call("head", () => ok(api.head()));
+            await call("result", () => ok(api.result()));
+            await call("created", () => ok(api.created()));
+            await call("accepted", () => ok(api.accepted()));
             await call("refused", () => api.refused());
             await call("taken", () => api.taken());
             await call("made 0", () => api.made(0));
             await call("made 7", () => api.made(7));
-            await call("touched", () => api.touched());
+            await call("touched", () => ok(api.touched()));
             await call("status", () => api.status());
-            await call("startedEmpty", () => api.startedEmpty());
-            await call("csv", () => api.csv());
-            await call("html", () => api.html());
+            await call("startedEmpty", () => ok(api.startedEmpty()));
+            await call("csv", () => ok(api.csv()));
+            await call("html", () => ok(api.html()));
 
             // A file whose rest arrives after 30 seconds is handed out at once, unread.
             const started = Date.now();
-            const slow = await api.slow();
+            const slow = await ok(api.slow());
             const fast = Date.now() - started < 5_000;
             if (isFileResponse(slow)) {
                 print("slow", fast, slow.size ?? null);
@@ -147,8 +148,8 @@ public sealed class UnknownBodyRoundTripTests
                 """latin GrU+00FCU+00DFe true""",
                 """file {"file":"report.pdf","type":"application/pdf","size":8,"bytes":[37,80,68,70,45,0,255,10]} true""",
                 """octets {"file":null,"type":"application/octet-stream","size":3,"bytes":[1,2,3]} true""",
-                // 204, and an empty 200: no body.
-                """none undefined false""",
+                // A 204 is the success too, with its status and no body (ADR 0040). An empty 200: no body.
+                """none {"status":204} false""",
                 """empty undefined true""",
                 """null null true""",
                 // JSON that does not parse on a success arm: as a typed success arm.
@@ -169,7 +170,8 @@ public sealed class UnknownBodyRoundTripTests
                 """made 0 {"status":404} true""",
                 """made 7 {"status":201} true""",
                 """touched undefined true""",
-                """status undefined true""",
+                // The action answers 202: the success, with that status and no body (ADR 0040).
+                """status {"status":202} true""",
                 // Headers without a Content-Type, then no byte: no body, not an empty file.
                 """startedEmpty undefined true""",
                 // Any text type is text.

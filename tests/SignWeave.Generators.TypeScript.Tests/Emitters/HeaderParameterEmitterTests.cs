@@ -53,15 +53,15 @@ public sealed class HeaderParameterEmitterTests
     [Fact]
     public void A_Header_Parameter_Is_An_Entry_Of_The_Requests_Headers()
     {
-        Assert.Contains("one(tenant: string, options?: RequestOptions): Promise<Item>;", Client);
+        Assert.Contains("one(tenant: string, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
         Assert.Contains("headers: { ...requestHeader(\"tenant\", \"X-Tenant\", tenant == null ? undefined : String(tenant)) },", Client);
-        Assert.Contains("import { ApiError, errorText, jsonBody, queryString, requestHeader } from \"./runtime/http-adapter\";", Client);
+        Assert.Contains("import { jsonBody, queryString, readUnexpected, requestHeader } from \"./runtime/http-adapter\";", Client);
     }
 
     [Fact]
     public void Next_To_A_Body_It_Stands_Behind_The_Content_Type()
     {
-        Assert.Contains("withBody(body: Item, key: string, etag?: string | null, options?: RequestOptions): Promise<Item>;", Client);
+        Assert.Contains("withBody(body: Item, key: string, etag?: string | null, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
         Assert.Contains(
             "headers: { \"Content-Type\": \"application/json\", ...requestHeader(\"key\", \"Idempotency-Key\", key == null ? undefined : String(key)), "
             + "...requestHeader(\"etag\", \"If-Match\", etag == null ? undefined : String(etag)) },",
@@ -85,7 +85,7 @@ public sealed class HeaderParameterEmitterTests
 
     [Fact]
     public void A_Header_A_Browser_Sets_Itself_Is_An_Optional_Parameter()
-        => Assert.Contains("cookies(n: number, cookie?: string, options?: RequestOptions): Promise<Item>;", Client);
+        => Assert.Contains("cookies(n: number, cookie?: string, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
 
     [TypeScriptFact]
     public void The_Output_Type_Checks_Under_The_Strict_Settings_And_For_ES2019()

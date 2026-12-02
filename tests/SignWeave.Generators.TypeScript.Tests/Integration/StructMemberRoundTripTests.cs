@@ -41,10 +41,11 @@ public sealed class StructMemberRoundTripTests
     private const string Script = """
         import { createShapesClient } from "./rest-client";
         import { adapter } from "./recorder";
+        import { ok } from "./runtime/http-adapter";
 
         async function main(): Promise<void> {
             const shapes = createShapesClient(adapter);
-            console.log("RESULT " + JSON.stringify(await shapes.find({ B: { X: 1, Y: 2 }, Z: 3 })));
+            console.log("RESULT " + JSON.stringify(await ok(shapes.find({ B: { X: 1, Y: 2 }, Z: 3 }))));
         }
 
         void main();

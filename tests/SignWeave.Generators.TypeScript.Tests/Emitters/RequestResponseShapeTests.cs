@@ -161,8 +161,8 @@ public sealed class RequestResponseShapeTests
     {
         Assert.True(Declares("Page"));
         Assert.False(Declares("PageInput"));
-        Assert.Contains("load(body: Page<CustomerInput>, options?: RequestOptions): Promise<Stats>;", RestClient);
-        Assert.Contains("list(paging: Paging, options?: RequestOptions): Promise<Page<Customer>>;", RestClient);
+        Assert.Contains("load(body: Page<CustomerInput>, options?: RequestOptions): Promise<ApiResponse<200, Stats> | UnexpectedResponse>;", RestClient);
+        Assert.Contains("list(paging: Paging, options?: RequestOptions): Promise<ApiResponse<200, Page<Customer>> | UnexpectedResponse>;", RestClient);
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public sealed class RequestResponseShapeTests
     {
         Assert.Equal("export interface Envelope<T> {\n    payload: T;\n    sealedAt: string;\n}", Declaration("Envelope"));
         Assert.Equal("export interface EnvelopeInput<T> {\n    payload: T;\n}", Declaration("EnvelopeInput"));
-        Assert.Contains("wrap(body: EnvelopeInput<CustomerInput>, options?: RequestOptions): Promise<Envelope<Customer>>;", RestClient);
+        Assert.Contains("wrap(body: EnvelopeInput<CustomerInput>, options?: RequestOptions): Promise<ApiResponse<200, Envelope<Customer>> | UnexpectedResponse>;", RestClient);
     }
 
     [Fact]
@@ -205,15 +205,15 @@ public sealed class RequestResponseShapeTests
         Assert.Equal("export interface Client {\n    id: number;\n    initials: string;\n}", Declaration("Client"));
         Assert.Equal("export interface ClientInput {\n    id: number;\n}", Declaration("ClientInput"));
         Assert.DoesNotContain("Account", Schema);
-        Assert.Contains("rename(body: ClientInput, options?: RequestOptions): Promise<Client>;", RestClient);
+        Assert.Contains("rename(body: ClientInput, options?: RequestOptions): Promise<ApiResponse<200, Client> | UnexpectedResponse>;", RestClient);
     }
 
     [Fact]
     public void A_Rest_Method_Takes_Input_Types_And_Returns_The_Types_Themselves()
     {
-        Assert.Contains("replace(id: number, body: CustomerInput, options?: RequestOptions): Promise<Customer>;", RestClient);
-        Assert.Contains("draw(body: FigureInput, options?: RequestOptions): Promise<Figure>;", RestClient);
-        Assert.Contains("return jsonBody<Customer>(response, await response.text());", RestClient);
+        Assert.Contains("replace(id: number, body: CustomerInput, options?: RequestOptions): Promise<ApiResponse<200, Customer> | UnexpectedResponse>;", RestClient);
+        Assert.Contains("draw(body: FigureInput, options?: RequestOptions): Promise<ApiResponse<200, Figure> | UnexpectedResponse>;", RestClient);
+        Assert.Contains("case 200: return { status: 200, body: jsonBody<Customer>(response, await response.text()) };", RestClient);
         Assert.Contains(
             "import type { Client, ClientInput, Customer, CustomerInput, Envelope, EnvelopeInput, Figure, FigureInput, Page, Paging, Product, ProductInput, Relabel, Stats } from \"./schema\";",
             RestClient);
@@ -233,28 +233,29 @@ public sealed class RequestResponseShapeTests
         => TypeScriptCheck.AssertTypeChecks(Files.Value.Select(f => (f.RelativePath, f.Contents)).Append(("usage.ts", """
             import type { Customer, CustomerInput, Figure, FigureInput, Envelope, EnvelopeInput, Page } from "./schema";
             import type { CustomersClient } from "./rest-client";
+            import { ok } from "./runtime/http-adapter";
             import type { CustomersHubClient } from "./hub-client";
 
             export async function roundTrip(client: CustomersClient, hub: CustomersHubClient): Promise<void> {
                 // Fetch, change a field, send it back.
-                const customer = await client.get(1);
+                const customer = await ok(client.get(1));
                 customer.name = "changed";
-                const replaced: Customer = await client.replace(customer.id, customer);
+                const replaced: Customer = await ok(client.replace(customer.id, customer));
                 await hub.update(replaced);
 
                 // The response shape is assignable to the request shape, also inside other types.
                 const input: CustomerInput = customer;
-                const page: Page<Customer> = await client.list({ page: 2 });
+                const page: Page<Customer> = await ok(client.list({ page: 2 }));
                 const batch: Page<CustomerInput> = page;
-                await client.load(batch);
-                const envelope: Envelope<Customer> = await client.wrap({ payload: customer });
+                await ok(client.load(batch));
+                const envelope: Envelope<Customer> = await ok(client.wrap({ payload: customer }));
                 const again: EnvelopeInput<CustomerInput> = envelope;
 
                 // A union whose variants have two shapes.
-                const figure: Figure = await client.draw({ kind: "circle", label: "c", radius: 1 });
+                const figure: Figure = await ok(client.draw({ kind: "circle", label: "c", radius: 1 }));
                 const figureInput: FigureInput = figure;
-                await client.store(await client.store({ id: 1, name: "n" }));
-                await client.draw(figure);
+                await client.store(await ok(client.store({ id: 1, name: "n" })));
+                await ok(client.draw(figure));
                 if (figure.kind === "circle") console.log(figure.area);
 
                 console.log(input, again, figureInput);

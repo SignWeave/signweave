@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useRestaurantsClient } from "../generated/hooks/useRestaurantsClient";
+import { ok } from "../generated/hooks/useSampleBackendClient";
 import type { RestaurantSummary } from "../generated/schema";
 
 export default function Restaurants() {
@@ -11,8 +12,8 @@ export default function Restaurants() {
     const navigate = useNavigate();
 
     useEffect(() => {
-        client
-            .list(20)
+        // ok(): the body of the 200, or an ApiError for any other answer.
+        ok(client.list(20))
             .then(p => setRestaurants(p.items))
             .finally(() => setLoading(false));
     }, [client]);

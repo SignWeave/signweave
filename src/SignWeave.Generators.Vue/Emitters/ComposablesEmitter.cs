@@ -17,7 +17,7 @@ internal static class ComposablesEmitter
         // The provide/inject of the entry point (#88, ADR 0037), which the other composables take
         // their client from when they are called without an adapter or a URL.
         var root = ClientEntry.RootName(model);
-        files.Add(EmitEntryComposable(root, model.Hubs.Count > 0, options));
+        files.Add(EmitEntryComposable(root, model.Hubs.Count > 0, model.Rest.Count > 0, options));
 
         if (options.RestWrappers)
         {
@@ -36,12 +36,14 @@ internal static class ComposablesEmitter
         => $"{caller}() found no {root}Client: install one with app.use({root}ClientPlugin, create{root}Client({{ baseUrl }})), "
            + $"or call provide{root}Client(client) in the setup() of a parent component.";
 
-    private static TsFile EmitEntryComposable(string root, bool hasHubs, GeneratorOptions options)
+    private static TsFile EmitEntryComposable(string root, bool hasHubs, bool hasRest, GeneratorOptions options)
     {
         var template = TemplateLoader.Load("composable_entry");
         var (ctx, so) = BuildContext(options, root);
         so["no_client"] = NoClient(root, $"use{root}Client");
         so["has_hubs"] = hasHubs;
+        // The helpers and types of a result (#292), as client.ts exports them.
+        so["runtime_exports"] = hasRest ? RuntimeNames.Exports("../runtime/http-adapter") : "";
         return new TsFile($"composables/use{root}Client.ts", template.Render(ctx));
     }
 

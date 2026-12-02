@@ -5,6 +5,12 @@
 {{ end -}}
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import type { {{ root }}Client } from "../client";
+{{- if runtime_exports != "" }}
+
+// What a caller of the REST clients needs from the runtime: the arms of a result, and the
+// helpers that take a call's result apart or throw an ApiError.
+{{ runtime_exports | string.rstrip -}}
+{{ end }}
 
 /** The context the {{ root }}Client is provided in; null outside a {{ root }}ClientProvider. */
 export const {{ root }}ClientContext = createContext<{{ root }}Client | null>(null);

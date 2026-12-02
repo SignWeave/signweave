@@ -72,7 +72,7 @@ public sealed class RestClientNameTests
     [Fact]
     public void The_Methods_Own_Response_Steps_Aside_For_A_Parameter_Named_Response()
     {
-        Assert.Contains("async byResponse(response: string, options?: RequestOptions): Promise<ItemDto> {", Client);
+        Assert.Contains("async byResponse(response: string, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
         Assert.Contains("const __response = await adapter.request({", Client);
         Assert.Contains("path: `/things/a/${pathSegment(\"response\", response)}`,", Client);
     }
@@ -82,7 +82,7 @@ public sealed class RestClientNameTests
     {
         // The factory keeps its adapter under a second name for the one method that hides it.
         Assert.Contains("const __adapter = adapter;", Client);
-        Assert.Contains("async byAdapter(adapter: string, response: string, options?: RequestOptions): Promise<ItemDto> {", Client);
+        Assert.Contains("async byAdapter(adapter: string, response: string, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
         Assert.Contains("const __response = await __adapter.request({", Client);
     }
 
@@ -101,7 +101,7 @@ public sealed class RestClientNameTests
         // A header parameter is a parameter of the generated method (#240), behind the others.
         var byHeader = Method("byHeader");
 
-        Assert.StartsWith("async byHeader(q: string, adapter: string, response: string, options?: RequestOptions): Promise<ItemDto> {", byHeader);
+        Assert.StartsWith("async byHeader(q: string, adapter: string, response: string, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", byHeader);
         Assert.Contains("const __response = await __adapter.request({", byHeader);
         Assert.Contains(
             "headers: { ...requestHeader(\"adapter\", \"adapter\", adapter == null ? undefined : String(adapter)), "
@@ -113,19 +113,19 @@ public sealed class RestClientNameTests
     public void The_Methods_Own_Options_Step_Aside_For_A_Parameter_Named_Options()
     {
         // #219: the per-call options are the last parameter whatever the action's are called.
-        Assert.Contains("async byOptions(options: string, __options: string, ___options?: RequestOptions): Promise<ItemDto> {", Client);
+        Assert.Contains("async byOptions(options: string, __options: string, ___options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
         Assert.Contains("path: `/things/l/${pathSegment(\"options\", options)}`,", Client);
         Assert.Contains("__options: __options == null ? undefined : String(__options),", Client);
         Assert.Contains("...(___options?.signal && { signal: ___options.signal }),", Client);
 
-        Assert.Contains("async bodyAndOptions(body: ItemDto, options?: string | null, __options?: RequestOptions): Promise<ItemDto> {", Client);
+        Assert.Contains("async bodyAndOptions(body: ItemDto, options?: string | null, __options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
     }
 
     [Fact]
     public void A_Parameter_Named_Like_The_File_Helper_Steps_Aside()
     {
-        Assert.Contains("async download(fileResponse_: string, response: string, options?: RequestOptions): Promise<FileResponse> {", Client);
-        Assert.Contains("return fileResponse(__response);", Client);
+        Assert.Contains("async download(fileResponse_: string, response: string, options?: RequestOptions): Promise<ApiResponse<200, FileResponse> | UnexpectedResponse> {", Client);
+        Assert.Contains("case 200: return { status: 200, body: fileResponse(__response) };", Client);
     }
 
     /// <summary>The text of one method of the factory.</summary>
@@ -138,7 +138,7 @@ public sealed class RestClientNameTests
     [Fact]
     public void The_Request_Body_Steps_Aside_For_A_Parameter_Named_Body()
     {
-        Assert.Contains("async withBody(body: string, form: string, __body: ItemDto, options?: RequestOptions): Promise<ItemDto> {", Client);
+        Assert.Contains("async withBody(body: string, form: string, __body: ItemDto, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
         Assert.Contains("body: JSON.stringify(__body),", Client);
         Assert.Contains("body: body == null ? undefined : String(body),", Client);
     }

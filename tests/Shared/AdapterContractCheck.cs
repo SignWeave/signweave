@@ -14,7 +14,7 @@ internal static class AdapterContractCheck
     /// </summary>
     public const string Consumer = """
         import { createFilesClient, createPingClient } from "./rest-client";
-        import type { FileResponse, HttpAdapter, HttpRequest, HttpResponse, RequestOptions } from "./runtime/http-adapter";
+        import { ok, type FileResponse, type HttpAdapter, type HttpRequest, type HttpResponse, type RequestOptions } from "./runtime/http-adapter";
         import { createHttpAdapter } from "./runtime/http-client";
 
         // The contract as it was before it had a signal and a body stream (ADR 0026), with the
@@ -102,7 +102,7 @@ internal static class AdapterContractCheck
             await createPingClient(plain).forget("id", { signal });
 
             const files = createFilesClient(shipped);
-            const report: FileResponse = await files.report({ signal });
+            const report: FileResponse = await ok(files.report({ signal }));
             const name: string | undefined = report.fileName;
             const type: string | null = report.contentType;
             const size: number | undefined = report.size;
@@ -126,7 +126,7 @@ internal static class AdapterContractCheck
     public const string CloneCheck = """
         import { cloneLeavesTheBody, handWritten } from "./consumer";
         import { createPingClient } from "./rest-client";
-        import type { HttpAdapter } from "./runtime/http-adapter";
+        import { ok, type HttpAdapter } from "./runtime/http-adapter";
 
         async function main(): Promise<void> {
             console.log("fetch: " + await cloneLeavesTheBody(new Response("body")));
@@ -141,7 +141,7 @@ internal static class AdapterContractCheck
                     return response;
                 },
             };
-            const answer = await createPingClient(peeking).ping();
+            const answer = await ok(createPingClient(peeking).ping());
             console.log(`wrapper: ${seen} / ${JSON.stringify(answer)}`);
 
             // A clone is taken before the body is read: a fetch Response refuses one after.
@@ -161,20 +161,20 @@ internal static class AdapterContractCheck
     /// <summary><c>consumer-vue.ts</c>: the composable hands the client on, options and files included.</summary>
     public const string VueConsumer = """
         import { useFilesClient } from "./composables/useFilesClient";
-        import type { FileResponse } from "./runtime/http-adapter";
+        import { ok, type FileResponse } from "./runtime/http-adapter";
         import { createHttpAdapter } from "./runtime/http-client";
 
         export async function download(signal: AbortSignal): Promise<FileResponse> {
             const { client } = useFilesClient({ adapter: createHttpAdapter({ baseUrl: "" }) });
             await client.value.upload({ file: new Blob() }, { signal });
-            return client.value.report({ signal });
+            return ok(client.value.report({ signal }));
         }
         """;
 
     /// <summary><c>consumer-react.ts</c>: the hook hands the client on, options and files included.</summary>
     public const string ReactConsumer = """
         import { useFilesClient } from "./hooks/useFilesClient";
-        import type { FileResponse, HttpAdapter } from "./runtime/http-adapter";
+        import { ok, type FileResponse, type HttpAdapter } from "./runtime/http-adapter";
         import { createHttpAdapter } from "./runtime/http-client";
 
         const adapter: HttpAdapter = createHttpAdapter({ baseUrl: "" });
@@ -183,7 +183,7 @@ internal static class AdapterContractCheck
             const files = useFilesClient(adapter);
             return async (signal) => {
                 await files.upload({ file: new Blob() }, { signal });
-                return files.report({ signal });
+                return ok(files.report({ signal }));
             };
         }
         """;

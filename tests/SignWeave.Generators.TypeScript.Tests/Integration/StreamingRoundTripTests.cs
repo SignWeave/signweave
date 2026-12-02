@@ -37,13 +37,13 @@ public sealed class StreamingRoundTripTests
         Assert.Contains("readonly feed: restClients.FeedClientWithUrls;", Files.Value.First(f => f.RelativePath == "client.ts").Contents);
         Assert.DoesNotContain("Tick", schema);
         Assert.DoesNotContain("Filter", schema);
-        Assert.Contains("hidden(code?: number, options?: RequestOptions): Promise<void>;", client);
-        Assert.Contains("numbers(options?: RequestOptions): Promise<number[]>;", client);
+        Assert.Contains("hidden(code?: number, options?: RequestOptions): Promise<ApiResponseNoBody<200> | UnexpectedResponse>;", client);
+        Assert.Contains("numbers(options?: RequestOptions): Promise<ApiResponse<200, number[]> | UnexpectedResponse>;", client);
     }
 
     private const string Script = """
         import { createStreamsClient } from "./rest-client";
-        import type { HttpAdapter, HttpResponse } from "./runtime/http-adapter";
+        import { ApiError, ok, type HttpAdapter, type HttpResponse } from "./runtime/http-adapter";
         import { createHttpAdapter } from "./runtime/http-client";
 
         const responses: HttpResponse[] = [];
@@ -65,21 +65,23 @@ public sealed class StreamingRoundTripTests
             try {
                 value = await Promise.race([method(), timeout]);
             } catch (e) {
-                value = "threw " + (e instanceof Error ? `${e.name} ${JSON.stringify((e as { body?: unknown }).body)}` : String(e));
+                // An ApiError of the catch-all arm: its text.
+                const text = e instanceof ApiError && e.response.unexpected ? e.response.body : undefined;
+                value = "threw " + (e instanceof Error ? `${e.name} ${JSON.stringify(text)}` : String(e));
             }
             const response = responses[before] as unknown as Response | undefined;
             console.log(name, JSON.stringify(value ?? null), response?.bodyUsed ?? "no response");
         }
 
         async function main(): Promise<void> {
-            // A method without a result, and its ApiError.
-            await call("hidden", () => api.hidden());
-            await call("hidden 500", () => api.hidden(500));
+            // A method without a body, through ok(), and the ApiError ok() throws (#292).
+            await call("hidden", () => ok(api.hidden()));
+            await call("hidden 500", () => ok(api.hidden(500)));
             // An untyped success, a declared error arm, and the catch-all arm.
             await call("hiddenArm", () => api.hiddenArm());
             await call("hiddenArm 404", () => api.hiddenArm(404));
             await call("hiddenArm 500", () => api.hiddenArm(500));
-            await call("numbers", () => api.numbers());
+            await call("numbers", () => ok(api.numbers()));
         }
 
         // Every stream is let go of: Node ends by itself. The exit stops a run that would not.

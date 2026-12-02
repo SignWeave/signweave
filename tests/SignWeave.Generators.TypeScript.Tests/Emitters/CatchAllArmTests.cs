@@ -111,9 +111,9 @@ public sealed class CatchAllArmTests
         var client = Files.Value.Single(f => f.RelativePath == "rest-client.ts").Contents;
         var runtime = Files.Value.Single(f => f.RelativePath == "runtime/http-adapter.ts").Contents;
 
-        Assert.Contains("| { status: number; body: string; json?: unknown; unexpected: true }", client);
+        Assert.Contains("| UnexpectedResponse", client);
         Assert.Contains("default: return readUnexpected(response);", client);
         Assert.Contains("readUnexpected", client.Split('\n').Single(l => l.StartsWith("import {", StringComparison.Ordinal) && l.Contains("./runtime/http-adapter", StringComparison.Ordinal)));
-        Assert.Contains("export async function readUnexpected(response: HttpResponse): Promise<{ status: number; body: string; json?: unknown; unexpected: true }> {", runtime);
+        Assert.Contains("export async function readUnexpected(response: HttpResponse): Promise<UnexpectedResponse> {", runtime);
     }
 }

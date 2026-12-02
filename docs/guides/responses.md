@@ -39,12 +39,12 @@ public async Task<Results<Created<Note>, ValidationProblem>> Create(NoteDraft dr
 
 The controller is under `[Authorize]`, so every operation also has a 401 arm that no action declares ([where arms come from](../reference/responses.md)).
 
-## One arm or several
+## What a method returns
 
-- **An operation with exactly one success form and no other arm** returns its body and throws for a status that is not 2xx: `Promise<ServiceStatus>`, `Task<ServiceStatus>`. [Getting started](../getting-started.md) shows that case.
-- **Every other operation** returns a result that carries the status: one with several arms, one whose only arm is an error status, and one whose only arm has several bodies. It does not throw for a status; only for a failure without a response, such as a network error or an abort. The rule is in [What a REST method returns](../reference/responses.md#what-a-rest-method-returns).
+- **TypeScript, Vue, React:** every method returns a result that carries the status, also one with a single arm. It does not throw for a status. It throws only for a failure without a response, such as a network error or an abort. To get just the body, or an error, pass the call to `ok()` ([below](#the-value-or-an-error)).
+- **.NET:** an operation with exactly one success form and no other arm returns its body and throws for a status that is not 2xx (`Task<ServiceStatus>`). Every other operation returns a result. [Getting started](../getting-started.md#net) shows the first case.
 
-`Get` above has three arms (200, 404, and 401 from `[Authorize]`), so it is the second kind.
+The rule is in [What a REST method returns](../reference/responses.md#what-a-rest-method-returns). `Get` above has three arms: 200, 404, and 401 from `[Authorize]`.
 
 ## TypeScript, Vue, React
 
@@ -92,6 +92,67 @@ export async function addNote(notes: NotesClient, title: string): Promise<Note |
 ```
 
 `{ title, color: "yellow" }` is a `NoteDraft`: `text` and `color` have defaults in the backend, so a request may leave them out, and the enum is the string the server's converter writes.
+
+### The value or an error
+
+Often a caller wants the body of a success and nothing else. `ok()` takes the call and gives its success body. Every other arm becomes an `ApiError`:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#ok -->
+```ts
+import { ok } from "./generated/runtime/http-adapter";
+
+export async function noteTitle(notes: NotesClient, id: number): Promise<string> {
+    const note = await ok(notes.get(id));       // Note; a 404, a 401 or any other status throws an ApiError
+    return note.title;
+}
+```
+
+- **Success is a declared arm with a 2xx status.** With several success arms the type is the union of their bodies. An arm without a body gives `undefined`.
+- **The catch-all arm always throws,** also with a 2xx status: nothing says what its body is.
+- **An action that says nothing about its success** (`IActionResult` or `IResult` without an annotation for it, warning `SW2006`) succeeds with any 2xx status. `ok()` gives its body as `unknown`, and `undefined` for a 204 ([A body nobody declares](../reference/responses.md#a-body-nobody-declares)).
+- **The type comes from the call.** There is no type argument to write, so `queryFn: () => ok(client.rest.notes.get(id))` works as it is.
+- **A new error arm changes nothing here.** When the backend adds a 404 or a global arm, the body's type stays the same.
+
+`expect()` keeps the arms of the statuses you name and throws an `ApiError` for every other arm:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#expect -->
+```ts
+import { expect } from "./generated/runtime/http-adapter";
+
+export async function noteOrNothing(notes: NotesClient, id: number): Promise<Note | undefined> {
+    const result = await expect(notes.get(id), 200, 404);   // a 401 or any other status throws an ApiError
+    return result.status === 200 ? result.body : undefined;
+}
+```
+
+- **Only a declared status can be named.** `expect(notes.get(id), 200, 500)` does not compile, because `Get` has no 500 arm. For an action that says nothing about its success, any 2xx status can be named, and only the ones you name get through.
+- **The catch-all arm always throws,** whatever its status.
+- `expect` is a common name in test frameworks. Where both are imported, rename one: `import { expect as expectStatus } from …`.
+
+An `ApiError` has the `status` and the arm that arrived as `response`: a declared arm with its typed body, or the catch-all arm with the text. `isErrorOf` checks that an error is an `ApiError` and types `response` with the arms of one method:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#api-error -->
+```ts
+import { isErrorOf } from "./generated/runtime/http-adapter";
+
+export async function titleOrReason(notes: NotesClient, id: number): Promise<string> {
+    try {
+        return await noteTitle(notes, id);
+    } catch (e) {
+        if (!isErrorOf<typeof notes.get>(e)) throw e;   // no response at all: the network, an abort
+        const response = e.response;                    // the arm that arrived
+        if (response.unexpected) return `HTTP ${response.status}: ${response.body}`;
+        if (response.status === 404) return response.body?.title ?? "Not found";   // ProblemDetails
+        return "Sign in first.";                         // 401
+    }
+}
+```
+
+- **`isErrorOf` cannot see which call threw.** It only checks the error's class. Use it where one call can have thrown.
+- **`ApiError<ResponseOf<typeof notes.get>>`** is the same type, written out.
+- The client entry point (`client.ts`, `use<Root>Client.ts`) exports `ok`, `expect`, `isErrorOf` and `ApiError` as well. The decision is [ADR 0040](../adr/0040-results-and-helpers-typescript.md).
+
+### Vue and React
 
 The Vue composables and the React hooks hand out this same client (`client.value.get(id)` in Vue), so the code is the same.
 
@@ -220,7 +281,7 @@ public sealed class ReportsController : ControllerBase
 }
 ```
 
-`Get` declares one response itself. With the global 500 it has two arms, so it returns a result:
+`Get` declares one response itself. With the global 500 it has two arms, so the .NET method returns a result as well:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#global-arm -->
 ```ts

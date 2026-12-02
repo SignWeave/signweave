@@ -111,7 +111,7 @@ public sealed class EnumUrlValueTests
     [Fact]
     public void A_Parameter_Named_Like_A_Lookup_Steps_Aside()
     {
-        Assert.Contains("named(__ShapeMemberNames_: Shape, __ShapeMemberNumbers_: Shape, options?: RequestOptions): Promise<Item>;", Client);
+        Assert.Contains("named(__ShapeMemberNames_: Shape, __ShapeMemberNumbers_: Shape, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
         Assert.Contains("__ShapeMemberNames: __ShapeMemberNames_ == null ? undefined : __ShapeMemberNames.get(__ShapeMemberNames_) ?? String(__ShapeMemberNames_),", Client);
     }
 

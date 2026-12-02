@@ -12,7 +12,7 @@ namespace SignWeave.Generators.TypeScript.Tests.Integration;
 /// </summary>
 public sealed class MixedUntypedRoundTripTests
 {
-    private const string CatchAll = " | { status: number; body: string; json?: unknown; unexpected: true }>;";
+    private const string CatchAll = " | UnexpectedResponse>;";
 
     private static readonly Lazy<IReadOnlyList<EmittedFile>> Files = new(() => RecordedRequests.Generate(InlineBackend.Compile(InlineBackends.MixedUntyped)));
 
@@ -21,8 +21,8 @@ public sealed class MixedUntypedRoundTripTests
     [Fact]
     public void The_Arm_Has_An_Unknown_Body_That_May_Be_Absent()
     {
-        Assert.Contains("alone(id: number, options?: RequestOptions): Promise<{ status: 200; body?: unknown; unexpected?: false }" + CatchAll, Client, StringComparison.Ordinal);
-        Assert.Contains("next(id: number, options?: RequestOptions): Promise<{ status: 200; body?: unknown; unexpected?: false } | { status: 404; unexpected?: false }" + CatchAll, Client, StringComparison.Ordinal);
+        Assert.Contains("alone(id: number, options?: RequestOptions): Promise<ApiResponseOptionalBody<200, unknown>" + CatchAll, Client, StringComparison.Ordinal);
+        Assert.Contains("next(id: number, options?: RequestOptions): Promise<ApiResponseOptionalBody<200, unknown> | ApiResponseNoBody<404>" + CatchAll, Client, StringComparison.Ordinal);
     }
 
     // The shipped adapter against the backend on a local port: an empty body is read as the

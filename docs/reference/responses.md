@@ -6,17 +6,23 @@ What a generated REST method returns, and where its response arms come from: the
 
 ## What a REST method returns
 
-An operation's result is built from its response arms: the statuses it declares, each with the body that may come with it.
+An operation's result is built from its response arms: the statuses it declares, each with the body that may come with it. The other sections of this page say where arms come from; this section says what a method returns from them.
 
-**The rule: a method returns its body itself only when the operation has exactly one success form and no other arm, where a file counts as the form of its arm.** Every other method returns a result. The other sections of this page say where arms come from; this rule decides what the method returns from them.
+**TypeScript, Vue, React: every method returns a result** (ADR 0013, [ADR 0040](../adr/0040-results-and-helpers-typescript.md)). The result is the union of the declared arms and the catch-all arm. The method does not throw for a status. A method with one success arm returns `Promise<ApiResponse<200, Order> | UnexpectedResponse>`, not `Promise<Order>`. Any other status, also another 2xx, arrives in the catch-all arm. [Taking a result apart](#taking-a-result-apart-typescript) shows how to get just the body.
 
-- **Exactly one success form, no other arm:** the method returns the body itself (`Promise<Order>`, `Task<Order>`), or nothing where the arm has no body. An arm with a file is read as a file whatever else it declares, so a file next to a JSON body is still `Promise<FileResponse>`, `Task<FileResponse>`. A status that is not 2xx throws: an `ApiError` with `status` and `body` in TypeScript, an `HttpRequestException` in .NET.
-- **Anything else:** the method returns a status-discriminated result and does not throw for a status (ADR 0013). That is the case for:
+**.NET: a method returns its body itself only when the operation has exactly one success form and no other arm, where a file counts as the form of its arm.** Every other method returns a result.
+
+- **Exactly one success form, no other arm:** the .NET method returns the body itself (`Task<Order>`), or nothing where the arm has no body. An arm with a file is read as a file whatever else it declares, so a file next to a JSON body is still `Task<FileResponse>`. A status that is not 2xx throws an `HttpRequestException`.
+- **Anything else:** the method returns a status-discriminated result and does not throw for a status. That is the case for:
   - several arms: a `Results<Ok<T>, NotFound>` return type, two success statuses (200 and 201), an operation behind `[Authorize]` (it has a 401 arm, see below), an operation of an `[ApiController]` whose request is validated (it has a 400 arm, see below), and every operation once the backend declares global arms;
   - one arm that is an error status (`NotFoundResult Gone() => NotFound()`): a bare value would throw on every call (ADR 0013, amendment);
   - one success arm with several bodies and no file (`Results<Ok<Shelf>, Ok<Crate>>` without any other arm): the result tells the forms apart by `kind` where a client can ([An arm with several bodies](#an-arm-with-several-bodies); ADR 0038, addendum).
+
+For both families:
+
 - **Every other status** arrives in the catch-all arm, with the response's text.
-- A failure that is no response still throws: a network error, an abort.
+- **A failure that is no response still throws:** a network error, an abort.
+- **A success body that breaks its declared shape throws as well:** a missing body, or a JSON `null` where none is allowed ([below](#a-response-that-may-be-null)).
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Backend/Notebook.cs#get-note -->
 ```csharp
@@ -74,6 +80,52 @@ public static async Task<Note?> FindNoteAsync(INotebookClient client, int id)
 
 In .NET the result is an abstract record `<Resource><Action>Result` with one nested record per status, named after the status (`Ok`, `Created`, `Accepted`, `NoContent`, `BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `UnprocessableEntity`, `InternalServerError`, and `Status418` for any other), and `Unexpected(int Status, string Body)`.
 
+## Taking a result apart (TypeScript)
+
+### The arms have names
+
+Each arm of a TypeScript result is one of these object types of `runtime/http-adapter.ts`. A hover or an error message shows the name, not the expanded object:
+
+<!-- illustration: an excerpt of generated types -->
+```ts
+get(id: number, options?: RequestOptions): Promise<ApiResponse<200, Note> | ApiResponseOptionalBody<404, ProblemDetails> | ApiResponseNoBody<401> | UnexpectedResponse>;
+```
+
+| Type | Members | For |
+|---|---|---|
+| `ApiResponse<S, B>` | `status: S; body: B; unexpected?: false` | a body that is always there, a file (`ApiResponse<200, FileResponse>`) |
+| `ApiResponseOptionalBody<S, B>` | `status: S; body?: B; unexpected?: false` | an error arm (ADR 0027), an optional body, a body of no declared type (`B` is `unknown`) |
+| `ApiResponseNoBody<S>` | `status: S; unexpected?: false` | an arm without a body |
+| `ApiResponseWithKind<S, K, B>` | `status: S; kind: K; body: B; unexpected?: false` | one form of a status with several bodies ([below](#an-arm-with-several-bodies)) |
+| `ApiResponseWithoutKind<S>` | `status: S; kind?: undefined; body?: undefined; unexpected?: false` | such a status, answered without a body |
+| `ApiResponseNullWithoutKind<S>` | `status: S; kind?: undefined; body: null; unexpected?: false` | such a success status, answered with `null` |
+| `UnexpectedResponse` | `status: number; body: string; json?: unknown; unexpected: true` | the catch-all arm |
+
+- **They are plain object types** (type aliases, not interfaces). `r.status`, `r.body`, `r.kind` and `r.unexpected` narrow as before. An arm can be written by hand (`{ status: 200, body: note }`). A result still fits where an index signature is expected, such as `Record<string, unknown>`.
+- **`ResponseOf<F>`** is the result of a method: `ResponseOf<typeof client.rest.notes.get>`.
+- The runtime also has the types the helpers are typed with: `DeclaredResponse` (any declared arm), `AnyApiResponse` (any arm), `DeclaredStatus<R>` and `SuccessBody<R>`. The entry points do not export them, because a call resolves them. Import them from `runtime/http-adapter.ts` if you need one.
+
+### `ok()`, `expect()` and `ApiError`
+
+The runtime has two helpers that take a call and give part of its result. Both throw an `ApiError` for every arm they do not give. The guide shows them in [The value or an error](../guides/responses.md#the-value-or-an-error).
+
+- **`ok(call)`** gives the body of a success. Success is a declared arm with a 2xx status. With several success arms the type is the union of their bodies; an arm without a body gives `undefined`.
+- **`expect(call, ...statuses)`** gives the declared arms of the statuses named. You name at least one status. A status the operation does not declare is a compile error at the call site.
+- **The catch-all arm always throws** from both, also with a 2xx status: nothing says what its body is.
+- **What the call itself throws** (a network failure, an abort) is thrown as it is.
+
+`ApiError` is the error they throw:
+
+- **`status`** is the response's status, and **`response`** is the arm that arrived: a declared arm with its `kind` and typed body, or the catch-all arm with the text in `response.body` and the parsed JSON in `response.json`.
+- **The message** is `HTTP <status>`, the name `"ApiError"`. `new ApiError(response)` builds one.
+- **`ApiError<ResponseOf<typeof client.rest.notes.get>>`** types `response` with the arms of one method. `e instanceof ApiError` gives `ApiError<AnyApiResponse>`.
+- **`isErrorOf<typeof client.rest.notes.get>(e)`** checks that `e` is an `ApiError` and gives it that type. It cannot check which call threw: use it where one call can have thrown.
+- **Two generated clients in one application** each have their own copy of the runtime. An `ApiError` of one is still an `ApiError` for the other. `instanceof ApiError` and `isErrorOf` look for a mark (`Symbol.for("SignWeave.ApiError")`), not for the class of one copy.
+- **`structuredClone` or `postMessage` of an `ApiError`** gives a plain `Error`: the name is `"Error"`, the message stays, and `status` and `response` are lost. `JSON.stringify` keeps `name`, `status` and `response`, but not the message.
+- **An unhandled `ApiError` prints its `response`.** Node prints a rejection that nobody handles with the error's members, so the response body ends up in the log. Catch the error where a body may hold data that must not be logged.
+
+`ok`, `expect`, `isErrorOf`, `ApiError` and the types are exported by `runtime/http-adapter.ts` and by the entry point of each target: `client.ts`, `composables/use<Root>Client.ts`, `hooks/use<Root>Client.ts` ([ADR 0040](../adr/0040-results-and-helpers-typescript.md)).
+
 ## A `string` response
 
 A controller writes a `string` in two ways, and the request can decide which:
@@ -123,31 +175,30 @@ An action that finds nothing often returns `null`. What the server then writes d
 
 <!-- illustration: an excerpt of generated types -->
 ```ts
-find(id: number, options?: RequestOptions): Promise<Item | null>;
-typed(id: number, options?: RequestOptions): Promise<Item | null>;
+find(id: number, options?: RequestOptions): Promise<ApiResponse<200, Item | null> | UnexpectedResponse>;
+typed(id: number, options?: RequestOptions): Promise<ApiResponse<200, Item | null> | UnexpectedResponse>;
 ```
 
 - **May be null** is a nullable value type (`int?`), an annotated reference type (`Item?`, `string?`, `List<Item>?`), and a reference type of code that is compiled without nullable annotations: nothing says that such a reference is never null. It is read through `Task<>`, `ValueTask<>`, `ActionResult<>` and the typed results, for every body type.
 - **An annotation cannot say it.** `[ProducesResponseType<Item>(200)]` on an `IActionResult` names a type and nothing about null, so that body is not nullable. An annotation without a type takes the declared return type, nullable as it is.
-- **In a result with several arms** the 204 of MVC is the `null` of the 200 arm: `{ status: 200, body: null }`, `Ok(null)`. Not where the operation declares a 204 of its own.
+- **In a result** the 204 of MVC is the `null` of the 200 arm: `{ status: 200, body: null }`, `Ok(null)`. Not where the operation declares a 204 of its own.
 - **Where the return type may not be null, a response without the declared body is an error that says what arrived:** `The response has status 204 and no body, where the operation declares one.`, or `The response is the JSON null, where the operation declares a body that is not nullable.` TypeScript throws a `SyntaxError` for the first and a `TypeError` for the second, .NET a `JsonException` and an `InvalidOperationException`.
 - **A `string`:** an empty 200 is the empty string, nullable or not, because that is how a server writes `""` as text. So a backend without the no-content formatter cannot tell a null string from an empty one in `text/plain`, and neither can a client; with it, null is 204 and arrives as `null`.
 - **Optional and nullable are two things:** a body that may be absent because a second result has none (`Results<Ok<Item>, Ok>`) is `Item | undefined`, as before.
 
 ## A body nobody declares
 
-An action that returns `IActionResult`, `ActionResult` or `IResult` without a success annotation, or a result class that carries a value (`OkObjectResult`, `CreatedResult`, `BadRequestObjectResult`), says nothing about the body it writes (warning `SW2006`). The client hands that body out untyped, as it arrives ([ADR 0019, addendum](../adr/0019-response-annotations.md)):
+An action that returns `IActionResult`, `ActionResult` or `IResult` without a success annotation, or a result class that carries a value (`OkObjectResult`, `CreatedResult`, `BadRequestObjectResult`), says nothing about the body it writes (warning `SW2006`). The client hands that body out untyped, as it arrives ([ADR 0019, addendum](../adr/0019-response-annotations.md)).
+
+**Any 2xx status is the success** when nothing says the status either: `IActionResult`, `ActionResult`, `IResult`, and a result class whose status only the action knows (`ObjectResult`, `JsonResult`, `ContentResult`, `StatusCodeResult`). The TypeScript, Vue and React clients take every 2xx status as that arm, with the status that arrived ([ADR 0040](../adr/0040-results-and-helpers-typescript.md)). Its status is `SuccessStatus`, the union of the numbers 200 to 299. The arms of declared error statuses keep their exact statuses. Once `r.unexpected` is ruled out, `r.status === 404` still narrows to the 404 arm. A status outside 2xx that nothing declares is still the catch-all arm. For these actions the .NET client still expects 200. A result class that says its status (`OkObjectResult`: 200, `CreatedResult`: 201, `AcceptedResult`: 202) keeps that status, in every client.
 
 <!-- illustration: an excerpt of generated types -->
 ```ts
-export(options?: RequestOptions): Promise<unknown>;                    // the only arm: the body itself
-expire(options?: RequestOptions): Promise<
-    | { status: 200; body?: unknown; unexpected?: false }
-    | { status: 401; unexpected?: false }
-    | { status: number; body: string; json?: unknown; unexpected: true }>;
+export(options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus, unknown> | UnexpectedResponse>;
+expire(options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus, unknown> | ApiResponseNoBody<401> | UnexpectedResponse>;
 ```
 
-In .NET the method returns `Task<object?>`, or the case has `object? Value` (`Ok(object? Value)`). What the value is depends on the response's content type:
+`ok()` gives such a body as `unknown`, and `undefined` for a 204. `expect()` takes any 2xx status for such an operation (`expect(call, 204)`), next to the statuses it declares, and lets through only the ones named. It checks the status at run time only: the arm it returns still has the type `SuccessStatus` as its `status`, also for `expect(call, 204)`. In .NET the method returns `Task<object?>`, or the case has `object? Value` (`Ok(object? Value)`). What the value is depends on the response's content type:
 
 | The response | TypeScript | .NET |
 |---|---|---|
@@ -209,7 +260,7 @@ onUnmounted(() => events?.close());
 - **Detected** from the signature and the attributes: a `ServerSentEventsResult<T>` return type (`TypedResults.ServerSentEvents`), also in a `Task`, a `ValueTask` or a `Results<…>` (the whole operation, not one arm), and `text/event-stream` named by `[Produces]` or `[ProducesResponseType]` on the action or its controller, whatever type the annotation names.
 - **Only what forms the URL is kept:** the route values and the query parameters. The body, the form, the header parameters and the responses are none of a client's business, so a type only they use is not generated. A controller whose actions all stream still has a client, with URL members only.
 - **Not detected:** an action that only its code makes a stream, a `Task` that sets `Response.ContentType` and writes to `Response.Body`. It is generated (a method without a result), with no warning. Declare `[Produces("text/event-stream")]` on it to get a `url` member and the warning instead.
-- **An event stream is never read where a client has a choice:** a method without a result lets go of it, an untyped body is `undefined` (`null`), and on a status the operation does not declare the catch-all arm, and in TypeScript an `ApiError`, have an empty body text. In .NET the catch-all case does so for an operation sent with `ResponseHeadersRead` (one with a file or an untyped body).
+- **An event stream is never read where a client has a choice:** a method without a result lets go of it, an untyped body is `undefined` (`null`), and on a status the operation does not declare the catch-all arm has an empty body text. In .NET the catch-all case does so for an operation sent with `ResponseHeadersRead` (one with a file or an untyped body).
 - **`IAsyncEnumerable<T>`** is no stream on the wire: MVC writes it as one JSON array, which the client reads as a list.
 - **An undetected stream called through the .NET client in a loop is slow:** after the response is disposed, `SocketsHttpHandler` drains what the server still sends for up to its drain timeout (`ResponseDrainTimeout`, 2 seconds by default) before it closes the connection, and that connection is not free meanwhile; where few connections per server are allowed (`MaxConnectionsPerServer`), a further call can wait that long.
 
@@ -228,7 +279,7 @@ The authentication/authorization middleware answers before your action runs, so 
 - **403 (no body):** added as well when there is an authorization requirement: a `Policy`, `Roles`, a custom `AuthorizeAttribute` subclass or `IAuthorizeData` attribute, or an attribute with `IAuthorizationRequirementData`. `[Authorize]` alone, or with only `AuthenticationSchemes`, can't produce a 403.
 - **`[AllowAnonymous]`:** anywhere, it removes both.
 - **Merging:** derived arms merge with your own arms of the same status. A `ForbidHttpResult` in the handler and a derived 403 become one arm.
-- **Single-response endpoints become results:** an endpoint that used to return a bare `T` now returns a status-discriminated result, so callers handle 401 explicitly instead of catching an exception.
+- **The 401 is an arm:** callers handle it like any other status. In .NET an endpoint with one success form then returns a result instead of its body, so the 401 is no exception.
 - **Anonymous operations:** an operation that gets no derived 401 is anonymous, and its TypeScript requests say so (`operation.anonymous`). The shipped adapter's `onUnauthorized` is not called for it: a 401 the action answers itself, a wrong password on a sign-in, reaches the caller as that action's 401 arm ([Anonymous operations](http-adapter.md#anonymous-operations)). The model has this decision as `RestOperation.Authorization`; the arms are derived from it.
 
 SignalR hubs are not covered here; see [Hub clients](hub-clients.md#what-is-read-from-a-hub).
@@ -266,10 +317,7 @@ A controller with `[ApiController]` answers a request that model binding refuses
 
 <!-- illustration: an excerpt of generated types -->
 ```ts
-place(body: PlaceOrderRequest): Promise<
-    | { status: 200; body: Order; unexpected?: false }
-    | { status: 400; body?: ValidationProblemDetails; unexpected?: false }
-    | { status: number; body: string; json?: unknown; unexpected: true }>;
+place(body: PlaceOrderRequest): Promise<ApiResponse<200, Order> | ApiResponseOptionalBody<400, ValidationProblemDetails> | UnexpectedResponse>;
 ```
 
 In .NET the result has the case `BadRequest(ValidationProblemDetails? Value)`. `body.errors` (`Value.Errors`) has the messages per field.
@@ -279,9 +327,9 @@ In .NET the result has the case `BadRequest(ValidationProblemDetails? Value)`. `
   - a query object;
   - a `string` from the query or a header that may not be null and has no default value: the framework requires it and refuses an empty or blank one;
   - anything with a validation attribute (`[Range]`, `[StringLength]`, …) or `[BindRequired]`, wherever it is read from.
-- **Not for a value that is only converted from text:** a number, a flag, an enum, a `Guid` or a date in the route or the query, and a `string` of the route. The server answers `GET /orders/abc` for `Get(int id)` with the same 400, but a typed client sends a number there, so a wrong value is a bug of the caller. That 400 is no arm: a method with one arm throws for it, and a result with several arms has it in the catch-all arm. `responses.invalidModelState: all` makes it an arm as well.
+- **Not for a value that is only converted from text:** a number, a flag, an enum, a `Guid` or a date in the route or the query, and a `string` of the route. The server answers `GET /orders/abc` for `Get(int id)` with the same 400, but a typed client sends a number there, so a wrong value is a bug of the caller. That 400 is no arm: a result has it in the catch-all arm, and a .NET method that returns its body throws for it. `responses.invalidModelState: all` makes it an arm as well.
 - **Without `[ApiController]`** there is no such response and no arm.
-- **Single-response operations become results,** as with `[Authorize]`: `Promise<Order>` becomes the result above, and the method no longer throws for a status.
+- **In .NET, single-response operations become results,** as with `[Authorize]`: `Task<Order>` becomes a result, and the method no longer throws for a status.
 - **Another arm for 400 shares the status:**
   - an arm of the action without a body (`BadRequest`): one arm, whose `ValidationProblemDetails` body is optional;
   - an arm of the action with a `ProblemDetails` body (`ValidationProblem`, `BadRequest<ProblemDetails>`, `[ProducesResponseType(400)]`): it stays as declared, since it describes the framework's response as well;
@@ -388,11 +436,14 @@ Member names are compared whatever their case.
 <!-- illustration: an excerpt of generated types -->
 ```ts
 get(id: number): Promise<
-    | { status: 404; kind: "ProblemDetails"; body: ProblemDetails; unexpected?: false }
-    | { status: 404; kind: "ErrorInfo"; body: ErrorInfo; unexpected?: false }
-    | { status: 404; kind?: undefined; body?: undefined; unexpected?: false }
-    | { status: number; body: string; json?: unknown; unexpected: true }>;
+    | ApiResponse<200, Order>
+    | ApiResponseWithKind<404, "ProblemDetails", ProblemDetails>
+    | ApiResponseWithKind<404, "ErrorInfo", ErrorInfo>
+    | ApiResponseWithoutKind<404>
+    | UnexpectedResponse>;
 ```
+
+The interfaces are listed in [The arms have names](#the-arms-have-names). With `expect(call, 404)` the result keeps all three 404 arms, and `kind` still tells them apart.
 
 In .NET the case of the status has one member per form, named after its type, and the one that arrived is set:
 
@@ -420,8 +471,8 @@ public sealed record NotFound(ProblemDetails? ProblemDetails = null, ErrorInfo? 
   ```
 
   Build the same options where you deserialize such a value (`value.Deserialize<ErrorInfo>(options)`).
-- **A success body that may be `null`** is split as well. The JSON `null`, an empty body and the 204 MVC answers for a null value are none of the forms: they arrive as the arm without a kind, `{ status: 200; kind?: undefined; body: null }` in TypeScript, the case with every member null in .NET.
-- **A method never returns several forms as its body itself:** an operation whose only arm is a success with several bodies returns a result ([What a REST method returns](#what-a-rest-method-returns)), so its forms have a place for their kind.
+- **A success body that may be `null`** is split as well. The JSON `null`, an empty body and the 204 MVC answers for a null value are none of the forms: they arrive as the arm without a kind, `ApiResponseNullWithoutKind<200>` in TypeScript, the case with every member null in .NET. `ok()` gives the union of the forms' bodies and `null`, without the kind.
+- **A .NET method never returns several forms as its body itself:** an operation whose only arm is a success with several bodies returns a result ([What a REST method returns](#what-a-rest-method-returns)), so its forms have a place for their kind.
 - **Not split, with `SW2004` and its reason:** an arm with a file among its bodies, which is read as a file.
 
 ## One error body for the whole API
@@ -476,9 +527,8 @@ public static class Startup
   - **A text among the bodies** is read by the response's content type: JSON is parsed, so a JSON string is the string without its quotes, and any other content type is the text as it is. `BadRequest("…")` behind `ActionResult<T>` is `text/plain` unless the request accepts JSON only ([above](#a-string-response)).
   - An action under `[Authorize]` that answers 401 or 403 itself without a body (`UnauthorizedHttpResult`, `ForbidHttpResult`) shares the arm of the middleware's 401 or 403, which has the global body. An anonymous operation's own 401 or 403 stays as declared: the middleware never answers it with one.
 - **A global 400 next to the 400 of model validation is one arm with either body:** an operation whose request `[ApiController]` validates ([above](#400-from-model-validation)) answers 400 with the global type or with a `ValidationProblemDetails`. A client tells them apart where it can ([below](#an-arm-with-several-bodies)): by the `errors` the validation problem always has, where the global type is closed, or by its content type. Where the action declares a 400 of its own as well, the arm has all three bodies. Every other operation, and every operation of a backend that turns the validation response off or replaces it, has the global type alone.
-- **Every operation then returns a status-discriminated result, never a bare value.** An operation that returned `Promise<Order>` / `Task<Order>` and threw on an error status returns a result with a 200 arm and the global arms. A global 401 or 403 alone does not have this effect.
+- **In .NET every operation then returns a result, never a bare value.** An operation that returned `Task<Order>` and threw on an error status returns a result with a 200 arm and the global arms. A global 401 or 403 alone does not have this effect. In TypeScript the global arms join the result, and `ok()` still gives the same body.
 - **Detected where it is written:** in the options lambda of `AddControllers`, `AddControllersWithViews`, `AddMvc`, `AddMvcOptions` or `Configure<MvcOptions>`, also in a helper method the lambda calls, with a constant status; `Filters.Insert` is read like `Filters.Add`. A filter SignWeave finds but cannot read is warning `SW2009`, for example one built elsewhere, or a subclass of the attribute that takes anything but a type and a status. Not followed, without a warning: a method group (`AddControllers(Configure)`) and a helper of a helper. A condition around the call is not evaluated: the filter counts as added.
-- **A type named `ApiError`** clashes with the TypeScript runtime's own `ApiError` (see [Name collisions](configuration.md#name-collisions)); name it otherwise or use `[ClientRename]`.
 
 If the backend declares it in a way SignWeave cannot see, or not at all, say the same in `signweave.yaml`. The key replaces the detection, and an empty list declares that there is none:
 
@@ -515,9 +565,9 @@ public IActionResult Delete(Guid id) => ...;
   - **A collection of another shape over the same element:** `ActionResult<IEnumerable<Item>>` with `typeof(List<Item>)`, an array next to a list, a set, `IReadOnlyList<T>`, `ICollection<T>`; a dictionary of another shape over the same key and value. A nullable return type (`ActionResult<Item?>`) next to `typeof(Item)` as well.
   - **A declared `object`** (also `dynamic`, `Task<object>`): it says nothing about the body, so the annotation says it, as for `IActionResult`. The other way round, an annotation of `typeof(object)` next to a declared type says nothing either: the declared type is the body. `JsonElement` and `JsonNode`, which the model types as the same any-type, are treated alike.
   - **A structurally identical type:** `ActionResult<Product>` with `typeof(ProductDto)` where both have the same members the server writes, by wire name in any order (a `[JsonPropertyName]` counts as the name), each of the same form, recursively, with the same nullability, the same optionality on the wire and the same enum format (a converter on a member counts); inherited members count, a record and a class may be identical; neither may be polymorphic or have extension data; a generic type only with another use of the same definition. A type only the return type names is then not generated.
-  - **Everything else is two forms**, told apart as any arm with several bodies ([below](#an-arm-with-several-bodies)): by `kind`, or as an untagged union with `SW2004` (and a `JsonElement` in .NET) where nothing tells them apart. A method whose only arm is such a success returns a result instead of its body.
+  - **Everything else is two forms**, told apart as any arm with several bodies ([below](#an-arm-with-several-bodies)): by `kind`, or as an untagged union with `SW2004` (and a `JsonElement` in .NET) where nothing tells them apart. A .NET method whose only arm is such a success returns a result instead of its body.
 - **Untyped annotations:** a success status takes the declared return type. An error status takes `[ProducesErrorResponseType]`, otherwise `ProblemDetails` under `[ApiController]`.
-- **Untyped results:** `IActionResult`, `ActionResult` and `IResult` say nothing about success, so the client expects status 200 and hands out its body untyped ([A body nobody declares](#a-body-nobody-declares), warning `SW2006`). An annotation for a success status replaces that 200: with `[ProducesResponseType<ItemDto>(201)]` the result has a 201 arm and no 200 arm. Annotations for error statuses alone leave it, and the warning.
+- **Untyped results:** `IActionResult`, `ActionResult` and `IResult` say nothing about success. The TypeScript, Vue and React clients take any 2xx status as the success, the .NET client expects status 200, and both hand out its body untyped ([A body nobody declares](#a-body-nobody-declares), warning `SW2006`). An annotation for a success status replaces that success: with `[ProducesResponseType<ItemDto>(201)]` the result has a 201 arm and no 200 arm. Annotations for error statuses alone leave it, and the warning.
 - **A concrete MVC result class as the return type** is read for what the class fixes, never as a body of its own type:
   - **A fixed status and no value** (`OkResult`, `NoContentResult`, `EmptyResult`, `NotFoundResult`, `ConflictResult`, …): that status without a body. For an error status under `[ApiController]` the body is an optional `ProblemDetails`, which the framework writes into such a result.
   - **A fixed status and a value the action hands it** (`OkObjectResult`, `CreatedResult`, `CreatedAtActionResult`, `AcceptedResult`, `NotFoundObjectResult`, …): that status, with the value as an untyped body ([A body nobody declares](#a-body-nobody-declares), #241, #267): `body?: unknown` in TypeScript, `object? Value` in .NET, the parsed JSON, the text or a file, for a success status (`CreatedResult`) as for an error status (`BadRequestObjectResult`, `NotFoundObjectResult`, `ConflictObjectResult`, …). Warning `SW2006` reports it until an annotation declares it: `[ProducesResponseType<ItemDto>(201)]` on a `CreatedResult`.

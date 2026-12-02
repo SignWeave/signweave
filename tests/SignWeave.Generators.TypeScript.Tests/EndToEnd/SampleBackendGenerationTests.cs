@@ -145,15 +145,15 @@ public sealed class SampleBackendGenerationTests
 
         // ItemsController.Get returns Results<Ok<ItemDto>, NotFound<ProblemDetails>, BadRequest<string>>
         Assert.Contains("export interface ItemsClient {", client);
-        Assert.Contains("{ status: 200; body: ItemDto; unexpected?: false }", client);
+        Assert.Contains("ApiResponse<200, ItemDto>", client);
         // Error arms have an optional body (ADR 0027): a proxy may answer the status without the JSON.
-        Assert.Contains("{ status: 404; body?: ProblemDetails; unexpected?: false }", client);
-        Assert.Contains("{ status: 400; body?: string; unexpected?: false }", client);
+        Assert.Contains("ApiResponseOptionalBody<404, ProblemDetails>", client);
+        Assert.Contains("ApiResponseOptionalBody<400, string>", client);
         // ItemsController.Create returns Results<Created<ItemDto>, ValidationProblem, Conflict<ProblemDetails>>
-        Assert.Contains("{ status: 400; body?: HttpValidationProblemDetails; unexpected?: false }", client);
-        Assert.Contains("{ status: 409; body?: ProblemDetails; unexpected?: false }", client);
+        Assert.Contains("ApiResponseOptionalBody<400, HttpValidationProblemDetails>", client);
+        Assert.Contains("ApiResponseOptionalBody<409, ProblemDetails>", client);
         // catch-all always present
-        Assert.Contains("{ status: number; body: string; json?: unknown; unexpected: true }", client);
+        Assert.Contains("UnexpectedResponse", client);
         // switch present in factory
         Assert.Contains("switch (response.status)", client);
     }

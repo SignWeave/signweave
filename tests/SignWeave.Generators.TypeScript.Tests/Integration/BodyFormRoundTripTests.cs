@@ -169,7 +169,7 @@ public sealed class BodyFormRoundTripTests
         await using var backend = await InlineBackend.HostAsync(Backend);
 
         Assert.Contains(
-            "get(id: number, options?: RequestOptions): Promise<{ status: 200; kind: \"number[]\"; body: number[]; unexpected?: false } | { status: 200; kind: \"Shelf\"; body: Shelf; unexpected?: false } | { status: 200; kind: \"Crate\"; body: Crate; unexpected?: false } | { status: 404; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;",
+            "get(id: number, options?: RequestOptions): Promise<ApiResponseWithKind<200, \"number[]\", number[]> | ApiResponseWithKind<200, \"Shelf\", Shelf> | ApiResponseWithKind<200, \"Crate\", Crate> | ApiResponseNoBody<404> | UnexpectedResponse>;",
             files.Single(f => f.RelativePath == "rest-client.ts").Contents, StringComparison.Ordinal);
 
         var results = await ReplayedResponses.RoundTripAsync(files, Script, backend.Http);

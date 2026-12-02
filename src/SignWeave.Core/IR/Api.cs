@@ -338,6 +338,15 @@ public sealed record RestResponse
     /// with one body, and for one whose bodies cannot be told apart (warning <c>SW2004</c>).
     /// </summary>
     public IReadOnlyList<BodyForm>? Forms { get; init; }
+
+    /// <summary>
+    /// True for the success of an action whose return type says nothing about it, and no
+    /// annotation either (<c>IActionResult</c>, <c>IResult</c>, <c>ObjectResult</c>, warning
+    /// <c>SW2006</c>; ADR 0040). Nothing says 200, so a client may take every 2xx status as this
+    /// arm, with the status that arrived. <see cref="StatusCode"/> is 200 all the same. False for a
+    /// result class that says its status (<c>CreatedResult</c>: 201).
+    /// </summary>
+    public bool TakesAnySuccessStatus { get; init; }
 }
 
 // ── SignalR ──

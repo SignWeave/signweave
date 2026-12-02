@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { createFilesClient, createItemsClient, createPingClient } from "../src/generated/rest-client";
-import { ApiError, type HttpAdapter } from "../src/generated/runtime/http-adapter";
+import { ApiError, ok, type HttpAdapter } from "../src/generated/runtime/http-adapter";
 import { createHttpAdapter } from "../src/generated/runtime/http-client";
 
 // Calls the generated client from the test runner (Node) straight against the backend, so the
@@ -11,23 +11,27 @@ test("an absolute action route is called at its own path, not under the controll
     // [Route("ping")] + [HttpGet("/ping-root")] is served at /ping-root (#123).
     const ping = createPingClient(backend);
 
-    expect((await ping.pingRoot()).note).toBe("root");
-    expect((await ping.ping()).note).toBe("pong");
+    expect((await ok(ping.pingRoot())).note).toBe("root");
+    expect((await ok(ping.ping())).note).toBe("pong");
 });
 
-test("a bodyless single-response operation throws on a non-2xx status", async () => {
-    // [HttpDelete("{id}")] IActionResult Forget: 204 for "known", 404 otherwise (#50).
+test("an untyped action succeeds with any 2xx, and ok() throws an error status it does not declare", async () => {
+    // [HttpDelete("{id}")] IActionResult Forget: 204 for "known", 404 otherwise (#50). The action
+    // says nothing about its success, so every 2xx is its success, with the status that arrived;
+    // the 404 is a status it does not declare, the catch-all arm (#292, ADR 0040).
     const ping = createPingClient(backend);
 
-    await expect(ping.forget("known")).resolves.toBeUndefined();
-    const error = await ping.forget("unknown").catch((e: unknown) => e);
+    expect(await ping.forget("known")).toEqual({ status: 204 });
+    await expect(ok(ping.forget("known"))).resolves.toBeUndefined();
+    const error = await ok(ping.forget("unknown")).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(404);
+    expect((error as ApiError).response.unexpected).toBe(true);
 });
 
 test("enum values arrive in the wire form the server writes at each field", async () => {
     // ADR 0023: options converter (camelCase), property-level converters, and an explicit member name.
-    const wire = await createPingClient(backend).enumWire();
+    const wire = await ok(createPingClient(backend).enumWire());
 
     expect(wire.default).toBe("nextDay");
     expect(wire.asWritten).toBe("NextDay");
@@ -50,7 +54,7 @@ test("a file download arrives as a FileResponse with its name, content type and 
     // what the headers say is there at once, the body is read as a stream or as a Blob.
     const files = createFilesClient(backend);
 
-    const report = await files.report();
+    const report = await ok(files.report());
     expect(report.contentType).toBe("text/csv");
     expect(report.fileName).toBe("report.csv");
     expect(await new Response(report.stream()).text()).toBe("id,name\n1,Demo\n");
@@ -115,9 +119,9 @@ test("catch-all and optional route segments reach the server as the caller passe
     // between its segments and encodes each one; an optional segment is left out without a value.
     const ping = createPingClient(backend);
 
-    expect((await ping.echo("docs/2026/a b?c.txt")).note).toBe("docs/2026/a b?c.txt");
-    expect((await ping.maybe()).note).toBe("none");
-    expect((await ping.maybe("x y")).note).toBe("x y");
+    expect((await ok(ping.echo("docs/2026/a b?c.txt"))).note).toBe("docs/2026/a b?c.txt");
+    expect((await ok(ping.maybe())).note).toBe("none");
+    expect((await ok(ping.maybe("x y"))).note).toBe("x y");
 });
 
 test("a form upload sends files and values as multipart/form-data", async () => {

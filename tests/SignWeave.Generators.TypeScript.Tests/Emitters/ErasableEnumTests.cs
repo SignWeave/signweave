@@ -90,7 +90,7 @@ public sealed class ErasableEnumTests
         import { Access, Level, Offset, Priority } from "./schema";
         import type { Job } from "./schema";
         import { createJobsClient } from "./rest-client";
-        import type { HttpAdapter } from "./runtime/http-adapter";
+        import { ok, type HttpAdapter } from "./runtime/http-adapter";
 
         // The members are values, the name is a type, as with an enum.
         export const low: Priority = Priority.Low;
@@ -117,7 +117,7 @@ public sealed class ErasableEnumTests
             await client.byNumber(1);
             await client.byName(job.priority);
             await client.form({ level: Level.Off });
-            return client.find(Access.All, Offset.After, [Priority.Low]);
+            return ok(client.find(Access.All, Offset.After, [Priority.Low]));
         }
         """;
 
