@@ -15,6 +15,9 @@ public static class DotNetGenerator
 {
     public static IReadOnlyList<EmittedFile> Generate(Model model, GeneratorOptions options)
     {
+        // The .NET client has no member for an operation it cannot call (#272): a streaming
+        // operation is left out, and so is a controller that has nothing else.
+        model = WithoutStreams(model);
         EmittedFile[] files =
         [
             CsprojEmitter.Emit(model, options),
@@ -42,5 +45,18 @@ public static class DotNetGenerator
         if (NamingPolicies.NeedsPascalCase(model))
             files = [.. files, NamingPolicies.EmitPascalCase(options)];
         return files;
+    }
+
+    private static Model WithoutStreams(Model model)
+    {
+        if (!model.Rest.Any(r => r.Operations.Any(op => op.IsStreaming)))
+            return model;
+        return model with
+        {
+            Rest = model.Rest
+                .Select(r => r.Operations.Any(op => op.IsStreaming) ? r with { Operations = r.Operations.Where(op => !op.IsStreaming).ToList() } : r)
+                .Where(r => r.Operations.Count > 0)
+                .ToList(),
+        };
     }
 }

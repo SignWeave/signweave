@@ -72,8 +72,8 @@ public sealed class OperationContextEmitterTests
     [Fact]
     public void The_Names_Are_Those_Of_The_Entry_Point_And_The_Methods()
     {
-        Assert.Contains("readonly session: restClients.SessionClient;", Entry, StringComparison.Ordinal);
-        Assert.Contains("readonly orderLines: restClients.OrderLinesClient;", Entry, StringComparison.Ordinal);
+        Assert.Contains("readonly session: restClients.SessionClientWithUrls;", Entry, StringComparison.Ordinal);
+        Assert.Contains("readonly orderLines: restClients.OrderLinesClientWithUrls;", Entry, StringComparison.Ordinal);
         Assert.Contains("    countThem(options?: RequestOptions): Promise<", Client, StringComparison.Ordinal);
         Assert.Contains("    getAll(options?: RequestOptions): Promise<", Client, StringComparison.Ordinal);
     }

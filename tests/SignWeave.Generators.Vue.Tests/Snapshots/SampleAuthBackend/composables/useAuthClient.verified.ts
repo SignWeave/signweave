@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { ref, hasInjectionContext, inject, type Ref } from "vue";
-import { createAuthClient, type AuthClient } from "../rest-client";
+import { createAuthClient, type AuthClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import type { SampleAuthBackendClient } from "../client";
 import { SampleAuthBackendClientKey } from "./useSampleAuthBackendClient";
@@ -13,12 +13,12 @@ export interface UseAuthClientOptions {
 }
 
 /** rest.auth of the provided SampleAuthBackendClient. */
-export function useAuthClient(): { client: Ref<AuthClient> };
+export function useAuthClient(): { client: Ref<AuthClientWithUrls> };
 /** A client of its own, on the adapter of the options. */
-export function useAuthClient(options: UseAuthClientOptions): { client: Ref<AuthClient> };
-export function useAuthClient(options?: UseAuthClientOptions): { client: Ref<AuthClient> } {
+export function useAuthClient(options: UseAuthClientOptions): { client: Ref<AuthClientWithUrls> };
+export function useAuthClient(options?: UseAuthClientOptions): { client: Ref<AuthClientWithUrls> } {
     if (options !== undefined) {
-        const client: Ref<AuthClient> = ref(createAuthClient(options.adapter));
+        const client: Ref<AuthClientWithUrls> = ref(createAuthClient(options.adapter));
         return { client };
     }
     if (!hasInjectionContext())
@@ -26,6 +26,6 @@ export function useAuthClient(options?: UseAuthClientOptions): { client: Ref<Aut
     const provided = inject<SampleAuthBackendClient | null>(SampleAuthBackendClientKey, null);
     if (provided === null)
         throw new Error("useAuthClient() found no SampleAuthBackendClient: install one with app.use(SampleAuthBackendClientPlugin, createSampleAuthBackendClient({ baseUrl })), or call provideSampleAuthBackendClient(client) in the setup() of a parent component.");
-    const client: Ref<AuthClient> = ref(provided.rest.auth);
+    const client: Ref<AuthClientWithUrls> = ref(provided.rest.auth);
     return { client };
 }

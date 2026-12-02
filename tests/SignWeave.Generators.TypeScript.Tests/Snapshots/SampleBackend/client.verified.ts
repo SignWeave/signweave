@@ -98,13 +98,13 @@ export interface SharedHub<TClient> {
 export interface SampleBackendClient {
     /** The HTTP adapter every REST client sends through, with the token; for clients you create yourself. */
     readonly adapter: HttpAdapter;
-    /** One client per controller. */
+    /** One client per controller, in which each operation also has its url. */
     readonly rest: {
-        readonly files: restClients.FilesClient;
-        readonly items: restClients.ItemsClient;
-        readonly orders: restClients.OrdersClient;
-        readonly ping: restClients.PingClient;
-        readonly restaurants: restClients.RestaurantsClient;
+        readonly files: restClients.FilesClientWithUrls;
+        readonly items: restClients.ItemsClientWithUrls;
+        readonly orders: restClients.OrdersClientWithUrls;
+        readonly ping: restClients.PingClientWithUrls;
+        readonly restaurants: restClients.RestaurantsClientWithUrls;
     };
     /** One shared connection per hub, created when it is first used. */
     readonly hubs: {
@@ -162,13 +162,16 @@ function restAdapter(options: SampleBackendClientOptions): HttpAdapter {
         }
         const own = options.adapter;
         if (token === undefined) return own;
-        return {
+        const withToken: HttpAdapter = {
             async request(input) {
                 if (Object.keys(input.headers ?? {}).some(name => name.toLowerCase() === "authorization")) return own.request(input);
                 const value = await token();
                 return own.request(value ? { ...input, headers: { ...input.headers, Authorization: `Bearer ${value}` } } : input);
             },
         };
+        // The URL of an operation is the adapter's own: the token is never part of it.
+        if (own.url !== undefined) withToken.url = (path, query) => own.url!(path, query);
+        return withToken;
     }
 
     const shipped: HttpAdapterOptions = { baseUrl: options.baseUrl };

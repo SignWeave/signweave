@@ -3,6 +3,27 @@
 
 export interface HttpAdapter {
     request(input: HttpRequest): Promise<HttpResponse>;
+    /**
+     * The URL that a request with this path and query goes to, for the url of a generated
+     * operation. Optional: without it, url gives the path and the query alone. The shipped
+     * adapter puts its baseUrl in front. The result must carry no credentials.
+     */
+    url?(path: string, query?: HttpRequest["query"]): string;
+}
+
+/**
+ * The query as a URL has it, with its "?": a collection as one pair per value, an undefined value
+ * left out, and "" for no pair at all. The shipped adapter and the url of the generated operations
+ * write their queries with it; an adapter of your own may too.
+ */
+export function queryString(query: HttpRequest["query"]): string {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query ?? {})) {
+        if (value === undefined) continue;
+        for (const item of typeof value === "string" ? [value] : value) params.append(key, item);
+    }
+    const text = params.toString();
+    return text ? `?${text}` : "";
 }
 
 /**

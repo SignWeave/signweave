@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, inject, type Ref } from "vue";
 import { useRouter } from "vue-router";
+import { useFilesClient } from "../generated/composables/useFilesClient";
 import { useRestaurantsClient } from "../generated/composables/useRestaurantsClient";
 import type { RestaurantSummary } from "../generated/schema";
 
@@ -9,6 +10,12 @@ const lastError = inject<Ref<string | null>>("lastError")!;
 // docs:begin vue-client
 const { client } = useRestaurantsClient();
 // docs:end vue-client
+
+// docs:begin vue-download-link
+// The URL of the report, for a plain link: the browser downloads it, and nothing is sent before.
+const { client: files } = useFilesClient();
+const reportUrl = files.value.report.url();
+// docs:end vue-download-link
 const router = useRouter();
 
 const restaurants = ref<RestaurantSummary[]>([]);
@@ -40,6 +47,7 @@ onMounted(async () => {
 
 <template>
     <h1>Restaurants</h1>
+    <p class="muted"><a :href="reportUrl" download data-testid="report-link">Download the report (CSV)</a></p>
     <p v-if="loading" class="muted">Loading…</p>
     <p v-else-if="restaurants.length === 0" class="muted">No restaurants found.</p>
     <div v-else class="restaurant-grid">

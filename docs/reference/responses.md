@@ -183,11 +183,32 @@ A body a method does not read is let go of: a body the server sends on an arm de
 
 ## Streams
 
-The generated clients do not support streams: server-sent events (`text/event-stream`) never end, so a client that read them would never return. **An action that visibly streams is left out of the clients**, in every target, and warning `SW2019` names the action and its URL. Consume the endpoint outside the client: an `EventSource` or `fetch` on that URL, `SseParser` of `System.Net.ServerSentEvents` in .NET. When the clients support streams, the method can be added without changing any other; a method that returned only a status now would have had to change its result.
+The generated clients cannot read a stream. Server-sent events (`text/event-stream`) never end, so a call that read them would never return. **You cannot call an action that visibly streams through a client.** Warning `SW2019` names the action and its URL.
 
-- **Detected** from the signature and the attributes: a `ServerSentEventsResult<T>` return type (`TypedResults.ServerSentEvents`), also in a `Task`, a `ValueTask` or a `Results<…>` (the whole operation is left out, not one arm), and `text/event-stream` named by `[Produces]` or `[ProducesResponseType]` on the action or its controller, whatever type the annotation names.
-- **Left out as a hub method that streams is** (`SW3002`): a type only that action uses is not generated, `inspect --explain` gives the action as left out by `SW2019`, the entry point and the Vue and React wrappers do not have it, and a controller whose actions are all left out has no client.
-- **Not detected:** an action that only its code makes a stream, a `Task` that sets `Response.ContentType` and writes to `Response.Body`. It is generated (a method without a result), with no warning; declare `[Produces("text/event-stream")]` on it to have it left out and reported.
+- **TypeScript, Vue, React:** the operation has a member with `url` only ([The URL of an operation](typescript-client.md#the-url-of-an-operation)). `client.rest.orders.events.url(id)` gives the URL, built with the same rules and the same base URL as a call. `client.rest.orders.events(id)` does not compile. Open an `EventSource` or a `fetch` on the URL. When the clients support streams, the member can become callable without changing anything else.
+- **.NET:** the operation is left out, like a hub method that streams (`SW3002`). Read the stream with `HttpClient` and `SseParser` of `System.Net.ServerSentEvents`.
+- **`inspect --explain`** shows the action as generated with its URL only for a TypeScript target, and as left out by `SW2019` for a .NET target.
+
+The Vue sample opens an `EventSource` on the status stream of an order:
+
+<!-- snippet: samples/frontends/vue/src/views/Order.vue#vue-event-source -->
+```ts
+// The client cannot read a stream, but it knows the stream's URL: url builds it as a call
+// would, with the base URL. Nothing is sent until the EventSource opens it.
+const statusEvents = ref<OrderStatus[]>([]);
+let events: EventSource | undefined;
+onMounted(() => {
+    events = new EventSource(ordersClient.value.events.url(props.id));
+    events.onmessage = (e: MessageEvent<string>) => {
+        statusEvents.value = [...statusEvents.value, JSON.parse(e.data) as OrderStatus];
+    };
+});
+onUnmounted(() => events?.close());
+```
+
+- **Detected** from the signature and the attributes: a `ServerSentEventsResult<T>` return type (`TypedResults.ServerSentEvents`), also in a `Task`, a `ValueTask` or a `Results<…>` (the whole operation, not one arm), and `text/event-stream` named by `[Produces]` or `[ProducesResponseType]` on the action or its controller, whatever type the annotation names.
+- **Only what forms the URL is kept:** the route values and the query parameters. The body, the form, the header parameters and the responses are none of a client's business, so a type only they use is not generated. A controller whose actions all stream has a TypeScript client with `url` members only, and no .NET client.
+- **Not detected:** an action that only its code makes a stream, a `Task` that sets `Response.ContentType` and writes to `Response.Body`. It is generated (a method without a result), with no warning. Declare `[Produces("text/event-stream")]` on it to get a `url` member and the warning instead.
 - **An event stream is never read where a client has a choice:** a method without a result lets go of it, an untyped body is `undefined` (`null`), and on a status the operation does not declare the catch-all arm, and in TypeScript an `ApiError`, have an empty body text. In .NET the catch-all case does so for an operation sent with `ResponseHeadersRead` (one with a file or an untyped body).
 - **`IAsyncEnumerable<T>`** is no stream on the wire: MVC writes it as one JSON array, which the client reads as a list.
 - **An undetected stream called through the .NET client in a loop is slow:** after the response is disposed, `SocketsHttpHandler` drains what the server still sends for up to its drain timeout (`ResponseDrainTimeout`, 2 seconds by default) before it closes the connection, and that connection is not free meanwhile; where few connections per server are allowed (`MaxConnectionsPerServer`), a further call can wait that long.

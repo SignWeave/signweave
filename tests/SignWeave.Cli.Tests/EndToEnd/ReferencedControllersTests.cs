@@ -54,8 +54,8 @@ public sealed class ReferencedControllersTests : IDisposable
 
         Assert.True(exit == 0, stderr.ToString());
         var client = await File.ReadAllTextAsync(Path.Combine(_folder, "rest-client.ts"));
-        Assert.Contains("export function createLibraryItemsClient(adapter: HttpAdapter): LibraryItemsClient {", client, StringComparison.Ordinal);
-        Assert.Contains("export function createOwnClient(adapter: HttpAdapter): OwnClient {", client, StringComparison.Ordinal);
+        Assert.Contains("export function createLibraryItemsClient(adapter: HttpAdapter): LibraryItemsClientWithUrls {", client, StringComparison.Ordinal);
+        Assert.Contains("export function createOwnClient(adapter: HttpAdapter): OwnClientWithUrls {", client, StringComparison.Ordinal);
         // Not served, and generated: ConfigureApplicationPartManager is not read.
         Assert.Contains("export function createHiddenItemsClient(", client, StringComparison.Ordinal);
         Assert.Contains("export interface LibraryItem {", await File.ReadAllTextAsync(Path.Combine(_folder, "schema.ts")), StringComparison.Ordinal);

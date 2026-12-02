@@ -30,7 +30,7 @@ internal static class ClientEntryEmitter
         foreach (var resource in model.Rest)
         {
             var member = ClientEntry.MemberName(resource.Name);
-            restMembers.Append("        readonly ").Append(member).Append(": restClients.").Append(resource.Name).AppendLine("Client;");
+            restMembers.Append("        readonly ").Append(member).Append(": restClients.").Append(resource.Name).AppendLine("ClientWithUrls;");
             restValues.Append("            ").Append(TsSyntax.LiteralPropertyKey(member)).Append(": restClients.create").Append(resource.Name).AppendLine("Client(adapter),");
         }
 

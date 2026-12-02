@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { ref, hasInjectionContext, inject, type Ref } from "vue";
-import { createItemsClient, type ItemsClient } from "../rest-client";
+import { createItemsClient, type ItemsClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import type { SampleBackendClient } from "../client";
 import { SampleBackendClientKey } from "./useSampleBackendClient";
@@ -13,12 +13,12 @@ export interface UseItemsClientOptions {
 }
 
 /** rest.items of the provided SampleBackendClient. */
-export function useItemsClient(): { client: Ref<ItemsClient> };
+export function useItemsClient(): { client: Ref<ItemsClientWithUrls> };
 /** A client of its own, on the adapter of the options. */
-export function useItemsClient(options: UseItemsClientOptions): { client: Ref<ItemsClient> };
-export function useItemsClient(options?: UseItemsClientOptions): { client: Ref<ItemsClient> } {
+export function useItemsClient(options: UseItemsClientOptions): { client: Ref<ItemsClientWithUrls> };
+export function useItemsClient(options?: UseItemsClientOptions): { client: Ref<ItemsClientWithUrls> } {
     if (options !== undefined) {
-        const client: Ref<ItemsClient> = ref(createItemsClient(options.adapter));
+        const client: Ref<ItemsClientWithUrls> = ref(createItemsClient(options.adapter));
         return { client };
     }
     if (!hasInjectionContext())
@@ -26,6 +26,6 @@ export function useItemsClient(options?: UseItemsClientOptions): { client: Ref<I
     const provided = inject<SampleBackendClient | null>(SampleBackendClientKey, null);
     if (provided === null)
         throw new Error("useItemsClient() found no SampleBackendClient: install one with app.use(SampleBackendClientPlugin, createSampleBackendClient({ baseUrl })), or call provideSampleBackendClient(client) in the setup() of a parent component.");
-    const client: Ref<ItemsClient> = ref(provided.rest.items);
+    const client: Ref<ItemsClientWithUrls> = ref(provided.rest.items);
     return { client };
 }

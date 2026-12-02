@@ -70,7 +70,7 @@ public sealed class RestClientEmitterTests
 
         Assert.Contains("export interface RestaurantsClient {", client);
         Assert.Contains("list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<RestaurantSummary>>;", client);
-        Assert.Contains("export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient {", client);
+        Assert.Contains("export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClientWithUrls {", client);
         Assert.Contains("method: \"GET\"", client);
     }
 
@@ -273,7 +273,7 @@ public sealed class RestClientEmitterTests
             client.Replace("\r\n", "\n"));
         Assert.DoesNotContain("void response;", client);
         // A model whose only operation is void still needs the ApiError import, and lets go of a body it does not read (#267).
-        Assert.Contains("import { ApiError, discardBody, errorText, pathSegment } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { ApiError, discardBody, errorText, pathSegment, queryString } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]
@@ -366,11 +366,15 @@ public sealed class RestClientEmitterTests
         var adapter = files.First(f => f.RelativePath == "runtime/http-adapter.ts").Contents;
         var shipped = files.First(f => f.RelativePath == "runtime/http-client.ts").Contents;
 
-        Assert.Contains("import type { HttpAdapter, HttpOperation, HttpRequest, HttpResponse } from \"./http-adapter\";", shipped);
+        Assert.Contains("import { queryString, type HttpAdapter, type HttpOperation, type HttpRequest, type HttpResponse } from \"./http-adapter\";", shipped);
         Assert.Contains("export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {", shipped);
         // The contract knows nothing of fetch: an adapter for another library never loads it.
         Assert.DoesNotContain("fetch(", adapter);
         Assert.DoesNotContain("http-client", adapter);
+        // The runtime's public surface for URLs (#272): queryString, for an adapter of one's own.
+        // How a client builds an operation's URL stays inside rest-client.ts.
+        Assert.Contains("export function queryString(", adapter);
+        Assert.DoesNotContain("operationUrl", adapter);
     }
 
     [Fact]
@@ -656,7 +660,7 @@ public sealed class RestClientEmitterTests
         Assert.Contains(
             "case 404: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }",
             client);
-        Assert.Contains("import { jsonBody, readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { jsonBody, queryString, readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]
@@ -763,7 +767,7 @@ public sealed class RestClientEmitterTests
         // Success path still parses; the return type is unchanged.
         Assert.Contains("return jsonBody<Verification[]>(response, await response.text());", client);
         // The typed error is imported from the runtime (value import, not type-only).
-        Assert.Contains("import { ApiError, errorText, jsonBody } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { ApiError, errorText, jsonBody, queryString } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]
@@ -939,6 +943,22 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         Assert.Contains("    /** @deprecated Use listV2 instead. */", client);
+        // The member with url repeats it (#272): an editor strikes a member through only for a
+        // tag on that member, while the summary is inherited from the overridden method.
+        var wide = client.Replace("\r\n", "\n")[client.Replace("\r\n", "\n").IndexOf("export interface WidgetsClientWithUrls", StringComparison.Ordinal)..];
+        Assert.Contains("    /** @deprecated Use listV2 instead. */\n    list: WidgetsClient[\"list\"] & { url(", wide);
+    }
+
+    [Fact]
+    public void A_Method_With_Url_Has_No_Doc_Of_Its_Own_Unless_Obsolete()
+    {
+        var resource = BuildObsoleteResource(obsolete: null, xmlDoc: "Lists all widgets.");
+
+        var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents.Replace("\r\n", "\n");
+
+        // The member with url shows the method's doc on hover and in completion, inherited; it is not repeated.
+        Assert.Equal(1, client.Split("Lists all widgets.").Length - 1);
+        Assert.Contains("/** WidgetsClient with url on each operation: what createWidgetsClient returns. */\nexport interface WidgetsClientWithUrls", client);
     }
 
     [Fact]

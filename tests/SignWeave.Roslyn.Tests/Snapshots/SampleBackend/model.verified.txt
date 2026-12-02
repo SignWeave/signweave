@@ -2036,6 +2036,7 @@
               ContentType: application/json
             }
           ],
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2064,6 +2065,7 @@
               ContentType: text/csv
             }
           ],
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2136,6 +2138,7 @@
               ContentType: application/problem+json
             }
           ],
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2223,6 +2226,7 @@
               ContentType: application/problem+json
             }
           ],
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2297,6 +2301,7 @@
               ContentType: application/problem+json
             }
           ],
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2383,6 +2388,7 @@
             }
           ],
           XmlDoc: Demonstrates the ProblemDetails error bodies (RFC 9457) in the generated clients: a validation failure (400, HttpValidationProblemDetails) and a conflict (409, ProblemDetails).,
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2458,6 +2464,7 @@
               ContentType: application/json
             }
           ],
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2540,6 +2547,34 @@
               ContentType: application/problem+json
             }
           ],
+          IsStreaming: false,
+          Filter: {
+            PerTarget: {
+              typescript: {
+                IsIncluded: true,
+                Reason: Default
+              }
+            }
+          }
+        },
+        {
+          Name: Events,
+          Path: {id:guid}/events,
+          Parameters: [
+            {
+              Name: id,
+              Type: {
+                $type: PrimitiveRef,
+                Kind: Guid
+              },
+              IsRefusedWithoutKey: false,
+              IsRequired: true,
+              IsNullable: false,
+              MembersInForm: false
+            }
+          ],
+          XmlDoc: The order's status as server-sent events: the current one, then each change, until the order is delivered or cancelled. The generated clients cannot read a stream; the TypeScript client gives its URL for an EventSource.,
+          IsStreaming: true,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2583,6 +2618,7 @@
               ContentType: application/json
             }
           ],
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2652,6 +2688,7 @@
               ContentType: application/json
             }
           ],
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2707,6 +2744,7 @@
               ContentType: application/problem+json
             }
           ],
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2765,6 +2803,7 @@
             }
           ],
           XmlDoc: A catch-all placeholder: echoes the rest of the path. The client keeps the / between its segments and encodes each segment.,
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2796,6 +2835,7 @@
             }
           ],
           XmlDoc: The same enum value in each wire form the server can produce (see `PingController.EnumWire`). An ActionResult, so the MVC formatter writes it with the AddJsonOptions settings.,
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2841,6 +2881,7 @@
             }
           ],
           XmlDoc: A bodyless single-response action: 204 for known, 404 otherwise. The generated TypeScript method must throw on the 404 rather than return as if it succeeded.,
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2885,6 +2926,7 @@
             }
           ],
           XmlDoc: An optional placeholder: echoes its value, or none when the client leaves the segment out.,
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2916,6 +2958,7 @@
             }
           ],
           XmlDoc: Returns a cross-project DTO to verify owned-assembly extraction.,
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -2947,6 +2990,7 @@
             }
           ],
           XmlDoc: An absolute action route: the leading / replaces the controller's ping prefix, so this is served at /ping-root, not /ping/ping-root.,
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -3004,6 +3048,7 @@
               ContentType: application/json
             }
           ],
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -3073,6 +3118,7 @@
               ContentType: application/json
             }
           ],
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {

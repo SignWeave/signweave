@@ -176,19 +176,19 @@ public sealed class QueryObjectRoundTripTests
         Assert.Contains("mixed(paging: Paging, page?: number | null, text?: string | null, options?: RequestOptions): Promise<string[]>;", client);
 
         // The key is what model binding reads; the member is read by its name in the TypeScript type.
-        Assert.Contains("                    Text: filter?.text == null ? undefined : String(filter.text),", client);
-        Assert.Contains("                    Order: filter?.order == null ? undefined : __SortOrderMemberNames.get(filter.order) ?? String(filter.order),", client);
-        Assert.Contains("                    CreatedAfter: filter?.created == null ? undefined : String(filter.created),", client);
-        Assert.Contains("                    q: filter?.search == null ? undefined : String(filter.search),", client);
-        Assert.Contains("                    \"max-price\": filter?.maxPrice == null ? undefined : String(filter.maxPrice),", client);
+        Assert.Contains("            Text: filter?.text == null ? undefined : String(filter.text),", client);
+        Assert.Contains("            Order: filter?.order == null ? undefined : __SortOrderMemberNames.get(filter.order) ?? String(filter.order),", client);
+        Assert.Contains("            CreatedAfter: filter?.created == null ? undefined : String(filter.created),", client);
+        Assert.Contains("            q: filter?.search == null ? undefined : String(filter.search),", client);
+        Assert.Contains("            \"max-price\": filter?.maxPrice == null ? undefined : String(filter.maxPrice),", client);
         // A collection is one value per element, a nested object one entry per member.
-        Assert.Contains("                    Tags: filter?.tags == null ? undefined : filter.tags.map((v) => String(v)),", client);
-        Assert.Contains("                    Orders: filter?.orders == null ? undefined : filter.orders.map((v) => __SortOrderMemberNames.get(v) ?? String(v)),", client);
-        Assert.Contains("                    \"Sort.Field\": filter?.sort?.field == null ? undefined : String(filter.sort.field),", client);
+        Assert.Contains("            Tags: filter?.tags == null ? undefined : filter.tags.map((v) => String(v)),", client);
+        Assert.Contains("            Orders: filter?.orders == null ? undefined : filter.orders.map((v) => __SortOrderMemberNames.get(v) ?? String(v)),", client);
+        Assert.Contains("            \"Sort.Field\": filter?.sort?.field == null ? undefined : String(filter.sort.field),", client);
         // The prefix, where the parameter needs one.
-        Assert.Contains("                    \"f.Page\": paging?.page == null ? undefined : String(paging.page),", client);
-        Assert.Contains("                    \"paging.Size\": paging?.size == null ? undefined : String(paging.size),", client);
-        Assert.Contains("                    page: page == null ? undefined : String(page),", client);
+        Assert.Contains("            \"f.Page\": paging?.page == null ? undefined : String(paging.page),", client);
+        Assert.Contains("            \"paging.Size\": paging?.size == null ? undefined : String(paging.size),", client);
+        Assert.Contains("            page: page == null ? undefined : String(page),", client);
 
         // A member that is not sent is not read.
         Assert.DoesNotContain("filter?.computed", client);

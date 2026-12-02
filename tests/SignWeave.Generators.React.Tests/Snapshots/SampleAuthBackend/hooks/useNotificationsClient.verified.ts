@@ -2,15 +2,15 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { useContext, useMemo } from "react";
-import { createNotificationsClient, type NotificationsClient } from "../rest-client";
+import { createNotificationsClient, type NotificationsClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import { SampleAuthBackendClientContext } from "./useSampleAuthBackendClient";
 
 /** rest.notifications of the SampleAuthBackendClient of the nearest SampleAuthBackendClientProvider. */
-export function useNotificationsClient(): NotificationsClient;
+export function useNotificationsClient(): NotificationsClientWithUrls;
 /** A client of its own on the adapter, memoised on it. */
-export function useNotificationsClient(adapter: HttpAdapter): NotificationsClient;
-export function useNotificationsClient(adapter?: HttpAdapter): NotificationsClient {
+export function useNotificationsClient(adapter: HttpAdapter): NotificationsClientWithUrls;
+export function useNotificationsClient(adapter?: HttpAdapter): NotificationsClientWithUrls {
     const provided = useContext(SampleAuthBackendClientContext);
     return useMemo(() => {
         if (adapter) return createNotificationsClient(adapter);

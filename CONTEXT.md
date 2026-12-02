@@ -126,6 +126,10 @@ _Avoid_: call settings, request config
 What a client returns for a binary response arm: the file's name, content type and size from the headers, and the body, which is read once and only when the caller asks.
 _Avoid_: download, blob (a `Blob` is one way to read it)
 
+**Operation URL**:
+The URL a call of an operation would request, without sending anything: `url` on the operation's member in the TypeScript family. It uses the same encoding and checks as the call, and the base the HTTP adapter adds. A streaming operation's member has only this.
+_Avoid_: link, endpoint address, href
+
 **Entry point**:
 The one object an application creates a backend's clients from: `create<Backend>Client(options)` of the TypeScript family, with the REST clients on one HTTP adapter and the shared hub connections, and the .NET façade `<Backend>Client`. Vue and React provide it to the components.
 _Avoid_: root client, unified client, façade (for the TypeScript one; that is the .NET name)

@@ -100,9 +100,9 @@ public sealed class VueGeneratorTests
         var composable = files.First(f => f.RelativePath == "composables/useRestaurantsClient.ts").Contents;
 
         Assert.Contains("import { ref, hasInjectionContext, inject, type Ref } from \"vue\";", composable);
-        Assert.Contains("import { createRestaurantsClient, type RestaurantsClient } from \"../rest-client\";", composable);
-        Assert.Contains("export function useRestaurantsClient(options: UseRestaurantsClientOptions): { client: Ref<RestaurantsClient> };", composable);
-        Assert.Contains("const client: Ref<RestaurantsClient> = ref(createRestaurantsClient(options.adapter));", composable);
+        Assert.Contains("import { createRestaurantsClient, type RestaurantsClientWithUrls } from \"../rest-client\";", composable);
+        Assert.Contains("export function useRestaurantsClient(options: UseRestaurantsClientOptions): { client: Ref<RestaurantsClientWithUrls> };", composable);
+        Assert.Contains("const client: Ref<RestaurantsClientWithUrls> = ref(createRestaurantsClient(options.adapter));", composable);
     }
 
     [Fact]

@@ -38,8 +38,8 @@ The keys are only there where the backend has what they are for: without hubs `h
 export interface SampleBackendClient {
     readonly adapter: HttpAdapter;
     readonly rest: {
-        readonly orders: restClients.OrdersClient;
-        readonly restaurants: restClients.RestaurantsClient;
+        readonly orders: restClients.OrdersClientWithUrls;
+        readonly restaurants: restClients.RestaurantsClientWithUrls;
         // … one per controller
     };
     readonly hubs: {
@@ -50,11 +50,67 @@ export interface SampleBackendClient {
 ```
 
 - **`adapter`** is the HTTP adapter every REST client sends through, with the token; for a client you create yourself with `create<Controller>Client(client.adapter)`.
-- **`rest`** has one client per controller, by its name with a lower-case first letter. They are the clients of `rest-client.ts`, created once.
+- **`rest`** has one client per controller, by its name with a lower-case first letter. They are the clients of `rest-client.ts`, created once, and each operation has its [URL](#the-url-of-an-operation).
 - **`hubs`** has one connection per hub, created when the hub is first used and the same object for every later use. Nothing connects before `start()`.
 - **`stop()`** stops every hub connection the client has created. They can be started again.
 
 There is no singleton: two calls create two clients with nothing in common. Create one per application, and on a server one per request.
+
+## The URL of an operation
+
+Every operation has `url`, on the operation's own member. It builds the URL a call would request and sends nothing:
+
+<!-- illustration: calls of a generated client -->
+```ts
+await client.rest.documents.export(id, { format: "pdf" });   // the call, as before
+client.rest.documents.export.url(id, { format: "pdf" });     // "https://api.example.com/documents/7/export?format=pdf"
+```
+
+Use it for a download link, an `EventSource`, a prefetch hint, or a `fetch` of your own.
+
+- **What it takes:** the route values and the query parameters (also query objects), in the order the method has them. No body, no form, no header parameters, no `options`.
+- **The same rules as a call.** The method and `url` use one generated function per operation for the path and the query. So values are encoded the same way (enums, dates, collections, query objects, catch-all segments, `lowercaseUrls`), and `url` refuses what a call refuses, with the same error: an empty path value, or an empty collection the server needs.
+- **The base:** with the shipped adapter, the full URL with its `baseUrl` (`""` gives `/documents/7/export?format=pdf`). With an adapter of your own, the path and the query alone, unless the adapter has the optional [`url` member](http-adapter.md#the-url-of-an-operation).
+- **Never credentials:** the token of `accessTokenFactory` and the headers are not in it.
+
+**Streaming operations.** An action that streams its response (server-sent events, warning `SW2019`) has a member with `url` only. It is not callable, since the client cannot read a stream: `client.rest.orders.events.url(id)` works, and `client.rest.orders.events(id)` does not compile. Open an `EventSource` or a `fetch` on the URL ([Streams](responses.md#streams)).
+
+### The type with `url`
+
+`rest-client.ts` has two types per controller:
+
+<!-- illustration: an excerpt of the generated rest-client.ts -->
+```ts
+export interface OrdersClient {
+    get(id: string, options?: RequestOptions): Promise<Order>;
+}
+
+export interface OrdersClientWithUrls extends OrdersClient {
+    get: OrdersClient["get"] & { url(id: string): string };
+    events: { url(id: string): string };    // streams: url only
+}
+```
+
+- **`<Controller>Client`** is unchanged: the methods as plain functions, without the streaming operations. Type a hand-written fake with it.
+- **`<Controller>ClientWithUrls`** is what you get: from `create<Controller>Client`, from `rest.<controller>` of the entry point, from `use<Controller>Client()` in Vue (`Ref<…WithUrls>`) and React.
+- **The wider type goes wherever the narrow one is expected:** a function with a `url` property is still a function. Passing a method as a callback, destructuring it, and `ReturnType` or `Parameters` of it work as before.
+- **A fake typed as the narrow interface is not the wider type.** Code that takes `OrdersClientWithUrls` needs a fake with `url` on each member. The simplest one is the real client on a fake adapter. Or add `url` yourself: `get: Object.assign(async () => order, { url: () => "/orders/7" })`.
+- **In an editor** a method shows as a property: `(property) OrdersClientWithUrls.get: (id: string, options?: RequestOptions) => Promise<Order>`, with its doc comment. Before, it was `(method) OrdersClient.get(…)`.
+
+### Spies and mocks
+
+- **Vitest:** `vi.spyOn(client.rest.orders, "get")` keeps `url` (vitest copies the function's own properties to the spy), also after `mockResolvedValue`. `mockRestore()` puts the original back, with its `url`.
+- **Jest:** `jest.spyOn(client.rest.orders, "get")` drops `url`: code under test that calls `get.url(…)` throws `TypeError: … url is not a function`. Copy it onto the spy:
+
+  <!-- illustration: a Jest spy that keeps url -->
+  ```ts
+  const { url } = client.rest.orders.get;
+  Object.assign(jest.spyOn(client.rest.orders, "get"), { url });
+  ```
+
+- **A plain mock assigned over a member** (`client.rest.orders.get = vi.fn()`) has no `url` in either: assign `Object.assign(vi.fn(), { url: client.rest.orders.get.url })`.
+- **`vi.spyOn(client.rest.orders.get, "url")`** spies on the URL itself.
+- **Automocking the module** (`vi.mock("./generated/rest-client")`, `jest.mock(…)`) replaces `create<Controller>Client` with a function that returns `undefined`, as before; there is no client and no `url`. Vitest's `vi.mock(…, { spy: true })` keeps the real client, with `url`.
 
 ## Hubs
 
@@ -89,8 +145,8 @@ export interface UseSharedOrderTrackingHubOptions { autoConnect?: boolean; url?:
 export function useOrderTrackingHub(options?: UseSharedOrderTrackingHubOptions): UseOrderTrackingHubResult<OrderTrackingHubClient>;
 export function useOrderTrackingHub(options: UseOrderTrackingHubOptions): UseOrderTrackingHubResult<OrderTrackingHubClient | null>;
 
-export function useOrdersClient(): { client: Ref<OrdersClient> };
-export function useOrdersClient(options: UseOrdersClientOptions): { client: Ref<OrdersClient> };   // { adapter: HttpAdapter }
+export function useOrdersClient(): { client: Ref<OrdersClientWithUrls> };
+export function useOrdersClient(options: UseOrdersClientOptions): { client: Ref<OrdersClientWithUrls> };   // { adapter: HttpAdapter }
 ```
 
 - `useOrderTrackingHub({ accessTokenFactory })` without a `url`, `useOrderTrackingHub({ url: maybeUndefined })` and `useOrdersClient({ adapter: maybeUndefined })` do not compile, as before the entry point; the shared connection takes the token of the client's options.

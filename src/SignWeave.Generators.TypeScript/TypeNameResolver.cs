@@ -27,7 +27,7 @@ internal sealed class TypeNameResolver
     /// </summary>
     public static readonly IReadOnlySet<string> ClientGlobals = new HashSet<string>(StringComparer.Ordinal)
     {
-        "Promise", "String", "JSON", "Error", "Map", "ReadonlyMap", "FormData", "Blob", "Object",
+        "Promise", "String", "JSON", "Error", "Map", "ReadonlyMap", "FormData", "Blob", "Object", "Record",
     };
 
     /// <summary>What an alias starts with.</summary>

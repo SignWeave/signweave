@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, inject, type Ref } from "vue";
+import { ref, watch, onMounted, onUnmounted, inject, type Ref } from "vue";
 import { useOrdersClient } from "../generated/composables/useOrdersClient";
 import { useOrderTrackingHub } from "../generated/composables/useOrderTrackingHub";
 import { formatPrice } from "../utils/formatPrice";
@@ -98,6 +98,20 @@ watch(hubState, (s) => {
 }, { immediate: true });
 // docs:end vue-hub-events
 
+// docs:begin vue-event-source
+// The client cannot read a stream, but it knows the stream's URL: url builds it as a call
+// would, with the base URL. Nothing is sent until the EventSource opens it.
+const statusEvents = ref<OrderStatus[]>([]);
+let events: EventSource | undefined;
+onMounted(() => {
+    events = new EventSource(ordersClient.value.events.url(props.id));
+    events.onmessage = (e: MessageEvent<string>) => {
+        statusEvents.value = [...statusEvents.value, JSON.parse(e.data) as OrderStatus];
+    };
+});
+onUnmounted(() => events?.close());
+// docs:end vue-event-source
+
 async function cancelOrder(): Promise<void> {
     if (!order.value) return;
     cancelling.value = true;
@@ -159,6 +173,9 @@ onMounted(async () => {
         </div>
 
         <p v-if="cancelReason" class="muted mt-8">Reason: {{ cancelReason }}</p>
+
+        <!-- The status as server-sent events, from the URL of the streaming operation -->
+        <p class="muted mt-8" data-testid="status-events">Live status: {{ statusEvents.join(" → ") }}</p>
 
         <!-- Driver location (OutForDelivery) -->
         <div v-if="isOutForDelivery(order.status)" class="mt-16 muted">

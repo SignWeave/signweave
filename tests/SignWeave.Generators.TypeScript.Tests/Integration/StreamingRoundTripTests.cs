@@ -4,8 +4,8 @@ using SignWeave.Tests.Shared;
 namespace SignWeave.Generators.TypeScript.Tests.Integration;
 
 /// <summary>
-/// #268: an action whose signature or attributes show that it streams server-sent events is left
-/// out of the TypeScript client, with warning <c>SW2019</c>. One that only its code makes a
+/// #268, #272: an action whose signature or attributes show that it streams server-sent events has
+/// a member with its URL only in the TypeScript client, with warning <c>SW2019</c>. One that only its code makes a
 /// stream is generated, and its methods never read an event stream: not as the body of a method
 /// without a result, not as an untyped body, not in the catch-all arm and not for an ApiError.
 /// The backend is <see cref="InlineBackends.Streams"/> on a local port; the client runs in Node
@@ -16,16 +16,25 @@ public sealed class StreamingRoundTripTests
     private static readonly Lazy<IReadOnlyList<EmittedFile>> Files = new(() => RecordedRequests.Generate(InlineBackend.Compile(InlineBackends.Streams)));
 
     [Fact]
-    public void A_Detected_Stream_Is_Left_Out()
+    public void A_Detected_Stream_Has_A_Url_Only()
     {
         var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
         var schema = Files.Value.First(f => f.RelativePath == "schema.ts").Contents;
 
-        foreach (var left in new[] { "ticks(", "events(", "eventsLater(", "eventsOrNone(", "typed(", "ticksOrNone(", "filtered(" })
-            Assert.DoesNotContain(left, client);
-        // A controller whose only action streams has no client, here or in the entry point.
-        Assert.DoesNotContain("Feed", client);
-        Assert.DoesNotContain("feed", Files.Value.First(f => f.RelativePath == "client.ts").Contents);
+        // No method and no operation constant: a member with url only (#272).
+        foreach (var name in new[] { "ticks", "events", "eventsLater", "eventsOrNone", "typed", "ticksOrNone", "filtered" })
+        {
+            Assert.DoesNotContain($"    {name}(", client);
+            Assert.DoesNotContain($"operation$streams${name} ", client);
+            Assert.Contains($"    {name}: {{ url(", client);
+        }
+        Assert.Contains("    ticks: { url(code?: number): string };", client);
+        // The body of a stream is none of the client's: url takes the route values and the query.
+        Assert.Contains("    filtered: { url(): string };", client);
+        // A controller whose only action streams has a client of url members, here and in the entry point.
+        Assert.Contains("export interface FeedClient {\n}", client);
+        Assert.Contains("    get: { url(): string };", client);
+        Assert.Contains("readonly feed: restClients.FeedClientWithUrls;", Files.Value.First(f => f.RelativePath == "client.ts").Contents);
         Assert.DoesNotContain("Tick", schema);
         Assert.DoesNotContain("Filter", schema);
         Assert.Contains("hidden(code?: number, options?: RequestOptions): Promise<void>;", client);

@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { ref, hasInjectionContext, inject, type Ref } from "vue";
-import { createRestaurantsClient, type RestaurantsClient } from "../rest-client";
+import { createRestaurantsClient, type RestaurantsClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import type { SampleBackendClient } from "../client";
 import { SampleBackendClientKey } from "./useSampleBackendClient";
@@ -13,12 +13,12 @@ export interface UseRestaurantsClientOptions {
 }
 
 /** rest.restaurants of the provided SampleBackendClient. */
-export function useRestaurantsClient(): { client: Ref<RestaurantsClient> };
+export function useRestaurantsClient(): { client: Ref<RestaurantsClientWithUrls> };
 /** A client of its own, on the adapter of the options. */
-export function useRestaurantsClient(options: UseRestaurantsClientOptions): { client: Ref<RestaurantsClient> };
-export function useRestaurantsClient(options?: UseRestaurantsClientOptions): { client: Ref<RestaurantsClient> } {
+export function useRestaurantsClient(options: UseRestaurantsClientOptions): { client: Ref<RestaurantsClientWithUrls> };
+export function useRestaurantsClient(options?: UseRestaurantsClientOptions): { client: Ref<RestaurantsClientWithUrls> } {
     if (options !== undefined) {
-        const client: Ref<RestaurantsClient> = ref(createRestaurantsClient(options.adapter));
+        const client: Ref<RestaurantsClientWithUrls> = ref(createRestaurantsClient(options.adapter));
         return { client };
     }
     if (!hasInjectionContext())
@@ -26,6 +26,6 @@ export function useRestaurantsClient(options?: UseRestaurantsClientOptions): { c
     const provided = inject<SampleBackendClient | null>(SampleBackendClientKey, null);
     if (provided === null)
         throw new Error("useRestaurantsClient() found no SampleBackendClient: install one with app.use(SampleBackendClientPlugin, createSampleBackendClient({ baseUrl })), or call provideSampleBackendClient(client) in the setup() of a parent component.");
-    const client: Ref<RestaurantsClient> = ref(provided.rest.restaurants);
+    const client: Ref<RestaurantsClientWithUrls> = ref(provided.rest.restaurants);
     return { client };
 }

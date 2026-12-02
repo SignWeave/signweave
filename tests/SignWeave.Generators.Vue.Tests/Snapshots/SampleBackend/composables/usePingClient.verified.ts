@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { ref, hasInjectionContext, inject, type Ref } from "vue";
-import { createPingClient, type PingClient } from "../rest-client";
+import { createPingClient, type PingClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import type { SampleBackendClient } from "../client";
 import { SampleBackendClientKey } from "./useSampleBackendClient";
@@ -13,12 +13,12 @@ export interface UsePingClientOptions {
 }
 
 /** rest.ping of the provided SampleBackendClient. */
-export function usePingClient(): { client: Ref<PingClient> };
+export function usePingClient(): { client: Ref<PingClientWithUrls> };
 /** A client of its own, on the adapter of the options. */
-export function usePingClient(options: UsePingClientOptions): { client: Ref<PingClient> };
-export function usePingClient(options?: UsePingClientOptions): { client: Ref<PingClient> } {
+export function usePingClient(options: UsePingClientOptions): { client: Ref<PingClientWithUrls> };
+export function usePingClient(options?: UsePingClientOptions): { client: Ref<PingClientWithUrls> } {
     if (options !== undefined) {
-        const client: Ref<PingClient> = ref(createPingClient(options.adapter));
+        const client: Ref<PingClientWithUrls> = ref(createPingClient(options.adapter));
         return { client };
     }
     if (!hasInjectionContext())
@@ -26,6 +26,6 @@ export function usePingClient(options?: UsePingClientOptions): { client: Ref<Pin
     const provided = inject<SampleBackendClient | null>(SampleBackendClientKey, null);
     if (provided === null)
         throw new Error("usePingClient() found no SampleBackendClient: install one with app.use(SampleBackendClientPlugin, createSampleBackendClient({ baseUrl })), or call provideSampleBackendClient(client) in the setup() of a parent component.");
-    const client: Ref<PingClient> = ref(provided.rest.ping);
+    const client: Ref<PingClientWithUrls> = ref(provided.rest.ping);
     return { client };
 }

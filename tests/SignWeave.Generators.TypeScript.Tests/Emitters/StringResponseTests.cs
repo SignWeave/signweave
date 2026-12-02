@@ -59,7 +59,7 @@ public sealed class StringResponseTests
     [Fact]
     public void A_String_Body_Of_A_Success_Arm_Is_Read_With_StringBody()
     {
-        Assert.Contains("import { ApiError, discardBody, errorText, jsonBody, pathSegment, readUnexpected, responseText, stringBody, tryReadString } from \"./runtime/http-adapter\";", Client);
+        Assert.Contains("import { ApiError, discardBody, errorText, jsonBody, pathSegment, queryString, readUnexpected, responseText, stringBody, tryReadString } from \"./runtime/http-adapter\";", Client);
         // A single response.
         Assert.Contains("one(options?: RequestOptions): Promise<string>;", Client);
         Assert.Equal(3, Client.Split("return stringBody(response, await responseText(response));").Length - 1);

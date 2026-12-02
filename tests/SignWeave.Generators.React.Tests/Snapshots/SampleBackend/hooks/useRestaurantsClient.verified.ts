@@ -2,15 +2,15 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { useContext, useMemo } from "react";
-import { createRestaurantsClient, type RestaurantsClient } from "../rest-client";
+import { createRestaurantsClient, type RestaurantsClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import { SampleBackendClientContext } from "./useSampleBackendClient";
 
 /** rest.restaurants of the SampleBackendClient of the nearest SampleBackendClientProvider. */
-export function useRestaurantsClient(): RestaurantsClient;
+export function useRestaurantsClient(): RestaurantsClientWithUrls;
 /** A client of its own on the adapter, memoised on it. */
-export function useRestaurantsClient(adapter: HttpAdapter): RestaurantsClient;
-export function useRestaurantsClient(adapter?: HttpAdapter): RestaurantsClient {
+export function useRestaurantsClient(adapter: HttpAdapter): RestaurantsClientWithUrls;
+export function useRestaurantsClient(adapter?: HttpAdapter): RestaurantsClientWithUrls {
     const provided = useContext(SampleBackendClientContext);
     return useMemo(() => {
         if (adapter) return createRestaurantsClient(adapter);

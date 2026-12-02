@@ -29,6 +29,8 @@ internal static class MethodNameMatrix
         // HTTP adapter, a hub client's subscriptions and what the generated methods use.
         "adapter", "rest", "hubs", "stop", "client", "connection", "state", "error", "connectionId", "start", "restart",
         "onStateChanged", "request", "handler", "operation", "options", "response", "unsubscribe",
+        // The URL of an operation (#272): its member's url, and what builds it.
+        "url", "operationUrl", "queryString", "target", "methods",
     ];
 
     /// <summary>A backend with one controller and one hub, whose names the cases change in the model.</summary>
@@ -68,6 +70,28 @@ internal static class MethodNameMatrix
     internal static Model Action(string name)
         => Base.Value with { Rest = [.. Base.Value.Rest.Select(r => r with { Operations = [.. r.Operations.Select(o => o.Name == "A" ? o with { Name = name } : o)] })] };
 
+    /// <summary>The model with the query parameter of action A called <paramref name="name"/>: a parameter of its method and of its url (#272).</summary>
+    internal static Model QueryParameter(string name)
+        => Base.Value with
+        {
+            Rest = [.. Base.Value.Rest.Select(r => r with
+            {
+                Operations = [.. r.Operations.Select(o => o.Name == "A"
+                    ? o with { Parameters = [.. o.Parameters.Select(p => p.Name == "q" ? p with { Name = name } : p)] }
+                    : o)],
+            })],
+        };
+
+    /// <summary>The model with action A a stream called <paramref name="name"/>: a member that has url only (#272).</summary>
+    internal static Model Stream(string name)
+        => Base.Value with
+        {
+            Rest = [.. Base.Value.Rest.Select(r => r with
+            {
+                Operations = [.. r.Operations.Select(o => o.Name == "A" ? o with { Name = name, IsStreaming = true, Responses = [] } : o)],
+            })],
+        };
+
     internal static Model HubMethod(string name)
         => Base.Value with { Hubs = [.. Base.Value.Hubs.Select(h => h with { ServerMethods = [.. h.ServerMethods.Select(m => m.Name == "Echo" ? m with { Name = name } : m)] })] };
 
@@ -105,6 +129,8 @@ internal static class MethodNameMatrix
         foreach (var word in words)
         {
             yield return ($"action-{word}", Action(word));
+            yield return ($"query-parameter-{word}", QueryParameter(word));
+            yield return ($"stream-{word}", Stream(word));
             yield return ($"hub-method-{word}", HubMethod(word));
             yield return ($"event-{word}", Event(word));
             yield return ($"controller-{word}", Controller(word.StartsWith('_') ? word : Capitalised(word)));

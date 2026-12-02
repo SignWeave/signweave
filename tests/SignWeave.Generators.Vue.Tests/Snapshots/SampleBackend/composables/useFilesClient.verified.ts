@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { ref, hasInjectionContext, inject, type Ref } from "vue";
-import { createFilesClient, type FilesClient } from "../rest-client";
+import { createFilesClient, type FilesClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import type { SampleBackendClient } from "../client";
 import { SampleBackendClientKey } from "./useSampleBackendClient";
@@ -13,12 +13,12 @@ export interface UseFilesClientOptions {
 }
 
 /** rest.files of the provided SampleBackendClient. */
-export function useFilesClient(): { client: Ref<FilesClient> };
+export function useFilesClient(): { client: Ref<FilesClientWithUrls> };
 /** A client of its own, on the adapter of the options. */
-export function useFilesClient(options: UseFilesClientOptions): { client: Ref<FilesClient> };
-export function useFilesClient(options?: UseFilesClientOptions): { client: Ref<FilesClient> } {
+export function useFilesClient(options: UseFilesClientOptions): { client: Ref<FilesClientWithUrls> };
+export function useFilesClient(options?: UseFilesClientOptions): { client: Ref<FilesClientWithUrls> } {
     if (options !== undefined) {
-        const client: Ref<FilesClient> = ref(createFilesClient(options.adapter));
+        const client: Ref<FilesClientWithUrls> = ref(createFilesClient(options.adapter));
         return { client };
     }
     if (!hasInjectionContext())
@@ -26,6 +26,6 @@ export function useFilesClient(options?: UseFilesClientOptions): { client: Ref<F
     const provided = inject<SampleBackendClient | null>(SampleBackendClientKey, null);
     if (provided === null)
         throw new Error("useFilesClient() found no SampleBackendClient: install one with app.use(SampleBackendClientPlugin, createSampleBackendClient({ baseUrl })), or call provideSampleBackendClient(client) in the setup() of a parent component.");
-    const client: Ref<FilesClient> = ref(provided.rest.files);
+    const client: Ref<FilesClientWithUrls> = ref(provided.rest.files);
     return { client };
 }

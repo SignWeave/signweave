@@ -51,6 +51,27 @@ public sealed class MethodNameMatrixTests
     }
 
     [TypeScriptFact]
+    public void Url_Works_Whatever_The_Names_Of_The_Action_And_Its_Parameters()
+    {
+        // #272: an action called url has a url of its own; a parameter called url, adapter or
+        // queryString hides nothing url uses; and the names a function object has itself (name,
+        // length, call, apply, bind) are members of the client object, not of the function.
+        string Run(Model model, string call) => TypeScriptCheck.Run([.. Plain(model), ("main.ts", $$"""
+            import { createBackendClient } from "./client";
+            const m = createBackendClient({ baseUrl: "http://h.test" }).rest.m;
+            console.log({{call}});
+            """)], "main.ts").Trim();
+
+        Assert.Equal("http://h.test/api/m/a/1?q=x", Run(MethodNameMatrix.Action("url"), "m.url.url(1, \"x\")"));
+        Assert.Equal("http://h.test/api/m/a/1?url=x", Run(MethodNameMatrix.QueryParameter("url"), "m.a.url(1, \"x\")"));
+        Assert.Equal("http://h.test/api/m/a/1?adapter=x", Run(MethodNameMatrix.QueryParameter("adapter"), "m.a.url(1, \"x\")"));
+        Assert.Equal("http://h.test/api/m/a/1?queryString=x", Run(MethodNameMatrix.QueryParameter("queryString"), "m.a.url(1, \"x\")"));
+        foreach (var word in new[] { "name", "length", "call", "apply", "bind" })
+            Assert.Equal($"function http://h.test/api/m/a/2?q=y", Run(MethodNameMatrix.Action(word), $"typeof m.{word}, m.{word}.url(2, \"y\")"));
+        Assert.Equal("undefined http://h.test/api/m/a/3?q=z", Run(MethodNameMatrix.Stream("name"), "typeof (m.name as unknown as { call?: unknown }).call, m.name.url(3, \"z\")"));
+    }
+
+    [TypeScriptFact]
     public void A_Method_Called_Then_Does_Not_Make_A_Client_Thenable()
     {
         // #287: an object with a then method is a thenable: await calls it, and an async function

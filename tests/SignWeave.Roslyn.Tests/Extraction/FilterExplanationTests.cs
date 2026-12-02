@@ -103,7 +103,7 @@ public sealed class FilterExplanationTests
                 "action App.Api.ItemsController.GetConfigured generated",
                 "action App.Api.ItemsController.GetOrphan excluded",
                 "action App.Api.ItemsController.GetRenamed generated",
-                "action App.Api.ItemsController.Live left out",
+                "action App.Api.ItemsController.Live generated",
                 "action App.Api.LegacyController.Get excluded",
                 "controller App.Api.AdminController excluded",
                 "controller App.Api.ItemsController generated",
@@ -225,8 +225,29 @@ public sealed class FilterExplanationTests
         Assert.Equal("Diagnostic", ticks.Rule);
         Assert.StartsWith("SW3002: ", Assert.Single(ticks.Diagnostics), StringComparison.Ordinal);
 
-        // A streaming action is left out like a streaming hub method (#268).
+        // A streaming action has a member with its URL only in the TypeScript family (#272).
         var live = Entry("App.Api.ItemsController.Live");
+        Assert.Equal("generated", live.Status);
+        Assert.Contains("its member has only its URL and cannot be called (SW2019)", live.Because, StringComparison.Ordinal);
+        Assert.StartsWith("SW2019: ", Assert.Single(live.Diagnostics), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_Streaming_Action_Is_Left_Out_Of_The_DotNet_Client()
+    {
+        var compilation = CompilationFixture.Build(Backend);
+        var explanation = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "App",
+            Target = "dotnet",
+            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
+            Explain = true,
+        }).Explanation!;
+
+        // Like a streaming hub method (#268): the .NET client has no member for it.
+        var live = Assert.Single(explanation.Symbols, s => s.Symbol == "App.Api.ItemsController.Live");
         Assert.Equal("left out", live.Status);
         Assert.Equal("Diagnostic", live.Rule);
         Assert.StartsWith("SW2019: ", Assert.Single(live.Diagnostics), StringComparison.Ordinal);

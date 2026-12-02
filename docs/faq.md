@@ -195,9 +195,14 @@ Events are the methods of the hub's receiver interface: `TClient` of `Hub<TClien
 
 The hub's JSON options (`AddJsonProtocol`) write a type the method reaches otherwise than the controllers' (`AddJsonOptions`), and REST uses that type too. The client has the controllers' form of the type, so the hub method would be typed wrongly on the wire, and it is left out. The usual cause is a `JsonStringEnumConverter` registered for MVC only; add it to the hub protocol as well, `AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()))`, or configure both from one helper. See [Serialization: Hubs](reference/serialization.md#hubs-addjsonprotocol).
 
-### Why is my streaming endpoint missing from the client?
+### Why can't I call my streaming endpoint?
 
-Because the generated clients do not support streams. An action that returns `ServerSentEventsResult<T>` or declares `text/event-stream` with `[Produces]` or `[ProducesResponseType]` is left out, with warning `SW2019`, which names its URL. Call it outside the client: an `EventSource` or `fetch` on that URL in the browser, `HttpClient` with `SseParser` in .NET. See [Streams](reference/responses.md#streams).
+Because the generated clients cannot read a stream. An action that returns `ServerSentEventsResult<T>`, or declares `text/event-stream` with `[Produces]` or `[ProducesResponseType]`, gets warning `SW2019`, which names its URL.
+
+- **TypeScript, Vue, React:** the operation has a member with `url` only. Open an `EventSource` or a `fetch` on `client.rest.<controller>.<action>.url(…)`.
+- **.NET:** the operation is left out. Use `HttpClient` with `SseParser`.
+
+See [Streams](reference/responses.md#streams).
 
 ### Can I call a streaming hub method?
 

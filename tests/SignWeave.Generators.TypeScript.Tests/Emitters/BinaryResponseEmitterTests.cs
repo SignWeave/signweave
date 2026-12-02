@@ -60,7 +60,7 @@ public sealed class BinaryResponseEmitterTests
         Assert.Contains("if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));", client);
         Assert.Contains("return fileResponse(response);", client);
         Assert.Contains("import type { FileResponse, HttpAdapter, RequestOptions } from \"./runtime/http-adapter\";", client);
-        Assert.Contains("import { ApiError, errorText, fileResponse, pathSegment } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { ApiError, errorText, fileResponse, pathSegment, queryString } from \"./runtime/http-adapter\";", client);
         Assert.DoesNotContain("Blob", client);
         Assert.DoesNotContain("JSON.parse", client);
     }
@@ -73,7 +73,7 @@ public sealed class BinaryResponseEmitterTests
         Assert.Contains("{ status: 200; body: FileResponse; unexpected?: false } | { status: 404; body?: Problem; unexpected?: false }", client);
         Assert.Contains("case 200: return { status: 200, body: fileResponse(response) };", client);
         Assert.Contains("case 404: { const __body = await tryReadJson<Problem>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }", client);
-        Assert.Contains("import { fileResponse, pathSegment, readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { fileResponse, pathSegment, queryString, readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
         Assert.Contains("import type { Problem } from \"./schema\";", client);
     }
 

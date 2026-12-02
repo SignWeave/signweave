@@ -2,15 +2,15 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { useContext, useMemo } from "react";
-import { createPingClient, type PingClient } from "../rest-client";
+import { createPingClient, type PingClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import { SampleBackendClientContext } from "./useSampleBackendClient";
 
 /** rest.ping of the SampleBackendClient of the nearest SampleBackendClientProvider. */
-export function usePingClient(): PingClient;
+export function usePingClient(): PingClientWithUrls;
 /** A client of its own on the adapter, memoised on it. */
-export function usePingClient(adapter: HttpAdapter): PingClient;
-export function usePingClient(adapter?: HttpAdapter): PingClient {
+export function usePingClient(adapter: HttpAdapter): PingClientWithUrls;
+export function usePingClient(adapter?: HttpAdapter): PingClientWithUrls {
     const provided = useContext(SampleBackendClientContext);
     return useMemo(() => {
         if (adapter) return createPingClient(adapter);

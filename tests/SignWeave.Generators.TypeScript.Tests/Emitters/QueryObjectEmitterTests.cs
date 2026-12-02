@@ -85,7 +85,7 @@ public sealed class QueryObjectEmitterTests
         Assert.Contains("nothing(empty: Empty, page: number, options?: RequestOptions): Promise<ItemDto>;", Client);
         Assert.DoesNotContain("empty?", Client);
         // Read once, so that the parameter is not an unused one.
-        Assert.Contains("            void empty;", Client);
+        Assert.Contains("    void empty;", Client);
     }
 
     [TypeScriptFact]

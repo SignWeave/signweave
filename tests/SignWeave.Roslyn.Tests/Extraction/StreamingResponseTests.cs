@@ -5,9 +5,10 @@ using SignWeave.Roslyn.Tests.Fixtures;
 namespace SignWeave.Roslyn.Tests.Extraction;
 
 /// <summary>
-/// #268: an action that visibly streams its response (server-sent events) is left out of the
-/// clients, and warning <c>SW2019</c> says so. What is visible is the signature and the
-/// attributes; an action that only its code makes a stream is not detected.
+/// #268, #272: an action that visibly streams its response (server-sent events) cannot be called
+/// by a client. It keeps only what forms its URL, and warning <c>SW2019</c> says so. Detection
+/// reads the signature and the attributes; an action that only its code makes a stream is not
+/// detected.
 /// </summary>
 public sealed class StreamingResponseTests
 {
@@ -30,14 +31,61 @@ public sealed class StreamingResponseTests
         var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2019");
         Assert.Equal("Events.Stream", warning.Subject);
         Assert.Contains("Stream", warning.Message);
-        Assert.Contains("left out", warning.Message);
+        Assert.Contains("has its URL but cannot call it", warning.Message);
         Assert.Contains("EventSource", warning.Message);
         Assert.Contains("/events", warning.Message);
-        // The whole operation is left out, and with its only action the controller; so is a
-        // type only the stream names.
-        Assert.Empty(result.Model.Rest);
+        // The operation stays, for its URL (#272), with nothing a call needs: no response, so
+        // no type only the stream names, and no warning about one.
+        var operation = Assert.Single(Assert.Single(result.Model.Rest).Operations);
+        Assert.True(operation.IsStreaming);
+        Assert.Empty(operation.Responses);
         Assert.DoesNotContain(result.Model.Types, t => t.Name == "Item");
         Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2006");
+    }
+
+    [Fact]
+    public void A_Stream_Keeps_What_Forms_Its_Url_Only()
+    {
+        var result = Extract("""
+            [HttpPost("{topic}"), Produces("text/event-stream")]
+            public Task Stream(string topic, [FromQuery] int? count, [FromHeader(Name = "X-Key")] string? key, Item item) => Task.CompletedTask;
+            """);
+
+        var operation = Assert.Single(Assert.Single(result.Model.Rest).Operations);
+        Assert.True(operation.IsStreaming);
+        Assert.Equal(["topic Path", "count Query"], operation.Parameters.Select(p => $"{p.Name} {p.Location}"));
+        Assert.Null(operation.Body);
+        Assert.Null(operation.Form);
+        Assert.Null(operation.Authorization);
+        // The body's type is none a client names.
+        Assert.DoesNotContain(result.Model.Types, t => t.Name == "Item");
+    }
+
+    [Fact]
+    public void A_Stream_Gets_No_Warning_About_Its_Body_Or_Headers()
+    {
+        // The member has the URL only, so what only a call would send is no concern: a body on
+        // GET, a header a browser cannot set. A route or query warning would still be reported.
+        var result = Extract("""
+            [HttpGet("{topic}"), Produces("text/event-stream")]
+            public Task Stream(string topic, [FromBody] Item item, [FromHeader(Name = "Cookie")] string? cookie) => Task.CompletedTask;
+            """);
+
+        // SW1001 is about the fixture's JSON options, which no test of this file sets.
+        Assert.Equal(["SW2019"], result.Diagnostics.Select(d => d.Code).Where(c => c != "SW1001"));
+        var operation = Assert.Single(Assert.Single(result.Model.Rest).Operations);
+        Assert.True(operation.IsStreaming);
+        Assert.Equal(["topic Path"], operation.Parameters.Select(p => $"{p.Name} {p.Location}"));
+    }
+
+    [Fact]
+    public void The_DotNet_Warning_Says_The_Operation_Is_Left_Out()
+    {
+        var result = Extract("""[HttpGet, Produces("text/event-stream")] public Task Stream() => Task.CompletedTask;""", target: "dotnet");
+
+        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2019");
+        Assert.Contains("left out of the client", warning.Message);
+        Assert.Contains("EventSource", warning.Message);
     }
 
     [Theory]
@@ -70,7 +118,7 @@ public sealed class StreamingResponseTests
             d => d.Code == "SW2019");
     }
 
-    private static ExtractionResult Extract(string action, string controllerAttributes = "")
+    private static ExtractionResult Extract(string action, string controllerAttributes = "", string target = "typescript")
     {
         var compilation = CompilationFixture.Build($$"""
             using System.Collections.Generic;
@@ -115,7 +163,7 @@ public sealed class StreamingResponseTests
             IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
-            Target = "typescript",
+            Target = target,
         });
     }
 }

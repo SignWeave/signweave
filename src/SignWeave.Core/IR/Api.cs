@@ -67,6 +67,15 @@ public sealed record RestOperation
     /// </summary>
     public Authorization? Authorization { get; init; }
 
+    /// <summary>
+    /// Whether the action visibly streams its response (#268, <c>SW2019</c>). No client can call
+    /// such an operation; the TypeScript family gives it a member that has only its URL (#272,
+    /// addendum of ADR 0021). It carries what forms the URL, its path and query parameters, and
+    /// nothing else: no body, form, header or cookie parameter, no response and no authorization.
+    /// A target that has no URL member for an operation leaves it out.
+    /// </summary>
+    public bool IsStreaming { get; init; }
+
     public required FilterMetadata Filter { get; init; }
 }
 

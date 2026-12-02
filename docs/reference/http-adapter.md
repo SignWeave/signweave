@@ -199,7 +199,24 @@ export function sendingTheToken(inner: HttpAdapter, token: () => string | undefi
 
   A request that a test of an adapter builds by hand has an `operation` too: `{ controller: "notes", action: "list", anonymous: false }`.
 
-To add to the shipped adapter instead of replacing it, wrap it: an `HttpAdapter` that calls `inner.request(…)` is one too.
+To add to the shipped adapter instead of replacing it, wrap it: an `HttpAdapter` that calls `inner.request(…)` is one too. Pass on `inner.url` as well (see below), or the wrapped adapter's URLs lose their base URL.
+
+## The URL of an operation
+
+Every operation of a generated client has [`url`](typescript-client.md#the-url-of-an-operation), which gives the URL a call would request without sending anything. The client builds the path and the query; the adapter decides what stands in front of them, through an optional member:
+
+<!-- illustration: the optional member of HttpAdapter in runtime/http-adapter.ts -->
+```ts
+export interface HttpAdapter {
+    request(input: HttpRequest): Promise<HttpResponse>;
+    url?(path: string, query?: HttpRequest["query"]): string;
+}
+```
+
+- **The shipped adapter** has it: `baseUrl`, the path and the query, exactly the URL it hands to `fetch`. A `baseUrl` with a user name or a password, absolute (`https://user:secret@host`) or protocol-relative (`//user@host`), is refused with a `TypeError`, by `url` and by a call alike: `fetch` refuses such a URL, and a URL that is handed out must not carry credentials.
+- **An adapter without it** still compiles and works. `url` then gives the path and the query alone (`/orders/7?full=true`), which is right for an adapter whose requests go to the page's own origin.
+- **An adapter of your own** that sends to another base implements it, so that `url` matches what it sends. It gets the path as the client built it (encoded, with a leading `/`) and the query as `request` gets it: a collection as an array, an `undefined` value to leave out. `queryString(query)` from `runtime/http-adapter.ts` writes the query as the shipped adapter does. It is the only public helper for URLs; how the client builds an operation's URL stays inside `rest-client.ts`.
+- **The entry point** passes `url` on, also for an adapter of yours behind `accessTokenFactory`. The token is never part of a URL.
 
 ## Reading a response in a wrapper
 

@@ -2,15 +2,15 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { useContext, useMemo } from "react";
-import { createFilesClient, type FilesClient } from "../rest-client";
+import { createFilesClient, type FilesClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import { SampleBackendClientContext } from "./useSampleBackendClient";
 
 /** rest.files of the SampleBackendClient of the nearest SampleBackendClientProvider. */
-export function useFilesClient(): FilesClient;
+export function useFilesClient(): FilesClientWithUrls;
 /** A client of its own on the adapter, memoised on it. */
-export function useFilesClient(adapter: HttpAdapter): FilesClient;
-export function useFilesClient(adapter?: HttpAdapter): FilesClient {
+export function useFilesClient(adapter: HttpAdapter): FilesClientWithUrls;
+export function useFilesClient(adapter?: HttpAdapter): FilesClientWithUrls {
     const provided = useContext(SampleBackendClientContext);
     return useMemo(() => {
         if (adapter) return createFilesClient(adapter);

@@ -55,7 +55,7 @@ public sealed class HeaderParameterEmitterTests
     {
         Assert.Contains("one(tenant: string, options?: RequestOptions): Promise<Item>;", Client);
         Assert.Contains("headers: { ...requestHeader(\"tenant\", \"X-Tenant\", tenant == null ? undefined : String(tenant)) },", Client);
-        Assert.Contains("import { ApiError, errorText, jsonBody, requestHeader } from \"./runtime/http-adapter\";", Client);
+        Assert.Contains("import { ApiError, errorText, jsonBody, queryString, requestHeader } from \"./runtime/http-adapter\";", Client);
     }
 
     [Fact]

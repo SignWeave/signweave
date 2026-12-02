@@ -2,8 +2,30 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { HttpAdapter, RequestOptions } from "./runtime/http-adapter";
-import { discardBody, jsonBody, readUnexpected, tryReadJson, untypedBody } from "./runtime/http-adapter";
+import { discardBody, jsonBody, queryString, readUnexpected, tryReadJson, untypedBody } from "./runtime/http-adapter";
 import type { LoginRequest, LoginResponse, Notification, ValidationProblemDetails } from "./schema";
+
+/*
+ * Each create<Controller>Client returns <Controller>ClientWithUrls: the client, in which each
+ * operation also has url. url takes the method's route values and query parameters, in the
+ * method's order, and gives the URL the call would request, without sending anything. It
+ * encodes and checks the values as the call does. The HTTP adapter's url puts the base URL in
+ * front; an adapter without it gives the path and the query alone. An operation that streams
+ * its response cannot be called: its member has url only.
+ */
+
+/** The path and the query an operation's method sends. */
+type Target$ = { path: string; query?: Record<string, string | readonly string[] | undefined> };
+
+/** The URL of a target: what the adapter's url says, or the path and the query alone. */
+function url$(adapter: HttpAdapter, target: Target$): string {
+    return adapter.url !== undefined ? adapter.url(target.path, target.query) : target.path + queryString(target.query);
+}
+
+/** A method with its url, which builds the path and the query as the method does. */
+function withUrl$<M extends object, A extends unknown[]>(method: M, adapter: HttpAdapter, target: (...args: A) => Target$): M & { url(...args: A): string } {
+    return Object.assign(method, { url: (...args: A): string => url$(adapter, target(...args)) });
+}
 
 export interface AuthClient {
     expire(options?: RequestOptions): Promise<{ status: 200; body?: unknown; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
@@ -11,16 +33,34 @@ export interface AuthClient {
     login(body: LoginRequest, options?: RequestOptions): Promise<{ status: 200; body: LoginResponse; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
+/** AuthClient with url on each operation: what createAuthClient returns. */
+export interface AuthClientWithUrls extends AuthClient {
+    expire: AuthClient["expire"] & { url(): string };
+    login: AuthClient["login"] & { url(): string };
+}
+
 const operation$auth$expire = Object.freeze({ controller: "auth", action: "expire", anonymous: false });
 const operation$auth$login = Object.freeze({ controller: "auth", action: "login", anonymous: true });
 
-export function createAuthClient(adapter: HttpAdapter): AuthClient {
+function target$auth$expire() {
     return {
+        path: `/auth/expire`,
+    };
+}
+
+function target$auth$login() {
+    return {
+        path: `/auth/login`,
+    };
+}
+
+export function createAuthClient(adapter: HttpAdapter): AuthClientWithUrls {
+    const methods$: AuthClient = {
         async expire(options?: RequestOptions): Promise<{ status: 200; body?: unknown; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 operation: operation$auth$expire,
                 method: "POST",
-                path: `/auth/expire`,
+                ...target$auth$expire(),
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
@@ -33,7 +73,7 @@ export function createAuthClient(adapter: HttpAdapter): AuthClient {
             const response = await adapter.request({
                 operation: operation$auth$login,
                 method: "POST",
-                path: `/auth/login`,
+                ...target$auth$login(),
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body),
                 ...(options?.signal && { signal: options.signal }),
@@ -46,21 +86,36 @@ export function createAuthClient(adapter: HttpAdapter): AuthClient {
             }
         },
     };
+    return {
+        expire: withUrl$(methods$.expire, adapter, target$auth$expire),
+        login: withUrl$(methods$.login, adapter, target$auth$login),
+    };
 }
 
 export interface NotificationsClient {
     list(options?: RequestOptions): Promise<{ status: 200; body: Notification[]; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
+/** NotificationsClient with url on each operation: what createNotificationsClient returns. */
+export interface NotificationsClientWithUrls extends NotificationsClient {
+    list: NotificationsClient["list"] & { url(): string };
+}
+
 const operation$notifications$list = Object.freeze({ controller: "notifications", action: "list", anonymous: false });
 
-export function createNotificationsClient(adapter: HttpAdapter): NotificationsClient {
+function target$notifications$list() {
     return {
+        path: `/notifications`,
+    };
+}
+
+export function createNotificationsClient(adapter: HttpAdapter): NotificationsClientWithUrls {
+    const methods$: NotificationsClient = {
         async list(options?: RequestOptions): Promise<{ status: 200; body: Notification[]; unexpected?: false } | { status: 401; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 operation: operation$notifications$list,
                 method: "GET",
-                path: `/notifications`,
+                ...target$notifications$list(),
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
@@ -69,6 +124,9 @@ export function createNotificationsClient(adapter: HttpAdapter): NotificationsCl
                 default: return readUnexpected(response);
             }
         },
+    };
+    return {
+        list: withUrl$(methods$.list, adapter, target$notifications$list),
     };
 }
 

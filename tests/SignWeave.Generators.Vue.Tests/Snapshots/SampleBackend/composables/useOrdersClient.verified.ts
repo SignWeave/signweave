@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { ref, hasInjectionContext, inject, type Ref } from "vue";
-import { createOrdersClient, type OrdersClient } from "../rest-client";
+import { createOrdersClient, type OrdersClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import type { SampleBackendClient } from "../client";
 import { SampleBackendClientKey } from "./useSampleBackendClient";
@@ -13,12 +13,12 @@ export interface UseOrdersClientOptions {
 }
 
 /** rest.orders of the provided SampleBackendClient. */
-export function useOrdersClient(): { client: Ref<OrdersClient> };
+export function useOrdersClient(): { client: Ref<OrdersClientWithUrls> };
 /** A client of its own, on the adapter of the options. */
-export function useOrdersClient(options: UseOrdersClientOptions): { client: Ref<OrdersClient> };
-export function useOrdersClient(options?: UseOrdersClientOptions): { client: Ref<OrdersClient> } {
+export function useOrdersClient(options: UseOrdersClientOptions): { client: Ref<OrdersClientWithUrls> };
+export function useOrdersClient(options?: UseOrdersClientOptions): { client: Ref<OrdersClientWithUrls> } {
     if (options !== undefined) {
-        const client: Ref<OrdersClient> = ref(createOrdersClient(options.adapter));
+        const client: Ref<OrdersClientWithUrls> = ref(createOrdersClient(options.adapter));
         return { client };
     }
     if (!hasInjectionContext())
@@ -26,6 +26,6 @@ export function useOrdersClient(options?: UseOrdersClientOptions): { client: Ref
     const provided = inject<SampleBackendClient | null>(SampleBackendClientKey, null);
     if (provided === null)
         throw new Error("useOrdersClient() found no SampleBackendClient: install one with app.use(SampleBackendClientPlugin, createSampleBackendClient({ baseUrl })), or call provideSampleBackendClient(client) in the setup() of a parent component.");
-    const client: Ref<OrdersClient> = ref(provided.rest.orders);
+    const client: Ref<OrdersClientWithUrls> = ref(provided.rest.orders);
     return { client };
 }

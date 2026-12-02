@@ -2,8 +2,35 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { FileResponse, HttpAdapter, RequestOptions } from "./runtime/http-adapter";
-import { ApiError, errorText, fileResponse, jsonBody, hasPathValue, pathRest, pathSegment, readUnexpected, tryReadJson, tryReadString, untypedBody } from "./runtime/http-adapter";
+import { ApiError, errorText, fileResponse, jsonBody, hasPathValue, pathRest, pathSegment, queryString, readUnexpected, tryReadJson, tryReadString, untypedBody } from "./runtime/http-adapter";
 import type { CancelOrderRequest, CrossProjectPing, EnumWire, HttpValidationProblemDetails, ItemDto, Order, Page, PlaceOrderRequest, ProblemDetails, RestaurantDetails, RestaurantSummary, UploadReceipt, ValidationProblemDetails } from "./schema";
+
+/*
+ * Each create<Controller>Client returns <Controller>ClientWithUrls: the client, in which each
+ * operation also has url. url takes the method's route values and query parameters, in the
+ * method's order, and gives the URL the call would request, without sending anything. It
+ * encodes and checks the values as the call does. The HTTP adapter's url puts the base URL in
+ * front; an adapter without it gives the path and the query alone. An operation that streams
+ * its response cannot be called: its member has url only.
+ */
+
+/** The path and the query an operation's method sends. */
+type Target$ = { path: string; query?: Record<string, string | readonly string[] | undefined> };
+
+/** The URL of a target: what the adapter's url says, or the path and the query alone. */
+function url$(adapter: HttpAdapter, target: Target$): string {
+    return adapter.url !== undefined ? adapter.url(target.path, target.query) : target.path + queryString(target.query);
+}
+
+/** A method with its url, which builds the path and the query as the method does. */
+function withUrl$<M extends object, A extends unknown[]>(method: M, adapter: HttpAdapter, target: (...args: A) => Target$): M & { url(...args: A): string } {
+    return Object.assign(method, { url: (...args: A): string => url$(adapter, target(...args)) });
+}
+
+/** The member of an operation the client cannot call: its url only. */
+function urlOnly$<A extends unknown[]>(adapter: HttpAdapter, target: (...args: A) => Target$): { url(...args: A): string } {
+    return { url: (...args: A): string => url$(adapter, target(...args)) };
+}
 
 export interface FilesClient {
     image(name: string, options?: RequestOptions): Promise<{ status: 200; body: FileResponse; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
@@ -13,19 +40,58 @@ export interface FilesClient {
     uploadMany(form: { files?: Blob[] | undefined }, options?: RequestOptions): Promise<{ status: 200; body: UploadReceipt[]; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
+/** FilesClient with url on each operation: what createFilesClient returns. */
+export interface FilesClientWithUrls extends FilesClient {
+    image: FilesClient["image"] & { url(name: string): string };
+    report: FilesClient["report"] & { url(): string };
+    upload: FilesClient["upload"] & { url(): string };
+    uploadDocument: FilesClient["uploadDocument"] & { url(): string };
+    uploadMany: FilesClient["uploadMany"] & { url(): string };
+}
+
 const operation$files$image = Object.freeze({ controller: "files", action: "image", anonymous: true });
 const operation$files$report = Object.freeze({ controller: "files", action: "report", anonymous: true });
 const operation$files$upload = Object.freeze({ controller: "files", action: "upload", anonymous: true });
 const operation$files$uploadDocument = Object.freeze({ controller: "files", action: "uploadDocument", anonymous: true });
 const operation$files$uploadMany = Object.freeze({ controller: "files", action: "uploadMany", anonymous: true });
 
-export function createFilesClient(adapter: HttpAdapter): FilesClient {
+function target$files$image(name: string) {
     return {
+        path: `/files/images/${pathSegment("name", name)}`,
+    };
+}
+
+function target$files$report() {
+    return {
+        path: `/files/report`,
+    };
+}
+
+function target$files$upload() {
+    return {
+        path: `/files/uploads`,
+    };
+}
+
+function target$files$uploadDocument() {
+    return {
+        path: `/files/documents`,
+    };
+}
+
+function target$files$uploadMany() {
+    return {
+        path: `/files/uploads/batch`,
+    };
+}
+
+export function createFilesClient(adapter: HttpAdapter): FilesClientWithUrls {
+    const methods$: FilesClient = {
         async image(name: string, options?: RequestOptions): Promise<{ status: 200; body: FileResponse; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 operation: operation$files$image,
                 method: "GET",
-                path: `/files/images/${pathSegment("name", name)}`,
+                ...target$files$image(name),
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
@@ -38,7 +104,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
             const response = await adapter.request({
                 operation: operation$files$report,
                 method: "GET",
-                path: `/files/report`,
+                ...target$files$report(),
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
@@ -51,7 +117,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
             const response = await adapter.request({
                 operation: operation$files$upload,
                 method: "POST",
-                path: `/files/uploads`,
+                ...target$files$upload(),
                 body: __form,
                 ...(options?.signal && { signal: options.signal }),
             });
@@ -69,7 +135,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
             const response = await adapter.request({
                 operation: operation$files$uploadDocument,
                 method: "POST",
-                path: `/files/documents`,
+                ...target$files$uploadDocument(),
                 body: __form,
                 ...(options?.signal && { signal: options.signal }),
             });
@@ -85,7 +151,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
             const response = await adapter.request({
                 operation: operation$files$uploadMany,
                 method: "POST",
-                path: `/files/uploads/batch`,
+                ...target$files$uploadMany(),
                 body: __form,
                 ...(options?.signal && { signal: options.signal }),
             });
@@ -96,6 +162,13 @@ export function createFilesClient(adapter: HttpAdapter): FilesClient {
             }
         },
     };
+    return {
+        image: withUrl$(methods$.image, adapter, target$files$image),
+        report: withUrl$(methods$.report, adapter, target$files$report),
+        upload: withUrl$(methods$.upload, adapter, target$files$upload),
+        uploadDocument: withUrl$(methods$.uploadDocument, adapter, target$files$uploadDocument),
+        uploadMany: withUrl$(methods$.uploadMany, adapter, target$files$uploadMany),
+    };
 }
 
 export interface ItemsClient {
@@ -104,16 +177,34 @@ export interface ItemsClient {
     get(id: string, options?: RequestOptions): Promise<{ status: 200; body: ItemDto; unexpected?: false } | { status: 400; body?: string; unexpected?: false } | { status: 404; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
+/** ItemsClient with url on each operation: what createItemsClient returns. */
+export interface ItemsClientWithUrls extends ItemsClient {
+    create: ItemsClient["create"] & { url(): string };
+    get: ItemsClient["get"] & { url(id: string): string };
+}
+
 const operation$items$create = Object.freeze({ controller: "items", action: "create", anonymous: true });
 const operation$items$get = Object.freeze({ controller: "items", action: "get", anonymous: true });
 
-export function createItemsClient(adapter: HttpAdapter): ItemsClient {
+function target$items$create() {
     return {
+        path: `/items`,
+    };
+}
+
+function target$items$get(id: string) {
+    return {
+        path: `/items/${pathSegment("id", id)}`,
+    };
+}
+
+export function createItemsClient(adapter: HttpAdapter): ItemsClientWithUrls {
+    const methods$: ItemsClient = {
         async create(body: ItemDto, options?: RequestOptions): Promise<{ status: 201; body: ItemDto; unexpected?: false } | { status: 400; body?: HttpValidationProblemDetails; unexpected?: false } | { status: 409; body?: ProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 operation: operation$items$create,
                 method: "POST",
-                path: `/items`,
+                ...target$items$create(),
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body),
                 ...(options?.signal && { signal: options.signal }),
@@ -129,7 +220,7 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClient {
             const response = await adapter.request({
                 operation: operation$items$get,
                 method: "GET",
-                path: `/items/${pathSegment("id", id)}`,
+                ...target$items$get(id),
                 ...(options?.signal && { signal: options.signal }),
             });
             switch (response.status) {
@@ -140,6 +231,10 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClient {
             }
         },
     };
+    return {
+        create: withUrl$(methods$.create, adapter, target$items$create),
+        get: withUrl$(methods$.get, adapter, target$items$get),
+    };
 }
 
 export interface OrdersClient {
@@ -149,18 +244,62 @@ export interface OrdersClient {
     place(body: PlaceOrderRequest, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }>;
 }
 
+/** OrdersClient with url on each operation: what createOrdersClient returns. */
+export interface OrdersClientWithUrls extends OrdersClient {
+    cancel: OrdersClient["cancel"] & { url(id: string): string };
+    /** The order's status as server-sent events: the current one, then each change, until the order is delivered or cancelled. The generated clients cannot read a stream; the TypeScript client gives its URL for an EventSource. The operation streams its response, which the client cannot read: it has url only, for an EventSource or a fetch of your own. */
+    events: { url(id: string): string };
+    get: OrdersClient["get"] & { url(id: string): string };
+    list: OrdersClient["list"] & { url(pageSize?: number, cursor?: string | null): string };
+    place: OrdersClient["place"] & { url(): string };
+}
+
 const operation$orders$cancel = Object.freeze({ controller: "orders", action: "cancel", anonymous: true });
 const operation$orders$get = Object.freeze({ controller: "orders", action: "get", anonymous: true });
 const operation$orders$list = Object.freeze({ controller: "orders", action: "list", anonymous: true });
 const operation$orders$place = Object.freeze({ controller: "orders", action: "place", anonymous: true });
 
-export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
+function target$orders$cancel(id: string) {
     return {
+        path: `/orders/${pathSegment("id", id)}/cancel`,
+    };
+}
+
+function target$orders$events(id: string) {
+    return {
+        path: `/orders/${pathSegment("id", id)}/events`,
+    };
+}
+
+function target$orders$get(id: string) {
+    return {
+        path: `/orders/${pathSegment("id", id)}`,
+    };
+}
+
+function target$orders$list(pageSize?: number, cursor?: string | null) {
+    return {
+        path: `/orders`,
+        query: {
+            pageSize: pageSize == null ? undefined : String(pageSize),
+            cursor: cursor == null ? undefined : String(cursor),
+        },
+    };
+}
+
+function target$orders$place() {
+    return {
+        path: `/orders`,
+    };
+}
+
+export function createOrdersClient(adapter: HttpAdapter): OrdersClientWithUrls {
+    const methods$: OrdersClient = {
         async cancel(id: string, body: CancelOrderRequest, options?: RequestOptions): Promise<{ status: 200; body: Order; unexpected?: false } | { status: 400; body?: ValidationProblemDetails; unexpected?: false } | { status: number; body: string; json?: unknown; unexpected: true }> {
             const response = await adapter.request({
                 operation: operation$orders$cancel,
                 method: "POST",
-                path: `/orders/${pathSegment("id", id)}/cancel`,
+                ...target$orders$cancel(id),
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body),
                 ...(options?.signal && { signal: options.signal }),
@@ -175,7 +314,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
             const response = await adapter.request({
                 operation: operation$orders$get,
                 method: "GET",
-                path: `/orders/${pathSegment("id", id)}`,
+                ...target$orders$get(id),
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
@@ -185,11 +324,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
             const response = await adapter.request({
                 operation: operation$orders$list,
                 method: "GET",
-                path: `/orders`,
-                query: {
-                    pageSize: pageSize == null ? undefined : String(pageSize),
-                    cursor: cursor == null ? undefined : String(cursor),
-                },
+                ...target$orders$list(pageSize, cursor),
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
@@ -199,7 +334,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
             const response = await adapter.request({
                 operation: operation$orders$place,
                 method: "POST",
-                path: `/orders`,
+                ...target$orders$place(),
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body),
                 ...(options?.signal && { signal: options.signal }),
@@ -210,6 +345,13 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClient {
                 default: return readUnexpected(response);
             }
         },
+    };
+    return {
+        cancel: withUrl$(methods$.cancel, adapter, target$orders$cancel),
+        events: urlOnly$(adapter, target$orders$events),
+        get: withUrl$(methods$.get, adapter, target$orders$get),
+        list: withUrl$(methods$.list, adapter, target$orders$list),
+        place: withUrl$(methods$.place, adapter, target$orders$place),
     };
 }
 
@@ -228,6 +370,16 @@ export interface PingClient {
     pingRoot(options?: RequestOptions): Promise<CrossProjectPing>;
 }
 
+/** PingClient with url on each operation: what createPingClient returns. */
+export interface PingClientWithUrls extends PingClient {
+    echo: PingClient["echo"] & { url(rest: string): string };
+    enumWire: PingClient["enumWire"] & { url(): string };
+    forget: PingClient["forget"] & { url(id: string): string };
+    maybe: PingClient["maybe"] & { url(id?: string | null): string };
+    ping: PingClient["ping"] & { url(): string };
+    pingRoot: PingClient["pingRoot"] & { url(): string };
+}
+
 const operation$ping$echo = Object.freeze({ controller: "ping", action: "echo", anonymous: true });
 const operation$ping$enumWire = Object.freeze({ controller: "ping", action: "enumWire", anonymous: true });
 const operation$ping$forget = Object.freeze({ controller: "ping", action: "forget", anonymous: true });
@@ -235,13 +387,49 @@ const operation$ping$maybe = Object.freeze({ controller: "ping", action: "maybe"
 const operation$ping$ping = Object.freeze({ controller: "ping", action: "ping", anonymous: true });
 const operation$ping$pingRoot = Object.freeze({ controller: "ping", action: "pingRoot", anonymous: true });
 
-export function createPingClient(adapter: HttpAdapter): PingClient {
+function target$ping$echo(rest: string) {
     return {
+        path: `/ping/echo/${pathRest("rest", rest)}`,
+    };
+}
+
+function target$ping$enumWire() {
+    return {
+        path: `/ping/enum-wire`,
+    };
+}
+
+function target$ping$forget(id: string) {
+    return {
+        path: `/ping/${pathSegment("id", id)}`,
+    };
+}
+
+function target$ping$maybe(id?: string | null) {
+    return {
+        path: `/ping/maybe${hasPathValue(id) ? "/" + pathSegment("id", id) : ""}`,
+    };
+}
+
+function target$ping$ping() {
+    return {
+        path: `/ping`,
+    };
+}
+
+function target$ping$pingRoot() {
+    return {
+        path: `/ping-root`,
+    };
+}
+
+export function createPingClient(adapter: HttpAdapter): PingClientWithUrls {
+    const methods$: PingClient = {
         async echo(rest: string, options?: RequestOptions): Promise<CrossProjectPing> {
             const response = await adapter.request({
                 operation: operation$ping$echo,
                 method: "GET",
-                path: `/ping/echo/${pathRest("rest", rest)}`,
+                ...target$ping$echo(rest),
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
@@ -251,7 +439,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
             const response = await adapter.request({
                 operation: operation$ping$enumWire,
                 method: "GET",
-                path: `/ping/enum-wire`,
+                ...target$ping$enumWire(),
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
@@ -261,7 +449,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
             const response = await adapter.request({
                 operation: operation$ping$forget,
                 method: "DELETE",
-                path: `/ping/${pathSegment("id", id)}`,
+                ...target$ping$forget(id),
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
@@ -271,7 +459,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
             const response = await adapter.request({
                 operation: operation$ping$maybe,
                 method: "GET",
-                path: `/ping/maybe${hasPathValue(id) ? "/" + pathSegment("id", id) : ""}`,
+                ...target$ping$maybe(id),
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
@@ -281,7 +469,7 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
             const response = await adapter.request({
                 operation: operation$ping$ping,
                 method: "GET",
-                path: `/ping`,
+                ...target$ping$ping(),
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
@@ -291,12 +479,20 @@ export function createPingClient(adapter: HttpAdapter): PingClient {
             const response = await adapter.request({
                 operation: operation$ping$pingRoot,
                 method: "GET",
-                path: `/ping-root`,
+                ...target$ping$pingRoot(),
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return jsonBody<CrossProjectPing>(response, await response.text());
         },
+    };
+    return {
+        echo: withUrl$(methods$.echo, adapter, target$ping$echo),
+        enumWire: withUrl$(methods$.enumWire, adapter, target$ping$enumWire),
+        forget: withUrl$(methods$.forget, adapter, target$ping$forget),
+        maybe: withUrl$(methods$.maybe, adapter, target$ping$maybe),
+        ping: withUrl$(methods$.ping, adapter, target$ping$ping),
+        pingRoot: withUrl$(methods$.pingRoot, adapter, target$ping$pingRoot),
     };
 }
 
@@ -305,16 +501,38 @@ export interface RestaurantsClient {
     list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<Page<RestaurantSummary>>;
 }
 
+/** RestaurantsClient with url on each operation: what createRestaurantsClient returns. */
+export interface RestaurantsClientWithUrls extends RestaurantsClient {
+    get: RestaurantsClient["get"] & { url(id: string): string };
+    list: RestaurantsClient["list"] & { url(pageSize?: number, cursor?: string | null): string };
+}
+
 const operation$restaurants$get = Object.freeze({ controller: "restaurants", action: "get", anonymous: true });
 const operation$restaurants$list = Object.freeze({ controller: "restaurants", action: "list", anonymous: true });
 
-export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient {
+function target$restaurants$get(id: string) {
     return {
+        path: `/restaurants/${pathSegment("id", id)}`,
+    };
+}
+
+function target$restaurants$list(pageSize?: number, cursor?: string | null) {
+    return {
+        path: `/restaurants`,
+        query: {
+            pageSize: pageSize == null ? undefined : String(pageSize),
+            cursor: cursor == null ? undefined : String(cursor),
+        },
+    };
+}
+
+export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClientWithUrls {
+    const methods$: RestaurantsClient = {
         async get(id: string, options?: RequestOptions): Promise<RestaurantDetails> {
             const response = await adapter.request({
                 operation: operation$restaurants$get,
                 method: "GET",
-                path: `/restaurants/${pathSegment("id", id)}`,
+                ...target$restaurants$get(id),
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
@@ -324,16 +542,16 @@ export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient
             const response = await adapter.request({
                 operation: operation$restaurants$list,
                 method: "GET",
-                path: `/restaurants`,
-                query: {
-                    pageSize: pageSize == null ? undefined : String(pageSize),
-                    cursor: cursor == null ? undefined : String(cursor),
-                },
+                ...target$restaurants$list(pageSize, cursor),
                 ...(options?.signal && { signal: options.signal }),
             });
             if (response.status < 200 || response.status >= 300) throw new ApiError(response.status, await errorText(response));
             return jsonBody<Page<RestaurantSummary>>(response, await response.text());
         },
+    };
+    return {
+        get: withUrl$(methods$.get, adapter, target$restaurants$get),
+        list: withUrl$(methods$.list, adapter, target$restaurants$list),
     };
 }
 

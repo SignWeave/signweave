@@ -362,6 +362,19 @@ internal static class RestExtractor
         => string.Join(", ", method.Parameters.Select(p => p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
 
     /// <summary>
+    /// The warnings about what only a call sends: a form, a body, headers, a service that could
+    /// be a body. A streaming operation is a URL only (#272), so it does not report them.
+    /// </summary>
+    private static readonly HashSet<SignWeaveDescriptor> RequestOnly =
+    [
+        DiagnosticCatalog.FormFieldOmitted,
+        DiagnosticCatalog.ServiceNotProven,
+        DiagnosticCatalog.HeaderParameterOmitted,
+        DiagnosticCatalog.HeaderNotSettableInBrowser,
+        DiagnosticCatalog.BodyOnGet,
+    ];
+
+    /// <summary>
     /// The operation of an action, or null when the method is none or is excluded.
     /// <c>WritesBody</c> says whether an arm the action declares itself has a body, and
     /// <c>IsRenamed</c> whether its name is one <c>[ClientRename]</c> gives it.
@@ -468,18 +481,33 @@ internal static class RestExtractor
         }
         path = routes.Cased(path);
 
-        // An action that visibly streams (#268), as its signature and attributes show, is left
-        // out: the clients do not support streams, and a method added for it later is new rather
-        // than one whose result changes. One that only its code makes a stream (Response.Body of
-        // a Task action) is not seen.
+        // An action that visibly streams (#268), as its signature and attributes show, cannot be
+        // called by a client: the clients do not support streams, and calling it later is new
+        // rather than a call whose result changes. It keeps what forms its URL, which the
+        // TypeScript family hands out (#272). One that only its code makes a stream
+        // (Response.Body of a Task action) is not seen.
+        var isStreaming = false;
         if (StreamsItsResponse(method, controller) is { } streamed)
         {
+            isStreaming = true;
+            var url = $"/{FullRoute(routePrefix, path)}";
             report?.Invoke(
                 DiagnosticCatalog.StreamingResponse,
-                $"The action {method.Name} streams its response ({streamed}), and the generated client does not support streams, "
-                + "so the operation is left out of the client. "
-                + $"Consume the endpoint outside the client, with an EventSource or fetch on its URL (/{FullRoute(routePrefix, path)}).");
-            return null;
+                filter.Adapter is SignWeave.Config.Adapters.TypeScript or SignWeave.Config.Adapters.Vue or SignWeave.Config.Adapters.React
+                    ? $"The action {method.Name} streams its response ({streamed}), which the generated client cannot read: "
+                      + $"the client has its URL but cannot call it. Consume the stream with an EventSource or fetch on its URL ({url}), "
+                      + "which the url of the operation's member gives."
+                    : $"The action {method.Name} streams its response ({streamed}), which the generated client cannot read, "
+                      + $"so the operation is left out of the client. Consume the stream outside the client, with an EventSource or fetch on its URL ({url}).");
+
+            // Only the URL is kept: what only a call would send (a body, a form, headers) is no
+            // concern of the client's, so it is not warned about. Route and query warnings stay.
+            var all = report;
+            report = all is null ? null : (descriptor, message) =>
+            {
+                if (!RequestOnly.Contains(descriptor))
+                    all(descriptor, message);
+            };
         }
 
         if (actionRoutes.Count > 1)
@@ -764,7 +792,7 @@ internal static class RestExtractor
                     ? "The .NET client sends the body; on .NET Framework HttpClient refuses it too, so there the method throws. "
                     : "The operation is left out of the client. ")
                 + "Read the parameter from the query or the route ([FromQuery], [FromRoute]), or use another HTTP method.");
-            if (!keepsIt)
+            if (!keepsIt && !isStreaming)
                 return null;
         }
         foreach (var message in unfilled)
@@ -819,6 +847,30 @@ internal static class RestExtractor
                     DiagnosticCatalog.QueryMemberOmitted,
                     $"'{member.Path}' {member.Reason}, so it is left out of the request. {member.Advice}");
             }
+        }
+
+        // A stream keeps what forms its URL and nothing else (#272): no client sends it, so its
+        // body, form, headers and responses are none of a client's, and neither are their types.
+        if (isStreaming)
+        {
+            var streaming = new RestOperation
+            {
+                Name = operationDecision.RenamedTo ?? method.Name,
+                Method = httpMethod.Value,
+                Kind = classifier.KindOf(controller, method) ?? OperationKinds.ByMethod(httpMethod.Value),
+                Path = path,
+                Parameters = parameters
+                    .Where((p, index) => !unreachable.Contains(index) && (p.Location == RestParameterLocation.Path || p.FillsPlaceholder is not null
+                        || (p.Location == RestParameterLocation.Query && !p.MembersInForm)))
+                    .ToList(),
+                Responses = [],
+                XmlDoc = XmlDocReader.GetSummary(method),
+                Obsolete = ObsoleteReader.Read(method),
+                IsStreaming = true,
+                Filter = filter.ToMetadata(operationDecision),
+            };
+            filter.Recorder?.Operation(method, streaming.Method, streaming.Path);
+            return (streaming, false, operationDecision.RenamedTo is not null);
         }
 
         // Handler arms, where response annotations (ADR 0019) replace the arm of a status they

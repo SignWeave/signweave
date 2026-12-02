@@ -59,6 +59,18 @@ await connection.start();
 await connection.invoke("SubscribeToOrder", "<order-id-from-POST-/orders>");
 ```
 
+## Server-sent events
+
+`GET /orders/{id}/events` streams the order's status as server-sent events: the
+current status first, then each change, until the order is delivered or cancelled.
+The generated clients cannot read a stream (warning `SW2019`, accepted in
+`signweave.warnings-baseline`). The TypeScript client gives its URL instead, and the
+Vue sample opens an `EventSource` on it.
+
+```bash
+curl -N http://localhost:5080/orders/<order-id>/events
+```
+
 ## What this sample is for
 
 This is the reference input for SignWeave's tests and the backend of the sample

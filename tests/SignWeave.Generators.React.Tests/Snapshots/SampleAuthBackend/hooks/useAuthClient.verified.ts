@@ -2,15 +2,15 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { useContext, useMemo } from "react";
-import { createAuthClient, type AuthClient } from "../rest-client";
+import { createAuthClient, type AuthClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import { SampleAuthBackendClientContext } from "./useSampleAuthBackendClient";
 
 /** rest.auth of the SampleAuthBackendClient of the nearest SampleAuthBackendClientProvider. */
-export function useAuthClient(): AuthClient;
+export function useAuthClient(): AuthClientWithUrls;
 /** A client of its own on the adapter, memoised on it. */
-export function useAuthClient(adapter: HttpAdapter): AuthClient;
-export function useAuthClient(adapter?: HttpAdapter): AuthClient {
+export function useAuthClient(adapter: HttpAdapter): AuthClientWithUrls;
+export function useAuthClient(adapter?: HttpAdapter): AuthClientWithUrls {
     const provided = useContext(SampleAuthBackendClientContext);
     return useMemo(() => {
         if (adapter) return createAuthClient(adapter);

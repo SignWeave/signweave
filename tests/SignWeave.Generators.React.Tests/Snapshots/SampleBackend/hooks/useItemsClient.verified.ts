@@ -2,15 +2,15 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { useContext, useMemo } from "react";
-import { createItemsClient, type ItemsClient } from "../rest-client";
+import { createItemsClient, type ItemsClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import { SampleBackendClientContext } from "./useSampleBackendClient";
 
 /** rest.items of the SampleBackendClient of the nearest SampleBackendClientProvider. */
-export function useItemsClient(): ItemsClient;
+export function useItemsClient(): ItemsClientWithUrls;
 /** A client of its own on the adapter, memoised on it. */
-export function useItemsClient(adapter: HttpAdapter): ItemsClient;
-export function useItemsClient(adapter?: HttpAdapter): ItemsClient {
+export function useItemsClient(adapter: HttpAdapter): ItemsClientWithUrls;
+export function useItemsClient(adapter?: HttpAdapter): ItemsClientWithUrls {
     const provided = useContext(SampleBackendClientContext);
     return useMemo(() => {
         if (adapter) return createItemsClient(adapter);

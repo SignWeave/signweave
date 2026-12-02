@@ -83,11 +83,13 @@ public sealed class SampleBackendExtractionTests
 
         var orders = Assert.Single(rest, r => r.Name == "Orders");
         Assert.Equal("orders", orders.RoutePrefix);
-        Assert.Equal(4, orders.Operations.Count);
+        Assert.Equal(5, orders.Operations.Count);
         Assert.Contains(orders.Operations, o => o.Name == "List" && o.Method == RestMethod.Get);
         Assert.Contains(orders.Operations, o => o.Name == "Get" && o.Method == RestMethod.Get);
         Assert.Contains(orders.Operations, o => o.Name == "Place" && o.Method == RestMethod.Post);
         Assert.Contains(orders.Operations, o => o.Name == "Cancel" && o.Method == RestMethod.Post);
+        // A stream keeps its URL only (#272).
+        Assert.Contains(orders.Operations, o => o.Name == "Events" && o.IsStreaming && o.Responses.Count == 0);
 
         var restaurants = Assert.Single(rest, r => r.Name == "Restaurants");
         Assert.Equal("restaurants", restaurants.RoutePrefix);

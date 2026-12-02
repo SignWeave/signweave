@@ -4,15 +4,15 @@
 
 {{ end -}}
 import { useContext, useMemo } from "react";
-import { create{{ resource_name }}Client, type {{ resource_name }}Client } from "../rest-client";
+import { create{{ resource_name }}Client, type {{ resource_name }}ClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import { {{ root }}ClientContext } from "./use{{ root }}Client";
 
 /** rest.{{ member }} of the {{ root }}Client of the nearest {{ root }}ClientProvider. */
-export function use{{ resource_name }}Client(): {{ resource_name }}Client;
+export function use{{ resource_name }}Client(): {{ resource_name }}ClientWithUrls;
 /** A client of its own on the adapter, memoised on it. */
-export function use{{ resource_name }}Client(adapter: HttpAdapter): {{ resource_name }}Client;
-export function use{{ resource_name }}Client(adapter?: HttpAdapter): {{ resource_name }}Client {
+export function use{{ resource_name }}Client(adapter: HttpAdapter): {{ resource_name }}ClientWithUrls;
+export function use{{ resource_name }}Client(adapter?: HttpAdapter): {{ resource_name }}ClientWithUrls {
     const provided = useContext({{ root }}ClientContext);
     return useMemo(() => {
         if (adapter) return create{{ resource_name }}Client(adapter);

@@ -95,10 +95,10 @@ internal static class RestClientEmitter
     private static string BuildAdapterImport(Model model)
     {
         var names = new List<string>();
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
+        if (Callable(model).Any(op => op.Responses.Any(IsBinary)))
             names.Add("FileResponse");
         names.Add("HttpAdapter");
-        if (model.Rest.Any(r => r.Operations.Count > 0))
+        if (Callable(model).Any())
             names.Add("RequestOptions");
         return "import type { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
     }
@@ -126,6 +126,7 @@ internal static class RestClientEmitter
         foreach (var resource in model.Rest)
         {
             AppendInterface(sb, resource, typeNames);
+            AppendWideInterface(sb, resource, typeNames);
             AppendFactory(sb, resource, typeNames, lookups, fields);
         }
 
@@ -136,13 +137,19 @@ internal static class RestClientEmitter
         // has a "$", so neither a parameter nor a schema type can have its name.
         if (UsesNonEmpty(model))
             declarations.Append(NonEmptyDeclaration);
+        if (HasOperations(model))
+            declarations.Append(UrlDeclarations);
+        if (Callable(model).Any())
+            declarations.Append(WithUrlDeclaration);
+        if (model.Rest.Any(r => r.Operations.Any(op => op.IsStreaming)))
+            declarations.Append(UrlOnlyDeclaration);
         return declarations.Append(sb).ToString();
     }
 
     private static void AppendInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames)
     {
         sb.Append("export interface ").Append(resource.Name).AppendLine("Client {");
-        foreach (var op in resource.Operations)
+        foreach (var op in Callable(resource))
         {
             DocComments.Append(sb, WithRenameNote(resource, op), op.Obsolete, indent: "    ");
             sb.Append("    ").Append(TsSyntax.MethodSignatureName(ClientMethodName(resource, op))).Append('(');
@@ -153,6 +160,48 @@ internal static class RestClientEmitter
         }
         sb.AppendLine("}").AppendLine();
     }
+
+    /// <summary>The operations a client can call: all but those that stream their response (#268).</summary>
+    private static IEnumerable<RestOperation> Callable(RestResource resource) => resource.Operations.Where(op => !op.IsStreaming);
+
+    /// <summary>Whether the model has an operation, and with it a member with url (#272).</summary>
+    private static bool HasOperations(Model model) => model.Rest.Any(r => r.Operations.Count > 0);
+
+    /// <summary>The operations of the model a client can call.</summary>
+    private static IEnumerable<RestOperation> Callable(Model model) => model.Rest.SelectMany(Callable);
+
+    /// <summary>
+    /// The interface the factory returns (#272): the client's interface, in which every method
+    /// also has <c>url</c>, and a member for each operation the client cannot call, which has
+    /// <c>url</c> only. A function with a property is a function, so the result goes wherever
+    /// the client's interface is expected; a fake of the client's interface is no such client.
+    /// </summary>
+    private static void AppendWideInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames)
+    {
+        var name = resource.Name + "Client";
+        // What url is, is said once at the top of the file (UrlNote).
+        sb.Append("/** ").Append(name).Append(" with url on each operation: what create").Append(name).AppendLine(" returns. */");
+        sb.Append("export interface ").Append(name).Append("WithUrls extends ").Append(name).AppendLine(" {");
+        foreach (var op in resource.Operations)
+        {
+            var method = ClientMethodName(resource, op);
+            // A method's member shows the doc of the client interface's method, which it overrides,
+            // on hover and in completion. A deprecation is not inherited, so an obsolete method
+            // repeats its doc. A streaming operation is not in that interface: it has a doc of its own.
+            var doc = WithRenameNote(resource, op);
+            if (op.IsStreaming)
+                DocComments.Append(sb, (string.IsNullOrWhiteSpace(doc) ? "" : doc.TrimEnd() + " ") + StreamingNote, op.Obsolete, indent: "    ");
+            else if (op.Obsolete is not null)
+                DocComments.Append(sb, doc, op.Obsolete, indent: "    ");
+            var url = "{ url(" + BuildUrlParameterList(op, typeNames) + "): string }";
+            sb.Append("    ").Append(TsSyntax.Key(method)).Append(": ")
+              .Append(op.IsStreaming ? url : name + "[" + Quoted(method) + "] & " + url).AppendLine(";");
+        }
+        sb.AppendLine("}").AppendLine();
+    }
+
+    /// <summary>What the member of an operation that streams says about itself (#272).</summary>
+    private const string StreamingNote = "The operation streams its response, which the client cannot read: it has url only, for an EventSource or a fetch of your own.";
 
     /// <summary>
     /// The name of the constant that says which operation a request belongs to (#266):
@@ -170,9 +219,10 @@ internal static class RestClientEmitter
     /// </summary>
     private static void AppendOperations(StringBuilder sb, RestResource resource)
     {
-        if (resource.Operations.Count == 0)
+        // A member that is never sent needs none (#272).
+        if (!Callable(resource).Any())
             return;
-        foreach (var op in resource.Operations)
+        foreach (var op in Callable(resource))
         {
             sb.Append("const ").Append(OperationConstant(resource, op)).Append(" = Object.freeze({ controller: ")
               .Append(Quoted(ClientEntry.MemberName(resource.Name))).Append(", action: ").Append(Quoted(ClientMethodName(resource, op)))
@@ -185,26 +235,167 @@ internal static class RestClientEmitter
         StringBuilder sb, RestResource resource, TypeNameResolver typeNames, EnumMemberLookups lookups, QueryObjectFields fields)
     {
         AppendOperations(sb, resource);
-        sb.Append("export function create").Append(resource.Name)
-          .Append("Client(adapter: HttpAdapter): ").Append(resource.Name).AppendLine("Client {");
+        foreach (var op in resource.Operations)
+            AppendTarget(sb, resource, op, typeNames, lookups, fields);
+
+        var name = resource.Name + "Client";
+        sb.Append("export function create").Append(name).Append("(adapter: HttpAdapter): ").Append(name).AppendLine("WithUrls {");
 
         // A method parameter named "adapter" hides the factory's; such a method reaches it
         // under a second name (#162).
         var adapterAlias = RestMethodNames.AdapterAlias(resource);
         if (adapterAlias is not null)
             sb.Append("    const ").Append(adapterAlias).Append(" = ").Append(RestMethodNames.FactoryAdapter).AppendLine(";");
-        sb.AppendLine("    return {");
 
-        foreach (var op in resource.Operations)
+        // The methods, as the client's interface has them; then each with its url (#272).
+        if (Callable(resource).Any())
         {
-            var names = new RestMethodNames(op, RestMethodNames.HidesAdapter(op) ? adapterAlias! : RestMethodNames.FactoryAdapter);
-            sb.Append("        async ").Append(ClientMethodName(resource, op)).Append('(');
-            sb.Append(BuildParameterList(op, typeNames));
-            sb.Append("): Promise<").Append(BuildReturnType(op, typeNames)).AppendLine("> {");
-            AppendOperationBody(sb, resource, op, typeNames, names, lookups, fields);
-            sb.AppendLine("        },");
+            sb.Append("    const ").Append(Methods).Append(": ").Append(name).AppendLine(" = {");
+            foreach (var op in Callable(resource))
+            {
+                var names = new RestMethodNames(op, RestMethodNames.HidesAdapter(op) ? adapterAlias! : RestMethodNames.FactoryAdapter);
+                sb.Append("        async ").Append(ClientMethodName(resource, op)).Append('(');
+                sb.Append(BuildParameterList(op, typeNames));
+                sb.Append("): Promise<").Append(BuildReturnType(op, typeNames)).AppendLine("> {");
+                AppendOperationBody(sb, resource, op, typeNames, names, lookups, fields);
+                sb.AppendLine("        },");
+            }
+            sb.AppendLine("    };");
         }
 
+        // No method parameter is in scope here, so "adapter" is always the factory's.
+        sb.AppendLine("    return {");
+        foreach (var op in resource.Operations)
+        {
+            var method = ClientMethodName(resource, op);
+            var target = TargetFunction(resource, op);
+            sb.Append("        ").Append(TsSyntax.LiteralPropertyKey(method)).Append(": ")
+              .Append(op.IsStreaming ? $"urlOnly$(adapter, {target})" : $"withUrl$({Methods}{Access(method)}, adapter, {target})").AppendLine(",");
+        }
+        sb.AppendLine("    };").AppendLine("}").AppendLine();
+    }
+
+    /// <summary>
+    /// What the file says once about url (#272), in front of the first client, and the helpers
+    /// that give a method or a streaming operation its url. They stay inside the file: the
+    /// runtime's public surface does not grow. No C# name has a "$".
+    /// </summary>
+    private const string UrlDeclarations = """
+        /*
+         * Each create<Controller>Client returns <Controller>ClientWithUrls: the client, in which each
+         * operation also has url. url takes the method's route values and query parameters, in the
+         * method's order, and gives the URL the call would request, without sending anything. It
+         * encodes and checks the values as the call does. The HTTP adapter's url puts the base URL in
+         * front; an adapter without it gives the path and the query alone. An operation that streams
+         * its response cannot be called: its member has url only.
+         */
+
+        /** The path and the query an operation's method sends. */
+        type Target$ = { path: string; query?: Record<string, string | readonly string[] | undefined> };
+
+        /** The URL of a target: what the adapter's url says, or the path and the query alone. */
+        function url$(adapter: HttpAdapter, target: Target$): string {
+            return adapter.url !== undefined ? adapter.url(target.path, target.query) : target.path + queryString(target.query);
+        }
+
+
+        """;
+
+    /// <summary>The helper that gives a method its url (#272); only in a client that has a method.</summary>
+    private const string WithUrlDeclaration = """
+        /** A method with its url, which builds the path and the query as the method does. */
+        function withUrl$<M extends object, A extends unknown[]>(method: M, adapter: HttpAdapter, target: (...args: A) => Target$): M & { url(...args: A): string } {
+            return Object.assign(method, { url: (...args: A): string => url$(adapter, target(...args)) });
+        }
+
+
+        """;
+
+    /// <summary>The helper of a member that has url only (#272); only in a client with a streaming operation.</summary>
+    private const string UrlOnlyDeclaration = """
+        /** The member of an operation the client cannot call: its url only. */
+        function urlOnly$<A extends unknown[]>(adapter: HttpAdapter, target: (...args: A) => Target$): { url(...args: A): string } {
+            return { url: (...args: A): string => url$(adapter, target(...args)) };
+        }
+
+
+        """;
+
+    /// <summary>The factory's object of methods; no C# name has a <c>$</c>.</summary>
+    private const string Methods = "methods$";
+
+    /// <summary>
+    /// The name of the function that builds an operation's path and query (#272):
+    /// <c>target$&lt;controller&gt;$&lt;method&gt;</c>, which no C# name can have.
+    /// </summary>
+    private static string TargetFunction(RestResource resource, RestOperation op)
+        => "target$" + ClientEntry.MemberName(resource.Name) + "$" + ClientMethodName(resource, op);
+
+    /// <summary>The call of the operation's target function with the method's URL parameters.</summary>
+    private static string TargetCall(RestResource resource, RestOperation op, RestMethodNames names)
+        => TargetFunction(resource, op) + "(" + string.Join(", ", UrlParameters(op).Select(names.Parameter)) + ")";
+
+    /// <summary>
+    /// The parameters that form the URL (#272): the route values and the query parameters and
+    /// query objects, in the order the method has them. An object whose members go into a form
+    /// (#230) is none of them.
+    /// </summary>
+    private static IEnumerable<RestParameter> UrlParameters(RestOperation op)
+    {
+        static bool InQuery(RestParameter p) => p.Location == RestParameterLocation.Query && !p.MembersInForm;
+        return op.Parameters.Where(p => p.Location == RestParameterLocation.Path && p.IsRequired)
+            .Concat(op.Parameters.Where(p => InQuery(p) && p.IsRequired))
+            .Concat(op.Parameters.Where(p => p.Location == RestParameterLocation.Path && !p.IsRequired))
+            .Concat(op.Parameters.Where(p => InQuery(p) && !p.IsRequired));
+    }
+
+    /// <summary>The parameter list of an operation's url: its URL parameters, declared as the method declares them.</summary>
+    private static string BuildUrlParameterList(RestOperation op, TypeNameResolver typeNames)
+    {
+        var names = new RestMethodNames(op);
+        return string.Join(", ", UrlParameters(op).Select(p => BuildParameterDecl(p, typeNames, names)));
+    }
+
+    /// <summary>
+    /// The function that builds the path and the query of an operation (#272), which its method
+    /// sends and its url hands out, so the two cannot differ. It encodes the values and refuses
+    /// what can be no route value or query (ADR 0030, #275) for both.
+    /// </summary>
+    private static void AppendTarget(
+        StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, EnumMemberLookups lookups, QueryObjectFields fields)
+    {
+        var names = new RestMethodNames(op);
+        var pathParams = op.Parameters.Where(p => IsPathValue(p)).ToList();
+        // An object whose members go into a form (#230) is no part of the query.
+        var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query && !p.MembersInForm).ToList();
+        var pathExpr = BuildPathExpression("/" + Combine(resource.RoutePrefix, op.Path), pathParams, names, new HashSet<string>(), lookups);
+
+        sb.Append("function ").Append(TargetFunction(resource, op)).Append('(').Append(BuildUrlParameterList(op, typeNames)).AppendLine(") {");
+        // A query object none of whose members can be sent is a parameter the function never
+        // reads, which a consumer's compiler may refuse (noUnusedParameters).
+        foreach (var q in queryParams.Where(q => q.QueryMembers is { Count: 0 }))
+            sb.Append("    void ").Append(names.Parameter(q)).AppendLine(";");
+        sb.AppendLine("    return {");
+        sb.Append("        path: ").Append(pathExpr).AppendLine(",");
+        if (queryParams.Count > 0)
+        {
+            const string indent = "            ";
+            sb.AppendLine("        query: {");
+            foreach (var q in queryParams)
+            {
+                if (q.QueryMembers is { } members)
+                {
+                    // A query object (ADR 0031): one entry per member, none under its own name.
+                    AppendQueryMembers(sb, members, q.Type, names.Parameter(q), names.Parameter(q), lookups, fields, indent);
+                    continue;
+                }
+
+                sb.Append(indent).Append(Key(q.BinderName ?? q.Name)).Append(": ");
+                sb.Append(QueryValueExpression(q, names.Parameter(q), lookups));
+                sb.AppendLine(",");
+            }
+            sb.AppendLine("        },");
+        }
         sb.AppendLine("    };").AppendLine("}").AppendLine();
     }
 
@@ -212,18 +403,12 @@ internal static class RestClientEmitter
         StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, EnumMemberLookups lookups,
         QueryObjectFields fields)
     {
-        var pathParams = op.Parameters.Where(p => IsPathValue(p)).ToList();
-        // An object whose members go into a form (#230) is no part of the query.
-        var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query && !p.MembersInForm).ToList();
         var formObjects = op.Parameters.Where(p => p is { MembersInForm: true, QueryMembers.Count: > 0 }).ToList();
 
-        // Build path with substitution.
-        var fullPath = "/" + Combine(resource.RoutePrefix, op.Path);
-        var pathExpr = BuildPathExpression(fullPath, pathParams, names, new HashSet<string>(), lookups);
-
-        // A query object none of whose members can be sent is a parameter the method never
-        // reads, which a consumer's compiler may refuse (noUnusedParameters).
-        foreach (var q in op.Parameters.Where(q => q.QueryMembers is { Count: 0 }))
+        // An object of form members none of which can be sent is a parameter the method never
+        // reads, which a consumer's compiler may refuse (noUnusedParameters). A query object goes
+        // to the target, which reads it.
+        foreach (var q in op.Parameters.Where(q => q is { MembersInForm: true, QueryMembers.Count: 0 }))
             sb.Append("            void ").Append(names.Parameter(q)).AppendLine(";");
 
         if (op.Form is { IsRaw: false } form)
@@ -252,26 +437,8 @@ internal static class RestClientEmitter
         // Which operation the request belongs to (#266), for the adapter's onUnauthorized and an adapter of one's own.
         sb.Append("                operation: ").Append(OperationConstant(resource, op)).AppendLine(",");
         sb.Append("                method: \"").Append(op.Method.ToString().ToUpperInvariant()).AppendLine("\",");
-        sb.Append("                path: ").Append(pathExpr).AppendLine(",");
-
-        if (queryParams.Count > 0)
-        {
-            sb.AppendLine("                query: {");
-            foreach (var q in queryParams)
-            {
-                if (q.QueryMembers is { } members)
-                {
-                    // A query object (ADR 0031): one entry per member, none under its own name.
-                    AppendQueryMembers(sb, members, q.Type, names.Parameter(q), names.Parameter(q), lookups, fields);
-                    continue;
-                }
-
-                sb.Append("                    ").Append(Key(q.BinderName ?? q.Name)).Append(": ");
-                sb.Append(QueryValueExpression(q, names.Parameter(q), lookups));
-                sb.AppendLine(",");
-            }
-            sb.AppendLine("                },");
-        }
+        // The path and the query, as the operation's url hands them out (#272).
+        sb.Append("                ...").Append(TargetCall(resource, op, names)).AppendLine(",");
 
         // The header parameters (#240), behind the content type of a JSON body. Each is checked
         // when the request is built: what no header carries is refused before the adapter is called.
@@ -374,7 +541,7 @@ internal static class RestClientEmitter
     /// the status as data instead (ADR 0013).
     /// </summary>
     private static bool ModelNeedsApiError(Model model)
-        => model.Rest.Any(r => r.Operations.Any(op => !HasStatusResult(op)));
+        => Callable(model).Any(op => !HasStatusResult(op));
 
     /// <summary>
     /// The runtime values the client calls: ApiError (single-response operations), the path
@@ -388,31 +555,34 @@ internal static class RestClientEmitter
         var names = new List<string>();
         if (ModelNeedsApiError(model))
             names.Add("ApiError");
-        if (model.Rest.Any(r => r.Operations.Any(NeedsDiscardBody)))
+        if (Callable(model).Any(NeedsDiscardBody))
             names.Add("discardBody");
         // The text of an ApiError, which does not read an event stream (#268).
         if (ModelNeedsApiError(model))
             names.Add("errorText");
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsBinary))))
+        if (Callable(model).Any(op => op.Responses.Any(IsBinary)))
             names.Add("fileResponse");
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(NeedsJsonBody))))
+        if (Callable(model).Any(op => op.Responses.Any(NeedsJsonBody)))
             names.Add("jsonBody");
         names.AddRange(PathHelpers(model, typeNames));
-        if (model.Rest.Any(r => r.Operations.Any(HasStatusResult)))
+        // What the url of every operation writes its query with (#272).
+        if (HasOperations(model))
+            names.Add("queryString");
+        if (Callable(model).Any(HasStatusResult))
             names.Add("readUnexpected");
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Parameters.Any(p => p.Location == RestParameterLocation.Header))))
+        if (Callable(model).Any(op => op.Parameters.Any(p => p.Location == RestParameterLocation.Header)))
             names.Add("requestHeader");
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(IsStringArm))))
+        if (Callable(model).Any(op => op.Responses.Any(IsStringArm)))
             names.Add("responseText");
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(a => IsStringArm(a) && !a.IsBodyNullable))))
+        if (Callable(model).Any(op => op.Responses.Any(a => IsStringArm(a) && !a.IsBodyNullable)))
             names.Add("stringBody");
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Responses.Any(a => IsStringArm(a) && a.IsBodyNullable))))
+        if (Callable(model).Any(op => op.Responses.Any(a => IsStringArm(a) && a.IsBodyNullable)))
             names.Add("stringBodyOrNull");
-        if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && a.Forms is null && !HasStringBody(a) && !HasUntypedBody(a) && !HasTextAmongBodies(a)))))
+        if (Callable(model).Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && a.Forms is null && !HasStringBody(a) && !HasUntypedBody(a) && !HasTextAmongBodies(a))))
             names.Add("tryReadJson");
-        if (model.Rest.Any(r => r.Operations.Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && HasStringBody(a)))))
+        if (Callable(model).Any(op => HasStatusResult(op) && op.Responses.Any(a => IsLenientErrorArm(a) && HasStringBody(a))))
             names.Add("tryReadString");
-        if (model.Rest.Any(r => r.Operations.Any(op => op.Method != RestMethod.Head && op.Responses.Any(ReadsUntyped))))
+        if (Callable(model).Any(op => op.Method != RestMethod.Head && op.Responses.Any(ReadsUntyped)))
             names.Add("untypedBody");
         return names.Count == 0 ? "" : "import { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
     }
@@ -624,9 +794,10 @@ internal static class RestClientEmitter
     /// <param name="plain">The object as a plain chain, for where the entry has checked that it is there.</param>
     /// <param name="lookups">The enum lookups of the file.</param>
     /// <param name="fields">Names the property of a member.</param>
+    /// <param name="indent">What stands in front of each line.</param>
     private static void AppendQueryMembers(
         StringBuilder sb, IReadOnlyList<RestQueryMember> members, TypeRef owner, string guarded, string plain,
-        EnumMemberLookups lookups, QueryObjectFields fields)
+        EnumMemberLookups lookups, QueryObjectFields fields, string indent)
     {
         foreach (var member in members)
         {
@@ -637,11 +808,11 @@ internal static class RestClientEmitter
             var plainValue = plain + Access(property);
             if (member.Members is { } nested)
             {
-                AppendQueryMembers(sb, nested, member.Type, guardedValue, plainValue, lookups, fields);
+                AppendQueryMembers(sb, nested, member.Type, guardedValue, plainValue, lookups, fields, indent);
                 continue;
             }
 
-            sb.Append("                    ").Append(Key(member.Key)).Append(": ").Append(guardedValue).Append(" == null ? undefined : ");
+            sb.Append(indent).Append(Key(member.Key)).Append(": ").Append(guardedValue).Append(" == null ? undefined : ");
             var element = member.Type switch
             {
                 ListTypeRef list => list.Element,

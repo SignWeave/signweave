@@ -29,4 +29,17 @@ test("place a card order and land on order tracking", async ({ page }) => {
     // Order tracking
     await expect(page).toHaveURL(/\/orders\/[a-f0-9-]+/i);
     await expect(page.getByTestId("status-badge")).toContainText(/Placed/i);
+
+    // The status as server-sent events, on the URL the client gives for the streaming operation.
+    await expect(page.getByTestId("status-events")).toContainText(/placed/);
+});
+
+test("the report link is the URL the client gives, and downloads the file", async ({ page }) => {
+    await page.goto("/");
+    const link = page.getByTestId("report-link");
+    await expect(link).toHaveAttribute("href", "/files/report");
+
+    const download = page.waitForEvent("download");
+    await link.click();
+    expect((await download).suggestedFilename()).toBe("report.csv");
 });

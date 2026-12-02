@@ -2,15 +2,15 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { useContext, useMemo } from "react";
-import { createOrdersClient, type OrdersClient } from "../rest-client";
+import { createOrdersClient, type OrdersClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import { SampleBackendClientContext } from "./useSampleBackendClient";
 
 /** rest.orders of the SampleBackendClient of the nearest SampleBackendClientProvider. */
-export function useOrdersClient(): OrdersClient;
+export function useOrdersClient(): OrdersClientWithUrls;
 /** A client of its own on the adapter, memoised on it. */
-export function useOrdersClient(adapter: HttpAdapter): OrdersClient;
-export function useOrdersClient(adapter?: HttpAdapter): OrdersClient {
+export function useOrdersClient(adapter: HttpAdapter): OrdersClientWithUrls;
+export function useOrdersClient(adapter?: HttpAdapter): OrdersClientWithUrls {
     const provided = useContext(SampleBackendClientContext);
     return useMemo(() => {
         if (adapter) return createOrdersClient(adapter);

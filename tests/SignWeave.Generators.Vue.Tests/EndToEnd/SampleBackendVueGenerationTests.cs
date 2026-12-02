@@ -86,7 +86,7 @@ public sealed class SampleBackendVueGenerationTests
         var composable = ReadFile("composables/useRestaurantsClient.ts");
 
         Assert.Contains("import { ref, hasInjectionContext, inject, type Ref } from \"vue\";", composable);
-        Assert.Contains("import { createRestaurantsClient, type RestaurantsClient } from \"../rest-client\";", composable);
-        Assert.Contains("const client: Ref<RestaurantsClient> = ref(createRestaurantsClient(options.adapter));", composable);
+        Assert.Contains("import { createRestaurantsClient, type RestaurantsClientWithUrls } from \"../rest-client\";", composable);
+        Assert.Contains("const client: Ref<RestaurantsClientWithUrls> = ref(createRestaurantsClient(options.adapter));", composable);
     }
 }

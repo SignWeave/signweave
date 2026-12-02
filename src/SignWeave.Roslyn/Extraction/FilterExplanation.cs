@@ -171,7 +171,12 @@ internal sealed class FilterRecorder
         var typeIds = model.Types.Select(t => t.Id.Value).ToHashSet(StringComparer.Ordinal);
         var generatedControllers = rest.Select(r => r.SourceName).ToHashSet(StringComparer.Ordinal);
         var generatedHubs = hubs.ToDictionary(h => h.SourceName[(h.SourceName.LastIndexOf('.') + 1)..], h => h.Hub, StringComparer.Ordinal);
-        var operations = rest.SelectMany(r => r.Resource.Operations).Select(o => (o.Method, o.Path)).ToHashSet();
+        // A streaming operation has a member with its URL in the TypeScript family, and none in
+        // the .NET client (#272).
+        var hasUrlMembers = adapter is SignWeave.Config.Adapters.TypeScript or SignWeave.Config.Adapters.Vue or SignWeave.Config.Adapters.React;
+        var allOperations = rest.SelectMany(r => r.Resource.Operations).ToList();
+        var operations = allOperations.Where(o => hasUrlMembers || !o.IsStreaming).Select(o => (o.Method, o.Path)).ToHashSet();
+        var streams = allOperations.Where(o => o.IsStreaming).Select(o => (o.Method, o.Path)).ToHashSet();
 
         var symbols = new List<ExplainedSymbol>();
         foreach (var symbol in _order)
@@ -208,6 +213,8 @@ internal sealed class FilterRecorder
                 };
                 if (!generated)
                     entry = LeftOut(entry, kind, symbol, warnings);
+                else if (kind == "action" && _operations[symbol].Any(streams.Contains))
+                    entry = UrlOnly(entry, symbol, warnings);
             }
             symbols.Add(entry with { Symbol = name, Project = ProjectOf(symbol, entryAssembly), Operations = kind == "action" ? Classification(symbol, classifier) : null });
         }
@@ -310,6 +317,14 @@ internal sealed class FilterRecorder
     }
 
     /// <summary>What left out a symbol that the filters keep: the warnings about it, or what the kind says.</summary>
+    /// <summary>A streaming action of the TypeScript family (#272): generated, as a member that has only its URL.</summary>
+    private static ExplainedSymbol UrlOnly(ExplainedSymbol entry, ISymbol symbol, IReadOnlyList<SignWeaveDiagnostic> warnings)
+        => entry with
+        {
+            Because = $"{entry.Because.TrimEnd('.')}. It streams its response, so its member has only its URL and cannot be called (SW2019).",
+            Diagnostics = warnings.Where(w => IsAbout(w.Subject, symbol)).Select(w => $"{w.Code}: {w.Message}").Distinct().ToList(),
+        };
+
     private static ExplainedSymbol LeftOut(ExplainedSymbol entry, string kind, ISymbol symbol, IReadOnlyList<SignWeaveDiagnostic> warnings)
     {
         var about = warnings.Where(w => IsAbout(w.Subject, symbol)).Select(w => $"{w.Code}: {w.Message}").Distinct().ToList();

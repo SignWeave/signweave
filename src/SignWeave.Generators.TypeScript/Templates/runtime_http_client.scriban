@@ -3,7 +3,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 {{ end -}}
-import type { HttpAdapter, HttpOperation, HttpRequest, HttpResponse } from "./http-adapter";
+import { queryString, type HttpAdapter, type HttpOperation, type HttpRequest, type HttpResponse } from "./http-adapter";
 
 export interface HttpAdapterOptions {
     /**
@@ -88,12 +88,20 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
         if (input.body !== undefined) init.body = input.body;
         if (options.credentials !== undefined) init.credentials = options.credentials;
         if (input.signal !== undefined) init.signal = input.signal;
-        const path = input.path.startsWith("/") ? input.path : `/${input.path}`;
         const sentAfter = finished;
-        return { response: await fetch(baseUrl + path + queryString(input.query), init), sentAfter, headers };
+        return { response: await fetch(url(input.path, input.query), init), sentAfter, headers };
+    }
+
+    /** The URL a request goes to, and what the url of a generated operation gives: the baseUrl, the path and the query. */
+    function url(path: string, query: HttpRequest["query"]): string {
+        // fetch refuses a URL with a user name or a password, so neither is handed out.
+        if (hasUserInfo(baseUrl))
+            throw new TypeError("The baseUrl has a user name or a password, which a URL that is requested must not carry.");
+        return baseUrl + (path.startsWith("/") ? path : `/${path}`) + queryString(query);
     }
 
     return {
+        url,
         async request(input) {
             const { response, sentAfter, headers } = await send(input);
             // The 401 of an anonymous operation is no ended session: it is the operation's own
@@ -129,18 +137,17 @@ function orAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Pro
     });
 }
 
+/**
+ * Whether a base URL has a user name or a password, in any form: absolute ("https://user@host"),
+ * protocol-relative ("//user@host"). A relative one ("/backend", "") has none; it is read
+ * against a placeholder origin, as the URL parser reads it against the page.
+ */
+function hasUserInfo(baseUrl: string): boolean {
+    const parsed = new URL(baseUrl, "http://placeholder.invalid/");
+    return parsed.username !== "" || parsed.password !== "";
+}
+
 /** Lets go of a response nobody will read. */
 function discard(response: Response): void {
     void response.body?.cancel().catch(() => undefined);
-}
-
-/** The query as fetch takes it: a collection as one pair per value, an undefined value left out. */
-function queryString(query: HttpRequest["query"]): string {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query ?? {})) {
-        if (value === undefined) continue;
-        for (const item of typeof value === "string" ? [value] : value) params.append(key, item);
-    }
-    const text = params.toString();
-    return text ? `?${text}` : "";
 }

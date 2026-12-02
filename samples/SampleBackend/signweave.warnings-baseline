@@ -6,3 +6,6 @@
 SW2006 Ping.Forget
 # The health check is a minimal API endpoint on purpose: no client calls it.
 SW2021 MinimalApis
+# Orders.Events streams server-sent events on purpose: the TypeScript client has its URL only,
+# which the Vue sample opens an EventSource on.
+SW2019 Orders.Events

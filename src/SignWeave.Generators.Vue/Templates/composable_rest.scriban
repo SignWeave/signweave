@@ -4,7 +4,7 @@
 
 {{ end -}}
 import { ref, hasInjectionContext, inject, type Ref } from "vue";
-import { create{{ resource_name }}Client, type {{ resource_name }}Client } from "../rest-client";
+import { create{{ resource_name }}Client, type {{ resource_name }}ClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import type { {{ root }}Client } from "../client";
 import { {{ root }}ClientKey } from "./use{{ root }}Client";
@@ -15,12 +15,12 @@ export interface Use{{ resource_name }}ClientOptions {
 }
 
 /** rest.{{ member }} of the provided {{ root }}Client. */
-export function use{{ resource_name }}Client(): { client: Ref<{{ resource_name }}Client> };
+export function use{{ resource_name }}Client(): { client: Ref<{{ resource_name }}ClientWithUrls> };
 /** A client of its own, on the adapter of the options. */
-export function use{{ resource_name }}Client(options: Use{{ resource_name }}ClientOptions): { client: Ref<{{ resource_name }}Client> };
-export function use{{ resource_name }}Client(options?: Use{{ resource_name }}ClientOptions): { client: Ref<{{ resource_name }}Client> } {
+export function use{{ resource_name }}Client(options: Use{{ resource_name }}ClientOptions): { client: Ref<{{ resource_name }}ClientWithUrls> };
+export function use{{ resource_name }}Client(options?: Use{{ resource_name }}ClientOptions): { client: Ref<{{ resource_name }}ClientWithUrls> } {
     if (options !== undefined) {
-        const client: Ref<{{ resource_name }}Client> = ref(create{{ resource_name }}Client(options.adapter));
+        const client: Ref<{{ resource_name }}ClientWithUrls> = ref(create{{ resource_name }}Client(options.adapter));
         return { client };
     }
     if (!hasInjectionContext())
@@ -28,6 +28,6 @@ export function use{{ resource_name }}Client(options?: Use{{ resource_name }}Cli
     const provided = inject<{{ root }}Client | null>({{ root }}ClientKey, null);
     if (provided === null)
         throw new Error("{{ no_client_rest }}");
-    const client: Ref<{{ resource_name }}Client> = ref(provided.rest.{{ member }});
+    const client: Ref<{{ resource_name }}ClientWithUrls> = ref(provided.rest.{{ member }});
     return { client };
 }

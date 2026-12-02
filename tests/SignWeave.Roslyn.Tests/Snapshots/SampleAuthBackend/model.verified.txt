@@ -449,6 +449,7 @@
             }
           ],
           Authorization: {},
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -510,6 +511,7 @@
             }
           ],
           XmlDoc: Signs in. Anonymous: a wrong password is this action's own 401, which the client hands to the caller, not a session that has ended.,
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {
@@ -570,6 +572,7 @@
             }
           ],
           Authorization: {},
+          IsStreaming: false,
           Filter: {
             PerTarget: {
               typescript: {

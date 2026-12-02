@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { ref, hasInjectionContext, inject, type Ref } from "vue";
-import { createNotificationsClient, type NotificationsClient } from "../rest-client";
+import { createNotificationsClient, type NotificationsClientWithUrls } from "../rest-client";
 import type { HttpAdapter } from "../runtime/http-adapter";
 import type { SampleAuthBackendClient } from "../client";
 import { SampleAuthBackendClientKey } from "./useSampleAuthBackendClient";
@@ -13,12 +13,12 @@ export interface UseNotificationsClientOptions {
 }
 
 /** rest.notifications of the provided SampleAuthBackendClient. */
-export function useNotificationsClient(): { client: Ref<NotificationsClient> };
+export function useNotificationsClient(): { client: Ref<NotificationsClientWithUrls> };
 /** A client of its own, on the adapter of the options. */
-export function useNotificationsClient(options: UseNotificationsClientOptions): { client: Ref<NotificationsClient> };
-export function useNotificationsClient(options?: UseNotificationsClientOptions): { client: Ref<NotificationsClient> } {
+export function useNotificationsClient(options: UseNotificationsClientOptions): { client: Ref<NotificationsClientWithUrls> };
+export function useNotificationsClient(options?: UseNotificationsClientOptions): { client: Ref<NotificationsClientWithUrls> } {
     if (options !== undefined) {
-        const client: Ref<NotificationsClient> = ref(createNotificationsClient(options.adapter));
+        const client: Ref<NotificationsClientWithUrls> = ref(createNotificationsClient(options.adapter));
         return { client };
     }
     if (!hasInjectionContext())
@@ -26,6 +26,6 @@ export function useNotificationsClient(options?: UseNotificationsClientOptions):
     const provided = inject<SampleAuthBackendClient | null>(SampleAuthBackendClientKey, null);
     if (provided === null)
         throw new Error("useNotificationsClient() found no SampleAuthBackendClient: install one with app.use(SampleAuthBackendClientPlugin, createSampleAuthBackendClient({ baseUrl })), or call provideSampleAuthBackendClient(client) in the setup() of a parent component.");
-    const client: Ref<NotificationsClient> = ref(provided.rest.notifications);
+    const client: Ref<NotificationsClientWithUrls> = ref(provided.rest.notifications);
     return { client };
 }
