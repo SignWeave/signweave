@@ -2,6 +2,7 @@ using Scriban;
 using Scriban.Runtime;
 using SignWeave.Core.IR;
 using SignWeave.Generators.TypeScript;
+using SignWeave.Templating;
 using TsFile = SignWeave.Generators.TypeScript.EmittedFile;
 
 namespace SignWeave.Generators.React.Emitters;
@@ -70,7 +71,7 @@ internal static class HooksEmitter
 
     private static (TemplateContext Ctx, ScriptObject So) BuildContext(GeneratorOptions options, string root)
     {
-        var ctx = new TemplateContext();
+        var ctx = TemplateContexts.Create();
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;

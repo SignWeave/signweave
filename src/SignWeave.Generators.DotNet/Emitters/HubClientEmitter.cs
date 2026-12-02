@@ -1,5 +1,5 @@
+using SignWeave.Templating;
 using System.Text;
-using Scriban;
 using Scriban.Runtime;
 using SignWeave.Core.IR;
 
@@ -12,7 +12,7 @@ internal static class HubClientEmitter
         var body = BuildBody(model);
         var template = TemplateLoader.Load("hub_clients");
 
-        var ctx = new TemplateContext();
+        var ctx = TemplateContexts.Create();
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;

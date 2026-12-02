@@ -1,6 +1,6 @@
-using Scriban;
 using Scriban.Runtime;
 using SignWeave.Core.IR;
+using SignWeave.Templating;
 
 namespace SignWeave.Generators.DotNet.Emitters;
 
@@ -10,7 +10,7 @@ internal static class CsprojEmitter
     {
         var template = TemplateLoader.Load("csproj");
 
-        var ctx = new TemplateContext();
+        var ctx = TemplateContexts.Create();
         var so = new ScriptObject();
         so["root_namespace"] = options.RootNamespace;
         so["central"] = options.CentralPackageManagement;

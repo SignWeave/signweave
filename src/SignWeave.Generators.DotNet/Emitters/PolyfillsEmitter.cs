@@ -1,6 +1,6 @@
-using Scriban;
 using Scriban.Runtime;
 using SignWeave.Core.IR;
+using SignWeave.Templating;
 
 namespace SignWeave.Generators.DotNet.Emitters;
 
@@ -24,7 +24,7 @@ internal static class PolyfillsEmitter
 
         var template = TemplateLoader.Load("polyfills");
 
-        var ctx = new TemplateContext();
+        var ctx = TemplateContexts.Create();
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;

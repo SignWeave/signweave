@@ -1,5 +1,5 @@
+using SignWeave.Templating;
 using System.Text;
-using Scriban;
 using Scriban.Runtime;
 using SignWeave.Core.IR;
 using SignWeave.Routing;
@@ -27,7 +27,7 @@ internal static class RestClientEmitter
         var body = BuildBody(model, typeNames);
         var template = TemplateLoader.Load("rest_client");
 
-        var ctx = new TemplateContext();
+        var ctx = TemplateContexts.Create();
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
@@ -114,7 +114,7 @@ internal static class RestClientEmitter
     {
         var template = TemplateLoader.Load(templateName);
 
-        var ctx = new TemplateContext();
+        var ctx = TemplateContexts.Create();
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;

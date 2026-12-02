@@ -1,5 +1,5 @@
+using SignWeave.Templating;
 using System.Text;
-using Scriban;
 using Scriban.Runtime;
 using SignWeave.Core.IR;
 using SignWeave.WireNaming;
@@ -26,7 +26,7 @@ internal static class ContractsEmitter
         var body = BuildBody(model);
         var template = TemplateLoader.Load("contracts");
 
-        var ctx = new TemplateContext();
+        var ctx = TemplateContexts.Create();
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;

@@ -1,5 +1,5 @@
+using SignWeave.Templating;
 using System.Text;
-using Scriban;
 using Scriban.Runtime;
 using SignWeave.Core.IR;
 
@@ -16,7 +16,7 @@ internal static class ClientEntryEmitter
     public static EmittedFile Emit(Model model, GeneratorOptions options)
     {
         var template = TemplateLoader.Load("client");
-        var ctx = new TemplateContext();
+        var ctx = TemplateContexts.Create();
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;

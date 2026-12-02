@@ -1,6 +1,6 @@
-using Scriban;
 using Scriban.Runtime;
 using SignWeave.Core.IR;
+using SignWeave.Templating;
 
 namespace SignWeave.Generators.DotNet.Emitters;
 
@@ -13,7 +13,7 @@ internal static class OptionsEmitter
         var projectName = Naming.ClientPrefix(model, options);
         var hubNames = model.Hubs.Select(h => h.Name).ToArray();
 
-        var ctx = new TemplateContext();
+        var ctx = TemplateContexts.Create();
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
