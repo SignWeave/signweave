@@ -10,6 +10,12 @@ The names follow the backend project, as the .NET façade's do: the project `Sam
 
 Where a controller or a hub already has the name the entry point would take, `Api` is appended until none has: a backend `Orders` with an `OrdersController` gets `createOrdersApiClient`, since `createOrdersClient` and `composables/useOrdersClient.ts` are the controller's.
 
+A method gets a trailing underscore where its plain name would break the client (#270, #287). Its doc comment says why, so searching for the plain name in the editor finds it. The request is unchanged.
+
+- An action or a hub method `Then` becomes `then_`. A `then` method makes an object a "thenable": `await` would call it, and an `async` function that returns the client would never finish.
+- A hub method named like an event's subscription (`OnGot` next to the event `Got`) becomes `onGot_`.
+- If the new name is taken too (an action `Then_` next to `Then`), more underscores are added. The method that already had the name keeps it.
+
 ## The options
 
 | Option | Meaning |

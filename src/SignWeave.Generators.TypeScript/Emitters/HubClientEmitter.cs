@@ -93,7 +93,7 @@ internal static class HubClientEmitter
         var methodNames = MethodNames(hub);
         foreach (var method in hub.ServerMethods)
         {
-            DocComments.Append(sb, HubAuthorizationDocs.Join(method.XmlDoc, HubAuthorizationDocs.Invoke(hub, method,
+            DocComments.Append(sb, HubAuthorizationDocs.Join(WithRenameNote(method, methodNames[method]), HubAuthorizationDocs.Invoke(hub, method,
                 "the server refuses a call of a user that fails it, and the promise rejects; the connection stays open.")), method.Obsolete, indent: "    ");
             sb.Append("    ").Append(TsSyntax.MethodSignatureName(methodNames[method])).Append('(');
             sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent, ParameterNames(method, ServerMethodNames)));
@@ -223,12 +223,13 @@ internal static class HubClientEmitter
     /// The client's names of a hub's methods (#270): the method's name with its first letter in
     /// lower case, with a trailing underscore where that is the subscription of an event
     /// (<c>on</c> and the event's name), and more of them until no other member has it, as a
-    /// parameter that hides a name the method uses gets one. The subscriptions keep their names;
-    /// SignalR calls the method by its own name, whatever the client calls it.
+    /// parameter that hides a name the method uses gets one. <c>then</c> is taken as well (#287):
+    /// it would make the client object a thenable that <c>await</c> calls. The subscriptions keep
+    /// their names; SignalR calls the method by its own name, whatever the client calls it.
     /// </summary>
     private static Dictionary<HubMethod, string> MethodNames(HubContract hub)
     {
-        var taken = new HashSet<string>(hub.ReceiverMethods.Select(e => "on" + e.Name), StringComparer.Ordinal);
+        var taken = new HashSet<string>(hub.ReceiverMethods.Select(e => "on" + e.Name), StringComparer.Ordinal) { "then" };
         var methods = hub.ServerMethods.Select(m => LowerFirst(m.Name)).ToList();
         var names = new Dictionary<HubMethod, string>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < hub.ServerMethods.Count; i++)
@@ -244,6 +245,22 @@ internal static class HubClientEmitter
             names[hub.ServerMethods[i]] = name;
         }
         return names;
+    }
+
+    /// <summary>
+    /// The doc of a hub method, with a note where the client calls it otherwise (#270, #287),
+    /// so that a search for the plain name finds it.
+    /// </summary>
+    private static string? WithRenameNote(HubMethod method, string name)
+    {
+        var plain = LowerFirst(method.Name);
+        if (name == plain)
+            return method.XmlDoc;
+        var why = plain == "then"
+            ? "a method then would make the client a thenable, which await calls"
+            : $"the client has a member {plain} of its own";
+        var note = $"Hub method {method.InvocationName ?? method.Name} of the backend. Named {name} here because {why}.";
+        return string.IsNullOrWhiteSpace(method.XmlDoc) ? note : method.XmlDoc.TrimEnd() + " " + note;
     }
 
     private static string LowerFirst(string s)

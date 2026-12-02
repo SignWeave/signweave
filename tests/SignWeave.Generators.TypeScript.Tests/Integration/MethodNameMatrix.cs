@@ -25,6 +25,10 @@ internal static class MethodNameMatrix
         .. TypeNameMatrix.Keywords,
         "__proto__", "prototype", "toString", "valueOf", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString",
         "then", "length", "name", "call", "apply", "bind", "caller",
+        // What the generated objects have themselves (#287): the entry point, a SharedHub, an
+        // HTTP adapter, a hub client's subscriptions and what the generated methods use.
+        "adapter", "rest", "hubs", "stop", "client", "connection", "state", "error", "connectionId", "start", "restart",
+        "onStateChanged", "request", "handler", "operation", "options", "response", "unsubscribe",
     ];
 
     /// <summary>A backend with one controller and one hub, whose names the cases change in the model.</summary>
@@ -67,6 +71,20 @@ internal static class MethodNameMatrix
     internal static Model HubMethod(string name)
         => Base.Value with { Hubs = [.. Base.Value.Hubs.Select(h => h with { ServerMethods = [.. h.ServerMethods.Select(m => m.Name == "Echo" ? m with { Name = name } : m)] })] };
 
+    /// <summary>The model with a second action, <paramref name="action"/>, called <paramref name="name"/>.</summary>
+    private static Model Pair(Model model, string action, string name)
+        => model with { Rest = [.. model.Rest.Select(r => r with { Operations = [.. r.Operations.Select(o => o.Name == action ? o with { Name = name } : o)] })] };
+
+    /// <summary>The model with both hub methods renamed.</summary>
+    private static Model HubMethods(string first, string second)
+        => Base.Value with
+        {
+            Hubs = [.. Base.Value.Hubs.Select(h => h with
+            {
+                ServerMethods = [.. h.ServerMethods.Select(m => m.Name == "Echo" ? m with { Name = first } : m.Name == "Ping" ? m with { Name = second } : m)],
+            })],
+        };
+
     internal static Model Event(string name)
         => Base.Value with { Hubs = [.. Base.Value.Hubs.Select(h => h with { ReceiverMethods = [.. h.ReceiverMethods.Select(m => m.Name == "Got" ? m with { Name = name } : m)] })] };
 
@@ -91,6 +109,14 @@ internal static class MethodNameMatrix
             yield return ($"event-{word}", Event(word));
             yield return ($"controller-{word}", Controller(word.StartsWith('_') ? word : Capitalised(word)));
             yield return ($"hub-{word}", Hub(word.StartsWith('_') ? word : Capitalised(word)));
+        }
+
+        // A name next to its underscore variant (#287): the renamed member must not take the
+        // name the other one has already.
+        foreach (var word in words)
+        {
+            yield return ($"actions-{word}-{word}_", Pair(Action(word), "B", word + "_"));
+            yield return ($"hub-methods-{word}-{word}_", HubMethods(word, word + "_"));
         }
 
         // A name the client object has already: the subscription of an event.

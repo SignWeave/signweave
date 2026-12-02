@@ -58,9 +58,9 @@ internal static class HubClientEmitter
             var invoking = method.Authorization is { } required && !required.SameAs(hub.Authorization)
                 ? $"Requires {required.Describe()}: the server refuses a call of a user that fails it with a HubException; the connection stays open."
                 : null;
-            DocComment.Append(sb, string.IsNullOrWhiteSpace(method.XmlDoc) ? invoking : invoking is null ? method.XmlDoc : method.XmlDoc.TrimEnd() + " " + invoking, indent: "    ");
+            DocComment.Append(sb, WithRenameNote(hub, method, string.IsNullOrWhiteSpace(method.XmlDoc) ? invoking : invoking is null ? method.XmlDoc : method.XmlDoc.TrimEnd() + " " + invoking, isEvent: false), indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
-            sb.Append("    ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(MethodName(method)).Append('(');
+            sb.Append("    ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(MethodName(hub, method)).Append('(');
             sb.Append(BuildHubParameterList(method, typeNames, includeCancellationToken: true));
             sb.AppendLine(");");
         }
@@ -70,9 +70,9 @@ internal static class HubClientEmitter
 
         foreach (var method in hub.ReceiverMethods)
         {
-            DocComment.Append(sb, method.XmlDoc, indent: "    ");
+            DocComment.Append(sb, WithRenameNote(hub, method, method.XmlDoc, isEvent: true), indent: "    ");
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
-            sb.Append("    global::System.IDisposable On").Append(method.Name).Append('(').Append(BuildReceiverHandlerType(method, typeNames)).AppendLine(" handler);");
+            sb.Append("    global::System.IDisposable ").Append(EventName(hub, method)).Append('(').Append(BuildReceiverHandlerType(method, typeNames)).AppendLine(" handler);");
         }
 
         sb.AppendLine();
@@ -181,7 +181,7 @@ internal static class HubClientEmitter
             // concrete client class (not just the interface) also get CS0618/CS0619.
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
             var names = new HubMethodNames(method);
-            sb.Append("    public async ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(MethodName(method)).Append('(');
+            sb.Append("    public async ").Append(BuildServerMethodReturnType(method, typeNames)).Append(' ').Append(MethodName(hub, method)).Append('(');
             sb.Append(BuildHubParameterList(method, typeNames, includeCancellationToken: true));
             sb.AppendLine(")");
             sb.AppendLine("    {");
@@ -205,7 +205,7 @@ internal static class HubClientEmitter
         foreach (var method in hub.ReceiverMethods)
         {
             ObsoleteRendering.AppendAttribute(sb, method.Obsolete, indent: "    ");
-            sb.Append("    public global::System.IDisposable On").Append(method.Name).Append('(').Append(BuildReceiverHandlerType(method, typeNames)).AppendLine(" handler)");
+            sb.Append("    public global::System.IDisposable ").Append(EventName(hub, method)).Append('(').Append(BuildReceiverHandlerType(method, typeNames)).AppendLine(" handler)");
             sb.AppendLine("    {");
             sb.Append("        var underlying = _connection.On");
             if (method.Parameters.Count > 0)
@@ -303,8 +303,71 @@ internal static class HubClientEmitter
     /// The client method of a hub method: its name with the suffix <c>Async</c>, once (#228),
     /// as for a REST operation. The hub is invoked under the method's own name.
     /// </summary>
-    private static string MethodName(HubMethod method)
+    private static string MethodName(HubContract hub, HubMethod method) => MemberNames(hub)[method].Name;
+
+    /// <summary>The subscription of a receiver event: <c>On</c> and its name, kept free of the client's own members (#287).</summary>
+    private static string EventName(HubContract hub, HubMethod method) => MemberNames(hub)[method].Name;
+
+    /// <summary>The name a hub method or an event would have without a clash: <c>Async</c> behind a method's name once (#228), <c>On</c> before an event's.</summary>
+    private static string PlainMethodName(HubMethod method)
         => method.Name.EndsWith("Async", StringComparison.Ordinal) ? method.Name : method.Name + "Async";
+
+    /// <summary>
+    /// The client's names of a hub's methods and events (#287), with the name each would have had
+    /// where it differs. The client's own members keep their names. Then every method and event
+    /// keeps its plain name where it is free, the first one in the order of the hub where several
+    /// want it. Each other one gets a trailing underscore, and more until the name is free, as a
+    /// parameter that hides a name of the method's own gets one. SignalR invokes and sends under
+    /// the hub's names all the same.
+    /// </summary>
+    private static Dictionary<HubMethod, (string Name, string Wanted)> MemberNames(HubContract hub)
+    {
+        var wanted = hub.ServerMethods.Select(m => (Member: m, Name: PlainMethodName(m)))
+            .Concat(hub.ReceiverMethods.Select(e => (Member: e, Name: "On" + e.Name)))
+            .ToList();
+        var taken = new HashSet<string>(OwnMembers, StringComparer.Ordinal);
+        var names = new Dictionary<HubMethod, (string, string)>(ReferenceEqualityComparer.Instance);
+        foreach (var (member, name) in wanted)
+        {
+            if (taken.Add(name))
+                names[member] = (name, name);
+        }
+        foreach (var (member, name) in wanted)
+        {
+            if (names.ContainsKey(member))
+                continue;
+            var free = name + "_";
+            while (!taken.Add(free))
+                free += "_";
+            names[member] = (free, name);
+        }
+        return names;
+    }
+
+    /// <summary>
+    /// The doc of a hub method or an event with the note that says why it has another name (#287),
+    /// so that a search for the plain name finds it.
+    /// </summary>
+    private static string? WithRenameNote(HubContract hub, HubMethod member, string? doc, bool isEvent)
+    {
+        var (name, wanted) = MemberNames(hub)[member];
+        if (name == wanted)
+            return doc;
+        var note = $"{(isEvent ? "Event" : "Hub method")} {member.InvocationName ?? member.Name} of the backend. Named {name} here because "
+            + $"{(OwnMembers.Contains(wanted) ? $"the client has a member {wanted} of its own" : $"another member of this client is called {wanted}")}.";
+        return string.IsNullOrWhiteSpace(doc) ? note : doc.TrimEnd() + " " + note;
+    }
+
+    /// <summary>
+    /// What the generated hub client has itself: its lifecycle, its connection's state, the
+    /// method that starts it, and the members of <c>object</c>. They keep their names.
+    /// </summary>
+    private static readonly HashSet<string> OwnMembers = new(StringComparer.Ordinal)
+    {
+        "StartAsync", "StopAsync", "RestartAsync", "DisposeAsync", "EnsureStartedAsync", "State", "ConnectionId",
+        "OnReconnecting", "OnReconnected", "OnClosed",
+        "Equals", "GetHashCode", "GetType", "ToString", "MemberwiseClone", "Finalize",
+    };
 
     private static string BuildServerMethodReturnType(HubMethod method, TypeNameResolver typeNames)
     {

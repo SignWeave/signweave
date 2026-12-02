@@ -59,6 +59,13 @@ internal static class TsSyntax
     public static string MethodSignatureName(string name) => name == "new" ? Quoted(name) : Key(name);
 
     /// <summary>
+    /// A method's name on a client object (#287): <c>then</c> gets a trailing underscore. An
+    /// object with a <c>then</c> method is a thenable, so <c>await</c> calls it, and an
+    /// <c>async</c> function that returns the client never resolves.
+    /// </summary>
+    public static string NotThenable(string name) => name == "then" ? "then_" : name;
+
+    /// <summary>
     /// The key of a property of an object literal that holds a value (#270): <c>__proto__: value</c>,
     /// quoted or not, sets the object's prototype instead of a property; as a computed key it is
     /// a property.

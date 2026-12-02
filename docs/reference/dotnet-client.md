@@ -68,6 +68,12 @@ A method of a REST client or of a hub client has the name of its action or hub m
 
 - **Two actions of one controller that differ only in the suffix** (`Get` and `GetAsync`) would be one method. Generation fails with the name-collision error; give one of them another name with `[ClientRename]`, which can be scoped to this target (`Targets = new[] { "dotnet" }`).
 - **The types named after an action keep its name:** the result record of `FindAsync` is `<Controller>FindAsyncResult`.
+- **A name the generated client uses itself gets a trailing underscore on your member** (#287). The client's own member keeps its name. Its doc comment says why, so searching for the plain name finds it.
+  - A hub method `Start`, `Stop`, `Restart` or `Dispose` becomes `StartAsync_` and so on, because the hub client has `StartAsync` itself.
+  - An event `Closed`, `Reconnecting` or `Reconnected` becomes `OnClosed_` and so on.
+  - Two of your members that want one name: the first keeps it, the next gets `_` (`Start()` and `StartAsync()` give `StartAsync_` and `StartAsync__`).
+  - A controller or hub named `ToString`, `Equals`, `GetHashCode` or `GetType`, or a hub named `DisposeAsync`, is `ToString_` and so on in `Rest` and `Hubs`.
+  - SignalR still invokes and sends under the hub's own names.
 - **A status with several bodies** that the client tells apart has one member per body in its case, named after the body's type (`NotFound(ProblemDetails? ProblemDetails, ErrorInfo? ErrorInfo)`); bodies it cannot tell apart are one `JsonElement? Value`, to read with the façade's JSON options ([An arm with several bodies](responses.md#an-arm-with-several-bodies)).
 - **A hub is invoked under the method's own name,** whatever the client method is called.
 ## The façade and its options

@@ -27,6 +27,39 @@ internal static class GeneratedCodeCompiler
     /// </summary>
     public static Assembly CompileWholeClient(IEnumerable<EmittedFile> files) => Compile(files, WholeClientReferences.Value);
 
+    /// <summary>
+    /// The errors of a whole client, and the warnings that a member hides another (CS0108, CS0114),
+    /// one line each; empty when it compiles cleanly.
+    /// </summary>
+    public static IReadOnlyList<string> Problems(IEnumerable<EmittedFile> files)
+    {
+        var trees = files
+            .Where(f => f.RelativePath.EndsWith(".cs", StringComparison.Ordinal))
+            .Select(f => CSharpSyntaxTree.ParseText(f.Contents, new CSharpParseOptions(LanguageVersion.CSharp12), f.RelativePath))
+            .ToList();
+        var compilation = CSharpCompilation.Create(
+            "Generated." + Guid.NewGuid().ToString("N"), trees, WholeClientReferences.Value,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        var problems = compilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error || d.Id is "CS0108" or "CS0114")
+            .Select(d => d.ToString())
+            .ToList();
+        // A generated type has no overloads: a second member of a name is one that took another's
+        // (a lambda would bind to either).
+        foreach (var type in Types(compilation.Assembly.GlobalNamespace).Where(t => !t.IsRecord))
+        {
+            foreach (var group in type.GetMembers().Where(m => !m.IsImplicitlyDeclared && m is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IPropertySymbol)
+                .GroupBy(m => m.Name, StringComparer.Ordinal).Where(g => g.Count() > 1))
+            {
+                problems.Add($"{type.Name}.{group.Key} is declared {group.Count()} times");
+            }
+        }
+        return problems;
+
+        static IEnumerable<INamedTypeSymbol> Types(INamespaceSymbol ns)
+            => ns.GetTypeMembers().SelectMany(t => t.GetTypeMembers().Prepend(t)).Concat(ns.GetNamespaceMembers().SelectMany(Types));
+    }
+
     private static Assembly Compile(IEnumerable<EmittedFile> files, IReadOnlyList<MetadataReference> references, IReadOnlyList<string>? symbols = null)
     {
         var trees = files

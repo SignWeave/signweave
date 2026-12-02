@@ -144,8 +144,8 @@ internal static class RestClientEmitter
         sb.Append("export interface ").Append(resource.Name).AppendLine("Client {");
         foreach (var op in resource.Operations)
         {
-            DocComments.Append(sb, op.XmlDoc, op.Obsolete, indent: "    ");
-            sb.Append("    ").Append(TsSyntax.MethodSignatureName(LowerFirst(op.Name))).Append('(');
+            DocComments.Append(sb, WithRenameNote(resource, op), op.Obsolete, indent: "    ");
+            sb.Append("    ").Append(TsSyntax.MethodSignatureName(ClientMethodName(resource, op))).Append('(');
             sb.Append(BuildParameterList(op, typeNames));
             sb.Append("): Promise<");
             sb.Append(BuildReturnType(op, typeNames));
@@ -160,7 +160,7 @@ internal static class RestClientEmitter
     /// parameter nor a schema type nor another operation's constant can have it.
     /// </summary>
     private static string OperationConstant(RestResource resource, RestOperation op)
-        => "operation$" + ClientEntry.MemberName(resource.Name) + "$" + LowerFirst(op.Name);
+        => "operation$" + ClientEntry.MemberName(resource.Name) + "$" + ClientMethodName(resource, op);
 
     /// <summary>
     /// The operations' constants, in front of the factory: the controller as the entry point
@@ -175,7 +175,7 @@ internal static class RestClientEmitter
         foreach (var op in resource.Operations)
         {
             sb.Append("const ").Append(OperationConstant(resource, op)).Append(" = Object.freeze({ controller: ")
-              .Append(Quoted(ClientEntry.MemberName(resource.Name))).Append(", action: ").Append(Quoted(LowerFirst(op.Name)))
+              .Append(Quoted(ClientEntry.MemberName(resource.Name))).Append(", action: ").Append(Quoted(ClientMethodName(resource, op)))
               .Append(", anonymous: ").Append(op.Authorization is null ? "true" : "false").AppendLine(" });");
         }
         sb.AppendLine();
@@ -198,7 +198,7 @@ internal static class RestClientEmitter
         foreach (var op in resource.Operations)
         {
             var names = new RestMethodNames(op, RestMethodNames.HidesAdapter(op) ? adapterAlias! : RestMethodNames.FactoryAdapter);
-            sb.Append("        async ").Append(LowerFirst(op.Name)).Append('(');
+            sb.Append("        async ").Append(ClientMethodName(resource, op)).Append('(');
             sb.Append(BuildParameterList(op, typeNames));
             sb.Append("): Promise<").Append(BuildReturnType(op, typeNames)).AppendLine("> {");
             AppendOperationBody(sb, resource, op, typeNames, names, lookups, fields);
@@ -1057,6 +1057,34 @@ internal static class RestClientEmitter
             ProblemContentTypeTest => $"/^application\\/problem\\+json\\s*(;|$)/i.test({response}.headers.get(\"Content-Type\") ?? \"\")",
             _ => "false",
         };
+    }
+
+    /// <summary>
+    /// The client method of an operation: its name with the first letter in lower case (#287).
+    /// <c>then</c> is not used: it would make the client object a thenable that <c>await</c>
+    /// calls. That method gets a trailing underscore, and more until no other method of the
+    /// controller has the name; a method that is called so already keeps it. The request is the same.
+    /// </summary>
+    private static string ClientMethodName(RestResource resource, RestOperation op)
+    {
+        var name = LowerFirst(op.Name);
+        if (name != "then")
+            return name;
+        var taken = resource.Operations.Select(o => LowerFirst(o.Name)).ToHashSet(StringComparer.Ordinal);
+        name = TsSyntax.NotThenable(name);
+        while (taken.Contains(name))
+            name += "_";
+        return name;
+    }
+
+    /// <summary>The doc of an operation, with a note where its method has another name than the action (#287).</summary>
+    private static string? WithRenameNote(RestResource resource, RestOperation op)
+    {
+        var name = ClientMethodName(resource, op);
+        if (name == LowerFirst(op.Name))
+            return op.XmlDoc;
+        var note = $"Action {op.Name} of the backend. Named {name} here because a method then would make the client a thenable, which await calls.";
+        return string.IsNullOrWhiteSpace(op.XmlDoc) ? note : op.XmlDoc.TrimEnd() + " " + note;
     }
 
     private static string LowerFirst(string s)

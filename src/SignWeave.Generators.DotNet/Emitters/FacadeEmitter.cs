@@ -261,6 +261,41 @@ internal static class FacadeEmitter
         sb.AppendLine("        });");
     }
 
+    /// <summary>The members of <c>object</c>, which a property of a container would hide (#287).</summary>
+    private static readonly string[] ObjectMembers = ["Equals", "GetHashCode", "GetType", "ToString", "MemberwiseClone", "Finalize"];
+
+    /// <summary>What the container of the REST clients has itself, besides one property per controller.</summary>
+    private static readonly HashSet<string> RestGroupMembers = new(ObjectMembers, StringComparer.Ordinal);
+
+    /// <summary>What the container of the hub clients has itself, besides one property per hub.</summary>
+    private static readonly HashSet<string> HubGroupMembers = new(ObjectMembers, StringComparer.Ordinal) { "DisposeAsync" };
+
+    /// <summary>
+    /// The property of a controller's or a hub's client in its container (#287): its name, with a
+    /// trailing underscore where the container has a member of that name itself, which keeps it.
+    /// </summary>
+    private static string GroupMember(string name, HashSet<string> taken)
+        => taken.Contains(name) ? name + "_" : CSharpIdentifier.Escape(name);
+
+    /// <summary>
+    /// The doc of a container property that has another name than its controller or hub (#287),
+    /// so that a search for the plain name finds it.
+    /// </summary>
+    private static void AppendRenameNote(StringBuilder sb, string kind, string name, HashSet<string> taken)
+    {
+        if (!taken.Contains(name))
+            return;
+        sb.Append("    /// <summary>The client of the ").Append(kind).Append(' ').Append(name).Append(". Named ").Append(name)
+          .Append("_ here because this class has a member ").Append(name).AppendLine(" of its own.</summary>");
+    }
+
+    /// <summary>The field behind a controller's client: <c>_</c> and its name, with a trailing underscore where the container's own fields have it (#287).</summary>
+    private static string RestField(string name)
+    {
+        var field = "_" + LowerFirst(name);
+        return field is "_http" or "_json" ? field + "_" : field;
+    }
+
     private static void AppendRestGroup(StringBuilder sb, string projectName, Model model)
     {
         sb.Append("public sealed class ").Append(projectName).AppendLine("RestClients");
@@ -269,7 +304,7 @@ internal static class FacadeEmitter
         sb.AppendLine("    private readonly global::System.Text.Json.JsonSerializerOptions _json;");
         foreach (var resource in model.Rest)
         {
-            sb.Append("    private readonly global::System.Lazy<I").Append(resource.Name).Append("Client> _").Append(LowerFirst(resource.Name)).AppendLine(";");
+            sb.Append("    private readonly global::System.Lazy<I").Append(resource.Name).Append("Client> ").Append(RestField(resource.Name)).AppendLine(";");
         }
         sb.AppendLine();
 
@@ -293,7 +328,7 @@ internal static class FacadeEmitter
             sb.AppendLine("        _json = json ?? throw new global::System.ArgumentNullException(nameof(json));");
             foreach (var resource in model.Rest)
             {
-                sb.Append("        _").Append(LowerFirst(resource.Name)).Append(" = new global::System.Lazy<I").Append(resource.Name)
+                sb.Append("        ").Append(RestField(resource.Name)).Append(" = new global::System.Lazy<I").Append(resource.Name)
                   .Append("Client>(() => requests is null ? new ").Append(resource.Name).Append("Client(_http, _json) : new ")
                   .Append(resource.Name).AppendLine("Client(_http, _json, requests));");
             }
@@ -302,7 +337,8 @@ internal static class FacadeEmitter
         sb.AppendLine();
         foreach (var resource in model.Rest)
         {
-            sb.Append("    public I").Append(resource.Name).Append("Client ").Append(CSharpIdentifier.Escape(resource.Name)).Append(" => _").Append(LowerFirst(resource.Name)).AppendLine(".Value;");
+            AppendRenameNote(sb, "controller", resource.Name, RestGroupMembers);
+            sb.Append("    public I").Append(resource.Name).Append("Client ").Append(GroupMember(resource.Name, RestGroupMembers)).Append(" => ").Append(RestField(resource.Name)).AppendLine(".Value;");
         }
         sb.AppendLine("}");
         sb.AppendLine();
@@ -343,7 +379,8 @@ internal static class FacadeEmitter
 
         foreach (var hub in model.Hubs)
         {
-            sb.Append("    public I").Append(hub.Name).Append("HubClient ").Append(CSharpIdentifier.Escape(hub.Name)).Append(" => _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(".Value;");
+            AppendRenameNote(sb, "hub", hub.Name, HubGroupMembers);
+            sb.Append("    public I").Append(hub.Name).Append("HubClient ").Append(GroupMember(hub.Name, HubGroupMembers)).Append(" => _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(".Value;");
         }
         sb.AppendLine();
 
