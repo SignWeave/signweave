@@ -1071,6 +1071,15 @@ internal static class RestClientEmitter
             return;
         }
 
+        if (q.Type is MapTypeRef map)
+        {
+            // A dictionary (#290). Without its key model binding fills it with the other keys of
+            // the query, so a parameter is sent empty where it is null.
+            AppendDictionary(sb, "        ", names, q.BinderName ?? q.Name, parameter, map, model,
+                q.IsRefusedWithoutKey ? DictionaryMissing.Refuse : DictionaryMissing.Empty, q.Name.TrimStart('@'));
+            return;
+        }
+
         // Typed T? in the signature: nullable, or optional and therefore defaulting to null.
         AppendQueryValue(sb, "        ", names, q.BinderName is { } key ? global::System.Uri.EscapeDataString(key) : q.Name, parameter, q.Type, canBeNull: q.IsNullable || !q.IsRequired, model,
             refuseEmpty: q.IsRefusedWithoutKey ? (q.BinderName ?? q.Name, q.Name.TrimStart('@')) : null);
@@ -1096,6 +1105,13 @@ internal static class RestClientEmitter
             if (member.Members is { } nested)
             {
                 AppendQueryMembers(sb, indent + "    ", names, value, member.Type, nested, model, form, parameter);
+                continue;
+            }
+
+            if (member.Type is MapTypeRef map)
+            {
+                // A dictionary (#290); a member that is null adds nothing.
+                AppendDictionary(sb, indent + "    ", names, member.Key, value, map, model, DictionaryMissing.Skip, parameter.TrimStart('@'), form);
                 continue;
             }
 
@@ -1140,13 +1156,14 @@ internal static class RestClientEmitter
         if (element is null)
         {
             var unwrapped = canBeNull ? UrlValue.Unwrap(value, type, model) : value;
-            sb.AppendLine($"{indent}{Add(UrlValue.Text(unwrapped, type, model))}");
+            sb.AppendLine($"{indent}{Add(UrlValue.ValueText(unwrapped, type, model))}");
             return;
         }
 
         // One repeated key=value pair per element (?k=a&k=b): ASP.NET Core's collection binding
         // expects repeated keys and does not split comma-joined values. An empty collection
         // adds no pair; a null element adds an empty value.
+        UrlValue.RequireValue(element, model);
         var text = elementNullable ? UrlValue.TextOrEmpty(names.Item, element, model) : UrlValue.Text(names.Item, element, model);
         if (refuseEmpty is var (name, parameter))
         {
@@ -1165,6 +1182,126 @@ internal static class RestClientEmitter
         }
         sb.AppendLine($"{indent}foreach (var {names.Item} in {value})");
         sb.AppendLine($"{indent}    {Add(text)}");
+    }
+
+    /// <summary>What a dictionary that is null sends (#290).</summary>
+    private enum DictionaryMissing
+    {
+        /// <summary>Nothing: a member, which the server then leaves at its default.</summary>
+        Skip,
+
+        /// <summary>An empty dictionary: a parameter, which model binding would otherwise fill with the other keys.</summary>
+        Empty,
+
+        /// <summary>An ArgumentException, as for an empty one: the server refuses the request without an entry.</summary>
+        Refuse,
+    }
+
+    /// <summary>
+    /// Adds a dictionary as model binding reads it (#290, <c>DictionaryBindingTests</c>): one
+    /// indexed pair per entry, <c>key[0].Key=…&amp;key[0].Value=…</c>, which carries any key; a
+    /// value that is a collection repeats <c>key[0].Value</c>. An empty dictionary is <c>key=</c>,
+    /// which model binding reads as an empty one.
+    /// </summary>
+    /// <param name="sb">Receives the statements.</param>
+    /// <param name="indent">What stands in front of each line.</param>
+    /// <param name="names">The names inside the method.</param>
+    /// <param name="key">The key of the dictionary, unescaped.</param>
+    /// <param name="value">The dictionary, an <c>IReadOnlyDictionary</c> that may be null.</param>
+    /// <param name="map">The dictionary's type.</param>
+    /// <param name="model">The model, for the text of an enum.</param>
+    /// <param name="missing">What a dictionary that is null sends.</param>
+    /// <param name="parameter">The parameter an ArgumentException names.</param>
+    /// <param name="form">The form content the pairs go into as fields (#230), or null for the query.</param>
+    private static void AppendDictionary(
+        StringBuilder sb, string indent, RestMethodNames names, string key, string value, MapTypeRef map, Model model,
+        DictionaryMissing missing, string parameter, string? form = null)
+    {
+        const string Escape = "global::System.Uri.EscapeDataString";
+        const string Invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
+        var (index, entry, item) = (names.Index, names.Entry, names.Item);
+
+        // One pair under a key that is "<key>", or "<key>[<index>]<suffix>".
+        string Add(string? suffix, string text)
+        {
+            if (form is not null)
+            {
+                var field = suffix is null ? CSharpLiteral.String(key) : $"{CSharpLiteral.String(key + "[")} + {index}.ToString({Invariant}) + {CSharpLiteral.String("]" + suffix)}";
+                return $"{form}.Add(new global::System.Net.Http.StringContent({text}), {field});";
+            }
+
+            var pair = suffix is null
+                ? CSharpLiteral.String(global::System.Uri.EscapeDataString(key) + "=")
+                : $"{CSharpLiteral.String(global::System.Uri.EscapeDataString(key + "["))} + {index}.ToString({Invariant}) + {CSharpLiteral.String(global::System.Uri.EscapeDataString("]" + suffix) + "=")}";
+            return text == "string.Empty" ? $"{names.Query}.Add({pair});" : $"{names.Query}.Add({pair} + {Escape}({text}));";
+        }
+
+        var keyText = UrlValue.ValueText($"{entry}.Key", map.Key, model);
+        var inner = indent + "    ";
+        switch (missing)
+        {
+            case DictionaryMissing.Refuse:
+                sb.AppendLine($"{indent}if ({value} is null || {value}.Count == 0) throw new global::System.ArgumentException("
+                    + CSharpLiteral.String($"The dictionary '{key}' must not be empty: the server refuses a request without an entry.")
+                    + $", {CSharpLiteral.String(parameter)});");
+                break;
+            case DictionaryMissing.Empty:
+                sb.AppendLine($"{indent}if ({value} is null || {value}.Count == 0)");
+                sb.AppendLine($"{inner}{Add(null, "string.Empty")}");
+                sb.AppendLine($"{indent}else");
+                break;
+            default:
+                sb.AppendLine($"{indent}if ({value} is not null && {value}.Count == 0)");
+                sb.AppendLine($"{inner}{Add(null, "string.Empty")}");
+                sb.AppendLine($"{indent}else if ({value} is not null)");
+                break;
+        }
+
+        // A block of its own, so that the locals of two dictionaries do not meet.
+        var body = inner;
+        sb.AppendLine($"{indent}{{");
+        sb.AppendLine($"{body}var {index} = 0;");
+        sb.AppendLine($"{body}foreach (var {entry} in {value})");
+        sb.AppendLine($"{body}{{");
+        var line = body + "    ";
+        if (UrlValue.CanBeAnyText(map.Key, model))
+        {
+            // The server fails on an empty key (DictionaryBindingTests), so the client refuses it.
+            sb.AppendLine($"{line}var {names.Key} = {keyText};");
+            sb.AppendLine($"{line}if ({names.Key}.Length == 0) throw new global::System.ArgumentException("
+                + CSharpLiteral.String($"The dictionary '{key}' has an empty key, which the server cannot read.")
+                + $", {CSharpLiteral.String(parameter)});");
+            keyText = names.Key;
+        }
+        sb.AppendLine($"{line}{Add(".Key", keyText)}");
+        if (FlatValues.ElementOf(map.Value) is { } element)
+        {
+            // A collection repeats the value's key. An empty one has no representation, and the
+            // server refuses the entry (DictionaryBindingTests).
+            UrlValue.RequireValue(element, model);
+            var each = FlatValues.ElementNullable(map.Value) || !UrlValue.IsValueType(element, model)
+                ? UrlValue.TextOrEmpty(item, element, model)
+                : UrlValue.Text(item, element, model);
+            // The message names the entry: "The collection 'map[<key>]' must not be empty: …".
+            sb.AppendLine($"{line}if ({entry}.Value is null || !global::System.Linq.Enumerable.Any({entry}.Value)) throw new global::System.ArgumentException("
+                + CSharpLiteral.String($"The collection '{key}[") + $" + {entry}.Key + "
+                + CSharpLiteral.String("]' must not be empty: a query or a form has no representation for an empty one, and the server refuses a request without it.")
+                + $", {CSharpLiteral.String(parameter)});");
+            sb.AppendLine($"{line}foreach (var {item} in {entry}.Value)");
+            sb.AppendLine($"{line}    {Add(".Value", each)}");
+        }
+        else
+        {
+            // A value that is null is sent empty, which model binding reads as null.
+            UrlValue.RequireValue(map.Value, model);
+            var text = map.ValueNullable || !UrlValue.IsValueType(map.Value, model)
+                ? UrlValue.TextOrEmpty($"{entry}.Value", map.Value, model)
+                : UrlValue.Text($"{entry}.Value", map.Value, model);
+            sb.AppendLine($"{line}{Add(".Value", text)}");
+        }
+        sb.AppendLine($"{line}{index}++;");
+        sb.AppendLine($"{body}}}");
+        sb.AppendLine($"{indent}}}");
     }
 
     /// <summary>
@@ -1531,6 +1668,8 @@ internal static class RestClientEmitter
                         ArrayTypeRef array => (array.Element, array.ElementNullable),
                         _ => throw new InvalidOperationException(),
                     };
+                    // An element without a rule throws rather than being written as its ToString() (#290).
+                    UrlValue.RequireValue(element, model);
                     var each = elementNullable || !UrlValue.IsValueType(element, model) ? $"if ({item} is not null) " : "";
                     if (field.IsRefusedWithoutKey)
                     {
@@ -1543,7 +1682,16 @@ internal static class RestClientEmitter
                         sb.AppendLine($"        if ({value} is not null) foreach (var {item} in {value}) {each}{content}.Add({string.Format(text, item)}, {key});");
                     }
                     break;
+                case MapTypeRef map:
+                    // A dictionary (#290): its indexed pairs as fields. One that cannot be null is a
+                    // parameter's, or a member the server makes empty without its key: none is sent empty.
+                    AppendDictionary(sb, "        ", names, field.Name, value, map, model,
+                        field.IsRefusedWithoutKey ? DictionaryMissing.Refuse : !field.IsNullable && !field.IsRequired ? DictionaryMissing.Empty : DictionaryMissing.Skip,
+                        names.Form.TrimStart('@'), content);
+                    break;
                 default:
+                    // A type without a rule throws here rather than being written as its ToString() (#290).
+                    UrlValue.RequireValue(field.Type, model);
                     sb.Append("        ");
                     if (!IsMandatory(field))
                         sb.Append("if (").Append(value).Append(" is not null) ");

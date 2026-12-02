@@ -40,7 +40,7 @@ public sealed class QueryObjectRoundTripTests
             await query.items({ page: 1, order: "ascending", sort: { field: "name", order: "descending" }, fixed: { field: "f" } });
             // explicit names
             await query.items({ page: 1, order: "ascending", search: "s", maxPrice: 9.5, reference: "r" });
-            // members that are not sent; what model binding never reads (computed, internal) is no member at all (ADR 0033)
+            // members that are not sent, and a dictionary, which is (#290); what model binding never reads (computed, internal) is no member at all (ADR 0033)
             await query.items({ page: 1, order: "ascending", sorts: [{ field: "a" }], labels: { k: "v" } });
             // an optional object that is not passed
             await query.optional();
@@ -195,7 +195,8 @@ public sealed class QueryObjectRoundTripTests
         Assert.DoesNotContain("filter?.internal", client);
         Assert.DoesNotContain("filter?.secret", client);
         Assert.DoesNotContain("filter?.sorts", client);
-        Assert.DoesNotContain("filter?.labels", client);
+        // A dictionary of values is sent, as numbered pairs (#290).
+        Assert.Contains("...entries$(\"Labels\", filter?.labels, \"skip\", (k) => k, (v) => v == null ? \"\" : String(v)),", client);
     }
 
     [TypeScriptFact]

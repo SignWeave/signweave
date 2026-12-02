@@ -25,7 +25,7 @@ public static class DiagnosticCatalog
         new("SW2001", "A result with a runtime status (ProblemHttpResult, JsonHttpResult<T>) is not part of the result type");
 
     public static readonly DiagnosticDescriptor FormFieldOmitted =
-        new("SW2005", "A form member can't be sent as a form value and is left out of the form");
+        new("SW2005", "A form parameter or member can't be sent as a form value and is left out of the form");
 
     public static readonly DiagnosticDescriptor ResponseBodiesMerged =
         new("SW2004", "A status has different bodies that a client cannot tell apart");
@@ -34,7 +34,7 @@ public static class DiagnosticCatalog
         new("SW2006", "Neither the return type nor an annotation says what an action answers on success");
 
     public static readonly DiagnosticDescriptor QueryMemberOmitted =
-        new("SW2007", "A member of a query object can't be sent as a query value and is left out of the request");
+        new("SW2007", "A query parameter or a member of a query object can't be sent as a query value and is left out of the request");
 
     public static readonly DiagnosticDescriptor ParameterUnreachable =
         new("SW2008", "A parameter's value cannot reach the action as its own");
@@ -80,6 +80,9 @@ public static class DiagnosticCatalog
 
     public static readonly DiagnosticDescriptor BoundControllerProperty =
         new("SW2022", "A controller property is bound from the request; the client has no parameter for it");
+
+    public static readonly DiagnosticDescriptor OwnModelBinder =
+        new("SW2023", "A query parameter is read by a model binder of its own; the client cannot know which keys and texts it reads");
 
     public static readonly DiagnosticDescriptor ParameterWithoutSourceOmitted =
         new("SW2030", "A parameter of a controller without [ApiController] names no source and cannot be sent as query values; it is left out");
@@ -242,6 +245,7 @@ public static class DiagnosticCatalog
         MemoryTypeNotBound,
         MinimalApisNotRead,
         BoundControllerProperty,
+        OwnModelBinder,
         ParameterWithoutSourceOmitted,
         ConventionalRouteNotRead,
         ControllerWithoutSource,

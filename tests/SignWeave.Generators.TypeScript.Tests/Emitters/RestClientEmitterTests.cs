@@ -26,6 +26,20 @@ public sealed class RestClientEmitterTests
             },
         };
 
+    /// <summary>The model with an integer enum of each id, which a query value of that type needs (#290).</summary>
+    private static Model WithEnums(Model model, params string[] ids)
+        => model with
+        {
+            Types = [.. model.Types, .. ids.Select(id => new EnumType
+            {
+                Id = new TypeId(id),
+                Name = id[(id.LastIndexOf('.') + 1)..],
+                Filter = FilterMetadata.Empty,
+                WireFormat = new IntegerEnumWireFormat(),
+                Members = [new EnumMember { Name = "First", IntegerValue = 0, WireName = "First" }],
+            })],
+        };
+
     [Fact]
     public void Emits_The_Main_Client_And_The_Two_Runtime_Files()
     {
@@ -459,7 +473,7 @@ public sealed class RestClientEmitterTests
     }
 
     [Fact]
-    public void Emits_Schema_Import_For_MapTypeRef_With_Named_Type_Key()
+    public void A_Dictionary_Parameter_Imports_No_Key_Type_And_Is_Sent_As_Entries()
     {
         var resource = new RestResource
         {
@@ -493,10 +507,12 @@ public sealed class RestClientEmitterTests
             Filter = FilterMetadata.Empty,
         };
 
-        var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+        var files = RestClientEmitter.Emit(WithEnums(BuildModel(resource), "Test.Language"), DefaultOptions);
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("import type { Language } from \"./schema\";", client);
+        // A key is a string in TypeScript: its type is not imported, which noUnusedLocals would refuse (#290).
+        Assert.DoesNotContain("Language", client.Split('\n')[0], StringComparison.Ordinal);
+        Assert.Contains("...entries$(\"translations\", translations, \"empty\", (k) => k, (v) => v == null ? \"\" : String(v)),", client, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -913,7 +929,7 @@ public sealed class RestClientEmitterTests
             Filter = FilterMetadata.Empty,
         };
 
-        var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
+        var files = RestClientEmitter.Emit(WithEnums(BuildModel(resource), "Test.EventCategory"), DefaultOptions);
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         // Enum-typed and string-typed collections both map element-wise, null/undefined guarded.

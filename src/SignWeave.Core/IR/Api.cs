@@ -281,8 +281,10 @@ public sealed record RestFormField
     /// that is null without its key and that model validation demands (<c>[Required]</c>, a
     /// reference annotated as never null). A client cannot send an empty collection, which is no
     /// key, so it refuses an empty one where this is set. Independent of <see cref="IsRequired"/>,
-    /// which says what the client asks for. Set for a collection of values only, the one case a
-    /// client acts on.
+    /// which says what the client asks for. Set for a collection of values, and for a dictionary
+    /// parameter with <c>[BindRequired]</c>, which the server refuses even as <c>map=</c> (#290):
+    /// the two cases a client refuses an empty value for. A dictionary member is sent as
+    /// <c>Tags=</c> when it is empty, which the server accepts, so it is not set for one.
     /// </summary>
     public bool IsRefusedWithoutKey { get; init; }
 }

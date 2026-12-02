@@ -192,7 +192,8 @@ public sealed class PlainControllerBindingRoundTripTests
         Assert.Equal(["id", "filter", "body"], client.Parameters("PlainClient", "BothAsync"));
         // What a query cannot carry is left out.
         Assert.Equal([], client.Parameters("PlainClient", "ObjsAsync"));
-        Assert.Equal([], client.Parameters("PlainClient", "DictAsync"));
+        // A dictionary of values is sent from the query, which binds it (#290).
+        Assert.Equal(["map"], client.Parameters("PlainClient", "DictAsync"));
         Assert.Equal([], client.Parameters("PlainClient", "AnyAsync"));
     }
 
@@ -201,7 +202,7 @@ public sealed class PlainControllerBindingRoundTripTests
     {
         var warnings = Client.Value.Diagnostics.Where(d => d.Code == "SW2030").OrderBy(d => d.Subject, StringComparer.Ordinal).ToList();
 
-        Assert.Equal(["Plain.Any", "Plain.Dict", "Plain.Objs"], warnings.Select(d => d.Subject));
+        Assert.Equal(["Plain.Any", "Plain.Objs"], warnings.Select(d => d.Subject));
         Assert.All(warnings, d => Assert.Contains("[FromBody]", d.Message, StringComparison.Ordinal));
         Assert.All(warnings, d => Assert.Contains("[ApiController]", d.Message, StringComparison.Ordinal));
     }

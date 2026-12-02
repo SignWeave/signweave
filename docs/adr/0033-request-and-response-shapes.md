@@ -319,3 +319,42 @@ An empty value (`Ids=`) is refused (400) everywhere; an `IEnumerable<int>` initi
 2. **A form field that is such a collection is required,** as in a query object, where `FormFields` made every collection field of a form optional unless `[BindRequired]` or `[Required]` was on it. A collection field the server accepts without its key stays as it was.
 3. **Where the server accepts no key** (an initializer, a nullable member, a member without nullable annotations, a parameter of the action), nothing changes: the member is optional, or required only where the type asked for it before, the parameter takes an empty collection, and an empty one is not sent.
 4. **No warning:** the backend is healthy, and the refusal names what the caller has to give. A backend that wants "none" as a value gives the member an initializer or makes it nullable; the reference says so.
+
+## Addendum (2026-12-02): a dictionary in a query or a form is sent as numbered pairs (#290)
+
+A dictionary in a query was sent as its `String()` in TypeScript (`map=%5Bobject+Object%5D`) and as its type name in .NET, without a warning. The server bound nothing useful. `DictionaryBindingTests` asks a hosted backend how model binding reads a dictionary, for a `[FromQuery]` parameter, a member of a query object and a form, in every wire form:
+
+| Wire form | What the action gets |
+|---|---|
+| numbered pairs, `map[0].Key=a&map[0].Value=1` | every key: `]`, `[`, `.`, `=`, `&`, spaces, letters beyond ASCII; the empty key makes the action fail (500) |
+| keys in brackets, `map[a]=1` | most keys, but `map[a]b]=1` arrives as the key `a` with no value |
+| dots, `map.a=1` | the same keys as brackets |
+| no prefix, `a=1` | only for a parameter: model binding then reads *every* key of the query into it |
+| `map=` | an empty dictionary. A member accepts it, also one the server refuses without its key, and one with `[BindRequired]`. A parameter with `[BindRequired]` refuses it. Next to numbered pairs it breaks them |
+| nothing | a member: `null` or its initializer; 400 where it may not be null and has no initializer, or has `[BindRequired]`. A parameter: an empty dictionary, or all the other keys of the query |
+
+What binds: `Dictionary<K, V>`, `IDictionary<K, V>`, `SortedDictionary<K, V>` and a class derived from `Dictionary<K, V>`. The keys are values: a string, a number, a `Guid`, an enum, also a framework enum such as `DayOfWeek`. The values are values or collections of values. A collection as a value binds from a repeated `Value` key; an empty one makes the server refuse the request. Objects as values bind only from keys like `map[0].Value.X`. An `IReadOnlyDictionary` is never created: as a parameter the action fails, as a member it stays `null`. Without `[ApiController]` a dictionary that names no source binds from the query in the same way.
+
+1. **The clients send numbered pairs,** because they are the only form that carries every key a dictionary can hold. Keys and values follow the value rules of ADR 0029. A `null` value is sent empty and arrives as `null`.
+2. **An empty dictionary is `map=`.** A dictionary *parameter* that is `null` is sent as `map=` too: the server never holds `null` there, and without any key it would read all the other keys into the dictionary. A member that is `null` is not sent.
+3. **Refused before the request,** as in the addendum of #275:
+   - an empty dictionary parameter with `[BindRequired]`, in the query and in a form. The server refuses even `map=`;
+   - an entry whose value is an empty collection;
+   - an empty key, on which the server fails.
+
+   A member with `[BindRequired]` is not refused: it is sent as `Tags=`, which the server accepts. Two keys that are one key on the server (`red` and `Red` for an enum, `1` and `01` for a number) also make it fail; the client does not check for them.
+4. **Left out with a warning** where the client cannot send what the server reads (`SW2007` in a query, `SW2005` in a form):
+   - a dictionary whose values are objects;
+   - an `IReadOnlyDictionary`;
+   - a member of a query object whose type is a class derived from a dictionary, which the client's type holds as an object.
+
+   A member left out this way is no part of the request shape of a type that is only bound, as a struct member is not (#276). Sending objects as values would be possible; that is left for a decision of its own.
+5. **Nothing the client holds as an object reaches a request as its `String()` any more.** `FlatValues` in `SignWeave.Core` is the one table of what a query or a form can carry: a value, a collection of values, a dictionary of values.
+   - A value is a primitive, an enum, or a type the model has no definition for, such as a framework enum. Those were sent as their text before, and still are.
+   - A type the backend parses from one text itself (`TryParse`, `IParsable<T>`, a type converter) is a `string` in the client. That was already true for a single parameter (#172). Now it also holds for the element of a collection and for the key or value of a dictionary.
+   - The extractor decides on the C# type. It leaves out, with `SW2007` or `SW2005`, what model binding cannot read from a text: `object`, `dynamic`, `JsonElement`, a list of objects, `KeyValuePair<,>`, a tuple, an interface, a framework class like `MailAddress`. That holds for a top-level parameter too.
+   - The builders of both client families ask the same table. They throw at generation time for a record or a union of the model, so such a value cannot reach a request as `[object Object]` again. A test checks every kind of IR type reference against the table.
+6. **A query parameter that a model binder of its own reads keeps what worked, and gets the warning `SW2023`.** Only the binder knows which keys and which text it reads, so the client cannot know whether its request arrives.
+   - With an explicit `[FromQuery]` the client sends what it sent before: one value, or an object member by member. A binder that reads the members (`r.X`) gets them.
+   - Without a source attribute the object used to be sent as its `String()`, which no binder reads. Now the parameter is a `string`, sent under its name, as a type the backend parses itself is. A binder that reads that text gets it.
+7. **The IR does not change.** A dictionary was a `MapTypeRef` before. It now also stands in a query parameter, a query member and a form field, also for a derived class or a `SortedDictionary`. `RestFormField.IsRefusedWithoutKey` is set for a dictionary parameter with `[BindRequired]`, and `RestParameter.IsRefusedWithoutKey` as for a collection. For a member the flag only says that the server refuses a missing key; `Tags=` avoids that, so the client refuses no empty dictionary member.

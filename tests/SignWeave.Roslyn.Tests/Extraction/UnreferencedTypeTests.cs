@@ -547,7 +547,7 @@ public sealed class UnreferencedTypeTests
                 public class Filter
                 {
                     public int Page { get; set; }
-                    public Dictionary<string, Label> Labels { get; set; } = new();
+                    public List<Label> Labels { get; set; } = new();
                 }
                 public class Label { public string Text { get; set; } = ""; }
 

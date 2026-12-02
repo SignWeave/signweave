@@ -29,12 +29,16 @@ internal sealed class EnumMemberLookups
     private const string NumbersSuffix = "MemberNumbers";
 
     private readonly Dictionary<TypeId, EnumType> _enums;
+
+    /// <summary>The records and unions of the model, which no query or form value stands for (#290).</summary>
+    private readonly HashSet<TypeId> _objects;
     private readonly TypeNameResolver _typeNames;
     private readonly SortedDictionary<string, string> _declarations = new(StringComparer.Ordinal);
 
     public EnumMemberLookups(Model model, TypeNameResolver typeNames)
     {
         _enums = model.Types.OfType<EnumType>().ToDictionary(e => e.Id);
+        _objects = model.Types.Where(FlatValues.IsObject).Select(t => t.Id).ToHashSet();
         _typeNames = typeNames;
     }
 
@@ -42,6 +46,17 @@ internal sealed class EnumMemberLookups
     public static bool IsLookupName(string name)
         => name.StartsWith("__", StringComparison.Ordinal)
            && (name.EndsWith(NamesSuffix, StringComparison.Ordinal) || name.EndsWith(NumbersSuffix, StringComparison.Ordinal));
+
+    /// <summary>
+    /// <see cref="Text"/> for a value a query or a form carries (#290). The type has to be one
+    /// value with a known text (<see cref="FlatValues.IsValue"/>): for any other type this
+    /// throws, so that no builder writes an object as its <c>String()</c>. The extractor leaves
+    /// such a value out with a warning, so the throw is a bug of the generator.
+    /// </summary>
+    public string ValueText(TypeRef type, string value)
+        => FlatValues.IsValue(type, _objects.Contains)
+            ? Text(type, value)
+            : throw new InvalidOperationException($"A query or a form has no text for a value of {type}; the extractor leaves such a value out.");
 
     /// <summary>
     /// The text of <paramref name="value"/> as model binding reads it: the member name for an

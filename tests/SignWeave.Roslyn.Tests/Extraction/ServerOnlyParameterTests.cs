@@ -72,8 +72,9 @@ public sealed class ServerOnlyParameterTests
     [InlineData("[HttpPost] public int Post(System.Collections.Generic.IDictionary<string, int> map) => 1;", "", true)]
     [InlineData("[HttpPost] public int Post(Shape shape) => 1;", "", true)]
     [InlineData("[HttpPost] public int Post(IAnimal animal) => 1;", "", true)]
-    // An attribute that names a source says the value comes from the request.
-    [InlineData("[HttpGet] public int Get([FromQuery] IClock clock) => 1;", "clock", false)]
+    // An attribute that names a source says the value comes from the request. A query cannot
+    // carry an interface, though: it is left out with SW2007 (#290), not taken for a service.
+    [InlineData("[HttpGet] public int Get([FromQuery] IClock clock) => 1;", "", false)]
     [InlineData("[HttpPost] public int Post([FromBody] IClock clock) => 1;", "", true)]
     // No service either, but an object no header carries (#240, SW2050).
     [InlineData("[HttpGet] public int Get([FromHeader(Name = \"X-Clock\")] IClock clock, int n) => 1;", "n", false)]
@@ -97,12 +98,14 @@ public sealed class ServerOnlyParameterTests
     }
 
     [Fact]
-    public void Other_Framework_Types_Are_Ordinary_Parameters()
+    public void Other_Framework_Types_Are_Not_Services()
     {
         var result = Extract("""[HttpGet] public int Get([FromQuery] HostString host) => 1;""");
 
-        Assert.Equal(["host"], result.Model.Rest.Single().Operations.Single().Parameters.Select(p => p.Name));
-        Assert.Contains(result.Diagnostics, d => d.Code == "SW4002");
+        // Not a service, but a type without a known text, which a query cannot carry (#290).
+        Assert.Empty(result.Model.Rest.Single().Operations.Single().Parameters);
+        Assert.Contains(result.Diagnostics, d => d.Code == "SW2007" && d.Message.StartsWith("'host' (HostString) has a type without a known text", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2052");
     }
 
     [Fact]

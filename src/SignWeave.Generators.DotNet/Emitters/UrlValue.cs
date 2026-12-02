@@ -46,6 +46,29 @@ internal static class UrlValue
     };
 
     /// <summary>
+    /// <see cref="Text"/> for a value a query or a form carries (#290). The type has to be one
+    /// value with a known text (<see cref="FlatValues.IsValue"/>): for any other type this
+    /// throws, so that no builder writes an object as its <c>ToString()</c>. The extractor leaves
+    /// such a value out with a warning, so the throw is a bug of the generator.
+    /// </summary>
+    public static string ValueText(string value, TypeRef type, Model model)
+    {
+        RequireValue(type, model);
+        return Text(value, type, model);
+    }
+
+    /// <summary>Throws unless the type is one value with a known text, as <see cref="ValueText"/> does.</summary>
+    public static void RequireValue(TypeRef type, Model model)
+    {
+        var objects = Objects.GetValue(model, m => m.Types.Where(FlatValues.IsObject).Select(t => t.Id).ToHashSet());
+        if (!FlatValues.IsValue(type, objects.Contains))
+            throw new InvalidOperationException($"A query or a form has no text for a value of {type}; the extractor leaves such a value out.");
+    }
+
+    /// <summary>The records and unions of each model, which no query or form value stands for; built once per model.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Model, HashSet<TypeId>> Objects = new();
+
+    /// <summary>
     /// A string expression for the number of an enum value, for a path segment whose route
     /// constraint only a number satisfies. <paramref name="value"/> is not null.
     /// </summary>

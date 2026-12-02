@@ -52,6 +52,9 @@ internal sealed class RestMethodNames
         Stream = Take("stream");
         ResponseText = Take("__body");
         Item = Take("__item");
+        Index = Take("__index");
+        Entry = Take("__entry");
+        Key = Take("__key");
         SegmentPart = Take("__s");
         HeaderValues = Take("__header");
         Owned = Take("__owned");
@@ -62,6 +65,15 @@ internal sealed class RestMethodNames
     /// checks of the arms that hand it out (a file, a body nobody declares, #267).
     /// </summary>
     public string Owned { get; }
+
+    /// <summary>The position of a dictionary's entry in its indexed pairs (#290).</summary>
+    public string Index { get; }
+
+    /// <summary>A dictionary's entry (#290).</summary>
+    public string Entry { get; }
+
+    /// <summary>The text of a dictionary entry's key, which must not be empty (#290).</summary>
+    public string Key { get; }
 
     /// <summary>The names of the client class's checks on path values (ADR 0030).</summary>
     public const string PathSegmentMethod = "PathSegment", PathPartMethod = "PathPart", PathRestMethod = "PathRest";

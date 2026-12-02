@@ -77,6 +77,7 @@ public sealed class QueryObjectEmitterTests
         Assert.DoesNotContain("filter.Internal", Client.Value);
         Assert.DoesNotContain("filter.Secret", Client.Value);
         Assert.DoesNotContain("filter.Sorts", Client.Value);
-        Assert.DoesNotContain("filter.Labels", Client.Value);
+        // A dictionary of values is sent, as numbered pairs (#290).
+        Assert.Contains("foreach (var __entry in filter.Labels)", Client.Value);
     }
 }

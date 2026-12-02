@@ -150,6 +150,10 @@ public sealed class InferredBindingSourceRoundTripTests
         Assert.Equal(["label"], client.Parameters("ThingsClient", "ByLabelAsync"));
         Assert.Equal(["label"], client.Parameters("ThingsClient", "PostLabelAsync"));
         Assert.Equal(["marked"], client.Parameters("ThingsClient", "PostMarkedAsync"));
+        // In the query the binder reads a text under the parameter's name, so the client takes
+        // that text (#290). It used to send the object's ToString(), which the binder could not read.
+        Assert.Contains("PostLabelAsync(string label, ", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("PostMarkedAsync(string marked, ", client.RestClients, StringComparison.Ordinal);
     }
 
     [Fact]

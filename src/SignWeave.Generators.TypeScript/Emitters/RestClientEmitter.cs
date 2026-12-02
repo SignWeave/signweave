@@ -82,7 +82,7 @@ internal static class RestClientEmitter
                 CollectNamedTypes(list.Element, typeNames, names, direction);
                 break;
             case MapTypeRef map:
-                CollectNamedTypes(map.Key, typeNames, names, direction);
+                // The key is a string in TypeScript, whatever its type in C# (TypeRenderer).
                 CollectNamedTypes(map.Value, typeNames, names, direction);
                 break;
         }
@@ -137,6 +137,11 @@ internal static class RestClientEmitter
         // has a "$", so neither a parameter nor a schema type can have its name.
         if (UsesNonEmpty(model))
             declarations.Append(NonEmptyDeclaration);
+        // Only in a client that sends a dictionary (#290), and the form helper only where a form does.
+        if (Dictionaries.Used(model, inForm: null))
+            declarations.Append(Dictionaries.EntriesDeclaration);
+        if (Dictionaries.Used(model, inForm: true))
+            declarations.Append(Dictionaries.AppendAllDeclaration);
         if (HasOperations(model))
             declarations.Append(UrlDeclarations);
         if (Callable(model).Any())
@@ -390,6 +395,14 @@ internal static class RestClientEmitter
                     continue;
                 }
 
+                if (q.Type is MapTypeRef map)
+                {
+                    // A dictionary (#290): its indexed pairs, spread into the query.
+                    var missing = Dictionaries.Missing(isParameter: true, q.IsRefusedWithoutKey);
+                    sb.Append(indent).Append("...").Append(Dictionaries.Entries(Quoted(q.BinderName ?? q.Name), names.Parameter(q), map, missing, lookups)).AppendLine(",");
+                    continue;
+                }
+
                 sb.Append(indent).Append(Key(q.BinderName ?? q.Name)).Append(": ");
                 sb.Append(QueryValueExpression(q, names.Parameter(q), lookups));
                 sb.AppendLine(",");
@@ -613,9 +626,10 @@ internal static class RestClientEmitter
     {
         static bool InMembers(IReadOnlyList<RestQueryMember> members)
             => members.Any(m => m.Members is { } nested ? InMembers(nested) : QueryObjectFields.MustNotBeEmpty(m));
-        return model.Rest.Any(r => r.Operations.Any(op =>
-            op.Parameters.Any(p => p.IsRefusedWithoutKey || (p.QueryMembers is { } members && InMembers(members)))
-            || (op.Form is { IsRaw: false } form && form.Fields.Any(MustNotBeEmpty))));
+        return Dictionaries.WithCollectionValues(model)
+            || model.Rest.Any(r => r.Operations.Any(op =>
+                op.Parameters.Any(p => (p.IsRefusedWithoutKey && p.Type is not MapTypeRef) || (p.QueryMembers is { } members && InMembers(members)))
+                || (op.Form is { IsRaw: false } form && form.Fields.Any(MustNotBeEmpty))));
     }
 
     /// <summary>The runtime helpers the path expressions of the model call (ADR 0030), in the order of the import.</summary>
@@ -812,16 +826,18 @@ internal static class RestClientEmitter
                 continue;
             }
 
-            sb.Append(indent).Append(Key(member.Key)).Append(": ").Append(guardedValue).Append(" == null ? undefined : ");
-            var element = member.Type switch
+            if (member.Type is MapTypeRef map)
             {
-                ListTypeRef list => list.Element,
-                ArrayTypeRef array => array.Element,
-                _ => null,
-            };
+                // A dictionary (#290): its indexed pairs; a member that is not there adds nothing.
+                sb.Append(indent).Append("...").Append(Dictionaries.Entries(Quoted(member.Key), guardedValue, map, Dictionaries.Missing(isParameter: false, false), lookups)).AppendLine(",");
+                continue;
+            }
+
+            sb.Append(indent).Append(Key(member.Key)).Append(": ").Append(guardedValue).Append(" == null ? undefined : ");
+            var element = FlatValues.ElementOf(member.Type);
             // A collection the server needs is refused empty before the request (#275).
             var collection = QueryObjectFields.MustNotBeEmpty(member) ? $"nonEmpty$({Quoted(member.Key)}, {plainValue})" : plainValue;
-            sb.Append(element is null ? lookups.Text(member.Type, plainValue) : $"{collection}.map((v) => {lookups.Text(element, "v")})");
+            sb.Append(element is null ? lookups.ValueText(member.Type, plainValue) : $"{collection}.map((v) => {lookups.ValueText(element, "v")})");
             sb.AppendLine(",");
         }
     }
@@ -846,19 +862,21 @@ internal static class RestClientEmitter
             }
 
             var key = Quoted(member.Key);
-            var element = member.Type switch
+            if (member.Type is MapTypeRef map)
             {
-                ListTypeRef list => list.Element,
-                ArrayTypeRef array => array.Element,
-                _ => null,
-            };
+                // A dictionary (#290): its indexed pairs as fields; a member that is not there adds nothing.
+                sb.AppendLine($"            appendAll$({data}, {Dictionaries.Entries(key, value, map, Dictionaries.Missing(isParameter: false, false), lookups)});");
+                continue;
+            }
+
+            var element = FlatValues.ElementOf(member.Type);
             var each = names.FormValue;
             // The value is read once: an expression with ?. is not narrowed by a check of its own.
             // A collection the server needs is refused empty before the request (#275).
             var collection = QueryObjectFields.MustNotBeEmpty(member) ? $"({value} == null ? [] : nonEmpty$({key}, {value}))" : $"{value} ?? []";
             sb.AppendLine(element is null
-                ? $"            for (const {each} of [{value}]) if ({each} != null) {data}.append({key}, {lookups.Text(member.Type, each)});"
-                : $"            for (const {each} of {collection}) {data}.append({key}, {lookups.Text(element, each)});");
+                ? $"            for (const {each} of [{value}]) if ({each} != null) {data}.append({key}, {lookups.ValueText(member.Type, each)});"
+                : $"            for (const {each} of {collection}) {data}.append({key}, {lookups.ValueText(element, each)});");
         }
     }
 
@@ -877,17 +895,13 @@ internal static class RestClientEmitter
         // binding does NOT split — the server would bind null. Null/undefined drops the key.
         //
         // An enum is written by its C# member name, which is what model binding reads (#163).
-        var element = p.Type switch
-        {
-            ListTypeRef list => list.Element,
-            ArrayTypeRef array => array.Element,
-            _ => null,
-        };
+        // A type without a rule throws here rather than being written as its String() (#290).
+        var element = FlatValues.ElementOf(p.Type);
         if (element is not null)
             return p.IsRefusedWithoutKey
-                ? $"{name} == null ? undefined : nonEmpty$({Quoted(p.BinderName ?? p.Name)}, {name}).map((v) => {lookups.Text(element, "v")})"
-                : $"{name} == null ? undefined : {name}.map((v) => {lookups.Text(element, "v")})";
-        return $"{name} == null ? undefined : {lookups.Text(p.Type, name)}";
+                ? $"{name} == null ? undefined : nonEmpty$({Quoted(p.BinderName ?? p.Name)}, {name}).map((v) => {lookups.ValueText(element, "v")})"
+                : $"{name} == null ? undefined : {name}.map((v) => {lookups.ValueText(element, "v")})";
+        return $"{name} == null ? undefined : {lookups.ValueText(p.Type, name)}";
     }
 
     /// <summary>
@@ -1052,15 +1066,22 @@ internal static class RestClientEmitter
                     sb.AppendLine($"            for (const {each} of {value} ?? []) {data}.append({key}, {each});");
                     break;
                 case ArrayTypeRef { Element: var element }:
-                    sb.AppendLine($"            for (const {each} of {FormCollection(field, key, value)}) {data}.append({key}, {lookups.Text(element, each)});");
+                    sb.AppendLine($"            for (const {each} of {FormCollection(field, key, value)}) {data}.append({key}, {lookups.ValueText(element, each)});");
                     break;
                 case ListTypeRef { Element: var element }:
-                    sb.AppendLine($"            for (const {each} of {FormCollection(field, key, value)}) {data}.append({key}, {lookups.Text(element, each)});");
+                    sb.AppendLine($"            for (const {each} of {FormCollection(field, key, value)}) {data}.append({key}, {lookups.ValueText(element, each)});");
+                    break;
+                case MapTypeRef map:
+                    // A dictionary (#290): its indexed pairs as fields. One that cannot be null is a
+                    // parameter's, or a member the server makes empty without its key: none is sent empty.
+                    // [BindRequired] on a parameter refuses even the empty one, which is refused here.
+                    var missing = Dictionaries.Missing(isParameter: field.IsRefusedWithoutKey || (!field.IsNullable && !field.IsRequired), field.IsRefusedWithoutKey);
+                    sb.AppendLine($"            appendAll$({data}, {Dictionaries.Entries(key, value, map, missing, lookups)});");
                     break;
                 default:
                     // A file goes in as is (a File keeps its name); any other value as its string
                     // form, an enum by its C# member name (#163).
-                    var item = field.Type is BinaryRef ? value : lookups.Text(field.Type, value);
+                    var item = field.Type is BinaryRef ? value : lookups.ValueText(field.Type, value);
                     if (!field.IsRequired || field.IsNullable)
                         sb.Append("            if (").Append(value).Append(" != null) ");
                     else

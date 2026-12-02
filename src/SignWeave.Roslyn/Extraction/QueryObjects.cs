@@ -56,6 +56,7 @@ internal static class QueryObjects
 
     private const string BindAsMembers = "Bind its values as members of their own, or post JSON.";
     private const string MakeItAClass = "Make it a class or a record class.";
+    private const string DeclareAsDictionary = "Declare it as Dictionary<K, V> or IDictionary<K, V>, which the client sends as numbered pairs.";
     private const string NoParameter = "The generated client has no parameter for it.";
     private const string NoConstructor = "has no constructor model binding can use: the action fails";
     private const string GiveItAConstructor = "Give it a constructor without parameters, or make it a record with one constructor.";
@@ -103,8 +104,147 @@ internal static class QueryObjects
         => TypeRefBuilder.Build(type, registry) is var reference
            && (IsValue(reference, registry) || (ElementOf(reference) is { } element && IsValue(element, registry)));
 
+    /// <summary>
+    /// Why a query or a form can't carry a value of this type, in words that follow the value's
+    /// name, or null when it can (#290). It can carry a value model binding reads from one text,
+    /// a collection of such values, and a dictionary of them that model binding can create. An
+    /// object is no value here: it is a query object, or nothing.
+    /// </summary>
+    /// <param name="type">The type of the parameter, the member or the field.</param>
+    /// <param name="registry">The types of the model.</param>
+    /// <param name="inForm">Whether the value is a field of a form, which the words then name.</param>
+    public static string? WhyNotSent(ITypeSymbol type, TypeRegistry registry, bool inForm)
+    {
+        var flat = inForm ? "a flat form" : "a flat query";
+        if (IsReadOnlyDictionary(type))
+            return inForm
+                ? "is an IReadOnlyDictionary, which model binding never creates from a form"
+                : "is an IReadOnlyDictionary, which model binding never creates from a query";
+        if (DictionaryOf(type) is ({ } key, { } value))
+        {
+            if (!CanBeCreatedAsDictionary(type))
+                return "is a dictionary model binding cannot create (an abstract class, or a class without a constructor without parameters)";
+            var valueIsFlat = IsFlatValue(value) || (ElementOf(value) is { } valueElement && IsFlatValue(valueElement));
+            return IsFlatValue(key) && valueIsFlat
+                ? null
+                : $"is a dictionary whose keys or values are objects, dictionaries or collections of objects, which {flat} can't carry";
+        }
+
+        if (IsFlatValue(type))
+            return null;
+        if (ElementOf(type) is { } element)
+            return IsFlatValue(element) ? null : $"is a collection of objects or of collections, which {flat} can't carry";
+        return $"has a type without a known text, which {flat} can't carry";
+    }
+
+    /// <summary>
+    /// The type a query or a form value has in the client (#290):
+    /// <list type="bullet">
+    ///   <item>A type the backend parses from one text itself (<c>TryParse</c>, <c>IParsable</c>, a
+    ///   type converter) is a string, as a single parameter of it is (#172), also as the element
+    ///   of a collection and as the key or value of a dictionary.</item>
+    ///   <item>A dictionary, also a class derived from one or a <c>SortedDictionary</c>, is a
+    ///   <see cref="MapTypeRef"/> of its keys and values, as model binding reads them all alike.</item>
+    ///   <item>Any other type is what <see cref="TypeRefBuilder"/> builds.</item>
+    /// </list>
+    /// </summary>
+    public static TypeRef FlatTypeRef(ITypeSymbol type, TypeRegistry registry)
+    {
+        if (IsParsedText(type))
+            return new PrimitiveRef(PrimitiveKind.String);
+
+        var built = TypeRefBuilder.Build(type, registry);
+        if (IsReadOnlyDictionary(type))
+            return built;
+        if (DictionaryOf(type) is ({ } key, { } value))
+        {
+            return new MapTypeRef
+            {
+                Key = FlatTypeRef(key, registry),
+                Value = FlatTypeRef(value, registry),
+                ValueNullable = value.NullableAnnotation == NullableAnnotation.Annotated,
+            };
+        }
+
+        if (ElementOf(type) is { } element && IsParsedText(element))
+        {
+            var text = new PrimitiveRef(PrimitiveKind.String);
+            return built switch
+            {
+                ArrayTypeRef array => array with { Element = text },
+                ListTypeRef list => list with { Element = text },
+                _ => built,
+            };
+        }
+
+        return built;
+    }
+
+    /// <summary>Whether a key or a value of the dictionary, or an element of its value, is a type the backend parses from its own text.</summary>
+    private static bool HasParsedText(ITypeSymbol dictionary)
+        => DictionaryOf(dictionary) is ({ } key, { } value)
+           && (IsParsedText(key) || IsParsedText(value) || (ElementOf(value) is { } element && IsParsedText(element)));
+
+    /// <summary>Whether the backend parses the type from one text with its own code, so that the client holds it as that text.</summary>
+    private static bool IsParsedText(ITypeSymbol type)
+        => !TypeRefBuilder.IsBytes(type) && ComplexTypes.IsReadFromText(type.WithNullableAnnotation(NullableAnnotation.None));
+
+    /// <summary>Whether the type is <c>IReadOnlyDictionary&lt;K, V&gt;</c>, which model binding never creates (#290, <c>DictionaryBindingTests</c>).</summary>
+    public static bool IsReadOnlyDictionary(ITypeSymbol type)
+        => type.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>";
+
+    /// <summary>
+    /// The key and value types of a dictionary: a type that is or implements
+    /// <c>IDictionary&lt;K, V&gt;</c> or <c>IReadOnlyDictionary&lt;K, V&gt;</c>; null for any other type.
+    /// </summary>
+    public static (ITypeSymbol Key, ITypeSymbol Value)? DictionaryOf(ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol named)
+            return null;
+        var found = named.AllInterfaces.Prepend(named).FirstOrDefault(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IDictionary<TKey, TValue>")
+            ?? named.AllInterfaces.Prepend(named).FirstOrDefault(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>");
+        return found is { TypeArguments: [var key, var value] } ? (key, value) : null;
+    }
+
+    /// <summary>
+    /// Whether model binding can create the dictionary: the interface <c>IDictionary&lt;K, V&gt;</c>,
+    /// for which it creates a <c>Dictionary</c>, or a class that is not abstract and has a public
+    /// constructor without parameters (<c>DictionaryBindingTests</c>).
+    /// </summary>
+    private static bool CanBeCreatedAsDictionary(ITypeSymbol type)
+        => type is INamedTypeSymbol named
+           && (named.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IDictionary<TKey, TValue>"
+               || (named.TypeKind == TypeKind.Class && !named.IsAbstract
+                   && named.InstanceConstructors.Any(c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.IsEmpty)));
+
+    /// <summary>
+    /// Whether model binding reads the type from one text: a type that is not complex in MVC's
+    /// sense (a primitive, an enum, a type with a type converter or its own <c>TryParse</c>), or
+    /// a <c>byte[]</c>. A framework enum the model has no definition for counts: the client writes
+    /// its text, as before (#290). A type the backend parses itself is a string in the client
+    /// (<see cref="FlatTypeRef"/>), also where the model has a record for it.
+    /// </summary>
+    private static bool IsFlatValue(ITypeSymbol type)
+        // Without the annotation: IsComplex knows Uri by its name, and "Uri?" is not that name.
+        => TypeRefBuilder.IsBytes(type) || !ComplexTypes.IsComplex(type.WithNullableAnnotation(NullableAnnotation.None));
+
+    /// <summary>The element of a collection: an array or an <c>IEnumerable&lt;T&gt;</c> other than a string or a <c>byte[]</c>; null for any other type.</summary>
+    private static ITypeSymbol? ElementOf(ITypeSymbol type) => type switch
+    {
+        _ when TypeRefBuilder.IsBytes(type) => null,
+        { SpecialType: SpecialType.System_String } => null,
+        IArrayTypeSymbol array => array.ElementType,
+        INamedTypeSymbol named => named.AllInterfaces.Prepend(named)
+            .FirstOrDefault(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)?.TypeArguments[0],
+        _ => null,
+    };
+
     private static QueryObject? ReadObject(IParameterSymbol parameter, TypeRegistry registry, bool withoutSource)
     {
+        // A class derived from a dictionary is bound as a dictionary, not member by member (#290).
+        if (DictionaryOf(parameter.Type) is not null)
+            return null;
+
         if ((!withoutSource && !InheritedAttributes.Of(parameter).Any(a => a.AttributeClass?.ToDisplayString() == FromQueryAttribute))
             || ObjectType(parameter.Type, registry) is not { } type)
         {
@@ -346,6 +486,43 @@ internal static class QueryObjects
                         Type = typeRef,
                         IsNullable = nullable,
                         // An empty collection is no key, which the server may refuse (#275).
+                        IsRefusedWithoutKey = NullabilityAnalyzer.IsRefusedWithoutKey(property, type, parameter, behavior == BindingBehavior.Required),
+                    });
+                }
+            }
+            else if (DictionaryOf(property.Type) is not null)
+            {
+                // Numbered pairs, Tags[0].Key=…&Tags[0].Value=… (#290). The binder fills a
+                // dictionary in place, so it needs no setter. One the client cannot send (objects
+                // as values, an IReadOnlyDictionary, which the binder never sets) is no part of the
+                // request shape of a type that is only bound, as a struct is not (#276). A class
+                // derived from a dictionary is an object in the client's type, which it cannot
+                // write as pairs.
+                readKeys.Add(key);
+                var why = typeRef is not MapTypeRef ? "is a class derived from a dictionary, which the client's type holds as an object"
+                    : WhyNotSent(property.Type, registry, inForm: false) is { } notSent ? notSent
+                    // A key or value the backend parses itself is an object of the member's type,
+                    // whose text the client does not know.
+                    : HasParsedText(property.Type) ? "is a dictionary of a type the backend parses from its own text, which the client's type holds as an object"
+                    : null;
+                if (why is not null)
+                {
+                    registry.NeverBound.Add(declared);
+                    Omit(why, typeRef is MapTypeRef && !IsReadOnlyDictionary(property.Type) ? BindAsMembers : DeclareAsDictionary);
+                    continue;
+                }
+
+                Require();
+                if (inClient)
+                {
+                    members.Add(new RestQueryMember
+                    {
+                        Field = property.Name,
+                        Key = key,
+                        Type = typeRef,
+                        IsNullable = nullable,
+                        // Without its key the server may refuse the request; an empty dictionary
+                        // has a key of its own (Tags=), so the client sends it as it is.
                         IsRefusedWithoutKey = NullabilityAnalyzer.IsRefusedWithoutKey(property, type, parameter, behavior == BindingBehavior.Required),
                     });
                 }

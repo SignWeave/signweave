@@ -527,6 +527,30 @@ internal static class RestExtractor
                 + "Send its values as separate form fields, or post JSON.");
         }
 
+        // A form value the client has no rule for is not sent as its String() (#290): a
+        // dictionary goes as indexed pairs, anything else a form can't carry is left out.
+        if (form is { Fields: var formFields })
+        {
+            var kept = new List<FormField>();
+            foreach (var field in formFields)
+            {
+                var why = field.Kind == FormFieldKind.Value && !ComplexTypes.IsReadFromText(field.Type)
+                    ? QueryObjects.WhyNotSent(field.Type, registry, inForm: true)
+                    : null;
+                if (why is null)
+                {
+                    kept.Add(field);
+                    continue;
+                }
+
+                report?.Invoke(
+                    DiagnosticCatalog.FormFieldOmitted,
+                    $"'{field.Property?.Name ?? field.Name}' {why}, so it is left out of the form. "
+                    + "Send its values as separate form fields, or post JSON.");
+            }
+            form = form with { Fields = kept };
+        }
+
         // Model binding has no binder for a memory type of bytes (#171).
         foreach (var message in MemoryParameters.Unbound(method))
             report?.Invoke(DiagnosticCatalog.MemoryTypeNotBound, message);
@@ -699,15 +723,16 @@ internal static class RestExtractor
                     // An object is never one route value: a placeholder of its name is its prefix.
                     location = RestParameterLocation.Query;
                 }
-                else if (!QueryObjects.IsValueOrValues(param.Type, registry))
+                else if (QueryObjects.WhyNotSent(param.Type, registry, inForm: false) is { } whyNot)
                 {
-                    // Indexed keys, or nothing a query can say. The type stays in the model.
+                    // Indexed keys, or nothing a query can say. The type stays in the model. A
+                    // dictionary of values is sent from the query, which binds it (#290).
                     var typeName = param.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
                     report?.Invoke(
                         DiagnosticCatalog.ParameterWithoutSourceOmitted,
                         $"'{param.Name}' ({typeName}) is no parameter of the client method. The controller has no [ApiController], so the framework reads "
                         + "a parameter that names no source from the form, the route and the query, and never from the body; "
-                        + "a query cannot carry this type (a collection of objects, a dictionary, or a type without members to send). "
+                        + $"the parameter {whyNot}. "
                         + "Add [FromBody] to the parameter, or [ApiController] to the controller, to have it read from the JSON body.");
                     continue;
                 }
@@ -725,10 +750,40 @@ internal static class RestExtractor
 
             // A type the framework parses from one text with the backend's own code (TryParse,
             // IParsable<T>, a type converter) is that text for a client: a string (#172).
-            var isText = ComplexTypes.IsReadFromText(param.Type);
+            // A query value that a model binder of its own reads (#290): only the binder knows what
+            // it reads. Under an explicit [FromQuery] the client sends what the default binder
+            // reads, as before: an object member by member. Without a source attribute the object
+            // was sent as its String(), which no binder reads; there the client takes a string.
+            // Either way the client cannot know, and says so.
+            var ownBinder = location == RestParameterLocation.Query ? OwnModelBinder(param) : null;
+            var isText = ComplexTypes.IsReadFromText(param.Type) || (ownBinder is not null && !HasAttribute(param, FromQueryAttributeFullName));
+            if (ownBinder is not null)
+            {
+                report?.Invoke(
+                    DiagnosticCatalog.OwnModelBinder,
+                    $"'{param.Name}' is read by the model binder {ownBinder}, which the client cannot see into. "
+                    + (isText
+                        ? $"The client method takes it as a string, sent as the query value '{binderName}'; pass the text the binder reads there. "
+                        : "The client sends it as the default binder reads it, as a query value or member by member as a query object; that works only where the binder reads the same keys. ")
+                    + "If the binder reads other keys, bind the values as parameters of their own instead.");
+            }
 
             // An object under an explicit [FromQuery] is sent member by member (#29, ADR 0031).
             var queryObject = location == RestParameterLocation.Query && !isText ? withoutSource ?? QueryObjects.Read(param, registry) : null;
+            var parameterType = isText ? new PrimitiveRef(PrimitiveKind.String) : QueryObjects.FlatTypeRef(param.Type, registry);
+
+            // A query value the client has no rule for is not sent as its String() (#290): a
+            // dictionary goes as numbered pairs, anything else a query can't carry is left out.
+            if (location == RestParameterLocation.Query && queryObject is null && !isText && QueryObjects.WhyNotSent(param.Type, registry, inForm: false) is { } why)
+            {
+                var typeName = param.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+                report?.Invoke(
+                    DiagnosticCatalog.QueryMemberOmitted,
+                    $"'{param.Name}' ({typeName}) {why}, so it is no parameter of the client method, and the client sends nothing for it. "
+                    + "Bind its values as parameters of their own (values, collections of values, a dictionary of values, an object), or post JSON.");
+                continue;
+            }
+
             if (location == RestParameterLocation.Query)
                 queryBindings.Add((parameters.Count, binderName, queryObject));
 
@@ -739,7 +794,6 @@ internal static class RestExtractor
                 isQueryObject: queryObject is not null,
                 appResponses.InvalidModelState);
 
-            var parameterType = isText ? new PrimitiveRef(PrimitiveKind.String) : TypeRefBuilder.Build(param.Type, registry);
             parameters.Add(new RestParameter
             {
                 Name = param.Name,
@@ -753,8 +807,9 @@ internal static class RestExtractor
                 DefaultValue = param.HasExplicitDefaultValue ? param.ExplicitDefaultValue : null,
                 // A collection parameter is an empty one without its key, unless [BindRequired]
                 // demands the key (#275): only then is an empty one, which is no key, refused.
+                // A dictionary as well, also when its empty form is sent (#290).
                 IsRefusedWithoutKey = location == RestParameterLocation.Query && queryObject is null
-                    && parameterType is ArrayTypeRef or ListTypeRef
+                    && parameterType is ArrayTypeRef or ListTypeRef or MapTypeRef
                     && NullabilityAnalyzer.HasBindRequired(param),
             });
         }
@@ -1029,7 +1084,8 @@ internal static class RestExtractor
                         {
                             FormFieldKind.File => new BinaryRef(),
                             FormFieldKind.Files => new ArrayTypeRef { Element = new BinaryRef() },
-                            _ => TypeRefBuilder.Build(f.Type, registry),
+                            // A dictionary, also a derived class, is the map of its keys and values (#290).
+                            _ => QueryObjects.FlatTypeRef(f.Type, registry),
                         },
                         IsRequired = f.IsRequired,
                         IsNullable = f.IsNullable,
@@ -1374,7 +1430,13 @@ internal static class RestExtractor
     /// <c>[ModelBinder(typeof(X))]</c> or <c>[ModelBinder(BinderType = typeof(X))]</c>. The
     /// framework's source for such a parameter is the binder, never the body (#172).
     /// </summary>
-    private static bool HasOwnModelBinder(IParameterSymbol param)
+    private static bool HasOwnModelBinder(IParameterSymbol param) => OwnModelBinder(param) is not null;
+
+    /// <summary>
+    /// The model binder of its own that reads the parameter, as C# writes its name, or null: one
+    /// a <c>[ModelBinder]</c> names on the parameter, or on its type or a base of the type.
+    /// </summary>
+    private static string? OwnModelBinder(IParameterSymbol param)
     {
         const string ModelBinder = "Microsoft.AspNetCore.Mvc.ModelBinderAttribute";
         static bool Is(INamedTypeSymbol? type)
@@ -1387,22 +1449,24 @@ internal static class RestExtractor
             return false;
         }
 
-        static bool NamesBinder(AttributeData attribute)
-            => Is(attribute.AttributeClass)
-                && (attribute.ConstructorArguments.Any(a => a.Kind == TypedConstantKind.Type && a.Value is not null)
-                    || attribute.NamedArguments.Any(n => n.Key == "BinderType" && n.Value.Value is not null));
+        static string? BinderOf(AttributeData attribute)
+            => !Is(attribute.AttributeClass) ? null
+                : (attribute.ConstructorArguments.FirstOrDefault(a => a.Kind == TypedConstantKind.Type && a.Value is not null).Value
+                    ?? attribute.NamedArguments.FirstOrDefault(n => n.Key == "BinderType").Value.Value) is ITypeSymbol binder
+                    ? binder.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)
+                    : null;
 
-        if (InheritedAttributes.Of(param).Any(NamesBinder))
-            return true;
+        if (InheritedAttributes.Of(param).Select(BinderOf).FirstOrDefault(b => b is not null) is { } onParameter)
+            return onParameter;
 
         // On the type, where it applies to every parameter of that type; inherited by a derived type.
         var type = param.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlying] } ? underlying : param.Type;
         for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
         {
-            if (current.GetAttributes().Any(NamesBinder))
-                return true;
+            if (current.GetAttributes().Select(BinderOf).FirstOrDefault(b => b is not null) is { } onType)
+                return onType;
         }
-        return false;
+        return null;
     }
 
 

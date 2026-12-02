@@ -106,17 +106,42 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
             operations.Add(Operation(operations.Count, "d/{*value}", Parameter(type, RestParameterLocation.Path, required: true, nullable: false)));
             operations.Add(Operation(operations.Count, "e/{*value}", Parameter(type, RestParameterLocation.Path, required: false, nullable: true)));
 
-            // Query: a single value and a collection, each required, nullable and optional.
-            operations.Add(Operation(operations.Count, "f", Parameter(type, RestParameterLocation.Query, required: true, nullable: false)));
-            operations.Add(Operation(operations.Count, "g", Parameter(type, RestParameterLocation.Query, required: true, nullable: true)));
-            operations.Add(Operation(operations.Count, "h", Parameter(type, RestParameterLocation.Query, required: false, nullable: true)));
+            // A query carries values only (#290): the extractor leaves anything else out with
+            // SW2007, and the builders throw for it (QueryValueGuardTests). A header keeps them all.
+            var inQuery = FlatValues.IsValue(type, id => id == thing.Id);
+            // A dictionary (#290): the value as the key, as the value, and in a collection as the
+            // value; required, optional and refused when empty. One of each, and only for the
+            // kinds whose text differs between the target frameworks or the reference types,
+            // which keeps the client below the size at which its template cuts it off (a bug of
+            // its own).
+            if (inQuery && (type is NamedTypeRef || (type is PrimitiveRef { Kind: var dictionaryKind } && DictionaryKinds.Contains(dictionaryKind))))
+            {
+                var stringKey = new PrimitiveRef(PrimitiveKind.String);
+                operations.Add(Operation(operations.Count, "q", Parameter(new MapTypeRef { Key = type, Value = stringKey }, RestParameterLocation.Query, required: true, nullable: false)));
+                operations.Add(Operation(operations.Count, "r", Parameter(new MapTypeRef { Key = stringKey, Value = type, ValueNullable = true }, RestParameterLocation.Query, required: false, nullable: true)));
+                var ofLists = new MapTypeRef { Key = stringKey, Value = new ListTypeRef { Element = type, ElementNullable = true, Shape = CollectionShape.ReadOnlyList } };
+                var refused = Parameter(ofLists, RestParameterLocation.Query, required: true, nullable: false) with { IsRefusedWithoutKey = true };
+                operations.Add(Operation(operations.Count, "s", refused));
+            }
+
+            if (inQuery)
+            {
+                // Query: a single value and a collection, each required, nullable and optional.
+                operations.Add(Operation(operations.Count, "f", Parameter(type, RestParameterLocation.Query, required: true, nullable: false)));
+                operations.Add(Operation(operations.Count, "g", Parameter(type, RestParameterLocation.Query, required: true, nullable: true)));
+                operations.Add(Operation(operations.Count, "h", Parameter(type, RestParameterLocation.Query, required: false, nullable: true)));
+            }
+
             foreach (var elementNullable in new[] { false, true })
             {
                 var list = new ListTypeRef { Element = type, ElementNullable = elementNullable, Shape = CollectionShape.ReadOnlyList };
                 var array = new ArrayTypeRef { Element = type, ElementNullable = elementNullable };
-                operations.Add(Operation(operations.Count, "i", Parameter(list, RestParameterLocation.Query, required: true, nullable: false)));
-                operations.Add(Operation(operations.Count, "j", Parameter(list, RestParameterLocation.Query, required: false, nullable: true)));
-                operations.Add(Operation(operations.Count, "k", Parameter(array, RestParameterLocation.Query, required: true, nullable: false)));
+                if (inQuery)
+                {
+                    operations.Add(Operation(operations.Count, "i", Parameter(list, RestParameterLocation.Query, required: true, nullable: false)));
+                    operations.Add(Operation(operations.Count, "j", Parameter(list, RestParameterLocation.Query, required: false, nullable: true)));
+                    operations.Add(Operation(operations.Count, "k", Parameter(array, RestParameterLocation.Query, required: true, nullable: false)));
+                }
                 // A header that is a collection (#240).
                 operations.Add(Operation(operations.Count, "o", Parameter(list, RestParameterLocation.Header, required: true, nullable: false)));
                 operations.Add(Operation(operations.Count, "p", Parameter(array, RestParameterLocation.Header, required: false, nullable: true)));
@@ -164,6 +189,8 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
             "PathSegment", "PathPart", "PathRest",
             // What a method with a header parameter declares and calls (#240).
             "__header", "AddHeader", "HeaderElement",
+            // What a method with a dictionary declares (#290).
+            "__index", "__entry", "__key",
         ];
         var text = new PrimitiveRef(PrimitiveKind.String);
         RestParameter[] parameters =
@@ -173,6 +200,7 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
             new() { Name = "rest", Type = text, Location = RestParameterLocation.Path, IsRequired = true },
             .. names.Select(name => new RestParameter { Name = name, Type = text, Location = RestParameterLocation.Query, IsRequired = true }),
             new() { Name = "list", Type = new ListTypeRef { Element = text, Shape = CollectionShape.ReadOnlyList }, Location = RestParameterLocation.Query, IsRequired = true },
+            new() { Name = "map", Type = new MapTypeRef { Key = text, Value = new ListTypeRef { Element = text, Shape = CollectionShape.ReadOnlyList } }, Location = RestParameterLocation.Query, IsRequired = true },
             new() { Name = "trace", Type = text, Location = RestParameterLocation.Header, IsRequired = true },
             new() { Name = "marks", Type = new ListTypeRef { Element = text, Shape = CollectionShape.ReadOnlyList }, Location = RestParameterLocation.Header },
         ];
@@ -186,6 +214,7 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
                 new RestFormField { Name = "title", Type = text, IsRequired = true },
                 new RestFormField { Name = "file", Type = new BinaryRef(), IsRequired = true },
                 new RestFormField { Name = "tags", Type = new ArrayTypeRef { Element = text } },
+                new RestFormField { Name = "labels", Type = new MapTypeRef { Key = text, Value = text } },
             ],
         };
 
@@ -210,6 +239,13 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
             .. namedLikeChecks.Select((type, index) => Named("Returns" + index, RestMethod.Get, [new RestResponse { StatusCode = 200, Type = new NamedTypeRef { Target = type } }])),
         ];
     }
+
+    /// <summary>The kinds a dictionary of the matrix is made of (#290).</summary>
+    private static readonly HashSet<PrimitiveKind> DictionaryKinds =
+    [
+        PrimitiveKind.String, PrimitiveKind.Int32, PrimitiveKind.Guid, PrimitiveKind.DateOnly, PrimitiveKind.TimeOnly,
+        PrimitiveKind.DateTimeOffset, PrimitiveKind.Bytes, PrimitiveKind.Uri,
+    ];
 
     private static RestParameter Parameter(TypeRef type, RestParameterLocation location, bool required, bool nullable)
         => new() { Name = "value", Type = type, Location = location, IsRequired = required, IsNullable = nullable };

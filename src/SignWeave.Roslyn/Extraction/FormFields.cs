@@ -103,11 +103,18 @@ internal static class FormFields
             else
             {
                 // Explicitly required: a null is no part of a form, so the field has none (#242).
+                // Nor has a dictionary: model binding makes it empty, never null, and without its
+                // key fills it with the other fields, so the client sends an empty one (#290).
                 var explicitly = NullabilityAnalyzer.IsExplicitlyRequired(parameter);
-                var nullable = NullabilityAnalyzer.IsNullable(parameter) && !explicitly;
+                var nullable = NullabilityAnalyzer.IsNullable(parameter) && !explicitly && !IsDictionary(parameter.Type);
                 fields.Add(new FormField(
                     NameOf(parameter, parameter.Name), FormFieldKind.Value, parameter.Type,
-                    !nullable && IsRequired(parameter) && (explicitly || !IsCollection(parameter.Type)), nullable));
+                    !nullable && IsRequired(parameter) && (explicitly || !IsCollection(parameter.Type)), nullable)
+                {
+                    // [BindRequired] on a dictionary parameter refuses even map=, the empty one
+                    // (DictionaryBindingTests): the client refuses an empty one before the request.
+                    IsRefusedWithoutKey = IsDictionary(parameter.Type) && NullabilityAnalyzer.HasBindRequired(parameter),
+                });
             }
         }
 
@@ -164,6 +171,16 @@ internal static class FormFields
             var required = (explicitly || NullabilityAnalyzer.IsRequired(property, dto)) && !nullable;
             if (FileKind(property.Type) is { } fileKind)
                 fields.Add(new FormField(name, fileKind, property.Type, (fileKind == FormFieldKind.File || explicitly) && required, nullable, property));
+            else if (IsDictionary(property.Type))
+            {
+                // Numbered pairs, and a key of its own for an empty one (#290): what its keys and
+                // values can be, the extractor decides. The server refuses a form without the key
+                // where a collection's is refused (#275), so the field is required there. It
+                // accepts the empty form (Tags=), so the client refuses no empty one.
+                var positional = NullabilityAnalyzer.FindPositionalRecordParameter(property, property.ContainingType);
+                var refused = NullabilityAnalyzer.IsRefusedWithoutKey(property, dto, positional, behavior == BindingBehavior.Required);
+                fields.Add(new FormField(name, FormFieldKind.Value, property.Type, required && (explicitly || refused), nullable, property));
+            }
             else if (IsComplex(property.Type) || (IsCollection(property.Type) && IsComplex(ElementOf(property.Type)!)))
                 omitted.Add(property.Name);
             else if (required && !nullable && LeftAtDefault(property, behavior))
@@ -212,6 +229,11 @@ internal static class FormFields
            || (type.BaseType is { } baseType && IsComplex(baseType) && HasFormFileMembers(baseType));
 
     private static bool IsCollection(ITypeSymbol type) => ElementOf(type) is not null;
+
+    /// <summary>Whether the type is a dictionary: it is or implements <c>IDictionary&lt;K, V&gt;</c> or <c>IReadOnlyDictionary&lt;K, V&gt;</c>.</summary>
+    private static bool IsDictionary(ITypeSymbol type)
+        => type is INamedTypeSymbol named && named.AllInterfaces.Prepend(named).Any(i => i.OriginalDefinition.ToDisplayString()
+            is "System.Collections.Generic.IDictionary<TKey, TValue>" or "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>");
 
     private static ITypeSymbol? ElementOf(ITypeSymbol type) => type switch
     {

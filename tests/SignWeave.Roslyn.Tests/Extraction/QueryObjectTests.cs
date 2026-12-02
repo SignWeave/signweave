@@ -67,6 +67,7 @@ public sealed class QueryObjectTests
         NamedTypeRef n => n.Target.Value,
         ListTypeRef l => Describe(l.Element) + "[]",
         ArrayTypeRef a => Describe(a.Element) + "[]",
+        MapTypeRef m => $"{{{Describe(m.Key)}:{Describe(m.Value)}}}",
         _ => "?",
     };
 
@@ -199,17 +200,19 @@ public sealed class QueryObjectTests
                 public int? Page { get; set; }
                 public List<Sorting>? Sorts { get; set; }
                 public Dictionary<string, string>? Labels { get; set; }
+                public Dictionary<string, Sorting>? Groups { get; set; }
                 public object? Anything { get; set; }
                 public Node? Node { get; set; }
                 public Code? Code { get; set; }
             }
             """);
 
-        Assert.Equal("Page:Int32? Node?{Node.Name:String?}", Describe(List(result).Parameters.Single().QueryMembers!));
+        // A dictionary of values is sent as numbered pairs (#290); one of objects is not.
+        Assert.Equal("Page:Int32? Labels:{String:String}? Node?{Node.Name:String?}", Describe(List(result).Parameters.Single().QueryMembers!));
         Assert.Equal(
             [
                 "SW2007 Items.List: 'wide.Sorts' is a collection of objects",
-                "SW2007 Items.List: 'wide.Labels' is a dictionary",
+                "SW2007 Items.List: 'wide.Groups' is a dictionary whose keys or values are objects",
                 "SW2007 Items.List: 'wide.Anything' has a type without a known text",
                 "SW2007 Items.List: 'wide.Node.Parent' is an object that contains itself",
                 "SW2007 Items.List: 'wide.Code' has a type without a known text",
