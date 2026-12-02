@@ -62,10 +62,15 @@ internal sealed class InlineDotNetClient
         return new InlineDotNetClient(assembly, files, extraction.Diagnostics);
     }
 
-    /// <summary>The names of the methods the client class declares, sorted, e.g. <c>GetAsync</c>.</summary>
+    /// <summary>The names of the methods the client class declares to call operations, sorted, e.g. <c>GetAsync</c>.</summary>
     public string[] Methods(string client)
         => ClientType(client).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Select(m => m.Name).Order(StringComparer.Ordinal).ToArray();
+            .Where(m => m.ReturnType != typeof(Uri)).Select(m => m.Name).Order(StringComparer.Ordinal).ToArray();
+
+    /// <summary>The names of the methods that give an operation's URL (#272), sorted, e.g. <c>GetUrl</c>.</summary>
+    public string[] UrlMethods(string client)
+        => ClientType(client).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(m => m.ReturnType == typeof(Uri)).Select(m => m.Name).Order(StringComparer.Ordinal).ToArray();
 
     /// <summary>The names of the method's parameters, without the cancellation token.</summary>
     public string[] Parameters(string client, string method)

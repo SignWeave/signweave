@@ -50,8 +50,8 @@ public sealed class OrdersController : ControllerBase
 
     /// <summary>
     /// The order's status as server-sent events: the current one, then each change, until the
-    /// order is delivered or cancelled. The generated clients cannot read a stream; the
-    /// TypeScript client gives its URL for an EventSource.
+    /// order is delivered or cancelled. The generated clients cannot read a stream, but they
+    /// give its URL, for an EventSource or SseParser.
     /// </summary>
     [HttpGet("{id:guid}/events")]
     [Produces("text/event-stream")]

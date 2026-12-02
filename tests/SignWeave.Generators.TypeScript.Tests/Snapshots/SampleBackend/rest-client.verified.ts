@@ -247,7 +247,7 @@ export interface OrdersClient {
 /** OrdersClient with url on each operation: what createOrdersClient returns. */
 export interface OrdersClientWithUrls extends OrdersClient {
     cancel: OrdersClient["cancel"] & { url(id: string): string };
-    /** The order's status as server-sent events: the current one, then each change, until the order is delivered or cancelled. The generated clients cannot read a stream; the TypeScript client gives its URL for an EventSource. The operation streams its response, which the client cannot read: it has url only, for an EventSource or a fetch of your own. */
+    /** The order's status as server-sent events: the current one, then each change, until the order is delivered or cancelled. The generated clients cannot read a stream, but they give its URL, for an EventSource or SseParser. The operation streams its response, which the client cannot read: it has url only, for an EventSource or a fetch of your own. */
     events: { url(id: string): string };
     get: OrdersClient["get"] & { url(id: string): string };
     list: OrdersClient["list"] & { url(pageSize?: number, cursor?: string | null): string };

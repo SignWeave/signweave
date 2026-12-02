@@ -42,8 +42,14 @@ public abstract record AuthLoginResult
 public interface IAuthClient
 {
     global::System.Threading.Tasks.Task<AuthExpireResult> ExpireAsync(global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="ExpireAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri ExpireUrl();
     /// <summary>Signs in. Anonymous: a wrong password is this action's own 401, which the client hands to the caller, not a session that has ended.</summary>
     global::System.Threading.Tasks.Task<AuthLoginResult> LoginAsync(LoginRequest body, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="LoginAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri LoginUrl();
 }
 
 public sealed class AuthClient : IAuthClient
@@ -66,8 +72,7 @@ public sealed class AuthClient : IAuthClient
 
     public async global::System.Threading.Tasks.Task<AuthExpireResult> ExpireAsync(global::System.Threading.CancellationToken ct = default)
     {
-        var path = "auth/expire";
-        var url = path;
+        var url = this.ExpireTarget();
         var content = new global::System.Net.Http.ByteArrayContent(global::System.Array.Empty<byte>());
         content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
@@ -84,10 +89,18 @@ public sealed class AuthClient : IAuthClient
         };
     }
 
+    public global::System.Uri ExpireUrl()
+        => global::SampleAuthBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.ExpireTarget());
+
+    private string ExpireTarget()
+    {
+        var path = "auth/expire";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<AuthLoginResult> LoginAsync(LoginRequest body, global::System.Threading.CancellationToken ct = default)
     {
-        var path = "auth/login";
-        var url = path;
+        var url = this.LoginTarget();
         var content = new global::System.Net.Http.ByteArrayContent(global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, _json));
         content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
@@ -102,6 +115,15 @@ public sealed class AuthClient : IAuthClient
             400 => new AuthLoginResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
             _ => new AuthLoginResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
+    }
+
+    public global::System.Uri LoginUrl()
+        => global::SampleAuthBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.LoginTarget());
+
+    private string LoginTarget()
+    {
+        var path = "auth/login";
+        return path;
     }
 
     private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()
@@ -283,6 +305,9 @@ public abstract record NotificationsListResult
 public interface INotificationsClient
 {
     global::System.Threading.Tasks.Task<NotificationsListResult> ListAsync(global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="ListAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri ListUrl();
 }
 
 public sealed class NotificationsClient : INotificationsClient
@@ -305,8 +330,7 @@ public sealed class NotificationsClient : INotificationsClient
 
     public async global::System.Threading.Tasks.Task<NotificationsListResult> ListAsync(global::System.Threading.CancellationToken ct = default)
     {
-        var path = "notifications";
-        var url = path;
+        var url = this.ListTarget();
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -318,6 +342,15 @@ public sealed class NotificationsClient : INotificationsClient
             200 => new NotificationsListResult.Ok(ReadJson<global::System.Collections.Generic.IReadOnlyList<Notification>>(response, __body, _json)),
             _ => new NotificationsListResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
+    }
+
+    public global::System.Uri ListUrl()
+        => global::SampleAuthBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.ListTarget());
+
+    private string ListTarget()
+    {
+        var path = "notifications";
+        return path;
     }
 
     private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()
@@ -398,6 +431,24 @@ internal sealed class RestRequests
             if (!string.IsNullOrEmpty(token))
                 request.Headers.Authorization = new global::System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
         }
+    }
+
+    /// <summary>
+    /// The URL of an operation, for its …Url method: absolute against the base address its
+    /// request goes to (the façade's, else that of the HttpClient), as it is resolved when
+    /// the request is sent; relative where there is none. A user name or a password of the
+    /// base address is left out: the request does not carry them in its URL either.
+    /// </summary>
+    public static global::System.Uri Url(global::System.Net.Http.HttpClient http, RestRequests? requests, string target)
+    {
+        var relative = new global::System.Uri(target, global::System.UriKind.Relative);
+        var baseAddress = requests?._baseAddress ?? http.BaseAddress;
+        if (baseAddress is null)
+            return relative;
+        var absolute = new global::System.Uri(baseAddress, relative);
+        return absolute.UserInfo.Length == 0
+            ? absolute
+            : new global::System.UriBuilder(absolute) { UserName = string.Empty, Password = string.Empty }.Uri;
     }
 }
 

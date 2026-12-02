@@ -36,3 +36,14 @@ test("place a card order and land on order tracking", async ({ page }) => {
     await expect(page).toHaveURL(/\/orders\/[a-f0-9-]+/i);
     await expect(page.getByTestId("status-badge")).toContainText(/Placed/i);
 });
+
+test("the report link is the URL the client gives, and downloads the file", async ({ page }) => {
+    await page.goto("/");
+    const link = page.getByTestId("report-link");
+    // Absolute, on the client's BaseAddress: the backend's origin.
+    await expect(link).toHaveAttribute("href", "http://localhost:5080/files/report");
+
+    const download = page.waitForEvent("download");
+    await link.click();
+    expect((await download).suggestedFilename()).toBe("report.csv");
+});

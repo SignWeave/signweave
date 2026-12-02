@@ -64,7 +64,7 @@ await connection.invoke("SubscribeToOrder", "<order-id-from-POST-/orders>");
 `GET /orders/{id}/events` streams the order's status as server-sent events: the
 current status first, then each change, until the order is delivered or cancelled.
 The generated clients cannot read a stream (warning `SW2019`, accepted in
-`signweave.warnings-baseline`). The TypeScript client gives its URL instead, and the
+`signweave.warnings-baseline`). Both clients give its URL instead, and the
 Vue sample opens an `EventSource` on it.
 
 ```bash

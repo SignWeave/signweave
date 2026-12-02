@@ -76,6 +76,40 @@ A method of a REST client or of a hub client has the name of its action or hub m
   - SignalR still invokes and sends under the hub's own names.
 - **A status with several bodies** that the client tells apart has one member per body in its case, named after the body's type (`NotFound(ProblemDetails? ProblemDetails, ErrorInfo? ErrorInfo)`); bodies it cannot tell apart are one `JsonElement? Value`, to read with the façade's JSON options ([An arm with several bodies](responses.md#an-arm-with-several-bodies)).
 - **A hub is invoked under the method's own name,** whatever the client method is called.
+
+## The URL of an operation
+
+Every operation also has a method that gives its URL and sends nothing: `ExportAsync(…)` has `ExportUrl(…)`.
+
+<!-- illustration: calls of a generated .NET client -->
+```csharp
+var file = await client.Rest.Documents.ExportAsync(id, new ExportQuery("pdf"));   // the call
+Uri url = client.Rest.Documents.ExportUrl(id, new ExportQuery("pdf"));            // its URL only
+```
+
+Use it for a download link, an image `src`, or a request of your own.
+
+- **The name** is the method's name without `Async`, plus `Url`. It cannot collide with a REST method, since those always end in `Async`.
+- **The parameters** are the route values and the query parameters, in the order the `…Async` method has them. No body, no form, no header parameters, no `CancellationToken`.
+- **The same rules as the call.** Both methods use one generated method per operation that builds the path and the query. So the values are encoded the same way, and the `…Url` method throws the same exception for what the call refuses: an empty path value, or an empty collection the server needs.
+- **Absolute or relative:**
+  - Absolute where the client knows its base address: the façade's `BaseAddress`, or else the `BaseAddress` of the `HttpClient`. It is combined with the path as `HttpClient` combines it when it sends, so a base address with a path keeps its path only if it ends with `/` (`https://host/api/`).
+  - Relative (`UriKind.Relative`) for a client on an `HttpClient` without a `BaseAddress`. It has no leading `/` (`api/things/q?page=2`). A browser resolves such an `href` against the page's directory, not the site root. To anchor it, combine it yourself: `new Uri(baseUri, client.Rest.Things.FindUrl(2))`.
+  - Never with a user name or a password. This is where it differs from the request: if the base address carries them, `request.RequestUri` keeps them, but `HttpClient` sends nothing of them in the URL, and the `…Url` result leaves them out.
+- **Use `AbsoluteUri` (or `OriginalString` for a relative one)** to get the URL as text. `Uri.ToString()` shows some escaped characters unescaped.
+- **Streaming operations** (warning `SW2019`) have the `…Url` method only, and no `…Async` method: the client cannot read a stream. Read it with `HttpClient` and `SseParser` on that URL ([Streams](responses.md#streams)). A controller whose actions all stream has a client with `…Url` methods only.
+
+The Blazor sample links to its report like this:
+
+<!-- snippet: samples/frontends/blazor/Pages/Index.razor#blazor-download-link -->
+```csharp
+// The URL of the report, for a plain link: the browser downloads it, and nothing is sent before.
+// It is absolute, on the client's BaseAddress; AbsoluteUri keeps the URL as it is sent.
+private string _reportUrl => Client.Rest.Files.ReportUrl().AbsoluteUri;
+```
+
+**A fake of a client interface** (`I<Controller>Client`) that you wrote by hand has to implement the `…Url` methods too. To keep a fake small, derive it from a class that throws `NotImplementedException` for them, or build the URL from the real client on a stub `HttpClient`.
+
 ## The façade and its options
 
 - **`client.Rest.<Controller>`** is the REST client of one controller, **`client.Hubs.<Hub>`** the client of one hub. Both are created on first use.

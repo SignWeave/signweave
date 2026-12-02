@@ -7,6 +7,7 @@
 <PageTitle>SignWeave Delivery</PageTitle>
 
 <h1>Restaurants</h1>
+<p><a href="@_reportUrl" download data-testid="report-link">Download the report (CSV)</a></p>
 
 @if (_loading)
 {
@@ -43,6 +44,12 @@ else
 }
 
 @code {
+    // docs:begin blazor-download-link
+    // The URL of the report, for a plain link: the browser downloads it, and nothing is sent before.
+    // It is absolute, on the client's BaseAddress; AbsoluteUri keeps the URL as it is sent.
+    private string _reportUrl => Client.Rest.Files.ReportUrl().AbsoluteUri;
+    // docs:end blazor-download-link
+
     private bool _loading = true;
     private List<SampleBackend.Client.Contracts.RestaurantSummary> _restaurants = [];
 

@@ -51,6 +51,9 @@ public sealed class MethodNameCompileTests
         "Closed", "Reconnecting", "Reconnected", "Equals", "GetHashCode", "GetType", "ToString", "MemberwiseClone", "Finalize",
         "Http", "Json", "Requests", "Options", "BaseAddress", "Handlers", "Rest", "Hubs", "Connection", "ConnectGate", "Disposed",
         "Build", "New", "Constructor", "Then", "Item", "Value", "Client",
+        // The URL of an operation (#272): its …Url method, the …Target method that builds it,
+        // the helper it calls, and the type it returns.
+        "Url", "Target", "AUrl", "ATarget", "RestRequests", "Uri",
     ];
 
     private static readonly Lazy<Model> Base = new(() => SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(Source), new ExtractionOptions
@@ -76,6 +79,15 @@ public sealed class MethodNameCompileTests
         foreach (var word in Words)
         {
             yield return ($"action-{word}", model with { Rest = [.. model.Rest.Select(r => r with { Operations = [.. r.Operations.Select(o => o.Name == "A" ? o with { Name = word } : o)] })] });
+            // A stream has its …Url method only (#272); an action next to one named like its URL.
+            yield return ($"stream-{word}", model with
+            {
+                Rest = [.. model.Rest.Select(r => r with { Operations = [.. r.Operations.Select(o => o.Name == "A" ? o with { Name = word, IsStreaming = true, Responses = [] } : o)] })],
+            });
+            yield return ($"actions-{word}-{word}Url", model with
+            {
+                Rest = [.. model.Rest.Select(r => r with { Operations = [.. r.Operations.Select(o => o.Name == "A" ? o with { Name = word } : o.Name == "B" ? o with { Name = word + "Url" } : o)] })],
+            });
             yield return ($"hub-method-{word}", model with { Hubs = [.. model.Hubs.Select(h => h with { ServerMethods = [.. h.ServerMethods.Select(m => m.Name == "Echo" ? m with { Name = word } : m)] })] });
             yield return ($"event-{word}", model with { Hubs = [.. model.Hubs.Select(h => h with { ReceiverMethods = [.. h.ReceiverMethods.Select(m => m.Name == "Got" ? m with { Name = word } : m)] })] });
             yield return ($"controller-{word}", model with { Rest = [.. model.Rest.Select(r => r with { Name = word })] });
@@ -223,7 +235,10 @@ public sealed class MethodNameCompileTests
         var assembly = GeneratedCodeCompiler.CompileWholeClient(Generate(extraction.Model));
 
         var rest = assembly.GetTypes().Single(t => t.Name == "INewClient");
-        Assert.Equal(["ConstructorAsync", "NewAsync", "PrototypeAsync"], rest.GetMethods().Select(m => m.Name).Order(StringComparer.Ordinal));
+        // Each operation has its …Async method and its …Url method (#272).
+        Assert.Equal(
+            ["ConstructorAsync", "ConstructorUrl", "NewAsync", "NewUrl", "PrototypeAsync", "PrototypeUrl"],
+            rest.GetMethods().Select(m => m.Name).Order(StringComparer.Ordinal));
         var hub = assembly.GetTypes().Single(t => t.Name == "INewHubClient");
         Assert.Contains("NewAsync", hub.GetMethods().Select(m => m.Name));
         Assert.Contains("OnNew", hub.GetMethods().Select(m => m.Name));

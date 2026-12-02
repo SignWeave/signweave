@@ -85,6 +85,24 @@ internal static class RestClientEmitter
                             request.Headers.Authorization = new global::System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
                     }
                 }
+
+                /// <summary>
+                /// The URL of an operation, for its …Url method: absolute against the base address its
+                /// request goes to (the façade's, else that of the HttpClient), as it is resolved when
+                /// the request is sent; relative where there is none. A user name or a password of the
+                /// base address is left out: the request does not carry them in its URL either.
+                /// </summary>
+                public static global::System.Uri Url(global::System.Net.Http.HttpClient http, RestRequests? requests, string target)
+                {
+                    var relative = new global::System.Uri(target, global::System.UriKind.Relative);
+                    var baseAddress = requests?._baseAddress ?? http.BaseAddress;
+                    if (baseAddress is null)
+                        return relative;
+                    var absolute = new global::System.Uri(baseAddress, relative);
+                    return absolute.UserInfo.Length == 0
+                        ? absolute
+                        : new global::System.UriBuilder(absolute) { UserName = string.Empty, Password = string.Empty }.Uri;
+                }
             }
 
             """);
@@ -96,11 +114,18 @@ internal static class RestClientEmitter
         sb.AppendLine("{");
         foreach (var op in resource.Operations)
         {
-            DocComment.Append(sb, op.XmlDoc, indent: "    ");
+            // A streaming operation cannot be called: it has its URL only (#272).
+            if (!op.IsStreaming)
+            {
+                DocComment.Append(sb, op.XmlDoc, indent: "    ");
+                ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
+                sb.Append("    ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(MethodName(op)).Append('(');
+                sb.Append(BuildParameterList(op, typeNames, resource));
+                sb.AppendLine(");");
+            }
+            AppendUrlDoc(sb, op);
             ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
-            sb.Append("    ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(MethodName(op)).Append('(');
-            sb.Append(BuildParameterList(op, typeNames, resource));
-            sb.AppendLine(");");
+            sb.Append("    global::System.Uri ").Append(UrlMethodName(op)).Append('(').Append(BuildUrlParameterList(op, typeNames)).AppendLine(");");
         }
         sb.AppendLine("}").AppendLine();
     }
@@ -139,7 +164,11 @@ internal static class RestClientEmitter
         var pathChecks = new HashSet<string>(StringComparer.Ordinal);
         foreach (var op in resource.Operations)
         {
-            AppendMethodBody(sb, resource, op, model, typeNames, pathChecks);
+            // Each operation: the call (none for a stream), its URL, and what builds both (#272).
+            if (!op.IsStreaming)
+                AppendMethodBody(sb, resource, op, model, typeNames, pathChecks);
+            AppendUrlMethod(sb, op, typeNames, rootNamespace);
+            AppendTarget(sb, resource, op, model, typeNames, pathChecks);
         }
 
         if (useDefaultsHelper)
@@ -512,24 +541,10 @@ internal static class RestClientEmitter
         var (http, json, ct) = (names.Http, names.Json, names.CancellationToken);
         var (url, request, response, content) = (names.Url, names.Request, names.Response, names.Content);
 
-        var pathParams = op.Parameters.Where(p => IsPathValue(p)).ToList();
-        // An object whose members go into a form (#230) is no part of the query.
-        var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query && !p.MembersInForm).ToList();
         var formObjects = op.Parameters.Where(p => p is { MembersInForm: true, QueryMembers: not null }).ToList();
 
-        AppendPath(sb, names, Combine(resource.RoutePrefix, op.Path), pathParams, model, pathChecks);
-
-        if (queryParams.Count > 0)
-        {
-            sb.AppendLine($"        var {names.Query} = new global::System.Collections.Generic.List<string>();");
-            foreach (var q in queryParams)
-                AppendQueryPairs(sb, names, q, model);
-            sb.AppendLine($"        var {url} = {names.Query}.Count > 0 ? {names.Path} + \"?\" + string.Join(\"&\", {names.Query}) : {names.Path};");
-        }
-        else
-        {
-            sb.AppendLine($"        var {url} = {names.Path};");
-        }
+        // The path and the query, as the operation's …Url method hands them out (#272).
+        sb.AppendLine($"        var {url} = this.{TargetCall(op)};");
 
         // A file is streamed: the response is handed over once its headers are in (ADR 0026), and
         // so is a body nobody declares, which may be one (#267). A success without a body is not
@@ -732,6 +747,97 @@ internal static class RestClientEmitter
             }
         }
 
+        sb.AppendLine("    }");
+        sb.AppendLine();
+    }
+
+    /// <summary>The operation's .NET method name without <c>Async</c>: what its <c>…Url</c> and <c>…Target</c> methods start with (#272).</summary>
+    private static string BaseName(RestOperation op)
+    {
+        var name = MethodName(op);
+        return name.EndsWith("Async", StringComparison.Ordinal) ? name[..^"Async".Length] : name;
+    }
+
+    /// <summary>The public method that gives an operation's URL (#272): <c>ExportAsync</c> has <c>ExportUrl</c>.</summary>
+    private static string UrlMethodName(RestOperation op) => BaseName(op) + "Url";
+
+    /// <summary>
+    /// The private method that builds an operation's path and query (#272). Its name ends with
+    /// <c>Target</c>, the REST methods' with <c>Async</c> and the URL methods' with <c>Url</c>, so
+    /// none of them can have another's name.
+    /// </summary>
+    private static string TargetMethodName(RestOperation op) => BaseName(op) + "Target";
+
+    /// <summary>The call of the operation's target method with the parameters that form the URL.</summary>
+    private static string TargetCall(RestOperation op)
+        => TargetMethodName(op) + "(" + string.Join(", ", UrlParameters(op).Select(p => CSharpIdentifier.Escape(p.Name))) + ")";
+
+    /// <summary>
+    /// The parameters that form the URL (#272): the route values and the query parameters and
+    /// query objects, in the order the <c>…Async</c> method has them. An object whose members
+    /// go into a form (#230) is none of them.
+    /// </summary>
+    private static IEnumerable<RestParameter> UrlParameters(RestOperation op)
+    {
+        static bool InQuery(RestParameter p) => p.Location == RestParameterLocation.Query && !p.MembersInForm;
+        return op.Parameters.Where(p => p.Location == RestParameterLocation.Path && p.IsRequired)
+            .Concat(op.Parameters.Where(p => InQuery(p) && p.IsRequired))
+            .Concat(op.Parameters.Where(p => p.Location == RestParameterLocation.Path && !p.IsRequired))
+            .Concat(op.Parameters.Where(p => InQuery(p) && !p.IsRequired));
+    }
+
+    /// <summary>The parameter list of an operation's <c>…Url</c> and <c>…Target</c> methods, declared as the <c>…Async</c> method declares them.</summary>
+    private static string BuildUrlParameterList(RestOperation op, TypeNameResolver typeNames)
+        => string.Join(", ", UrlParameters(op).Select(p => BuildParameterDecl(p, typeNames)));
+
+    /// <summary>What a streaming operation's <c>…Url</c> method says about itself (#272).</summary>
+    private const string StreamingNote = "The operation streams its response, which the client cannot read, so it has this method only: read the stream with HttpClient and SseParser (System.Net.ServerSentEvents) on this URL.";
+
+    /// <summary>The doc of an operation's <c>…Url</c> method in the interface (#272).</summary>
+    private static void AppendUrlDoc(StringBuilder sb, RestOperation op)
+    {
+        if (op.IsStreaming)
+            DocComment.Append(sb, (string.IsNullOrWhiteSpace(op.XmlDoc) ? "" : op.XmlDoc.TrimEnd() + "\n") + StreamingNote, indent: "    ");
+        else
+            sb.Append("    /// <summary>The URL that <see cref=\"").Append(MethodName(op)).AppendLine("\"/> requests, with the same encoding and checks. Nothing is sent.</summary>");
+        sb.AppendLine("    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>");
+    }
+
+    /// <summary>The <c>…Url</c> method of an operation in the client class (#272).</summary>
+    private static void AppendUrlMethod(StringBuilder sb, RestOperation op, TypeNameResolver typeNames, string rootNamespace)
+    {
+        ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
+        sb.Append("    public global::System.Uri ").Append(UrlMethodName(op)).Append('(').Append(BuildUrlParameterList(op, typeNames)).AppendLine(")");
+        sb.Append("        => global::").Append(rootNamespace).Append(".Rest.RestRequests.Url(this._http, this._requests, this.").Append(TargetCall(op)).AppendLine(");");
+        sb.AppendLine();
+    }
+
+    /// <summary>
+    /// The method that builds an operation's path and query (#272), which its <c>…Async</c>
+    /// method sends and its <c>…Url</c> method hands out, so the two cannot differ: the same
+    /// encoding, and the same exceptions for what can be no route value or query.
+    /// </summary>
+    private static void AppendTarget(StringBuilder sb, RestResource resource, RestOperation op, Model model, TypeNameResolver typeNames, ISet<string> pathChecks)
+    {
+        var names = new RestMethodNames(op, ClassName(resource));
+        var pathParams = op.Parameters.Where(p => IsPathValue(p)).ToList();
+        // An object whose members go into a form (#230) is no part of the query.
+        var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query && !p.MembersInForm).ToList();
+
+        sb.Append("    private string ").Append(TargetMethodName(op)).Append('(').Append(BuildUrlParameterList(op, typeNames)).AppendLine(")");
+        sb.AppendLine("    {");
+        AppendPath(sb, names, Combine(resource.RoutePrefix, op.Path), pathParams, model, pathChecks);
+        if (queryParams.Count > 0)
+        {
+            sb.AppendLine($"        var {names.Query} = new global::System.Collections.Generic.List<string>();");
+            foreach (var q in queryParams)
+                AppendQueryPairs(sb, names, q, model);
+            sb.AppendLine($"        return {names.Query}.Count > 0 ? {names.Path} + \"?\" + string.Join(\"&\", {names.Query}) : {names.Path};");
+        }
+        else
+        {
+            sb.AppendLine($"        return {names.Path};");
+        }
         sb.AppendLine("    }");
         sb.AppendLine();
     }

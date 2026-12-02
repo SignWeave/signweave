@@ -200,7 +200,7 @@ The hub's JSON options (`AddJsonProtocol`) write a type the method reaches other
 Because the generated clients cannot read a stream. An action that returns `ServerSentEventsResult<T>`, or declares `text/event-stream` with `[Produces]` or `[ProducesResponseType]`, gets warning `SW2019`, which names its URL.
 
 - **TypeScript, Vue, React:** the operation has a member with `url` only. Open an `EventSource` or a `fetch` on `client.rest.<controller>.<action>.url(…)`.
-- **.NET:** the operation is left out. Use `HttpClient` with `SseParser`.
+- **.NET:** the operation has an `…Url` method only. Use `HttpClient` with `SseParser` on that URL.
 
 See [Streams](reference/responses.md#streams).
 

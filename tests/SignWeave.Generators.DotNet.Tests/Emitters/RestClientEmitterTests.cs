@@ -663,9 +663,9 @@ public sealed class RestClientEmitterTests
 
         var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
 
-        // Once on the interface member, once on the class implementation — so the
-        // CS0618 warning fires at call sites typed as either.
-        Assert.Equal(2, CountOccurrences(file.Contents, "[global::System.Obsolete(\"Use ListV2 instead.\")]"));
+        // On the interface member and on the class implementation, for both the …Async method
+        // and the …Url method (#272), so CS0618 fires wherever either is called.
+        Assert.Equal(4, CountOccurrences(file.Contents, "[global::System.Obsolete(\"Use ListV2 instead.\")]"));
         Assert.DoesNotContain("Obsolete(\"Use ListV2 instead.\", ", file.Contents);
     }
 
@@ -680,7 +680,7 @@ public sealed class RestClientEmitterTests
 
         var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
 
-        Assert.Equal(2, CountOccurrences(file.Contents,
+        Assert.Equal(4, CountOccurrences(file.Contents,
             "[global::System.Obsolete(\"Use \\\"V2\\\" \\\\ now.\\nSecond line.\", true)]"));
     }
 

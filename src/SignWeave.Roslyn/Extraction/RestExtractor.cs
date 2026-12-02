@@ -483,9 +483,9 @@ internal static class RestExtractor
 
         // An action that visibly streams (#268), as its signature and attributes show, cannot be
         // called by a client: the clients do not support streams, and calling it later is new
-        // rather than a call whose result changes. It keeps what forms its URL, which the
-        // TypeScript family hands out (#272). One that only its code makes a stream
-        // (Response.Body of a Task action) is not seen.
+        // rather than a call whose result changes. It keeps what forms its URL, which every
+        // target hands out (#272). One that only its code makes a stream (Response.Body of a
+        // Task action) is not seen.
         var isStreaming = false;
         if (StreamsItsResponse(method, controller) is { } streamed)
         {
@@ -493,12 +493,11 @@ internal static class RestExtractor
             var url = $"/{FullRoute(routePrefix, path)}";
             report?.Invoke(
                 DiagnosticCatalog.StreamingResponse,
-                filter.Adapter is SignWeave.Config.Adapters.TypeScript or SignWeave.Config.Adapters.Vue or SignWeave.Config.Adapters.React
-                    ? $"The action {method.Name} streams its response ({streamed}), which the generated client cannot read: "
-                      + $"the client has its URL but cannot call it. Consume the stream with an EventSource or fetch on its URL ({url}), "
-                      + "which the url of the operation's member gives."
-                    : $"The action {method.Name} streams its response ({streamed}), which the generated client cannot read, "
-                      + $"so the operation is left out of the client. Consume the stream outside the client, with an EventSource or fetch on its URL ({url}).");
+                $"The action {method.Name} streams its response ({streamed}), which the generated client cannot read: "
+                + $"the client has its URL but cannot call it. Read the stream on that URL ({url}): "
+                + (filter.Adapter == SignWeave.Config.Adapters.DotNet
+                    ? "the operation's …Url method gives it, for HttpClient and SseParser (System.Net.ServerSentEvents)."
+                    : "the url of the operation's member gives it, for an EventSource or fetch."));
 
             // Only the URL is kept: what only a call would send (a body, a form, headers) is no
             // concern of the client's, so it is not warned about. Route and query warnings stay.

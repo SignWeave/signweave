@@ -127,7 +127,7 @@ What a client returns for a binary response arm: the file's name, content type a
 _Avoid_: download, blob (a `Blob` is one way to read it)
 
 **Operation URL**:
-The URL a call of an operation would request, without sending anything: `url` on the operation's member in the TypeScript family. It uses the same encoding and checks as the call, and the base the HTTP adapter adds. A streaming operation's member has only this.
+The URL a call of an operation would request, without sending anything: `url` on the operation's member in the TypeScript family, the `<Action>Url` method in .NET. It uses the same encoding and checks as the call, and the client's base address. A streaming operation has only this.
 _Avoid_: link, endpoint address, href
 
 **Entry point**:

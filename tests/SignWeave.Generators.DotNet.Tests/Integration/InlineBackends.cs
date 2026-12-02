@@ -1980,4 +1980,58 @@ internal static class InlineBackends
             [HttpGet] public ActionResult<string[]> Get() => new[] { "plain" };
         }
         """.Replace("MAP", map, StringComparison.Ordinal);
+
+    /// <summary>
+    /// #272: one action for each kind of value that goes into a URL (route values, a catch-all
+    /// and an optional segment, query values, enums, dates, collections, query objects), one with
+    /// a body, and a stream. Each answers with the values it bound, so a call and a request on
+    /// the operation's URL can be compared.
+    /// </summary>
+    public const string OperationUrls = """
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.Mvc.ModelBinding;
+
+        namespace Backend;
+
+        [JsonConverter(typeof(JsonStringEnumConverter))] public enum Shade { Light, Dark }
+        public class Span { public int From { get; set; } public int To { get; set; } }
+        public class Search
+        {
+            public string? Text { get; set; }
+            public Shade? Shade { get; set; }
+            public int[]? Ids { get; set; }
+            public Span? Span { get; set; }
+        }
+        public class Needs { public List<int> Ids { get; init; } = null!; }
+        public record Note(string Text);
+
+        [ApiController, Route("api/Links")]
+        public class LinksController : ControllerBase
+        {
+            [HttpGet("{id:int}/{name}")] public string[] Route(int id, string name) => [$"Route {id} {name}"];
+            [HttpGet("files/{**path}")] public string[] Rest(string path) => [$"Rest {path}"];
+            [HttpGet("opt/{part?}")] public string[] Optional(string? part) => [$"Optional {part ?? "-"}"];
+            [HttpGet("query")]
+            public string[] Query(string? text, int? count, bool? flag, Shade? shade, DateTime? at, DateOnly? day, Guid? key)
+                => [$"Query {text ?? "-"} {count?.ToString() ?? "-"} {flag?.ToString() ?? "-"} {shade?.ToString() ?? "-"} {at?.ToUniversalTime().ToString("O") ?? "-"} {day?.ToString("O") ?? "-"} {key?.ToString() ?? "-"}"];
+            [HttpGet("many")] public string[] Many([FromQuery] int[] ids, [FromQuery] Shade[] shades) => [$"Many {string.Join(",", ids)} {string.Join(",", shades)}"];
+            [HttpGet("needed")] public string[] Needed([FromQuery, BindRequired] List<int> ids) => [$"Needed {string.Join(",", ids)}"];
+            [HttpGet("needs")] public string[] NeedsAll([FromQuery] Needs needs) => [$"Needs {string.Join(",", needs.Ids)}"];
+            [HttpGet("search")]
+            public string[] Find([FromQuery] Search search)
+                => [$"Find {search.Text ?? "-"} {search.Shade?.ToString() ?? "-"} {string.Join(",", search.Ids ?? [])} {search.Span?.From.ToString() ?? "-"}..{search.Span?.To.ToString() ?? "-"}"];
+            [HttpPost("{id}/notes")] public string[] Send(int id, [FromQuery] string? tag, Note note) => [$"Send {id} {tag ?? "-"} {note.Text}"];
+
+            /// <summary>Server-sent events: count of them, then the end.</summary>
+            [HttpGet("events/{topic}"), Produces("text/event-stream")]
+            public async Task Events(string topic, int count = 2)
+            {
+                Response.ContentType = "text/event-stream";
+                for (var i = 0; i < count; i++)
+                    await Response.WriteAsync($"data: {topic} {i}\n\n");
+            }
+        }
+        """;
 }

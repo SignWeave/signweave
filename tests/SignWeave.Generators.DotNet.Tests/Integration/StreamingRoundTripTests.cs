@@ -4,21 +4,28 @@ using Xunit;
 namespace SignWeave.Generators.DotNet.Tests.Integration;
 
 /// <summary>
-/// #268: an action whose signature or attributes show that it streams server-sent events is left
-/// out of the .NET client, with warning <c>SW2019</c>. One that only its code makes a stream is
-/// generated, and a method that hands out its response does not read an event stream: it returns
-/// once the headers are in. The backend is <see cref="InlineBackends.Streams"/> on a local port.
+/// #268, #272: an action whose signature or attributes show that it streams server-sent events
+/// has only its <c>…Url</c> method in the .NET client, with warning <c>SW2019</c>. One that only
+/// its code makes a stream is generated, and a method that hands out its response does not read
+/// an event stream: it returns once the headers are in. The backend is
+/// <see cref="InlineBackends.Streams"/> on a local port.
 /// </summary>
 public sealed class StreamingRoundTripTests
 {
     private static readonly Lazy<InlineDotNetClient> Client = new(() => InlineDotNetClient.Generate(InlineBackends.Streams));
 
     [Fact]
-    public void A_Detected_Stream_Is_Left_Out()
+    public void A_Detected_Stream_Has_Its_Url_Only()
     {
         Assert.Equal(["HiddenArmAsync", "HiddenAsync", "NumbersAsync"], Client.Value.Methods("StreamsClient"));
-        // A controller whose only action streams has no client; types only streams name are not generated.
-        Assert.DoesNotContain("class FeedClient", Client.Value.RestClients);
+        Assert.Equal(
+            ["EventsLaterUrl", "EventsOrNoneUrl", "EventsUrl", "FilteredUrl", "HiddenArmUrl", "HiddenUrl", "NumbersUrl", "TicksOrNoneUrl", "TicksUrl", "TypedUrl"],
+            Client.Value.UrlMethods("StreamsClient"));
+        // A controller whose only action streams has a client with its URL only; a type that only
+        // a stream's response or body names is not generated.
+        Assert.Contains("class FeedClient", Client.Value.RestClients);
+        Assert.Empty(Client.Value.Methods("FeedClient"));
+        Assert.Equal(["GetUrl"], Client.Value.UrlMethods("FeedClient"));
         var contracts = Client.Value.Files.Single(f => f.RelativePath == "Contracts.cs").Contents;
         Assert.DoesNotContain("record Tick(", contracts);
         Assert.DoesNotContain("record Filter(", contracts);

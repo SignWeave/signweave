@@ -233,7 +233,7 @@ public sealed class FilterExplanationTests
     }
 
     [Fact]
-    public void A_Streaming_Action_Is_Left_Out_Of_The_DotNet_Client()
+    public void A_Streaming_Action_Is_Generated_With_Its_Url_Only_In_The_DotNet_Client()
     {
         var compilation = CompilationFixture.Build(Backend);
         var explanation = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
@@ -246,10 +246,10 @@ public sealed class FilterExplanationTests
             Explain = true,
         }).Explanation!;
 
-        // Like a streaming hub method (#268): the .NET client has no member for it.
+        // The .NET client has its …Url method only (#272), as the TypeScript family has url only.
         var live = Assert.Single(explanation.Symbols, s => s.Symbol == "App.Api.ItemsController.Live");
-        Assert.Equal("left out", live.Status);
-        Assert.Equal("Diagnostic", live.Rule);
+        Assert.Equal("generated", live.Status);
+        Assert.Contains("its member has only its URL and cannot be called (SW2019)", live.Because, StringComparison.Ordinal);
         Assert.StartsWith("SW2019: ", Assert.Single(live.Diagnostics), StringComparison.Ordinal);
     }
 

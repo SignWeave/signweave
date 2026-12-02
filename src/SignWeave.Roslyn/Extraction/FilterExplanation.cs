@@ -171,11 +171,9 @@ internal sealed class FilterRecorder
         var typeIds = model.Types.Select(t => t.Id.Value).ToHashSet(StringComparer.Ordinal);
         var generatedControllers = rest.Select(r => r.SourceName).ToHashSet(StringComparer.Ordinal);
         var generatedHubs = hubs.ToDictionary(h => h.SourceName[(h.SourceName.LastIndexOf('.') + 1)..], h => h.Hub, StringComparer.Ordinal);
-        // A streaming operation has a member with its URL in the TypeScript family, and none in
-        // the .NET client (#272).
-        var hasUrlMembers = adapter is SignWeave.Config.Adapters.TypeScript or SignWeave.Config.Adapters.Vue or SignWeave.Config.Adapters.React;
+        // A streaming operation is generated in every target, as a member with its URL only (#272).
         var allOperations = rest.SelectMany(r => r.Resource.Operations).ToList();
-        var operations = allOperations.Where(o => hasUrlMembers || !o.IsStreaming).Select(o => (o.Method, o.Path)).ToHashSet();
+        var operations = allOperations.Select(o => (o.Method, o.Path)).ToHashSet();
         var streams = allOperations.Where(o => o.IsStreaming).Select(o => (o.Method, o.Path)).ToHashSet();
 
         var symbols = new List<ExplainedSymbol>();

@@ -305,8 +305,7 @@ internal static class NameCollisionValidator
     {
         foreach (var (sourceName, resource) in rest)
         {
-            // A streaming operation is a member of the TypeScript family only (#272).
-            foreach (var group in resource.Operations.Where(op => family != TargetFamily.DotNet || !op.IsStreaming).GroupBy(op => MethodKey(family, op.Name), StringComparer.Ordinal))
+            foreach (var group in resource.Operations.GroupBy(op => MethodKey(family, op.Name), StringComparer.Ordinal))
             {
                 var operations = group
                     .Select(op => $"{op.Method.ToString().ToUpperInvariant()} {(op.Path.StartsWith('/') ? op.Path : (resource.RoutePrefix + "/" + op.Path).Trim('/'))}")

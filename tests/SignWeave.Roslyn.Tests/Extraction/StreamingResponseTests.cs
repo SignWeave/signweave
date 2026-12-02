@@ -32,7 +32,7 @@ public sealed class StreamingResponseTests
         Assert.Equal("Events.Stream", warning.Subject);
         Assert.Contains("Stream", warning.Message);
         Assert.Contains("has its URL but cannot call it", warning.Message);
-        Assert.Contains("EventSource", warning.Message);
+        Assert.Contains("the url of the operation's member gives it, for an EventSource", warning.Message);
         Assert.Contains("/events", warning.Message);
         // The operation stays, for its URL (#272), with nothing a call needs: no response, so
         // no type only the stream names, and no warning about one.
@@ -79,13 +79,13 @@ public sealed class StreamingResponseTests
     }
 
     [Fact]
-    public void The_DotNet_Warning_Says_The_Operation_Is_Left_Out()
+    public void The_DotNet_Warning_Names_The_Url_Method()
     {
         var result = Extract("""[HttpGet, Produces("text/event-stream")] public Task Stream() => Task.CompletedTask;""", target: "dotnet");
 
         var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2019");
-        Assert.Contains("left out of the client", warning.Message);
-        Assert.Contains("EventSource", warning.Message);
+        Assert.Contains("has its URL but cannot call it", warning.Message);
+        Assert.Contains("…Url method", warning.Message);
     }
 
     [Theory]

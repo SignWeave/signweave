@@ -81,10 +81,25 @@ public sealed record FilesUploadManyForm(global::System.Collections.Generic.IRea
 public interface IFilesClient
 {
     global::System.Threading.Tasks.Task<FilesImageResult> ImageAsync(string name, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="ImageAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri ImageUrl(string name);
     global::System.Threading.Tasks.Task<FileResponse> ReportAsync(global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="ReportAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri ReportUrl();
     global::System.Threading.Tasks.Task<FilesUploadResult> UploadAsync(FilesUploadForm form, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="UploadAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri UploadUrl();
     global::System.Threading.Tasks.Task<FilesUploadDocumentResult> UploadDocumentAsync(FilesUploadDocumentForm form, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="UploadDocumentAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri UploadDocumentUrl();
     global::System.Threading.Tasks.Task<FilesUploadManyResult> UploadManyAsync(FilesUploadManyForm form, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="UploadManyAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri UploadManyUrl();
 }
 
 public sealed class FilesClient : IFilesClient
@@ -107,9 +122,7 @@ public sealed class FilesClient : IFilesClient
 
     public async global::System.Threading.Tasks.Task<FilesImageResult> ImageAsync(string name, global::System.Threading.CancellationToken ct = default)
     {
-        var __seg_name = global::System.Uri.EscapeDataString(PathSegment(name, "name"));
-        var path = $"files/images/{__seg_name}";
-        var url = path;
+        var url = this.ImageTarget(name);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -124,10 +137,19 @@ public sealed class FilesClient : IFilesClient
         };
     }
 
+    public global::System.Uri ImageUrl(string name)
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.ImageTarget(name));
+
+    private string ImageTarget(string name)
+    {
+        var __seg_name = global::System.Uri.EscapeDataString(PathSegment(name, "name"));
+        var path = $"files/images/{__seg_name}";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<FileResponse> ReportAsync(global::System.Threading.CancellationToken ct = default)
     {
-        var path = "files/report";
-        var url = path;
+        var url = this.ReportTarget();
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -137,10 +159,18 @@ public sealed class FilesClient : IFilesClient
         return await FileResponse.ReadAsync(response).ConfigureAwait(false);
     }
 
+    public global::System.Uri ReportUrl()
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.ReportTarget());
+
+    private string ReportTarget()
+    {
+        var path = "files/report";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<FilesUploadResult> UploadAsync(FilesUploadForm form, global::System.Threading.CancellationToken ct = default)
     {
-        var path = "files/uploads";
-        var url = path;
+        var url = this.UploadTarget();
         var content = new global::System.Net.Http.MultipartFormDataContent();
         form.File.AddTo(content, "file");
         if (form.Title is not null) content.Add(new global::System.Net.Http.StringContent(FormValues.Format(form.Title)), "title");
@@ -157,10 +187,18 @@ public sealed class FilesClient : IFilesClient
         };
     }
 
+    public global::System.Uri UploadUrl()
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.UploadTarget());
+
+    private string UploadTarget()
+    {
+        var path = "files/uploads";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<FilesUploadDocumentResult> UploadDocumentAsync(FilesUploadDocumentForm form, global::System.Threading.CancellationToken ct = default)
     {
-        var path = "files/documents";
-        var url = path;
+        var url = this.UploadDocumentTarget();
         var content = new global::System.Net.Http.MultipartFormDataContent();
         if (form.Title is not null) content.Add(new global::System.Net.Http.StringContent(FormValues.Format(form.Title)), "title");
         form.Attachment.AddTo(content, "attachment");
@@ -178,10 +216,18 @@ public sealed class FilesClient : IFilesClient
         };
     }
 
+    public global::System.Uri UploadDocumentUrl()
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.UploadDocumentTarget());
+
+    private string UploadDocumentTarget()
+    {
+        var path = "files/documents";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<FilesUploadManyResult> UploadManyAsync(FilesUploadManyForm form, global::System.Threading.CancellationToken ct = default)
     {
-        var path = "files/uploads/batch";
-        var url = path;
+        var url = this.UploadManyTarget();
         var content = new global::System.Net.Http.MultipartFormDataContent();
         if (form.Files is not null) foreach (var __item in form.Files) __item.AddTo(content, "files");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
@@ -197,6 +243,15 @@ public sealed class FilesClient : IFilesClient
             400 => new FilesUploadManyResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
             _ => new FilesUploadManyResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
+    }
+
+    public global::System.Uri UploadManyUrl()
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.UploadManyTarget());
+
+    private string UploadManyTarget()
+    {
+        var path = "files/uploads/batch";
+        return path;
     }
 
     private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()
@@ -354,7 +409,13 @@ public interface IItemsClient
 {
     /// <summary>Demonstrates the ProblemDetails error bodies (RFC 9457) in the generated clients: a validation failure (400, HttpValidationProblemDetails) and a conflict (409, ProblemDetails).</summary>
     global::System.Threading.Tasks.Task<ItemsCreateResult> CreateAsync(ItemDto body, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="CreateAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri CreateUrl();
     global::System.Threading.Tasks.Task<ItemsGetResult> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="GetAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri GetUrl(global::System.Guid id);
 }
 
 public sealed class ItemsClient : IItemsClient
@@ -377,8 +438,7 @@ public sealed class ItemsClient : IItemsClient
 
     public async global::System.Threading.Tasks.Task<ItemsCreateResult> CreateAsync(ItemDto body, global::System.Threading.CancellationToken ct = default)
     {
-        var path = "items";
-        var url = path;
+        var url = this.CreateTarget();
         var content = new global::System.Net.Http.ByteArrayContent(global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, _json));
         content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
@@ -395,11 +455,18 @@ public sealed class ItemsClient : IItemsClient
         };
     }
 
+    public global::System.Uri CreateUrl()
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.CreateTarget());
+
+    private string CreateTarget()
+    {
+        var path = "items";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<ItemsGetResult> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default)
     {
-        var __seg_id = global::System.Uri.EscapeDataString(id.ToString());
-        var path = $"items/{__seg_id}";
-        var url = path;
+        var url = this.GetTarget(id);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -412,6 +479,16 @@ public sealed class ItemsClient : IItemsClient
             404 => new ItemsGetResult.NotFound(TryReadJson<ProblemDetails>(response, __body, _json)),
             _ => new ItemsGetResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
+    }
+
+    public global::System.Uri GetUrl(global::System.Guid id)
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.GetTarget(id));
+
+    private string GetTarget(global::System.Guid id)
+    {
+        var __seg_id = global::System.Uri.EscapeDataString(id.ToString());
+        var path = $"items/{__seg_id}";
+        return path;
     }
 
     private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()
@@ -577,9 +654,27 @@ public abstract record OrdersPlaceResult
 public interface IOrdersClient
 {
     global::System.Threading.Tasks.Task<OrdersCancelResult> CancelAsync(global::System.Guid id, CancelOrderRequest body, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="CancelAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri CancelUrl(global::System.Guid id);
+    /// <summary>
+    /// The order's status as server-sent events: the current one, then each change, until the order is delivered or cancelled. The generated clients cannot read a stream, but they give its URL, for an EventSource or SseParser.
+    /// The operation streams its response, which the client cannot read, so it has this method only: read the stream with HttpClient and SseParser (System.Net.ServerSentEvents) on this URL.
+    /// </summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri EventsUrl(global::System.Guid id);
     global::System.Threading.Tasks.Task<Order> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="GetAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri GetUrl(global::System.Guid id);
     global::System.Threading.Tasks.Task<Page<Order>> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="ListAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri ListUrl(int? pageSize = null, string? cursor = null);
     global::System.Threading.Tasks.Task<OrdersPlaceResult> PlaceAsync(PlaceOrderRequest body, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="PlaceAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri PlaceUrl();
 }
 
 public sealed class OrdersClient : IOrdersClient
@@ -602,9 +697,7 @@ public sealed class OrdersClient : IOrdersClient
 
     public async global::System.Threading.Tasks.Task<OrdersCancelResult> CancelAsync(global::System.Guid id, CancelOrderRequest body, global::System.Threading.CancellationToken ct = default)
     {
-        var __seg_id = global::System.Uri.EscapeDataString(id.ToString());
-        var path = $"orders/{__seg_id}/cancel";
-        var url = path;
+        var url = this.CancelTarget(id);
         var content = new global::System.Net.Http.ByteArrayContent(global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, _json));
         content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
@@ -620,11 +713,29 @@ public sealed class OrdersClient : IOrdersClient
         };
     }
 
-    public async global::System.Threading.Tasks.Task<Order> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default)
+    public global::System.Uri CancelUrl(global::System.Guid id)
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.CancelTarget(id));
+
+    private string CancelTarget(global::System.Guid id)
     {
         var __seg_id = global::System.Uri.EscapeDataString(id.ToString());
-        var path = $"orders/{__seg_id}";
-        var url = path;
+        var path = $"orders/{__seg_id}/cancel";
+        return path;
+    }
+
+    public global::System.Uri EventsUrl(global::System.Guid id)
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.EventsTarget(id));
+
+    private string EventsTarget(global::System.Guid id)
+    {
+        var __seg_id = global::System.Uri.EscapeDataString(id.ToString());
+        var path = $"orders/{__seg_id}/events";
+        return path;
+    }
+
+    public async global::System.Threading.Tasks.Task<Order> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default)
+    {
+        var url = this.GetTarget(id);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -637,15 +748,19 @@ public sealed class OrdersClient : IOrdersClient
             ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
     }
 
+    public global::System.Uri GetUrl(global::System.Guid id)
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.GetTarget(id));
+
+    private string GetTarget(global::System.Guid id)
+    {
+        var __seg_id = global::System.Uri.EscapeDataString(id.ToString());
+        var path = $"orders/{__seg_id}";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<Page<Order>> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default)
     {
-        var path = "orders";
-        var query = new global::System.Collections.Generic.List<string>();
-        if (pageSize is not null)
-            query.Add("pageSize=" + global::System.Uri.EscapeDataString(pageSize.Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture)));
-        if (cursor is not null)
-            query.Add("cursor=" + global::System.Uri.EscapeDataString(cursor));
-        var url = query.Count > 0 ? path + "?" + string.Join("&", query) : path;
+        var url = this.ListTarget(pageSize, cursor);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -658,10 +773,23 @@ public sealed class OrdersClient : IOrdersClient
             ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
     }
 
-    public async global::System.Threading.Tasks.Task<OrdersPlaceResult> PlaceAsync(PlaceOrderRequest body, global::System.Threading.CancellationToken ct = default)
+    public global::System.Uri ListUrl(int? pageSize = null, string? cursor = null)
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.ListTarget(pageSize, cursor));
+
+    private string ListTarget(int? pageSize = null, string? cursor = null)
     {
         var path = "orders";
-        var url = path;
+        var query = new global::System.Collections.Generic.List<string>();
+        if (pageSize is not null)
+            query.Add("pageSize=" + global::System.Uri.EscapeDataString(pageSize.Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture)));
+        if (cursor is not null)
+            query.Add("cursor=" + global::System.Uri.EscapeDataString(cursor));
+        return query.Count > 0 ? path + "?" + string.Join("&", query) : path;
+    }
+
+    public async global::System.Threading.Tasks.Task<OrdersPlaceResult> PlaceAsync(PlaceOrderRequest body, global::System.Threading.CancellationToken ct = default)
+    {
+        var url = this.PlaceTarget();
         var content = new global::System.Net.Http.ByteArrayContent(global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body, _json));
         content.Headers.ContentType = new global::System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Post, url) { Content = content };
@@ -675,6 +803,15 @@ public sealed class OrdersClient : IOrdersClient
             400 => new OrdersPlaceResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
             _ => new OrdersPlaceResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
         };
+    }
+
+    public global::System.Uri PlaceUrl()
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.PlaceTarget());
+
+    private string PlaceTarget()
+    {
+        var path = "orders";
+        return path;
     }
 
     private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()
@@ -755,16 +892,34 @@ public interface IPingClient
 {
     /// <summary>A catch-all placeholder: echoes the rest of the path. The client keeps the / between its segments and encodes each segment.</summary>
     global::System.Threading.Tasks.Task<CrossProjectPing> EchoAsync(string rest, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="EchoAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri EchoUrl(string rest);
     /// <summary>The same enum value in each wire form the server can produce (see `PingController.EnumWire`). An ActionResult, so the MVC formatter writes it with the AddJsonOptions settings.</summary>
     global::System.Threading.Tasks.Task<EnumWire> EnumWireAsync(global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="EnumWireAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri EnumWireUrl();
     /// <summary>A bodyless single-response action: 204 for known, 404 otherwise. The generated TypeScript method must throw on the 404 rather than return as if it succeeded.</summary>
     global::System.Threading.Tasks.Task<object?> ForgetAsync(string id, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="ForgetAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri ForgetUrl(string id);
     /// <summary>An optional placeholder: echoes its value, or none when the client leaves the segment out.</summary>
     global::System.Threading.Tasks.Task<CrossProjectPing> MaybeAsync(string? id = null, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="MaybeAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri MaybeUrl(string? id = null);
     /// <summary>Returns a cross-project DTO to verify owned-assembly extraction.</summary>
     global::System.Threading.Tasks.Task<CrossProjectPing> PingAsync(global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="PingAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri PingUrl();
     /// <summary>An absolute action route: the leading / replaces the controller's ping prefix, so this is served at /ping-root, not /ping/ping-root.</summary>
     global::System.Threading.Tasks.Task<CrossProjectPing> PingRootAsync(global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="PingRootAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri PingRootUrl();
 }
 
 public sealed class PingClient : IPingClient
@@ -787,9 +942,7 @@ public sealed class PingClient : IPingClient
 
     public async global::System.Threading.Tasks.Task<CrossProjectPing> EchoAsync(string rest, global::System.Threading.CancellationToken ct = default)
     {
-        var __seg_rest = string.Join("/", global::System.Linq.Enumerable.Select(PathRest(rest, "rest").Split('/'), __s => global::System.Uri.EscapeDataString(__s)));
-        var path = $"ping/echo/{__seg_rest}";
-        var url = path;
+        var url = this.EchoTarget(rest);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -802,10 +955,19 @@ public sealed class PingClient : IPingClient
             ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
     }
 
+    public global::System.Uri EchoUrl(string rest)
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.EchoTarget(rest));
+
+    private string EchoTarget(string rest)
+    {
+        var __seg_rest = string.Join("/", global::System.Linq.Enumerable.Select(PathRest(rest, "rest").Split('/'), __s => global::System.Uri.EscapeDataString(__s)));
+        var path = $"ping/echo/{__seg_rest}";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<EnumWire> EnumWireAsync(global::System.Threading.CancellationToken ct = default)
     {
-        var path = "ping/enum-wire";
-        var url = path;
+        var url = this.EnumWireTarget();
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -818,11 +980,18 @@ public sealed class PingClient : IPingClient
             ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
     }
 
+    public global::System.Uri EnumWireUrl()
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.EnumWireTarget());
+
+    private string EnumWireTarget()
+    {
+        var path = "ping/enum-wire";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<object?> ForgetAsync(string id, global::System.Threading.CancellationToken ct = default)
     {
-        var __seg_id = global::System.Uri.EscapeDataString(PathSegment(id, "id"));
-        var path = $"ping/{__seg_id}";
-        var url = path;
+        var url = this.ForgetTarget(id);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Delete, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -832,11 +1001,19 @@ public sealed class PingClient : IPingClient
         return await ReadUntypedAsync(response, lenient: false, ct).ConfigureAwait(false);
     }
 
+    public global::System.Uri ForgetUrl(string id)
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.ForgetTarget(id));
+
+    private string ForgetTarget(string id)
+    {
+        var __seg_id = global::System.Uri.EscapeDataString(PathSegment(id, "id"));
+        var path = $"ping/{__seg_id}";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<CrossProjectPing> MaybeAsync(string? id = null, global::System.Threading.CancellationToken ct = default)
     {
-        var __seg_id = string.IsNullOrEmpty(id) ? string.Empty : "/" + global::System.Uri.EscapeDataString(PathSegment(id, "id"));
-        var path = $"ping/maybe{__seg_id}";
-        var url = path;
+        var url = this.MaybeTarget(id);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -847,12 +1024,21 @@ public sealed class PingClient : IPingClient
         var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
         return await global::System.Text.Json.JsonSerializer.DeserializeAsync<CrossProjectPing>(stream, _json, ct).ConfigureAwait(false)
             ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+    }
+
+    public global::System.Uri MaybeUrl(string? id = null)
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.MaybeTarget(id));
+
+    private string MaybeTarget(string? id = null)
+    {
+        var __seg_id = string.IsNullOrEmpty(id) ? string.Empty : "/" + global::System.Uri.EscapeDataString(PathSegment(id, "id"));
+        var path = $"ping/maybe{__seg_id}";
+        return path;
     }
 
     public async global::System.Threading.Tasks.Task<CrossProjectPing> PingAsync(global::System.Threading.CancellationToken ct = default)
     {
-        var path = "ping";
-        var url = path;
+        var url = this.PingTarget();
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -865,10 +1051,18 @@ public sealed class PingClient : IPingClient
             ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
     }
 
+    public global::System.Uri PingUrl()
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.PingTarget());
+
+    private string PingTarget()
+    {
+        var path = "ping";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<CrossProjectPing> PingRootAsync(global::System.Threading.CancellationToken ct = default)
     {
-        var path = "ping-root";
-        var url = path;
+        var url = this.PingRootTarget();
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -879,6 +1073,15 @@ public sealed class PingClient : IPingClient
         var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
         return await global::System.Text.Json.JsonSerializer.DeserializeAsync<CrossProjectPing>(stream, _json, ct).ConfigureAwait(false)
             ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+    }
+
+    public global::System.Uri PingRootUrl()
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.PingRootTarget());
+
+    private string PingRootTarget()
+    {
+        var path = "ping-root";
+        return path;
     }
 
     private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()
@@ -1015,7 +1218,13 @@ public sealed class PingClient : IPingClient
 public interface IRestaurantsClient
 {
     global::System.Threading.Tasks.Task<RestaurantDetails> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="GetAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri GetUrl(global::System.Guid id);
     global::System.Threading.Tasks.Task<Page<RestaurantSummary>> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default);
+    /// <summary>The URL that <see cref="ListAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
+    /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
+    global::System.Uri ListUrl(int? pageSize = null, string? cursor = null);
 }
 
 public sealed class RestaurantsClient : IRestaurantsClient
@@ -1038,9 +1247,7 @@ public sealed class RestaurantsClient : IRestaurantsClient
 
     public async global::System.Threading.Tasks.Task<RestaurantDetails> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default)
     {
-        var __seg_id = global::System.Uri.EscapeDataString(id.ToString());
-        var path = $"restaurants/{__seg_id}";
-        var url = path;
+        var url = this.GetTarget(id);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -1053,15 +1260,19 @@ public sealed class RestaurantsClient : IRestaurantsClient
             ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
     }
 
+    public global::System.Uri GetUrl(global::System.Guid id)
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.GetTarget(id));
+
+    private string GetTarget(global::System.Guid id)
+    {
+        var __seg_id = global::System.Uri.EscapeDataString(id.ToString());
+        var path = $"restaurants/{__seg_id}";
+        return path;
+    }
+
     public async global::System.Threading.Tasks.Task<Page<RestaurantSummary>> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default)
     {
-        var path = "restaurants";
-        var query = new global::System.Collections.Generic.List<string>();
-        if (pageSize is not null)
-            query.Add("pageSize=" + global::System.Uri.EscapeDataString(pageSize.Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture)));
-        if (cursor is not null)
-            query.Add("cursor=" + global::System.Uri.EscapeDataString(cursor));
-        var url = query.Count > 0 ? path + "?" + string.Join("&", query) : path;
+        var url = this.ListTarget(pageSize, cursor);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
@@ -1072,6 +1283,20 @@ public sealed class RestaurantsClient : IRestaurantsClient
         var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
         return await global::System.Text.Json.JsonSerializer.DeserializeAsync<Page<RestaurantSummary>>(stream, _json, ct).ConfigureAwait(false)
             ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+    }
+
+    public global::System.Uri ListUrl(int? pageSize = null, string? cursor = null)
+        => global::SampleBackend.Client.Rest.RestRequests.Url(this._http, this._requests, this.ListTarget(pageSize, cursor));
+
+    private string ListTarget(int? pageSize = null, string? cursor = null)
+    {
+        var path = "restaurants";
+        var query = new global::System.Collections.Generic.List<string>();
+        if (pageSize is not null)
+            query.Add("pageSize=" + global::System.Uri.EscapeDataString(pageSize.Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture)));
+        if (cursor is not null)
+            query.Add("cursor=" + global::System.Uri.EscapeDataString(cursor));
+        return query.Count > 0 ? path + "?" + string.Join("&", query) : path;
     }
 
     private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()
@@ -1114,6 +1339,24 @@ internal sealed class RestRequests
             if (!string.IsNullOrEmpty(token))
                 request.Headers.Authorization = new global::System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
         }
+    }
+
+    /// <summary>
+    /// The URL of an operation, for its …Url method: absolute against the base address its
+    /// request goes to (the façade's, else that of the HttpClient), as it is resolved when
+    /// the request is sent; relative where there is none. A user name or a password of the
+    /// base address is left out: the request does not carry them in its URL either.
+    /// </summary>
+    public static global::System.Uri Url(global::System.Net.Http.HttpClient http, RestRequests? requests, string target)
+    {
+        var relative = new global::System.Uri(target, global::System.UriKind.Relative);
+        var baseAddress = requests?._baseAddress ?? http.BaseAddress;
+        if (baseAddress is null)
+            return relative;
+        var absolute = new global::System.Uri(baseAddress, relative);
+        return absolute.UserInfo.Length == 0
+            ? absolute
+            : new global::System.UriBuilder(absolute) { UserName = string.Empty, Password = string.Empty }.Uri;
     }
 }
 
