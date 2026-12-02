@@ -11,7 +11,13 @@ namespace SignWeave.Tests.Shared;
 /// </summary>
 internal static class TypeScriptCheck
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
+    /// <summary>
+    /// How long one run of Node may take before it counts as hung. It catches a hang, not a slow
+    /// run: the name matrices of Vue and React type-check several hundred programs in one run,
+    /// about a minute and a half alone, and more than two minutes while the other test projects
+    /// run beside them.
+    /// </summary>
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(10);
 
     private static readonly string Project = LocateProject();
 
