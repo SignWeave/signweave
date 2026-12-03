@@ -72,7 +72,8 @@ internal static class ContractsEmitter
 
         foreach (var union in model.Types.OfType<UnionType>())
         {
-            foreach (var variant in union.Variants)
+            // A base that lists itself is a variant of its own union, not its own base (#293).
+            foreach (var variant in union.Variants.Where(v => v.Target.Value != StripUnionSuffix(union.Id.Value)))
                 baseOfVariant.TryAdd(variant.Target.Value, StripUnionSuffix(union.Id.Value));
         }
 
@@ -176,12 +177,18 @@ internal static class ContractsEmitter
                 sb.Append(", IgnoreUnrecognizedTypeDiscriminators = true");
             sb.AppendLine(")]");
 
+            // A discriminator is a string, a number or none, as on the server (ADR 0042).
             foreach (var variant in union.Variants)
             {
                 sb.Append("[global::System.Text.Json.Serialization.JsonDerivedType(typeof(")
                   .Append(typeNames.Resolve(variant.Target))
-                  .Append("), ")
-                  .Append(CSharpLiteral.String(variant.Discriminator))
+                  .Append(')')
+                  .Append(variant.DiscriminatorKind switch
+                  {
+                      DiscriminatorKind.None => "",
+                      DiscriminatorKind.Integer => ", " + variant.Discriminator,
+                      _ => ", " + CSharpLiteral.String(variant.Discriminator),
+                  })
                   .AppendLine(")]");
             }
         }
@@ -189,8 +196,11 @@ internal static class ContractsEmitter
         var name = typeNames.Resolve(record.Id);
         // A polymorphic base is abstract where the backend's is: one that is not is a value of
         // its own, which the server writes without a discriminator (#67). Any other base stays
-        // instantiable but can't be sealed; every other record is sealed.
-        var modifier = unionByBaseId.ContainsKey(record.Id.Value) && record.IsAbstract ? "abstract "
+        // instantiable but can't be sealed; every other record is sealed. A base with a variant
+        // without a discriminator is not abstract: the serializer reads such a value, which has
+        // no discriminator, as the base, and an abstract one cannot be read (ADR 0042, SW4007).
+        var modifier = unionByBaseId.TryGetValue(record.Id.Value, out var ownUnion) && record.IsAbstract
+            && ownUnion.Variants.All(v => v.DiscriminatorKind != DiscriminatorKind.None) ? "abstract "
             : unionByBaseId.ContainsKey(record.Id.Value) ? ""
             : baseOfVariant.Values.Contains(record.Id.Value, StringComparer.Ordinal) ? ""
             : "sealed ";

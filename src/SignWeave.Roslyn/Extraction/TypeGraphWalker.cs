@@ -191,20 +191,75 @@ internal static class TypeGraphWalker
 
         // If polymorphic, also emit a UnionType (with a :union suffix on the id).
         var unionInfo = PolymorphismAnalyzer.Analyze(type, property => WireName(property, propertyNaming));
+
+        // A derived type of a generic base derives from one construction of it (IntBox : Box<int>),
+        // and a generic derived type is listed as one construction of it (Wrap<int>). The model
+        // has no place for either: a record's base and a union's variant are types without type
+        // arguments. The base stays a plain record, as it was before such a type was a union
+        // (#293, SW4008).
+        var genericVariants = unionInfo?.Variants
+            .Where(v => v.VariantType is INamedTypeSymbol { IsGenericType: true })
+            .Select(v => v.VariantType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat))
+            .ToList() ?? [];
+        if (unionInfo is not null && (type.TypeParameters.Length > 0 || genericVariants.Count > 0))
+        {
+            var why = type.TypeParameters.Length > 0
+                ? $"[JsonDerivedType] lists {string.Join(", ", unionInfo.Variants.Select(v => $"'{v.VariantType.Name}'"))} on a generic type. "
+                : $"[JsonDerivedType] lists the generic {(genericVariants.Count == 1 ? "type" : "types")} {string.Join(", ", genericVariants.Select(n => $"'{n}'"))}. ";
+            warnings?.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.GenericPolymorphicType,
+                type.ToDisplayString(),
+                why
+                + $"The client has '{type.Name}' as a plain record with its own fields: it reads a derived value as '{type.Name}', without the fields "
+                + "of the derived type, and sends a value without a discriminator, which the server reads as the base. "
+                + "To have the derived types in the client, declare them on a type that is not generic, and list only derived types that are not generic."));
+            unionInfo = null;
+        }
+
+        // An abstract base that lists itself is no variant: the serializer cannot create it, and
+        // refuses every value of the type (#293). Its derived types are the union; without any,
+        // the base stays a plain record.
+        if (unionInfo is not null && type.IsAbstract
+            && unionInfo.Variants.All(v => SymbolEqualityComparer.Default.Equals(v.VariantType, type)))
+        {
+            unionInfo = null;
+        }
+
         if (unionInfo is not null)
         {
             var variantMapping = new Dictionary<string, TypeId>(StringComparer.Ordinal);
             var variants = new List<UnionVariant>();
-            foreach (var variant in unionInfo.Variants)
+            foreach (var variant in unionInfo.Variants.Where(v => !type.IsAbstract || !SymbolEqualityComparer.Default.Equals(v.VariantType, type)))
             {
                 var variantId = registry.GetOrCreateId(variant.VariantType);
-                variantMapping[variant.Discriminator] = variantId;
+                if (variant.Kind != DiscriminatorKind.None)
+                    variantMapping.TryAdd(variant.Discriminator, variantId);
                 variants.Add(new UnionVariant
                 {
                     Target = variantId,
                     Discriminator = variant.Discriminator,
+                    DiscriminatorKind = variant.Kind,
                 });
                 Enqueue(variant.VariantType, queue, seenSymbols, compilation, ownedAssemblies);
+            }
+
+            // A variant without a discriminator is written with its own fields and read as the
+            // base (ADR 0042). The TypeScript family types each such shape; the .NET client has
+            // records and reads what its serializer reads, the base.
+            // The base listed without a discriminator is read as what it is.
+            var withoutDiscriminator = unionInfo.Variants
+                .Where(v => v.Kind == DiscriminatorKind.None && !SymbolEqualityComparer.Default.Equals(v.VariantType, type))
+                .Select(v => v.VariantType.Name)
+                .ToList();
+            if (withoutDiscriminator.Count > 0 && filter.RenamesProperties)
+            {
+                warnings?.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.VariantWithoutDiscriminator,
+                    type.ToDisplayString(),
+                    $"[JsonDerivedType] lists {string.Join(", ", withoutDiscriminator.Select(n => $"'{n}'"))} without a discriminator. The server writes such a value "
+                    + "with its own fields and no discriminator, and nothing in the JSON says its type: the dotnet client reads it as "
+                    + $"'{type.Name}', without the fields of the derived type. Give each derived type a discriminator, [JsonDerivedType(typeof({withoutDiscriminator[0]}), \"…\")], "
+                    + "to have the derived types in the client."));
             }
 
             var unionDef = new UnionType

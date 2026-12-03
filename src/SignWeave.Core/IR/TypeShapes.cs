@@ -215,6 +215,16 @@ public sealed class TypeShapes
             : field.MayBeOmittedByServer;
 
     /// <summary>
+    /// Whether the variant is one the server writes but does not read back (ADR 0042): a derived
+    /// type listed without a discriminator. The server reads such a value as the base, so the
+    /// variant is part of the union's response shape only. The base listed by itself is no such
+    /// variant: it is read as what it is.
+    /// </summary>
+    public static bool IsReadAsTheBase(UnionType union, UnionVariant variant)
+        => variant.DiscriminatorKind == DiscriminatorKind.None
+           && variant.Target.Value + UnionIdSuffix != union.Id.Value;
+
+    /// <summary>
     /// Whether the type a reference to <paramref name="id"/> means has a request shape that
     /// differs from its response shape and is used in both directions. The id of a polymorphic
     /// base means its union, as in a reference.
@@ -239,7 +249,7 @@ public sealed class TypeShapes
     {
         RecordType record => AllFields(record).Any(DiffersIn)
             || (record.AdditionalProperties is { } extra && RefersToTwoShapes(extra.ValueType)),
-        UnionType union => union.Variants.Any(v => HasTwoShapes(v.Target)),
+        UnionType union => union.Variants.Any(v => HasTwoShapes(v.Target) || IsReadAsTheBase(union, v)),
         AliasType alias => RefersToTwoShapes(alias.Target),
         _ => false,
     };

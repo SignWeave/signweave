@@ -75,7 +75,8 @@ internal static class SchemaEmitter
 
         foreach (var union in model.Types.OfType<UnionType>())
         {
-            foreach (var variant in union.Variants)
+            // A base that lists itself is a variant of its own union, not its own base (#293).
+            foreach (var variant in union.Variants.Where(v => v.Target.Value != StripUnionSuffix(union.Id.Value)))
                 baseOfVariant.TryAdd(variant.Target.Value, StripUnionSuffix(union.Id.Value));
         }
 
@@ -372,8 +373,18 @@ internal static class SchemaEmitter
         var name = typeNames.Resolve(union.Id, direction);
         var property = TsSyntax.Key(union.Discriminator.PropertyName);
 
+        // A discriminator is a string or a number on the wire; a variant listed without one is
+        // written with its own fields and no discriminator (ADR 0042). The server reads such a
+        // value as the base, so that variant is no arm of the request shape: the base, where it
+        // can be a value, is.
         var arms = union.Variants
-            .Select(variant => $"({{ {property}: {TsSyntax.Quoted(variant.Discriminator)} }} & {shapes.Arm(variant.Target, direction)})")
+            .Where(variant => direction != TypeDirections.Sent || !TypeShapes.IsReadAsTheBase(union, variant))
+            .Select(variant => variant.DiscriminatorKind switch
+            {
+                DiscriminatorKind.Integer => $"({{ {property}: {variant.Discriminator} }} & {shapes.Arm(variant.Target, direction)})",
+                DiscriminatorKind.None => $"({{ {property}?: undefined }} & {shapes.Arm(variant.Target, direction)})",
+                _ => $"({{ {property}: {TsSyntax.Quoted(variant.Discriminator)} }} & {shapes.Arm(variant.Target, direction)})",
+            })
             .ToList();
         var baseId = StripUnionSuffix(union.Id.Value);
         if (shapes.Record(baseId) is { } head
@@ -382,6 +393,10 @@ internal static class SchemaEmitter
         {
             arms.Add($"({{ {property}?: undefined }} & {shapes.Inline(head, direction)})");
         }
+
+        // An abstract base whose every variant lacks a discriminator: the server reads no value.
+        if (arms.Count == 0)
+            arms.Add("never");
 
         sb.Append("export type ").Append(name).Append(" =");
         for (var i = 0; i < arms.Count; i++)

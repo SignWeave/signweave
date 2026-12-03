@@ -5,9 +5,9 @@ using SignWeave.Roslyn.Extraction;
 namespace SignWeave.Roslyn.Analysis;
 
 /// <summary>
-/// Detects discriminated-union shape on a record (via System.Text.Json
-/// <c>[JsonPolymorphic]</c> + <c>[JsonDerivedType]</c>), and refuses a hierarchy the serializer
-/// refuses (ADR 0010, addendum).
+/// Detects discriminated-union shape on a record (via System.Text.Json <c>[JsonDerivedType]</c>,
+/// with or without <c>[JsonPolymorphic]</c>), and refuses a hierarchy the serializer refuses
+/// (ADR 0010, addendum; ADR 0042).
 /// </summary>
 /// <remarks>
 /// The discriminator property name belongs to the declared base: a variant that is polymorphic
@@ -21,13 +21,19 @@ internal static class PolymorphismAnalyzer
     private const string JsonDerivedTypeAttributeFullName = "System.Text.Json.Serialization.JsonDerivedTypeAttribute";
     private const string DefaultDiscriminatorPropertyName = "$type";
 
-    /// <summary>Whether the type declares <c>[JsonPolymorphic]</c> itself.</summary>
-    public static bool IsPolymorphic(INamedTypeSymbol type) => FindAttribute(type, JsonPolymorphicAttributeFullName) is not null;
+    /// <summary>
+    /// Whether the serializer treats the type as polymorphic: it declares <c>[JsonPolymorphic]</c>
+    /// or a <c>[JsonDerivedType]</c> itself. One <c>[JsonDerivedType]</c> is enough; the
+    /// discriminator property is then <c>$type</c> (ADR 0042).
+    /// </summary>
+    public static bool IsPolymorphic(INamedTypeSymbol type)
+        => FindAttribute(type, JsonPolymorphicAttributeFullName) is not null || FindAttribute(type, JsonDerivedTypeAttributeFullName) is not null;
 
     /// <summary>
-    /// If <paramref name="baseType"/> is the head of a JSON-polymorphic discriminated union,
-    /// returns the union shape. Returns <c>null</c> for types without <c>[JsonPolymorphic]</c>,
-    /// or with a polymorphic shape we don't model in v1 (e.g. integer discriminators).
+    /// If <paramref name="baseType"/> is the head of a JSON-polymorphic union, returns the union
+    /// shape. A type is one when it lists a derived type with <c>[JsonDerivedType]</c>, with or
+    /// without <c>[JsonPolymorphic]</c>; a variant's discriminator is a string, an integer, or
+    /// none (ADR 0042). Returns <c>null</c> for a type that lists no derived type.
     /// </summary>
     /// <param name="baseType">The type.</param>
     /// <param name="wireName">
@@ -35,56 +41,57 @@ internal static class PolymorphismAnalyzer
     /// that is named like a property; null to skip that check.
     /// </param>
     /// <exception cref="ExtractionException">
-    /// Thrown for a hierarchy the serializer refuses when it first meets the type: a derived type
-    /// that is not one of the base, a type or a discriminator listed twice, a discriminator named
-    /// like a property.
+    /// Thrown for a hierarchy the serializer refuses when it first meets the type: a listed type
+    /// that is neither the base nor derived from it, a type or a discriminator listed twice, a
+    /// discriminator named like a property.
     /// </exception>
     public static UnionInfo? Analyze(INamedTypeSymbol baseType, Func<IPropertySymbol, string>? wireName = null)
     {
+        // [JsonPolymorphic] is optional: without it the property is "$type" (ADR 0042).
         var basePolymorphicAttr = FindAttribute(baseType, JsonPolymorphicAttributeFullName);
-        if (basePolymorphicAttr is null)
-            return null;
-
-        var baseDiscriminatorPropertyName = ReadNamed<string>(basePolymorphicAttr, "TypeDiscriminatorPropertyName")
+        var baseDiscriminatorPropertyName = (basePolymorphicAttr is null ? null : ReadNamed<string>(basePolymorphicAttr, "TypeDiscriminatorPropertyName"))
             ?? DefaultDiscriminatorPropertyName;
 
         var variants = new List<UnionVariantInfo>();
         var types = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-        var discriminators = new HashSet<string>(StringComparer.Ordinal);
+        var discriminators = new HashSet<(DiscriminatorKind, string)>();
         foreach (var attr in baseType.GetAttributes())
         {
             if (attr.AttributeClass?.ToDisplayString() != JsonDerivedTypeAttributeFullName)
                 continue;
 
-            // Constructor signatures we care about:
-            //   (Type derivedType, string typeDiscriminator)
-            //   (Type derivedType, int typeDiscriminator)   -- not modelled in v1
-            //   (Type derivedType)                          -- bare; not modelled
-            if (attr.ConstructorArguments.Length < 2)
+            // The constructors: (Type), (Type, string) and (Type, int).
+            if (attr.ConstructorArguments.Length < 1 || attr.ConstructorArguments[0].Value is not INamedTypeSymbol derivedType)
                 continue;
 
-            if (attr.ConstructorArguments[0].Value is not INamedTypeSymbol derivedType)
-                continue;
-
-            if (attr.ConstructorArguments[1].Value is not string discriminator)
-                continue;   // skip integer discriminators in v1
+            var (kind, discriminator) = attr.ConstructorArguments.Length < 2
+                ? (DiscriminatorKind.None, string.Empty)
+                : attr.ConstructorArguments[1].Value switch
+                {
+                    string text => (DiscriminatorKind.String, text),
+                    int number => (DiscriminatorKind.Integer, number.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    _ => (DiscriminatorKind.None, string.Empty),
+                };
 
             // What the serializer refuses with an InvalidOperationException when it first
             // serializes the base: the application cannot send or receive such a type at all.
-            if (!DerivesFrom(derivedType, baseType))
+            // The base itself is a type it accepts: a value of the base is then written with its
+            // discriminator, and read back as the base (#293).
+            if (!SymbolEqualityComparer.Default.Equals(derivedType, baseType) && !DerivesFrom(derivedType, baseType))
                 throw Refused(baseType, $"lists '{derivedType.ToDisplayString()}', which does not derive from it");
             if (!types.Add(derivedType))
                 throw Refused(baseType, $"lists '{derivedType.ToDisplayString()}' twice");
-            if (!discriminators.Add(discriminator))
+            if (kind != DiscriminatorKind.None && !discriminators.Add((kind, discriminator)))
                 throw Refused(baseType, $"has the discriminator '{discriminator}' twice");
 
-            variants.Add(new UnionVariantInfo(derivedType, discriminator));
+            variants.Add(new UnionVariantInfo(derivedType, discriminator) { Kind = kind });
         }
 
         if (variants.Count == 0)
             return null;
 
-        if (wireName is not null)
+        // The serializer writes the property only for a variant that has a discriminator.
+        if (wireName is not null && variants.Any(v => v.Kind != DiscriminatorKind.None))
         {
             foreach (var type in variants.Select(v => v.VariantType).Prepend(baseType))
             {
@@ -98,13 +105,13 @@ internal static class PolymorphismAnalyzer
 
         return new UnionInfo(baseDiscriminatorPropertyName, variants)
         {
-            UnknownDerivedTypes = ReadNamed<int?>(basePolymorphicAttr, "UnknownDerivedTypeHandling") switch
+            UnknownDerivedTypes = (basePolymorphicAttr is null ? null : ReadNamed<int?>(basePolymorphicAttr, "UnknownDerivedTypeHandling")) switch
             {
                 1 => UnknownDerivedTypeHandling.FallBackToBaseType,
                 2 => UnknownDerivedTypeHandling.FallBackToNearestAncestor,
                 _ => UnknownDerivedTypeHandling.FailSerialization,
             },
-            IgnoresUnrecognizedDiscriminators = ReadNamed<bool?>(basePolymorphicAttr, "IgnoreUnrecognizedTypeDiscriminators") ?? false,
+            IgnoresUnrecognizedDiscriminators = (basePolymorphicAttr is null ? null : ReadNamed<bool?>(basePolymorphicAttr, "IgnoreUnrecognizedTypeDiscriminators")) ?? false,
         };
     }
 
@@ -172,6 +179,12 @@ internal sealed record UnionInfo(
     public bool IgnoresUnrecognizedDiscriminators { get; init; }
 }
 
+/// <param name="VariantType">The derived type.</param>
+/// <param name="Discriminator">Its discriminator as text: the string, or the digits of an integer; empty for none.</param>
 internal sealed record UnionVariantInfo(
     INamedTypeSymbol VariantType,
-    string Discriminator);
+    string Discriminator)
+{
+    /// <summary>What the discriminator is on the wire.</summary>
+    public DiscriminatorKind Kind { get; init; }
+}

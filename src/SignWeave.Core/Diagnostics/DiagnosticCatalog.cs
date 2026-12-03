@@ -177,6 +177,12 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor EnumMemberNotSafeInteger =
         new("SW4006", "An integer enum has a member beyond the integers JavaScript has exactly");
 
+    public static readonly DiagnosticDescriptor VariantWithoutDiscriminator =
+        new("SW4007", "A polymorphic type lists a derived type without a discriminator; the dotnet client reads such a value as the base");
+
+    public static readonly DiagnosticDescriptor GenericPolymorphicType =
+        new("SW4008", "A generic type lists derived types, or a type lists a generic derived type; the client has it as a plain record, without its derived types");
+
     public static readonly DiagnosticDescriptor UnknownConfigKey =
         new("SW5001", "Unknown key in signweave.yaml");
 

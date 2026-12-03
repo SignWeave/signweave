@@ -324,7 +324,10 @@ public sealed record DiscriminatorStrategy
     /// <summary>Property name carrying the discriminator, e.g. <c>"$type"</c>.</summary>
     public required string PropertyName { get; init; }
 
-    /// <summary>Maps wire discriminator string to the variant type id.</summary>
+    /// <summary>
+    /// Maps a discriminator's text to the variant type id, for the variants that have one
+    /// (<see cref="UnionVariant.DiscriminatorKind"/>); a number by its digits.
+    /// </summary>
     public required IReadOnlyDictionary<string, TypeId> Mapping { get; init; }
 
     /// <summary>
@@ -359,5 +362,29 @@ public sealed record UnionVariant
 {
     public required TypeId Target { get; init; }
 
+    /// <summary>
+    /// The variant's discriminator as text: the string, or the digits of an integer
+    /// (<see cref="DiscriminatorKind"/>); empty for a variant without one.
+    /// </summary>
     public required string Discriminator { get; init; }
+
+    /// <summary>
+    /// What the discriminator is on the wire (ADR 0042): a JSON string (<c>"$type":"cat"</c>), a
+    /// JSON number (<c>"$type":1</c>), or nothing: a variant listed without a discriminator is
+    /// written with its own fields and no discriminator, and read as the base.
+    /// </summary>
+    public DiscriminatorKind DiscriminatorKind { get; init; }
+}
+
+/// <summary>What a variant's discriminator is on the wire (<c>[JsonDerivedType]</c>'s second argument).</summary>
+public enum DiscriminatorKind
+{
+    /// <summary><c>[JsonDerivedType(typeof(Cat), "cat")]</c>: a JSON string.</summary>
+    String,
+
+    /// <summary><c>[JsonDerivedType(typeof(Cat), 1)]</c>: a JSON number.</summary>
+    Integer,
+
+    /// <summary><c>[JsonDerivedType(typeof(Cat))]</c>: none. The value is written without one and read as the base.</summary>
+    None,
 }

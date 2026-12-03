@@ -289,6 +289,7 @@ internal static class JsonOptionsDetector
             else if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "TypeInfoResolver" })
             {
                 ReportStringEnumContexts(assignment.Right, semanticModel, findings);
+                ReportModifiers(assignment.Right, findings);
             }
         }
 
@@ -307,6 +308,7 @@ internal static class JsonOptionsDetector
             if (addMember.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "TypeInfoResolverChain" })
             {
                 ReportStringEnumContexts(arguments[^1].Expression, semanticModel, findings);
+                ReportModifiers(arguments[^1].Expression, findings);
                 continue;
             }
 
@@ -484,6 +486,27 @@ internal static class JsonOptionsDetector
                 + "enums are typed as numbers. Put [JsonConverter(typeof(JsonStringEnumConverter<TEnum>))] on the enums, or set "
                 + "serialization.rest.enumNaming in signweave.yaml if every enum is a string."));
         }
+    }
+
+    /// <summary>
+    /// Reports a resolver with modifiers (<c>new DefaultJsonTypeInfoResolver { Modifiers = { … } }</c>,
+    /// <c>….WithAddedModifier(…)</c>). A modifier is code that can change any contract at run time:
+    /// add polymorphism, rename, add or drop members (ADR 0042). What it does is not read.
+    /// </summary>
+    private static void ReportModifiers(ExpressionSyntax resolver, SurfaceFindings findings)
+    {
+        if (!resolver.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
+            .Any(n => n.Identifier.ValueText is "Modifiers" or "WithAddedModifier"))
+        {
+            return;
+        }
+
+        findings.Unread.Add(new SignWeaveDiagnostic(
+            DiagnosticCatalog.JsonSettingUnread,
+            "serialization.rest",
+            $"The JSON options take type information from a resolver with modifiers: '{resolver}'. A modifier can change any type's contract "
+            + "at run time (make a type polymorphic, rename, add or drop members), and what it does is not read: the client's types follow the "
+            + "attributes and the options alone. Use attributes such as [JsonDerivedType] and [JsonPropertyName] where the client should know."));
     }
 
     /// <summary>

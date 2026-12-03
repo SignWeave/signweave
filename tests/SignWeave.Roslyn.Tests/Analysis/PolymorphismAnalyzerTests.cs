@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using SignWeave.Core.IR;
 using SignWeave.Roslyn.Analysis;
 using SignWeave.Roslyn.Extraction;
 using SignWeave.Roslyn.Tests.Fixtures;
@@ -81,27 +82,90 @@ public sealed class PolymorphismAnalyzerTests
     }
 
     [Fact]
-    public void Skips_Variants_With_Integer_Discriminators()
+    public void Reads_String_Integer_And_Missing_Discriminators()
     {
-        // Integer-discriminator variants are not modelled in v1; mixing them
-        // with string ones means we only collect the string ones.
+        // ADR 0042: the serializer writes an integer discriminator as a number, and a variant
+        // listed without one with its own fields and no discriminator.
         var symbol = LoadType("""
             using System.Text.Json.Serialization;
 
             [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
             [JsonDerivedType(typeof(StringVariant), "s")]
             [JsonDerivedType(typeof(IntVariant), 42)]
+            [JsonDerivedType(typeof(PlainVariant))]
             public abstract record Mixed;
 
             public sealed record StringVariant : Mixed;
             public sealed record IntVariant : Mixed;
+            public sealed record PlainVariant : Mixed;
             """);
 
         var result = PolymorphismAnalyzer.Analyze(symbol);
 
         Assert.NotNull(result);
-        Assert.Single(result!.Variants);
-        Assert.Equal("StringVariant", result.Variants[0].VariantType.Name);
+        Assert.Collection(result!.Variants,
+            v => Assert.Equal(("StringVariant", "s", DiscriminatorKind.String), (v.VariantType.Name, v.Discriminator, v.Kind)),
+            v => Assert.Equal(("IntVariant", "42", DiscriminatorKind.Integer), (v.VariantType.Name, v.Discriminator, v.Kind)),
+            v => Assert.Equal(("PlainVariant", "", DiscriminatorKind.None), (v.VariantType.Name, v.Discriminator, v.Kind)));
+    }
+
+    [Fact]
+    public void A_Derived_Type_Without_JsonPolymorphic_Makes_The_Type_Polymorphic_With_Dollar_Type()
+    {
+        // ADR 0042: measured; the serializer writes "$type" without [JsonPolymorphic].
+        var symbol = LoadType("""
+            using System.Text.Json.Serialization;
+
+            [JsonDerivedType(typeof(Cat), "cat")]
+            public class Base { public string Name { get; set; } = ""; }
+
+            public sealed class Cat : Base { public int Lives { get; set; } }
+            """);
+
+        Assert.True(PolymorphismAnalyzer.IsPolymorphic(symbol));
+        var result = PolymorphismAnalyzer.Analyze(symbol);
+
+        Assert.Equal("$type", result!.DiscriminatorPropertyName);
+        Assert.Equal(("Cat", "cat"), (Assert.Single(result.Variants).VariantType.Name, result.Variants[0].Discriminator));
+    }
+
+    [Fact]
+    public void The_Same_Text_As_String_And_As_Integer_Is_Not_A_Duplicate()
+    {
+        // The serializer tells "1" and 1 apart (measured: a string "1" does not read an int 1).
+        var symbol = LoadType("""
+            using System.Text.Json.Serialization;
+
+            [JsonDerivedType(typeof(A), "1")]
+            [JsonDerivedType(typeof(B), 1)]
+            [JsonDerivedType(typeof(C))]
+            [JsonDerivedType(typeof(D))]
+            public abstract record Base;
+
+            public sealed record A : Base;
+            public sealed record B : Base;
+            public sealed record C : Base;
+            public sealed record D : Base;
+            """);
+
+        Assert.Equal(4, PolymorphismAnalyzer.Analyze(symbol)!.Variants.Count);
+    }
+
+    [Fact]
+    public void Refuses_An_Integer_Discriminator_Listed_Twice()
+    {
+        var symbol = LoadType("""
+            using System.Text.Json.Serialization;
+
+            [JsonDerivedType(typeof(A), 1)]
+            [JsonDerivedType(typeof(B), 1)]
+            public abstract record Base;
+
+            public sealed record A : Base;
+            public sealed record B : Base;
+            """);
+
+        Assert.Contains("discriminator '1' twice", Assert.Throws<ExtractionException>(() => PolymorphismAnalyzer.Analyze(symbol)).Message);
     }
 
     [Fact]
@@ -146,6 +210,28 @@ public sealed class PolymorphismAnalyzerTests
 
         Assert.Equal(SignWeave.Core.IR.UnknownDerivedTypeHandling.FallBackToNearestAncestor, result.UnknownDerivedTypes);
         Assert.True(result.IgnoresUnrecognizedDiscriminators);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("[JsonPolymorphic]")]
+    public void A_Base_That_Lists_Itself_Is_A_Variant_Of_Its_Own_Union(string polymorphic)
+    {
+        // #293: the serializer accepts it, and writes the base with its own discriminator.
+        var symbol = LoadType($$"""
+            using System.Text.Json.Serialization;
+
+            {{polymorphic}}
+            [JsonDerivedType(typeof(Base), "base")]
+            [JsonDerivedType(typeof(Leaf), "leaf")]
+            public record Base;
+
+            public sealed record Leaf : Base;
+            """);
+
+        var result = PolymorphismAnalyzer.Analyze(symbol)!;
+
+        Assert.Equal(["Base base", "Leaf leaf"], result.Variants.Select(v => $"{v.VariantType.Name} {v.Discriminator}"));
     }
 
     [Theory]
