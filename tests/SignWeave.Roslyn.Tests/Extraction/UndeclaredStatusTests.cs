@@ -112,14 +112,128 @@ public sealed class UndeclaredStatusTests
         Assert.Empty(Warnings(AnswersCreated, baseAttributes: "[ProducesResponseType(201)]"));
     }
 
+    // Typed by its return type, with no response metadata of its own, so a convention may apply to it.
+    private const string ConventionalCreate = "[HttpPost] public ActionResult<Item> Create(Item item) => CreatedAtAction(nameof(Create), item);";
+
     [Theory]
-    // API conventions may declare the status, and SignWeave does not read them.
+    // API conventions may declare the status, and SignWeave does not read them: the warning says so.
     [InlineData("[ApiConventionMethod(typeof(DefaultApiConventions), nameof(DefaultApiConventions.Post))] ", "", "", "")]
     [InlineData("", ", ApiConventionType(typeof(DefaultApiConventions))", "", "")]
     [InlineData("", "", "[ApiConventionType(typeof(DefaultApiConventions))]", "")]
     [InlineData("", "", "", "[assembly: ApiConventionType(typeof(DefaultApiConventions))]")]
-    public void An_Action_Under_Api_Conventions_Does_Not_Warn(string actionAttributes, string controllerAttributes, string baseAttributes, string assemblyAttributes)
-        => Assert.Empty(Warnings(actionAttributes + AnswersCreated, controllerAttributes, baseAttributes, assemblyAttributes: assemblyAttributes));
+    public void An_Action_Under_Api_Conventions_Warns_With_The_Convention_Text(string actionAttributes, string controllerAttributes, string baseAttributes, string assemblyAttributes)
+    {
+        var warning = Assert.Single(Warnings(actionAttributes + ConventionalCreate, controllerAttributes, baseAttributes, assemblyAttributes: assemblyAttributes));
+
+        Assert.Equal(
+            "The action returns CreatedAtAction(…), which answers status 201, but the generated client has no 201 for it. "
+            + "An API convention ([ApiConventionType], [ApiConventionMethod]) may declare the status, and SignWeave does not read conventions. "
+            + "The generated clients take it as a response they do not expect: TypeScript as the catch-all arm, for which ok() throws; "
+            + ".NET as Unexpected, or as the declared success where the method returns the body itself. "
+            + "Declare the status on the action, together with its other statuses, since an annotation there replaces the convention for it: "
+            + "[ProducesResponseType(typeof(Item), 201)].",
+            warning.Message);
+    }
+
+    [Fact]
+    public void Without_Conventions_The_Text_Is_Unchanged()
+    {
+        var warning = Assert.Single(Warnings(ConventionalCreate));
+
+        Assert.Equal(
+            "The action returns CreatedAtAction(…), which answers status 201, but the operation declares no 201. "
+            + "The generated clients take it as a response they do not expect: TypeScript as the catch-all arm, for which ok() throws; "
+            + ".NET as Unexpected, or as the declared success where the method returns the body itself. "
+            + "Declare the status with a return type that has it (Results<…> with TypedResults), or with [ProducesResponseType(typeof(Item), 201)].",
+            warning.Message);
+    }
+
+    private const string ConventionOnController = ", ApiConventionType(typeof(DefaultApiConventions))";
+
+    [Fact]
+    public void A_Convention_Controller_Whose_Action_Declares_The_Status_Does_Not_Warn()
+    {
+        Assert.Empty(Warnings("[ProducesResponseType<Item>(201)] " + ConventionalCreate, ConventionOnController));
+        Assert.Empty(Warnings("[ProducesResponseType<Item>(201), ApiConventionMethod(typeof(DefaultApiConventions), nameof(DefaultApiConventions.Post))] " + ConventionalCreate));
+    }
+
+    [Theory]
+    // ApiExplorer applies no convention to an action with response metadata of its own, on the
+    // action, the controller or a base class: then the operation's arms are all there is.
+    [InlineData("[ProducesResponseType(404)] ", "", "")]
+    [InlineData("[Produces(typeof(Item))] ", "", "")]
+    [InlineData("", ", ProducesResponseType(404)", "")]
+    [InlineData("", "", "[ProducesResponseType(404)]")]
+    public void Own_Response_Metadata_Replaces_The_Convention_And_Keeps_The_Normal_Text(string actionAttributes, string controllerAttributes, string baseAttributes)
+    {
+        var warning = Assert.Single(Warnings(actionAttributes + ConventionalCreate, ConventionOnController + controllerAttributes, baseAttributes));
+
+        Assert.Contains("but the operation declares no 201", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    // A [Produces] without a type, also of a class derived from it, is no response metadata that
+    // replaces the convention.
+    [InlineData("[Produces(\"application/json\")] ")]
+    [InlineData("[JsonOnly] ")]
+    public void A_Produces_Without_A_Type_Leaves_The_Convention_In_Force(string actionAttributes)
+    {
+        var warning = Assert.Single(Warnings(actionAttributes + ConventionalCreate, ConventionOnController));
+
+        Assert.Contains("SignWeave does not read conventions", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_Produces_With_A_Type_As_A_Named_Argument_Replaces_The_Convention()
+    {
+        var warning = Assert.Single(Warnings("[Produces(\"application/json\", Type = typeof(Item))] " + ConventionalCreate, ConventionOnController));
+
+        Assert.Contains("but the operation declares no 201", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    // The framework applies conventions only to an [ApiController].
+    [InlineData(", ApiConventionType(typeof(DefaultApiConventions))", "")]
+    [InlineData("", "[assembly: ApiConventionType(typeof(DefaultApiConventions))]")]
+    public void A_Controller_Without_ApiController_Gets_The_Normal_Text(string controllerAttributes, string assemblyAttributes)
+    {
+        var warning = Assert.Single(Warnings(ConventionalCreate, controllerAttributes, assemblyAttributes: assemblyAttributes, apiController: false));
+
+        Assert.Contains("but the operation declares no 201", warning.Message, StringComparison.Ordinal);
+    }
+
+    private const string OverridingCreate = "[HttpPost] public override ActionResult<Item> Create(Item item) => CreatedAtAction(nameof(Create), item);";
+
+    [Fact]
+    public void A_Convention_On_An_Overridden_Method_Is_Inherited()
+    {
+        var warning = Assert.Single(Warnings(
+            OverridingCreate,
+            baseMembers: "[ApiConventionMethod(typeof(DefaultApiConventions), nameof(DefaultApiConventions.Post))] public virtual ActionResult<Item> Create(Item item) => Ok(item);"));
+
+        Assert.Contains("SignWeave does not read conventions", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Response_Metadata_On_An_Overridden_Method_Replaces_The_Convention()
+    {
+        var warning = Assert.Single(Warnings(
+            OverridingCreate,
+            ConventionOnController,
+            baseMembers: "[ProducesResponseType(404)] public virtual ActionResult<Item> Create(Item item) => Ok(item);"));
+
+        Assert.Contains("but the operation declares no 201", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_Suggested_Annotation_Under_A_Convention_Compiles_And_Ends_The_Warning()
+    {
+        var warning = Assert.Single(Warnings(ConventionalCreate, ConventionOnController));
+        Assert.EndsWith(": [ProducesResponseType(typeof(Item), 201)].", warning.Message, StringComparison.Ordinal);
+
+        // Extract fails on a compiler error, so this compiles the suggestion as well.
+        Assert.Empty(Warnings("[ProducesResponseType(typeof(Item), 201)] " + ConventionalCreate, ConventionOnController));
+    }
 
     [Fact]
     public void A_Partial_Action_Is_Read_In_The_Part_That_Has_Its_Body()
@@ -210,8 +324,8 @@ public sealed class UndeclaredStatusTests
     }
 
     private static List<SignWeaveDiagnostic> Warnings(
-        string action, string controllerAttributes = "", string baseAttributes = "", string baseMembers = "", string assemblyAttributes = "", string genericMembers = "")
-        => Extract(action, controllerAttributes, baseAttributes, baseMembers, assemblyAttributes, genericMembers)
+        string action, string controllerAttributes = "", string baseAttributes = "", string baseMembers = "", string assemblyAttributes = "", string genericMembers = "", bool apiController = true)
+        => Extract(action, controllerAttributes, baseAttributes, baseMembers, assemblyAttributes, genericMembers, apiController)
             .Diagnostics.Where(d => d.Code == "SW2024").ToList();
 
     /// <param name="action">The members of the controller: the action.</param>
@@ -220,8 +334,9 @@ public sealed class UndeclaredStatusTests
     /// <param name="baseMembers">More members of the controller's base class.</param>
     /// <param name="assemblyAttributes">Attributes of the assembly.</param>
     /// <param name="genericMembers">The members of a generic base class, of a second controller that closes it with <c>Outer</c>; no such controller where empty.</param>
+    /// <param name="apiController">Whether the controller has <c>[ApiController]</c>.</param>
     private static ExtractionResult Extract(
-        string action, string controllerAttributes = "", string baseAttributes = "", string baseMembers = "", string assemblyAttributes = "", string genericMembers = "")
+        string action, string controllerAttributes = "", string baseAttributes = "", string baseMembers = "", string assemblyAttributes = "", string genericMembers = "", bool apiController = true)
     {
         var generic = genericMembers.Length == 0 ? "" : $$"""
             public abstract class GenericBase<T> : ControllerBase where T : new()
@@ -249,6 +364,11 @@ public sealed class UndeclaredStatusTests
 
             public sealed record Item(int Id);
 
+            public sealed class JsonOnlyAttribute : ProducesAttribute
+            {
+                public JsonOnlyAttribute() : base("application/json") { }
+            }
+
             public sealed class Outer
             {
                 public sealed record Inner(int X);
@@ -262,7 +382,7 @@ public sealed class UndeclaredStatusTests
                 {{baseMembers}}
             }
 
-            [ApiController, Route("items"){{controllerAttributes}}]
+            [{{(apiController ? "ApiController, " : "")}}Route("items"){{controllerAttributes}}]
             public sealed partial class ItemsController : BaseController
             {
                 {{action}}

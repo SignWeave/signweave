@@ -1086,8 +1086,8 @@ internal static class RestExtractor
                 + $"otherwise declare the statuses with [ProducesResponseType<{bodyName}>(…)].");
         }
 
-        if (models is not null && !UsesApiConventions(method, controller))
-            ReportUndeclaredStatuses(method, responses, models, report);
+        if (models is not null)
+            ReportUndeclaredStatuses(method, responses, models, isApiController && MayUseApiConventions(method, controller), report);
 
         var operation = new RestOperation
         {
@@ -1145,11 +1145,15 @@ internal static class RestExtractor
     /// operation has no arm for (#298, SW2024). An arm from any source counts: the return type, an
     /// annotation, a global or an authorization arm. So does the 204 that a 200 arm whose body may
     /// be null takes (#246). The success of an action that says nothing about it takes every 2xx
-    /// (ADR 0040), so no 2xx is reported for it.
+    /// (ADR 0040), so no 2xx is reported for it. Where an API convention may declare the status
+    /// (<paramref name="underConventions"/>), the message says so: SignWeave does not read
+    /// conventions, so the generated clients lack the status all the same.
     /// </summary>
     private static void ReportUndeclaredStatuses(
-        IMethodSymbol method, IReadOnlyList<RestResponse> responses, SemanticModels models, Action<SignWeaveDescriptor, string>? report)
+        IMethodSymbol method, IReadOnlyList<RestResponse> responses, SemanticModels models, bool underConventions, Action<SignWeaveDescriptor, string>? report)
     {
+        const string clientsText = "The generated clients take it as a response they do not expect: TypeScript as the catch-all arm, for which ok() throws; "
+            + ".NET as Unexpected, or as the declared success where the method returns the body itself. ";
         var anySuccess = responses.Any(r => r.TakesAnySuccessStatus);
         var nullTakes204 = responses.Any(r => r.StatusCode == 200 && r.IsBodyNullable && r.BodyTypes.Count > 0);
         var reported = new HashSet<int>();
@@ -1167,25 +1171,69 @@ internal static class RestExtractor
                 : $"[ProducesResponseType({answer.Status})]";
             report?.Invoke(
                 DiagnosticCatalog.UndeclaredStatusAnswered,
-                $"The action returns {answer.Call}, which answers status {answer.Status}, but the operation declares no {answer.Status}. "
-                + "The generated clients take it as a response they do not expect: TypeScript as the catch-all arm, for which ok() throws; "
-                + ".NET as Unexpected, or as the declared success where the method returns the body itself. "
-                + $"Declare the status with a return type that has it (Results<…> with TypedResults), or with {annotation}.");
+                underConventions
+                    ? $"The action returns {answer.Call}, which answers status {answer.Status}, but the generated client has no {answer.Status} for it. "
+                        + "An API convention ([ApiConventionType], [ApiConventionMethod]) may declare the status, and SignWeave does not read conventions. "
+                        + clientsText
+                        + "Declare the status on the action, together with its other statuses, since an annotation there replaces the convention for it: "
+                        + $"{annotation}."
+                    : $"The action returns {answer.Call}, which answers status {answer.Status}, but the operation declares no {answer.Status}. "
+                        + clientsText
+                        + $"Declare the status with a return type that has it (Results<…> with TypedResults), or with {annotation}.");
         }
     }
 
     /// <summary>
-    /// Whether API conventions may add responses to the action: <c>[ApiConventionMethod]</c> on it,
-    /// or <c>[ApiConventionType]</c> on its controller, a base class of the controller or the
-    /// controller's assembly. SignWeave does not read conventions, so it cannot know which
-    /// statuses they declare, and SW2024 stays silent (#298).
+    /// Whether an API convention may add responses to the action (#298): <c>[ApiConventionMethod]</c>
+    /// on it or on a method it overrides, or <c>[ApiConventionType]</c> on its controller, a base
+    /// class of the controller or the controller's assembly, while the action has no response
+    /// metadata of its own. The caller asks only for an <c>[ApiController]</c>: the framework applies
+    /// conventions to no other controller (<c>ApiBehaviorApplicationModelProvider</c>). ApiExplorer
+    /// applies a convention only to an action without response metadata (<c>ApiResponseTypeProvider</c>):
+    /// an attribute implementing <c>IApiResponseMetadataProvider</c> on the action, a method it
+    /// overrides, its controller or a base class, except a <c>[Produces]</c> (or a class derived from
+    /// it) without a type. Whether the action's name matches a convention method is not read, nor is
+    /// response metadata added as a global filter.
     /// </summary>
-    private static bool UsesApiConventions(IMethodSymbol method, INamedTypeSymbol controller)
+    private static bool MayUseApiConventions(IMethodSymbol method, INamedTypeSymbol controller)
     {
+        const string ResponseMetadataProvider = "Microsoft.AspNetCore.Mvc.ApiExplorer.IApiResponseMetadataProvider";
+        const string Produces = "Microsoft.AspNetCore.Mvc.ProducesAttribute";
+
         static bool Has(IEnumerable<AttributeData> attributes, string name)
             => attributes.Any(a => a.AttributeClass?.ToDisplayString() == name);
 
-        if (Has(method.GetAttributes(), "Microsoft.AspNetCore.Mvc.ApiConventionMethodAttribute"))
+        static bool IsProduces(INamedTypeSymbol type)
+        {
+            for (INamedTypeSymbol? t = type; t is not null; t = t.BaseType)
+            {
+                if (t.ToDisplayString() == Produces)
+                    return true;
+            }
+            return false;
+        }
+
+        static bool HasResponseMetadata(IEnumerable<AttributeData> attributes)
+            => attributes.Any(a => a.AttributeClass is { } type
+                && type.AllInterfaces.Any(i => i.ToDisplayString() == ResponseMetadataProvider)
+                && (!IsProduces(type)
+                    || a.ConstructorArguments.Any(c => c.Kind == TypedConstantKind.Type)
+                    || a.NamedArguments.Any(n => n.Key == "Type" && n.Value.Value is not null)));
+
+        // The framework reads an action's attributes with those of the methods it overrides.
+        var methodAttributes = new List<AttributeData>();
+        for (IMethodSymbol? m = method; m is not null; m = m.OverriddenMethod)
+            methodAttributes.AddRange(m.GetAttributes());
+
+        if (HasResponseMetadata(methodAttributes))
+            return false;
+        for (var type = controller; type is not null; type = type.BaseType)
+        {
+            if (HasResponseMetadata(type.GetAttributes()))
+                return false;
+        }
+
+        if (Has(methodAttributes, "Microsoft.AspNetCore.Mvc.ApiConventionMethodAttribute"))
             return true;
         const string typeConvention = "Microsoft.AspNetCore.Mvc.ApiConventionTypeAttribute";
         for (var type = controller; type is not null; type = type.BaseType)

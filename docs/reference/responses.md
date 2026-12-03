@@ -257,7 +257,21 @@ The message ends with the annotation to add. It is `[ProducesResponseType(typeof
 
 **What counts as declared.** Any arm of the operation with that status: an annotation on the action, its controller or a base class, the return type, a result class, a global arm or an authorization arm. A 204 also counts where the 200's body may be null ([A response that may be null](#a-response-that-may-be-null)). An action that says nothing about its success (`SW2006`) takes every 2xx, so it never gets `SW2024`.
 
-**API conventions switch it off.** With `[ApiConventionMethod]` on the action, or `[ApiConventionType]` on the controller, a base class or the assembly, conventions may declare the status. SignWeave does not read them, so it does not warn.
+**Under API conventions it has a text of its own.** With `[ApiConventionMethod]` on the action, or `[ApiConventionType]` on the controller, a base class or the assembly, a convention may declare the status. SignWeave does not read conventions (#307), so the generated clients lack the status all the same, and the warning says so:
+
+```text
+warning SW2024: Items.Create: The action returns CreatedAtAction(…), which answers status 201, but the generated client has no 201 for it. An API convention ([ApiConventionType], [ApiConventionMethod]) may declare the status, and SignWeave does not read conventions. … since an annotation there replaces the convention for it: [ProducesResponseType(typeof(Item), 201)].
+```
+
+**When a convention applies.** ASP.NET Core applies a convention only when all three hold:
+
+- the controller is an `[ApiController]`;
+- the action has no response metadata of its own;
+- the action's name matches a method of the convention, or `[ApiConventionMethod]` names one.
+
+Response metadata is `[ProducesResponseType]`, `[Produces]` with a type, `[ProducesDefaultResponseType]` or any other attribute that implements `IApiResponseMetadataProvider`, on the action, a method it overrides, its controller or a base class. One such attribute replaces the convention for that action completely. SignWeave gives the convention text only where the first two hold; otherwise it gives the normal text. SignWeave does not match names (#307), so the convention text can also come for an action that no convention method matches, or for a status the convention does not declare; the remedy is the same there and does no harm. Response metadata added as a global filter (`options.Filters.Add(…)`) is not seen here.
+
+**Declare all the action's statuses, not only the missing one.** Because an annotation on the action replaces the convention, adding only the missing status removes the others. `DefaultApiConventions.Post`, for example, declares 201, 400 and a default response. If you add only the 201, the 400 and the default response are gone, from OpenAPI (Swagger) too. So copy the convention's statuses onto the action as well.
 
 The warning reports each status once per operation, with the operation as its subject. It changes nothing in the generated clients. If the caller is meant to read the status as unexpected, accept the warning in a baseline.
 
