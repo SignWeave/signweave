@@ -485,6 +485,18 @@ internal static class QueryObjects
         for (var current = type; current is { SpecialType: not SpecialType.System_Object and not SpecialType.System_ValueType }; current = current.BaseType)
             chain.Insert(0, current);
 
+        // A field and a non-public property are members of the record only because the serializer
+        // writes them (#293). Model binding never sets them, so a record that is only bound has
+        // none of them in its request shape, as for [BindNever].
+        foreach (var member in chain.SelectMany(t => t.GetMembers()))
+        {
+            if (member is IFieldSymbol { IsStatic: false, IsConst: false, IsImplicitlyDeclared: false }
+                or IPropertySymbol { IsStatic: false, IsIndexer: false, DeclaredAccessibility: not Accessibility.Public })
+            {
+                registry.NeverBound.Add((registry.GetOrCreateId(member.ContainingType).Value, member.Name));
+            }
+        }
+
         var members = new List<RestQueryMember>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in chain.SelectMany(t => t.GetMembers().OfType<IPropertySymbol>()))

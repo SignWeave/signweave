@@ -16,14 +16,24 @@ internal static class TypeRefBuilder
     /// <c>PrimitiveRef(Int32)</c>). Element-level nullability inside collections
     /// IS preserved.
     /// </summary>
-    public static TypeRef Build(ITypeSymbol symbol, TypeRegistry registry)
+    public static TypeRef Build(ITypeSymbol symbol, TypeRegistry registry) => Build(symbol, registry, json: false);
+
+    /// <summary>
+    /// <see cref="Build(ITypeSymbol, TypeRegistry)"/> for a type System.Text.Json writes and reads:
+    /// a body, a response, a hub payload and their members. A class of the backend's that derives
+    /// from a collection is the collection it is on the wire, a JSON array or object (#293,
+    /// ADR 0042). A query and a form are model binding's and keep <see cref="Build(ITypeSymbol, TypeRegistry)"/>.
+    /// </summary>
+    public static TypeRef BuildJson(ITypeSymbol symbol, TypeRegistry registry) => Build(symbol, registry, json: true);
+
+    private static TypeRef Build(ITypeSymbol symbol, TypeRegistry registry, bool json)
     {
         // Strip top-level Nullable<T> for value types (int? -> int).
         if (symbol is INamedTypeSymbol named
             && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
             && named.TypeArguments.Length == 1)
         {
-            return Build(named.TypeArguments[0], registry);
+            return Build(named.TypeArguments[0], registry, json);
         }
 
         // Type parameter references (T inside Page<T>).
@@ -41,7 +51,7 @@ internal static class TypeRefBuilder
         {
             return new ArrayTypeRef
             {
-                Element = Build(array.ElementType, registry),
+                Element = Build(array.ElementType, registry, json),
                 ElementNullable = array.ElementType.NullableAnnotation == NullableAnnotation.Annotated,
             };
         }
@@ -61,19 +71,23 @@ internal static class TypeRefBuilder
             return new PrimitiveRef(primKind);
 
         // Map: Dictionary<,>, IDictionary<,>, IReadOnlyDictionary<,>, etc.
-        if (TryBuildMap(namedType, registry, out var mapRef))
+        if (TryBuildMap(namedType, registry, json, out var mapRef))
             return mapRef!;
 
         // List-like collections.
-        if (TryBuildList(namedType, registry, out var listRef))
+        if (TryBuildList(namedType, registry, json, out var listRef))
             return listRef!;
 
         // Generic IEnumerable<T> as a fallback collection.
-        if (TryBuildEnumerable(namedType, registry, out var enumRef))
+        if (TryBuildEnumerable(namedType, registry, json, out var enumRef))
             return enumRef!;
 
+        // A class of the backend's that derives from a collection (#293).
+        if (json && TryBuildCollectionClass(namedType, registry, out var collectionRef))
+            return collectionRef!;
+
         // Fall back to NamedTypeRef.
-        var args = namedType.TypeArguments.Select(t => Build(t, registry)).ToList();
+        var args = namedType.TypeArguments.Select(t => Build(t, registry, json)).ToList();
         return new NamedTypeRef
         {
             Target = registry.GetOrCreateId(namedType),
@@ -169,7 +183,7 @@ internal static class TypeRefBuilder
         "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>",
     };
 
-    private static bool TryBuildList(INamedTypeSymbol named, TypeRegistry registry, out TypeRef? result)
+    private static bool TryBuildList(INamedTypeSymbol named, TypeRegistry registry, bool json, out TypeRef? result)
     {
         if (named.TypeArguments.Length != 1)
         {
@@ -195,14 +209,14 @@ internal static class TypeRefBuilder
         var element = named.TypeArguments[0];
         result = new ListTypeRef
         {
-            Element = Build(element, registry),
+            Element = Build(element, registry, json),
             ElementNullable = element.NullableAnnotation == NullableAnnotation.Annotated,
             Shape = shape.Value,
         };
         return true;
     }
 
-    private static bool TryBuildEnumerable(INamedTypeSymbol named, TypeRegistry registry, out TypeRef? result)
+    private static bool TryBuildEnumerable(INamedTypeSymbol named, TypeRegistry registry, bool json, out TypeRef? result)
     {
         if (named.TypeArguments.Length != 1)
         {
@@ -220,14 +234,14 @@ internal static class TypeRefBuilder
         var element = named.TypeArguments[0];
         result = new ListTypeRef
         {
-            Element = Build(element, registry),
+            Element = Build(element, registry, json),
             ElementNullable = element.NullableAnnotation == NullableAnnotation.Annotated,
             Shape = CollectionShape.Enumerable,
         };
         return true;
     }
 
-    private static bool TryBuildMap(INamedTypeSymbol named, TypeRegistry registry, out TypeRef? result)
+    private static bool TryBuildMap(INamedTypeSymbol named, TypeRegistry registry, bool json, out TypeRef? result)
     {
         if (named.TypeArguments.Length != 2)
         {
@@ -245,10 +259,85 @@ internal static class TypeRefBuilder
         var value = named.TypeArguments[1];
         result = new MapTypeRef
         {
-            Key = Build(named.TypeArguments[0], registry),
-            Value = Build(value, registry),
+            Key = Build(named.TypeArguments[0], registry, json),
+            Value = Build(value, registry, json),
             ValueNullable = value.NullableAnnotation == NullableAnnotation.Annotated,
         };
         return true;
     }
+
+    /// <summary>
+    /// A class or struct of the backend's that is a collection: System.Text.Json writes one that
+    /// implements <c>IDictionary&lt;TKey, TValue&gt;</c> or <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c>
+    /// as a JSON object, and one that implements <c>IEnumerable&lt;T&gt;</c> as a JSON array. Its own
+    /// properties are not written (measured, ADR 0042). A type of the framework is left as it was
+    /// (#288), and so is a type with a converter of its own.
+    /// </summary>
+    private static bool TryBuildCollectionClass(INamedTypeSymbol named, TypeRegistry registry, out TypeRef? result)
+    {
+        result = null;
+        if (named.TypeKind is not (TypeKind.Class or TypeKind.Struct) || IsFrameworkType(named)
+            || named.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonConverterAttribute"))
+        {
+            return false;
+        }
+
+        var interfaces = named.AllInterfaces;
+        var map = interfaces.FirstOrDefault(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IDictionary<TKey, TValue>")
+            ?? interfaces.FirstOrDefault(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>");
+        if (map is not null)
+        {
+            var value = map.TypeArguments[1];
+            result = new MapTypeRef
+            {
+                Key = Build(map.TypeArguments[0], registry, json: true),
+                Value = Build(value, registry, json: true),
+                ValueNullable = value.NullableAnnotation == NullableAnnotation.Annotated,
+            };
+            return true;
+        }
+
+        if (CollectionElement(named) is not { } element)
+            return false;
+
+        bool Implements(string openName) => interfaces.Any(i => i.OriginalDefinition.ToDisplayString() == openName);
+        var readOnly = false;
+        for (var current = named.BaseType; current is not null && !readOnly; current = current.BaseType)
+            readOnly = current.OriginalDefinition.ToDisplayString() == "System.Collections.ObjectModel.ReadOnlyCollection<T>";
+        result = new ListTypeRef
+        {
+            Element = Build(element, registry, json: true),
+            ElementNullable = element.NullableAnnotation == NullableAnnotation.Annotated,
+            Shape = readOnly ? CollectionShape.ReadOnlyList
+                : Implements("System.Collections.Generic.ISet<T>") ? CollectionShape.Set
+                : Implements("System.Collections.Generic.IList<T>") ? CollectionShape.List
+                : Implements("System.Collections.Generic.IReadOnlyList<T>") ? CollectionShape.ReadOnlyList
+                : CollectionShape.Enumerable,
+        };
+        return true;
+    }
+
+    /// <summary>
+    /// The element types of a class of the backend's that derives from a collection: the key and
+    /// the value of a dictionary, the element of a list. Empty for any other type. The walker
+    /// reaches the types the collection holds through them.
+    /// </summary>
+    public static IEnumerable<ITypeSymbol> CollectionClassElements(INamedTypeSymbol named)
+    {
+        if (named.TypeKind is not (TypeKind.Class or TypeKind.Struct) || IsFrameworkType(named))
+            return [];
+
+        var map = named.AllInterfaces.FirstOrDefault(i => i.OriginalDefinition.ToDisplayString()
+            is "System.Collections.Generic.IDictionary<TKey, TValue>" or "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>");
+        if (map is not null)
+            return map.TypeArguments;
+        return CollectionElement(named) is { } element ? [element] : [];
+    }
+
+    private static ITypeSymbol? CollectionElement(INamedTypeSymbol named)
+        => named.AllInterfaces.FirstOrDefault(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)?.TypeArguments[0];
+
+    private static bool IsFrameworkType(INamedTypeSymbol named)
+        => named.ContainingNamespace?.ToDisplayString() is { } ns
+            && (ns == "System" || ns.StartsWith("System.", StringComparison.Ordinal) || ns == "Microsoft" || ns.StartsWith("Microsoft.", StringComparison.Ordinal));
 }

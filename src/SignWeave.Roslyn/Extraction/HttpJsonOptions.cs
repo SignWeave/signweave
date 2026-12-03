@@ -44,6 +44,13 @@ internal static class HttpJsonOptions
         // A key the client's type always has is missing from those responses, or the reverse (ADR 0033).
         if (rest.DefaultIgnoreCondition != httpResults.DefaultIgnoreCondition)
             differences.Add($"the ignore condition is {rest.DefaultIgnoreCondition} via AddJsonOptions but {httpResults.DefaultIgnoreCondition} via the HTTP JSON options");
+        // A member the client's type has is missing from those responses, or the reverse (ADR 0042).
+        if (rest.IncludeFields != httpResults.IncludeFields)
+            differences.Add($"IncludeFields is {Flag(rest.IncludeFields)} via AddJsonOptions but {Flag(httpResults.IncludeFields)} via the HTTP JSON options");
+        if (rest.IgnoreReadOnlyFields != httpResults.IgnoreReadOnlyFields)
+            differences.Add($"IgnoreReadOnlyFields is {Flag(rest.IgnoreReadOnlyFields)} via AddJsonOptions but {Flag(httpResults.IgnoreReadOnlyFields)} via the HTTP JSON options");
+        if (rest.IgnoreReadOnlyProperties != httpResults.IgnoreReadOnlyProperties)
+            differences.Add($"IgnoreReadOnlyProperties is {Flag(rest.IgnoreReadOnlyProperties)} via AddJsonOptions but {Flag(httpResults.IgnoreReadOnlyProperties)} via the HTTP JSON options");
         if (differences.Count == 0)
             return;
 
@@ -60,6 +67,8 @@ internal static class HttpJsonOptions
 
     private static string EnumFormat(JsonContext context)
         => context.StringEnumsEnabled ? $"strings ({context.DefaultEnumNaming})" : "numbers";
+
+    private static string Flag(bool value) => value ? "true" : "false";
 
     /// <summary>What the options come to for one enum: its own converter's format, or the format of every enum.</summary>
     private static string EnumFormat(JsonContext context, IReadOnlyDictionary<string, NamingConvention>? own, string name)

@@ -78,12 +78,13 @@ internal static class ContractsEmitter
         }
 
         var nonEmpty = NonEmptyFields(model, recordsById);
+        var initProperties = InitProperties(model, baseOfVariant, recordsById);
         foreach (var type in model.Types)
         {
             switch (type)
             {
                 case RecordType record:
-                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds, shapes, model, nonEmpty);
+                    AppendRecord(sb, record, unionByBaseId, baseOfVariant, recordsById, typeNames, ownedIds, shapes, model, nonEmpty, initProperties);
                     break;
                 case EnumType enumType:
                     AppendEnum(sb, enumType, typeNames, model);
@@ -102,6 +103,13 @@ internal static class ContractsEmitter
     {
         const string Note = "Must not be empty: an empty collection cannot be sent in a query or a form, and the server requires the key. "
             + "The client throws an ArgumentException for an empty one.";
+        return string.IsNullOrWhiteSpace(doc) ? Note : doc.TrimEnd() + " " + Note;
+    }
+
+    /// <summary>The doc of an init property the server demands in a JSON body (#293), behind the member's own.</summary>
+    private static string WithRequiredInBodyNote(string? doc)
+    {
+        const string Note = "The server requires this member in a JSON body and answers 400 without it. A query or a form never sends it.";
         return string.IsNullOrWhiteSpace(doc) ? Note : doc.TrimEnd() + " " + Note;
     }
 
@@ -155,7 +163,8 @@ internal static class ContractsEmitter
         HashSet<TypeId> ownedIds,
         TypeShapes shapes,
         Model model,
-        HashSet<(string Record, string Field)> nonEmpty)
+        HashSet<(string Record, string Field)> nonEmpty,
+        IReadOnlySet<(string Record, string Field)> initFields)
     {
         // A record only hubs use is named with the hubs' policy (ADR 0036).
         var propertyNaming = model.Serialization.Of(record).PropertyNaming;
@@ -218,7 +227,7 @@ internal static class ContractsEmitter
         // positional property in order to forward it via `: Base(...)`, at which point the
         // compiler binds it to the inherited property rather than synthesizing a new one.
         var baseFields = baseOfVariant.TryGetValue(record.Id.Value, out var baseTypeId)
-            ? GetBaseForwardedFields(baseTypeId, baseOfVariant, recordsById, shapes)
+            ? GetBaseForwardedFields(baseTypeId, baseOfVariant, recordsById, shapes, initFields)
             : [];
 
         // Emit positional record parameters from FieldShape list (only when there are fields and the record is not abstract,
@@ -234,8 +243,9 @@ internal static class ContractsEmitter
         // same members in the same places. C# wants the parameters with a default last, so only
         // the run at the end gets one, everything behind the last parameter that has to be given.
         var directions = shapes.DirectionsWithDerived(record);
+        var initProperties = FieldsOf(record, shapes).Where(f => initFields.Contains((record.Id.Value, f.Name))).ToList();
         var parameters = baseFields.Select(f => (Field: f, Forwarded: true))
-            .Concat(FieldsOf(record, shapes).Where(f => !forwardedNames.Contains(f.Name)).Select(f => (Field: f, Forwarded: false)))
+            .Concat(FieldsOf(record, shapes, initFields).Where(f => !forwardedNames.Contains(f.Name)).Select(f => (Field: f, Forwarded: false)))
             .Select(p => (p.Field, p.Forwarded, Default: RecordDefaults.Of(p.Field, directions, model, typeNames)))
             .ToList();
         var firstWithDefault = parameters.Count;
@@ -262,6 +272,26 @@ internal static class ContractsEmitter
                 sb.Append('(').Append(string.Join(", ", baseFields.Select(FieldNames.Of))).Append(')');
         }
 
+        if (record.AdditionalProperties is null && initProperties.Count == 0)
+        {
+            sb.AppendLine(";").AppendLine();
+            return;
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("{");
+        // A field model binding never sets (#293): an init property the caller may leave out,
+        // whose key is then missing from a JSON body, so the server keeps its own value. A member
+        // the server demands is no `required` property: the query or form call that does not send
+        // it would no longer compile (CS9035). Its doc says that a JSON body needs it.
+        foreach (var field in initProperties)
+        {
+            DocComment.Append(sb, field.IsExplicitlyRequired ? WithRequiredInBodyNote(field.XmlDoc) : field.XmlDoc, indent: "    ");
+            sb.Append("    ").AppendLine(RenderRecordParameter(
+                field with { IsNullable = true }, typeNames, ownedIds, forwarded: false, propertyNaming, model,
+                new RecordDefaults.Default("null", IsLeftOutWhenNull: true), asInitProperty: true));
+        }
+
         // Additional properties (ADR 0016) become a [JsonExtensionData] member on the declaring
         // record only — System.Text.Json rejects extension data on both a type and its base.
         // It must be a body member: as a positional parameter it would fail to deserialize.
@@ -270,16 +300,11 @@ internal static class ContractsEmitter
             var valueType = extra.ValueType is PrimitiveRef { Kind: PrimitiveKind.Object }
                 ? "global::System.Text.Json.JsonElement"
                 : CSharpTypeRenderer.Render(extra.ValueType, typeNames, ownedIds);
-            sb.AppendLine();
-            sb.AppendLine("{");
             sb.AppendLine("    [global::System.Text.Json.Serialization.JsonExtensionData]");
             sb.Append("    public global::System.Collections.Generic.Dictionary<string, ").Append(valueType)
               .Append(">? ").Append(CSharpIdentifier.Escape(extra.MemberName)).AppendLine(" { get; init; }");
-            sb.AppendLine("}").AppendLine();
-            return;
         }
-
-        sb.AppendLine(";").AppendLine();
+        sb.AppendLine("}").AppendLine();
     }
 
     /// <summary>
@@ -292,17 +317,23 @@ internal static class ContractsEmitter
         string baseTypeId,
         IReadOnlyDictionary<string, string> baseOfVariant,
         IReadOnlyDictionary<string, RecordType> recordsById,
-        TypeShapes shapes)
+        TypeShapes shapes,
+        IReadOnlySet<(string Record, string Field)> initFields)
     {
         if (!recordsById.TryGetValue(baseTypeId, out var baseRecord))
             return [];
 
         var grandBaseFields = baseOfVariant.TryGetValue(baseRecord.Id.Value, out var grandBaseTypeId)
-            ? GetBaseForwardedFields(grandBaseTypeId, baseOfVariant, recordsById, shapes)
+            ? GetBaseForwardedFields(grandBaseTypeId, baseOfVariant, recordsById, shapes, initFields)
             : [];
 
-        return TypeShapes.Merge(grandBaseFields.Concat(FieldsOf(baseRecord, shapes)));
+        // An init property of a base is inherited as it is: nothing passes it on (#293).
+        return TypeShapes.Merge(grandBaseFields.Concat(FieldsOf(baseRecord, shapes, initFields)));
     }
+
+    /// <summary>The record's own fields that are parameters: <see cref="FieldsOf(RecordType, TypeShapes)"/> without the init properties.</summary>
+    private static IEnumerable<FieldShape> FieldsOf(RecordType record, TypeShapes shapes, IReadOnlySet<(string Record, string Field)> initFields)
+        => FieldsOf(record, shapes).Where(f => !initFields.Contains((record.Id.Value, f.Name)));
 
     /// <summary>
     /// The record's own fields that are properties of the emitted record (ADR 0033): all of them,
@@ -318,8 +349,10 @@ internal static class ContractsEmitter
 
     private static string RenderRecordParameter(
         FieldShape field, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, bool forwarded, NamingConvention propertyNaming, Model model,
-        RecordDefaults.Default? @default = null)
+        RecordDefaults.Default? @default = null, bool asInitProperty = false)
     {
+        // The attributes of a parameter go to the property it declares; an init property has its own.
+        var target = asInitProperty ? "" : "property: ";
         var typeExpr = CSharpTypeRenderer.Render(field.Type, typeNames, ownedIds);
         // A property-level enum converter on the server beats the options; mirror it (ADR 0023).
         var enumConverter = forwarded ? "" : field.EnumWireFormat switch
@@ -327,9 +360,9 @@ internal static class ContractsEmitter
             // The framework's converter would write the names the enum's members are annotated
             // with; the enum's own converter for the names as written does not (#233).
             StringEnumWireFormat when EnumOf(field, model) is { } enumType && NeedsNamesAsWrittenConverter(enumType, model)
-                => $"[property: global::System.Text.Json.Serialization.JsonConverter(typeof({NamesAsWrittenConverterName(enumType, typeNames)}))] ",
-            StringEnumWireFormat => "[property: global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))] ",
-            IntegerEnumWireFormat => $"[property: global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonNumberEnumConverter<{typeExpr}>))] ",
+                => $"[{target}global::System.Text.Json.Serialization.JsonConverter(typeof({NamesAsWrittenConverterName(enumType, typeNames)}))] ",
+            StringEnumWireFormat => $"[{target}global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonStringEnumConverter))] ",
+            IntegerEnumWireFormat => $"[{target}global::System.Text.Json.Serialization.JsonConverter(typeof(global::System.Text.Json.Serialization.JsonNumberEnumConverter<{typeExpr}>))] ",
             _ => "",
         };
         if (field.IsNullable)
@@ -343,7 +376,7 @@ internal static class ContractsEmitter
         var name = FieldNames.Of(field);
         var wireName = field.WireName ?? (field.ClientName is null ? null : JsonNaming.Apply(field.Name, propertyNaming));
         var propertyName = wireName is not null && !forwarded
-            ? $"[property: global::System.Text.Json.Serialization.JsonPropertyName({CSharpLiteral.String(wireName)})] "
+            ? $"[{target}global::System.Text.Json.Serialization.JsonPropertyName({CSharpLiteral.String(wireName)})] "
             : "";
 
         // A member the caller left out is null here, and that null is not written: the key is
@@ -351,10 +384,43 @@ internal static class ContractsEmitter
         // property, which a forwarded parameter does not declare; the base does, where the
         // member is at the end of the base's parameters as well.
         var leftOutWhenNull = @default is { IsLeftOutWhenNull: true } && !forwarded
-            ? "[property: global::System.Text.Json.Serialization.JsonIgnore(Condition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] "
+            ? $"[{target}global::System.Text.Json.Serialization.JsonIgnore(Condition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] "
             : "";
 
-        return $"{propertyName}{leftOutWhenNull}{enumConverter}{typeExpr} {name}{(@default is null ? "" : " = " + @default.Expression)}";
+        var attributes = $"{propertyName}{leftOutWhenNull}{enumConverter}";
+        return asInitProperty
+            ? $"{attributes}public {typeExpr} {name} {{ get; init; }}"
+            : $"{attributes}{typeExpr} {name}{(@default is null ? "" : " = " + @default.Expression)}";
+    }
+
+    /// <summary>
+    /// The fields that are init properties instead of parameters (#293, ADR 0042), as (record
+    /// id, field name). They are the fields model binding never sets, in a record that a query
+    /// or a form sends member by member, and in each of its bases. Only a JSON body of the record
+    /// has them. As parameters they would be demanded where the record is the query or the form,
+    /// and a call that gave the record's other members would no longer compile. A base has them
+    /// as init properties too: a derived record inherits an init property and does not pass it on.
+    /// </summary>
+    private static HashSet<(string Record, string Field)> InitProperties(
+        Model model, IReadOnlyDictionary<string, string> baseOfVariant, IReadOnlyDictionary<string, RecordType> recordsById)
+    {
+        var records = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var bound in TypeShapes.BoundMemberByMember(model))
+        {
+            for (string? id = bound; id is not null && records.Add(id); id = baseOfVariant.TryGetValue(id, out var baseId) ? baseId : null)
+            {
+            }
+        }
+
+        var found = new HashSet<(string, string)>();
+        foreach (var id in records)
+        {
+            if (!recordsById.TryGetValue(id, out var record))
+                continue;
+            foreach (var field in record.Fields.Where(f => f.IsSerializerOnly))
+                found.Add((id, field.Name));
+        }
+        return found;
     }
 
     private static void AppendEnum(StringBuilder sb, EnumType enumType, TypeNameResolver typeNames, Model model)

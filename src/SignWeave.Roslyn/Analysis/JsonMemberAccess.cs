@@ -44,23 +44,64 @@ internal static class JsonMemberAccess
 
     /// <param name="property">The property, declared by <paramref name="type"/> or by one of its bases.</param>
     /// <param name="type">The type the serializer reads or writes.</param>
-    public static (bool IsRead, bool IsWritten) Of(IPropertySymbol property, INamedTypeSymbol type)
+    /// <param name="options">What the options say about members; the default is the serializer's.</param>
+    public static (bool IsRead, bool IsWritten) Of(IPropertySymbol property, INamedTypeSymbol type, JsonMemberOptions options = default)
     {
         var condition = IgnoreCondition(property);
         if (condition == IgnoreAlways)
             return (false, false);
 
         var included = Has(property, JsonIncludeAttribute);
+        var hasSetter = property.SetMethod is { } setter && (included || setter.DeclaredAccessibility == Accessibility.Public);
 
+        // IgnoreReadOnlyProperties: a property without a setter the serializer may use is not
+        // written, unless it is a collection (measured, ADR 0042). Reading is unchanged.
         var isWritten = condition != IgnoreWhenWriting
             && property.GetMethod is { } getter
-            && (included || getter.DeclaredAccessibility == Accessibility.Public);
+            && (included || getter.DeclaredAccessibility == Accessibility.Public)
+            && !(options.IgnoreReadOnlyProperties && !hasSetter && !IsCollection(property.Type));
 
         var isRead = condition != IgnoreWhenReading
-            && (property.SetMethod is { } setter
-                ? included || setter.DeclaredAccessibility == Accessibility.Public
+            && (property.SetMethod is not null
+                ? hasSetter
                 : IsConstructorParameter(property, type) || IsPopulated(property, type));
 
+        return (isRead, isWritten);
+    }
+
+    /// <summary>An array, or a type that implements <c>IEnumerable</c> other than <c>string</c>: what the serializer writes as a JSON array or object of entries.</summary>
+    private static bool IsCollection(ITypeSymbol type)
+        => type is IArrayTypeSymbol
+           || (type.SpecialType != SpecialType.System_String
+               && (type.SpecialType == SpecialType.System_Collections_IEnumerable
+                   || type.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable)));
+
+    /// <summary>
+    /// Whether the serializer writes a field and reads it (ADR 0042). It writes one that has
+    /// <c>[JsonInclude]</c>, of any accessibility, and a public one where the options have
+    /// <c>IncludeFields</c>; a static field never. It reads such a field unless it is
+    /// <c>readonly</c>; a <c>readonly</c> one only through a parameter of the constructor.
+    /// It does not write a <c>readonly</c> one where the options have <c>IgnoreReadOnlyFields</c>,
+    /// <c>[JsonInclude]</c> or not (measured). <c>[JsonIgnore]</c> applies as to a property.
+    /// </summary>
+    /// <param name="field">The field, declared by <paramref name="type"/> or by one of its bases.</param>
+    /// <param name="type">The type the serializer reads or writes.</param>
+    /// <param name="options">What the options say about members.</param>
+    public static (bool IsRead, bool IsWritten) Of(IFieldSymbol field, INamedTypeSymbol type, JsonMemberOptions options)
+    {
+        if (field.IsStatic || field.IsConst || field.IsImplicitlyDeclared
+            || !(Has(field, JsonIncludeAttribute) || (options.IncludeFields && field.DeclaredAccessibility == Accessibility.Public)))
+        {
+            return (false, false);
+        }
+
+        var condition = IgnoreCondition(field);
+        if (condition == IgnoreAlways)
+            return (false, false);
+
+        var isRead = condition != IgnoreWhenReading
+            && (!field.IsReadOnly || DeserializationConstructor(type)?.Parameters.Any(p => string.Equals(p.Name, field.Name, StringComparison.OrdinalIgnoreCase)) == true);
+        var isWritten = condition != IgnoreWhenWriting && !(options.IgnoreReadOnlyFields && field.IsReadOnly);
         return (isRead, isWritten);
     }
 
@@ -82,6 +123,13 @@ internal static class JsonMemberAccess
     /// <param name="isNullable">Whether its value may be <c>null</c> by its type.</param>
     /// <param name="defaultCondition">The condition of the serializer's options.</param>
     public static bool MayBeOmitted(IPropertySymbol property, bool isNullable, Core.IR.IgnoreCondition defaultCondition)
+        => MayBeOmitted(property, property.Type, isNullable, defaultCondition);
+
+    /// <summary>The same for a field (ADR 0042).</summary>
+    public static bool MayBeOmitted(IFieldSymbol field, bool isNullable, Core.IR.IgnoreCondition defaultCondition)
+        => MayBeOmitted(field, field.Type, isNullable, defaultCondition);
+
+    private static bool MayBeOmitted(ISymbol property, ITypeSymbol type, bool isNullable, Core.IR.IgnoreCondition defaultCondition)
     {
         var condition = IgnoreCondition(property) switch
         {
@@ -91,7 +139,6 @@ internal static class JsonMemberAccess
             IgnoreNever or _ => Core.IR.IgnoreCondition.Never,
         };
 
-        var type = property.Type;
         var canBeNull = isNullable
             || (type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.None)
             || type is ITypeParameterSymbol { HasValueTypeConstraint: false, HasUnmanagedTypeConstraint: false };
@@ -108,7 +155,7 @@ internal static class JsonMemberAccess
     /// The value of <c>[JsonIgnore(Condition = …)]</c> on the property, <c>Always</c> for the
     /// attribute without one, or null without the attribute.
     /// </summary>
-    public static int? IgnoreCondition(IPropertySymbol property)
+    public static int? IgnoreCondition(ISymbol property)
     {
         var attribute = property.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == JsonIgnoreAttribute);
         if (attribute is null)
@@ -158,4 +205,17 @@ internal static class JsonMemberAccess
 
     private static bool Has(ISymbol symbol, string attribute)
         => symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == attribute);
+}
+
+/// <summary>
+/// The settings of the JSON options that decide which members the serializer writes and reads
+/// (ADR 0042). The default is the serializer's: no public fields, read-only members written.
+/// </summary>
+/// <param name="IncludeFields"><c>IncludeFields</c>: every public field is written and read.</param>
+/// <param name="IgnoreReadOnlyFields"><c>IgnoreReadOnlyFields</c>: a <c>readonly</c> field is not written.</param>
+/// <param name="IgnoreReadOnlyProperties"><c>IgnoreReadOnlyProperties</c>: a property without a setter is not written, unless it is a collection.</param>
+internal readonly record struct JsonMemberOptions(bool IncludeFields, bool IgnoreReadOnlyFields, bool IgnoreReadOnlyProperties)
+{
+    public static JsonMemberOptions Of(Core.IR.JsonContext context)
+        => new(context.IncludeFields, context.IgnoreReadOnlyFields, context.IgnoreReadOnlyProperties);
 }

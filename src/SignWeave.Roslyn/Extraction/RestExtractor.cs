@@ -628,7 +628,7 @@ internal static class RestExtractor
                 bodyParameter = (param, IsInferred: false);
                 body = new RestBody
                 {
-                    Type = TypeRefBuilder.Build(param.Type, registry),
+                    Type = TypeRefBuilder.BuildJson(param.Type, registry),
                     ContentType = "application/json",
                 };
                 continue;
@@ -731,7 +731,7 @@ internal static class RestExtractor
                 bodyParameter ??= (param, IsInferred: true);
                 body ??= new RestBody
                 {
-                    Type = TypeRefBuilder.Build(param.Type, registry),
+                    Type = TypeRefBuilder.BuildJson(param.Type, registry),
                     ContentType = "application/json",
                 };
                 continue;
@@ -982,7 +982,7 @@ internal static class RestExtractor
             // class may have said (CreatedResult: 201).
             handlerArms = [FileResponses.IsFile(produced)
                 ? handlerArms[0] with { Type = new BinaryRef(), IsBodyOptional = false, ContentType = binaryContentType }
-                : handlerArms[0] with { Type = TypeRefBuilder.Build(produced, registry), IsBodyOptional = false, ContentType = "application/json" }];
+                : handlerArms[0] with { Type = TypeRefBuilder.BuildJson(produced, registry), IsBodyOptional = false, ContentType = "application/json" }];
             successIsAnnotated = true;
         }
         else if (isPlaceholder && UntypedResult(method.ReturnType) is not { Status: not null })
@@ -1341,7 +1341,7 @@ internal static class RestExtractor
             return [new RestResponse
             {
                 StatusCode = 200,
-                Type = TypeRefBuilder.Build(unwrapped, registry),
+                Type = TypeRefBuilder.BuildJson(unwrapped, registry),
                 IsBodyNullable = MayBeNull(unwrapped),
                 ContentType = "application/json",
             }];
@@ -1377,7 +1377,7 @@ internal static class RestExtractor
             return [new RestResponse
             {
                 StatusCode = 200,
-                Type = TypeRefBuilder.Build(named.TypeArguments[0], registry),
+                Type = TypeRefBuilder.BuildJson(named.TypeArguments[0], registry),
                 IsBodyNullable = MayBeNull(named.TypeArguments[0]),
                 ContentType = "application/json",
             }];
@@ -1409,7 +1409,7 @@ internal static class RestExtractor
         return [new RestResponse
         {
             StatusCode = 200,
-            Type = TypeRefBuilder.Build(unwrapped, registry),
+            Type = TypeRefBuilder.BuildJson(unwrapped, registry),
             IsBodyNullable = MayBeNull(unwrapped),
             ContentType = "application/json",
         }];
@@ -1439,7 +1439,7 @@ internal static class RestExtractor
             return null;
         var typeName = named.OriginalDefinition.Name;
         var bodyType = named.TypeArguments.Length == 1
-            ? TypeRefBuilder.Build(named.TypeArguments[0], registry)
+            ? TypeRefBuilder.BuildJson(named.TypeArguments[0], registry)
             : null;
         var contentType = bodyType is null ? null : "application/json";
         var arm = MapHttpResult(typeName, bodyType, contentType, binaryContentType);

@@ -62,20 +62,7 @@ public sealed class TypeShapes
     /// </summary>
     public static IReadOnlySet<string> BoundOnly(Model model)
     {
-        var bound = new HashSet<string>(StringComparer.Ordinal);
-        void Bound(TypeRef type, IReadOnlyList<RestQueryMember>? members)
-        {
-            if (type is NamedTypeRef named)
-                bound.Add(named.Target.Value);
-            foreach (var member in members ?? [])
-                Bound(member.Type, member.Members);
-        }
-
-        foreach (var parameter in model.Rest.SelectMany(r => r.Operations).SelectMany(o => o.Parameters).Where(p => p.QueryMembers is not null))
-            Bound(parameter.Type, parameter.QueryMembers);
-        // An object in a form is bound member by member too (#294).
-        foreach (var field in model.Rest.SelectMany(r => r.Operations).SelectMany(o => o.Form?.Fields ?? []).Where(f => f.Members is not null))
-            Bound(field.Type, field.Members);
+        var bound = new HashSet<string>(BoundMemberByMember(model), StringComparer.Ordinal);
         if (bound.Count == 0)
             return bound;
 
@@ -141,6 +128,55 @@ public sealed class TypeShapes
         bound.ExceptWith(json);
         return bound;
     }
+
+    /// <summary>
+    /// The ids of the records that model binding binds member by member somewhere: a query
+    /// object, an object of form members, and the objects in them. Unlike
+    /// <see cref="BoundOnly"/>, a record a JSON payload uses as well is among them. A caller
+    /// builds such a record for a query or a form, which never sends a member
+    /// <see cref="FieldShape.IsSerializerOnly">only the serializer reads</see> (ADR 0042).
+    /// </summary>
+    public static IReadOnlySet<string> BoundMemberByMember(Model model)
+    {
+        var bound = new HashSet<string>(StringComparer.Ordinal);
+        void Bound(TypeRef type, IReadOnlyList<RestQueryMember>? members)
+        {
+            if (type is NamedTypeRef named)
+                bound.Add(named.Target.Value);
+            foreach (var member in members ?? [])
+                Bound(member.Type, member.Members);
+        }
+
+        foreach (var operation in model.Rest.SelectMany(r => r.Operations))
+        {
+            foreach (var parameter in operation.Parameters.Where(p => p.QueryMembers is not null))
+                Bound(parameter.Type, parameter.QueryMembers);
+            foreach (var field in operation.Form?.Fields.Where(f => f.Members is not null) ?? [])
+                Bound(field.Type, field.Members);
+        }
+
+        return bound;
+    }
+
+    /// <summary>
+    /// The fields of the record, with those of its bases, that a query object or a form object
+    /// of it never sends although they are in its request shape: the
+    /// <see cref="FieldShape.IsSerializerOnly">serializer-only</see> ones a JSON payload of the
+    /// same record reads (ADR 0042). Empty for a type that is not a record.
+    /// </summary>
+    public IReadOnlyList<FieldShape> NotBound(TypeId id)
+        => _byId.TryGetValue(id.Value, out var type) && type is RecordType record
+            ? AllFields(record).Where(f => f.IsSerializerOnly && IsIn(f, TypeDirections.Sent)).ToList()
+            : [];
+
+    /// <summary>
+    /// The field of the record, or of one of its bases, with the C# name
+    /// <paramref name="name"/>; null where there is none or the type is no record.
+    /// </summary>
+    public FieldShape? Field(TypeId id, string name)
+        => _byId.TryGetValue(id.Value, out var type) && type is RecordType record
+            ? AllFields(record).FirstOrDefault(f => f.Name == name)
+            : null;
 
     /// <summary>
     /// Whether the type is used in <paramref name="direction"/>. A type without a known

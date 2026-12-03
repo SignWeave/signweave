@@ -115,6 +115,21 @@ public sealed class HttpJsonOptionsTests
         Assert.Contains("the ignore condition is Never via AddJsonOptions but WhenWritingNull via the HTTP JSON options", warning.Message);
     }
 
+    // ADR 0042: which members are on the wire. IResult responses are typed with AddJsonOptions,
+    // like their names and enums, and the difference is named.
+    [Theory]
+    [InlineData("IncludeFields")]
+    [InlineData("IgnoreReadOnlyFields")]
+    [InlineData("IgnoreReadOnlyProperties")]
+    public void A_Differing_Member_Setting_Warns_Too(string setting)
+    {
+        var registration = $"services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.{setting} = true);";
+
+        var warning = Assert.Single(Extract(registration).Diagnostics, d => d.Code == "SW1002");
+
+        Assert.Contains($"{setting} is true via AddJsonOptions but false via the HTTP JSON options", warning.Message);
+    }
+
     [Fact]
     public void Differing_Options_Without_IResult_Operations_Do_Not_Warn()
     {

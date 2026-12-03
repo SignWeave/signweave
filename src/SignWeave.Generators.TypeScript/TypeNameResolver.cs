@@ -29,7 +29,7 @@ internal sealed class TypeNameResolver
     /// </summary>
     public static readonly IReadOnlySet<string> ClientGlobals = new HashSet<string>(StringComparer.Ordinal)
     {
-        "Promise", "String", "JSON", "Error", "Map", "ReadonlyMap", "FormData", "Blob", "Object", "Record",
+        "Promise", "String", "JSON", "Error", "Map", "ReadonlyMap", "FormData", "Blob", "Object", "Record", "Omit",
         "ApiResponse", "ApiResponseOptionalBody", "ApiResponseNoBody", "ApiResponseWithKind", "ApiResponseWithoutKind",
         "ApiResponseNullWithoutKind", "UnexpectedResponse", "SuccessStatus",
     };
@@ -39,19 +39,22 @@ internal sealed class TypeNameResolver
 
     private readonly Dictionary<TypeId, string> _names = [];
     private readonly IReadOnlySet<string>? _aliased;
+    private readonly NamingConvention _restNaming;
 
-    public TypeNameResolver(IEnumerable<TypeDefinition> types)
+    public TypeNameResolver(IEnumerable<TypeDefinition> types, NamingConvention restNaming = default)
     {
         var all = types.ToList();
         foreach (var type in all)
             _names[type.Id] = type.Name;
         Shapes = new TypeShapes(all);
+        _restNaming = restNaming;
     }
 
     private TypeNameResolver(TypeNameResolver resolver, IReadOnlySet<string> aliased)
     {
         _names = resolver._names;
         Shapes = resolver.Shapes;
+        _restNaming = resolver._restNaming;
         _aliased = aliased;
     }
 
@@ -74,7 +77,48 @@ internal sealed class TypeNameResolver
     /// <summary>The request and response shapes of the model's types.</summary>
     public TypeShapes Shapes { get; }
 
-    public static TypeNameResolver For(Model model) => new(model.Types);
+    public static TypeNameResolver For(Model model) => new(model.Types, model.Serialization.Rest.PropertyNaming);
+
+    /// <summary>
+    /// The type of a parameter that is sent member by member, in a query or a form (#293, ADR
+    /// 0042): <paramref name="rendered"/> without the keys model binding never sets, the fields
+    /// and non-public properties only the serializer reads. Such a key is in the type only
+    /// because a JSON body of the same record has it. The same holds at every depth: an object
+    /// inside the parameter that is sent member by member (<paramref name="members"/>) loses such
+    /// keys too. The type is unchanged where nothing is left out.
+    /// </summary>
+    public string SentMemberByMember(TypeRef type, string rendered, IReadOnlyList<RestQueryMember>? members)
+        => WithoutNotBound(type, rendered, members, depth: 0) ?? rendered;
+
+    /// <summary>
+    /// <paramref name="expression"/>, a type expression of <paramref name="type"/>, without
+    /// what is never sent; null where nothing is left out. An object inside it is replaced
+    /// through a mapped type over the keys of <paramref name="expression"/>, which keeps each
+    /// key as optional as it is in the schema. The conditional type is applied to each part of
+    /// a union on its own, so an object that may be null or undefined stays so.
+    /// </summary>
+    private string? WithoutNotBound(TypeRef type, string expression, IReadOnlyList<RestQueryMember>? members, int depth)
+    {
+        if (type is not NamedTypeRef named)
+            return null;
+        var key = "K" + depth;
+        var value = "V" + depth;
+        var nested = new List<string>();
+        foreach (var member in members ?? [])
+        {
+            if (member.Members is null || Shapes.Field(named.Target, member.Field) is not { } field)
+                continue;
+            if (WithoutNotBound(member.Type, value, member.Members, depth + 1) is { } inner)
+                nested.Add($"{key} extends {TsSyntax.Quoted(Naming.FieldName(field, _restNaming))} ? ({expression}[{key}] extends infer {value} ? {value} extends object ? {inner} : {value} : never) : ");
+        }
+
+        var keys = Shapes.NotBound(named.Target).Select(f => TsSyntax.Quoted(Naming.FieldName(f, _restNaming))).Distinct().ToList();
+        if (nested.Count == 0 && keys.Count == 0)
+            return null;
+        var shape = nested.Count == 0 ? expression : $"{{ [{key} in keyof {expression}]: {string.Concat(nested)}{expression}[{key}] }}";
+        // The global Omit; a schema type of that name is an alias in the files that use this.
+        return keys.Count == 0 ? shape : $"Omit<{shape}, {string.Join(" | ", keys)}>";
+    }
 
     /// <summary>The type's name, which is also the identifier of its response shape.</summary>
     public string Resolve(TypeId id)

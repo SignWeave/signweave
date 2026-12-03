@@ -46,6 +46,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
+          IsSerializerOnly: false,
           WireName: errors,
           Filter: {}
         }
@@ -82,6 +83,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: true,
+          IsSerializerOnly: false,
           WireName: type,
           Filter: {}
         },
@@ -97,6 +99,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: true,
+          IsSerializerOnly: false,
           WireName: title,
           Filter: {}
         },
@@ -112,6 +115,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: true,
+          IsSerializerOnly: false,
           WireName: status,
           Filter: {}
         },
@@ -127,6 +131,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: true,
+          IsSerializerOnly: false,
           WireName: detail,
           Filter: {}
         },
@@ -142,6 +147,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: true,
+          IsSerializerOnly: false,
           WireName: instance,
           Filter: {}
         }
@@ -203,6 +209,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
+          IsSerializerOnly: false,
           Filter: {}
         },
         {
@@ -217,6 +224,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
+          IsSerializerOnly: false,
           Filter: {}
         }
       ],
@@ -251,6 +259,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
+          IsSerializerOnly: false,
           Filter: {}
         },
         {
@@ -265,6 +274,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
+          IsSerializerOnly: false,
           Filter: {}
         }
       ],
@@ -299,6 +309,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
+          IsSerializerOnly: false,
           Filter: {}
         },
         {
@@ -313,6 +324,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
+          IsSerializerOnly: false,
           Filter: {}
         },
         {
@@ -327,6 +339,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
+          IsSerializerOnly: false,
           Filter: {}
         },
         {
@@ -341,6 +354,7 @@
           IsReadByServer: true,
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
+          IsSerializerOnly: false,
           Filter: {}
         }
       ],
@@ -605,13 +619,17 @@
       PropertyNaming: CamelCase,
       DefaultEnumNaming: CamelCase,
       IgnoreReadOnlyProperties: false,
-      StringEnumsEnabled: true
+      IgnoreReadOnlyFields: false,
+      StringEnumsEnabled: true,
+      IncludeFields: false
     },
     SignalR: {
       PropertyNaming: CamelCase,
       DefaultEnumNaming: CamelCase,
       IgnoreReadOnlyProperties: false,
-      StringEnumsEnabled: true
+      IgnoreReadOnlyFields: false,
+      StringEnumsEnabled: true,
+      IncludeFields: false
     }
   }
 }

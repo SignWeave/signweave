@@ -140,6 +140,14 @@ public sealed record FieldShape
     public bool MayBeOmittedByServer { get; init; }
 
     /// <summary>
+    /// True if only the serializer reads and writes the field, and model binding never sets it:
+    /// a field of the class, or a property that is not public, put on the wire by
+    /// <c>[JsonInclude]</c> or <c>IncludeFields</c> (ADR 0042). A query object or a form object
+    /// of the record never sends it, even where a JSON body of the same record does.
+    /// </summary>
+    public bool IsSerializerOnly { get; init; }
+
+    /// <summary>
     /// The constant the source gives the member where a payload has no key for it: the default
     /// of a positional record's parameter (<c>int Page = 1</c>) or a property's initializer that
     /// is a constant (<c>= 20</c>, <c>= ""</c>). Null where there is none, where it is

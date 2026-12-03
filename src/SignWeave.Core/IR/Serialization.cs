@@ -37,9 +37,29 @@ public sealed record JsonContext
     /// </summary>
     public IgnoreCondition DefaultIgnoreCondition { get; init; }
 
+    /// <summary>
+    /// Whether the serializer leaves out of what it writes a property it has no setter for
+    /// (<c>JsonSerializerOptions.IgnoreReadOnlyProperties</c>), unless the property is a
+    /// collection. What it comes to for a field is <see cref="FieldShape.IsWrittenByServer"/>
+    /// (ADR 0042).
+    /// </summary>
     public bool IgnoreReadOnlyProperties { get; init; }
 
+    /// <summary>
+    /// Whether the serializer leaves a <c>readonly</c> field out of what it writes
+    /// (<c>JsonSerializerOptions.IgnoreReadOnlyFields</c>), also one with <c>[JsonInclude]</c>
+    /// (ADR 0042).
+    /// </summary>
+    public bool IgnoreReadOnlyFields { get; init; }
+
     public bool StringEnumsEnabled { get; init; }
+
+    /// <summary>
+    /// Whether the serializer writes and reads every public field
+    /// (<c>JsonSerializerOptions.IncludeFields</c>). A field with <c>[JsonInclude]</c> is on the
+    /// wire either way (ADR 0042).
+    /// </summary>
+    public bool IncludeFields { get; init; }
 }
 
 /// <summary>

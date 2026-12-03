@@ -18,8 +18,10 @@ namespace SignWeave.Roslyn.Extraction;
 ///   <item>Where the hubs write such a type differently, a hub member whose signature reaches it
 ///   would be typed wrongly, and is left out with SW3022 (<see cref="LeaveOutDiffering"/>). The
 ///   TypeScript family describes every difference in its types. The .NET client gives each hub
-///   connection the hubs' options and the REST client the controllers', so there only an enum's
-///   format counts, which its generated attributes fix for both.</item>
+///   connection the hubs' options and the REST client the controllers', so there an enum's
+///   format counts, which its generated attributes fix for both, and whether a member is on the
+///   wire at all (<c>IncludeFields</c>, <c>IgnoreReadOnly…</c>, ADR 0042): a record has one set
+///   of members, and a member only one side writes or reads is lost on the other.</item>
 /// </list>
 /// </summary>
 /// <remarks>
@@ -73,7 +75,7 @@ internal sealed class JsonSurfaceAnalysis
     /// <param name="globalArmTypes">The bodies of the global arms, which are REST's too.</param>
     /// <param name="hubs">The hubs, each with its class's full name.</param>
     /// <param name="bothKnown">Whether both contexts are known rather than guessed.</param>
-    /// <param name="mirrorsWire">The target's types are the JSON itself (the TypeScript family); else only an enum's names count.</param>
+    /// <param name="mirrorsWire">The target's types are the JSON itself (the TypeScript family); else only an enum's names and the members on the wire count.</param>
     /// <param name="warnings">Receives SW3022.</param>
     public IReadOnlyList<(string SourceName, HubContract Hub)> LeaveOutDiffering(
         IEnumerable<RestResource> rest,
@@ -199,6 +201,9 @@ internal sealed class JsonSurfaceAnalysis
         => rest.StringEnumsEnabled == signalR.StringEnumsEnabled
            && (!rest.StringEnumsEnabled || rest.DefaultEnumNaming == signalR.DefaultEnumNaming)
            && rest.DefaultIgnoreCondition == signalR.DefaultIgnoreCondition
+           && rest.IncludeFields == signalR.IncludeFields
+           && rest.IgnoreReadOnlyFields == signalR.IgnoreReadOnlyFields
+           && rest.IgnoreReadOnlyProperties == signalR.IgnoreReadOnlyProperties
            && restEnums.Count == signalREnums.Count
            && restEnums.All(e => signalREnums.TryGetValue(e.Key, out var naming) && naming == e.Value);
 
@@ -226,7 +231,8 @@ internal sealed class JsonSurfaceAnalysis
     /// <summary>
     /// How the two contexts write a type differently, in words; null where they write it alike.
     /// <paramref name="mirrorsWire"/>: the wire names of the fields and whether a field may be left
-    /// out count, as they do for a type that mirrors the JSON. Otherwise only an enum's names do.
+    /// out count, as they do for a type that mirrors the JSON. Otherwise only an enum's names and
+    /// whether a member is on the wire and written do.
     /// </summary>
     private static string? Difference(TypeDefinition inRest, JsonContext rest, TypeDefinition inHubs, JsonContext signalR, bool mirrorsWire)
     {
@@ -236,13 +242,26 @@ internal sealed class JsonSurfaceAnalysis
                 var (restForm, hubForm) = (EnumForm(restEnum), EnumForm(hubEnum));
                 return restForm == hubForm ? null : $"the enum is written as {restForm} for REST and as {hubForm} for hubs";
 
-            case (RecordType restRecord, RecordType hubRecord) when mirrorsWire:
+            case (RecordType restRecord, RecordType hubRecord):
                 var differences = new List<string>();
                 foreach (var field in restRecord.Fields)
                 {
                     var hubField = hubRecord.Fields.FirstOrDefault(f => f.Name == field.Name);
                     var (restName, hubName) = (WireName(field, rest), hubField is null ? null : WireName(hubField, signalR));
+                    // A public field is on the wire only where IncludeFields says so, and a
+                    // read-only member is written only where IgnoreReadOnly… does not leave it out
+                    // (ADR 0042). Every client loses such a member on one side, the .NET one too.
                     if (hubField is null)
+                    {
+                        differences.Add($"'{restName}' is on the wire for REST and not for hubs");
+                        continue;
+                    }
+                    if (field.IsWrittenByServer != hubField.IsWrittenByServer)
+                    {
+                        differences.Add(field.IsWrittenByServer ? $"'{restName}' is written for REST and not for hubs" : $"'{restName}' is written for hubs and not for REST");
+                        continue;
+                    }
+                    if (!mirrorsWire)
                         continue;
                     if (restName != hubName)
                         differences.Add($"'{restName}' for REST and '{hubName}' for hubs");
@@ -250,6 +269,9 @@ internal sealed class JsonSurfaceAnalysis
                         differences.Add($"'{restName}' is {Omission(field)} for REST and {Omission(hubField)} for hubs");
                 }
 
+                differences.AddRange(hubRecord.Fields
+                    .Where(f => restRecord.Fields.All(r => r.Name != f.Name))
+                    .Select(f => $"'{WireName(f, signalR)}' is on the wire for hubs and not for REST"));
                 return differences.Count == 0 ? null : string.Join("; ", differences);
 
             default:

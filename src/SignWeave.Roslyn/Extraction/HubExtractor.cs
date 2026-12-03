@@ -356,7 +356,7 @@ internal static class HubExtractor
             var parameters = e.ArgumentTypes.Select((type, i) => new HubParameter
             {
                 Name = e.ArgumentTypes.Count == 1 ? "payload" : "payload" + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                Type = TypeRefBuilder.Build(type, registry),
+                Type = TypeRefBuilder.BuildJson(type, registry),
                 // typeof() cannot say that an argument may be null.
                 IsNullable = false,
                 IsRequired = true,
@@ -516,7 +516,7 @@ internal static class HubExtractor
             parameters.Add(new HubParameter
             {
                 Name = param.Name,
-                Type = isStream ? new PrimitiveRef(PrimitiveKind.Object) : TypeRefBuilder.Build(param.Type, registry),
+                Type = isStream ? new PrimitiveRef(PrimitiveKind.Object) : TypeRefBuilder.BuildJson(param.Type, registry),
                 IsNullable = NullabilityAnalyzer.IsNullable(param),
                 IsRequired = NullabilityAnalyzer.IsRequired(param),
             });
@@ -527,7 +527,7 @@ internal static class HubExtractor
         {
             var unwrapped = UnwrapTaskLike(method.ReturnType);
             if (unwrapped is not null)
-                returnRef = TypeRefBuilder.Build(unwrapped, registry);
+                returnRef = TypeRefBuilder.BuildJson(unwrapped, registry);
         }
 
         // A [ClientRename] names the client's method (#56), [HubMethodName] the name SignalR calls

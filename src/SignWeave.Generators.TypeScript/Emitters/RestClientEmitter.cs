@@ -971,7 +971,13 @@ internal static class RestClientEmitter
         // The interface and the factory method both get their names from here, so they agree (#162).
         var names = new RestMethodNames(op);
         MethodParameter Of(RestParameter p)
-            => new(names.Parameter(p), TypeRenderer.Render(p.Type, typeNames, direction: TypeDirections.Sent) + (p.IsNullable ? " | null" : ""), !p.IsRequired);
+        {
+            var type = TypeRenderer.Render(p.Type, typeNames, direction: TypeDirections.Sent);
+            // A query object or a form object has only the keys model binding sets (#293).
+            if (p.QueryMembers is not null)
+                type = typeNames.SentMemberByMember(p.Type, type, p.QueryMembers);
+            return new(names.Parameter(p), type + (p.IsNullable ? " | null" : ""), !p.IsRequired);
+        }
 
         // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && x.IsRequired))
@@ -1011,8 +1017,11 @@ internal static class RestClientEmitter
             return "FormData";
         // An optional field takes an explicit undefined, which is left out of the form like a
         // missing one (#262).
+        // An object sent member by member has only the keys model binding sets (#293).
         var members = form.Fields.Select(f =>
-            Key(f.Name) + (f.IsRequired ? ": " : "?: ") + TypeRenderer.Render(f.Type, typeNames, direction: TypeDirections.Sent) + (f.IsNullable ? " | null" : "")
+            Key(f.Name) + (f.IsRequired ? ": " : "?: ")
+            + (f.Members is null ? TypeRenderer.Render(f.Type, typeNames, direction: TypeDirections.Sent) : typeNames.SentMemberByMember(f.Type, TypeRenderer.Render(f.Type, typeNames, direction: TypeDirections.Sent), f.Members))
+            + (f.IsNullable ? " | null" : "")
             + (f.IsRequired ? "" : " | undefined"));
         return "{ " + string.Join("; ", members) + " }";
     }
@@ -1102,6 +1111,9 @@ internal static class RestClientEmitter
     private static string BuildParameterDecl(RestParameter p, TypeNameResolver typeNames, RestMethodNames names)
     {
         var typeExpr = TypeRenderer.Render(p.Type, typeNames, direction: TypeDirections.Sent);
+        // As in the method: a query object or a form object has only the keys model binding sets (#293).
+        if (p.QueryMembers is not null)
+            typeExpr = typeNames.SentMemberByMember(p.Type, typeExpr, p.QueryMembers);
         var nullSuffix = p.IsNullable ? " | null" : "";
         var optional = p.IsRequired ? "" : "?";
         return $"{names.Parameter(p)}{optional}: {typeExpr}{nullSuffix}";

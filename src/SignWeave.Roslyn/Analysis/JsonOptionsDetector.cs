@@ -190,6 +190,9 @@ internal static class JsonOptionsDetector
                 DefaultEnumNaming = http.UnreadableEnumPolicy is not null ? restContext.DefaultEnumNaming : http.EnumNaming ?? NamingConvention.AsWritten,
                 StringEnumsEnabled = http.HasStringEnumConverter,
                 DefaultIgnoreCondition = http.IgnoreCondition ?? IgnoreCondition.Never,
+                IncludeFields = http.IncludeFields ?? false,
+                IgnoreReadOnlyFields = http.IgnoreReadOnlyFields ?? false,
+                IgnoreReadOnlyProperties = http.IgnoreReadOnlyProperties ?? false,
             }
             : null;
 
@@ -285,6 +288,42 @@ internal static class JsonOptionsDetector
                 && TryReadIgnoreCondition(assignment.Right, out var condition))
             {
                 findings.IgnoreCondition = condition;
+            }
+            else if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "IncludeFields" })
+            {
+                // Every public field is written and read (ADR 0042). Only a constant is read.
+                if (Unwrap(assignment.Right) is LiteralExpressionSyntax { Token.Value: bool include })
+                {
+                    findings.IncludeFields = include;
+                }
+                else
+                {
+                    findings.Unread.Add(new SignWeaveDiagnostic(
+                        DiagnosticCatalog.JsonSettingUnread,
+                        "serialization.rest",
+                        $"IncludeFields of the JSON options is '{assignment.Right}', which cannot be read from the source: only true and false are read. "
+                        + "Public fields are taken as left out, as by default. Mark the fields that are on the wire [JsonInclude], or assign a constant."));
+                }
+            }
+            else if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "IgnoreReadOnlyFields" or "IgnoreReadOnlyProperties" } readOnlySetting)
+            {
+                // Read-only members are not written (ADR 0042). Only a constant is read.
+                var setting = readOnlySetting.Name.Identifier.ValueText;
+                if (Unwrap(assignment.Right) is LiteralExpressionSyntax { Token.Value: bool ignore })
+                {
+                    if (setting == "IgnoreReadOnlyFields")
+                        findings.IgnoreReadOnlyFields = ignore;
+                    else
+                        findings.IgnoreReadOnlyProperties = ignore;
+                }
+                else
+                {
+                    findings.Unread.Add(new SignWeaveDiagnostic(
+                        DiagnosticCatalog.JsonSettingUnread,
+                        "serialization.rest",
+                        $"{setting} of the JSON options is '{assignment.Right}', which cannot be read from the source: only true and false are read. "
+                        + "Read-only members are taken as written, as by default. Assign a constant."));
+                }
             }
             else if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "TypeInfoResolver" })
             {
@@ -727,6 +766,9 @@ internal static class JsonOptionsDetector
             StringEnumsEnabled = enumNamingOverride is not null || findings.HasStringEnumConverter,
             // The framework default is Never: the web defaults write every property.
             DefaultIgnoreCondition = ignoreConditionOverride ?? findings.IgnoreCondition ?? IgnoreCondition.Never,
+            IncludeFields = findings.IncludeFields ?? false,
+            IgnoreReadOnlyFields = findings.IgnoreReadOnlyFields ?? false,
+            IgnoreReadOnlyProperties = findings.IgnoreReadOnlyProperties ?? false,
         };
     }
 
@@ -785,6 +827,9 @@ internal static class JsonOptionsDetector
         public NamingConvention? PropertyNaming;
         public string? UnreadablePropertyPolicy;
         public IgnoreCondition? IgnoreCondition;
+        public bool? IncludeFields;
+        public bool? IgnoreReadOnlyFields;
+        public bool? IgnoreReadOnlyProperties;
         public bool RegistrationFound;
 
         /// <summary>The enum converters of the options, in the order the serializer asks them.</summary>

@@ -23,6 +23,30 @@ internal static class NullabilityAnalyzer
     /// </summary>
     public static bool IsNullable(IParameterSymbol param) => IsNullable(param.Type);
 
+    /// <summary>True if the wire value of this field may be null (ADR 0042). Same rules as for properties.</summary>
+    public static bool IsNullable(IFieldSymbol field) => IsNullable(field.Type);
+
+    /// <summary>
+    /// <see cref="IsRequired(IPropertySymbol, INamedTypeSymbol)"/> for a field (ADR 0042): the
+    /// <c>required</c> modifier or an attribute that requires it, else no initializer and a type
+    /// that is not nullable.
+    /// </summary>
+    public static bool IsRequired(IFieldSymbol field)
+    {
+        if (IsExplicitlyRequired(field))
+            return true;
+        var initialized = field.DeclaringSyntaxReferences
+            .Select(r => r.GetSyntax())
+            .OfType<VariableDeclaratorSyntax>()
+            .Any(d => d.Initializer is not null);
+        return !initialized && !IsNullable(field);
+    }
+
+    /// <summary><see cref="IsExplicitlyRequired(IPropertySymbol)"/> for a field.</summary>
+    public static bool IsExplicitlyRequired(IFieldSymbol field)
+        => field.IsRequired || field.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString()
+            is "System.ComponentModel.DataAnnotations.RequiredAttribute" or "System.Text.Json.Serialization.JsonRequiredAttribute");
+
     /// <summary>
     /// True if the JSON key for this property must be present in a payload.
     /// Evaluation order (first match wins):

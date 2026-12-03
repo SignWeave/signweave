@@ -149,7 +149,7 @@ internal static class GlobalArms
             // A file is not an error body, and a global file response is nothing a client can use.
             return FileResponses.IsFile(type)
                 ? null
-                : new RestResponse { StatusCode = declared.StatusCode, Type = TypeRefBuilder.Build(type, registry), ContentType = "application/json" };
+                : new RestResponse { StatusCode = declared.StatusCode, Type = TypeRefBuilder.BuildJson(type, registry), ContentType = "application/json" };
         }
 
         // No type: the default error body, as for an annotation without one (ADR 0019).

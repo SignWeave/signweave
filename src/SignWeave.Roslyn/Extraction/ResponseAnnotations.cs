@@ -63,7 +63,7 @@ internal static class ResponseAnnotations
                     Type = new BinaryRef(),
                     ContentType = a.ContentType ?? binaryContentType,
                 },
-                { Type: { } type } => new RestResponse { StatusCode = a.StatusCode, Type = TypeRefBuilder.Build(type, registry) },
+                { Type: { } type } => new RestResponse { StatusCode = a.StatusCode, Type = TypeRefBuilder.BuildJson(type, registry) },
                 { StatusCode: >= 200 and < 300 } => new RestResponse
                 {
                     StatusCode = a.StatusCode,
@@ -221,7 +221,7 @@ internal static class ResponseAnnotations
             if (attribute.AttributeClass?.ToDisplayString() == ProducesErrorResponseType
                 && attribute.ConstructorArguments is [{ Value: ITypeSymbol errorType }])
             {
-                return TypeRefBuilder.Build(errorType, registry);
+                return TypeRefBuilder.BuildJson(errorType, registry);
             }
         }
 

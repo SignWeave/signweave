@@ -54,7 +54,7 @@ internal static class TypeGraphWalker
                     break;
 
                 case TypeKind.Class or TypeKind.Struct when current.IsRecord || current.TypeKind is TypeKind.Class or TypeKind.Struct:
-                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, own, serialization.Rest.DefaultIgnoreCondition, serialization.Rest.PropertyNaming);
+                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, own, serialization.Rest.DefaultIgnoreCondition, serialization.Rest.PropertyNaming, JsonMemberOptions.Of(serialization.Rest));
                     break;
             }
 
@@ -84,14 +84,20 @@ internal static class TypeGraphWalker
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
         ICollection<SignWeaveDiagnostic>? warnings,
         IgnoreCondition ignoreCondition,
-        NamingConvention propertyNaming)
+        NamingConvention propertyNaming,
+        JsonMemberOptions members)
     {
         // Apply filter: skip excluded types entirely.
         var decision = filter.Resolve(type);
         if (!decision.IsIncluded)
             return;
 
-        var fields = BuildOwnFields(type, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition);
+        // A class that derives from a collection is that collection on the wire (#293): the
+        // types it holds are reached through its elements, not through members.
+        foreach (var element in TypeRefBuilder.CollectionClassElements(type))
+            EnqueueReachableNamedTypes(element, queue, seenSymbols, compilation, ownedAssemblies);
+
+        var fields = BuildOwnFields(type, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members);
 
         // Base record reference. A base the client can express as a named type becomes BaseType.
         // A base it can't — excluded for this target, or generic (BaseType carries no type
@@ -128,7 +134,7 @@ internal static class TypeGraphWalker
                 break;
             }
 
-            flattenedLevels.Add(BuildOwnFields(baseRecord, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition));
+            flattenedLevels.Add(BuildOwnFields(baseRecord, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members));
             extensionData ??= ExtensionDataMembers(baseRecord).FirstOrDefault();
         }
 
@@ -138,7 +144,7 @@ internal static class TypeGraphWalker
         // facts; adapters let a record's field win over a base's field of the same name.
         var redeclared = namedBase is null || WellKnownTypes.Contains(namedBase)
             ? []
-            : RedeclaredFields(type, namedBase, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition);
+            : RedeclaredFields(type, namedBase, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members);
 
         var additionalProperties = ResolveAdditionalProperties(type, extensionData, namedBase, warnings);
 
@@ -361,7 +367,8 @@ internal static class TypeGraphWalker
         FilterContext filter,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
         ICollection<SignWeaveDiagnostic>? warnings,
-        IgnoreCondition ignoreCondition)
+        IgnoreCondition ignoreCondition,
+        JsonMemberOptions members)
     {
         var fields = new List<FieldShape>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -391,11 +398,11 @@ internal static class TypeGraphWalker
                 if (!seen.Add(member.Name))
                     continue;
 
-                var held = JsonMemberAccess.Of(member, holder);
-                if (held is (false, false) || JsonMemberAccess.Of(member, type) == held)
+                var held = JsonMemberAccess.Of(member, holder, members);
+                if (held is (false, false) || JsonMemberAccess.Of(member, type, members) == held)
                     continue;
 
-                fields.Add(BuildFieldShape(member, current, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition));
+                fields.Add(BuildFieldShape(member, current, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members));
             }
         }
 
@@ -403,7 +410,10 @@ internal static class TypeGraphWalker
     }
 
     /// <summary>
-    /// The public instance properties <paramref name="type"/> declares itself (not inherited ones).
+    /// The members <paramref name="type"/> declares itself (not inherited ones) that the
+    /// serializer writes or reads: its public instance properties, a non-public one with
+    /// <c>[JsonInclude]</c>, and its fields with <c>[JsonInclude]</c>, or every public field where
+    /// the options have <c>IncludeFields</c> (ADR 0042). In the order of the declarations.
     /// For a constructed generic base, property types come back with type arguments substituted.
     /// <c>[JsonExtensionData]</c> members are additional properties, not fields (#49). A property
     /// the serializer neither reads nor writes is no field either (ADR 0033), and that depends on
@@ -420,24 +430,105 @@ internal static class TypeGraphWalker
         FilterContext filter,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
         ICollection<SignWeaveDiagnostic>? warnings,
-        IgnoreCondition ignoreCondition)
+        IgnoreCondition ignoreCondition,
+        JsonMemberOptions members)
     {
         var fields = new List<FieldShape>();
-        foreach (var member in type.GetMembers().OfType<IPropertySymbol>())
+        foreach (var symbol in type.GetMembers())
         {
-            if (member.DeclaredAccessibility != Accessibility.Public)
+            if (symbol is IFieldSymbol field)
+            {
+                if (JsonMemberAccess.Of(field, deserialized, members) is not (false, false))
+                    fields.Add(BuildFieldShape(field, type, deserialized, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings, ignoreCondition, members));
                 continue;
+            }
+
+            if (symbol is not IPropertySymbol member || member.IsIndexer)
+                continue;
+            // A non-public property is on the wire with [JsonInclude] (ADR 0042).
+            if (member.DeclaredAccessibility != Accessibility.Public
+                && !member.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonIncludeAttribute"))
+            {
+                continue;
+            }
             if (member.IsStatic)
                 continue;
             if (member.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == JsonExtensionDataAttribute))
                 continue;
-            if (JsonMemberAccess.Of(member, deserialized) is (false, false))
+            if (JsonMemberAccess.Of(member, deserialized, members) is (false, false))
                 continue;
 
-            fields.Add(BuildFieldShape(member, type, deserialized, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition));
+            fields.Add(BuildFieldShape(member, type, deserialized, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members));
         }
 
         return fields;
+    }
+
+    /// <summary>
+    /// The field of the model for a C# field the serializer writes or reads (ADR 0042). As for a
+    /// property: its wire name, its enum format, whether it may be null, whether a payload needs
+    /// its key, its constant initializer. A field has no rename (<c>[ClientRename]</c> is for
+    /// properties) and no positional parameter.
+    /// </summary>
+    private static FieldShape BuildFieldShape(
+        IFieldSymbol field,
+        INamedTypeSymbol containingType,
+        INamedTypeSymbol deserialized,
+        TypeRegistry registry,
+        Queue<INamedTypeSymbol> queue,
+        HashSet<string> seenSymbols,
+        Compilation compilation,
+        IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
+        ICollection<SignWeaveDiagnostic>? warnings,
+        IgnoreCondition ignoreCondition,
+        JsonMemberOptions members)
+    {
+        EnqueueReachableNamedTypes(field.Type, queue, seenSymbols, compilation, ownedAssemblies);
+        var access = JsonMemberAccess.Of(field, deserialized, members);
+
+        var wireName = field.GetAttributes()
+            .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonPropertyNameAttribute")
+            ?.ConstructorArguments.FirstOrDefault().Value as string;
+
+        EnumWireFormat? enumFormat = null;
+        if (UnwrapNullable(field.Type) is { TypeKind: TypeKind.Enum })
+        {
+            enumFormat = EnumConverters.Read(field, readSubclassNaming: false, out var unreadable);
+            if (unreadable is not null)
+            {
+                warnings?.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.EnumConverterNamingUnknown,
+                    $"{containingType.ToDisplayString()}.{field.Name}",
+                    $"the property-level converter '{unreadable}' derives from JsonStringEnumConverter; a naming policy at "
+                    + "property level is not supported, so the member names are taken as written."));
+            }
+        }
+
+        var initializer = field.DeclaringSyntaxReferences
+            .Select(r => r.GetSyntax())
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax>()
+            .Select(d => d.Initializer?.Value)
+            .FirstOrDefault(v => v is not null);
+
+        var isNullable = NullabilityAnalyzer.IsNullable(field);
+        return new FieldShape
+        {
+            Name = field.Name,
+            Type = TypeRefBuilder.BuildJson(field.Type, registry),
+            EnumWireFormat = enumFormat,
+            IsNullable = isNullable,
+            IsRequired = NullabilityAnalyzer.IsRequired(field),
+            IsExplicitlyRequired = NullabilityAnalyzer.IsExplicitlyRequired(field),
+            IsReadByServer = access.IsRead,
+            IsWrittenByServer = access.IsWritten,
+            MayBeOmittedByServer = access.IsWritten && JsonMemberAccess.MayBeOmitted(field, isNullable, ignoreCondition),
+            // Model binding sets properties only (ADR 0042).
+            IsSerializerOnly = true,
+            DefaultValue = initializer is null ? null : ReadInitializer(initializer, compilation),
+            XmlDoc = XmlDocReader.GetSummary(field),
+            WireName = wireName,
+            Filter = FilterMetadata.Empty,
+        };
     }
 
     private static Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? Initializer(IPropertySymbol prop)
@@ -486,10 +577,11 @@ internal static class TypeGraphWalker
         FilterContext filter,
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
         ICollection<SignWeaveDiagnostic>? warnings,
-        IgnoreCondition ignoreCondition)
+        IgnoreCondition ignoreCondition,
+        JsonMemberOptions members)
     {
-        var typeRef = TypeRefBuilder.Build(prop.Type, registry);
-        var access = JsonMemberAccess.Of(prop, deserialized);
+        var typeRef = TypeRefBuilder.BuildJson(prop.Type, registry);
+        var access = JsonMemberAccess.Of(prop, deserialized, members);
 
         // Recurse into named types within the property's type.
         EnqueueReachableNamedTypes(prop.Type, queue, seenSymbols, compilation, ownedAssemblies);
@@ -582,6 +674,8 @@ internal static class TypeGraphWalker
             IsReadByServer = access.IsRead,
             IsWrittenByServer = access.IsWritten,
             MayBeOmittedByServer = access.IsWritten && JsonMemberAccess.MayBeOmitted(prop, NullabilityAnalyzer.IsNullable(prop), ignoreCondition),
+            // Model binding sets public properties only (ADR 0042).
+            IsSerializerOnly = prop.DeclaredAccessibility != Accessibility.Public,
             DefaultValue = defaultValue,
             XmlDoc = XmlDocReader.GetSummary(prop),
             WireName = wireName,

@@ -147,7 +147,7 @@ Without an ignore condition System.Text.Json writes every property, a `null` as 
   - An ignore condition set where the detector does not look (a `JsonSerializerContext`, a contract resolver modifier, an options object built elsewhere) is not seen; the config override is for that.
   - A type used both as a JSON body and as a query object has one request shape: a getter-only collection that only model binding reads is part of it.
   - A member of a query object that model binding does not read although the serializer would (`[BindNever]`, a member with another binding source) stays in the type, as before (ADR 0031).
-  - Public fields (`IncludeFields`, `[JsonInclude]` on a field) are no fields of the IR, as before.
+  - Public fields (`IncludeFields`, `[JsonInclude]` on a field) are no fields of the IR, as before. *(Note: [ADR 0042](0042-json-model-gaps.md) makes them fields of the IR, with non-public properties that have `[JsonInclude]`.)*
 - **Risky:** a type that is sent to one endpoint and received from another, by callers that never do both, now has two names where it had one. That is the price of saying what each direction has; a type with one shape is unaffected.
 
 ## Addendum: the members at the end of a .NET record that a request may leave out have a default (#223)
