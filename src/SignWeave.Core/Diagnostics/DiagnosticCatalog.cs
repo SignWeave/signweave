@@ -84,6 +84,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor OwnModelBinder =
         new("SW2023", "A query parameter is read by a model binder of its own; the client cannot know which keys and texts it reads");
 
+    public static readonly DiagnosticDescriptor UndeclaredStatusAnswered =
+        new("SW2024", "An action answers a success status it does not declare; the TypeScript client takes it as the catch-all arm");
+
     public static readonly DiagnosticDescriptor ParameterWithoutSourceOmitted =
         new("SW2030", "A parameter of a controller without [ApiController] names no source and cannot be sent as query values; it is left out");
 
@@ -246,6 +249,7 @@ public static class DiagnosticCatalog
         MinimalApisNotRead,
         BoundControllerProperty,
         OwnModelBinder,
+        UndeclaredStatusAnswered,
         ParameterWithoutSourceOmitted,
         ConventionalRouteNotRead,
         ControllerWithoutSource,

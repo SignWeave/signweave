@@ -110,6 +110,7 @@ export async function noteTitle(notes: NotesClient, id: number): Promise<string>
 - **Success is a declared arm with a 2xx status.** With several success arms the type is the union of their bodies. An arm without a body gives `undefined`.
 - **The catch-all arm always throws,** also with a 2xx status: nothing says what its body is.
 - **An action that says nothing about its success** (`IActionResult` or `IResult` without an annotation for it, warning `SW2006`) succeeds with any 2xx status. `ok()` gives its body as `unknown`, and `undefined` for a 204 ([A body nobody declares](../reference/responses.md#a-body-nobody-declares)).
+- **An action that answers a success status it does not declare** gets warning `SW2024` when generating. Say the action is `ActionResult<Item>` and returns `CreatedAtAction(…)`. Its 201 arrives in the catch-all arm, so `ok()` throws for it. The warning names the call and ends with the annotation to add, such as `[ProducesResponseType(typeof(Item), 201)]` ([A success status the operation does not declare](../reference/responses.md#a-success-status-the-operation-does-not-declare)).
 - **The type comes from the call.** There is no type argument to write, so `queryFn: () => ok(client.rest.notes.get(id))` works as it is.
 - **A new error arm changes nothing here.** When the backend adds a 404 or a global arm, the body's type stays the same.
 

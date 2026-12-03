@@ -28,7 +28,8 @@ internal static class RestExtractor
         AppResponses? appResponses = null,
         bool suppressAsyncSuffix = true,
         ServiceRegistrations? services = null,
-        OperationClassifier? classifier = null)
+        OperationClassifier? classifier = null,
+        SemanticModels? models = null)
     {
         classifier ??= OperationClassifier.None;
         appResponses ??= AppResponses.None;
@@ -62,7 +63,7 @@ internal static class RestExtractor
             // other actions are reports nothing.
             var reported = new List<SignWeaveDiagnostic>();
             var operationLabel = $"{name}.{member.Name}";
-            var built = TryBuildOperation(member, controller, registry, routes, routePrefix, filter, decision, appResponses, services, classifier,
+            var built = TryBuildOperation(member, controller, registry, routes, routePrefix, filter, decision, appResponses, services, classifier, models,
                 report: (descriptor, message) => reported.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
             // What the action's classification says, under the label of this target's run (ADR 0039).
             foreach (var diagnostic in classifier.About(controller, member, operationLabel))
@@ -390,6 +391,7 @@ internal static class RestExtractor
         AppResponses appResponses,
         ServiceRegistrations services,
         OperationClassifier classifier,
+        SemanticModels? models,
         Action<SignWeaveDescriptor, string>? report)
     {
         // The action's routes: what its [Route] and HTTP method attributes make together (#227).
@@ -1070,6 +1072,9 @@ internal static class RestExtractor
                 + $"otherwise declare the statuses with [ProducesResponseType<{bodyName}>(…)].");
         }
 
+        if (models is not null && !UsesApiConventions(method, controller))
+            ReportUndeclaredStatuses(method, responses, models, report);
+
         var operation = new RestOperation
         {
             // [ClientRename] on the action names the client method (#58, #56), and such an action
@@ -1120,6 +1125,62 @@ internal static class RestExtractor
     }
 
     private const string BinaryContentType = "application/octet-stream";
+
+    /// <summary>
+    /// Warns once per status that a return statement of the action answers for certain and the
+    /// operation has no arm for (#298, SW2024). An arm from any source counts: the return type, an
+    /// annotation, a global or an authorization arm. So does the 204 that a 200 arm whose body may
+    /// be null takes (#246). The success of an action that says nothing about it takes every 2xx
+    /// (ADR 0040), so no 2xx is reported for it.
+    /// </summary>
+    private static void ReportUndeclaredStatuses(
+        IMethodSymbol method, IReadOnlyList<RestResponse> responses, SemanticModels models, Action<SignWeaveDescriptor, string>? report)
+    {
+        var anySuccess = responses.Any(r => r.TakesAnySuccessStatus);
+        var nullTakes204 = responses.Any(r => r.StatusCode == 200 && r.IsBodyNullable && r.BodyTypes.Count > 0);
+        var reported = new HashSet<int>();
+        foreach (var answer in AnsweredStatuses.Of(method, models))
+        {
+            var declared = responses.Any(r => r.StatusCode == answer.Status)
+                || (anySuccess && answer.Status is >= 200 and < 300)
+                || (nullTakes204 && answer.Status == 204);
+            if (declared || !reported.Add(answer.Status))
+                continue;
+
+            // The form without a type argument works on every target framework of a backend.
+            var annotation = answer.ValueType is { } type && AnsweredStatuses.TypeOfText(type) is { } name
+                ? $"[ProducesResponseType(typeof({name}), {answer.Status})]"
+                : $"[ProducesResponseType({answer.Status})]";
+            report?.Invoke(
+                DiagnosticCatalog.UndeclaredStatusAnswered,
+                $"The action returns {answer.Call}, which answers status {answer.Status}, but the operation declares no {answer.Status}. "
+                + "The generated clients take it as a response they do not expect: TypeScript as the catch-all arm, for which ok() throws; "
+                + ".NET as Unexpected, or as the declared success where the method returns the body itself. "
+                + $"Declare the status with a return type that has it (Results<…> with TypedResults), or with {annotation}.");
+        }
+    }
+
+    /// <summary>
+    /// Whether API conventions may add responses to the action: <c>[ApiConventionMethod]</c> on it,
+    /// or <c>[ApiConventionType]</c> on its controller, a base class of the controller or the
+    /// controller's assembly. SignWeave does not read conventions, so it cannot know which
+    /// statuses they declare, and SW2024 stays silent (#298).
+    /// </summary>
+    private static bool UsesApiConventions(IMethodSymbol method, INamedTypeSymbol controller)
+    {
+        static bool Has(IEnumerable<AttributeData> attributes, string name)
+            => attributes.Any(a => a.AttributeClass?.ToDisplayString() == name);
+
+        if (Has(method.GetAttributes(), "Microsoft.AspNetCore.Mvc.ApiConventionMethodAttribute"))
+            return true;
+        const string typeConvention = "Microsoft.AspNetCore.Mvc.ApiConventionTypeAttribute";
+        for (var type = controller; type is not null; type = type.BaseType)
+        {
+            if (Has(type.GetAttributes(), typeConvention))
+                return true;
+        }
+        return Has(controller.ContainingAssembly.GetAttributes(), typeConvention);
+    }
 
     /// <summary>
     /// The arms the return type declares. <c>IsPlaceholder</c> is true when it declares none

@@ -8,7 +8,7 @@ What a generated REST method returns, and where its response arms come from: the
 
 An operation's result is built from its response arms: the statuses it declares, each with the body that may come with it. The other sections of this page say where arms come from; this section says what a method returns from them.
 
-**TypeScript, Vue, React: every method returns a result** (ADR 0013, [ADR 0040](../adr/0040-results-and-helpers-typescript.md)). The result is the union of the declared arms and the catch-all arm. The method does not throw for a status. A method with one success arm returns `Promise<ApiResponse<200, Order> | UnexpectedResponse>`, not `Promise<Order>`. Any other status, also another 2xx, arrives in the catch-all arm. [Taking a result apart](#taking-a-result-apart-typescript) shows how to get just the body.
+**TypeScript, Vue, React: every method returns a result** (ADR 0013, [ADR 0040](../adr/0040-results-and-helpers-typescript.md)). The result is the union of the declared arms and the catch-all arm. The method does not throw for a status. A method with one success arm returns `Promise<ApiResponse<200, Order> | UnexpectedResponse>`, not `Promise<Order>`. Any other status, also another 2xx, arrives in the catch-all arm ([A success status the operation does not declare](#a-success-status-the-operation-does-not-declare)). [Taking a result apart](#taking-a-result-apart-typescript) shows how to get just the body.
 
 **.NET: a method returns its body itself only when the operation has exactly one success form and no other arm, where a file counts as the form of its arm.** Every other method returns a result.
 
@@ -231,6 +231,35 @@ expire(options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus,
 - **To get a typed body,** return a type that says it (`ActionResult<Item>`, `FileContentResult`, `Results<Ok<Item>, NotFound>`), or declare it: `[ProducesResponseType<Item>(200)]`, `[Produces(typeof(Item))]`. A status declared without a type (`[ProducesResponseType(201)]`) has no body.
 
 A body a method does not read is let go of: a body the server sends on an arm declared without one (the framework's `ProblemDetails` behind `[ProducesResponseType(typeof(void), 404)]`, a value behind `[ProducesResponseType(201)]`), and the body of a method without a result. TypeScript cancels it through the response's `body`, which an adapter on `fetch` has; .NET disposes the response.
+
+## A success status the operation does not declare
+
+A typed action can still answer a success status that it does not declare. For example, an `ActionResult<Item>` action declares a 200 but returns `CreatedAtAction(…)`, which answers 201. The generated clients do not expect that 201:
+
+- **TypeScript, Vue, React:** it is the catch-all arm, with the body as text, and `ok()` throws for it.
+- **.NET:** it is the `Unexpected` case. A method that returns the body itself reads it as the declared success.
+
+Generation warns about this with `SW2024`, for every target, where it can see it for certain (#298):
+
+```text
+warning SW2024: Items.Create: The action returns CreatedAtAction(…), which answers status 201, but the operation declares no 201. … or with [ProducesResponseType(typeof(Item), 201)].
+```
+
+The message ends with the annotation to add. It is `[ProducesResponseType(typeof(Item), 201)]` where the call writes a value whose type an annotation can name, and `[ProducesResponseType(201)]` otherwise, for example for an anonymous type or a type parameter. This form works on every target framework. A return type that has the status (`Results<Ok<Item>, Created<Item>>` with `TypedResults`) ends the warning as well.
+
+**What it reads.** Only what the `return` statements of the action itself return. That includes an action the controller inherits from a base class, and a value behind `?:`, a switch expression, a cast or `await`, or inside `if`, `switch` and `try`. It counts:
+
+- `Created`, `CreatedAtAction`, `CreatedAtRoute` (201), `Accepted`, `AcceptedAtAction`, `AcceptedAtRoute` (202) and `NoContent` (204), of `ControllerBase`, `TypedResults` or `Results`;
+- `StatusCode(n)` and `StatusCode(n, value)` with a constant 2xx `n`;
+- `new CreatedResult(…)` and the framework's other result classes for these statuses, and `new StatusCodeResult(n)` with a constant 2xx `n`.
+
+**What it does not read.** A method the action calls (a helper, also one of a base class), a filter, a local function or a lambda. A status that is not a constant. An error status: a 404 nobody declares is still a response the clients do not expect, and no warning says so.
+
+**What counts as declared.** Any arm of the operation with that status: an annotation on the action, its controller or a base class, the return type, a result class, a global arm or an authorization arm. A 204 also counts where the 200's body may be null ([A response that may be null](#a-response-that-may-be-null)). An action that says nothing about its success (`SW2006`) takes every 2xx, so it never gets `SW2024`.
+
+**API conventions switch it off.** With `[ApiConventionMethod]` on the action, or `[ApiConventionType]` on the controller, a base class or the assembly, conventions may declare the status. SignWeave does not read them, so it does not warn.
+
+The warning reports each status once per operation, with the operation as its subject. It changes nothing in the generated clients. If the caller is meant to read the status as unexpected, accept the warning in a baseline.
 
 ## Streams
 

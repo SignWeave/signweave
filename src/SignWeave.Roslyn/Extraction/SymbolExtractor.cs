@@ -233,13 +233,15 @@ public static class SymbolExtractor
         var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls ?? false;
         var httpJsonOperations = new List<string>();
         // Queries and mutations (ADR 0039): over every action, whatever the target leaves out.
+        // The actions' own source, for the statuses their return statements answer (#298).
+        var semanticModels = new Analysis.SemanticModels(compilation);
         var classifier = OperationClassifier.Classify(
             discovery.Controllers, ownedAssemblies ?? (IEnumerable<IAssemblySymbol>)[compilation.Assembly], options.Config?.Operations, warnings);
         var restBySource = discovery.Controllers
             .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(
                 c, registry, filter, lowercaseUrls, warnings, httpJsonOperations, appResponses,
                 suppressAsyncSuffix: options.Config?.RouteOptions?.SuppressAsyncSuffixInActionNames ?? true,
-                services: services, classifier: classifier)))
+                services: services, classifier: classifier, models: semanticModels)))
             .Where(r => r.Resource is not null)
             .Select(r => (r.SourceName, Resource: r.Resource!))
             // A controller left without operations for this target emits no client at all (#118).
