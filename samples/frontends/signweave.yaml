@@ -8,6 +8,11 @@ targets:
   - name: vue-app
     adapter: vue
     output: vue/src/generated
+    options:
+      # queries.ts with the TanStack Query building blocks, for the orders page (ADR 0041).
+      tanstackQuery: true
   - name: react-app
     adapter: react
     output: react/src/generated
+    options:
+      tanstackQuery: true

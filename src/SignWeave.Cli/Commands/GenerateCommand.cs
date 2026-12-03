@@ -262,6 +262,7 @@ internal static class GenerateCommand
                 IrVersion = "0.1.0",
                 GeneratorVersion = version,
                 RestWrappers = wrapperOptions.RestWrappers,
+                TanStackQuery = wrapperOptions.TanStackQuery,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             Adapters.React => ReactGen.Generate(extraction.Model, new ReactOptions
@@ -269,6 +270,7 @@ internal static class GenerateCommand
                 IrVersion = "0.1.0",
                 GeneratorVersion = version,
                 RestWrappers = wrapperOptions.RestWrappers,
+                TanStackQuery = wrapperOptions.TanStackQuery,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             _ => throw new InvalidOperationException($"unreachable: adapter '{job.Adapter}' was validated"),

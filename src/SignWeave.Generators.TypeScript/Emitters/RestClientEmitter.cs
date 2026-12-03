@@ -66,7 +66,7 @@ internal static class RestClientEmitter
             : "";
     }
 
-    private static void CollectNamedTypes(TypeRef typeRef, TypeNameResolver typeNames, SortedSet<string> names, TypeDirections direction)
+    internal static void CollectNamedTypes(TypeRef typeRef, TypeNameResolver typeNames, SortedSet<string> names, TypeDirections direction)
     {
         switch (typeRef)
         {
@@ -943,6 +943,22 @@ internal static class RestClientEmitter
 
     private static string BuildParameterList(RestOperation op, TypeNameResolver typeNames)
     {
+        var names = new RestMethodNames(op);
+        var parts = MethodParameters(op, typeNames).Select(p => p.Name + (p.IsOptional ? "?: " : ": ") + p.Type).ToList();
+        // The per-call options are the last parameter of every method (ADR 0034).
+        parts.Add(names.Options + "?: RequestOptions");
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>One parameter of a client method, without the per-call options: its name in the method, its type (with <c>| null</c> where it may be null), and whether it may be left out.</summary>
+    internal sealed record MethodParameter(string Name, string Type, bool IsOptional);
+
+    /// <summary>
+    /// The parameters of an operation's client method in the method's order, without the per-call
+    /// options that always come last. The TanStack Query factories (ADR 0041) take the same.
+    /// </summary>
+    internal static IReadOnlyList<MethodParameter> MethodParameters(RestOperation op, TypeNameResolver typeNames)
+    {
         // Required parameters MUST precede optional ones, otherwise TypeScript rejects the
         // signature (TS1016: "A required parameter cannot follow an optional parameter").
         // The body is always required, so it — like required path/query params — has to come
@@ -951,42 +967,41 @@ internal static class RestClientEmitter
         // query → optional header LAST. The method body
         // maps params by name, so this reordering does not affect path substitution, the query
         // object, or JSON.stringify(body).
-        var parts = new List<string>();
+        var parts = new List<MethodParameter>();
         // The interface and the factory method both get their names from here, so they agree (#162).
         var names = new RestMethodNames(op);
+        MethodParameter Of(RestParameter p)
+            => new(names.Parameter(p), TypeRenderer.Render(p.Type, typeNames, direction: TypeDirections.Sent) + (p.IsNullable ? " | null" : ""), !p.IsRequired);
 
         // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && x.IsRequired))
-            parts.Add(BuildParameterDecl(p, typeNames, names));
+            parts.Add(Of(p));
 
         // Required query params (preserve declaration order).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && x.IsRequired))
-            parts.Add(BuildParameterDecl(p, typeNames, names));
+            parts.Add(Of(p));
 
         // Body or form, if any — always required.
         if (op.Body is not null)
-            parts.Add(names.Body + ": " + TypeRenderer.Render(op.Body.Type, typeNames, direction: TypeDirections.Sent));
+            parts.Add(new(names.Body, TypeRenderer.Render(op.Body.Type, typeNames, direction: TypeDirections.Sent), false));
         else if (op.Form is not null)
-            parts.Add(names.Form + ": " + FormType(op.Form, typeNames));
+            parts.Add(new(names.Form, FormType(op.Form, typeNames), false));
 
         // Required header params (#240) come last among the required ones, behind the body:
         // the parameters a method had before it sent headers keep their places.
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Header && x.IsRequired))
-            parts.Add(BuildParameterDecl(p, typeNames, names));
+            parts.Add(Of(p));
 
         // Optional path params, then optional query params, then optional header params LAST
         // (preserve declaration order).
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && !x.IsRequired))
-            parts.Add(BuildParameterDecl(p, typeNames, names));
+            parts.Add(Of(p));
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
-            parts.Add(BuildParameterDecl(p, typeNames, names));
+            parts.Add(Of(p));
         foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Header && !x.IsRequired))
-            parts.Add(BuildParameterDecl(p, typeNames, names));
+            parts.Add(Of(p));
 
-        // The per-call options are the last parameter of every method (ADR 0034).
-        parts.Add(names.Options + "?: RequestOptions");
-
-        return string.Join(", ", parts);
+        return parts;
     }
 
     /// <summary>The form parameter's type: an object with one member per form key, or FormData for a whole form.</summary>
@@ -1235,7 +1250,7 @@ internal static class RestClientEmitter
     /// calls. That method gets a trailing underscore, and more until no other method of the
     /// controller has the name; a method that is called so already keeps it. The request is the same.
     /// </summary>
-    private static string ClientMethodName(RestResource resource, RestOperation op)
+    internal static string ClientMethodName(RestResource resource, RestOperation op)
     {
         var name = LowerFirst(op.Name);
         if (name != "then")

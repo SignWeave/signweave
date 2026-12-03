@@ -105,6 +105,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor QueryWithUnsafeMethod =
         new("SW2035", "A PUT, PATCH or DELETE action is classified as a query");
 
+    public static readonly DiagnosticDescriptor QueryWithoutCacheEntry =
+        new("SW2036", "An action classified as a query against its HTTP method answers or takes a file, or streams, and gets no TanStack Query entry");
+
     public static readonly DiagnosticDescriptor HeaderParameterOmitted =
         new("SW2050", "A [FromHeader] parameter can't be sent as a header by the client and is left out of the client method");
 
@@ -256,6 +259,7 @@ public static class DiagnosticCatalog
         ApplicationPartsNotRead,
         ClassificationRepeatsMethod,
         QueryWithUnsafeMethod,
+        QueryWithoutCacheEntry,
         HeaderParameterOmitted,
         HeaderNotSettableInBrowser,
         ServiceNotProven,

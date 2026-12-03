@@ -36,6 +36,13 @@ internal sealed class FilterContext
     public string Adapter { get; }
 
     /// <summary>
+    /// Whether the target generates the TanStack Query building blocks (ADR 0041): a <c>vue</c>
+    /// or <c>react</c> target with <c>tanstackQuery: true</c>.
+    /// </summary>
+    public bool GeneratesTanStackQuery
+        => Adapter is Adapters.Vue or Adapters.React && WrapperTargetOptions.From(_targetConfig).TanStackQuery;
+
+    /// <summary>
     /// Resolves the <see cref="FilterDecision"/> for a named type symbol.
     /// </summary>
     public FilterDecision Resolve(INamedTypeSymbol symbol)

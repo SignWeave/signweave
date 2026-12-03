@@ -100,6 +100,31 @@ public sealed class TargetRouterTests
         Assert.Equal(restWrappers, files.Any(f => f.RelativePath == $"{folder}/useItemsClient.ts"));
     }
 
+    [Theory]
+    [InlineData("vue", true)]
+    [InlineData("vue", false)]
+    [InlineData("react", true)]
+    [InlineData("react", false)]
+    public void Vue_And_React_Use_TanStackQuery_From_RouteOptions(string target, bool tanstackQuery)
+    {
+        // #296, ADR 0041: queries.ts, and its export from client.ts, only with the option.
+        var model = EmptyModel() with
+        {
+            Rest = [new RestResource { Name = "Items", RoutePrefix = "items", Operations = [], Filter = FilterMetadata.Empty }],
+        };
+
+        var files = TargetRouter.Route(target, model, new RouteOptions
+        {
+            SourceProjectName = "Test",
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            TanStackQuery = tanstackQuery,
+        });
+
+        Assert.Equal(tanstackQuery, files.Any(f => f.RelativePath == "queries.ts"));
+        Assert.Equal(tanstackQuery, files.Single(f => f.RelativePath == "client.ts").Contents.Contains("export * from \"./queries\";", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Unknown_Target_Throws()
     {

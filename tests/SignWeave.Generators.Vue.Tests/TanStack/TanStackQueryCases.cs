@@ -1,0 +1,411 @@
+namespace SignWeave.Tests.TanStack;
+
+/// <summary>
+/// What the tests of the TanStack Query building blocks (#296, ADR 0041) give the vue and react
+/// targets: a backend with the shapes that matter and the TypeScript that checks the output. Linked
+/// into the React tests as well; <see cref="Framework"/> says which package a script imports.
+/// </summary>
+internal static class TanStackQueryCases
+{
+    /// <summary>The framework of a test: its TanStack package, and how a script reads a query's data.</summary>
+    /// <param name="Package">The package <c>queries.ts</c> imports.</param>
+    /// <param name="AsCore">
+    /// What makes the package's <c>QueryClient</c> one that query-core's <c>MutationObserver</c>
+    /// takes: vue-query's client is a class of its own with another type.
+    /// </param>
+    public sealed record Framework(string Package, string AsCore)
+    {
+        public static readonly Framework Vue = new("@tanstack/vue-query", " as never");
+        public static readonly Framework React = new("@tanstack/react-query", "");
+    }
+
+    /// <summary>
+    /// A backend whose operations have the shapes a query's <c>data</c> depends on, a header
+    /// parameter, mutations with several and with no parameters, the names the file has to keep
+    /// apart, and operations that get no entry.
+    /// </summary>
+    public const string Backend = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Mvc;
+        using SignWeave;
+
+        namespace Backend;
+
+        public record Item(int id, string name);
+
+        // Named like the Variables type of ItemsController.Create.
+        public record ItemsCreateVariables(string note);
+
+        public record Filter(string text);
+
+        [ApiController, Route("items")]
+        public class ItemsController : ControllerBase
+        {
+            // One success arm, and a header parameter, which is part of the key.
+            [HttpGet("{id}")] public ActionResult<Item> Get(int id, [FromHeader(Name = "X-Tenant")] string? tenant) => new Item(id, tenant ?? "");
+
+            // Optional parameters.
+            [HttpGet] public ActionResult<Item[]> List(int? page = null, string? search = null) => new Item[0];
+
+            // Two success arms.
+            [HttpGet("several")]
+            [ProducesResponseType(typeof(Item), 200)]
+            [ProducesResponseType(typeof(string), 202)]
+            public IActionResult Several() => Ok(new Item(1, ""));
+
+            // No body.
+            [HttpGet("empty")]
+            [ProducesResponseType(204)]
+            public IActionResult Empty() => NoContent();
+
+            // Any 2xx, a body of no declared type.
+            [HttpGet("untyped")] public IActionResult Untyped() => Ok(1);
+
+            // A body that may be null.
+            [HttpGet("maybe")] public ActionResult<Item?> Maybe() => (Item?)null;
+
+            // A query with a body.
+            [HttpPost("search"), ClientQuery] public ActionResult<Item[]> Search(Filter filter) => new Item[0];
+
+            // Mutations.
+            [HttpPost] public ActionResult<Item> Create(ItemsCreateVariables body) => new Item(1, body.note);
+            [HttpPut("{id}")] public ActionResult<Item> Update(int id, Item item, [FromQuery] bool? notify = null) => item;
+            [HttpDelete("{id}")]
+            [ProducesResponseType(204)]
+            public IActionResult Delete(int id) => NoContent();
+            [HttpPost("clear")] public ActionResult<int> Clear() => 0;
+
+            // No entry: a file answer by default, and one classified as a query on purpose.
+            [HttpGet("file")] public FileContentResult Download() => File(new byte[0], "text/plain");
+            [HttpPost("export"), ClientQuery] public FileContentResult Export() => File(new byte[0], "text/plain");
+        }
+
+        // A controller and actions named like the groups, and an action named all.
+        [ApiController, Route("keys")]
+        public class KeysController : ControllerBase
+        {
+            [HttpGet("all")] public ActionResult<int> All() => 1;
+            [HttpGet("keys")] public ActionResult<int> Keys() => 2;
+            [HttpGet("queries")] public ActionResult<int> Queries() => 3;
+            [HttpGet("mutations")] public ActionResult<int> Mutations() => 4;
+            [HttpPost("all")] public ActionResult<int> AllOf(int all) => all;
+        }
+
+        [ApiController, Route("queries")]
+        public class QueriesController : ControllerBase
+        {
+            // Parameters named like what the file declares or TypeScript reserves.
+            [HttpGet("{default}")]
+            public ActionResult<string> Get(string @default, string? client, string? signal, string? rest, string? variables) => @default;
+
+            [HttpPost("{default}")]
+            public ActionResult<string> Post(string @default, string? client, string? signal, string? variables) => @default;
+        }
+
+        [ApiController, Route("mutations")]
+        public class MutationsController : ControllerBase
+        {
+            [HttpPost] public ActionResult<int> Run() => 1;
+        }
+
+        // Two Variables names that come out the same: Item + SetPrice and ItemSet + Price.
+        [ApiController, Route("item")]
+        public class ItemController : ControllerBase
+        {
+            [HttpPost("price")] public ActionResult<int> SetPrice(int price) => price;
+        }
+
+        [ApiController, Route("item-set")]
+        public class ItemSetController : ControllerBase
+        {
+            [HttpPost("price")] public ActionResult<int> Price(int amount) => amount;
+        }
+        """;
+
+    /// <summary>
+    /// A script for Node that runs the generated file with a real <c>QueryClient</c> and an
+    /// adapter that records the requests. It prints one line per check; the test compares them.
+    /// </summary>
+    public static string RuntimeScript(Framework framework) => $$"""
+        import { QueryClient, MutationObserver, infiniteQueryOptions } from "{{framework.Package}}";
+        import { ApiError, createBackendClient, createBackendQueries, ok } from "./client";
+        import type { HttpAdapter, HttpRequest } from "./runtime/http-adapter";
+
+        const requests: HttpRequest[] = [];
+        let answer: (request: HttpRequest) => Promise<Response> = () => Promise.resolve(json(200, { id: 1, name: "a" }));
+        function json(status: number, body: unknown): Response {
+            return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+        }
+        const adapter: HttpAdapter = { request: (request) => { requests.push(request); return answer(request); } };
+        const client = createBackendClient({ baseUrl: "", adapter });
+        const q = createBackendQueries(client);
+
+        // The recipes of the guide (docs/guides/tanstack-query.md), run below.
+        function appQueryClient(): QueryClient {
+            // docs:begin tanstack-retry
+            const queryClient = new QueryClient({
+                defaultOptions: {
+                    queries: {
+                        // An answer below 500 (404, 403, 400) will not change on the next try:
+                        // retry only the others, up to 3 times.
+                        retry: (count, error) => !(error instanceof ApiError && error.response.status < 500) && count < 3,
+                    },
+                },
+            });
+            // docs:end tanstack-retry
+            return queryClient;
+        }
+
+        function itemPages(search: string | null) {
+            // docs:begin tanstack-infinite
+            // A key of its own, under the controller's prefix, and a queryFn that passes pageParam on.
+            return infiniteQueryOptions({
+                queryKey: [...q.items.keys.all(), "list", "infinite", { search }] as const,
+                queryFn: ({ pageParam, signal }) => ok(client.rest.items.list(pageParam, search, { signal })),
+                initialPageParam: 1,
+                getNextPageParam: (lastPage, allPages) => (lastPage.length === 0 ? undefined : allPages.length + 1),
+            });
+            // docs:end tanstack-infinite
+        }
+
+        async function main(): Promise<void> {
+            const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+            // fetchQuery returns the body; the request is the client method's.
+            const item = await queryClient.fetchQuery(q.items.queries.get(7, "t1"));
+            console.log("body " + JSON.stringify(item));
+            const first = requests[0]!;
+            console.log("request " + first.method + " " + first.path + " " + first.operation.controller + "." + first.operation.action + " " + first.headers?.["X-Tenant"]);
+            console.log("signal " + (first.signal instanceof AbortSignal));
+
+            // A status that is no success rejects with ApiError.
+            answer = () => Promise.resolve(json(404, { title: "missing" }));
+            try {
+                await queryClient.fetchQuery(q.items.queries.get(8, null));
+                console.log("no error");
+            } catch (error) {
+                console.log("error " + (error instanceof ApiError) + " " + (error as ApiError).status);
+            }
+
+            // The signal reaches the adapter: cancelling the query aborts the request.
+            let aborted = false;
+            answer = (request) => new Promise((_, reject) => request.signal!.addEventListener("abort", () => { aborted = true; reject(new Error("aborted")); }));
+            const pending = queryClient.fetchQuery(q.items.queries.get(9, null)).catch(() => undefined);
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            await queryClient.cancelQueries({ queryKey: q.items.keys.get(9, null) });
+            await pending;
+            console.log("aborted " + aborted);
+
+            // No body is null, not undefined.
+            answer = () => Promise.resolve(new Response(null, { status: 204 }));
+            console.log("empty " + JSON.stringify(await queryClient.fetchQuery(q.items.queries.empty())));
+
+            // Keys: two ids are two entries, two tenants are two entries, an undefined member is no part of a key.
+            const cache = new QueryClient();
+            cache.setQueryData(q.items.keys.get(1, null), { id: 1, name: "one" });
+            cache.setQueryData(q.items.keys.get(2, null), { id: 2, name: "two" });
+            cache.setQueryData(q.items.keys.get(1, "t"), { id: 1, name: "tenant" });
+            cache.setQueryData(q.items.keys.list(1, undefined), [] as { id: number; name: string }[]);
+            cache.setQueryData(q.keys.keys.all_(), 1);
+            console.log("entries " + cache.getQueryCache().findAll().length);
+            console.log("same " + (cache.getQueryCache().find({ queryKey: ["backend", "items", "list", { page: 1 }], exact: true }) !== undefined));
+            // keys.all() is a prefix: it invalidates every query of the controller and no other.
+            await cache.invalidateQueries({ queryKey: q.items.keys.all() });
+            const invalidated = cache.getQueryCache().findAll().map((query) => query.state.isInvalidated);
+            console.log("invalidated " + invalidated.join(","));
+
+            // A mutation calls the method with the variables in their places.
+            requests.length = 0;
+            answer = () => Promise.resolve(json(200, { id: 3, name: "b" }));
+            const update = new MutationObserver(queryClient{{framework.AsCore}}, q.items.mutations.update());
+            const updated = await update.mutate({ id: 3, body: { id: 3, name: "b" }, notify: true });
+            const sent = requests[0]!;
+            console.log("mutation " + sent.method + " " + sent.path + " " + JSON.stringify(sent.query) + " " + sent.body + " " + JSON.stringify(updated));
+            const clear = new MutationObserver(queryClient{{framework.AsCore}}, q.items.mutations.clear());
+            answer = () => Promise.resolve(json(200, 0));
+            console.log("clear " + (await clear.mutate()));
+            console.log("mutationKey " + JSON.stringify(q.items.mutations.update().mutationKey));
+
+            // A key prefix per action: every query of get, whatever its parameters, and nothing else.
+            {
+                const queryClient = new QueryClient();
+                queryClient.setQueryData(q.items.keys.get(1, null), { id: 1, name: "one" });
+                queryClient.setQueryData(q.items.keys.get(2, "t"), { id: 2, name: "two" });
+                queryClient.setQueryData(q.items.keys.list(1, undefined), [] as { id: number; name: string }[]);
+                // docs:begin tanstack-action-prefix
+                // Every query of the action get, whatever its parameters: a prefix of three parts.
+                await queryClient.invalidateQueries({ queryKey: [...q.items.keys.all(), "get"] });
+                // docs:end tanstack-action-prefix
+                console.log("action prefix " + queryClient.getQueryCache().findAll().map((query) => query.state.isInvalidated).join(","));
+            }
+
+            // The retry recipe: a 404 is asked once, a 500 four times (the first try and 3 retries).
+            const retrying = appQueryClient();
+            for (const status of [404, 500]) {
+                requests.length = 0;
+                answer = () => Promise.resolve(json(status, { title: "no" }));
+                await retrying.fetchQuery({ ...q.items.queries.get(status, null), retryDelay: 0 }).catch(() => undefined);
+                console.log("retry " + status + " " + requests.length);
+            }
+
+            // The infinite query recipe: two pages, each with its pageParam.
+            requests.length = 0;
+            answer = (request) => Promise.resolve(json(200, [{ id: Number(request.query?.["page"]), name: "p" }]));
+            const infinite = await new QueryClient().fetchInfiniteQuery({ ...itemPages("x"), pages: 2 });
+            console.log("infinite " + infinite.pages.length + " " + requests.map((request) => JSON.stringify(request.query)).join(","));
+
+            // The key names no server: two clients of one backend share the entries of one QueryClient.
+            const shared = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+            const otherServer = createBackendQueries(createBackendClient({ baseUrl: "https://other.example", adapter }));
+            requests.length = 0;
+            answer = () => Promise.resolve(json(200, { id: 1, name: "first server" }));
+            await shared.fetchQuery(q.items.queries.get(1, null));
+            answer = () => Promise.resolve(json(200, { id: 1, name: "second server" }));
+            const fromOther = await shared.fetchQuery(otherServer.items.queries.get(1, null));
+            console.log("shared " + requests.length + " " + fromOther.name);
+        }
+
+        main().catch((error) => { console.log("failed " + String(error)); throw error; });
+        """;
+
+    /// <summary>What <see cref="RuntimeScript"/> prints when everything works.</summary>
+    public static readonly string[] RuntimeOutput =
+    [
+        "body {\"id\":1,\"name\":\"a\"}",
+        "request GET /items/7 items.get t1",
+        "signal true",
+        "error true 404",
+        "aborted true",
+        "empty null",
+        "entries 5",
+        "same true",
+        "invalidated true,true,true,true,false",
+        "mutation PUT /items/3 {\"notify\":\"true\"} {\"id\":3,\"name\":\"b\"} {\"id\":3,\"name\":\"b\"}",
+        "clear 0",
+        "mutationKey [\"backend\",\"items\",\"update\"]",
+        "action prefix true,true,false",
+        "retry 404 1",
+        "retry 500 4",
+        "infinite 2 {\"page\":\"1\",\"search\":\"x\"},{\"page\":\"2\",\"search\":\"x\"}",
+        "shared 1 first server",
+    ];
+
+    /// <summary>
+    /// Compile-time checks of the generated file: the type of <c>data</c> per shape of the answer,
+    /// <c>error</c>, the Variables types, the keys as readonly tuples, the names, and calls that
+    /// must not compile (<c>@ts-expect-error</c> fails the check where the line compiles).
+    /// </summary>
+    public static string TypeTests(Framework framework) => $$"""
+        import { mutationOptions, queryOptions, QueryClient } from "{{framework.Package}}";
+        import { createBackendQueries, type ApiError, type BackendClient } from "./client";
+        import type { ItemsCreateVariables, ItemsUpdateVariables, QueriesPostVariables, KeysAllOfVariables, ItemSetPriceVariables, ItemSetPriceVariables_ } from "./client";
+        import type { Item, ItemsCreateVariables as ItemsCreateVariablesDto } from "./schema";
+
+        type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+        function assert<T extends true>(): T | void {}
+
+        declare const client: BackendClient;
+        const q = createBackendQueries(client);
+        const queryClient = new QueryClient();
+        type DataOf<O> = O extends { queryFn?: infer F } ? (F extends (...args: never[]) => infer R ? Awaited<R> : never) : never;
+
+        export async function data(): Promise<void> {
+            // One success arm.
+            const item = await queryClient.fetchQuery(q.items.queries.get(1, "t"));
+            assert<Equal<typeof item, Item>>();
+            // Several success arms: the union of their bodies.
+            assert<Equal<DataOf<ReturnType<typeof q.items.queries.several>>, Item | string>>();
+            // No body: null, not undefined, which TanStack does not take as a query's data.
+            assert<Equal<DataOf<ReturnType<typeof q.items.queries.empty>>, null>>();
+            // Any 2xx: unknown.
+            assert<Equal<DataOf<ReturnType<typeof q.items.queries.untyped>>, unknown>>();
+            // A body that may be null.
+            assert<Equal<DataOf<ReturnType<typeof q.items.queries.maybe>>, Item | null>>();
+            assert<Equal<DataOf<ReturnType<typeof q.items.queries.search>>, Item[]>>();
+            // getQueryData is typed by the key's tag.
+            // docs:begin tanstack-cache-typed
+            const typed = queryClient.getQueryData(q.items.queries.get(1, null).queryKey); // Item | undefined
+            const untyped = queryClient.getQueryData(q.items.keys.get(1, null));          // unknown
+            // docs:end tanstack-cache-typed
+            assert<Equal<typeof typed, Item | undefined>>();
+            assert<Equal<typeof untyped, unknown>>();
+            queryClient.setQueryData(q.items.queries.get(1, null).queryKey, { id: 1, name: "n" });
+            // @ts-expect-error the tagged key takes only an Item
+            queryClient.setQueryData(q.items.queries.get(1, null).queryKey, { id: "1" });
+        }
+
+        export function errors(): void {
+            const options = q.items.queries.get(1, null);
+            type QueryError = Parameters<NonNullable<Exclude<typeof options.retry, boolean | number>>>[1];
+            assert<Equal<QueryError, ApiError>>();
+            const mutation = q.items.mutations.create();
+            type MutationError = Parameters<NonNullable<typeof mutation.onError>>[0];
+            assert<Equal<MutationError, ApiError>>();
+        }
+
+        export function variables(): void {
+            assert<Equal<ItemsCreateVariables, { body: ItemsCreateVariablesDto }>>();
+            assert<Equal<ItemsUpdateVariables, { id: number; body: Item; notify?: boolean | null | undefined }>>();
+            const update = q.items.mutations.update();
+            type UpdateVariables = Parameters<NonNullable<typeof update.mutationFn>>[0];
+            assert<Equal<UpdateVariables, ItemsUpdateVariables>>();
+            // No parameters: void, so mutate() takes no argument.
+            const clear = q.items.mutations.clear();
+            type ClearVariables = Parameters<NonNullable<typeof clear.mutationFn>>[0];
+            assert<Equal<ClearVariables, void>>();
+            // A mutation's data is what ok() gives, undefined for no body.
+            const remove = q.items.mutations.delete();
+            type DeleteData = Awaited<ReturnType<NonNullable<typeof remove.mutationFn>>>;
+            assert<Equal<DeleteData, undefined>>();
+            const post: QueriesPostVariables = { default_: "d", client: null, signal: null, variables: "v" };
+            const allOf: KeysAllOfVariables = { all: 1 };
+            void [post, allOf];
+            // Item + SetPrice and ItemSet + Price give one name: the later one in the model gets a "_".
+            assert<Equal<ItemSetPriceVariables, { price: number }>>();
+            assert<Equal<ItemSetPriceVariables_, { amount: number }>>();
+            assert<Equal<Parameters<NonNullable<ReturnType<typeof q.item.mutations.setPrice>["mutationFn"]>>[0], ItemSetPriceVariables>>();
+            assert<Equal<Parameters<NonNullable<ReturnType<typeof q.itemSet.mutations.price>["mutationFn"]>>[0], ItemSetPriceVariables_>>();
+        }
+
+        export function keys(): void {
+            assert<Equal<ReturnType<typeof q.items.keys.all>, readonly ["backend", "items"]>>();
+            assert<Equal<ReturnType<typeof q.items.keys.get>, readonly ["backend", "items", "get", { readonly id: number; readonly tenant: string | null }]>>();
+            assert<Equal<ReturnType<typeof q.keys.keys.all>, readonly ["backend", "keys"]>>();
+            assert<Equal<ReturnType<typeof q.keys.keys.all_>, readonly ["backend", "keys", "all", {}]>>();
+            assert<Equal<ReturnType<typeof q.queries.keys.get>, readonly ["backend", "queries", "get", { readonly default_: string; readonly client: string | null; readonly signal: string | null; readonly rest: string | null; readonly variables: string | null }]>>();
+            const key = q.items.keys.get(1, null);
+            // @ts-expect-error a key is readonly
+            key[0] = "other";
+            void queryOptions(q.items.queries.get(1, null));
+            void mutationOptions(q.items.mutations.create());
+        }
+
+        export function names(): void {
+            void q.keys.queries.keys();
+            void q.keys.queries.queries();
+            void q.keys.queries.mutations();
+            void q.keys.queries.all();
+            void q.keys.mutations.allOf();
+            void q.queries.queries.get("d", "c", "s", "r", "v");
+            void q.mutations.mutations.run();
+        }
+
+        export function wrong(): void {
+            // @ts-expect-error id is a number
+            q.items.queries.get("1", null);
+            // @ts-expect-error a required parameter is missing
+            q.items.queries.get();
+            // @ts-expect-error no such member
+            q.items.mutations.create({ body: { note: "x" } });
+            const create = q.items.mutations.create();
+            // @ts-expect-error a mutation takes one object with the parameters by name
+            void create.mutationFn?.({ note: "x" }, undefined as never);
+            // @ts-expect-error a file download has no query
+            void q.items.queries.download;
+            // @ts-expect-error nor a key
+            void q.items.keys.download;
+            // @ts-expect-error a query classified on purpose that answers a file has none either
+            void q.items.queries.export;
+        }
+        """;
+}

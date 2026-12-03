@@ -25,6 +25,7 @@ internal static class ClientEntryEmitter
         so["has_rest"] = model.Rest.Count > 0;
         so["has_hubs"] = model.Hubs.Count > 0;
         so["runtime_exports"] = RuntimeNames.Exports("./runtime/http-adapter");
+        so["exports_queries"] = options.ExportsQueries && model.Rest.Count > 0;
 
         var restMembers = new StringBuilder();
         var restValues = new StringBuilder();

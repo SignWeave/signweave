@@ -40,6 +40,9 @@ An operation that only reads, so a client may send it again by itself and keep a
 **Mutation**:
 An operation that changes something, so a client sends it only when the caller asks, once. Every HTTP method other than `GET`, `HEAD` and `OPTIONS` is a mutation unless `[ClientQuery]` or `operations` say otherwise.
 
+**Cache key**:
+The key under which TanStack Query keeps the result of one query: `[root, controller, action, parameters]`, from `keys` in the generated `queries.ts` (`tanstackQuery: true`). Its start `[root, controller]` matches every query of a controller.
+
 ## Responses
 
 **Response arm**:

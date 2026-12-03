@@ -101,6 +101,30 @@ public static class OperationKinds
     /// </summary>
     public static OperationKind ByMethod(RestMethod method)
         => method is RestMethod.Get or RestMethod.Head or RestMethod.Options ? OperationKind.Query : OperationKind.Mutation;
+
+    /// <summary>
+    /// Whether a client's cache can keep the operation's result under a key made of its
+    /// parameters (ADR 0041): not where the operation streams its response, answers a success
+    /// with a file, or takes a file (a form field that is a file or a collection of files, or a
+    /// whole form). The TanStack Query building blocks give such a query no entry.
+    /// </summary>
+    public static bool IsCacheable(RestOperation operation)
+        => !operation.IsStreaming
+            && !operation.Responses.Any(r => r.StatusCode is >= 200 and < 300 && r.BodyTypes.Any(t => t is BinaryRef))
+            && operation.Form is not { IsRaw: true }
+            && !(operation.Form?.Fields ?? []).Any(f => HasFile(f.Type))
+            && !operation.Parameters.Any(p => HasFile(p.Type) || (p.QueryMembers is { } members && HasFile(members)));
+
+    private static bool HasFile(TypeRef type) => type switch
+    {
+        BinaryRef => true,
+        ArrayTypeRef array => HasFile(array.Element),
+        ListTypeRef list => HasFile(list.Element),
+        _ => false,
+    };
+
+    private static bool HasFile(IReadOnlyList<RestQueryMember> members)
+        => members.Any(m => HasFile(m.Type) || (m.Members is { } nested && HasFile(nested)));
 }
 
 /// <summary>What a client method of an operation returns (ADR 0013; ADR 0038, addendum of #269).</summary>

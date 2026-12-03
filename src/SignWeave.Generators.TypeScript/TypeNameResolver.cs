@@ -58,6 +58,14 @@ internal sealed class TypeNameResolver
     /// <summary>The resolver of a file that imports the schema's types and uses <see cref="ClientGlobals"/>: their names are aliases there.</summary>
     public TypeNameResolver ImportingInto() => new(this, ClientGlobals);
 
+    /// <summary>
+    /// The resolver of a file that uses <see cref="ClientGlobals"/> and declares or imports
+    /// <paramref name="names"/> as well (<c>queries.ts</c>, ADR 0041): a schema type of any of
+    /// those names is an alias there.
+    /// </summary>
+    public TypeNameResolver ImportingInto(IEnumerable<string> names)
+        => new(this, new HashSet<string>(ClientGlobals.Concat(names), StringComparer.Ordinal));
+
     /// <summary>The import of a name this resolver gave: <c>Promise as $Promise</c> for an alias, else the name.</summary>
     public static string ImportOf(string name) => name[0] == AliasMark ? $"{name[1..]} as {name}" : name;
 

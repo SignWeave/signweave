@@ -9,8 +9,8 @@ What a run writes, per adapter, and how files that are no longer generated are r
 | Adapter | Output | What your project needs |
 |---|---|---|
 | `typescript` | `schema.ts`; `rest-client.ts`, `runtime/http-adapter.ts` and `runtime/http-client.ts` when the target has a REST client; `hub-client.ts` when the backend has hubs; `client.ts`, the entry point, when it has either | `@microsoft/signalr` (only with hubs) |
-| `vue` | All of the above + `composables/use<Backend>Client.ts` / `composables/use<Resource>Client.ts` (unless `restWrappers: false`) / `composables/use<Hub>Hub.ts` | `vue` 3, `@microsoft/signalr` (only with hubs) |
-| `react` | All of the TS output + `hooks/use<Backend>Client.ts` / `hooks/use<Resource>Client.ts` (unless `restWrappers: false`) / `hooks/use<Hub>Hub.ts` | `react` 18 or later, `@microsoft/signalr` (only with hubs) |
+| `vue` | All of the above + `composables/use<Backend>Client.ts` / `composables/use<Resource>Client.ts` (unless `restWrappers: false`) / `composables/use<Hub>Hub.ts`; `queries.ts` with `tanstackQuery: true` | `vue` 3, `@microsoft/signalr` (only with hubs), `@tanstack/vue-query` 5.100.11 or later (only with `tanstackQuery: true`) |
+| `react` | All of the TS output + `hooks/use<Backend>Client.ts` / `hooks/use<Resource>Client.ts` (unless `restWrappers: false`) / `hooks/use<Hub>Hub.ts`; `queries.ts` with `tanstackQuery: true` | `react` 18 or later, `@microsoft/signalr` (only with hubs), `@tanstack/react-query` 5.100.11 or later (only with `tanstackQuery: true`) |
 | `dotnet` | A complete `*.Client.csproj` targeting `netstandard2.0` + `net8.0` + `net10.0` | Nothing: the generated project references its packages itself ([The .NET client](dotnet-client.md#what-the-project-needs)) |
 
 ## The files
@@ -27,6 +27,8 @@ What a run writes, per adapter, and how files that are no longer generated are r
 | `client.ts` | The [entry point](typescript-client.md): `create<Backend>Client(options)`, its options, and `SharedHub`. Where the backend has REST it also exports `ok`, `expect`, `isErrorOf`, `ApiError` and the arm types. It imports `@microsoft/signalr` only when the backend has hubs. |
 
 **`vue`** and **`react`** add the entry point's provide/inject (`composables/use<Backend>Client.ts`: the plugin, `provide<Backend>Client`, `use<Backend>Client`) or context (`hooks/use<Backend>Client.ts`: `<Backend>ClientProvider`, `use<Backend>Client`), and one wrapper per controller and per hub: `composables/use<Controller>Client.ts` and `composables/use<Hub>Hub.ts` for Vue, `hooks/…` with the same names for React. The REST wrappers can be switched off ([`restWrappers`](configuration.md#vue-and-react)).
+
+With [`tanstackQuery: true`](configuration.md#vue-and-react), both also write **`queries.ts`**, and `client.ts` exports it. It holds `create<Backend>Queries(client)`, `use<Backend>Queries()`, the type `<Backend>Queries`, and one `<Controller><Action>Variables` type per mutation with parameters. Each controller has `keys`, `queries` and `mutations` ([Use TanStack Query](../guides/tanstack-query.md)). It is the only file that imports TanStack, and it is written only when the backend has REST controllers.
 
 **`dotnet`**
 

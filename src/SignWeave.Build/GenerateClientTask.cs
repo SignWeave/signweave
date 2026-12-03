@@ -135,6 +135,7 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
                 RootNamespace = rootNamespace,
                 ClientName = clientName,
                 RestWrappers = WrapperTargetOptions.From(consumer).RestWrappers,
+                TanStackQuery = WrapperTargetOptions.From(consumer).TanStackQuery,
                 DotNet = DotNetTargetOptions.From(consumer),
             });
 

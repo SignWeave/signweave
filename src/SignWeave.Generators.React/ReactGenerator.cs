@@ -20,6 +20,7 @@ public static class ReactGenerator
             GeneratorVersion = options.GeneratorVersion,
             Target = "react",
             EmitBanner = options.EmitBanner,
+            ExportsQueries = options.TanStackQuery,
         };
 
         var tsFiles = TsGenerator.Generate(model, tsOptions);
@@ -28,6 +29,12 @@ public static class ReactGenerator
         var all = new List<TypeScript.EmittedFile>(tsFiles.Count + hooks.Count);
         all.AddRange(tsFiles);
         all.AddRange(hooks);
+        // The TanStack Query building blocks (ADR 0041), only with the option.
+        if (options.TanStackQuery
+            && TypeScript.Emitters.QueriesEmitter.Emit(model, TypeScript.Emitters.QueriesFramework.React, options.EmitBanner, options.GeneratorVersion, options.IrVersion) is { } queries)
+        {
+            all.Add(queries);
+        }
         return all;
     }
 }

@@ -74,6 +74,18 @@ _Avoid_: command, write, unsafe operation
 Whether an operation is a query or a mutation, and what decided it: the HTTP method, an attribute on the action, or a pattern of `operations`.
 _Avoid_: operation type, verb kind
 
+**Cache key**:
+The key under which TanStack Query keeps the result of one query: `[root, controller, action, parameters]`, from `keys` in the generated `queries.ts` (`tanstackQuery: true`). Its start `[root, controller]` matches every query of a controller.
+_Avoid_: query key (that is a name in the query string), TanStack key
+
+**Query factory**:
+A function in `queries.ts` that takes the parameters of a query's client method and returns TanStack's query options for it: the cache key and a query function that calls the client.
+_Avoid_: query hook (it calls no hook), query builder
+
+**Variables object**:
+The one object a generated mutation function takes: a member per parameter of the client method, typed `<Controller><Action>Variables`.
+_Avoid_: payload, arguments, mutation input
+
 ### Responses
 
 **Response arm**:

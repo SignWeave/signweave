@@ -32,6 +32,7 @@ Each guide is about one task, for every target it applies to. Their code example
 | [Upload and download a file](guides/files.md) | TypeScript, Vue, React, .NET |
 | [Subscribe to a hub](guides/hubs.md) | TypeScript, Vue, React, .NET |
 | [Sign in and send a bearer token](guides/authentication.md) | TypeScript, Vue, React, .NET |
+| [Use TanStack Query](guides/tanstack-query.md) | Vue, React |
 | [Gate CI with a warnings baseline and `generate --check`](guides/ci.md) | all |
 | [Move to a generated client step by step](guides/migration.md) | all |
 

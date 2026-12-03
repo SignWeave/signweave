@@ -11,4 +11,10 @@ public sealed record GeneratorOptions
     /// composables are emitted either way.
     /// </summary>
     public bool RestWrappers { get; init; } = true;
+
+    /// <summary>
+    /// Whether <c>queries.ts</c> with the TanStack Query building blocks is emitted and exported
+    /// from <c>client.ts</c> (target option <c>tanstackQuery</c>, ADR 0041). Off by default.
+    /// </summary>
+    public bool TanStackQuery { get; init; }
 }

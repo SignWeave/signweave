@@ -20,6 +20,7 @@ public static class VueGenerator
             GeneratorVersion = options.GeneratorVersion,
             Target = "vue",
             EmitBanner = options.EmitBanner,
+            ExportsQueries = options.TanStackQuery,
         };
 
         var tsFiles = TsGenerator.Generate(model, tsOptions);
@@ -28,6 +29,12 @@ public static class VueGenerator
         var all = new List<TypeScript.EmittedFile>(tsFiles.Count + composables.Count);
         all.AddRange(tsFiles);
         all.AddRange(composables);
+        // The TanStack Query building blocks (ADR 0041), only with the option.
+        if (options.TanStackQuery
+            && TypeScript.Emitters.QueriesEmitter.Emit(model, TypeScript.Emitters.QueriesFramework.Vue, options.EmitBanner, options.GeneratorVersion, options.IrVersion) is { } queries)
+        {
+            all.Add(queries);
+        }
         return all;
     }
 }

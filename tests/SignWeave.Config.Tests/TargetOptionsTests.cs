@@ -181,6 +181,69 @@ public sealed class TargetOptionsTests
         Assert.Contains($"Known options for the {adapter} adapter: restWrappers", ex.Message);
     }
 
+    [Theory]
+    [InlineData("vue", "false", false)]
+    [InlineData("vue", "true", true)]
+    [InlineData("react", "false", false)]
+    [InlineData("react", "true", true)]
+    public void TanStackQuery_Is_Exposed_Typed_For_Vue_And_React(string adapter, string value, bool expected)
+    {
+        // #296, ADR 0041: the option adds queries.ts.
+        var cfg = ConfigLoader.Parse($"targets:\n  - name: {adapter}\n    options:\n      tanstackQuery: {value}\n");
+
+        Assert.Equal(expected, WrapperTargetOptions.From(cfg.FindTarget(adapter)).TanStackQuery);
+        Assert.True(WrapperTargetOptions.From(cfg.FindTarget(adapter)).RestWrappers);
+    }
+
+    [Fact]
+    public void TanStackQuery_Defaults_To_False_When_Target_Or_Key_Is_Absent()
+    {
+        var cfg = ConfigLoader.Parse("targets:\n  - name: vue\n    options:\n      restWrappers: false\n");
+
+        Assert.False(WrapperTargetOptions.From(cfg.FindTarget("vue")).TanStackQuery);
+        Assert.False(WrapperTargetOptions.From(null).TanStackQuery);
+    }
+
+    [Fact]
+    public void TanStackQuery_Of_A_Consumer_Is_Read_Through_Its_Adapter()
+    {
+        var cfg = ConfigLoader.Parse("targets:\n  - name: web\n    adapter: vue\n    options:\n      tanstackQuery: true\n");
+
+        Assert.True(WrapperTargetOptions.From(cfg.FindTarget("web")).TanStackQuery);
+    }
+
+    [Theory]
+    [InlineData("vue", "yes")]
+    [InlineData("react", "1")]
+    public void Rejects_A_TanStackQuery_Value_That_Is_Not_True_Or_False(string adapter, string value)
+    {
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse($"targets:\n  - name: {adapter}\n    options:\n      tanstackQuery: {value}\n"));
+
+        Assert.Contains("tanstackQuery", ex.Message);
+        Assert.Contains("true or false", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("typescript", "takes no options")]
+    [InlineData("dotnet", "unknown option 'tanstackQuery'")]
+    public void Rejects_TanStackQuery_On_The_Adapters_Without_A_Framework(string adapter, string message)
+    {
+        // The plain TypeScript target has no framework package to import queryOptions from.
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse($"targets:\n  - name: {adapter}\n    options:\n      tanstackQuery: true\n"));
+
+        Assert.Contains(message, ex.Message);
+    }
+
+    [Theory]
+    [InlineData("vue")]
+    [InlineData("react")]
+    public void The_Known_Options_Of_Vue_And_React_Name_TanStackQuery(string adapter)
+    {
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse($"targets:\n  - name: {adapter}\n    options:\n      tanstack: true\n"));
+
+        Assert.Contains($"Known options for the {adapter} adapter: restWrappers, tanstackQuery.", ex.Message);
+    }
+
     [Fact]
     public void Rejects_RestWrappers_On_The_Dotnet_Adapter()
     {

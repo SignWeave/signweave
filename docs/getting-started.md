@@ -128,8 +128,9 @@ const app = createApp(App).use(router);
 // One client for the application, on the page's own origin (the dev server proxies to the
 // backend). The composables take it when they are called without an adapter or a URL.
 app.use(SampleBackendClientPlugin, createSampleBackendClient({ baseUrl: "" }));
-app.mount("#app");
 ```
+
+Then mount the application with `app.mount("#app")`. (The sample installs TanStack Query's plugin in between, for its orders page; see [Use TanStack Query](guides/tanstack-query.md).)
 
 In a component, the composable of a controller gives you its client, the one of the provided entry point:
 

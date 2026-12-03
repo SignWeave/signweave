@@ -1,17 +1,51 @@
 <script setup lang="ts">
-import { ref, onMounted, inject, type Ref } from "vue";
+import { inject, watch, type Ref } from "vue";
 import { useRouter } from "vue-router";
-import { useOrdersClient } from "../generated/composables/useOrdersClient";
-import { ok } from "../generated/composables/useSampleBackendClient";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
+import { useSampleBackendQueries } from "../generated/client";
 import { formatPrice } from "../utils/formatPrice";
-import type { Order, OrderStatus } from "../generated/schema";
+import type { OrderStatus } from "../generated/schema";
 
 const lastError = inject<Ref<string | null>>("lastError")!;
-const { client } = useOrdersClient();
 const router = useRouter();
 
-const orders = ref<Order[]>([]);
-const loading = ref(true);
+const isCancellable = (s: OrderStatus) => ["placed", "accepted", "preparing"].includes(s);
+
+// The orders page uses the TanStack Query building blocks (tanstackQuery: true): the list is a
+// query, cancelling is a mutation, and a cancel marks the cached orders stale.
+// docs:begin vue-query
+const q = useSampleBackendQueries();
+const queryClient = useQueryClient();
+
+// A getter: useQuery reads it again when a ref it uses changes.
+const orders = useQuery(() => q.orders.queries.list(20));
+
+const cancel = useMutation({
+    ...q.orders.mutations.cancel(),
+    // Every query of the orders controller is stale now: the list loads again.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: q.orders.keys.all() }),
+});
+
+function cancelOrder(id: string): void {
+    cancel.mutate({ id, body: { reason: "Customer request" } });
+}
+// docs:end vue-query
+
+// docs:begin vue-query-select
+// With select, keep the getter: the result's data has the type that select returns (a number).
+const openCount = useQuery(() => ({
+    ...q.orders.queries.list(20),
+    select: page => page.items.filter(order => isCancellable(order.status)).length,
+}));
+// docs:end vue-query-select
+
+// data is the body of the 200; error is an ApiError, or a network error.
+watch(orders.error, err => {
+    if (err) lastError.value = `Failed to load orders: ${String(err)}`;
+});
+watch(cancel.error, err => {
+    if (err) lastError.value = `Cancel failed: ${String(err)}`;
+});
 
 function statusLabel(s: OrderStatus): string {
     const map: Record<OrderStatus, string> = {
@@ -36,34 +70,25 @@ function statusClass(s: OrderStatus): string {
     };
     return map[s] ?? "";
 }
-
-onMounted(async () => {
-    try {
-        const page = await ok(client.value.list(10));
-        orders.value = page.items;
-        if (page.nextCursor) {
-            console.log("[orders] nextCursor:", page.nextCursor, "(ignored in v1)");
-        }
-    } catch (err) {
-        lastError.value = `Failed to load orders: ${String(err)}`;
-    } finally {
-        loading.value = false;
-    }
-});
 </script>
 
 <template>
     <h1>My Orders</h1>
-    <p v-if="loading" class="muted mt-16">Loading…</p>
-    <p v-else-if="orders.length === 0" class="muted mt-16">
+    <p v-if="openCount.data.value !== undefined" class="muted" data-testid="open-count">
+        {{ openCount.data.value }} open
+    </p>
+    <p v-if="orders.isPending.value" class="muted mt-16">Loading…</p>
+    <p v-else-if="!orders.data.value?.items.length" class="muted mt-16">
         No orders yet. <RouterLink to="/" class="back-link">Order something!</RouterLink>
     </p>
     <div v-else class="mt-16">
         <div
-            v-for="order in orders"
+            v-for="order in orders.data.value.items"
             :key="order.id"
             class="menu-item-row"
             style="cursor:pointer"
+            data-testid="order-row"
+            :data-order-id="order.id"
             @click="router.push(`/orders/${order.id}`)"
         >
             <div class="menu-item-info">
@@ -75,6 +100,15 @@ onMounted(async () => {
                     {{ statusLabel(order.status) }}
                 </span>
                 <span>{{ formatPrice(order.totalCents) }}</span>
+                <button
+                    v-if="isCancellable(order.status)"
+                    class="btn-ghost"
+                    data-testid="cancel-order"
+                    :disabled="cancel.isPending.value"
+                    @click.stop="cancelOrder(order.id)"
+                >
+                    Cancel
+                </button>
                 <button class="btn-ghost" @click.stop="router.push(`/orders/${order.id}`)">View</button>
             </div>
         </div>

@@ -316,14 +316,16 @@ targets:
   - name: vue          # or react
     options:
       restWrappers: false   # no composables/use<Resource>Client.ts (react: hooks/use<Resource>Client.ts)
+      tanstackQuery: true   # queries.ts with the TanStack Query building blocks
 ```
 
 | Adapter | Option | Default | Effect |
 |---|---|---|---|
 | `vue` | `restWrappers` | `true` | `false` leaves the REST composables (`composables/use<Resource>Client.ts`) out. The hub composables (`composables/use<Hub>Hub.ts`) are generated either way. |
 | `react` | `restWrappers` | `true` | `false` leaves the REST hooks (`hooks/use<Resource>Client.ts`) out. The hub hooks (`hooks/use<Hub>Hub.ts`) are generated either way. |
+| `vue`, `react` | `tanstackQuery` | `false` | `true` adds `queries.ts` with cache keys, query options and mutation options for TanStack Query, and exports it from `client.ts`. Needs `@tanstack/vue-query` or `@tanstack/react-query` 5.100.11 or later. Without REST controllers nothing is added. See [Use TanStack Query](../guides/tanstack-query.md). |
 
-With `SignWeave.Build` the option is set in the `signweave.yaml` that the `Config` metadata names; there is no item metadata for it.
+With `SignWeave.Build` the options are set in the `signweave.yaml` that the `Config` metadata names; there is no item metadata for it.
 
 A REST wrapper only holds `create<Resource>Client(adapter)` for a component. A project that
 creates its clients elsewhere, in stores for example, calls `create<Resource>Client` from
@@ -335,5 +337,5 @@ hubs the output is then that of the `typescript` adapter.
 ### Validation
 
 Options are validated when the config loads: an unknown key, an empty value, a value that is a list or a
-mapping, an invalid name, a `restWrappers` or `centralPackageManagement` that is not `true` or `false`, a `packageVersions` that is no mapping, names a package the project does not reference or gives no version, `packageVersions` together with `centralPackageManagement: true`, or options on a
+mapping, an invalid name, a `restWrappers`, `tanstackQuery` or `centralPackageManagement` that is not `true` or `false`, a `packageVersions` that is no mapping, names a package the project does not reference or gives no version, `packageVersions` together with `centralPackageManagement: true`, or options on a
 target whose adapter takes none (`typescript`) fail generation with an error.

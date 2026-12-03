@@ -70,6 +70,20 @@ internal static class RestExtractor
                 diagnostics?.Add(diagnostic);
             if (built is var (operation, writesBody, isRenamed))
             {
+                // A query someone classified against its HTTP method's default, which the TanStack
+                // Query building blocks cannot cache (ADR 0041). A query by its method gets no entry
+                // silently, also where an attribute or a pattern repeats the default (SW2034, SW5005):
+                // removing that, as those warnings advise, changes nothing here.
+                if (filter.GeneratesTanStackQuery && operation.Kind == SignWeave.Core.IR.OperationKind.Query
+                    && classifier.KindOf(controller, member) == SignWeave.Core.IR.OperationKind.Query
+                    && OperationKinds.ByMethod(operation.Method) == SignWeave.Core.IR.OperationKind.Mutation
+                    && !OperationKinds.IsCacheable(operation))
+                {
+                    reported.Add(new SignWeaveDiagnostic(
+                        DiagnosticCatalog.QueryWithoutCacheEntry,
+                        operationLabel,
+                        NoCacheEntryMessage(operation)));
+                }
                 // Whether the bodies of an arm can be told apart is known once the model is (#269).
                 registry.OperationLabels[operation.Responses] = operationLabel;
                 actions.Add(new BuiltAction(member, operation, writesBody, isRenamed, operationLabel, reported));
@@ -1454,6 +1468,25 @@ internal static class RestExtractor
             return [];
         var candidates = IsResultsUnion(named) ? named.TypeArguments.OfType<INamedTypeSymbol>() : [named];
         return candidates.Where(t => t.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults");
+    }
+
+    /// <summary>
+    /// The message of <c>SW2036</c> (ADR 0041): why the operation has no TanStack Query entry,
+    /// and what to use instead. A stream has no method to call, only its URL (as <c>SW2019</c> says).
+    /// </summary>
+    private static string NoCacheEntryMessage(RestOperation operation)
+    {
+        if (operation.IsStreaming)
+        {
+            return "The action is classified as a query, but it streams its response, so queries.ts has no query and no key for it. "
+                + "The client has its URL but cannot call it: open an EventSource or a fetch on the URL that the member's url gives.";
+        }
+
+        var reason = operation.Responses.Any(r => r.StatusCode is >= 200 and < 300 && r.BodyTypes.Any(t => t is BinaryRef))
+            ? "answers with a file"
+            : "takes a file";
+        return $"The action is classified as a query, but it {reason}, so queries.ts has no query and no key for it. "
+            + "Call its client method (client.rest) directly: a file is not kept in a query cache.";
     }
 
     /// <summary>Whether the action returns an <c>IResult</c> (TypedResults, Results&lt;…&gt;, Ok&lt;T&gt;, …), possibly in a Task.</summary>

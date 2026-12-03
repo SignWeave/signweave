@@ -4,6 +4,8 @@
   "description": "TypeScript and the packages generated clients import, for the tests that type-check generated output (tests/Shared/TypeScriptCheck.cs), and react-test-renderer, for the test that runs the React hub hook. Install with: npm ci",
   "devDependencies": {
     "@microsoft/signalr": "8.0.17",
+    "@tanstack/react-query": "5.108.4",
+    "@tanstack/vue-query": "5.108.4",
     "@types/react": "19.2.14",
     "@types/react-test-renderer": "19.1.0",
     "react": "19.2.5",

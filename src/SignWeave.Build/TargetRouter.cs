@@ -22,6 +22,9 @@ internal sealed record RouteOptions
     /// <summary>The <c>restWrappers</c> target option of the vue and react adapters.</summary>
     public bool RestWrappers { get; init; } = true;
 
+    /// <summary>The <c>tanstackQuery</c> target option of the vue and react adapters (ADR 0041).</summary>
+    public bool TanStackQuery { get; init; }
+
     /// <summary>The <c>packageVersions</c> and <c>centralPackageManagement</c> target options of the dotnet adapter (#127).</summary>
     public DotNetTargetOptions DotNet { get; init; } = new();
 }
@@ -45,6 +48,7 @@ internal static class TargetRouter
                 IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
                 RestWrappers = options.RestWrappers,
+                TanStackQuery = options.TanStackQuery,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             Adapters.React => ReactGen.Generate(model, new ReactOptions
@@ -52,6 +56,7 @@ internal static class TargetRouter
                 IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
                 RestWrappers = options.RestWrappers,
+                TanStackQuery = options.TanStackQuery,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             Adapters.DotNet => DotNetGen.Generate(model, new DotNetOptions

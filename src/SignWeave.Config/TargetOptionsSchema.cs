@@ -13,11 +13,15 @@ internal static class TargetOptionsSchema
     private static readonly OptionRule RestWrappers = new(
         WrapperTargetOptions.RestWrappersKey, WrapperTargetOptions.IsBoolean, "true or false");
 
+    // The TanStack Query building blocks of both adapters (ADR 0041).
+    private static readonly OptionRule TanStackQuery = new(
+        WrapperTargetOptions.TanStackQueryKey, WrapperTargetOptions.IsBoolean, "true or false");
+
     private static readonly Dictionary<string, OptionRule[]> RulesByAdapter = new(StringComparer.Ordinal)
     {
         [Adapters.TypeScript] = [],
-        [Adapters.Vue] = [RestWrappers],
-        [Adapters.React] = [RestWrappers],
+        [Adapters.Vue] = [RestWrappers, TanStackQuery],
+        [Adapters.React] = [RestWrappers, TanStackQuery],
         [Adapters.DotNet] =
         [
             new(DotNetTargetOptions.RootNamespaceKey, CSharpNames.IsValidNamespace,
