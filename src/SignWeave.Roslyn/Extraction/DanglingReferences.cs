@@ -60,11 +60,27 @@ internal static class DanglingReferences
             {
                 // A header parameter is in no generated signature, so a type it alone uses has no
                 // definition (#176). Its reference falls back like any other; there is nothing to report.
-                Parameters = op.Parameters.Select(p => p with { Type = Map(p.Type, subject, report: TypeReferences.IsEmitted(p)) }).ToList(),
+                Parameters = op.Parameters.Select(p => p with
+                {
+                    Type = Map(p.Type, subject, report: TypeReferences.IsEmitted(p)),
+                    QueryMembers = Members(p.QueryMembers),
+                }).ToList(),
                 Body = op.Body is { } body ? body with { Type = Map(body.Type, subject) } : null,
+                // A form field names its type in the method's signature, as a parameter does (#302).
+                Form = op.Form is { } form
+                    ? form with { Fields = form.Fields.Select(f => f with { Type = Map(f.Type, subject) }).ToList() }
+                    : null,
                 Responses = op.Responses.Select(r => r with { BodyTypes = r.BodyTypes.Select(b => Map(b, subject)).ToList(), Forms = r.Forms?.Select(f => f with { Type = Map(f.Type, subject) }).ToList() }).ToList(),
             };
         }
+
+        /// <summary>
+        /// The members of a query object with their types repaired (#302). A member's type is the
+        /// type of its record's field, which reports the missing type already; the member only
+        /// has to name no type the client lacks, for the builders of the adapters.
+        /// </summary>
+        private IReadOnlyList<RestQueryMember>? Members(IReadOnlyList<RestQueryMember>? members)
+            => members?.Select(m => m with { Type = Map(m.Type, "", report: false), Members = Members(m.Members) }).ToList();
 
         public HubMethod HubMethod(HubContract hub, HubMethod method)
         {

@@ -57,6 +57,7 @@ internal static class QueryObjects
     private const string BindAsMembers = "Bind its values as members of their own, or post JSON.";
     private const string MakeItAClass = "Make it a class or a record class.";
     private const string DeclareAsDictionary = "Declare it as Dictionary<K, V> or IDictionary<K, V>, which the client sends as numbered pairs.";
+    private const string DeclareAsCollection = "Declare it as List<T> or T[], which the client sends as a repeated key.";
     private const string NoParameter = "The generated client has no parameter for it.";
     private const string NoConstructor = "has no constructor model binding can use: the action fails";
     private const string GiveItAConstructor = "Give it a constructor without parameters, or make it a record with one constructor.";
@@ -130,6 +131,8 @@ internal static class QueryObjects
                 : $"is a dictionary whose keys or values are objects, dictionaries or collections of objects, which {flat} can't carry";
         }
 
+        if (IsCollectionClass(type, registry) && !CanBeFilledAsCollection(type))
+            return "is a class derived from a collection that model binding cannot create or fill (it is abstract, has no constructor without parameters, or is read-only)";
         if (IsFlatValue(type))
             return null;
         if (ElementOf(type) is { } element)
@@ -166,6 +169,18 @@ internal static class QueryObjects
             };
         }
 
+        if (IsCollectionClass(type, registry) && ElementOf(type) is { } item)
+        {
+            // Model binding reads it as the collection it derives from, and none of its own
+            // members (#302, CollectionClassBindingTests).
+            return new ListTypeRef
+            {
+                Element = FlatTypeRef(item, registry),
+                ElementNullable = item.NullableAnnotation == NullableAnnotation.Annotated,
+                Shape = Implements(type, "System.Collections.Generic.ISet<T>") ? CollectionShape.Set : CollectionShape.List,
+            };
+        }
+
         if (ElementOf(type) is { } element && IsParsedText(element))
         {
             var text = new PrimitiveRef(PrimitiveKind.String);
@@ -180,10 +195,18 @@ internal static class QueryObjects
         return built;
     }
 
-    /// <summary>Whether a key or a value of the dictionary, or an element of its value, is a type the backend parses from its own text.</summary>
-    private static bool HasParsedText(ITypeSymbol dictionary)
-        => DictionaryOf(dictionary) is ({ } key, { } value)
-           && (IsParsedText(key) || IsParsedText(value) || (ElementOf(value) is { } element && IsParsedText(element)));
+    /// <summary>
+    /// Whether a key or a value of the dictionary, or an element of its value, is a type the
+    /// backend parses from its own text and the client holds as an object of the model. A
+    /// framework type such as <c>IPAddress</c> is the any-type in the client's type, which the
+    /// caller fills with its text (#302).
+    /// </summary>
+    private static bool HasParsedText(ITypeSymbol dictionary, TypeRegistry registry)
+    {
+        bool Held(ITypeSymbol type) => IsParsedText(type) && IsModelObject(type, registry);
+        return DictionaryOf(dictionary) is ({ } key, { } value)
+           && (Held(key) || Held(value) || (ElementOf(value) is { } element && Held(element)));
+    }
 
     /// <summary>Whether the backend parses the type from one text with its own code, so that the client holds it as that text.</summary>
     private static bool IsParsedText(ITypeSymbol type)
@@ -192,6 +215,38 @@ internal static class QueryObjects
     /// <summary>Whether the type is <c>IReadOnlyDictionary&lt;K, V&gt;</c>, which model binding never creates (#290, <c>DictionaryBindingTests</c>).</summary>
     public static bool IsReadOnlyDictionary(ITypeSymbol type)
         => type.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>";
+
+    /// <summary>
+    /// Whether the type is a class derived from a collection (<c>Tags : List&lt;string&gt;</c>), which
+    /// the model holds as an object, while model binding reads it as the collection it derives
+    /// from and none of its own members (#302, <c>CollectionClassBindingTests</c>).
+    /// </summary>
+    private static bool IsCollectionClass(ITypeSymbol type, TypeRegistry registry)
+        => DictionaryOf(type) is null
+           && ElementOf(type) is not null
+           && TypeRefBuilder.Build(type, registry) is not (ArrayTypeRef or ListTypeRef);
+
+    /// <summary>
+    /// Whether model binding can create and fill the collection class: not abstract, a public
+    /// constructor without parameters, an <c>ICollection&lt;T&gt;</c>, and not read-only. A class
+    /// without such a constructor fails the request with 500; one derived from
+    /// <c>ReadOnlyCollection&lt;T&gt;</c> keeps its own items (<c>CollectionClassBindingTests</c>).
+    /// </summary>
+    private static bool CanBeFilledAsCollection(ITypeSymbol type)
+        => type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false } named
+           && named.InstanceConstructors.Any(c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.IsEmpty)
+           && named.AllInterfaces.Any(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_ICollection_T)
+           && !BaseTypes(named).Any(b => b.OriginalDefinition.ToDisplayString()
+               is "System.Collections.ObjectModel.ReadOnlyCollection<T>" or "System.Collections.ObjectModel.ReadOnlyObservableCollection<T>");
+
+    private static IEnumerable<INamedTypeSymbol> BaseTypes(INamedTypeSymbol type)
+    {
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+            yield return current;
+    }
+
+    private static bool Implements(ITypeSymbol type, string openInterface)
+        => type.AllInterfaces.Any(i => i.OriginalDefinition.ToDisplayString() == openInterface);
 
     /// <summary>
     /// The key and value types of a dictionary: a type that is or implements
@@ -241,8 +296,9 @@ internal static class QueryObjects
 
     private static QueryObject? ReadObject(IParameterSymbol parameter, TypeRegistry registry, bool withoutSource)
     {
-        // A class derived from a dictionary is bound as a dictionary, not member by member (#290).
-        if (DictionaryOf(parameter.Type) is not null)
+        // A class derived from a dictionary is bound as a dictionary, not member by member (#290),
+        // and one derived from a collection as that collection (#302).
+        if (DictionaryOf(parameter.Type) is not null || IsCollectionClass(parameter.Type, registry))
             return null;
 
         if ((!withoutSource && !InheritedAttributes.Of(parameter).Any(a => a.AttributeClass?.ToDisplayString() == FromQueryAttribute))
@@ -455,7 +511,7 @@ internal static class QueryObjects
                 }
             }
 
-            if (IsValue(typeRef, registry))
+            if (IsTextValue(property.Type, registry))
             {
                 // The binder sets a value through the setter, and never without one.
                 if (!hasSetter)
@@ -469,7 +525,7 @@ internal static class QueryObjects
                 if (inClient)
                     members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = typeRef, IsNullable = nullable });
             }
-            else if (ElementOf(typeRef) is { } element && IsValue(element, registry))
+            else if (typeRef is ArrayTypeRef or ListTypeRef && ElementOf(property.Type) is { } element && IsTextValue(element, registry))
             {
                 // One key=value pair per element. Without a setter the binder adds to the
                 // collection it finds, which it cannot do with an array.
@@ -490,6 +546,14 @@ internal static class QueryObjects
                     });
                 }
             }
+            else if (IsCollectionClass(property.Type, registry))
+            {
+                // Model binding reads it as its collection (#302), a repeated key. The client's
+                // type holds it as an object, which the client cannot write as such a key, as for
+                // a class derived from a dictionary.
+                readKeys.Add(key);
+                Omit("is a class derived from a collection, which the client's type holds as an object", DeclareAsCollection);
+            }
             else if (DictionaryOf(property.Type) is not null)
             {
                 // Numbered pairs, Tags[0].Key=…&Tags[0].Value=… (#290). The binder fills a
@@ -503,7 +567,7 @@ internal static class QueryObjects
                     : WhyNotSent(property.Type, registry, inForm: false) is { } notSent ? notSent
                     // A key or value the backend parses itself is an object of the member's type,
                     // whose text the client does not know.
-                    : HasParsedText(property.Type) ? "is a dictionary of a type the backend parses from its own text, which the client's type holds as an object"
+                    : HasParsedText(property.Type, registry) ? "is a dictionary of a type the backend parses from its own text, which the client's type holds as an object"
                     : null;
                 if (why is not null)
                 {
@@ -632,6 +696,21 @@ internal static class QueryObjects
         NamedTypeRef named => registry.DefinitionFor(named.Target) is EnumType,
         _ => false,
     };
+
+    /// <summary>
+    /// Whether a member of a query object or a form is one value the client writes as its text
+    /// (#302), decided on the C# type as for a single parameter (#290): a type model binding
+    /// reads from one text (<see cref="IsFlatValue"/>), unless the client's type holds it as an
+    /// object of the model, whose text the backend's own code defines. So a framework enum
+    /// (<c>DayOfWeek</c>), <c>char</c>, <c>IPAddress</c>, <c>Version</c>, <c>CultureInfo</c> and
+    /// <c>Uri</c> are values, which the client's type has as the any-type or a primitive.
+    /// </summary>
+    private static bool IsTextValue(ITypeSymbol type, TypeRegistry registry)
+        => IsFlatValue(type) && !IsModelObject(type, registry);
+
+    /// <summary>Whether the client has a record or a union for the type, which it holds as an object.</summary>
+    private static bool IsModelObject(ITypeSymbol type, TypeRegistry registry)
+        => TypeRefBuilder.Build(type, registry) is NamedTypeRef named && FlatValues.IsObject(registry.DefinitionFor(named.Target));
 
     private static TypeRef? ElementOf(TypeRef type) => type switch
     {

@@ -117,6 +117,8 @@ public static async Task<Attachment> AttachAsync(INotebookClient client, string 
 
 - **Field names** are what MVC binds: an explicit `[FromForm(Name = …)]`, else the parameter name, else the camel-cased member name of a DTO. MVC matches form keys case-insensitively, and a DTO binds without a prefix.
 - **Values** are sent as text: numbers and dates invariantly (dates as ISO 8601), enums by number from .NET, and from TypeScript by C# member name, or by number where the server writes the enum as one. MVC binds an enum by its member name or its number, but not by its JSON wire name (a naming policy, `[JsonStringEnumMemberName]`).
+- **A class derived from a collection** (`Tags : List<string>`) is read by model binding as that collection, and none of its own members. As a `[FromForm]` parameter or a DTO member it is a list of its elements, sent as repeated fields (`tags=a&tags=b`, #302). One model binding cannot create or fill (no constructor without parameters, read-only) is left out with `SW2005`.
 - **A member that is an object or a collection of objects** can't travel in a flat form. It is left out with warning `SW2005`.
+- **A type model binding reads from one text** (`IPAddress`, `Version`, `Uri`, `CultureInfo`, `char`, a type of your own with `TryParse`, `IParsable<T>` or a type converter) is one form field, a `string` the client sends as it is (#302). That holds for a `[FromForm]` parameter and for a DTO member. A framework enum (`DayOfWeek`) is `unknown` / `object`, with warning `SW4002`, and is sent as its text. Before #302 a `[FromForm] IPAddress` was split into fields of its members, and such a DTO member was left out with `SW2005`.
 
 **Not covered yet:** upload progress, a raw request body (`body: Blob`) and resumable transfers (#185).

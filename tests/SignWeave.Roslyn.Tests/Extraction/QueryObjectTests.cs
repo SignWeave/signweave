@@ -297,7 +297,7 @@ public sealed class QueryObjectTests
     [Theory]
     // The binder reads these members from the query although no client sends them: one a flat
     // query cannot carry, and one the client's type does not have.
-    [InlineData("public sealed class Hidden { public string? Name { get; set; } public Version? V { get; set; } }")]
+    [InlineData("public sealed class Hidden { public string? Name { get; set; } public object? V { get; set; } }")]
     [InlineData("public sealed class Hidden { public string? Name { get; set; } [JsonIgnore] public string? V { get; set; } }")]
     [InlineData("public sealed class Hidden { public string? Name { get; set; } public List<Sorting>? V { get; set; } }")]
     [InlineData("public sealed class Inner { public string? W { get; set; } } public sealed class Hidden { public string? Name { get; set; } [JsonIgnore] public Inner? V { get; set; } }")]
@@ -306,6 +306,23 @@ public sealed class QueryObjectTests
         var operation = List(Extract("[HttpGet] public ActionResult<Dto> List([FromQuery] Hidden f, [FromQuery] string? v = null) => default!;", types));
 
         Assert.Equal("f(f.Name:String?) | v", DescribeQuery(operation));
+    }
+
+    [Theory]
+    // A framework type model binding reads from one text is one value of the query (#302). The
+    // client has no definition for it, so the member is the any-type, which the caller fills
+    // with its text. Before, such a member was left out with SW2007.
+    [InlineData("Version?", "Object?")]
+    [InlineData("System.Net.IPAddress?", "Object?")]
+    [InlineData("DayOfWeek?", "Object?")]
+    [InlineData("List<DayOfWeek>?", "Object[]?")]
+    [InlineData("char?", "Object?")]
+    public void A_Framework_Type_Read_From_One_Text_Is_A_Value_Of_The_Query(string type, string described)
+    {
+        var operation = List(Extract("[HttpGet] public ActionResult<Dto> List([FromQuery] Hidden f) => default!;",
+            $"public sealed class Hidden {{ public string? Name {{ get; set; }} public {type} V {{ get; set; }} }}"));
+
+        Assert.Equal($"f(Name:String? V:{described})", DescribeQuery(operation));
     }
 
     [Theory]

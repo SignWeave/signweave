@@ -358,3 +358,40 @@ What binds: `Dictionary<K, V>`, `IDictionary<K, V>`, `SortedDictionary<K, V>` an
    - With an explicit `[FromQuery]` the client sends what it sent before: one value, or an object member by member. A binder that reads the members (`r.X`) gets them.
    - Without a source attribute the object used to be sent as its `String()`, which no binder reads. Now the parameter is a `string`, sent under its name, as a type the backend parses itself is. A binder that reads that text gets it.
 7. **The IR does not change.** A dictionary was a `MapTypeRef` before. It now also stands in a query parameter, a query member and a form field, also for a derived class or a `SortedDictionary`. `RestFormField.IsRefusedWithoutKey` is set for a dictionary parameter with `[BindRequired]`, and `RestParameter.IsRefusedWithoutKey` as for a collection. For a member the flag only says that the server refuses a missing key; `Tags=` avoids that, so the client refuses no empty dictionary member.
+
+## Addendum (2026-12-03): a framework type in a query object or a form is one text value (#302)
+
+A type the client has no definition for (a framework enum such as `DayOfWeek`, `char`, `IPAddress`, `Version`, `Uri`, `CultureInfo`) worked as a single query parameter (#290), but not inside a query object or a form:
+
+- a form field or a form collection of a framework enum named the type, which the client never generates (TS2305, CS0246);
+- a member of a query object of any of these types was left out with `SW2007`, although it stayed in the generated type;
+- a `[FromForm] IPAddress`, `CultureInfo` or `Uri?` was split into form fields of its members (`address`, `scopeId`, …), which the server does not read;
+- a member of a form DTO of such a type was left out with `SW2005`.
+
+`FrameworkValueBindingTests` asks a hosted backend under `[ApiController]` how model binding reads these types in every position: a parameter, a collection parameter, a member of a query object, a form field, an element of a form collection, and a dictionary's key and value. The query, a urlencoded form and a multipart form give the same answers.
+
+| The type | What binds | A bad text |
+|---|---|---|
+| `DayOfWeek`, `HttpStatusCode` | the member name in any case, or the number, in every position | 400 (also a number outside the enum) |
+| `char` | one character | 400 for `xy`; an empty value is `null` for a single parameter, 400 in a collection |
+| `IPAddress`, `Version`, `Uri`, `CultureInfo` | their text, in every position | 400 |
+| `TimeZoneInfo` (no converter, no `TryParse`) | nothing: a parameter fails (500), a list is empty, a member is `null`, a dictionary is 400 | — |
+
+1. **A member of a query object and a form field decide on the C# type whether they are one value,** as a single parameter does. A type that model binding reads from one text is a value. The client sends the text the caller passes.
+   - In a query object the member's type is the type of the record's field: `unknown` (TypeScript) or `object` (.NET), with `SW4002` on the record's field.
+   - In a form the field has its own type: `string` for a type read from one text, `unknown` / `object` for a framework enum, with `SW4002` on the operation.
+   - A `[FromForm]` parameter or a DTO member of such a type is one field, not a form of its members.
+2. **A dictionary member of a query object whose keys or values are such framework types is sent,** as numbered pairs. The #290 rule that leaves out a dictionary of a type the backend parses itself now applies only where the client holds that type as a record of the model, whose text the client does not know.
+3. **Unchanged:** a record of the model that the backend parses from its own text (`IParsable<T>`, a type converter) is a `string` as a single parameter, an element or a dictionary entry, and is left out with `SW2007` as a member of a query object. As a form field it is now one `string` field, as a parameter is (item 1).
+4. **A TypeScript form whose fields are all left out** no longer leaves the `form` parameter unused, which `noUnusedParameters` refused (TS6133).
+5. **The IR does not change.** `DanglingReferences` now also repairs the types of query members and form fields.
+6. **A class derived from a collection** (`Tags : List<string>`, `IdSet : HashSet<int>`) made the generator crash as a query parameter ("A query or a form has no text for a value"). Where it has members of its own, it was sent as a query object of them, which the server never reads. `CollectionClassBindingTests` measured what model binding does:
+   - It reads the class as the collection it derives from, in the query and in a form: repeated keys (`tags=a&tags=b`), or indexed keys for objects, as for `List<T>`. It never reads the class's own members (`Extra`, neither as `Extra=7` nor as `tags.Extra=8`).
+   - A class without a public constructor without parameters fails the request. A class derived from `ReadOnlyCollection<T>` keeps its own items and ignores the keys.
+
+   Decided by me, in the way #290 handles a class derived from a dictionary:
+   - **A query parameter, a form field and a member of a form DTO** are a list of the elements in the client, sent as repeated keys. Their types are the client method's or the form's own, so nothing in the JSON model changes.
+   - **A member of a query object** is left out with `SW2007`. The client's type of the query object is the record's, which holds the class as an object, and the client cannot write that object as repeated keys.
+   - **Left out with `SW2007` or `SW2005`:** a class that model binding cannot create or fill (abstract, no constructor without parameters, read-only), and a collection of objects, as before for `List<T>`.
+
+- **Breaking:** a `[FromForm]` parameter or DTO member of `IPAddress`, `CultureInfo`, `Uri`, `Version` or a type of your own that parses itself is now one `string` field instead of fields of its members. Query-object members of these types are now sent, so their `SW2007` entries leave a warnings baseline, and new `SW4002` entries appear for form fields. A query parameter of a class derived from a collection that has members of its own is now a list of its elements instead of an object of those members; a query-object member of such a class is left out with `SW2007`.

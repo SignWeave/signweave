@@ -1020,6 +1020,10 @@ internal static class RestClientEmitter
     private static void AppendFormData(StringBuilder sb, RestForm form, RestMethodNames names, EnumMemberLookups lookups)
     {
         var (data, each) = (names.FormData, names.FormValue);
+        // A form none of whose fields can be sent is a parameter the method never reads, which
+        // a consumer's compiler may refuse (noUnusedParameters), as for a query object (#302).
+        if (form.Fields.Count == 0)
+            sb.AppendLine($"            void {names.Form};");
         sb.AppendLine($"            const {data} = new FormData();");
         foreach (var field in form.Fields)
         {

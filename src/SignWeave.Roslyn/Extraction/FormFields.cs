@@ -254,6 +254,9 @@ internal static class FormFields
         return type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct, SpecialType: SpecialType.None } named
             && !ScalarStructs.Contains(named.ToDisplayString())
             && !IsCollection(named)
-            && FileKind(named) is null;
+            && FileKind(named) is null
+            // A type model binding reads from one text (TryParse, IParsable<T>, a type converter:
+            // IPAddress, Version, CultureInfo, Uri) is one form value, as in a query (#302).
+            && ComplexTypes.IsComplex(named.WithNullableAnnotation(NullableAnnotation.None));
     }
 }
