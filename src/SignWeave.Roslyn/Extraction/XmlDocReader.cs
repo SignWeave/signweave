@@ -48,7 +48,10 @@ internal static class XmlDocReader
             return null;
         try
         {
-            return XDocument.Parse(xml).Root;
+            // Whitespace that stands alone between two elements is a word break (#187):
+            // without PreserveWhitespace the reader drops it, and "<c>404</c> <c>Not found</c>"
+            // read "404Not found". Text() collapses every run of whitespace to one space.
+            return XDocument.Parse(xml, LoadOptions.PreserveWhitespace).Root;
         }
         catch (System.Xml.XmlException)
         {

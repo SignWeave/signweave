@@ -61,9 +61,16 @@ public sealed class PropertyDocCommentTests
             public string Code { get; set; } = "";
         }
 
+        /// <summary>A body; <c>404</c> <c>Account not found</c> for an unknown account, <c>404</c>
+        /// <c>Item not found</c> for an unknown item.</summary>
+        public sealed record Adjacent(int Id);
+
         [ApiController, Route("api")]
         public sealed class ThingsController : ControllerBase
         {
+            /// <summary>Reads <paramref name="id"/> <paramref name="name"/> as <see cref="Adjacent"/> <see cref="Note"/>,
+            /// <see langword="null"/> <see langword="true"/>.</summary>
+            [HttpGet("adjacent/{id}")] public Adjacent GetAdjacent(int id, string name) => default!;
             [HttpGet("note")] public Note GetNote() => default!;
             [HttpGet("sizes")] public Sizes GetSizes() => default!;
             [HttpGet("card")] public Card GetCard() => default!;
@@ -102,6 +109,23 @@ public sealed class PropertyDocCommentTests
         Assert.Contains(
             "/// <summary>\n/// The sizes:\n/// <list type=\"bullet\">\n/// <item><description>small &amp; light,</description></item>\n/// <item><description>large.</description></item>\n/// </list>\n/// </summary>\npublic sealed record Sizes",
             Contracts, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Whitespace_Between_Two_Inline_Elements_Is_Kept()
+    {
+        // #187: "404Account not found"; the second pair stands across a line break and its "///".
+        Assert.Contains(
+            "/// <summary>A body; 404 Account not found for an unknown account, 404 Item not found for an unknown item.</summary>\npublic sealed record Adjacent",
+            Contracts, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Whitespace_Between_Two_References_Is_Kept()
+    {
+        var clients = Client.Value.Files.Single(f => f.RelativePath == "Rest/RestClients.cs").Contents;
+
+        Assert.Contains("Reads `id` `name` as `Adjacent` `Note`, `null` `true`.", clients, StringComparison.Ordinal);
     }
 
     [Fact]

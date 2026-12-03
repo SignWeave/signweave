@@ -33,6 +33,13 @@ public sealed class XmlDocReaderTests
         /// Nothing else.</summary>
         public sealed record Listed(int Id);
 
+        /// <summary>A body; <c>404</c> <c>Account not found</c> for an unknown account, <c>404</c>
+        /// <c>Item not found</c> for an unknown item.</summary>
+        public sealed record Adjacent(int Id);
+
+        /// <summary>A page of <typeparamref name="T"/> <c>items</c>.</summary>
+        public sealed record Page<T>(T Item);
+
         [ApiController, Route("d")]
         public sealed class DocsController : ControllerBase
         {
@@ -40,6 +47,10 @@ public sealed class XmlDocReaderTests
             [HttpGet("{id}")] public ActionResult<Nested> Get(int id) => default!;
             [HttpGet("e")] public ActionResult<Escaped> GetEscaped() => default!;
             [HttpGet("l")] public ActionResult<Listed> GetListed() => default!;
+
+            /// <summary>Reads <paramref name="id"/> <paramref name="name"/>, <see cref="Outcome"/> <see cref="Kind"/>,
+            /// <see langword="null"/> <see langword="true"/> and more.</summary>
+            [HttpGet("a")] public ActionResult<Page<Adjacent>> GetAdjacent(int id, string name) => default!;
         }
         """;
 
@@ -84,5 +95,23 @@ public sealed class XmlDocReaderTests
     {
         // #165: they were glued together ("one,twothe second.").
         Assert.Equal("The kinds:\n- one,\n- two: the second.\nNothing else.", DocOf(Extract(), "Listed"));
+    }
+
+    [Fact]
+    public void Whitespace_Between_Two_Inline_Elements_Is_One_Space()
+    {
+        // #187: it was dropped, "404Account not found"; also across a line break and its "///".
+        Assert.Equal(
+            "A body; 404 Account not found for an unknown account, 404 Item not found for an unknown item.",
+            DocOf(Extract(), "Adjacent"));
+    }
+
+    [Fact]
+    public void Whitespace_Between_References_Is_One_Space()
+    {
+        var get = Extract().Rest.Single().Operations.Single(o => o.Name == "GetAdjacent");
+
+        Assert.Equal("Reads `id` `name`, `Outcome` `Kind`, `null` `true` and more.", get.XmlDoc);
+        Assert.Equal("A page of `T` items.", Extract().Types.Single(t => t.Id.Value.StartsWith("Test.Page", StringComparison.Ordinal)).XmlDoc);
     }
 }

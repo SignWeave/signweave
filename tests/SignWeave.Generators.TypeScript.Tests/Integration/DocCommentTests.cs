@@ -64,9 +64,16 @@ public sealed class DocCommentTests
         /// <inheritdoc/>
         public sealed class Gadget : Thing { public int Id { get; set; } }
 
+        /// <summary>A body; <c>404</c> <c>Account not found</c> for an unknown account, <c>404</c>
+        /// <c>Item not found</c> for an unknown item.</summary>
+        public sealed record Adjacent(int Id);
+
         [ApiController, Route("api")]
         public sealed class ThingsController : ControllerBase
         {
+            /// <summary>Reads <paramref name="id"/> <paramref name="name"/> as <see cref="Adjacent"/> <see cref="Note"/>,
+            /// <see langword="null"/> <see langword="true"/>.</summary>
+            [HttpGet("adjacent/{id}")] public Adjacent GetAdjacent(int id, string name) => default!;
             [HttpGet("note")] public Note GetNote() => default!;
             [HttpGet("tag")] public Tag GetTag() => default!;
             [HttpGet("gadget")] public Gadget GetGadget() => default!;
@@ -114,6 +121,23 @@ public sealed class DocCommentTests
     public void A_Member_Of_A_Const_Object_Has_Its_Own_Doc()
     {
         Assert.Contains("    /** A small note. */\n    Small: 0,", Schema, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Whitespace_Between_Two_Inline_Elements_Is_Kept()
+    {
+        // #187: "404Account not found"; the second pair stands across a line break and its "///".
+        Assert.Contains(
+            "/** A body; 404 Account not found for an unknown account, 404 Item not found for an unknown item. */\nexport interface Adjacent",
+            Schema, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Whitespace_Between_Two_References_Is_Kept()
+    {
+        var client = Files.Value.Single(f => f.RelativePath == "rest-client.ts").Contents;
+
+        Assert.Contains("Reads `id` `name` as `Adjacent` `Note`, `null` `true`.", client, StringComparison.Ordinal);
     }
 
     [TypeScriptFact]
