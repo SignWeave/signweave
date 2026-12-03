@@ -9,7 +9,7 @@ import * as hubClients from "./hub-client";
 
 // What a caller of the REST clients needs from the runtime: the arms of a result, and the
 // helpers that take a call's result apart or throw an ApiError.
-export { ApiError, expect, isErrorOf, ok } from "./runtime/http-adapter";
+export { ApiError, expectStatus, isErrorOf, ok } from "./runtime/http-adapter";
 export type {
     ApiResponse,
     ApiResponseNoBody,

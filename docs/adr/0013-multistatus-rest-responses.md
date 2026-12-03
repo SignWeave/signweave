@@ -47,4 +47,4 @@ The arm of a result class with an error status and a value (`BadRequestObjectRes
 
 ## Addendum (2026-12-02): every TypeScript method returns a result (#292)
 
-In the TypeScript family a method no longer returns its body for one response: every method returns a result, and none throws for a status. The arms are named by object types of the runtime, and `ok()` and `expect()` take a result apart ([ADR 0040](0040-results-and-helpers-typescript.md)). The .NET client is unchanged by it (#297).
+In the TypeScript family a method no longer returns its body for one response: every method returns a result, and none throws for a status. The arms are named by object types of the runtime, and `ok()` and `expectStatus()` take a result apart ([ADR 0040](0040-results-and-helpers-typescript.md)). The .NET client is unchanged by it (#297).

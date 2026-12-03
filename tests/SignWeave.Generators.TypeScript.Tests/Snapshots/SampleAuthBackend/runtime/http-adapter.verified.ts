@@ -701,7 +701,7 @@ export type SuccessBody<R> = R extends { unexpected: true }
       : never;
 
 /**
- * The error ok() and expect() throw for an arm the caller does not take. response is
+ * The error ok() and expectStatus() throw for an arm the caller does not take. response is
  * that arm: a declared one, with its kind and typed body, or the catch-all arm with the text.
  * TResponse says which arms it may be, e.g. ApiError<ResponseOf<typeof client.rest.items.get>>.
  */
@@ -763,12 +763,12 @@ export async function ok<R extends AnyApiResponse>(call: Promise<R>): Promise<Su
 
 /**
  * The arms of the statuses named, or an ApiError for every other arm:
- * const r = await expect(client.rest.items.get(id), 200, 404). At least one status is named, and
+ * const r = await expectStatus(client.rest.items.get(id), 200, 404). At least one status is named, and
  * only a status the operation declares; the catch-all arm is always thrown, whatever its status.
  * Where nothing declares the success, every 2xx status can be named, and only the statuses named
  * are let through.
  */
-export async function expect<R extends AnyApiResponse, S extends DeclaredStatus<R>>(
+export async function expectStatus<R extends AnyApiResponse, S extends DeclaredStatus<R>>(
     call: Promise<R>,
     ...statuses: [S, ...S[]]
 ): Promise<ArmsOfStatus<R, S>> {

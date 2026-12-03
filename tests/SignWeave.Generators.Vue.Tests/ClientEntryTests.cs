@@ -176,7 +176,7 @@ public sealed class ClientEntryTests
     /// each one is imported from there and used.
     /// </summary>
     private const string EntryExports = """
-        import { ApiError, expect, isErrorOf, ok } from "./composables/useBackendClient";
+        import { ApiError, expectStatus, isErrorOf, ok } from "./composables/useBackendClient";
         import type {
             ApiResponse,
             ApiResponseNoBody,
@@ -202,7 +202,7 @@ public sealed class ClientEntryTests
             const result: ResponseOf<typeof client.rest.stats.connections> = await client.rest.stats.connections();
             void result;
             try {
-                const arm = await expect(client.rest.stats.connections(), 200);
+                const arm = await expectStatus(client.rest.stats.connections(), 200);
                 return arm.body;
             } catch (error) {
                 if (isErrorOf<typeof client.rest.stats.connections>(error)) return error.status;

@@ -63,7 +63,7 @@ async function main(): Promise<void> {
     expect((await findNote(notes, 999)) === undefined, "the 404 arm");
     const withoutToken = createNotesClient(createHttpAdapter({ baseUrl: backendUrl }));
     expect(await findNote(withoutToken, added.id).then(() => false, (e: Error) => e.message === "Sign in first."), "the 401 arm");
-    // "Just the value or throw": ok(), expect() and ApiError of the runtime.
+    // "Just the value or throw": ok(), expectStatus() and ApiError of the runtime.
     expect((await noteTitle(notes, added.id)) === "Milk", "ok: the body of the 2xx arm");
     const missing: unknown = await noteTitle(notes, 999).then(() => undefined, (e: unknown) => e);
     expect(missing instanceof ApiError && missing.status === 404 && missing.response.status === 404, "ok: the 404 arm throws");
@@ -71,10 +71,10 @@ async function main(): Promise<void> {
     expect(denied instanceof ApiError && denied.status === 401, "ok: the 401 arm throws");
     const firstPage = await ok(notes.list({}));
     expect(firstPage.total === 1 && firstPage.items[0]?.title === "Milk", "ok: the 2xx body keeps its type");
-    expect((await noteOrNothing(notes, added.id))?.title === "Milk", "expect: the 200 arm");
-    expect((await noteOrNothing(notes, 999)) === undefined, "expect: the 404 arm");
-    const refusedByExpect: unknown = await noteOrNothing(withoutToken, added.id).then(() => undefined, (e: unknown) => e);
-    expect(refusedByExpect instanceof ApiError && refusedByExpect.status === 401, "expect: the 401 arm throws");
+    expect((await noteOrNothing(notes, added.id))?.title === "Milk", "expectStatus: the 200 arm");
+    expect((await noteOrNothing(notes, 999)) === undefined, "expectStatus: the 404 arm");
+    const refusedByExpectStatus: unknown = await noteOrNothing(withoutToken, added.id).then(() => undefined, (e: unknown) => e);
+    expect(refusedByExpectStatus instanceof ApiError && refusedByExpectStatus.status === 401, "expectStatus: the 401 arm throws");
     expect((await titleOrReason(notes, added.id)) === "Milk", "isErrorOf: no error");
     expect((await titleOrReason(notes, 999)) === "There is no note 999.", "isErrorOf: the 404 arm with its body");
     expect((await titleOrReason(withoutToken, added.id)) === "Sign in first.", "isErrorOf: the 401 arm");

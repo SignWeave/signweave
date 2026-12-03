@@ -123,7 +123,7 @@ export async function noteTitle(notes: NotesClient, id: number): Promise<string>
 }
 ```
 
-The error's `response` is the arm that arrived, with its typed body. `expect(call, 200, 404)` keeps the arms of the statuses you name and throws for the others. Both are exported by `runtime/http-adapter.ts` and by the client entry point. See [The value or an error](guides/responses.md#the-value-or-an-error).
+The error's `response` is the arm that arrived, with its typed body. `expectStatus(call, 200, 404)` keeps the arms of the statuses you name and throws for the others. Both are exported by `runtime/http-adapter.ts` and by the client entry point. See [The value or an error](guides/responses.md#the-value-or-an-error).
 
 In .NET the same is one pattern match per call, as in the guides: `await client.Rest.Notes.ListAsync(filter) is NotesListResult.Ok ok ? ok.Value : throw …`. See [Send a query object](guides/query-objects.md#net) for that line in context.
 

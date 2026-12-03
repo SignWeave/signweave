@@ -121,7 +121,7 @@ The success arm of an action that says neither its success status nor its body (
 _Avoid_: placeholder arm (in user-facing text), wildcard arm
 
 **`ApiError`**:
-The error the TypeScript runtime's `ok()` and `expect()` throw for an arm the caller does not take. It carries the status and that arm as `response`. A generated method never throws it itself.
+The error the TypeScript runtime's `ok()` and `expectStatus()` throw for an arm the caller does not take. It carries the status and that arm as `response`. A generated method never throws it itself.
 _Avoid_: HTTP error, failed response
 
 **Optional body**:

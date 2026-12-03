@@ -75,14 +75,14 @@ export async function noteTitle(notes: NotesClient, id: number): Promise<string>
 }
 // docs:end ok
 
-// docs:begin expect
-import { expect } from "./generated/runtime/http-adapter";
+// docs:begin expect-status
+import { expectStatus } from "./generated/runtime/http-adapter";
 
 export async function noteOrNothing(notes: NotesClient, id: number): Promise<Note | undefined> {
-    const result = await expect(notes.get(id), 200, 404);   // a 401 or any other status throws an ApiError
+    const result = await expectStatus(notes.get(id), 200, 404);   // a 401 or any other status throws an ApiError
     return result.status === 200 ? result.body : undefined;
 }
-// docs:end expect
+// docs:end expect-status
 
 // docs:begin api-error
 import { isErrorOf } from "./generated/runtime/http-adapter";

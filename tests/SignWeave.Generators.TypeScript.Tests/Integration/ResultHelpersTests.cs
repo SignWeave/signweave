@@ -5,7 +5,7 @@ namespace SignWeave.Generators.TypeScript.Tests.Integration;
 
 /// <summary>
 /// #292: every method returns a result, and the runtime has the helpers that take it apart:
-/// <c>ok</c> (the success body, or an <c>ApiError</c>), <c>expect</c> (the arms of the statuses
+/// <c>ok</c> (the success body, or an <c>ApiError</c>), <c>expectStatus</c> (the arms of the statuses
 /// named, or an <c>ApiError</c>) and <c>isErrorOf</c>. What the types let a caller write and what
 /// they refuse is checked with the compiler, what the helpers return and throw against a hosted
 /// backend (<see cref="InlineBackends.ResultHelpers"/>).
@@ -42,7 +42,7 @@ public sealed class ResultHelpersTests
     {
         var entry = Files.Value.Single(f => f.RelativePath == "client.ts").Contents;
 
-        Assert.Contains("export { ApiError, expect, isErrorOf, ok } from \"./runtime/http-adapter\";", entry, StringComparison.Ordinal);
+        Assert.Contains("export { ApiError, expectStatus, isErrorOf, ok } from \"./runtime/http-adapter\";", entry, StringComparison.Ordinal);
         Assert.Contains("    ApiResponseWithKind,\n", entry, StringComparison.Ordinal);
         Assert.Contains("    SuccessStatus,\n", entry, StringComparison.Ordinal);
         Assert.Contains("    UnexpectedResponse,\n} from \"./runtime/http-adapter\";", entry, StringComparison.Ordinal);
@@ -62,7 +62,7 @@ public sealed class ResultHelpersTests
 
     /// <summary>What a caller writes, under the strictest settings: each line holds only if the types are as the comment says.</summary>
     private const string Compiles = """
-        import { ApiError, expect, isErrorOf, ok } from "./client";
+        import { ApiError, expectStatus, isErrorOf, ok } from "./client";
         import type { ApiResponse, ApiResponseOptionalBody, ResponseOf, SuccessStatus, UnexpectedResponse } from "./client";
         import type { AnyApiResponse, FileResponse, SuccessBody } from "./runtime/http-adapter";
         import type { Crate, Item, Missing, Shelf } from "./schema";
@@ -95,8 +95,8 @@ public sealed class ResultHelpersTests
             const query = { queryFn: () => ok(api.find(1)) };
             same<Promise<Item>, ReturnType<typeof query.queryFn>>(true);
 
-            // expect(): the arms of the statuses named.
-            const r = await expect(api.find(2), 200, 404);
+            // expectStatus(): the arms of the statuses named.
+            const r = await expectStatus(api.find(2), 200, 404);
             same<ApiResponse<200, Item> | ApiResponseOptionalBody<404, Missing>, typeof r>(true);
             if (r.status === 404) {
                 const code: string | undefined = r.body?.code;
@@ -105,7 +105,7 @@ public sealed class ResultHelpersTests
                 const name: string = r.body.name;
                 void name;
             }
-            const k = await expect(api.forms(1), 200);
+            const k = await expectStatus(api.forms(1), 200);
             switch (k.kind) {
                 case "Shelf": { const label: string = k.body.label; void label; break; }
                 case "Crate": { const count: number = k.body.count; void count; break; }
@@ -158,12 +158,12 @@ public sealed class ResultHelpersTests
             if (!r.unexpected && r.status === 202) same<ApiResponseOptionalBody<SuccessStatus, unknown>, typeof r>(true);
             const value = await ok(api.untyped(200));
             same<unknown, typeof value>(true);
-            // expect() takes any 2xx status for it, and the declared ones.
-            const e = await expect(api.untyped(204), 204, 404);
+            // expectStatus() takes any 2xx status for it, and the declared ones.
+            const e = await expectStatus(api.untyped(204), 204, 404);
             same<ApiResponseOptionalBody<SuccessStatus, unknown> | ApiResponseOptionalBody<404, Missing>, typeof e>(true);
-            const only404 = await expect(api.untyped(404), 404);
+            const only404 = await expectStatus(api.untyped(404), 404);
             same<ApiResponseOptionalBody<404, Missing>, typeof only404>(true);
-            const bare = await expect(api.bare(201), 200, 201);
+            const bare = await expectStatus(api.bare(201), 200, 201);
             same<ApiResponseOptionalBody<SuccessStatus, unknown>, typeof bare>(true);
             // Built by hand, with any 2xx status.
             const built: ResponseOf<typeof api.untyped>[] = [{ status: 202 }, { status: 299, body: "x" }, { status: 404 }];
@@ -211,26 +211,51 @@ public sealed class ResultHelpersTests
         => TypeScriptCheck.AssertTypeChecks(
             [.. Files.Value.Select(f => (f.RelativePath, f.Contents)), ("recorder.ts", RecordedRequests.Recorder), ("usage.ts", Compiles)]);
 
+    /// <summary>A stand-in for the expect of Vitest, Jest or Playwright, without the dependency.</summary>
+    private const string TestFramework = """
+        export declare function expect(actual: unknown): { toBe(expected: unknown): void };
+        """;
+
+    /// <summary>A test file that imports the expect of its test framework next to the helpers.</summary>
+    private const string TestFile = """
+        import { expect } from "./test-framework";
+        import { expectStatus, ok } from "./client";
+        import { createHelpersClient } from "./rest-client";
+        import { adapter } from "./recorder";
+
+        const api = createHelpersClient(adapter);
+
+        export async function finds(): Promise<void> {
+            expect((await ok(api.find(1))).name).toBe("one");
+            expect((await expectStatus(api.find(2), 200, 404)).status).toBe(404);
+        }
+        """;
+
+    [TypeScriptFact]
+    public void A_Test_File_Imports_The_Helpers_Next_To_The_Expect_Of_Its_Test_Framework()
+        => TypeScriptCheck.AssertTypeChecks(
+            [.. Files.Value.Select(f => (f.RelativePath, f.Contents)), ("recorder.ts", RecordedRequests.Recorder), ("test-framework.ts", TestFramework), ("test.ts", TestFile)]);
+
     /// <summary>What must not compile, each in a program of its own, with the error the compiler gives.</summary>
     public static TheoryData<string, string, string> Refused => new()
     {
         // A status the operation does not declare.
-        { "undeclared-status", "void expect(api.find(1), 200, 500);", "TS2345" },
-        { "unexpected-status-only", "void expect(api.one(), 404);", "TS2345" },
+        { "undeclared-status", "void expectStatus(api.find(1), 200, 500);", "TS2345" },
+        { "unexpected-status-only", "void expectStatus(api.one(), 404);", "TS2345" },
         // The body of an arm that has none.
         { "no-body", "void api.gone().then((r) => { if (!r.unexpected) void r.body; });", "TS2339" },
-        { "no-body-expect", "void expect(api.gone(), 204).then((r) => void r.body);", "TS2339" },
+        { "no-body-expectStatus", "void expectStatus(api.gone(), 204).then((r) => void r.body);", "TS2339" },
         // The body of one arm read as another's.
-        { "wrong-arm", "void expect(api.find(1), 404).then((r) => { const item: Item | undefined = r.body; void item; });", "TS2322" },
+        { "wrong-arm", "void expectStatus(api.find(1), 404).then((r) => { const item: Item | undefined = r.body; void item; });", "TS2322" },
         // A promise that is no result.
         { "no-result", "void ok(Promise.resolve(42));", "TS2345" },
-        // expect() without a status, which would always throw.
-        { "no-status", "void expect(api.find(1));", "TS2555" },
+        // expectStatus() without a status, which would always throw.
+        { "no-status", "void expectStatus(api.find(1));", "TS2555" },
         // A body of no declared type read as a string.
         { "unknown-body", "void ok(api.unknown()).then((v) => { const s: string = v; void s; });", "TS2322" },
         // An untyped action (ADR 0040): an error status it does not declare, and a status that is no 2xx.
-        { "untyped-undeclared-error", "void expect(api.bare(1), 404);", "TS2345" },
-        { "untyped-no-2xx", "void expect(api.untyped(1), 300);", "TS2345" },
+        { "untyped-undeclared-error", "void expectStatus(api.bare(1), 404);", "TS2345" },
+        { "untyped-no-2xx", "void expectStatus(api.untyped(1), 300);", "TS2345" },
         // A 2xx status is no number: an arm built with 300 is not the success.
         { "untyped-built-300", "const r: Awaited<ReturnType<typeof api.untyped>> = { status: 300 }; void r;", "TS2322" },
     };
@@ -240,13 +265,13 @@ public sealed class ResultHelpersTests
     {
         var generated = Files.Value.Select(f => (f.RelativePath, f.Contents)).Append(("recorder.ts", RecordedRequests.Recorder)).ToList();
         const string Head = """
-            import { expect, ok } from "./client";
+            import { expectStatus, ok } from "./client";
             import type { Item } from "./schema";
             import { createHelpersClient } from "./rest-client";
             import { adapter } from "./recorder";
 
             const api = createHelpersClient(adapter);
-            void expect; void ok; void api;
+            void expectStatus; void ok; void api;
             export type I = Item;
 
             """;
@@ -331,11 +356,11 @@ public sealed class ResultHelpersTests
     }
 
     /// <summary>
-    /// Each call through ok() and expect(): what it resolves to, or the ApiError it throws with
+    /// Each call through ok() and expectStatus(): what it resolves to, or the ApiError it throws with
     /// its response. The recording run answers every call alike, so nothing may end the script.
     /// </summary>
     private const string Script = """
-        import { ApiError, expect, ok } from "./client";
+        import { ApiError, expectStatus, ok } from "./client";
         import { isFileResponse } from "./runtime/http-adapter";
         import { createHelpersClient } from "./rest-client";
         import { adapter } from "./recorder";
@@ -361,15 +386,15 @@ public sealed class ResultHelpersTests
             await show("crate", () => ok(api.forms(2)));
             await show("found", () => ok(api.find(1)));
             await show("missing", () => ok(api.find(2)));
-            await show("expect-missing", () => expect(api.find(2), 200, 404));
-            await show("expect-kind", () => expect(api.forms(1), 200));
-            await show("expect-other", () => expect(api.find(1), 404));
+            await show("expectStatus-missing", () => expectStatus(api.find(2), 200, 404));
+            await show("expectStatus-kind", () => expectStatus(api.forms(1), 200));
+            await show("expectStatus-other", () => expectStatus(api.find(1), 404));
             await show("teapot", () => ok(api.status(418)));
             await show("accepted", () => ok(api.status(202)));
-            // A status the operation does not declare is thrown by expect() whatever is named; in
+            // A status the operation does not declare is thrown by expectStatus() whatever is named; in
             // JavaScript a caller can name it, the types cannot.
-            await show("expect-undeclared", () => expect(api.status(202), 200, 404));
-            await show("expect-named-undeclared", () => expect(api.status(202), ...([202] as unknown as [404])));
+            await show("expectStatus-undeclared", () => expectStatus(api.status(202), 200, 404));
+            await show("expectStatus-named-undeclared", () => expectStatus(api.status(202), ...([202] as unknown as [404])));
             await show("file", () => ok(api.download()));
             await show("unknown", () => ok(api.unknown()));
             // An untyped action (ADR 0040): every 2xx is the success, with the status that arrived.
@@ -379,14 +404,14 @@ public sealed class ResultHelpersTests
             await show("untyped-204", () => ok(api.untyped(204)));
             await show("untyped-404", () => ok(api.untyped(404)));
             await show("bare-404", () => ok(api.bare(404)));
-            await show("expect-untyped-200", () => expect(api.untyped(200), 200, 404));
-            await show("expect-untyped-201", () => expect(api.untyped(201), 200, 201));
-            await show("expect-untyped-202", () => expect(api.untyped(202), 202));
-            await show("expect-untyped-204", () => expect(api.untyped(204), 204));
-            await show("expect-untyped-204-not-named", () => expect(api.untyped(204), 200, 404));
-            await show("expect-untyped-404", () => expect(api.untyped(404), 404));
-            await show("expect-bare-202", () => expect(api.bare(202), 202));
-            await show("expect-bare-404", () => expect(api.bare(404), 200));
+            await show("expectStatus-untyped-200", () => expectStatus(api.untyped(200), 200, 404));
+            await show("expectStatus-untyped-201", () => expectStatus(api.untyped(201), 200, 201));
+            await show("expectStatus-untyped-202", () => expectStatus(api.untyped(202), 202));
+            await show("expectStatus-untyped-204", () => expectStatus(api.untyped(204), 204));
+            await show("expectStatus-untyped-204-not-named", () => expectStatus(api.untyped(204), 200, 404));
+            await show("expectStatus-untyped-404", () => expectStatus(api.untyped(404), 404));
+            await show("expectStatus-bare-202", () => expectStatus(api.bare(202), 202));
+            await show("expectStatus-bare-404", () => expectStatus(api.bare(404), 200));
         }
 
         void main();
@@ -413,17 +438,17 @@ public sealed class ResultHelpersTests
                 // A declared error arm with a typed body: thrown, with the arm and its typed body.
                 """{"name":"found","resolved":{"id":1,"name":"one"}}""",
                 """{"name":"missing","threw":"ApiError","message":"HTTP 404","status":404,"isError":true,"response":{"status":404,"body":{"code":"missing"}}}""",
-                // expect() lets the named statuses through as arms, with the kind of a form.
-                """{"name":"expect-missing","resolved":{"status":404,"body":{"code":"missing"}}}""",
-                """{"name":"expect-kind","resolved":{"status":200,"kind":"Shelf","body":{"label":"top"}}}""",
-                """{"name":"expect-other","threw":"ApiError","message":"HTTP 200","status":200,"isError":true,"response":{"status":200,"body":{"id":1,"name":"one"}}}""",
+                // expectStatus() lets the named statuses through as arms, with the kind of a form.
+                """{"name":"expectStatus-missing","resolved":{"status":404,"body":{"code":"missing"}}}""",
+                """{"name":"expectStatus-kind","resolved":{"status":200,"kind":"Shelf","body":{"label":"top"}}}""",
+                """{"name":"expectStatus-other","threw":"ApiError","message":"HTTP 200","status":200,"isError":true,"response":{"status":200,"body":{"id":1,"name":"one"}}}""",
                 // A status nobody declares: the catch-all arm, with the text and its JSON.
                 """{"name":"teapot","threw":"ApiError","message":"HTTP 418","status":418,"isError":true,"response":{"status":418,"body":"{\"status\":418,\"traceId\":\"TRACE\"}","json":{"status":418,"traceId":"TRACE"},"unexpected":true}}""",
                 // A 2xx that a typed action does not declare is thrown too.
                 """{"name":"accepted","threw":"ApiError","message":"HTTP 202","status":202,"isError":true,"response":{"status":202,"body":"","unexpected":true}}""",
-                // expect() throws the catch-all arm, also where its status is named.
-                """{"name":"expect-undeclared","threw":"ApiError","message":"HTTP 202","status":202,"isError":true,"response":{"status":202,"body":"","unexpected":true}}""",
-                """{"name":"expect-named-undeclared","threw":"ApiError","message":"HTTP 202","status":202,"isError":true,"response":{"status":202,"body":"","unexpected":true}}""",
+                // expectStatus() throws the catch-all arm, also where its status is named.
+                """{"name":"expectStatus-undeclared","threw":"ApiError","message":"HTTP 202","status":202,"isError":true,"response":{"status":202,"body":"","unexpected":true}}""",
+                """{"name":"expectStatus-named-undeclared","threw":"ApiError","message":"HTTP 202","status":202,"isError":true,"response":{"status":202,"body":"","unexpected":true}}""",
                 // A file: the FileResponse (the replayed answer has no Content-Disposition, so no name).
                 """{"name":"file","resolved":{"file":null,"contentType":"application/octet-stream"}}""",
                 // A body of no declared type: as its content type says.
@@ -436,15 +461,15 @@ public sealed class ResultHelpersTests
                 // Its declared 404 is thrown with its typed arm, an undeclared one as the catch-all arm.
                 """{"name":"untyped-404","threw":"ApiError","message":"HTTP 404","status":404,"isError":true,"response":{"status":404,"body":{"code":"missing"}}}""",
                 """{"name":"bare-404","threw":"ApiError","message":"HTTP 404","status":404,"isError":true,"response":{"status":404,"body":"{\"code\":\"missing\"}","json":{"code":"missing"},"unexpected":true}}""",
-                // expect() lets through only the statuses named, the 2xx of the success too.
-                """{"name":"expect-untyped-200","resolved":{"status":200,"body":{"id":1,"name":"one"}}}""",
-                """{"name":"expect-untyped-201","resolved":{"status":201,"body":{"id":3,"name":"three"}}}""",
-                """{"name":"expect-untyped-202","resolved":{"status":202,"body":{"id":2,"name":"two"}}}""",
-                """{"name":"expect-untyped-204","resolved":{"status":204}}""",
-                """{"name":"expect-untyped-204-not-named","threw":"ApiError","message":"HTTP 204","status":204,"isError":true,"response":{"status":204}}""",
-                """{"name":"expect-untyped-404","resolved":{"status":404,"body":{"code":"missing"}}}""",
-                """{"name":"expect-bare-202","resolved":{"status":202,"body":{"id":2,"name":"two"}}}""",
-                """{"name":"expect-bare-404","threw":"ApiError","message":"HTTP 404","status":404,"isError":true,"response":{"status":404,"body":"{\"code\":\"missing\"}","json":{"code":"missing"},"unexpected":true}}""",
+                // expectStatus() lets through only the statuses named, the 2xx of the success too.
+                """{"name":"expectStatus-untyped-200","resolved":{"status":200,"body":{"id":1,"name":"one"}}}""",
+                """{"name":"expectStatus-untyped-201","resolved":{"status":201,"body":{"id":3,"name":"three"}}}""",
+                """{"name":"expectStatus-untyped-202","resolved":{"status":202,"body":{"id":2,"name":"two"}}}""",
+                """{"name":"expectStatus-untyped-204","resolved":{"status":204}}""",
+                """{"name":"expectStatus-untyped-204-not-named","threw":"ApiError","message":"HTTP 204","status":204,"isError":true,"response":{"status":204}}""",
+                """{"name":"expectStatus-untyped-404","resolved":{"status":404,"body":{"code":"missing"}}}""",
+                """{"name":"expectStatus-bare-202","resolved":{"status":202,"body":{"id":2,"name":"two"}}}""",
+                """{"name":"expectStatus-bare-404","threw":"ApiError","message":"HTTP 404","status":404,"isError":true,"response":{"status":404,"body":"{\"code\":\"missing\"}","json":{"code":"missing"},"unexpected":true}}""",
             ],
             lines);
     }

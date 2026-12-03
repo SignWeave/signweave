@@ -114,21 +114,21 @@ export async function noteTitle(notes: NotesClient, id: number): Promise<string>
 - **The type comes from the call.** There is no type argument to write, so `queryFn: () => ok(client.rest.notes.get(id))` works as it is.
 - **A new error arm changes nothing here.** When the backend adds a 404 or a global arm, the body's type stays the same.
 
-`expect()` keeps the arms of the statuses you name and throws an `ApiError` for every other arm:
+`expectStatus()` keeps the arms of the statuses you name and throws an `ApiError` for every other arm:
 
-<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#expect -->
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#expect-status -->
 ```ts
-import { expect } from "./generated/runtime/http-adapter";
+import { expectStatus } from "./generated/runtime/http-adapter";
 
 export async function noteOrNothing(notes: NotesClient, id: number): Promise<Note | undefined> {
-    const result = await expect(notes.get(id), 200, 404);   // a 401 or any other status throws an ApiError
+    const result = await expectStatus(notes.get(id), 200, 404);   // a 401 or any other status throws an ApiError
     return result.status === 200 ? result.body : undefined;
 }
 ```
 
-- **Only a declared status can be named.** `expect(notes.get(id), 200, 500)` does not compile, because `Get` has no 500 arm. For an action that says nothing about its success, any 2xx status can be named, and only the ones you name get through.
+- **Only a declared status can be named.** `expectStatus(notes.get(id), 200, 500)` does not compile, because `Get` has no 500 arm. For an action that says nothing about its success, any 2xx status can be named, and only the ones you name get through.
 - **The catch-all arm always throws,** whatever its status.
-- `expect` is a common name in test frameworks. Where both are imported, rename one: `import { expect as expectStatus } from …`.
+- **It works next to a test framework.** The name is not `expectStatus`, so a test file can import it together with the `expectStatus` of Vitest, Jest or Playwright.
 
 An `ApiError` has the `status` and the arm that arrived as `response`: a declared arm with its typed body, or the catch-all arm with the text. `isErrorOf` checks that an error is an `ApiError` and types `response` with the arms of one method:
 
@@ -151,7 +151,7 @@ export async function titleOrReason(notes: NotesClient, id: number): Promise<str
 
 - **`isErrorOf` cannot see which call threw.** It only checks the error's class. Use it where one call can have thrown.
 - **`ApiError<ResponseOf<typeof notes.get>>`** is the same type, written out.
-- The client entry point (`client.ts`, `use<Root>Client.ts`) exports `ok`, `expect`, `isErrorOf` and `ApiError` as well. The decision is [ADR 0040](../adr/0040-results-and-helpers-typescript.md).
+- The client entry point (`client.ts`, `use<Root>Client.ts`) exports `ok`, `expectStatus`, `isErrorOf` and `ApiError` as well. The decision is [ADR 0040](../adr/0040-results-and-helpers-typescript.md).
 
 ### Vue and React
 

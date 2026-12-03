@@ -5,15 +5,16 @@ namespace SignWeave.Generators.TypeScript;
 /// <summary>
 /// Names of the runtime that more than one template writes (#292): the helpers and types of a
 /// result, which the entry point of every TypeScript target exports. The helper that lets the
-/// named statuses through has a working name; it is set here only, so a rename is one line.
+/// named statuses through is called expectStatus, not expect, so that a test file can import it
+/// next to the expect of Vitest, Jest or Playwright (ADR 0040).
 /// </summary>
 internal static class RuntimeNames
 {
     /// <summary>The helper that resolves to the arms of the statuses named and throws an ApiError for every other arm.</summary>
-    public const string Expect = "expect";
+    public const string ExpectStatus = "expectStatus";
 
     /// <summary>The values an entry point exports: the error and the helpers.</summary>
-    private static readonly string[] Values = ["ApiError", Expect, "isErrorOf", "ok"];
+    private static readonly string[] Values = ["ApiError", ExpectStatus, "isErrorOf", "ok"];
 
     /// <summary>
     /// The types an entry point exports: the arms of a result, SuccessStatus (every 2xx status, the

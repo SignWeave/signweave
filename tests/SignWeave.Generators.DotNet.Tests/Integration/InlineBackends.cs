@@ -1850,7 +1850,7 @@ internal static class InlineBackends
 
     /// <summary>
     /// #292: one operation per shape a result can have, for the helpers of the TypeScript runtime
-    /// (<c>ok</c>, <c>expect</c>, <c>ApiError</c>): one success form, a 204, several success forms
+    /// (<c>ok</c>, <c>expectStatus</c>, <c>ApiError</c>): one success form, a 204, several success forms
     /// with a kind, a declared error arm with a typed body, a file, and a body of no declared type.
     /// <c>Status</c> declares 200 and 404 and answers any status it is given. <c>Untyped</c> and
     /// <c>Bare</c> return <c>IActionResult</c>, so every 2xx is their success (ADR 0040):

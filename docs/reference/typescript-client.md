@@ -61,7 +61,7 @@ There is no singleton: two calls create two clients with nothing in common. Crea
 Every REST method returns a result: the response arms of its operation and the catch-all arm. Where the backend has REST, `client.ts` also exports what takes such a result apart, so one import is enough:
 
 - **`ok(call)`** gives the body of a success, or throws an `ApiError`.
-- **`expect(call, ...statuses)`** gives the arms of the statuses named, or throws an `ApiError`.
+- **`expectStatus(call, ...statuses)`** gives the arms of the statuses named, or throws an `ApiError`.
 - **`ApiError`** and **`isErrorOf`**, the error and its guard.
 - The types of the arms (`ApiResponse`, `UnexpectedResponse`, …) and `ResponseOf`.
 

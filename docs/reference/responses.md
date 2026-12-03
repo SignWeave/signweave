@@ -105,12 +105,12 @@ get(id: number, options?: RequestOptions): Promise<ApiResponse<200, Note> | ApiR
 - **`ResponseOf<F>`** is the result of a method: `ResponseOf<typeof client.rest.notes.get>`.
 - The runtime also has the types the helpers are typed with: `DeclaredResponse` (any declared arm), `AnyApiResponse` (any arm), `DeclaredStatus<R>` and `SuccessBody<R>`. The entry points do not export them, because a call resolves them. Import them from `runtime/http-adapter.ts` if you need one.
 
-### `ok()`, `expect()` and `ApiError`
+### `ok()`, `expectStatus()` and `ApiError`
 
 The runtime has two helpers that take a call and give part of its result. Both throw an `ApiError` for every arm they do not give. The guide shows them in [The value or an error](../guides/responses.md#the-value-or-an-error).
 
 - **`ok(call)`** gives the body of a success. Success is a declared arm with a 2xx status. With several success arms the type is the union of their bodies; an arm without a body gives `undefined`.
-- **`expect(call, ...statuses)`** gives the declared arms of the statuses named. You name at least one status. A status the operation does not declare is a compile error at the call site.
+- **`expectStatus(call, ...statuses)`** gives the declared arms of the statuses named. You name at least one status. A status the operation does not declare is a compile error at the call site.
 - **The catch-all arm always throws** from both, also with a 2xx status: nothing says what its body is.
 - **What the call itself throws** (a network failure, an abort) is thrown as it is.
 
@@ -124,7 +124,7 @@ The runtime has two helpers that take a call and give part of its result. Both t
 - **`structuredClone` or `postMessage` of an `ApiError`** gives a plain `Error`: the name is `"Error"`, the message stays, and `status` and `response` are lost. `JSON.stringify` keeps `name`, `status` and `response`, but not the message.
 - **An unhandled `ApiError` prints its `response`.** Node prints a rejection that nobody handles with the error's members, so the response body ends up in the log. Catch the error where a body may hold data that must not be logged.
 
-`ok`, `expect`, `isErrorOf`, `ApiError` and the types are exported by `runtime/http-adapter.ts` and by the entry point of each target: `client.ts`, `composables/use<Root>Client.ts`, `hooks/use<Root>Client.ts` ([ADR 0040](../adr/0040-results-and-helpers-typescript.md)).
+`ok`, `expectStatus`, `isErrorOf`, `ApiError` and the types are exported by `runtime/http-adapter.ts` and by the entry point of each target: `client.ts`, `composables/use<Root>Client.ts`, `hooks/use<Root>Client.ts` ([ADR 0040](../adr/0040-results-and-helpers-typescript.md)).
 
 ## A `string` response
 
@@ -198,7 +198,7 @@ export(options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus,
 expire(options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus, unknown> | ApiResponseNoBody<401> | UnexpectedResponse>;
 ```
 
-`ok()` gives such a body as `unknown`, and `undefined` for a 204. `expect()` takes any 2xx status for such an operation (`expect(call, 204)`), next to the statuses it declares, and lets through only the ones named. It checks the status at run time only: the arm it returns still has the type `SuccessStatus` as its `status`, also for `expect(call, 204)`. In .NET the method returns `Task<object?>`, or the case has `object? Value` (`Ok(object? Value)`). What the value is depends on the response's content type:
+`ok()` gives such a body as `unknown`, and `undefined` for a 204. `expectStatus()` takes any 2xx status for such an operation (`expectStatus(call, 204)`), next to the statuses it declares, and lets through only the ones named. It checks the status at run time only: the arm it returns still has the type `SuccessStatus` as its `status`, also for `expectStatus(call, 204)`. In .NET the method returns `Task<object?>`, or the case has `object? Value` (`Ok(object? Value)`). What the value is depends on the response's content type:
 
 | The response | TypeScript | .NET |
 |---|---|---|
@@ -472,7 +472,7 @@ get(id: number): Promise<
     | UnexpectedResponse>;
 ```
 
-The interfaces are listed in [The arms have names](#the-arms-have-names). With `expect(call, 404)` the result keeps all three 404 arms, and `kind` still tells them apart.
+The interfaces are listed in [The arms have names](#the-arms-have-names). With `expectStatus(call, 404)` the result keeps all three 404 arms, and `kind` still tells them apart.
 
 In .NET the case of the status has one member per form, named after its type, and the one that arrived is set:
 

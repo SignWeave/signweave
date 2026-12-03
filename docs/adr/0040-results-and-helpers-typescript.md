@@ -42,7 +42,7 @@ A file is `ApiResponse<200, FileResponse>`. `DeclaredResponse` is any declared a
 
 - **One alias with conditional types** (`ApiResponse<S, B = never, K = never>`, which picks the shape) narrows like the inline types. But TypeScript shows a conditional alias resolved: errors and hovers show the expanded object (`Property 'body' does not exist on type '{ status: 204; unexpected?: false; }'`), as with inline types.
 - **One interface per shape** keeps its name in errors and hovers. But an interface has no implicit index signature. Code that passed a result where `Record<string, unknown>` or `{ [k: string]: unknown }` is expected compiled against the inline types and fails against interfaces (`Index signature for type 'string' is missing in type 'UnexpectedResponse'`).
-- **One object type alias per shape** (`type ApiResponse<S extends number, B> = { status: S; body: B; unexpected?: false }`) keeps its name as well: `Property 'body' does not exist on type 'ApiResponseNoBody<204>'`, a method's hover `Promise<ApiResponse<200, Item> | ApiResponseOptionalBody<404, ProblemDetails> | UnexpectedResponse>`, an `expect` result `ApiResponse<200, Item> | ApiResponseOptionalBody<404, ProblemDetails>`. And an object type alias fits an index signature, as the inline types did. We found no place where it loses its name.
+- **One object type alias per shape** (`type ApiResponse<S extends number, B> = { status: S; body: B; unexpected?: false }`) keeps its name as well: `Property 'body' does not exist on type 'ApiResponseNoBody<204>'`, a method's hover `Promise<ApiResponse<200, Item> | ApiResponseOptionalBody<404, ProblemDetails> | UnexpectedResponse>`, an `expectStatus` result `ApiResponse<200, Item> | ApiResponseOptionalBody<404, ProblemDetails>`. And an object type alias fits an index signature, as the inline types did. We found no place where it loses its name.
 - Narrowing on `r.unexpected`, `r.status` and `r.kind` works the same in all three designs and with the inline types.
 
 ### 3. One error type
@@ -70,20 +70,20 @@ const item = await ok(client.rest.items.get(id)); // Item
 
 It takes the promise a generated method returns and resolves to the success body, or throws an `ApiError`. Success is a **declared** arm with a 2xx status. With several success arms it returns the union of their bodies; an arm without a body gives `undefined`. The catch-all arm is always thrown, also with a 2xx status: nothing says what such a body is. The type comes from the result (`SuccessBody<R>`), with no type argument at the call site, for every shape: kinds, an optional body, 204, a file, an unknown body. `queryFn: () => ok(client.rest.items.list())` works as it is.
 
-### 5. `expect(call, ...statuses)`
+### 5. `expectStatus(call, ...statuses)`
 
 ```ts
-const r = await expect(client.rest.items.get(id), 200, 404);
+const r = await expectStatus(client.rest.items.get(id), 200, 404);
 if (r.status === 404) …  // ApiResponseOptionalBody<404, ProblemDetails>
 ```
 
-It resolves to the declared arms with one of the named statuses and throws an `ApiError` for every other arm, the catch-all arm always. At least one status has to be named: without one, `expect` would always throw. A status the operation does not declare is a compile error at the call site: `Argument of type '500' is not assignable to parameter of type '200 | 404'`. For an action that says nothing about its success (see 7), every 2xx status can be named. Only the named ones get through: `expect(call, 200, 404)` throws for a 204. The arm it resolves to keeps `SuccessStatus` as its status, also when only `204` is named.
+It resolves to the declared arms with one of the named statuses and throws an `ApiError` for every other arm, the catch-all arm always. At least one status has to be named: without one, `expectStatus` would always throw. A status the operation does not declare is a compile error at the call site: `Argument of type '500' is not assignable to parameter of type '200 | 404'`. For an action that says nothing about its success (see 7), every 2xx status can be named. Only the named ones get through: `expectStatus(call, 200, 404)` throws for a 204. The arm it resolves to keeps `SuccessStatus` as its status, also when only `204` is named.
 
-`expect` is a working name. It is set in one place of the generator (`RuntimeNames.Expect`). A test file that imports `expect` from a test framework and this one has to rename one of them on import.
+The name is `expectStatus`, not `expectStatus`, because Vitest, Jest and Playwright have an `expectStatus` of their own: a test file that imports both would get a duplicate identifier, and where the framework's `expectStatus` is a global, the import would hide it without a word. The name is set in one place of the generator (`RuntimeNames.ExpectStatus`).
 
 ### 6. Where they are
 
-`ok`, `expect`, `isErrorOf`, `ApiError`, the arm types, `SuccessStatus` and `ResponseOf` are exported by `runtime/http-adapter.ts` and by the entry point of each target, where the backend has REST: `client.ts` (ADR 0037), `composables/use<Root>Client.ts` and `hooks/use<Root>Client.ts`. The types the helpers are typed with (`DeclaredResponse`, `AnyApiResponse`, `DeclaredStatus`, `SuccessBody`) stay in the runtime. A caller's module does not need them in its declarations (`declaration: true`): a call resolves them, and the declarations name the arm types through the entry point (`import("./generated/client").ApiResponse<200, Item>`). The Vue and React wrappers hand out the clients as before, so they need no change for the new shapes.
+`ok`, `expectStatus`, `isErrorOf`, `ApiError`, the arm types, `SuccessStatus` and `ResponseOf` are exported by `runtime/http-adapter.ts` and by the entry point of each target, where the backend has REST: `client.ts` (ADR 0037), `composables/use<Root>Client.ts` and `hooks/use<Root>Client.ts`. The types the helpers are typed with (`DeclaredResponse`, `AnyApiResponse`, `DeclaredStatus`, `SuccessBody`) stay in the runtime. A caller's module does not need them in its declarations (`declaration: true`): a call resolves them, and the declarations name the arm types through the entry point (`import("./generated/client").ApiResponse<200, Item>`). The Vue and React wrappers hand out the clients as before, so they need no change for the new shapes.
 
 ### 7. Any 2xx is the success of an action that says nothing about it
 
@@ -104,10 +104,10 @@ The IR marks the arm with `RestResponse.TakesAnySuccessStatus`. Its `StatusCode`
 
 **The type.** The arm is `ApiResponseOptionalBody<SuccessStatus, unknown>`, or `ApiResponseNoBody<SuccessStatus>` for a `StatusCodeResult`, which never writes a body. `SuccessStatus` is the union of the numbers 200 to 299. We measured it against `status: number` with `tsc` 6.0.3, on a result with the arm, a declared `ApiResponseOptionalBody<404, ProblemDetails>`, a `ApiResponseNoBody<401>` and `UnexpectedResponse`:
 
-- **With `status: number`,** `r.status === 404` does not narrow, also after `!r.unexpected`. The 404 branch keeps the success arm too, so `r.body` is `unknown` instead of `ProblemDetails | undefined`. `expect(call, 500)` compiles, because 500 is a `number`.
+- **With `status: number`,** `r.status === 404` does not narrow, also after `!r.unexpected`. The 404 branch keeps the success arm too, so `r.body` is `unknown` instead of `ProblemDetails | undefined`. `expectStatus(call, 500)` compiles, because 500 is a `number`.
 - **With `SuccessStatus`,** once `!r.unexpected` has ruled out the catch-all arm (whose `status` is a `number`), `r.status === 404` narrows to the 404 arm, and the last `else` to the success arm with `status: SuccessStatus`. `if (r.unexpected) … else r.body` narrows as before. Hovers and errors keep the names: `ApiResponseOptionalBody<SuccessStatus, unknown> | ApiResponseOptionalBody<404, ProblemDetails>`, and `Argument of type '500' is not assignable to parameter of type 'SuccessStatus | 401 | 404'`.
 
-`ok()` resolves to `unknown` for it, and gives `undefined` for an empty 204. `expect()` takes any 2xx and the declared statuses (see 5). Its result type is `ArmsOfStatus<R, S>`: the declared arms whose status overlaps the named ones. That is the same as `Extract<R, { status: S }>` for arms with one status, and it keeps the success arm when a 2xx is named. The generated method reads the arm in the `default` branch of its `switch`, behind `isSuccessStatus(response.status)`, a type guard of the runtime. The declared statuses keep their `case`.
+`ok()` resolves to `unknown` for it, and gives `undefined` for an empty 204. `expectStatus()` takes any 2xx and the declared statuses (see 5). Its result type is `ArmsOfStatus<R, S>`: the declared arms whose status overlaps the named ones. That is the same as `Extract<R, { status: S }>` for arms with one status, and it keeps the success arm when a 2xx is named. The generated method reads the arm in the `default` branch of its `switch`, behind `isSuccessStatus(response.status)`, a type guard of the runtime. The declared statuses keep their `case`.
 
 ## Consequences
 

@@ -119,7 +119,7 @@ internal static class RestClientEmitter
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
         so["ir_version"] = options.IrVersion;
-        so["expect_name"] = RuntimeNames.Expect;
+        so["expect_status_name"] = RuntimeNames.ExpectStatus;
         ctx.PushGlobal(so);
 
         return new EmittedFile(path, template.Render(ctx));

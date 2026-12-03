@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useOrdersClient } from "../generated/hooks/useOrdersClient";
-import { expect } from "../generated/hooks/useSampleBackendClient";
+import { expectStatus } from "../generated/hooks/useSampleBackendClient";
 import { formatPrice } from "../utils/formatPrice";
 import { useCart } from "../context/CartContext";
 import type { Address, PaymentMethod } from "../generated/schema";
@@ -49,8 +49,8 @@ export default function Checkout() {
         }
         setSubmitting(true);
         try {
-            // expect(): the arms of the 200 and the 400; any other answer throws an ApiError.
-            const result = await expect(ordersClient.place({
+            // expectStatus(): the arms of the 200 and the 400; any other answer throws an ApiError.
+            const result = await expectStatus(ordersClient.place({
                 restaurantId: lastRestaurantId,
                 items: items.map(i => ({ menuItemId: i.menuItemId, quantity: i.quantity })),
                 deliveryAddress: address,

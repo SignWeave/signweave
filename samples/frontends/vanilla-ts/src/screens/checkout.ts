@@ -1,6 +1,6 @@
 import { createOrdersClient } from "../generated/rest-client";
 import { createHttpAdapter } from "../generated/runtime/http-client";
-import { expect } from "../generated/runtime/http-adapter";
+import { expectStatus } from "../generated/runtime/http-adapter";
 import { getState, updateCartQuantity, removeFromCart, clearCart, setError } from "../store";
 import { formatPrice } from "../utils/formatPrice";
 import type { RouteParams } from "../router";
@@ -241,8 +241,8 @@ async function placeOrder(form: HTMLFormElement): Promise<{ id: string }> {
         payment,
     };
 
-    // expect(): the arms of the 200 and the 400; any other answer throws an ApiError.
-    const result = await expect(ordersClient.place(body), 200, 400);
+    // expectStatus(): the arms of the 200 and the 400; any other answer throws an ApiError.
+    const result = await expectStatus(ordersClient.place(body), 200, 400);
     // 400: the backend refused the request; its ValidationProblemDetails names the fields.
     if (result.status === 400) throw new Error(result.body?.title ?? "HTTP 400");
     return result.body;
