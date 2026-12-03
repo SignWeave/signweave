@@ -124,7 +124,7 @@ internal static class TypeReferences
             var refs = emitted.Select(p => p.Type)
                 .Concat(emitted.SelectMany(p => QueryMemberTypes(p.QueryMembers)))
                 .Concat(operation.Body is { } body ? [body.Type] : [])
-                .Concat(operation.Form?.Fields.Select(f => f.Type) ?? [])
+                .Concat(operation.Form?.Fields.SelectMany(f => QueryMemberTypes(f.Members).Prepend(f.Type)) ?? [])
                 .Concat(operation.Responses.SelectMany(r => r.BodyTypes));
             foreach (var id in refs.SelectMany(NamedTargets))
                 yield return id;

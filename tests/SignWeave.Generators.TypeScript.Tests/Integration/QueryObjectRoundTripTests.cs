@@ -40,8 +40,8 @@ public sealed class QueryObjectRoundTripTests
             await query.items({ page: 1, order: "ascending", sort: { field: "name", order: "descending" }, fixed: { field: "f" } });
             // explicit names
             await query.items({ page: 1, order: "ascending", search: "s", maxPrice: 9.5, reference: "r" });
-            // members that are not sent, and a dictionary, which is (#290); what model binding never reads (computed, internal) is no member at all (ADR 0033)
-            await query.items({ page: 1, order: "ascending", sorts: [{ field: "a" }], labels: { k: "v" } });
+            // a dictionary, which is sent (#290); a member that is not sent (a collection of objects) and what model binding never reads (computed, internal) is no member at all (ADR 0033, #294)
+            await query.items({ page: 1, order: "ascending", labels: { k: "v" } });
             // an optional object that is not passed
             await query.optional();
             // an optional object
@@ -68,8 +68,8 @@ public sealed class QueryObjectRoundTripTests
             await query.propertyNamed({ search: "a", page: 2, tag: "x" });
             // a record that is read through its setters
             await query.setterNamed({ search: "a", page: 2 });
-            // a byte array and members with another source; the structs are no part of the type (#276)
-            await query.places("north", { name: "n", data: "AQID", tenant: "t", region: "south" });
+            // a byte array; members with another source and the structs are no part of the type (#276, #294)
+            await query.places("north", { name: "n", data: "AQID" });
             // a member that is not sent has the key of a plain parameter
             await query.versions({ name: "n" }, "1.2");
             // a plain parameter with an explicit name next to an object

@@ -395,3 +395,77 @@ A type the client has no definition for (a framework enum such as `DayOfWeek`, `
    - **Left out with `SW2007` or `SW2005`:** a class that model binding cannot create or fill (abstract, no constructor without parameters, read-only), and a collection of objects, as before for `List<T>`.
 
 - **Breaking:** a `[FromForm]` parameter or DTO member of `IPAddress`, `CultureInfo`, `Uri`, `Version` or a type of your own that parses itself is now one `string` field instead of fields of its members. Query-object members of these types are now sent, so their `SW2007` entries leave a warnings baseline, and new `SW4002` entries appear for form fields. A query parameter of a class derived from a collection that has members of its own is now a list of its elements instead of an object of those members; a query-object member of such a class is left out with `SW2007`.
+
+## Addendum (2026-12-03): the members of an object inside a query object or a form (#294)
+
+Some members were not sent, but the type still asked the caller for them, or the type let the caller leave out what the server refuses to miss:
+
+- a member whose type is a record of the model that parses itself (`IParsable<T>`, a type converter) was left out of a query object with `SW2007`, but stayed required in the type;
+- an object inside a form DTO (`public Inner In { get; set; }`) was left out with `SW2005`, although model binding reads it from `In.X=7`. Where it may not be null and has no initializer, the server refused every request;
+- an object with `= new()` was optional in the type, but the server refused the request when a member inside it was missing.
+
+`NestedMemberBindingTests` asks a hosted backend under `[ApiController]`. The query, a urlencoded form and a multipart form give the same answers.
+
+| What the request has | What the action gets |
+|---|---|
+| `In.X=7&In.Items=1&In.Items=2&In.Deep.Y=3` | the object, two levels deep; the keys in any case, a list also as `In.Items[0]=1` |
+| `Node.V=1&Node.Next.V=2&Node.Next.Next.V=3` | an object that contains itself, as deep as the keys go |
+| `R=1,2` for a type that parses itself | the parsed value; `R.Lo=1` is ignored, `R=bad` is 400 |
+
+| The member | No key under it | Some keys under it |
+|---|---|---|
+| `Req In = new()`, where `Req` has `string Name` without an initializer | 400 | 400 without `In.Name` |
+| `Mid M = new()`, where `Mid` has `Req Leaf = new()` | 400 | 400 without `M.Leaf.Name` |
+| `Req? In` | `null` | 400 without `In.Name` |
+| `Req? In = new()` | 400 | 400 without `In.Name` |
+| `Req In { get; } = new()`, without a setter | 400 | 400 without `In.Name` |
+| `Req In` without an initializer | 400 (#274) | — |
+| `= new()` of a type with `[BindRequired] int B` | the object | 400 without `In.B` |
+| `= new()` of a type with `[Required] int? N` | 400 | — |
+| `= new() { R = "" }` of a type with `required string R` | the object | — |
+| `= new()` of a type whose `Name` has `= "x"` | the object | — |
+| `= new("a", 1)` of a positional record | the object | 400 without `In.Name` |
+
+How model binding reads a form's DTO and the objects in it (same test class, a urlencoded and a multipart form alike):
+
+| What the form has | What the action gets |
+|---|---|
+| `filter.min=5&year=2024` for `[FromForm] Report filter` | nothing: one key is under `filter`, so every member is read behind `filter.`, and `year` is not |
+| `filter=3&year=2024` for a DTO with a value `Filter` | nothing, for the same reason (`filter[0]` and any case count too) |
+| `filter.filter.min=5&filter.year=2024` | both values |
+| `in.filter=3&year=2024` | both values: a name deeper down is no key under `filter` |
+| a file part named `filter`, and `year=2024` | both: a file part does not count for the prefix |
+| `filter.min=6&year=2025` for `[FromForm(Name = "p")]`, `[Bind(Prefix = "p")]` or `[ModelBinder(Name = "p")]` | nothing; `p.filter.min=6&p.year=2025` gives both |
+| `inner.a=1` for a member `[FromForm(Name = "a")] A1` (also `[ModelBinder(Name)]`, `[BindProperty(Name)]`) | the value; `inner.A1=1` gives nothing |
+| `in.d=4` for a member with `[FromQuery(Name = "d")]` | nothing: it is read from the query |
+| file parts `in.file`, `in.files`, `in.files` | the files of the object |
+| `in.a=Read, Write` or `in.a=3` for a `[Flags]` enum; `in.l=High` or `in.l=2` | the value; an `[EnumMember]` text is 400 |
+| `in=7` for a type with `[ModelBinder(typeof(X))]` | what the binder makes of it; `in.x=7` gives nothing |
+| `name=n&x=1` for `[FromForm(Name = "")] NameDto name` or `[FromForm, Bind(Prefix = "")]` | both values; `name.name=n&name.x=1` gives nothing |
+| `name=n&x=1` for `[FromForm] NameDto name` | nothing: `name` is the name, so `name.name=n&name.x=1` is needed |
+| `filterMode=m&x=1` for `[FromForm] ModeDto filter` | both values: `filterMode` is no key under `filter` |
+| `v=3` for `[FromForm] V v` whose type has its own binder (attribute or provider) | the value; `v.v=3` is a 400 |
+| `v=3` for `[FromForm] SingleV v` without any binder (one member `V`) | nothing (`V` is 0); `v.v=3` gives the value |
+
+1. **An object inside a form is sent member by member,** with the keys of a query object behind the field's name: `in.X=7`, `in.Items=1`, `in.Deep.Y=3`. The field's type is the object's record, in both client families. Its members follow the same rules as the members of a query object, with these additions for a form:
+   - A member's key is its explicit name where `[FromForm(Name = …)]`, `[ModelBinder(Name = …)]` or `[BindProperty(Name = …)]` gives one, as `[FromQuery(Name = …)]` does in a query.
+   - An object that an auto-property holds without a setter (`{ get; } = new()`) is sent as well: model binding fills it in place. A property that computes an object (`=> new()`) is still no part of the form, as before.
+   - Left out with `SW2005`, each with its true reason: a file (the client's record of the object has no file member, so the client cannot send it; it binds as a member of the DTO itself), a type that a model binder of its own reads (`[ModelBinder(typeof(X))]` on the type or the member; only the binder knows its keys, so the client does not guess them), and a member with `[FromQuery]` (read from the query). A binder that the application registers with a provider cannot be seen in the source; such a type is still sent member by member.
+   - An object none of whose members can be sent is not reported as one entry. Each member it leaves out is reported once, with its reason.
+   - **The .NET client writes an enum inside such an object by number,** as `FormValues` does for the form's own fields: one rule for the values of a form. The same goes for the members of an object that a controller without `[ApiController]` reads from a form (#230), which were written by name before. A dictionary in a form keeps writing its keys and values by name, as before (#290). MVC's default enum conversion reads names and numbers alike, also `Read, Write` for a `[Flags]` enum, so the action gets the same value either way. That does not hold for an enum with a `TypeConverter` of its own, which may read only one of the two.
+   - **The IR gains `RestFormField.Members`**, the members of such a field as `RestQueryMember`s, like `RestParameter.QueryMembers`. A field without it is what it was.
+2. **A form's DTO is sent behind the prefix model binding reads it under.** Model binding reads a DTO without a prefix, unless one key of the form is the parameter's name or is under it (`filter`, `filter.min`, `filter[0]`, in any case). Then it reads every member behind that name, and none without. A file part does not count. A parameter with an explicit name (`[FromForm(Name = "p")]`, `[Bind(Prefix = "p")]`, `[ModelBinder(Name = "p")]`) is always read behind that name. The client sends a DTO behind the prefix exactly where one of these holds for the keys it sends. That is the rule the query side already had for a query object. Elsewhere the keys are what they were.
+   - **An empty explicit name means no prefix** (`[FromForm(Name = "")]`, `[FromForm, Bind(Prefix = "")]`). Model binding then reads the members without a prefix and never falls back to the parameter's name. The same holds for `[FromQuery(Name = "")]` on a query object. Before, the client sent such a query object as `name.Name=…`, and nothing arrived.
+   - **A type with a model binder of its own gets no prefix.** That covers `[ModelBinder(typeof(X))]` on the parameter or on its type. The binder reads `v=3`, and `v.v=3` is a 400, so the client keeps what it sent before.
+   - **A DTO whose only key is the parameter's name gets no prefix** (`[FromForm] Single v` with one member `V`). A binder that the application registers through a provider cannot be seen in the source. For this one shape, a prefix would turn a request that such a binder reads into a 400, so the client keeps what it sent before. Without such a binder, MVC reads the DTO behind the name (`v.v`), binds nothing from `v=3`, and the member arrives at its default. The client cannot tell the two apart, so it reports `SW2025` with both remedies that need no guess: rename the parameter or the member, or put the binder where SignWeave can see it. *Known limit:* a provider's binder for a DTO with more than one key is not detected, and that DTO is still sent behind the prefix where the rule above says so. Decided by me.
+   - **A key only counts if it is the name or sits under it.** A member `FilterMode` of a DTO named `filter` is no key under `filter`, because the next character is neither `.` nor `[`.
+   - **The IR gains `RestFormField.Key`**: the form key where it is not `Name` (`filter.year`). The field keeps its `Name`, so the form type does not change. The members in `Members` have the prefix in their keys already.
+3. **An object that its initializer creates without arguments (`= new()`, `= new T()`) is required** where its type has a member that model validation demands once the object exists. "Demands" means the existing rule of #275: `[Required]`, or a reference that may not be null, that has no initializer. It also counts when such an object sits inside, at any depth, and where the member's type admits null (`Req? In = new()`): the initializer makes the object exist all the same. `[BindRequired]` inside does not count, because it applies only once a key is under the object. An initializer with arguments or an object initializer does not count either, because the object then may have its values.
+   - The extractor records this as `TypeRegistry.KeyDemanded`. It makes the record's field required, also where the record is a JSON body as well: the server refuses the body in the same way, and the stricter statement holds, as for `[BindRequired]`.
+   - **Not where a hub uses the record**, as an argument, a result or an event's value, directly or inside another record. SignalR does not refuse such an argument, so the field stays as it was there.
+4. **A member that no operation sends is not part of the request shape** of a type that is only bound. That was the rule for a struct (#276) and a dictionary it cannot send (#290). It now holds for every member that a query object or a form object leaves out and that no other query object or form object sends: a record of the model that parses itself, a collection of objects, an object that contains itself, an object model binding cannot create, a member with a source of its own, and an object none of whose members can be sent.
+   - **A member that one operation leaves out and another one sends stays.** For example, `Customer.LastOrder` stays: `[FromQuery] Customer` sends it, though `[FromQuery] Order` leaves it out as the way back from `Order.Buyer`. Likewise a member with `[FromQuery]` stays when one DTO is read from the query in one action and from a form in another. Each operation sends only what it can, and reports the rest.
+5. **Decided conservatively, for a maintainer to revisit:** a record of the model that parses itself stays left out of a query object (`SW2007`). The server reads it from one text (`R=1,2`), but the client's type holds it as an object and does not know that text. Changing the member to a `string` would change the record for its JSON use too. As a form field it is one `string` already (#302).
+6. **An object that contains itself is sent without the member that refers back** (`node.V=4`, no `node.Next`). That member is left out with `SW2007` or `SW2005`, as before. It is not part of the type either, unless another operation sends it.
+
+- **Breaking:** a form DTO's object member is now a field of the form, typed as its record, and sent. A required object field changes the form record's constructor in .NET. A DTO whose keys model binding reads behind the parameter's name is now sent behind it; it did not arrive before. An object with `= new()` whose type demands a key is now required, also in a record that is a JSON body as well. A record that a hub uses does not change. A member that no operation sends is gone from a type that is only bound. Warnings baselines lose the `SW2005` entries of object members that are now sent, and gain one entry per member for what inside them cannot be sent.

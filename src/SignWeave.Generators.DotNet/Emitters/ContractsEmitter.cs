@@ -135,6 +135,12 @@ internal static class ContractsEmitter
             if (parameter.QueryMembers is { } members)
                 Visit(members, parameter.Type);
         }
+        // An object in a form, sent member by member (#294).
+        foreach (var field in model.Rest.SelectMany(r => r.Operations).SelectMany(op => op.Form?.Fields ?? []))
+        {
+            if (field.Members is { } members)
+                Visit(members, field.Type);
+        }
         return found;
     }
 

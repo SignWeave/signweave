@@ -101,6 +101,9 @@ public sealed class PlainControllerBindingRoundTripTests
     private const string FullPairs =
         "Page=2&Text=a&Sort.Field=name&Sort.Desc=True&Numbers=1&Numbers=2&Kind=Two&Other=One&When=2026-01-02T03:04:05.0000000Z&Day=2026-01-02&Id=6f9619ff-8b86-d011-b42d-00c04fc964ff&Data=AQID&q=s";
 
+    // What the .NET client writes into a form: an enum by number, as for every value of a form.
+    private static readonly string FormPairs = FullPairs.Replace("Kind=Two&Other=One", "Kind=1&Other=0", StringComparison.Ordinal);
+
     private const string FullShown = "2 a name/True 1+2 Two One 2026-01-02T03:04:05.0000000Z 2026-01-02 6f9619ff-8b86-d011-b42d-00c04fc964ff 010203 s";
 
     [Theory]
@@ -263,13 +266,13 @@ public sealed class PlainControllerBindingRoundTripTests
         Task<string> Call(string method, params object?[] arguments) => client.CallAsync(backend, "PlainClient", method, arguments);
 
         Assert.Equal($"GET /api/plain/full?{FullPairs.Replace(":", "%3A", StringComparison.Ordinal)} → GetFull {FullShown}", await Call("GetFullAsync", full));
-        Assert.Equal($"POST /api/plain/full {{{FullPairs}}} → PostFull {FullShown}", await Call("PostFullAsync", full));
+        Assert.Equal($"POST /api/plain/full {{{FormPairs}}} → PostFull {FullShown}", await Call("PostFullAsync", full));
 
         // Next to a file: one form.
         using var stream = new MemoryStream([1, 2, 3]);
         var upload = client.Create("PlainUploadForm", Activator.CreateInstance(client.Type("FileUpload"), stream, "a.bin", null));
         Assert.Equal(["full", "form"], client.Parameters("PlainClient", "UploadAsync"));
-        Assert.Equal($"PUT /api/plain/upload {{file=@a.bin&{FullPairs}}} → Upload a.bin:3 {FullShown}", await Call("UploadAsync", full, upload));
+        Assert.Equal($"PUT /api/plain/upload {{file=@a.bin&{FormPairs}}} → Upload a.bin:3 {FullShown}", await Call("UploadAsync", full, upload));
     }
 
     [Fact]

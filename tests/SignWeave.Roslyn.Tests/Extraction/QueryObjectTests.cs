@@ -326,6 +326,57 @@ public sealed class QueryObjectTests
     }
 
     [Theory]
+    // #294: an object that `= new()` creates is required where the server refuses the request
+    // without a key inside it (NestedMemberBindingTests), and optional where it does not.
+    [InlineData("public sealed class Inner { public string Name { get; set; } }", "= new();", true)]
+    [InlineData("public sealed class Leaf { public string Name { get; set; } } public sealed class Inner { public Leaf Leaf { get; set; } = new(); }", "= new();", true)]
+    [InlineData("public sealed class Inner { [System.ComponentModel.DataAnnotations.Required] public int? N { get; set; } }", "= new();", true)]
+    [InlineData("public sealed class Inner { [BindRequired] public int B { get; set; } }", "= new();", false)]
+    [InlineData("public sealed class Inner { public string Name { get; set; } = \"x\"; }", "= new();", false)]
+    [InlineData("public sealed class Inner { public required string Name { get; set; } }", "= new() { Name = \"\" };", false)]
+    [InlineData("public sealed record Inner(string Name);", "= new(\"a\");", false)]
+    public void An_Object_Its_Initializer_Creates_Is_Required_Where_The_Server_Demands_A_Key_Inside(string types, string initializer, bool required)
+    {
+        var result = Extract("[HttpGet] public ActionResult<Dto> List([FromQuery] Outer o) => default!;",
+            types + " public sealed class Outer { public Inner In { get; set; } " + initializer + " public string? Note { get; set; } }");
+
+        var outer = result.Model.Types.OfType<RecordType>().Single(t => t.Id.Value == "Test.Outer");
+        Assert.Equal(required, outer.Fields.Single(f => f.Name == "In").IsRequired);
+    }
+
+    [Theory]
+    // #294: where the record is a JSON body as well, it stays required: the server refuses the
+    // body without the member's own demanded member too. Where a hub uses the record, directly
+    // or inside another one, it stays as it was: SignalR does not refuse such an argument.
+    [InlineData("[HttpPost] public ActionResult<Dto> Post([FromBody] Outer o) => default!;", "", true)]
+    [InlineData("", "public sealed class OuterHub : Microsoft.AspNetCore.SignalR.Hub { public System.Threading.Tasks.Task Send(Outer o) => System.Threading.Tasks.Task.CompletedTask; }", false)]
+    [InlineData("", "public sealed class Wrap { public Outer? O { get; set; } } public sealed class WrapHub : Microsoft.AspNetCore.SignalR.Hub { public System.Threading.Tasks.Task Send(Wrap w) => System.Threading.Tasks.Task.CompletedTask; }", false)]
+    public void An_Object_Its_Initializer_Creates_Is_Required_Unless_A_Hub_Uses_Its_Record(string action, string types, bool required)
+    {
+        var result = Extract("[HttpGet] public ActionResult<Dto> List([FromQuery] Outer o) => default!; " + action,
+            "public sealed class Inner { public string Name { get; set; } } public sealed class Outer { public Inner In { get; set; } = new(); } " + types);
+
+        var outer = result.Model.Types.OfType<RecordType>().Single(t => t.Id.Value == "Test.Outer");
+        Assert.Equal(required, outer.Fields.Single(f => f.Name == "In").IsRequired);
+    }
+
+    [Theory]
+    // #294: a member a query object leaves out is no part of the type of an object that is only
+    // bound: the client's type does not ask for what it does not send.
+    [InlineData("public System.Collections.Generic.List<Sorting>? V { get; set; }")]
+    [InlineData("public Hidden? V { get; set; }")]
+    [InlineData("[FromHeader] public string? V { get; set; }")]
+    public void A_Member_That_Is_Not_Sent_Is_No_Part_Of_A_Type_That_Is_Only_Bound(string member)
+    {
+        var result = Extract("[HttpGet] public ActionResult<Dto> List([FromQuery] Hidden f) => default!;",
+            "public sealed class Hidden { public string? Name { get; set; } " + member + " }");
+
+        var hidden = result.Model.Types.OfType<RecordType>().Single(t => t.Id.Value == "Test.Hidden");
+        Assert.Equal(["Name"], hidden.Fields.Where(f => f.IsReadByServer).Select(f => f.Name));
+        Assert.Contains(result.Diagnostics, d => d.Code == "SW2007" && d.Message.StartsWith("'f.V'", StringComparison.Ordinal));
+    }
+
+    [Theory]
     // The binder does not read these from the query, so their keys are free.
     [InlineData("public sealed class Hidden { public string? Name { get; set; } [BindNever] public string? V { get; set; } }")]
     [InlineData("public sealed class Hidden { public string? Name { get; set; } public string? V { get; } }")]

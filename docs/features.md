@@ -104,7 +104,7 @@ Vue and React build on the TypeScript client: they generate the same `schema.ts`
 
 | Feature | TypeScript | Vue | React | .NET | Notes |
 |---|---|---|---|---|---|
-| Uploads as `multipart/form-data` (`IFormFile`, `[FromForm]`, form DTOs) | Yes | Yes | Yes | Yes | One `form` argument. Nested objects in a form are left out with `SW2005`. |
+| Uploads as `multipart/form-data` (`IFormFile`, `[FromForm]`, form DTOs) | Yes | Yes | Yes | Yes | One `form` argument. A nested object is sent member by member (`in.X=7`); a collection of objects is left out with `SW2005`. |
 | Downloads as a file response | Yes | Yes | Yes | Yes | Name, content type and size from the headers; the body as a stream or, in TypeScript, as a `Blob`. Also as an arm of a result. |
 | Upload progress, raw request bodies, resumable transfers | No | No | No | No | (#185) |
 

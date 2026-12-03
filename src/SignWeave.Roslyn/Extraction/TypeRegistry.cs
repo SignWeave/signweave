@@ -54,9 +54,15 @@ internal sealed class TypeRegistry
     ///   <item><see cref="BoundDefault"/>: a value that the binder leaves at its default when
     ///   the key is missing, and nothing refuses that (#262): a member of a value type that is
     ///   not nullable, without <c>[BindRequired]</c> and without the <c>required</c> modifier.</item>
+    ///   <item><see cref="KeyDemanded"/>: an object member whose initializer creates it without
+    ///   arguments (<c>= new()</c>), and whose type has a member the server demands once the object
+    ///   exists (#294). A request without any key under it is refused, so the member is required.</item>
     /// </list>
     /// </summary>
     public HashSet<(string Record, string Field)> BindingRequired { get; } = [];
+
+    /// <inheritdoc cref="BindingRequired"/>
+    public HashSet<(string Record, string Field)> KeyDemanded { get; } = [];
 
     /// <inheritdoc cref="BindingRequired"/>
     public HashSet<(string Record, string Field)> BoundNotNull { get; } = [];

@@ -95,14 +95,15 @@ internal static class Dictionaries
         => model.Rest.SelectMany(r => r.Operations).Any(op =>
             (inForm != true && op.Parameters.Any(p => p.Location == RestParameterLocation.Query && !p.MembersInForm && p.Type is MapTypeRef))
             || op.Parameters.Any(p => (inForm is null || inForm == p.MembersInForm) && p.QueryMembers is { } members && Maps(members).Any())
-            || (inForm != false && op.Form is { IsRaw: false } form && form.Fields.Any(f => f.Type is MapTypeRef)));
+            || (inForm != false && op.Form is { IsRaw: false } form && form.Fields.Any(f => f.Type is MapTypeRef || (f.Members is { } members && Maps(members).Any()))));
 
     /// <summary>Whether the model sends a dictionary whose values are collections, which refuses an empty one.</summary>
     public static bool WithCollectionValues(Model model)
         => model.Rest.SelectMany(r => r.Operations).Any(op =>
             op.Parameters.Any(p => (p.Location == RestParameterLocation.Query && p.Type is MapTypeRef { Value: ArrayTypeRef or ListTypeRef })
                 || (p.QueryMembers is { } members && Maps(members).Any(m => m.Value is ArrayTypeRef or ListTypeRef)))
-            || (op.Form is { IsRaw: false } form && form.Fields.Any(f => f.Type is MapTypeRef { Value: ArrayTypeRef or ListTypeRef })));
+            || (op.Form is { IsRaw: false } form && form.Fields.Any(f => f.Type is MapTypeRef { Value: ArrayTypeRef or ListTypeRef }
+                || (f.Members is { } members && Maps(members).Any(m => m.Value is ArrayTypeRef or ListTypeRef)))));
 
     private static IEnumerable<MapTypeRef> Maps(IReadOnlyList<RestQueryMember> members)
         => members.SelectMany(m => m.Members is { } nested ? Maps(nested) : m.Type is MapTypeRef map ? [map] : []);

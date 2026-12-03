@@ -87,6 +87,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor UndeclaredStatusAnswered =
         new("SW2024", "An action answers a success status it does not declare; the TypeScript client takes it as the catch-all arm");
 
+    public static readonly DiagnosticDescriptor FormKeyIsParameterName =
+        new("SW2025", "A form DTO's only key is its parameter's name; MVC's own binding reads that key behind the prefix and binds nothing from it");
+
     public static readonly DiagnosticDescriptor ParameterWithoutSourceOmitted =
         new("SW2030", "A parameter of a controller without [ApiController] names no source and cannot be sent as query values; it is left out");
 

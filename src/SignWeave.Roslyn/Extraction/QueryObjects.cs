@@ -29,6 +29,12 @@ internal sealed record QueryObject(
     /// with a member's key does not get in the way, one with the parameter's name still does.
     /// </summary>
     public bool SentInForm { get; init; }
+
+    /// <summary>
+    /// The parameter's explicit name is empty (<c>[FromQuery(Name = "")]</c>): model binding reads
+    /// the object without a prefix, and never takes the parameter's name for one (#294).
+    /// </summary>
+    public bool WithoutPrefix { get; init; }
 }
 
 /// <summary>
@@ -51,6 +57,7 @@ internal sealed record QueryObject(
 internal static class QueryObjects
 {
     private const string FromQueryAttribute = "Microsoft.AspNetCore.Mvc.FromQueryAttribute";
+    private const string FromFormAttribute = "Microsoft.AspNetCore.Mvc.FromFormAttribute";
     private const string TypeConverterAttribute = "System.ComponentModel.TypeConverterAttribute";
     private const string BindAttribute = "Microsoft.AspNetCore.Mvc.BindAttribute";
 
@@ -61,6 +68,10 @@ internal static class QueryObjects
     private const string NoParameter = "The generated client has no parameter for it.";
     private const string NoConstructor = "has no constructor model binding can use: the action fails";
     private const string GiveItAConstructor = "Give it a constructor without parameters, or make it a record with one constructor.";
+    private const string FileInDto = "Make it a member of the form's DTO itself, which the client sends as a file.";
+
+    /// <summary>What a form says about a member that a model binder of its own reads (the advice of SW2023).</summary>
+    internal const string CheckTheBinder = "Check which keys the binder reads, and send them as fields of their own.";
 
     private static readonly HashSet<string> NameAttributes =
     [
@@ -96,6 +107,33 @@ internal static class QueryObjects
     /// </param>
     public static QueryObject? Read(IParameterSymbol parameter, TypeRegistry registry, bool withoutSource = false)
         => ReadObject(parameter, registry, withoutSource) is { } read ? read with { ReadsRoute = withoutSource } : null;
+
+    /// <summary>
+    /// The type of a form member that the form carries member by member (#294): a class or a
+    /// record class the model has a record for, which model binding can create. Null for any
+    /// other type, also for a struct, whose members model binding does not set (#276).
+    /// </summary>
+    public static INamedTypeSymbol? FormObject(ITypeSymbol type, TypeRegistry registry)
+        => ObjectType(type, registry) is { TypeKind: TypeKind.Class } named && CanBeCreated(named) ? named : null;
+
+    /// <summary>
+    /// The members of an object in a form (#294), with the keys model binding reads them from:
+    /// the form field's name, a dot and the member's key, as in a query object (<c>in.X</c>,
+    /// <c>in.Deep.Y</c>).
+    /// </summary>
+    /// <param name="property">The member of the form's DTO.</param>
+    /// <param name="type">Its object type, from <see cref="FormObject"/>.</param>
+    /// <param name="dto">The form's DTO, to stop at an object that contains it.</param>
+    /// <param name="fieldName">The form field's name.</param>
+    /// <param name="registry">The types of the model.</param>
+    /// <param name="omitted">Receives the members that are left out and reported.</param>
+    public static IReadOnlyList<RestQueryMember> FormMembers(
+        IPropertySymbol property, INamedTypeSymbol type, INamedTypeSymbol dto, string fieldName, TypeRegistry registry, List<OmittedQueryMember> omitted)
+        => Members(type, registry, keyPrefix: fieldName + ".", path: property.Name, around: [dto, type], omitted, readKeys: [], listed: true, inForm: true);
+
+    /// <inheritdoc cref="DemandsKeys(IPropertySymbol, INamedTypeSymbol, IReadOnlyList{INamedTypeSymbol})"/>
+    public static bool DemandsKeys(IPropertySymbol property, INamedTypeSymbol type, INamedTypeSymbol dto)
+        => DemandsKeys(property, type, [dto]);
 
     /// <summary>
     /// Whether a query carries the type as one value or as a repeated key: a value with a known
@@ -331,7 +369,7 @@ internal static class QueryObjects
         var omitted = new List<OmittedQueryMember>();
         var readKeys = new List<string>();
         var members = Members(type, registry, keyPrefix: "", path: parameter.Name, [type], omitted, readKeys, listed: true, BoundMembers(parameter) ?? BoundMembers(type));
-        return new QueryObject(ExplicitName(parameter), members, omitted, readKeys);
+        return new QueryObject(ExplicitName(parameter), members, omitted, readKeys) { WithoutPrefix = ExplicitPrefix(parameter, inForm: false) is "" };
     }
 
     /// <summary>
@@ -370,6 +408,7 @@ internal static class QueryObjects
             {
                 null => (IReadOnlyList<string>)[p.BinderName],
                 { ExplicitName: not null } => [p.BinderName],
+                { WithoutPrefix: true } queryObject => queryObject.ReadKeys,
                 { } queryObject => [.. queryObject.ReadKeys, p.Name],
             })
             .ToList();
@@ -378,7 +417,8 @@ internal static class QueryObjects
         for (var i = 0; i < parameters.Count; i++)
         {
             var (name, binderName, queryObject) = parameters[i];
-            if (queryObject is null)
+            // An explicit empty name: the binder reads no prefix, whatever the other keys are.
+            if (queryObject is null or { WithoutPrefix: true })
             {
                 prefixes.Add(null);
                 continue;
@@ -428,14 +468,17 @@ internal static class QueryObjects
     /// reported there, but the binder still reads the keys.
     /// </param>
     /// <param name="include">The only members of this object the binder sets (<c>[Bind("A", "B")]</c>); null for all.</param>
+    /// <param name="inForm">The object is a member of a form (#294): <c>[FromForm]</c> is its own source, <c>[FromQuery]</c> another.</param>
     private static List<RestQueryMember> Members(
         INamedTypeSymbol type, TypeRegistry registry, string keyPrefix, string path, IReadOnlyList<INamedTypeSymbol> around,
-        List<OmittedQueryMember> omitted, List<string> readKeys, bool listed, IReadOnlySet<string>? include = null)
+        List<OmittedQueryMember> omitted, List<string> readKeys, bool listed, IReadOnlySet<string>? include = null, bool inForm = false)
     {
         // The client's type has the fields of the record and of its bases. A property that is
         // not one of them ([JsonIgnore], extension data) cannot be passed, so it is not sent.
         var fields = FieldNames(type, registry);
         var constructor = BoundConstructor(type);
+        // What the warnings name: the query, or the form the object is in.
+        var where = inForm ? "form" : "query";
 
         // Base-most first, as the binder's metadata lists them.
         var chain = new List<INamedTypeSymbol>();
@@ -472,14 +515,18 @@ internal static class QueryObjects
             var memberPath = path + "." + property.Name;
             void Omit(string reason, string advice)
             {
+                // A member the client does not send is no part of the request shape of a type
+                // that is only bound, as a struct member is not (#276): the client's type does not
+                // ask for what it cannot send (#294).
+                registry.NeverBound.Add(declared);
                 if (inClient)
                     omitted.Add(new OmittedQueryMember(memberPath, reason, advice));
             }
 
             // A member with a source of its own is read from there; its name is no key of the query.
-            if (OtherSource(bound) is { } source)
+            if (OtherSource(bound, inForm) is { } source)
             {
-                Omit($"is bound from {source}, not from the query", NoParameter);
+                Omit($"is bound from {source}, not from the {where}", NoParameter);
                 continue;
             }
 
@@ -491,8 +538,24 @@ internal static class QueryObjects
                 continue;
             }
 
+            if (inForm && FormFields.FileKind(property.Type) is not null)
+            {
+                // Model binding reads a file part under the member's key (In.Doc), but the client's
+                // type of the object has no file member: it is a record of the model.
+                Omit("is a file inside an object, which the client does not send", FileInDto);
+                continue;
+            }
+
+            if (inForm && OwnModelBinder.Of(bound, property.Type) is { } binder)
+            {
+                // Only the binder knows which keys it reads; the default binder's are no help.
+                readKeys.Add(keyPrefix + (ExplicitName(bound, inForm) ?? property.Name));
+                Omit($"is read by a model binder of its own ({binder}), which decides itself which keys it reads", CheckTheBinder);
+                continue;
+            }
+
             var hasSetter = parameter is not null || property.SetMethod is { DeclaredAccessibility: Accessibility.Public };
-            var key = keyPrefix + (ExplicitName(bound) ?? property.Name);
+            var key = keyPrefix + (ExplicitName(bound, inForm) ?? property.Name);
             var typeRef = TypeRefBuilder.Build(property.Type, registry);
             var nullable = NullabilityAnalyzer.IsNullable(property);
 
@@ -564,14 +627,13 @@ internal static class QueryObjects
                 // write as pairs.
                 readKeys.Add(key);
                 var why = typeRef is not MapTypeRef ? "is a class derived from a dictionary, which the client's type holds as an object"
-                    : WhyNotSent(property.Type, registry, inForm: false) is { } notSent ? notSent
+                    : WhyNotSent(property.Type, registry, inForm) is { } notSent ? notSent
                     // A key or value the backend parses itself is an object of the member's type,
                     // whose text the client does not know.
                     : HasParsedText(property.Type, registry) ? "is a dictionary of a type the backend parses from its own text, which the client's type holds as an object"
                     : null;
                 if (why is not null)
                 {
-                    registry.NeverBound.Add(declared);
                     Omit(why, typeRef is MapTypeRef && !IsReadOnlyDictionary(property.Type) ? BindAsMembers : DeclareAsDictionary);
                     continue;
                 }
@@ -596,7 +658,6 @@ internal static class QueryObjects
                 // The binder sets the members of a copy, which is lost: nothing of a struct is bound.
                 // So the server never reads it, and a type that is only bound has no such member
                 // in its request shape, as for [BindNever] (#276, StructMemberBindingTests).
-                registry.NeverBound.Add(declared);
                 Omit("is a struct, whose members model binding does not set", MakeItAClass);
             }
             else if (ObjectType(property.Type, registry) is { } uncreatable && !CanBeCreated(uncreatable))
@@ -611,12 +672,23 @@ internal static class QueryObjects
                 if (around.Contains(nested, SymbolEqualityComparer.Default))
                 {
                     readKeys.Add(key);
-                    Omit("is an object that contains itself, which has no end in a flat query", BindAsMembers);
+                    Omit($"is an object that contains itself, which has no end in a flat {where}", BindAsMembers);
                     continue;
                 }
 
-                var nestedMembers = Members(nested, registry, key + ".", memberPath, [.. around, nested], omitted, readKeys, inClient);
-                if (inClient && nestedMembers.Count > 0)
+                var nestedMembers = Members(nested, registry, key + ".", memberPath, [.. around, nested], omitted, readKeys, inClient, inForm: inForm);
+                if (nestedMembers.Count == 0)
+                {
+                    // Nothing of it is sent, so the client's type does not ask for it (#294).
+                    registry.NeverBound.Add(declared);
+                    continue;
+                }
+
+                // An object its initializer creates, which the server refuses without a key it
+                // demands inside (#294, NestedMemberBindingTests): the member is required.
+                if (inClient && DemandsKeys(property, nested, around))
+                    registry.KeyDemanded.Add(declared);
+                if (inClient)
                     members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = typeRef, IsNullable = nullable, Members = nestedMembers });
             }
             else
@@ -627,8 +699,8 @@ internal static class QueryObjects
                 Omit(
                     typeRef switch
                     {
-                        MapTypeRef => "is a dictionary, which a flat query can't carry",
-                        ListTypeRef or ArrayTypeRef => "is a collection of objects, which a flat query can't carry",
+                        MapTypeRef => $"is a dictionary, which a flat {where} can't carry",
+                        ListTypeRef or ArrayTypeRef => $"is a collection of objects, which a flat {where} can't carry",
                         _ => "has a type without a known text",
                     },
                     BindAsMembers);
@@ -636,6 +708,39 @@ internal static class QueryObjects
         }
 
         return members;
+    }
+
+    /// <summary>
+    /// Whether the server refuses a request that has no key under the member (#294,
+    /// <c>NestedMemberBindingTests</c>). That is so for an object its initializer creates without
+    /// arguments (<c>= new()</c>) whose type has a member that model validation demands once the
+    /// object exists: one that is refused without its key (<see cref="NullabilityAnalyzer.IsRefusedWithoutKey"/>),
+    /// or another such object inside. <c>[BindRequired]</c> inside counts only once a key is under
+    /// the object, so it does not count here.
+    /// </summary>
+    /// <param name="property">The member.</param>
+    /// <param name="type">The member's object type.</param>
+    /// <param name="around">The types of the objects around the member, to stop at one that contains itself.</param>
+    internal static bool DemandsKeys(IPropertySymbol property, INamedTypeSymbol type, IReadOnlyList<INamedTypeSymbol> around)
+    {
+        if (!NullabilityAnalyzer.HasPlainNewInitializer(property) || around.Contains(type, SymbolEqualityComparer.Default))
+            return false;
+
+        for (var current = type; current is { SpecialType: not SpecialType.System_Object }; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (member.IsStatic || member.IsIndexer || member.DeclaredAccessibility != Accessibility.Public || member.GetMethod is null)
+                    continue;
+                if (BindingBehaviors.Of(member, type) == BindingBehavior.Never)
+                    continue;
+                if (NullabilityAnalyzer.IsRefusedWithoutKey(member, type, parameter: null, bindRequired: false))
+                    return true;
+                if (member.Type is INamedTypeSymbol { TypeKind: TypeKind.Class } inner && DemandsKeys(member, inner, [.. around, type]))
+                    return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -662,10 +767,19 @@ internal static class QueryObjects
            || type.InstanceConstructors.Any(c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length == 0)
            || BoundConstructor(type) is not null;
 
-    /// <summary>Where the binder reads a member from when it is not the query, in words; else null.</summary>
-    private static string? OtherSource(ISymbol symbol)
+    /// <summary>
+    /// Where the binder reads a member from when it is not the query (or, with
+    /// <paramref name="inForm"/>, not the form), in words; else null.
+    /// </summary>
+    private static string? OtherSource(ISymbol symbol, bool inForm)
         => symbol.GetAttributes()
-            .Select(a => a.AttributeClass is { } c && OtherSources.TryGetValue(c.ToDisplayString(), out var source) ? source : null)
+            .Select(a => a.AttributeClass?.ToDisplayString() switch
+            {
+                FromQueryAttribute when inForm => "the query",
+                FromFormAttribute when inForm => null,
+                { } name when OtherSources.TryGetValue(name, out var source) => source,
+                _ => null,
+            })
             .FirstOrDefault(source => source is not null);
 
     /// <summary>
@@ -747,13 +861,31 @@ internal static class QueryObjects
     /// one (<c>[FromQuery(Name = …)]</c> and the like, <c>[Bind(Prefix = …)]</c>), or null. For
     /// a query object that is the prefix of its members' keys.
     /// </summary>
-    public static string? ExplicitName(ISymbol symbol)
+    public static string? ExplicitName(ISymbol symbol) => ExplicitName(symbol, inForm: false);
+
+    /// <inheritdoc cref="ExplicitName(ISymbol)"/>
+    /// <param name="symbol">The parameter or the property.</param>
+    /// <param name="inForm">
+    /// Whether it is read from a form, where <c>[FromForm(Name = …)]</c> names it as well
+    /// (#294, <c>NestedMemberBindingTests</c>).
+    /// </param>
+    public static string? ExplicitName(ISymbol symbol, bool inForm)
+        => GivenNames(symbol, inForm).FirstOrDefault(n => !string.IsNullOrEmpty(n));
+
+    /// <summary>
+    /// The prefix a parameter's attributes give it, also an empty one: model binding then reads
+    /// the object without a prefix, and never falls back to the parameter's name (#294,
+    /// <c>NestedMemberBindingTests</c>). Null where no attribute gives a name.
+    /// </summary>
+    public static string? ExplicitPrefix(IParameterSymbol parameter, bool inForm)
+        => GivenNames(parameter, inForm).FirstOrDefault(n => n is not null);
+
+    private static IEnumerable<string?> GivenNames(ISymbol symbol, bool inForm)
         => InheritedAttributes.Of(symbol)
             .Select(a => a.AttributeClass?.ToDisplayString() is not { } name ? null
-                : NameAttributes.Contains(name) ? a.NamedArguments.FirstOrDefault(n => n.Key == "Name").Value.Value as string
+                : NameAttributes.Contains(name) || (inForm && name == FromFormAttribute) ? a.NamedArguments.FirstOrDefault(n => n.Key == "Name").Value.Value as string
                 : name == BindAttribute ? a.NamedArguments.FirstOrDefault(n => n.Key == "Prefix").Value.Value as string
-                : null)
-            .FirstOrDefault(n => !string.IsNullOrEmpty(n));
+                : null);
 
     /// <summary>
     /// The members <c>[Bind("A", "B")]</c> on a parameter or a type lets the binder set, by

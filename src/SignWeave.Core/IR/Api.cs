@@ -279,8 +279,20 @@ public sealed record RestForm
 
 public sealed record RestFormField
 {
-    /// <summary>The form key the server binds, e.g. <c>file</c> or <c>title</c>.</summary>
+    /// <summary>
+    /// The field's name, e.g. <c>file</c> or <c>title</c>: the form key the server binds, unless
+    /// <see cref="Key"/> says otherwise.
+    /// </summary>
     public required string Name { get; init; }
+
+    /// <summary>
+    /// The form key where it is not <see cref="Name"/>: the name behind the prefix model binding
+    /// reads the DTO under (#294), as <c>filter.year</c> for <c>[FromForm] Report filter</c> once
+    /// a key of the form is under <c>filter</c>, or behind an explicit name of the parameter
+    /// (<c>[FromForm(Name = "p")]</c>). Null where the key is <see cref="Name"/>. The members of
+    /// <see cref="Members"/> have the prefix in their keys already.
+    /// </summary>
+    public string? Key { get; init; }
 
     /// <summary>
     /// The member's name in a client that has a form type of its own, from a
@@ -311,6 +323,13 @@ public sealed record RestFormField
     /// <c>Tags=</c> when it is empty, which the server accepts, so it is not set for one.
     /// </summary>
     public bool IsRefusedWithoutKey { get; init; }
+
+    /// <summary>
+    /// The members of an object the form carries member by member (#294), with keys such as
+    /// <c>in.X</c> and <c>in.Deep.Y</c>, as for a query object; null for a value, a collection of
+    /// values, a dictionary and a file. <see cref="Type"/> is then the object's record.
+    /// </summary>
+    public IReadOnlyList<RestQueryMember>? Members { get; init; }
 }
 
 /// <summary>

@@ -45,7 +45,8 @@ internal static class TypeDirectionAnalysis
         rest = rest.ToList();
         hubs = hubs.ToList();
 
-        var types = ApplyBinding(MarkQueryMembers(registry.SnapshotOrdered(), rest), registry, rest, hubs);
+        var (marked, sentAsMembers) = MarkQueryMembers(registry.SnapshotOrdered(), rest);
+        var types = ApplyBinding(marked, sentAsMembers, registry, rest, hubs);
         var byId = types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal);
         var pass = new Pass(byId);
 
@@ -55,7 +56,7 @@ internal static class TypeDirectionAnalysis
             var sent = emitted.Select(p => p.Type)
                 .Concat(emitted.SelectMany(p => QueryMemberTypes(p.QueryMembers)))
                 .Concat(operation.Body is { } body ? [body.Type] : [])
-                .Concat(operation.Form?.Fields.Select(f => f.Type) ?? []);
+                .Concat(operation.Form?.Fields.SelectMany(f => QueryMemberTypes(f.Members).Prepend(f.Type)) ?? []);
             pass.Seed(sent, TypeDirections.Sent);
             pass.Seed(operation.Responses.SelectMany(r => r.BodyTypes), TypeDirections.Received);
         }
@@ -127,19 +128,35 @@ internal static class TypeDirectionAnalysis
     ///   <item>A member with <c>[BindRequired]</c> is explicitly required.</item>
     ///   <item>An explicitly required member that is nullable has no null: a client cannot send
     ///   one in a query.</item>
-    ///   <item>A member with <c>[BindNever]</c> is not read by the server, unless the record is
-    ///   also sent as JSON, where the serializer reads it whatever the attribute says.</item>
+    ///   <item>A member with <c>[BindNever]</c>, or one that a query object or a form object leaves
+    ///   out, is not read by the server. That holds only where no operation sends the member
+    ///   (#294): one query object may leave out what another one sends. Nor does it hold where the
+    ///   record is also sent as JSON, where the serializer reads the member whatever the
+    ///   attribute says.</item>
+    ///   <item>An object its initializer creates is required where the server demands a key
+    ///   inside it (#294). That holds only where no hub uses the record: SignalR does not refuse
+    ///   such an argument.</item>
     /// </list>
     /// A record that is a query object in one operation and a JSON body in another has one
     /// field for both: the stricter statement holds.
     /// </summary>
+    /// <param name="types">The types of the model.</param>
+    /// <param name="sentAsMembers">The members some query object or form object sends, as (record, field).</param>
+    /// <param name="registry">The types of the model, with what model binding says about them.</param>
+    /// <param name="rest">The operations.</param>
+    /// <param name="hubs">The hubs.</param>
     private static IReadOnlyList<TypeDefinition> ApplyBinding(
-        IReadOnlyList<TypeDefinition> types, TypeRegistry registry, IEnumerable<RestResource> rest, IEnumerable<HubContract> hubs)
+        IReadOnlyList<TypeDefinition> types, IReadOnlySet<(string Record, string Field)> sentAsMembers, TypeRegistry registry,
+        IEnumerable<RestResource> rest, IEnumerable<HubContract> hubs)
     {
-        if (registry.BindingRequired.Count == 0 && registry.BoundNotNull.Count == 0 && registry.NeverBound.Count == 0 && registry.BoundDefault.Count == 0)
+        if (registry.BindingRequired.Count == 0 && registry.BoundNotNull.Count == 0 && registry.NeverBound.Count == 0 && registry.BoundDefault.Count == 0
+            && registry.KeyDemanded.Count == 0)
+        {
             return types;
+        }
 
         var json = JsonPayloads(types, rest, hubs);
+        var inHubs = HubPayloads(types, hubs);
 
         FieldShape Apply(RecordType record, FieldShape field)
         {
@@ -151,9 +168,15 @@ internal static class TypeDirectionAnalysis
                 // The binder leaves a missing value at its default (#262). Where the record is a
                 // JSON payload as well, the serializer's statement holds for every use.
                 field = field with { IsRequired = false, IsExplicitlyRequired = false };
+            // The server refuses a request without any key under the object its initializer
+            // creates (#294). Where the record is a JSON payload as well, the stricter statement
+            // holds. A hub argument is not refused, so where a hub uses the record it stays as it is.
+            if (registry.KeyDemanded.Contains(key) && inHubs.Fields(record.Id) == TypeDirections.None)
+                field = field with { IsRequired = true };
             if (registry.BoundNotNull.Contains(key))
                 field = field with { IsNullable = false };
-            if (registry.NeverBound.Contains(key) && onlyBound)
+            // A member one object leaves out and another one sends is read by the server (#294).
+            if (registry.NeverBound.Contains(key) && onlyBound && !sentAsMembers.Contains(key))
                 field = field with { IsReadByServer = false };
             return field;
         }
@@ -172,6 +195,19 @@ internal static class TypeDirectionAnalysis
         json.Seed(hubs.SelectMany(h => h.ReceiverMethods).Select(m => m.ReturnType).OfType<TypeRef>(), TypeDirections.Sent);
         json.Run();
         return json;
+    }
+
+    /// <summary>The records a hub sends or receives in any position, and what they reference.</summary>
+    private static Pass HubPayloads(IReadOnlyList<TypeDefinition> types, IEnumerable<HubContract> hubs)
+    {
+        var used = new Pass(types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal));
+        foreach (var method in hubs.SelectMany(h => h.ServerMethods.Concat(h.ReceiverMethods)))
+        {
+            used.Seed(method.Parameters.Select(p => p.Type), TypeDirections.Sent);
+            used.Seed(method.ReturnType is { } result ? [result] : [], TypeDirections.Sent);
+        }
+        used.Run();
+        return used;
     }
 
     /// <summary>
@@ -207,7 +243,9 @@ internal static class TypeDirectionAnalysis
     /// A member of a query object is read by model binding, also where the serializer would not
     /// read the property: a collection or an object without a setter is filled in place.
     /// </summary>
-    private static List<TypeDefinition> MarkQueryMembers(IReadOnlyList<TypeDefinition> types, IEnumerable<RestResource> rest)
+    /// <returns>The types, and the members some query object or form object sends, as (record, field).</returns>
+    private static (List<TypeDefinition> Types, IReadOnlySet<(string Record, string Field)> Read) MarkQueryMembers(
+        IReadOnlyList<TypeDefinition> types, IEnumerable<RestResource> rest)
     {
         var records = types.OfType<RecordType>().ToDictionary(r => r.Id.Value, StringComparer.Ordinal);
         var read = new HashSet<(string Record, string Field)>();
@@ -235,8 +273,11 @@ internal static class TypeDirectionAnalysis
 
         foreach (var parameter in rest.SelectMany(r => r.Operations).SelectMany(o => o.Parameters))
             Collect(parameter.Type, parameter.QueryMembers);
+        // An object in a form is bound member by member, as a query object is (#294).
+        foreach (var field in rest.SelectMany(r => r.Operations).SelectMany(o => o.Form?.Fields ?? []))
+            Collect(field.Type, field.Members);
 
-        return types
+        var marked = types
             .Select(type => type is RecordType record && record.Fields.Any(f => !f.IsReadByServer && read.Contains((record.Id.Value, f.Name)))
                 ? record with
                 {
@@ -246,6 +287,7 @@ internal static class TypeDirectionAnalysis
                 }
                 : type)
             .ToList();
+        return (marked, read);
     }
 
     private static IEnumerable<TypeRef> QueryMemberTypes(IReadOnlyList<RestQueryMember>? members)

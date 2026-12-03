@@ -73,6 +73,9 @@ public sealed class TypeShapes
 
         foreach (var parameter in model.Rest.SelectMany(r => r.Operations).SelectMany(o => o.Parameters).Where(p => p.QueryMembers is not null))
             Bound(parameter.Type, parameter.QueryMembers);
+        // An object in a form is bound member by member too (#294).
+        foreach (var field in model.Rest.SelectMany(r => r.Operations).SelectMany(o => o.Form?.Fields ?? []).Where(f => f.Members is not null))
+            Bound(field.Type, field.Members);
         if (bound.Count == 0)
             return bound;
 

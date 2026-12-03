@@ -73,6 +73,12 @@ internal sealed class QueryObjectFields
                 if (p.QueryMembers is { } members)
                     Visit(members, p.Type);
             }
+            // An object in a form, sent member by member (#294).
+            foreach (var field in op.Form?.Fields ?? [])
+            {
+                if (field.Members is { } members)
+                    Visit(members, field.Type);
+            }
         }
         return found;
     }

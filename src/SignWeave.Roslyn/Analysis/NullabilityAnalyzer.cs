@@ -286,6 +286,25 @@ internal static class NullabilityAnalyzer
         return false;
     }
 
+    /// <summary>
+    /// Whether the property's initializer creates the object with no arguments and no object
+    /// initializer: <c>= new()</c> or <c>= new T()</c> (#294). Such an object has only what its
+    /// type's own code gives it, so a member it demands is still missing.
+    /// </summary>
+    public static bool HasPlainNewInitializer(IPropertySymbol prop)
+    {
+        foreach (var syntaxRef in prop.DeclaringSyntaxReferences)
+        {
+            if (syntaxRef.GetSyntax() is not PropertyDeclarationSyntax { Initializer.Value: { } value })
+                continue;
+            while (value is PostfixUnaryExpressionSyntax postfix && postfix.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.SuppressNullableWarningExpression))
+                value = postfix.Operand;
+            return value is BaseObjectCreationExpressionSyntax { Initializer: null } creation
+                && (creation.ArgumentList is null || creation.ArgumentList.Arguments.Count == 0);
+        }
+        return false;
+    }
+
     private static bool HasInitializer(IPropertySymbol prop)
     {
         foreach (var syntaxRef in prop.DeclaringSyntaxReferences)

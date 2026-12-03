@@ -69,7 +69,7 @@ public sealed class CollectionClassRoundTripTests
         var results = await ReplayedResponses.RoundTripAsync(Files.Value, Script, backend.Http);
 
         // Extra is no part of the request: the server never reads it, and keeps its own value.
-        // The client does not send the query object's Tags, so the action gets null.
+        // The query object's type has no Tags, which the client does not send.
         Assert.Equal(
             """
             ["/api/sets/tags?tags=a&tags=b",["[a b] 5"]]

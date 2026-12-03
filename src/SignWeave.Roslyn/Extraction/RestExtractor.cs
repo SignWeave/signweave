@@ -534,13 +534,23 @@ internal static class RestExtractor
         }
 
         // A form-bound action sends multipart/form-data (#132, ADR 0026).
-        var form = FormFields.Read(method);
+        var form = FormFields.Read(method, registry);
         foreach (var member in form?.Omitted ?? [])
         {
             report?.Invoke(
                 DiagnosticCatalog.FormFieldOmitted,
-                $"'{member}' is an object or a collection of objects, which a flat form can't carry, so it is left out of the form. "
-                + "Send its values as separate form fields, or post JSON.");
+                $"'{member.Path}' {member.Reason}, so it is left out of the form. {member.Advice}");
+        }
+
+        // The DTO is sent without a prefix, though only a binder from a provider reads it so (#294).
+        foreach (var (parameter, key) in form?.KeyIsItsName ?? [])
+        {
+            report?.Invoke(
+                DiagnosticCatalog.FormKeyIsParameterName,
+                $"The form DTO '{parameter.Name}' is sent as '{key}=…', its only key, which is the parameter's name. "
+                + $"MVC's own binding reads the DTO behind that name there ('{parameter.Name}.{key}') and binds nothing from '{key}', "
+                + "unless a model binder registered through a provider reads the key. "
+                + "Rename the parameter or the member, or put [ModelBinder(typeof(…))] on the type or the parameter, where SignWeave can see it.");
         }
 
         // A form value the client has no rule for is not sent as its String() (#290): a
@@ -550,7 +560,8 @@ internal static class RestExtractor
             var kept = new List<FormField>();
             foreach (var field in formFields)
             {
-                var why = field.Kind == FormFieldKind.Value && !ComplexTypes.IsReadFromText(field.Type)
+                // An object sent member by member (#294) is no value of its own.
+                var why = field is { Kind: FormFieldKind.Value, Members: null } && !ComplexTypes.IsReadFromText(field.Type)
                     ? QueryObjects.WhyNotSent(field.Type, registry, inForm: true)
                     : null;
                 if (why is null)
@@ -1109,17 +1120,21 @@ internal static class RestExtractor
                     var field = new RestFormField
                     {
                         Name = f.Name,
+                        Key = f.Key,
                         ClientName = f.Property is null ? null : filter.ResolveFormMember(f.Property),
                         Type = f.Kind switch
                         {
                             FormFieldKind.File => new BinaryRef(),
                             FormFieldKind.Files => new ArrayTypeRef { Element = new BinaryRef() },
+                            // An object sent member by member is its record (#294).
+                            _ when f.Members is not null => TypeRefBuilder.Build(f.Type, registry),
                             // A dictionary, also a derived class, is the map of its keys and values (#290).
                             _ => QueryObjects.FlatTypeRef(f.Type, registry),
                         },
                         IsRequired = f.IsRequired,
                         IsNullable = f.IsNullable,
                         IsRefusedWithoutKey = f.IsRefusedWithoutKey,
+                        Members = f.Members,
                     };
                     // Required after all where the DTO is a JSON body as well (#262).
                     if (f.DefaultsIn is { } dto)
@@ -1589,38 +1604,7 @@ internal static class RestExtractor
     /// The model binder of its own that reads the parameter, as C# writes its name, or null: one
     /// a <c>[ModelBinder]</c> names on the parameter, or on its type or a base of the type.
     /// </summary>
-    private static string? OwnModelBinder(IParameterSymbol param)
-    {
-        const string ModelBinder = "Microsoft.AspNetCore.Mvc.ModelBinderAttribute";
-        static bool Is(INamedTypeSymbol? type)
-        {
-            for (var current = type; current is not null; current = current.BaseType)
-            {
-                if (current.ToDisplayString() == ModelBinder)
-                    return true;
-            }
-            return false;
-        }
-
-        static string? BinderOf(AttributeData attribute)
-            => !Is(attribute.AttributeClass) ? null
-                : (attribute.ConstructorArguments.FirstOrDefault(a => a.Kind == TypedConstantKind.Type && a.Value is not null).Value
-                    ?? attribute.NamedArguments.FirstOrDefault(n => n.Key == "BinderType").Value.Value) is ITypeSymbol binder
-                    ? binder.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)
-                    : null;
-
-        if (InheritedAttributes.Of(param).Select(BinderOf).FirstOrDefault(b => b is not null) is { } onParameter)
-            return onParameter;
-
-        // On the type, where it applies to every parameter of that type; inherited by a derived type.
-        var type = param.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlying] } ? underlying : param.Type;
-        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
-        {
-            if (current.GetAttributes().Select(BinderOf).FirstOrDefault(b => b is not null) is { } onType)
-                return onType;
-        }
-        return null;
-    }
+    private static string? OwnModelBinder(IParameterSymbol param) => Extraction.OwnModelBinder.Of(param, param.Type);
 
 
     /// <summary>Whether the controller, or a base class, has an <c>[Area]</c>: its actions then have the route value <c>area</c>.</summary>

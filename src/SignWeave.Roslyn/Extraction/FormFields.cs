@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using SignWeave.Core.IR;
 using SignWeave.Roslyn.Analysis;
 
 namespace SignWeave.Roslyn.Extraction;
@@ -27,18 +28,39 @@ internal sealed record FormField(
 {
     /// <summary>Whether the server refuses a form without the key of this collection (#275).</summary>
     public bool IsRefusedWithoutKey { get; init; }
+
+    /// <summary>
+    /// The members of an object the form carries member by member (#294), with keys behind the
+    /// field's name (<c>in.X</c>); null for any other field. Empty where the form is read without
+    /// the types of the model, only to find the types its fields name.
+    /// </summary>
+    public IReadOnlyList<RestQueryMember>? Members { get; init; }
+
+    /// <summary>
+    /// The form key where it is not <see cref="Name"/>: behind the prefix of the DTO's parameter
+    /// (<c>filter.year</c>), which model binding then reads every member under. Null otherwise.
+    /// </summary>
+    public string? Key { get; init; }
 }
 
 /// <summary>
 /// The form an action binds: its fields, whether it takes the whole form (<c>IFormCollection</c>),
 /// the parameters that are bound from the form, and the members left out because a flat form can't
-/// carry them.
+/// carry them, with the reason.
 /// </summary>
 internal sealed record FormShape(
     IReadOnlyList<FormField> Fields,
     bool IsRaw,
     IReadOnlySet<IParameterSymbol> Parameters,
-    IReadOnlyList<string> Omitted);
+    IReadOnlyList<OmittedQueryMember> Omitted)
+{
+    /// <summary>
+    /// The DTOs sent without a prefix only because their one key is the parameter's name
+    /// (<c>v</c> for <c>[FromForm] T v</c>), with that key. MVC's own binding reads it as
+    /// <c>v.v</c> there, so only a binder registered through a provider gets the value.
+    /// </summary>
+    public IReadOnlyList<(IParameterSymbol Parameter, string Key)> KeyIsItsName { get; init; } = [];
+}
 
 /// <summary>
 /// Reads the multipart form an action binds (#132, ADR 0026): <c>IFormFile</c>, a collection of it or
@@ -64,13 +86,23 @@ internal static class FormFields
         "System.Guid", "System.DateTimeOffset", "System.TimeSpan", "System.DateOnly", "System.TimeOnly", "System.Uri",
     ];
 
+    private const string NotFlat = "is an object or a collection of objects, which a flat form can't carry";
+    private const string SendSeparately = "Send its values as separate form fields, or post JSON.";
+
     /// <summary>The form <paramref name="action"/> binds, or null when it binds none.</summary>
-    public static FormShape? Read(IMethodSymbol action)
+    /// <param name="action">The action.</param>
+    /// <param name="registry">
+    /// The types of the model, to read the members of an object in the form (#294). Null where
+    /// only the types the fields name are wanted: such a field then has no members yet.
+    /// </param>
+    public static FormShape? Read(IMethodSymbol action, TypeRegistry? registry = null)
     {
         var fields = new List<FormField>();
         var parameters = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
-        var omitted = new List<string>();
+        var omitted = new List<OmittedQueryMember>();
         var raw = false;
+        // The DTOs among the parameters, and the fields each of them gave.
+        var dtos = new List<(IParameterSymbol Parameter, int Start, int End)>();
 
         foreach (var parameter in action.Parameters)
         {
@@ -98,7 +130,9 @@ internal static class FormFields
             parameters.Add(parameter);
             if (IsComplex(parameter.Type))
             {
-                Flatten((INamedTypeSymbol)parameter.Type, fields, omitted);
+                var start = fields.Count;
+                Flatten((INamedTypeSymbol)parameter.Type, fields, omitted, registry);
+                dtos.Add((parameter, start, fields.Count));
             }
             else
             {
@@ -118,8 +152,101 @@ internal static class FormFields
             }
         }
 
-        return parameters.Count == 0 ? null : new FormShape(fields, raw, parameters, omitted);
+        var keyIsItsName = Prefix(fields, dtos, registry);
+        return parameters.Count == 0 ? null : new FormShape(fields, raw, parameters, omitted) { KeyIsItsName = keyIsItsName };
     }
+
+    /// <summary>
+    /// Puts the fields of a DTO behind the prefix model binding reads them under (#294,
+    /// <c>NestedMemberBindingTests</c>). It reads a DTO without a prefix, unless the parameter
+    /// has an explicit name (<c>[FromForm(Name = "p")]</c>, <c>[Bind(Prefix = "p")]</c>,
+    /// <c>[ModelBinder(Name = "p")]</c>), which is then always the prefix; or unless some key of
+    /// the form is the parameter's name or is under it (<c>filter</c>, <c>filter.min</c>,
+    /// <c>filter[0]</c>), without regard to case: then it reads every member behind that name,
+    /// and none without. A file part does not count. So the fields get the prefix where the
+    /// form would otherwise be read wrongly.
+    /// <para>
+    /// Three cases keep the keys as they are:
+    /// <list type="bullet">
+    ///   <item>An explicit empty name (<c>[FromForm(Name = "")]</c>, <c>[Bind(Prefix = "")]</c>):
+    ///   model binding reads the DTO without a prefix, and does not fall back to the parameter's name.</item>
+    ///   <item>A model binder of its own on the parameter or its type: only the binder knows the keys it reads.</item>
+    ///   <item>A DTO whose only key is the parameter's name (<c>v</c> for <c>[FromForm] T v</c>
+    ///   with one member <c>V</c>). A binder registered through a provider can't be seen in
+    ///   the source, and may read that key. For a type without one, the key is read behind
+    ///   the prefix, so the member arrives empty. That is a known limit, and it is no worse
+    ///   than before #294, and it is reported (<c>SW2025</c>).</item>
+    /// </list>
+    /// </para>
+    /// </summary>
+    /// <returns>The DTOs of the third case, with their one key.</returns>
+    private static List<(IParameterSymbol Parameter, string Key)> Prefix(List<FormField> fields, List<(IParameterSymbol Parameter, int Start, int End)> dtos, TypeRegistry? registry)
+    {
+        // Without the model, only the types the fields name are wanted.
+        var keyIsItsName = new List<(IParameterSymbol Parameter, string Key)>();
+        if (registry is null)
+            return keyIsItsName;
+
+        static IEnumerable<string> Keys(IReadOnlyList<RestQueryMember> members)
+            => members.SelectMany(m => m.Members is { } nested ? Keys(nested) : [m.Key]);
+
+        // The keys the client sends: not a file's, and not a value's that is left out (WhyNotSent).
+        List<string> Sent(IEnumerable<FormField> of) => of
+            .Where(f => f.Kind == FormFieldKind.Value && (f.Members is not null || IsSent(f, registry)))
+            .SelectMany(f => f.Members is { } members ? Keys(members) : [f.Name])
+            .ToList();
+
+        var keys = Sent(fields);
+        foreach (var (parameter, start, end) in dtos)
+        {
+            if (OwnModelBinder.Of(parameter, parameter.Type) is not null)
+                continue;
+
+            string? prefix;
+            if (QueryObjects.ExplicitPrefix(parameter, inForm: true) is { } given)
+            {
+                prefix = given.Length == 0 ? null : given;
+            }
+            else
+            {
+                var own = Sent(fields.Skip(start).Take(end - start));
+                var onlyItsName = own is [var only] && only.Equals(parameter.Name, StringComparison.OrdinalIgnoreCase);
+                prefix = !onlyItsName && keys.Any(key => IsUnder(key, parameter.Name)) ? parameter.Name : null;
+                if (onlyItsName)
+                    keyIsItsName.Add((parameter, own[0]));
+            }
+
+            if (prefix is null)
+                continue;
+
+            for (var i = start; i < end; i++)
+            {
+                fields[i] = fields[i] with
+                {
+                    Key = prefix + "." + fields[i].Name,
+                    Members = fields[i].Members is { } members ? QueryObjects.WithPrefix(members, prefix) : null,
+                };
+            }
+        }
+
+        return keyIsItsName;
+    }
+
+    /// <summary>
+    /// Whether the client sends a value field: one a form can carry (#290). A field it cannot
+    /// carry is left out of the form with a warning, where the operation is built.
+    /// </summary>
+    internal static bool IsSent(FormField field, TypeRegistry registry)
+        => field is not { Kind: FormFieldKind.Value, Members: null }
+           || ComplexTypes.IsReadFromText(field.Type)
+           || QueryObjects.WhyNotSent(field.Type, registry, inForm: true) is null;
+
+    /// <summary>Whether <paramref name="key"/> is <paramref name="name"/> or a key under it, as the binder compares them.</summary>
+    private static bool IsUnder(string key, string name)
+        => key.Equals(name, StringComparison.OrdinalIgnoreCase)
+           || (key.Length > name.Length
+               && key.StartsWith(name, StringComparison.OrdinalIgnoreCase)
+               && key[name.Length] is '.' or '[');
 
     /// <summary>No C# default, or <c>[BindRequired]</c> or <c>[Required]</c>, which ask for a value whatever the default (#242).</summary>
     private static bool IsRequired(IParameterSymbol parameter)
@@ -139,7 +266,7 @@ internal static class FormFields
            && property.Type is { IsValueType: true } type
            && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
 
-    private static void Flatten(INamedTypeSymbol dto, List<FormField> fields, List<string> omitted)
+    private static void Flatten(INamedTypeSymbol dto, List<FormField> fields, List<OmittedQueryMember> omitted, TypeRegistry? registry)
     {
         var chain = new List<INamedTypeSymbol>();
         for (var current = dto; current is { SpecialType: not SpecialType.System_Object }; current = current.BaseType)
@@ -151,12 +278,11 @@ internal static class FormFields
                 continue;
 
             // Model binding sets a value, a file and an array through the setter, and never
-            // without one; a collection it fills in place (ADR 0033, QueryObjectBindingTests).
-            if (property.SetMethod is not { DeclaredAccessibility: Accessibility.Public }
-                && (!IsCollection(property.Type) || property.Type is IArrayTypeSymbol))
-            {
+            // without one; a collection it fills in place (ADR 0033, QueryObjectBindingTests). So
+            // it does an object: it sets the members of the one it finds (#294).
+            var hasSetter = property.SetMethod is { DeclaredAccessibility: Accessibility.Public };
+            if (!hasSetter && (!IsCollection(property.Type) || property.Type is IArrayTypeSymbol) && !IsComplex(property.Type))
                 continue;
-            }
 
             // [BindNever], on the member or on the DTO: no field of the form (#242).
             var behavior = BindingBehaviors.Of(property, dto);
@@ -169,6 +295,25 @@ internal static class FormFields
             var explicitly = behavior == BindingBehavior.Required || NullabilityAnalyzer.HasRequiredAttribute(property);
             var nullable = NullabilityAnalyzer.IsNullable(property) && !explicitly;
             var required = (explicitly || NullabilityAnalyzer.IsRequired(property, dto)) && !nullable;
+            if (!hasSetter && IsComplex(property.Type))
+            {
+                // An object without a setter, which model binding fills in place (#294): one an
+                // auto-property holds is carried as any other. One a property computes is no part
+                // of the form, as before.
+                if (IsAutoProperty(property) && Nested(property, dto, name, required, nullable, omitted, registry) is { Field: { } readOnly })
+                    fields.Add(readOnly);
+                continue;
+            }
+
+            if (IsComplex(property.Type) && registry is not null && OwnModelBinder.Of(property, property.Type) is { } binder)
+            {
+                // Only the binder knows which keys it reads (SW2023 for a query parameter): the
+                // form does not send the members the default binder would read.
+                omitted.Add(new OmittedQueryMember(
+                    property.Name, $"is read by a model binder of its own ({binder}), which decides itself which keys it reads", QueryObjects.CheckTheBinder));
+                continue;
+            }
+
             if (FileKind(property.Type) is { } fileKind)
                 fields.Add(new FormField(name, fileKind, property.Type, (fileKind == FormFieldKind.File || explicitly) && required, nullable, property));
             else if (IsDictionary(property.Type))
@@ -181,8 +326,15 @@ internal static class FormFields
                 var refused = NullabilityAnalyzer.IsRefusedWithoutKey(property, dto, positional, behavior == BindingBehavior.Required);
                 fields.Add(new FormField(name, FormFieldKind.Value, property.Type, required && (explicitly || refused), nullable, property));
             }
+            else if (IsComplex(property.Type) && Nested(property, dto, name, required, nullable, omitted, registry) is { } nested)
+            {
+                // An object the form carries member by member, or one none of whose members it
+                // can carry: each member left out is reported on its own, once (#294).
+                if (nested.Field is { } field)
+                    fields.Add(field);
+            }
             else if (IsComplex(property.Type) || (IsCollection(property.Type) && IsComplex(ElementOf(property.Type)!)))
-                omitted.Add(property.Name);
+                omitted.Add(new OmittedQueryMember(property.Name, NotFlat, SendSeparately));
             else if (required && !nullable && LeftAtDefault(property, behavior))
                 // A value form binding leaves at its default when the key is missing (#262).
                 fields.Add(new FormField(name, FormFieldKind.Value, property.Type, false, nullable, property, dto));
@@ -203,6 +355,45 @@ internal static class FormFields
         }
     }
 
+    /// <summary>
+    /// The field of an object in the form, which the form carries member by member under keys
+    /// behind the field's name (#294): <c>in.X=7</c>, <c>in.Deep.Y=3</c>. Null for an object it
+    /// cannot carry that way, a struct and an object model binding cannot create: the caller
+    /// reports that. For an object none of whose members can be sent, the result has no field,
+    /// and the members left out are reported, each on its own.
+    /// </summary>
+    private static NestedField? Nested(
+        IPropertySymbol property, INamedTypeSymbol dto, string name, bool required, bool nullable,
+        List<OmittedQueryMember> omitted, TypeRegistry? registry)
+    {
+        if (registry is null)
+        {
+            // Only the types the form names are wanted: a class may be an object of the model.
+            return property.Type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false }
+                ? new NestedField(new FormField(name, FormFieldKind.Value, property.Type, false, nullable, property) { Members = [] })
+                : null;
+        }
+
+        if (QueryObjects.FormObject(property.Type, registry) is not { } type)
+            return null;
+        var members = QueryObjects.FormMembers(property, type, dto, name, registry, omitted);
+        if (members.Count == 0)
+            return new NestedField(null);
+
+        // An object its initializer creates is required where the server demands a key inside
+        // it, also where its type admits null: the initializer makes it exist all the same.
+        var demanded = QueryObjects.DemandsKeys(property, type, dto);
+        return new NestedField(new FormField(name, FormFieldKind.Value, property.Type, required || demanded, nullable, property) { Members = members });
+    }
+
+    /// <summary>Whether the property keeps its value in a field of its own, as <c>{ get; } = new()</c> does.</summary>
+    private static bool IsAutoProperty(IPropertySymbol property)
+        => property.ContainingType.GetMembers().OfType<IFieldSymbol>()
+            .Any(f => SymbolEqualityComparer.Default.Equals(f.AssociatedSymbol, property));
+
+    /// <summary>An object of the form: its field, or none where none of its members can be sent.</summary>
+    private sealed record NestedField(FormField? Field);
+
     /// <summary>The explicit form key from <c>[FromForm(Name = …)]</c> and the like, else <paramref name="fallback"/>.</summary>
     private static string NameOf(ISymbol symbol, string fallback)
         => InheritedAttributes.Of(symbol)
@@ -211,7 +402,8 @@ internal static class FormFields
             .FirstOrDefault(n => !string.IsNullOrEmpty(n))
             ?? fallback;
 
-    private static FormFieldKind? FileKind(ITypeSymbol type)
+    /// <summary>A file, several files, or null for any other type.</summary>
+    internal static FormFieldKind? FileKind(ITypeSymbol type)
     {
         if (IsHttpType(type, "IFormFile"))
             return FormFieldKind.File;

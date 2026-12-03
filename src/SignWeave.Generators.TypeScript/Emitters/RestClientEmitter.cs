@@ -433,7 +433,7 @@ internal static class RestClientEmitter
             sb.Append("            void ").Append(names.Parameter(q)).AppendLine(";");
 
         if (op.Form is { IsRaw: false } form)
-            AppendFormData(sb, form, names, lookups);
+            AppendFormData(sb, form, names, lookups, fields);
 
         // An object's members as form fields, under the keys of a query object (#230): into the
         // form the operation has, or one of their own. A form without a part is no body:
@@ -568,7 +568,7 @@ internal static class RestClientEmitter
         return Dictionaries.WithCollectionValues(model)
             || model.Rest.Any(r => r.Operations.Any(op =>
                 op.Parameters.Any(p => (p.IsRefusedWithoutKey && p.Type is not MapTypeRef) || (p.QueryMembers is { } members && InMembers(members)))
-                || (op.Form is { IsRaw: false } form && form.Fields.Any(MustNotBeEmpty))));
+                || (op.Form is { IsRaw: false } form && form.Fields.Any(f => MustNotBeEmpty(f) || (f.Members is { } members && InMembers(members))))));
     }
 
     /// <summary>The runtime helpers the path expressions of the model call (ADR 0030), in the order of the import.</summary>
@@ -1017,7 +1017,7 @@ internal static class RestClientEmitter
         return "{ " + string.Join("; ", members) + " }";
     }
 
-    private static void AppendFormData(StringBuilder sb, RestForm form, RestMethodNames names, EnumMemberLookups lookups)
+    private static void AppendFormData(StringBuilder sb, RestForm form, RestMethodNames names, EnumMemberLookups lookups, QueryObjectFields fields)
     {
         var (data, each) = (names.FormData, names.FormValue);
         // A form none of whose fields can be sent is a parameter the method never reads, which
@@ -1027,8 +1027,16 @@ internal static class RestClientEmitter
         sb.AppendLine($"            const {data} = new FormData();");
         foreach (var field in form.Fields)
         {
-            var key = Quoted(field.Name);
+            // The form key, which may be behind the prefix of the DTO's parameter (#294).
+            var key = Quoted(field.Key ?? field.Name);
             var value = names.Form + Access(field.Name);
+            if (field.Members is { } members)
+            {
+                // An object, member by member under keys behind the field's name (#294).
+                AppendFormMembers(sb, members, field.Type, value, data, names, lookups, fields);
+                continue;
+            }
+
             switch (field.Type)
             {
                 case ArrayTypeRef { Element: BinaryRef }:

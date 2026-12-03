@@ -519,7 +519,9 @@ public sealed class UnreferencedTypeTests
                 {
                     public IFormFile File { get; set; } = null!;
                     public Kind Kind { get; set; }
-                    public Meta Meta { get; set; } = null!;
+                    // A collection of objects: left out of the form (SW2005). A single object is
+                    // sent member by member since #294, so its type is emitted.
+                    public List<Meta> Metas { get; set; } = null!;
                 }
                 public class Meta { public string Author { get; set; } = ""; }
                 public enum Kind { Photo, Scan }
@@ -537,10 +539,10 @@ public sealed class UnreferencedTypeTests
     }
 
     [Fact]
-    public void The_Type_Of_A_Query_Member_That_Is_Not_Sent_Stays_While_The_Emitted_Query_Object_Declares_The_Member()
+    public void The_Type_Of_A_Query_Member_That_Is_Not_Sent_Goes_With_The_Member()
     {
-        // Filter is emitted whole, as the type of the parameter: its Labels member is not sent
-        // (SW2007), but the record still declares it, so Label is referenced by something emitted.
+        // Filter is only a query object. Its Labels member is not sent (SW2007), so the record
+        // does not declare it (#294), and nothing emitted references Label any more.
         var result = Extract("""
             namespace Test
             {
@@ -559,7 +561,7 @@ public sealed class UnreferencedTypeTests
             }
             """);
 
-        Assert.Equal(["Test.Filter", "Test.Label"], TypeIds(result));
+        Assert.Equal(["Test.Filter"], TypeIds(result));
         Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW4002");
     }
 

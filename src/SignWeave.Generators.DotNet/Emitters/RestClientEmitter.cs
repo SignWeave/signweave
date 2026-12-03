@@ -584,7 +584,8 @@ internal static class RestClientEmitter
                 sb.AppendLine($"        var {request} = new global::System.Net.Http.HttpRequestMessage({BuildHttpMethodExpression(op.Method)}, {url}) {{ Content = {content} }};");
                 // A form whose fields may all be left out (#262): ASP.NET Core refuses a multipart
                 // body without a part and reads an empty urlencoded one.
-                if (!op.Form.IsRaw && !op.Form.Fields.Any(f => IsMandatory(f) && f.Type is not (ArrayTypeRef or ListTypeRef)))
+                // An object may add no part either: its members may all be null (#294).
+                if (!op.Form.IsRaw && !op.Form.Fields.Any(f => IsMandatory(f) && f.Type is not (ArrayTypeRef or ListTypeRef) && f.Members is null))
                 {
                     sb.AppendLine($"        if (!global::System.Linq.Enumerable.Any({content}))");
                     sb.AppendLine($"            {request}.Content = new global::System.Net.Http.FormUrlEncodedContent(global::System.Array.Empty<global::System.Collections.Generic.KeyValuePair<string, string>>());");
@@ -1153,10 +1154,13 @@ internal static class RestClientEmitter
             ArrayTypeRef array => (array.Element, array.ElementNullable),
             _ => (null, false),
         };
+        // A form writes an enum by number, as for its own fields (FormValues): one rule for every
+        // enum value of a form, which binding reads by name and by number alike (#294).
+        bool ByNumber(TypeRef t) => formField is not null && t is NamedTypeRef named && UrlValue.IsEnum(named, model);
         if (element is null)
         {
             var unwrapped = canBeNull ? UrlValue.Unwrap(value, type, model) : value;
-            sb.AppendLine($"{indent}{Add(UrlValue.ValueText(unwrapped, type, model))}");
+            sb.AppendLine($"{indent}{Add(ByNumber(type) ? UrlValue.EnumNumber(unwrapped) : UrlValue.ValueText(unwrapped, type, model))}");
             return;
         }
 
@@ -1164,7 +1168,13 @@ internal static class RestClientEmitter
         // expects repeated keys and does not split comma-joined values. An empty collection
         // adds no pair; a null element adds an empty value.
         UrlValue.RequireValue(element, model);
-        var text = elementNullable ? UrlValue.TextOrEmpty(names.Item, element, model) : UrlValue.Text(names.Item, element, model);
+        var text = (ByNumber(element), elementNullable) switch
+        {
+            (true, true) => $"{names.Item} is null ? string.Empty : {UrlValue.EnumNumber(names.Item + ".Value")}",
+            (true, false) => UrlValue.EnumNumber(names.Item),
+            (false, true) => UrlValue.TextOrEmpty(names.Item, element, model),
+            (false, false) => UrlValue.Text(names.Item, element, model),
+        };
         if (refuseEmpty is var (name, parameter))
         {
             // A collection the server needs is refused empty before the request (#275).
@@ -1649,9 +1659,18 @@ internal static class RestClientEmitter
         sb.AppendLine($"        var {content} = new global::System.Net.Http.MultipartFormDataContent();");
         foreach (var field in form.Fields)
         {
-            var key = CSharpLiteral.String(field.Name);
+            // The form key, which may be behind the prefix of the DTO's parameter (#294).
+            var wireKey = field.Key ?? field.Name;
+            var key = CSharpLiteral.String(wireKey);
             var value = names.Form + "." + FormMemberName(field);
             var text = "new global::System.Net.Http.StringContent(FormValues.Format({0}))";
+            if (field.Members is { } members)
+            {
+                // An object, member by member under keys behind the field's name (#294).
+                AppendQueryMembers(sb, "        ", names, value, field.Type, members, model, content, names.Form);
+                continue;
+            }
+
             switch (field.Type)
             {
                 case BinaryRef:
@@ -1685,7 +1704,7 @@ internal static class RestClientEmitter
                 case MapTypeRef map:
                     // A dictionary (#290): its indexed pairs as fields. One that cannot be null is a
                     // parameter's, or a member the server makes empty without its key: none is sent empty.
-                    AppendDictionary(sb, "        ", names, field.Name, value, map, model,
+                    AppendDictionary(sb, "        ", names, wireKey, value, map, model,
                         field.IsRefusedWithoutKey ? DictionaryMissing.Refuse : !field.IsNullable && !field.IsRequired ? DictionaryMissing.Empty : DictionaryMissing.Skip,
                         names.Form.TrimStart('@'), content);
                     break;

@@ -24,7 +24,7 @@ public sealed class CollectionClassRoundTripTests
         var actual = string.Join("\n",
             await client.CallAsync(backend, "SetsClient", "QueryTagsAsync", new List<string> { "a", "b" }),
             await client.CallAsync(backend, "SetsClient", "QueryIdsAsync", new HashSet<int> { 1, 2 }, new List<int> { 3 }),
-            await client.CallAsync(backend, "SetsClient", "FindAsync", client.Create("Filter", null, 9)),
+            await client.CallAsync(backend, "SetsClient", "FindAsync", client.Create("Filter", 9)),
             await client.CallAsync(backend, "SetsClient", "PostTagsAsync", client.Create("SetsPostTagsForm", new List<string> { "a", "b" })),
             await client.CallAsync(backend, "SetsClient", "SaveAsync", client.Create("SetsSaveForm", new List<string> { "a" }, new HashSet<int> { 1, 2 }, 3)));
 
@@ -44,6 +44,8 @@ public sealed class CollectionClassRoundTripTests
     {
         var client = Client.Value;
 
+        // The query object's record has no member it does not send.
+        Assert.Equal(["Max"], client.Type("Filter").GetConstructors().Single().GetParameters().Select(p => p.Name));
         string[] expected =
         [
             "'filter.Tags' is a class derived from a collection, which the client's type holds as an object",

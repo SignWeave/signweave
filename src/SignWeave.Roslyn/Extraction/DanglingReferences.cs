@@ -68,7 +68,7 @@ internal static class DanglingReferences
                 Body = op.Body is { } body ? body with { Type = Map(body.Type, subject) } : null,
                 // A form field names its type in the method's signature, as a parameter does (#302).
                 Form = op.Form is { } form
-                    ? form with { Fields = form.Fields.Select(f => f with { Type = Map(f.Type, subject) }).ToList() }
+                    ? form with { Fields = form.Fields.Select(f => f with { Type = Map(f.Type, subject), Members = Members(f.Members) }).ToList() }
                     : null,
                 Responses = op.Responses.Select(r => r with { BodyTypes = r.BodyTypes.Select(b => Map(b, subject)).ToList(), Forms = r.Forms?.Select(f => f with { Type = Map(f.Type, subject) }).ToList() }).ToList(),
             };
