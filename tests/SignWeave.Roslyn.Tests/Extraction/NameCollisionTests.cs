@@ -564,14 +564,15 @@ public sealed class NameCollisionTests
     [InlineData("typescript")]
     [InlineData("vue")]
     [InlineData("react")]
-    public void The_Input_Type_Of_A_Type_With_Two_Shapes_Collides_With_A_Type_Of_That_Name(string target)
+    [InlineData("default")]
+    public void The_Input_Type_Of_A_Type_With_Two_Shapes_Takes_A_Free_Name_Where_A_Type_Has_Its_Name(string target)
     {
-        var ex = Assert.Throws<ExtractionException>(() => Extract(CompilationFixture.Build(CustomerAndCustomerInput()), target));
+        // A type of the model named CustomerInput keeps its name; the request shape of Customer
+        // gets a '_' behind it (#293).
+        var model = Extract(CompilationFixture.Build(CustomerAndCustomerInput()), target);
 
-        Assert.Equal(
-            $"Type name collision for target '{target}': 'Test.Customer' (its request shape) and 'Test.CustomerInput' would both be emitted as 'CustomerInput'. "
-            + "Rename one of them with " + Hint,
-            ex.Message);
+        Assert.Equal(["Customer", "CustomerInput"], model.Types.Select(t => t.Name));
+        Assert.Equal("CustomerInput_", TypeShapes.For(model).RequestName(new TypeId("Test.Customer")));
     }
 
     [Fact]
@@ -594,12 +595,6 @@ public sealed class NameCollisionTests
 
         Assert.Equal(["Buyer", "CustomerInput"], model.Types.Select(t => t.Name));
     }
-
-    [Fact]
-    public void A_Target_Without_A_Known_Adapter_Gets_The_Input_Type_Rule_Too()
-        => Assert.Contains(
-            "'Test.Customer' (its request shape) and 'Test.CustomerInput' would both be emitted as 'CustomerInput'",
-            Assert.Throws<ExtractionException>(() => Extract(CompilationFixture.Build(CustomerAndCustomerInput()), "default")).Message);
 
     [Fact]
     public void A_Record_That_Is_Only_A_Base_Takes_No_Name_In_The_TypeScript_Family()

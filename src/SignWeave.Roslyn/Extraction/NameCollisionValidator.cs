@@ -15,9 +15,11 @@ namespace SignWeave.Roslyn.Extraction;
 /// Runs on the per-target model, i.e. after filters and renames: excluded symbols never take
 /// part, and a target-scoped rename resolves a clash only for the targets it names.
 /// <para>
-/// The TypeScript family emits a type with two shapes twice (ADR 0033): its request shape has
-/// the type's name with <see cref="RequestSuffix"/>, which is an emitted identifier like any
-/// other and can clash like one. The .NET client has one record per type.
+/// The TypeScript family emits a type with two shapes twice (ADR 0033). Its request shape has
+/// the name <see cref="TypeShapes.RequestName"/> gives it: the type's name with <c>Input</c>, and
+/// <c>_</c> behind it where a type of the model has that name already (#293). It still takes
+/// part here, against the reserved names and the names TypeScript has no type of. The .NET
+/// client has one record per type.
 /// </para>
 /// </remarks>
 internal static class NameCollisionValidator
@@ -26,9 +28,6 @@ internal static class NameCollisionValidator
 
     /// <summary>The hint for a type, a controller or a hub, which the target's renames can rename too (#85).</summary>
     private const string TypeHint = "[ClientRename(\"…\")] (optionally scoped with Targets = …), or an entry in the target's renames in signweave.yaml.";
-
-    /// <summary>What the TypeScript family puts behind a type's name for its request shape (ADR 0033).</summary>
-    private const string RequestSuffix = "Input";
 
     /// <summary>Behind a source name, it makes the entry of that type's request shape.</summary>
     private const string RequestShapeMark = "\0";
@@ -196,7 +195,7 @@ internal static class NameCollisionValidator
             declarations[sourceName] = declarations.GetValueOrDefault(sourceName) | TypeScriptNames.DeclarationOf(type);
 
             if (shapes?.HasTwoShapes(type.Id) == true)
-                emitted[sourceName + RequestShapeMark] = (type.Name + RequestSuffix, emitted[sourceName].Arity);
+                emitted[sourceName + RequestShapeMark] = (shapes.RequestName(type.Id), emitted[sourceName].Arity);
         }
 
         var restSignatures = rest.SelectMany(r => r.Resource.Operations).SelectMany(RestSignatureTypes).ToList();

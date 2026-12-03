@@ -74,15 +74,17 @@ internal static class HubClientEmitter
     private static string BuildBody(Model model, TypeNameResolver typeNames)
     {
         var sb = new StringBuilder();
+        // What the client receives has its numbers as the hubs' options write them (ADR 0042).
+        var numbers = model.Serialization.SignalR.NumberFormat;
         foreach (var hub in model.Hubs)
         {
-            AppendInterface(sb, hub, typeNames);
-            AppendFactory(sb, hub, typeNames);
+            AppendInterface(sb, hub, typeNames, numbers);
+            AppendFactory(sb, hub, typeNames, numbers);
         }
         return sb.ToString();
     }
 
-    private static void AppendInterface(StringBuilder sb, HubContract hub, TypeNameResolver typeNames)
+    private static void AppendInterface(StringBuilder sb, HubContract hub, TypeNameResolver typeNames, NumberWireFormat numbers)
     {
         DocComments.Append(sb, HubAuthorizationDocs.Connect(hub,
             "Without a valid token (accessTokenFactory) the server refuses the connection: start() fails, and refusedStatus(error) is 401, or 403 for a user that fails a requirement."),
@@ -96,8 +98,8 @@ internal static class HubClientEmitter
             DocComments.Append(sb, HubAuthorizationDocs.Join(WithRenameNote(method, methodNames[method]), HubAuthorizationDocs.Invoke(hub, method,
                 "the server refuses a call of a user that fails it, and the promise rejects; the connection stays open.")), method.Obsolete, indent: "    ");
             sb.Append("    ").Append(TsSyntax.MethodSignatureName(methodNames[method])).Append('(');
-            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent, ParameterNames(method, ServerMethodNames)));
-            sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : TypeRenderer.Render(method.ReturnType, typeNames)).AppendLine(">;");
+            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent, ParameterNames(method, ServerMethodNames), NumberWireFormat.Number));
+            sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : Received(method.ReturnType, typeNames, numbers)).AppendLine(">;");
         }
 
         if (hub.ServerMethods.Count > 0 && hub.ReceiverMethods.Count > 0)
@@ -108,7 +110,7 @@ internal static class HubClientEmitter
         {
             DocComments.Append(sb, method.XmlDoc, method.Obsolete, indent: "    ");
             sb.Append("    on").Append(method.Name).Append("(handler: (");
-            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Received, ParameterNames(method, ReceiverMethodNames)));
+            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Received, ParameterNames(method, ReceiverMethodNames), numbers));
             sb.Append(") => void): Unsubscribe;");
             sb.AppendLine();
         }
@@ -116,7 +118,11 @@ internal static class HubClientEmitter
         sb.AppendLine("}").AppendLine();
     }
 
-    private static void AppendFactory(StringBuilder sb, HubContract hub, TypeNameResolver typeNames)
+    /// <summary>A type the client receives, with its numbers as the hubs' options write them (ADR 0042).</summary>
+    private static string Received(TypeRef type, TypeNameResolver typeNames, NumberWireFormat numbers)
+        => TypeRenderer.Render(type, typeNames, numbers: NumberKinds.For(type, numbers));
+
+    private static void AppendFactory(StringBuilder sb, HubContract hub, TypeNameResolver typeNames, NumberWireFormat numbers)
     {
         sb.Append("export function create").Append(hub.Name).AppendLine("HubClient(connection: HubConnection): " + hub.Name + "HubClient {")
           .AppendLine("    return {");
@@ -127,8 +133,8 @@ internal static class HubClientEmitter
         {
             var names = ParameterNames(method, ServerMethodNames);
             sb.Append("        ").Append(methodNames[method]).Append('(');
-            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent, names));
-            sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : TypeRenderer.Render(method.ReturnType, typeNames)).Append("> {");
+            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Sent, names, NumberWireFormat.Number));
+            sb.Append("): Promise<").Append(method.ReturnType is null ? "void" : Received(method.ReturnType, typeNames, numbers)).Append("> {");
             sb.AppendLine();
             var args = names.Count == 0 ? "" : ", " + string.Join(", ", names);
             // SignalR calls the method by its own name, whatever the client calls it (#56).
@@ -136,7 +142,7 @@ internal static class HubClientEmitter
             if (method.ReturnType is null)
                 sb.Append("            return connection.invoke(").Append(target).Append(args).AppendLine(");");
             else
-                sb.Append("            return connection.invoke<").Append(TypeRenderer.Render(method.ReturnType, typeNames)).Append(">(").Append(target).Append(args).AppendLine(");");
+                sb.Append("            return connection.invoke<").Append(Received(method.ReturnType, typeNames, numbers)).Append(">(").Append(target).Append(args).AppendLine(");");
             sb.AppendLine("        },");
         }
 
@@ -145,7 +151,7 @@ internal static class HubClientEmitter
         {
             var names = ParameterNames(method, ReceiverMethodNames);
             sb.Append("        on").Append(method.Name).Append("(handler: (");
-            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Received, names));
+            sb.Append(BuildParameterList(method, typeNames, TypeDirections.Received, names, numbers));
             sb.AppendLine(") => void): Unsubscribe {");
 
             // Build a wrapper that forwards positional args to the typed handler.
@@ -153,7 +159,7 @@ internal static class HubClientEmitter
             sb.Append("            const wrapped = (");
             sb.Append(string.Join(", ", method.Parameters.Select((p, i) =>
             {
-                var typeExpr = TypeRenderer.Render(p.Type, typeNames);
+                var typeExpr = Received(p.Type, typeNames, numbers);
                 var nullSuffix = p.IsNullable ? " | null" : "";
                 return $"{names[i]}: {typeExpr}{nullSuffix}";
             })));
@@ -171,11 +177,12 @@ internal static class HubClientEmitter
     /// <param name="typeNames">The names of the model's types.</param>
     /// <param name="direction">Sent for a method the client invokes, received for a receiver event (ADR 0033).</param>
     /// <param name="names">The parameters' identifiers, from <see cref="ParameterNames"/>.</param>
-    private static string BuildParameterList(HubMethod method, TypeNameResolver typeNames, TypeDirections direction, IReadOnlyList<string> names)
+    /// <param name="numbers">How the server writes the numbers of a parameter the client receives (ADR 0042); for one it sends, plain numbers.</param>
+    private static string BuildParameterList(HubMethod method, TypeNameResolver typeNames, TypeDirections direction, IReadOnlyList<string> names, NumberWireFormat numbers)
     {
         return string.Join(", ", method.Parameters.Select((p, i) =>
         {
-            var typeExpr = TypeRenderer.Render(p.Type, typeNames, direction: direction);
+            var typeExpr = TypeRenderer.Render(p.Type, typeNames, direction: direction, numbers: NumberKinds.For(p.Type, numbers));
             var nullSuffix = p.IsNullable ? " | null" : "";
             var optional = p.IsRequired ? "" : "?";
             return $"{names[i]}{optional}: {typeExpr}{nullSuffix}";

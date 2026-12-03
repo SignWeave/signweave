@@ -130,6 +130,27 @@ public sealed class HttpJsonOptionsTests
         Assert.Contains($"{setting} is true via AddJsonOptions but false via the HTTP JSON options", warning.Message);
     }
 
+    // ADR 0042: IResult responses write numbers with the HTTP JSON options (measured), and the
+    // client has them as AddJsonOptions writes them, so a difference is named.
+    [Fact]
+    public void A_Differing_Number_Handling_Warns_Too()
+    {
+        const string registration = "services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.WriteAsString);";
+
+        var warning = Assert.Single(Extract(registration).Diagnostics, d => d.Code == "SW1002");
+
+        Assert.Contains("numbers are written as strings via AddJsonOptions but as numbers via the HTTP JSON options", warning.Message);
+    }
+
+    [Fact]
+    public void Reading_Numbers_From_Strings_Is_No_Difference()
+    {
+        // AllowReadingFromString changes only what is read: the web default of the HTTP JSON options.
+        const string registration = "services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);";
+
+        Assert.DoesNotContain(Extract(registration).Diagnostics, d => d.Code == "SW1002");
+    }
+
     [Fact]
     public void Differing_Options_Without_IResult_Operations_Do_Not_Warn()
     {

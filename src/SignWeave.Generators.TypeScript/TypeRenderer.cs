@@ -21,21 +21,39 @@ internal static class TypeRenderer
     /// <paramref name="direction"/> is the direction of the position the type stands in: a type
     /// with two shapes is named by its request shape where it is sent (ADR 0033), and so is
     /// every type inside it: an element, a value, a type argument.
+    /// <paramref name="numbers"/> is how the server writes the numbers in it (ADR 0042), for a
+    /// position the client receives; a position it sends keeps <c>number</c>, which the server
+    /// always reads.
     /// </summary>
-    public static string Render(TypeRef typeRef, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes = null, TypeDirections direction = TypeDirections.Received) => typeRef switch
-    {
-        PrimitiveRef prim => RenderPrimitive(prim.Kind),
-        NamedTypeRef named => RenderNamed(named, typeNames, ownedTypes, direction),
-        TypeParameterRef tp => TsSyntax.TypeParameter(tp.Name),
-        ArrayTypeRef arr => RenderElement(arr.Element, arr.ElementNullable, typeNames, ownedTypes, direction) + "[]",
-        ListTypeRef list => RenderElement(list.Element, list.ElementNullable, typeNames, ownedTypes, direction) + "[]",
-        MapTypeRef map => $"{{ [key: string]: {RenderElement(map.Value, map.ValueNullable, typeNames, ownedTypes, direction)} }}",
-        BinaryRef => "Blob",
-        _ => "unknown",
-    };
+    public static string Render(
+        TypeRef typeRef, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes = null, TypeDirections direction = TypeDirections.Received,
+        NumberWireFormat numbers = NumberWireFormat.Number) => typeRef switch
+        {
+            PrimitiveRef prim => RenderPrimitive(prim.Kind, numbers),
+            NamedTypeRef named => RenderNamed(named, typeNames, ownedTypes, direction, numbers),
+            TypeParameterRef tp => TsSyntax.TypeParameter(tp.Name),
+            ArrayTypeRef arr => RenderElement(arr.Element, arr.ElementNullable, typeNames, ownedTypes, direction, numbers, inArray: true) + "[]",
+            ListTypeRef list => RenderElement(list.Element, list.ElementNullable, typeNames, ownedTypes, direction, numbers, inArray: true) + "[]",
+            MapTypeRef map => $"{{ [key: string]: {RenderElement(map.Value, map.ValueNullable, typeNames, ownedTypes, direction, numbers, inArray: false)} }}",
+            BinaryRef => "Blob",
+            _ => "unknown",
+        };
 
-    private static string RenderPrimitive(PrimitiveKind kind) => kind switch
+    /// <summary>
+    /// A number as the server writes it (ADR 0042): <c>number</c>; a string with the number,
+    /// <c>`${number}`</c>, where it writes numbers as strings; and for a <c>float</c> or
+    /// <c>double</c> the names of <c>NaN</c> and the infinities where it writes them as strings.
+    /// </summary>
+    private static string RenderNumber(PrimitiveKind kind, NumberWireFormat numbers)
     {
+        var number = (numbers & NumberWireFormat.String) != 0 ? "`${number}`" : "number";
+        var named = NumberKinds.IsFloating(kind) && numbers != NumberWireFormat.Number;
+        return named ? number + " | \"NaN\" | \"Infinity\" | \"-Infinity\"" : number;
+    }
+
+    private static string RenderPrimitive(PrimitiveKind kind, NumberWireFormat numbers) => kind switch
+    {
+        _ when numbers != NumberWireFormat.Number && NumberKinds.IsNumber(kind) => RenderNumber(kind, numbers),
         PrimitiveKind.Boolean => "boolean",
         PrimitiveKind.String => "string",
         PrimitiveKind.Byte or PrimitiveKind.SByte
@@ -53,7 +71,7 @@ internal static class TypeRenderer
         _ => "unknown",
     };
 
-    private static string RenderNamed(NamedTypeRef named, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes, TypeDirections direction)
+    private static string RenderNamed(NamedTypeRef named, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes, TypeDirections direction, NumberWireFormat numbers)
     {
         // P3: external/unmapped type — not a known BCL primitive and not an owned emitted type.
         if (ownedTypes is not null && !ownedTypes.Contains(named.Target))
@@ -63,15 +81,17 @@ internal static class TypeRenderer
         if (named.TypeArguments.Count == 0)
             return baseName;
 
-        var args = string.Join(", ", named.TypeArguments.Select(a => Render(a, typeNames, ownedTypes, direction)));
+        var args = string.Join(", ", named.TypeArguments.Select(a => Render(a, typeNames, ownedTypes, direction, numbers)));
         return $"{baseName}<{args}>";
     }
 
-    private static string RenderElement(TypeRef element, bool nullable, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes, TypeDirections direction)
+    private static string RenderElement(
+        TypeRef element, bool nullable, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes, TypeDirections direction, NumberWireFormat numbers, bool inArray)
     {
-        var rendered = Render(element, typeNames, ownedTypes, direction);
+        var rendered = Render(element, typeNames, ownedTypes, direction, numbers);
         if (!nullable)
-            return rendered;
+            // A number that may be a name is a union: `(number | "NaN")[]`.
+            return inArray && element is PrimitiveRef && rendered.Contains(" | ", StringComparison.Ordinal) ? $"({rendered})" : rendered;
 
         // For union-y inner types, parens keep precedence sensible:
         //   `(string | null)[]`, `{ [key: string]: string | null }` (no parens needed inside braces).

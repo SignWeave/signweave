@@ -231,6 +231,9 @@ internal static class FacadeEmitter
         sb.AppendLine("            {");
         if (propertyExpr != "null")
             sb.Append("                PropertyNamingPolicy = ").Append(propertyExpr).AppendLine(",");
+        // Numbers the server writes as strings or names (ADR 0042).
+        if (NumberHandlings.Expression(model.Serialization.Rest.NumberFormat) is { } numbers)
+            sb.Append("                NumberHandling = ").Append(numbers).AppendLine(",");
         sb.AppendLine("            };");
         if (model.Serialization.Rest.StringEnumsEnabled)
             sb.Append("            o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(").Append(enumExpr).AppendLine("));");
@@ -246,7 +249,8 @@ internal static class FacadeEmitter
     /// </summary>
     private static void AppendHubJsonProtocol(StringBuilder sb, JsonContext signalR, string rootNamespace)
     {
-        if (signalR.PropertyNaming == NamingConvention.CamelCase && !signalR.StringEnumsEnabled)
+        var numbers = NumberHandlings.Expression(signalR.NumberFormat);
+        if (signalR.PropertyNaming == NamingConvention.CamelCase && !signalR.StringEnumsEnabled && numbers is null)
             return;
 
         sb.AppendLine("        builder = global::Microsoft.Extensions.DependencyInjection.JsonProtocolDependencyInjectionExtensions.AddJsonProtocol(builder, protocol =>");
@@ -258,6 +262,9 @@ internal static class FacadeEmitter
             sb.Append("            protocol.PayloadSerializerOptions.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(")
               .Append(NamingPolicies.Expression(signalR.DefaultEnumNaming, rootNamespace)).AppendLine("));");
         }
+        // Numbers the server writes as strings or names (ADR 0042).
+        if (numbers is not null)
+            sb.Append("            protocol.PayloadSerializerOptions.NumberHandling = ").Append(numbers).AppendLine(";");
         sb.AppendLine("        });");
     }
 

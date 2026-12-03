@@ -204,6 +204,7 @@ internal sealed class JsonSurfaceAnalysis
            && rest.IncludeFields == signalR.IncludeFields
            && rest.IgnoreReadOnlyFields == signalR.IgnoreReadOnlyFields
            && rest.IgnoreReadOnlyProperties == signalR.IgnoreReadOnlyProperties
+           && rest.NumberFormat == signalR.NumberFormat
            && restEnums.Count == signalREnums.Count
            && restEnums.All(e => signalREnums.TryGetValue(e.Key, out var naming) && naming == e.Value);
 
@@ -267,6 +268,8 @@ internal sealed class JsonSurfaceAnalysis
                         differences.Add($"'{restName}' for REST and '{hubName}' for hubs");
                     else if (field.MayBeOmittedByServer != hubField.MayBeOmittedByServer)
                         differences.Add($"'{restName}' is {Omission(field)} for REST and {Omission(hubField)} for hubs");
+                    else if (field.NumberFormat != hubField.NumberFormat)
+                        differences.Add($"'{restName}' has {Numbers(field)} for REST and {Numbers(hubField)} for hubs");
                 }
 
                 differences.AddRange(hubRecord.Fields
@@ -279,6 +282,14 @@ internal sealed class JsonSurfaceAnalysis
         }
 
         static string Omission(FieldShape field) => field.MayBeOmittedByServer ? "left out by an ignore condition" : "always written";
+
+        // How the numbers of a field are written (ADR 0042).
+        static string Numbers(FieldShape field) => field.NumberFormat switch
+        {
+            NumberWireFormat.Number => "numbers",
+            NumberWireFormat.NamedFloatingPointLiterals => "numbers and \"NaN\" or \"Infinity\" as strings",
+            _ => "numbers as strings",
+        };
     }
 
     private static string EnumForm(EnumType type) => type.WireFormat is StringEnumWireFormat

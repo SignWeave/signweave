@@ -75,12 +75,15 @@ internal static class WellKnownTypes
     /// <summary>
     /// Registers a definition for every catalog type the model references — through a field, a
     /// base type, a REST signature or a hub signature — plus the catalog bases those need.
+    /// Their numbers (<c>status</c>) are written as the REST options write numbers (ADR 0042):
+    /// <paramref name="numbers"/>.
     /// </summary>
     public static void RegisterReferenced(
         TypeRegistry registry,
         FilterContext filter,
         IEnumerable<RestResource> rest,
-        IEnumerable<HubContract> hubs)
+        IEnumerable<HubContract> hubs,
+        NumberWireFormat numbers)
     {
         var pending = new Queue<string>(
             registry.SnapshotOrdered().SelectMany(TypeReferences.Of).Concat(TypeReferences.Of(rest, hubs))
@@ -95,6 +98,8 @@ internal static class WellKnownTypes
                 continue;
 
             var definition = Catalog[id.Value](filter);
+            if (numbers != NumberWireFormat.Number)
+                definition = definition with { Fields = [.. definition.Fields.Select(f => f with { NumberFormat = NumberKinds.For(f.Type, numbers) })] };
             registry.Register(definition);
             if (definition.BaseType is { } baseId)
                 pending.Enqueue(baseId.Value);

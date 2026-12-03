@@ -51,6 +51,9 @@ internal static class HttpJsonOptions
             differences.Add($"IgnoreReadOnlyFields is {Flag(rest.IgnoreReadOnlyFields)} via AddJsonOptions but {Flag(httpResults.IgnoreReadOnlyFields)} via the HTTP JSON options");
         if (rest.IgnoreReadOnlyProperties != httpResults.IgnoreReadOnlyProperties)
             differences.Add($"IgnoreReadOnlyProperties is {Flag(rest.IgnoreReadOnlyProperties)} via AddJsonOptions but {Flag(httpResults.IgnoreReadOnlyProperties)} via the HTTP JSON options");
+        // A number the client's type has as a number is a string in those responses, or the reverse (ADR 0042).
+        if (rest.NumberFormat != httpResults.NumberFormat)
+            differences.Add($"numbers are written as {NumberFormat(rest.NumberFormat)} via AddJsonOptions but as {NumberFormat(httpResults.NumberFormat)} via the HTTP JSON options");
         if (differences.Count == 0)
             return;
 
@@ -69,6 +72,14 @@ internal static class HttpJsonOptions
         => context.StringEnumsEnabled ? $"strings ({context.DefaultEnumNaming})" : "numbers";
 
     private static string Flag(bool value) => value ? "true" : "false";
+
+    private static string NumberFormat(NumberWireFormat format) => format switch
+    {
+        NumberWireFormat.Number => "numbers",
+        NumberWireFormat.String => "strings",
+        NumberWireFormat.NamedFloatingPointLiterals => "numbers or names (NaN, Infinity)",
+        _ => "strings or names (NaN, Infinity)",
+    };
 
     /// <summary>What the options come to for one enum: its own converter's format, or the format of every enum.</summary>
     private static string EnumFormat(JsonContext context, IReadOnlyDictionary<string, NamingConvention>? own, string name)

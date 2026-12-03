@@ -177,5 +177,15 @@ public sealed record FieldShape
     /// </summary>
     public EnumWireFormat? EnumWireFormat { get; init; }
 
+    /// <summary>
+    /// How the server writes the numbers in this field's value: the number itself, its element,
+    /// its dictionary value, a type argument (ADR 0042). It comes from <c>[JsonNumberHandling]</c>
+    /// on the property, else on the record that declares it (the attribute is not inherited),
+    /// else from the options. The default,
+    /// <see cref="NumberWireFormat.Number"/>, is a plain JSON number. Set only where the field's
+    /// type holds a number.
+    /// </summary>
+    public NumberWireFormat NumberFormat { get; init; }
+
     public required FilterMetadata Filter { get; init; }
 }

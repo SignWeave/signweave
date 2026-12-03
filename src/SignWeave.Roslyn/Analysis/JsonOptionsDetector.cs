@@ -193,6 +193,7 @@ internal static class JsonOptionsDetector
                 IncludeFields = http.IncludeFields ?? false,
                 IgnoreReadOnlyFields = http.IgnoreReadOnlyFields ?? false,
                 IgnoreReadOnlyProperties = http.IgnoreReadOnlyProperties ?? false,
+                NumberFormat = http.NumberFormat ?? NumberWireFormat.Number,
             }
             : null;
 
@@ -323,6 +324,22 @@ internal static class JsonOptionsDetector
                         "serialization.rest",
                         $"{setting} of the JSON options is '{assignment.Right}', which cannot be read from the source: only true and false are read. "
                         + "Read-only members are taken as written, as by default. Assign a constant."));
+                }
+            }
+            else if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "NumberHandling" })
+            {
+                // How numbers are written (ADR 0042). Only members of JsonNumberHandling, joined with |, are read.
+                if (TryReadNumberHandling(assignment.Right, out var numbers))
+                {
+                    findings.NumberFormat = numbers;
+                }
+                else
+                {
+                    findings.Unread.Add(new SignWeaveDiagnostic(
+                        DiagnosticCatalog.JsonSettingUnread,
+                        "serialization.rest",
+                        $"NumberHandling of the JSON options is '{assignment.Right}', which cannot be read from the source: only members of "
+                        + "JsonNumberHandling, joined with |, are read. Numbers are taken as written as JSON numbers, as by default. Assign the members directly."));
                 }
             }
             else if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "TypeInfoResolver" })
@@ -688,6 +705,49 @@ internal static class JsonOptionsDetector
         return true;
     }
 
+    /// <summary>
+    /// Reads <c>JsonNumberHandling.X</c>, or several members joined with <c>|</c> (ADR 0042).
+    /// Only the flags that change what is written count: <c>AllowReadingFromString</c> and
+    /// <c>Strict</c> are read and give nothing. False for anything else.
+    /// </summary>
+    private static bool TryReadNumberHandling(ExpressionSyntax expr, out NumberWireFormat format)
+    {
+        format = NumberWireFormat.Number;
+        expr = Unwrap(expr);
+        if (expr is BinaryExpressionSyntax binary && binary.IsKind(SyntaxKind.BitwiseOrExpression))
+        {
+            if (!TryReadNumberHandling(binary.Left, out var left) || !TryReadNumberHandling(binary.Right, out var right))
+                return false;
+            format = left | right;
+            return true;
+        }
+
+        if (expr is not MemberAccessExpressionSyntax { Expression: var owner, Name.Identifier.ValueText: var member })
+            return false;
+        var enumName = owner switch
+        {
+            IdentifierNameSyntax id => id.Identifier.ValueText,
+            MemberAccessExpressionSyntax inner => inner.Name.Identifier.ValueText,
+            _ => null,
+        };
+        if (enumName != "JsonNumberHandling")
+            return false;
+
+        switch (member)
+        {
+            case "WriteAsString":
+                format = NumberWireFormat.String;
+                return true;
+            case "AllowNamedFloatingPointLiterals":
+                format = NumberWireFormat.NamedFloatingPointLiterals;
+                return true;
+            case "Strict" or "AllowReadingFromString":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     /// <summary>The built-in policies of <c>JsonNamingPolicy</c>; null for a member that is none of them.</summary>
     private static NamingConvention? MapPolicy(string memberName) => memberName switch
     {
@@ -769,6 +829,7 @@ internal static class JsonOptionsDetector
             IncludeFields = findings.IncludeFields ?? false,
             IgnoreReadOnlyFields = findings.IgnoreReadOnlyFields ?? false,
             IgnoreReadOnlyProperties = findings.IgnoreReadOnlyProperties ?? false,
+            NumberFormat = findings.NumberFormat ?? NumberWireFormat.Number,
         };
     }
 
@@ -830,6 +891,7 @@ internal static class JsonOptionsDetector
         public bool? IncludeFields;
         public bool? IgnoreReadOnlyFields;
         public bool? IgnoreReadOnlyProperties;
+        public NumberWireFormat? NumberFormat;
         public bool RegistrationFound;
 
         /// <summary>The enum converters of the options, in the order the serializer asks them.</summary>

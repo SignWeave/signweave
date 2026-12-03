@@ -28,7 +28,7 @@ ADR 0002 keeps nullability and optionality apart. It does not say whose optional
 - **Two shapes** follow from these, and `TypeShapes` in `SignWeave.Core` derives them for every adapter:
   - the **request shape** has the fields the server reads, optional where `IsRequired` is false;
   - the **response shape** has the fields the server writes, optional where `MayBeOmittedByServer` is true (section 5).
-  - A type **has two shapes** when it is used in both directions and the two differ, in a field or in a type a field refers to.
+  - A type **has two shapes** when it is used in both directions and the two differ, in a field or in a type a field refers to. *(Note: [ADR 0042](0042-json-model-gaps.md) adds a field whose numbers the server writes as strings or names: it reads a number.)*
 - **The IR names no emitted type.** What an adapter makes of two shapes is its business (sections 3 and 4).
 - A property the server neither reads nor writes is no field, as a `[JsonIgnore]` property was no field before.
 - **Per surface** (`JsonContext.DefaultIgnoreCondition`): the ignore condition of the serializer's options, `Never`, `WhenWritingNull` or `WhenWritingDefault`. It replaces `IgnoreNullValues`, which nothing ever set.
@@ -70,7 +70,7 @@ ADR 0002 keeps nullability and optionality apart. It does not say whose optional
 - **A generic type** is emitted twice only for a difference of its own (`EnvelopeInput<T>`); otherwise it takes the `Input` type as its argument.
 - **What was received can be sent back without a cast:** a value of the response shape is assignable to the request shape of the same type. The request shape has no field the response shape lacks, and it requires no key the response shape may leave out (section 5). The one exception is the backend's own: a member it requires explicitly and leaves out when it writes (`required string? Code` under `WhenWritingNull`); there the assignment is an error, and rightly so, because the server would refuse the request. Type-check tests hold this (`RequestResponseShapeTests`, `ResponseOptionalityTests`, `ShapeEchoTypeCheckTests`), for nested types, generic types and unions, and under each ignore condition.
 - **`[ClientRename]` renames both shapes:** the request shape is the renamed name with `Input`.
-- **`<Name>Input` is an emitted identifier like any other.** When it is the name of another emitted type, generation fails with the name-collision error (#54), which names the type and says that its request shape is what clashes. `[ClientRename]` on either type resolves it. Nothing is renamed automatically.
+- **`<Name>Input` is an emitted identifier like any other.** When it is the name of another emitted type, generation fails with the name-collision error (#54), which names the type and says that its request shape is what clashes. `[ClientRename]` on either type resolves it. Nothing is renamed automatically. *Changed by ADR 0042 (#293):* a number written as a string gives many more types two shapes, so a taken `<Name>Input` now gets a `_` behind it instead of failing generation.
 
 ### 4. The .NET client keeps one record per type
 

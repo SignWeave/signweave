@@ -268,6 +268,42 @@ public sealed class TypeShapes
     public bool HasTwoShapes(TypeId id)
         => _twoShapes.Contains(Referenced(id.Value));
 
+    /// <summary>What the name of a request shape has behind the type's name.</summary>
+    public const string RequestSuffix = "Input";
+
+    private Dictionary<string, string>? _requestNames;
+
+    /// <summary>
+    /// The name of the request shape of a type with two shapes: the type's name with
+    /// <see cref="RequestSuffix"/>. Where the model has a type of that name already, or another
+    /// request shape took it, one <c>_</c> is added behind it, and another, until the name is free
+    /// (#293). The types are taken in the order of their ids, so the names are the same on every run.
+    /// </summary>
+    public string RequestName(TypeId id)
+    {
+        _requestNames ??= RequestNames();
+        var referenced = Referenced(id.Value);
+        return _requestNames.TryGetValue(referenced, out var name)
+            ? name
+            : (_byId.TryGetValue(referenced, out var type) ? type.Name : id.Value) + RequestSuffix;
+    }
+
+    private Dictionary<string, string> RequestNames()
+    {
+        // A record that is only a base is emitted by no adapter of two shapes, so its name is free.
+        var taken = _byId.Values.Where(t => t is not PrimitiveType && !IsOnlyABase(t)).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var id in _twoShapes.Where(id => Referenced(id) == id).Order(StringComparer.Ordinal))
+        {
+            var name = _byId[id].Name + RequestSuffix;
+            while (!taken.Add(name))
+                name += "_";
+            names[id] = name;
+        }
+
+        return names;
+    }
+
     // The fields of the record and of its bases; RecordType.Fields holds only its own.
     private IEnumerable<FieldShape> AllFields(RecordType record)
     {
@@ -293,7 +329,9 @@ public sealed class TypeShapes
     private bool DiffersIn(FieldShape field)
         => IsIn(field, TypeDirections.Sent) != IsIn(field, TypeDirections.Received)
            || (IsIn(field, TypeDirections.Sent)
-               && (IsOptionalIn(field, TypeDirections.Sent) != IsOptionalIn(field, TypeDirections.Received) || RefersToTwoShapes(field.Type)));
+               && (IsOptionalIn(field, TypeDirections.Sent) != IsOptionalIn(field, TypeDirections.Received) || RefersToTwoShapes(field.Type)
+                   // The server writes the numbers as strings or names and reads a number (ADR 0042).
+                   || field.NumberFormat != NumberWireFormat.Number));
 
     private bool RefersToTwoShapes(TypeRef type) => type switch
     {

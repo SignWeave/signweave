@@ -104,7 +104,7 @@ internal static class RestClientEmitter
         // imported under an alias (TypeNameResolver.ClientGlobals).
         var typeNames = TypeNameResolver.For(model).ImportingInto();
         foreach (var op in Callable(model))
-            names.UnionWith(Arms(op, typeNames).Select(a => a.Name));
+            names.UnionWith(Arms(op, typeNames, NumberWireFormat.Number).Select(a => a.Name));
         if (Callable(model).Any(TakesAnySuccessStatus))
             names.Add(SuccessStatusType);
         return "import type { " + string.Join(", ", names) + " } from \"./runtime/http-adapter\";";
@@ -130,12 +130,13 @@ internal static class RestClientEmitter
         var sb = new StringBuilder();
         var lookups = new EnumMemberLookups(model, typeNames);
         var fields = new QueryObjectFields(model);
+        var numbers = model.Serialization.Rest.NumberFormat;
 
         foreach (var resource in model.Rest)
         {
-            AppendInterface(sb, resource, typeNames);
+            AppendInterface(sb, resource, typeNames, numbers);
             AppendWideInterface(sb, resource, typeNames);
-            AppendFactory(sb, resource, typeNames, lookups, fields);
+            AppendFactory(sb, resource, typeNames, lookups, fields, numbers);
         }
 
         // The lookups the methods above call come first in the file.
@@ -159,7 +160,7 @@ internal static class RestClientEmitter
         return declarations.Append(sb).ToString();
     }
 
-    private static void AppendInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames)
+    private static void AppendInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames, NumberWireFormat numbers)
     {
         sb.Append("export interface ").Append(resource.Name).AppendLine("Client {");
         foreach (var op in Callable(resource))
@@ -168,7 +169,7 @@ internal static class RestClientEmitter
             sb.Append("    ").Append(TsSyntax.MethodSignatureName(ClientMethodName(resource, op))).Append('(');
             sb.Append(BuildParameterList(op, typeNames));
             sb.Append("): Promise<");
-            sb.Append(BuildReturnType(op, typeNames));
+            sb.Append(BuildReturnType(op, typeNames, numbers));
             sb.AppendLine(">;");
         }
         sb.AppendLine("}").AppendLine();
@@ -245,7 +246,7 @@ internal static class RestClientEmitter
     }
 
     private static void AppendFactory(
-        StringBuilder sb, RestResource resource, TypeNameResolver typeNames, EnumMemberLookups lookups, QueryObjectFields fields)
+        StringBuilder sb, RestResource resource, TypeNameResolver typeNames, EnumMemberLookups lookups, QueryObjectFields fields, NumberWireFormat numbers)
     {
         AppendOperations(sb, resource);
         foreach (var op in resource.Operations)
@@ -269,8 +270,8 @@ internal static class RestClientEmitter
                 var names = new RestMethodNames(op, RestMethodNames.HidesAdapter(op) ? adapterAlias! : RestMethodNames.FactoryAdapter);
                 sb.Append("        async ").Append(ClientMethodName(resource, op)).Append('(');
                 sb.Append(BuildParameterList(op, typeNames));
-                sb.Append("): Promise<").Append(BuildReturnType(op, typeNames)).AppendLine("> {");
-                AppendOperationBody(sb, resource, op, typeNames, names, lookups, fields);
+                sb.Append("): Promise<").Append(BuildReturnType(op, typeNames, numbers)).AppendLine("> {");
+                AppendOperationBody(sb, resource, op, typeNames, names, lookups, fields, numbers);
                 sb.AppendLine("        },");
             }
             sb.AppendLine("    };");
@@ -422,7 +423,7 @@ internal static class RestClientEmitter
 
     private static void AppendOperationBody(
         StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, EnumMemberLookups lookups,
-        QueryObjectFields fields)
+        QueryObjectFields fields, NumberWireFormat numbers)
     {
         var formObjects = op.Parameters.Where(p => p is { MembersInForm: true, QueryMembers.Count: > 0 }).ToList();
 
@@ -495,7 +496,7 @@ internal static class RestClientEmitter
         sb.AppendLine("            });");
 
         // Every method returns a result (#292): the arms its operation declares and the catch-all arm.
-        AppendMultiStatusSwitch(sb, op, typeNames, names);
+        AppendMultiStatusSwitch(sb, op, typeNames, names, numbers);
     }
 
     /// <summary>
@@ -661,15 +662,15 @@ internal static class RestClientEmitter
     ///   <item>Any other body has to be there.</item>
     /// </list>
     /// </summary>
-    private static string ParsedBody(RestResponse resp, string text, TypeNameResolver typeNames, RestMethodNames names)
+    private static string ParsedBody(RestResponse resp, string text, TypeNameResolver typeNames, RestMethodNames names, NumberWireFormat numbers)
     {
         if (IsStringArm(resp))
             return $"{(resp.IsBodyNullable ? "stringBodyOrNull" : "stringBody")}({names.Response}, {text})";
         if (resp.IsBodyNullable)
-            return $"JSON.parse({text} || \"null\") as {SuccessBodyType(resp, typeNames)}";
+            return $"JSON.parse({text} || \"null\") as {SuccessBodyType(resp, typeNames, numbers)}";
         return resp.IsBodyOptional
-            ? $"JSON.parse({text}) as {BodyTypeExpression(resp, typeNames)}"
-            : $"jsonBody<{BodyTypeExpression(resp, typeNames)}>({names.Response}, {text})";
+            ? $"JSON.parse({text}) as {BodyTypeExpression(resp, typeNames, numbers)}"
+            : $"jsonBody<{BodyTypeExpression(resp, typeNames, numbers)}>({names.Response}, {text})";
     }
 
     /// <summary>A success arm whose JSON body has to be there, which <c>jsonBody</c> reads.</summary>
@@ -677,8 +678,8 @@ internal static class RestClientEmitter
         => resp.StatusCode is >= 200 and < 300 && resp.BodyTypes.Count > 0 && !IsBinary(resp) && !IsStringArm(resp) && !resp.IsBodyOptional && !resp.IsBodyNullable && resp.Forms is null && !ReadsUntyped(resp);
 
     /// <summary>The type of a success arm's body: with <c>null</c> where the body may be null (#246).</summary>
-    private static string SuccessBodyType(RestResponse resp, TypeNameResolver typeNames)
-        => BodyTypeExpression(resp, typeNames) + (resp.IsBodyNullable && resp.StatusCode is >= 200 and < 300 && !IsBinary(resp) ? " | null" : "");
+    private static string SuccessBodyType(RestResponse resp, TypeNameResolver typeNames, NumberWireFormat numbers)
+        => BodyTypeExpression(resp, typeNames, numbers) + (resp.IsBodyNullable && resp.StatusCode is >= 200 and < 300 && !IsBinary(resp) ? " | null" : "");
 
     /// <summary>
     /// Whether a 204 is the null of this arm (#246): MVC answers a null value with 204 whatever
@@ -688,14 +689,14 @@ internal static class RestClientEmitter
     private static bool AnswersNullWith204(RestResponse resp, RestOperation op)
         => resp.IsBodyNullable && resp.StatusCode == 200 && resp.BodyTypes.Count > 0 && !IsBinary(resp) && op.Responses.All(r => r.StatusCode != 204);
 
-    private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames, RestMethodNames names)
+    private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, NumberWireFormat numbers)
     {
         var response = names.Response;
         // Each arm reads the body at most once, with the reader it needs (ADR 0026).
         sb.AppendLine($"            switch ({response}.status) {{");
         foreach (var resp in op.Responses.Where(r => !r.TakesAnySuccessStatus))
         {
-            sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, op, typeNames, names, resp.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture))).AppendLine();
+            sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, op, typeNames, names, numbers, resp.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture))).AppendLine();
             // A null the server answers with 204 is the null of the arm that may be null (#246).
             if (AnswersNullWith204(resp, op))
                 sb.Append($"                case 204: discardBody({response}); return {{ status: ").Append(resp.StatusCode).AppendLine(", body: null };");
@@ -706,7 +707,7 @@ internal static class RestClientEmitter
         if (op.Responses.FirstOrDefault(r => r.TakesAnySuccessStatus) is { } anySuccess)
         {
             // The statement may be several, which the if has to hold as one block.
-            var statement = ArmStatement(anySuccess, op, typeNames, names, $"{response}.status");
+            var statement = ArmStatement(anySuccess, op, typeNames, names, numbers, $"{response}.status");
             sb.Append($" if (isSuccessStatus({response}.status)) ").Append(statement.StartsWith('{') ? statement : "{ " + statement + " }");
         }
         // The catch-all arm (ADR 0020): the text, and the parsed JSON when the response is JSON (#195).
@@ -716,7 +717,7 @@ internal static class RestClientEmitter
 
     // The statement of one arm. status is the arm's status as the statement writes it: a number,
     // or the response's status where the arm takes several (ADR 0040).
-    private static string ArmStatement(RestResponse resp, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, string status)
+    private static string ArmStatement(RestResponse resp, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, NumberWireFormat numbers, string status)
     {
         var (response, text, body) = (names.Response, names.Text, names.ErrorBody);
         // An arm without a body reads none: a body the server sends all the same (the
@@ -728,7 +729,7 @@ internal static class RestClientEmitter
             return FormsStatement(resp, forms, typeNames, names);
         if (IsBinary(resp))
             return $"return {{ status: {status}, body: fileResponse({response}) }};";
-        var type = BodyTypeExpression(resp, typeNames);
+        var type = BodyTypeExpression(resp, typeNames, numbers);
         // An error arm (ADR 0027) has a body only when the response carries the declared JSON (#151).
         // A string of an error arm is the text or a JSON string, as the content type says (#232).
         // A body of a type nobody declares (#241, #267), on a success or an error status: read by
@@ -743,8 +744,8 @@ internal static class RestClientEmitter
             return $"{{ const {body} = await {(HasStringBody(resp) ? "tryReadString(" : $"tryReadJson<{type}>(")}{response}); return {body} === undefined ? {{ status: {status} }} : {{ status: {status}, body: {body} }}; }}";
         // An optional body (ADR 0017) is parsed only when the response actually has one.
         return resp.IsBodyOptional
-            ? $"{{ const {text} = await {ReadText(resp, names)}; return {text} ? {{ status: {status}, body: {ParsedBody(resp, text, typeNames, names)} }} : {{ status: {status} }}; }}"
-            : $"return {{ status: {status}, body: {ParsedBody(resp, $"await {ReadText(resp, names)}", typeNames, names)} }};";
+            ? $"{{ const {text} = await {ReadText(resp, names)}; return {text} ? {{ status: {status}, body: {ParsedBody(resp, text, typeNames, names, numbers)} }} : {{ status: {status} }}; }}"
+            : $"return {{ status: {status}, body: {ParsedBody(resp, $"await {ReadText(resp, names)}", typeNames, names, numbers)} }};";
     }
 
     /// <summary>
@@ -1123,12 +1124,15 @@ internal static class RestClientEmitter
     /// What every method returns (#292): the union of its operation's arms and the catch-all arm,
     /// each named by the runtime's type of its shape.
     /// </summary>
-    private static string BuildReturnType(RestOperation op, TypeNameResolver typeNames)
-        => string.Join(" | ", Arms(op, typeNames).Select(a => a.Type));
+    private static string BuildReturnType(RestOperation op, TypeNameResolver typeNames, NumberWireFormat numbers)
+        => string.Join(" | ", Arms(op, typeNames, numbers).Select(a => a.Type));
 
-    /// <summary>The body's type; several merged bodies (ADR 0017) become a union.</summary>
-    private static string BodyTypeExpression(RestResponse response, TypeNameResolver typeNames)
-        => IsBinary(response) ? "FileResponse" : string.Join(" | ", response.BodyTypes.Select(t => TypeRenderer.Render(t, typeNames)));
+    /// <summary>
+    /// The body's type; several merged bodies (ADR 0017) become a union. Its numbers are as the
+    /// REST options write them (ADR 0042): <paramref name="numbers"/>.
+    /// </summary>
+    private static string BodyTypeExpression(RestResponse response, TypeNameResolver typeNames, NumberWireFormat numbers)
+        => IsBinary(response) ? "FileResponse" : string.Join(" | ", response.BodyTypes.Select(t => TypeRenderer.Render(t, typeNames, numbers: NumberKinds.For(t, numbers))));
 
     /// <summary>
     /// The arms of an operation's result, each as the runtime's type of its shape (#292) and
@@ -1136,7 +1140,7 @@ internal static class RestClientEmitter
     /// before: a status that has several forms is one arm per form (ADR 0038), a body that may be
     /// missing is optional, and the catch-all arm (ADR 0020) comes last.
     /// </summary>
-    private static IEnumerable<(string Name, string Type)> Arms(RestOperation op, TypeNameResolver typeNames)
+    private static IEnumerable<(string Name, string Type)> Arms(RestOperation op, TypeNameResolver typeNames, NumberWireFormat numbers)
     {
         foreach (var resp in op.Responses)
         {
@@ -1167,7 +1171,7 @@ internal static class RestClientEmitter
             else
             {
                 var arm = resp.IsBodyOptional || IsLenientErrorArm(resp) ? OptionalBodyArm : BodyArm;
-                yield return (arm, $"{arm}<{status}, {SuccessBodyType(resp, typeNames)}>");
+                yield return (arm, $"{arm}<{status}, {SuccessBodyType(resp, typeNames, numbers)}>");
             }
         }
         // Catch-all (ADR 0020): its `status: number` overlaps every declared status, so checking

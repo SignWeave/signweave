@@ -39,7 +39,7 @@ await customers.replace(2, { id: 2, name: "new" });            // nothing to mak
 - **A type you included explicitly** (`[ClientInclude]`, an `include` entry by name) and that no generated method uses counts as sent and received: nothing says how you use it, so it gets an `Input` type when the two shapes differ.
 - **A base class nothing names** has no interface: its members are in the interfaces of the types derived from it.
 - **A property a constructor binds is read:** for a positional record, and for a derived class whose constructor passes it on to its base.
-- **`<Name>Input` is a name like any other.** If your backend has a type of that name, generation fails with a [name collision](configuration.md#name-collisions); rename one of the two with `[ClientRename]`. A rename of the type renames its `Input` type too.
+- **`<Name>Input` may already be taken.** If your backend has a type of that name, that type keeps it, and the request shape gets a `_` behind it: `MoneyInput_` for `Money`. Another `_` is added until the name is free. The names come out the same on every run. To get a name of your choice, rename the type with `[ClientRename]`; a rename of the type renames its `Input` type too.
 
 ## Optional fields
 

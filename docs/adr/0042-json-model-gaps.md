@@ -20,6 +20,35 @@ The behaviour below was measured with a throwaway ASP.NET Core backend on .NET 8
 
 ## Decision
 
+### 1. Numbers as strings
+
+What the serializer does (`NumberHandlingRoundTripTests.What_The_Serializer_Writes_And_Reads`, and the throwaway backend), the same on .NET 8 and 10:
+
+| Declaration | Written | Read |
+|---|---|---|
+| `[JsonNumberHandling(WriteAsString)]` on a property | `"7"`; in a list `["1","2"]`, in a dictionary `{"k":"1"}`; a `double` NaN as `"NaN"` | a number. A string is refused, also under the web defaults: the attribute replaces the options for its property |
+| `[JsonNumberHandling(AllowNamedFloatingPointLiterals)]` on a `double` | `"NaN"`, `"Infinity"`, `"-Infinity"`; any other value as a number | a number or a name; a number in a string is refused |
+| `AllowReadingFromString`, the web default of MVC and of the HTTP JSON options | a number | a number or a string |
+| `[JsonNumberHandling]` on a class | every number and list of numbers of the class, inherited members too; not a member with an attribute of its own (`Strict`), not the members of another type it holds | |
+| a class derived from one with the attribute | plain numbers: the attribute is not inherited | |
+| `NumberHandling = WriteAsString` in the options | every number, also `ProblemDetails.status` and an `int` body | a number; a string is refused (the web default is replaced) |
+| the hubs | `Strict` by default; `AddJsonProtocol` options as above | |
+| the attribute on an enum, a string or an object | the serializer refuses the type (`InvalidOperationException`) | |
+
+The decision:
+
+- **The model says how a number is written** (IR addition): `JsonContext.NumberFormat` and `FieldShape.NumberFormat`, of the flags enum `NumberWireFormat` (`String`, `NamedFloatingPointLiterals`). Only the flags that change what is written count. `AllowReadingFromString` changes nothing, so the web default changes no type. A field gets a format only where its type holds a number; named literals only where it holds a `float` or `double`. The order is the serializer's: the property's attribute, else the record's, else the options.
+- **The options are read** for REST, the HTTP JSON options and the hubs: members of `JsonNumberHandling`, joined with `|`. Anything else is reported with `SW1004`, and numbers are then taken as plain numbers, the default.
+- **The type-level attribute is not inherited.** A derived record repeats a base member whose numbers it writes differently. That is the same mechanism ADR 0033 uses for members it reads differently.
+- **TypeScript:** where the client receives a number the server writes as a string, the type is `` `${number}` ``. A `float` or `double` with either flag also has `"NaN" | "Infinity" | "-Infinity"`. Where the client sends, the type stays `number`, which the server always reads. So a type with such a field that is sent and received has two shapes (`Reading`, `ReadingInput`). A response body, a hub result and an event parameter follow the options of their side.
+- **.NET:** the client's options get `NumberHandling`: `AllowReadingFromString | AllowNamedFloatingPointLiterals` where the server writes strings, `AllowNamedFloatingPointLiterals` where it writes names. The REST options and the hub protocol each follow their own side. A record property whose numbers the options do not cover gets `[property: JsonNumberHandling(…)]` with every flag it needs, because the attribute replaces the options. The client still writes plain numbers.
+- **REST and the hubs can differ.** `NumberFormat` is one of the facts ADR 0036 compares. In the TypeScript family a type has one form for both sides, so where its numbers differ, the hub member is left out with `SW3022`. The .NET client needs no warning: each side's options read what that side writes, and a member's own attribute is the same on both sides (`NumberHandlingRoundTripTests.A_Type_REST_And_The_Hubs_Write_Differently_Round_Trips_On_Both`).
+- **`IResult` responses use the HTTP JSON options** (measured on .NET 8 and 10): `IResult`, `TypedResults`, `Results<…>` and `Results.Json` in a controller. `ActionResult<T>` uses the MVC options. `TypedResults.Problem` uses the MVC options when `AddProblemDetails` is registered, else the HTTP options. The client is typed with the MVC options, as for names and enums (ADR 0025), and `SW1002` names a difference in how numbers are written.
+- **A class-level attribute and the runtime type.** MVC writes the runtime type of a value. A class derived from one with `[JsonNumberHandling]` does not inherit it, so it writes plain numbers, even where the action declares the base. The generator sees only the declared type and cannot know this.
+- **`` `${number}` `` is text.** `Number(x)` turns it into a JavaScript number, which loses precision beyond 2^53 for a `long` or `ulong` and beyond about 15 digits for a `decimal`. Where that matters, use `BigInt(x)` or a decimal library.
+- **Decided here: `` `${number}` ``, not `string`.** It says that the text is a number. It accepts every text the server writes for a number. Names are added for `WriteAsString` alone because the serializer writes `"NaN"` even without the named-literals flag (measured).
+- **Not modelled:** a status with several bodies (ADR 0038) tests its forms with plain types. A field of a type parameter (`T Value`) in a class with the attribute stays plain.
+
 ### 2. Fields and `[JsonInclude]`
 
 What the serializer does (`JsonFieldRoundTripTests.What_The_Serializer_Writes_And_Reads`, and the throwaway backend), the same on .NET 8 and 10:
@@ -110,6 +139,11 @@ The decision:
 - **A resolver with modifiers** in the JSON options (`new DefaultJsonTypeInfoResolver { Modifiers = { … } }`, `….WithAddedModifier(…)`) can make any type polymorphic, or rename and drop members, at run time. What it does is not read. It is reported with `SW1004`, whose meaning grows to cover it.
 
 ## Consequences
+
+- **Breaking, TypeScript:** a received number that the server writes as a string is `` `${number}` `` now, not `number`. A `double` the server may write as a name also has the names. Code that calculates with such a member converts it first (`Number(reading.count)`, or `BigInt` for a large `long`). A type with such a field that is sent and received gets an `Input` type. Where a type of the backend already has that name, the `Input` type gets a `_` behind it (`MoneyInput_`); before, generation failed (ADR 0033).
+- **Breaking, TypeScript:** a hub method or event whose type REST and the hubs write with different numbers is left out with `SW3022`. Before, it was typed with REST's numbers. To get it back, configure both sides alike, or give the hub member a type of its own.
+- **.NET:** the client could not read these strings before; it threw a `JsonException`. Now its options or a property attribute read them. Nothing that worked changes.
+- `JsonContext.NumberFormat`, `FieldShape.NumberFormat`, `NumberWireFormat` and `NumberKinds` are new. `SW1004` also covers a `NumberHandling` that cannot be read, and `SW1002` a `NumberHandling` of the HTTP JSON options that differs.
 
 - **Breaking, every target:** a type with a field that has `[JsonInclude]`, with public fields under `IncludeFields = true`, or with a non-public property that has `[JsonInclude]`, gains those members. A TypeScript object literal of the request type needs the new required members; a .NET record has more constructor parameters. A call with a query or form parameter that compiled before still compiles. In TypeScript the parameter's type leaves those members out, also in an object inside it. A .NET record that is also a query object or a form object gets them as init properties, and so do its bases.
 - `JsonContext.IncludeFields` and `JsonContext.IgnoreReadOnlyFields` are new; `SW1004` also covers these settings and `IgnoreReadOnlyProperties` where they are no constant. `SW3022` also leaves out a hub member of the .NET client, where REST and the hubs put other members on the wire.

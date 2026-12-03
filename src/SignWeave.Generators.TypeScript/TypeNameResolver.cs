@@ -18,7 +18,7 @@ namespace SignWeave.Generators.TypeScript;
 internal sealed class TypeNameResolver
 {
     /// <summary>What the request shape of a type with two shapes has behind its name.</summary>
-    public const string RequestSuffix = "Input";
+    public const string RequestSuffix = TypeShapes.RequestSuffix;
 
     /// <summary>
     /// The globals the code of <c>rest-client.ts</c> and <c>hub-client.ts</c> itself uses, as a
@@ -128,9 +128,10 @@ internal sealed class TypeNameResolver
         => _names.TryGetValue(id, out var name) ? name : Naming.TypeIdToTsName(id);
 
     /// <summary>
-    /// The identifier a position of <paramref name="direction"/> names the type by: the name
-    /// with <see cref="RequestSuffix"/> where the type is sent and has two shapes, else the name.
+    /// The identifier a position of <paramref name="direction"/> names the type by: the name of
+    /// its request shape where the type is sent and has two shapes (<see cref="TypeShapes.RequestName"/>),
+    /// else the name.
     /// </summary>
     public string Resolve(TypeId id, TypeDirections direction)
-        => Aliased(direction == TypeDirections.Sent && Shapes.HasTwoShapes(id) ? Name(id) + RequestSuffix : Name(id));
+        => Aliased(direction == TypeDirections.Sent && Shapes.HasTwoShapes(id) ? Shapes.RequestName(id) : Name(id));
 }

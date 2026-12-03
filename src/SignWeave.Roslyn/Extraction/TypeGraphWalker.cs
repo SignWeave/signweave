@@ -54,7 +54,7 @@ internal static class TypeGraphWalker
                     break;
 
                 case TypeKind.Class or TypeKind.Struct when current.IsRecord || current.TypeKind is TypeKind.Class or TypeKind.Struct:
-                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, own, serialization.Rest.DefaultIgnoreCondition, serialization.Rest.PropertyNaming, JsonMemberOptions.Of(serialization.Rest));
+                    BuildRecordAndUnion(current, id, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, own, serialization.Rest.DefaultIgnoreCondition, serialization.Rest.PropertyNaming, JsonMemberOptions.Of(serialization.Rest), serialization.Rest.NumberFormat);
                     break;
             }
 
@@ -85,7 +85,8 @@ internal static class TypeGraphWalker
         ICollection<SignWeaveDiagnostic>? warnings,
         IgnoreCondition ignoreCondition,
         NamingConvention propertyNaming,
-        JsonMemberOptions members)
+        JsonMemberOptions members,
+        NumberWireFormat numbers)
     {
         // Apply filter: skip excluded types entirely.
         var decision = filter.Resolve(type);
@@ -97,7 +98,7 @@ internal static class TypeGraphWalker
         foreach (var element in TypeRefBuilder.CollectionClassElements(type))
             EnqueueReachableNamedTypes(element, queue, seenSymbols, compilation, ownedAssemblies);
 
-        var fields = BuildOwnFields(type, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members);
+        var fields = BuildOwnFields(type, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members, numbers);
 
         // Base record reference. A base the client can express as a named type becomes BaseType.
         // A base it can't — excluded for this target, or generic (BaseType carries no type
@@ -134,7 +135,7 @@ internal static class TypeGraphWalker
                 break;
             }
 
-            flattenedLevels.Add(BuildOwnFields(baseRecord, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members));
+            flattenedLevels.Add(BuildOwnFields(baseRecord, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members, numbers));
             extensionData ??= ExtensionDataMembers(baseRecord).FirstOrDefault();
         }
 
@@ -144,7 +145,7 @@ internal static class TypeGraphWalker
         // facts; adapters let a record's field win over a base's field of the same name.
         var redeclared = namedBase is null || WellKnownTypes.Contains(namedBase)
             ? []
-            : RedeclaredFields(type, namedBase, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members);
+            : RedeclaredFields(type, namedBase, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members, numbers);
 
         var additionalProperties = ResolveAdditionalProperties(type, extensionData, namedBase, warnings);
 
@@ -368,7 +369,8 @@ internal static class TypeGraphWalker
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
         ICollection<SignWeaveDiagnostic>? warnings,
         IgnoreCondition ignoreCondition,
-        JsonMemberOptions members)
+        JsonMemberOptions members,
+        NumberWireFormat numbers)
     {
         var fields = new List<FieldShape>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -399,10 +401,18 @@ internal static class TypeGraphWalker
                     continue;
 
                 var held = JsonMemberAccess.Of(member, holder, members);
-                if (held is (false, false) || JsonMemberAccess.Of(member, type, members) == held)
+                if (held is (false, false))
                     continue;
+                // So is one whose numbers a [JsonNumberHandling] on a type writes otherwise for this
+                // type than for the holder: the attribute is not inherited (ADR 0042).
+                var memberType = TypeRefBuilder.BuildJson(member.Type, registry);
+                if (JsonMemberAccess.Of(member, type, members) == held
+                    && JsonNumberFormat.Of(member, memberType, type, numbers) == JsonNumberFormat.Of(member, memberType, holder, numbers))
+                {
+                    continue;
+                }
 
-                fields.Add(BuildFieldShape(member, current, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members));
+                fields.Add(BuildFieldShape(member, current, type, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members, numbers));
             }
         }
 
@@ -431,7 +441,8 @@ internal static class TypeGraphWalker
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
         ICollection<SignWeaveDiagnostic>? warnings,
         IgnoreCondition ignoreCondition,
-        JsonMemberOptions members)
+        JsonMemberOptions members,
+        NumberWireFormat numbers)
     {
         var fields = new List<FieldShape>();
         foreach (var symbol in type.GetMembers())
@@ -439,7 +450,7 @@ internal static class TypeGraphWalker
             if (symbol is IFieldSymbol field)
             {
                 if (JsonMemberAccess.Of(field, deserialized, members) is not (false, false))
-                    fields.Add(BuildFieldShape(field, type, deserialized, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings, ignoreCondition, members));
+                    fields.Add(BuildFieldShape(field, type, deserialized, registry, queue, seenSymbols, compilation, ownedAssemblies, warnings, ignoreCondition, members, numbers));
                 continue;
             }
 
@@ -458,7 +469,7 @@ internal static class TypeGraphWalker
             if (JsonMemberAccess.Of(member, deserialized, members) is (false, false))
                 continue;
 
-            fields.Add(BuildFieldShape(member, type, deserialized, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members));
+            fields.Add(BuildFieldShape(member, type, deserialized, registry, queue, seenSymbols, compilation, filter, ownedAssemblies, warnings, ignoreCondition, members, numbers));
         }
 
         return fields;
@@ -481,7 +492,8 @@ internal static class TypeGraphWalker
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
         ICollection<SignWeaveDiagnostic>? warnings,
         IgnoreCondition ignoreCondition,
-        JsonMemberOptions members)
+        JsonMemberOptions members,
+        NumberWireFormat numbers)
     {
         EnqueueReachableNamedTypes(field.Type, queue, seenSymbols, compilation, ownedAssemblies);
         var access = JsonMemberAccess.Of(field, deserialized, members);
@@ -511,11 +523,13 @@ internal static class TypeGraphWalker
             .FirstOrDefault(v => v is not null);
 
         var isNullable = NullabilityAnalyzer.IsNullable(field);
+        var typeRef = TypeRefBuilder.BuildJson(field.Type, registry);
         return new FieldShape
         {
             Name = field.Name,
-            Type = TypeRefBuilder.BuildJson(field.Type, registry),
+            Type = typeRef,
             EnumWireFormat = enumFormat,
+            NumberFormat = JsonNumberFormat.Of(field, typeRef, deserialized, numbers),
             IsNullable = isNullable,
             IsRequired = NullabilityAnalyzer.IsRequired(field),
             IsExplicitlyRequired = NullabilityAnalyzer.IsExplicitlyRequired(field),
@@ -578,7 +592,8 @@ internal static class TypeGraphWalker
         IReadOnlySet<IAssemblySymbol>? ownedAssemblies,
         ICollection<SignWeaveDiagnostic>? warnings,
         IgnoreCondition ignoreCondition,
-        JsonMemberOptions members)
+        JsonMemberOptions members,
+        NumberWireFormat numbers)
     {
         var typeRef = TypeRefBuilder.BuildJson(prop.Type, registry);
         var access = JsonMemberAccess.Of(prop, deserialized, members);
@@ -668,6 +683,7 @@ internal static class TypeGraphWalker
             ClientName = clientName,
             Type = typeRef,
             EnumWireFormat = enumFormat,
+            NumberFormat = JsonNumberFormat.Of(prop, typeRef, deserialized, numbers),
             IsNullable = NullabilityAnalyzer.IsNullable(prop),
             IsRequired = NullabilityAnalyzer.IsRequired(prop, containingType),
             IsExplicitlyRequired = NullabilityAnalyzer.IsExplicitlyRequired(prop),

@@ -134,8 +134,11 @@ internal static class RestClientEmitter
     {
         var propertyPolicyExpr = NamingPolicies.Expression(model.Serialization.Rest.PropertyNaming, rootNamespace);
         var enumPolicyExpr = NamingPolicies.Expression(model.Serialization.Rest.DefaultEnumNaming, rootNamespace);
+        // Numbers the server writes as strings or names (ADR 0042).
+        var numbers = NumberHandlings.Expression(model.Serialization.Rest.NumberFormat);
         var useDefaultsHelper = propertyPolicyExpr != "null"
-            || model.Serialization.Rest.StringEnumsEnabled;
+            || model.Serialization.Rest.StringEnumsEnabled
+            || numbers is not null;
 
         sb.Append("public sealed class ").Append(ClassName(resource)).Append(" : I").Append(resource.Name).AppendLine("Client");
         sb.AppendLine("{");
@@ -178,6 +181,8 @@ internal static class RestClientEmitter
             sb.AppendLine("        var o = new global::System.Text.Json.JsonSerializerOptions");
             sb.AppendLine("        {");
             sb.Append("            PropertyNamingPolicy = ").Append(propertyPolicyExpr).AppendLine(",");
+            if (numbers is not null)
+                sb.Append("            NumberHandling = ").Append(numbers).AppendLine(",");
             sb.AppendLine("        };");
             if (model.Serialization.Rest.StringEnumsEnabled)
                 sb.Append("        o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(").Append(enumPolicyExpr).AppendLine("));");

@@ -321,7 +321,7 @@ public static class SymbolExtractor
             globalArmTypes.Select(registry.GetOrCreateId), warnings);
 
         // Well-known framework types (ProblemDetails, …) enter the model only once referenced (ADR 0016).
-        WellKnownTypes.RegisterReferenced(registry, filter, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub));
+        WellKnownTypes.RegisterReferenced(registry, filter, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub), serialization.Rest.NumberFormat);
 
         // A type only hubs use follows the hubs' JSON options (#62, ADR 0036).
         surfaces.Apply(restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub), globalArmTypes.Select(registry.GetOrCreateId), warnings);

@@ -168,6 +168,7 @@ internal static class ContractsEmitter
     {
         // A record only hubs use is named with the hubs' policy (ADR 0036).
         var propertyNaming = model.Serialization.Of(record).PropertyNaming;
+        var optionsNumbers = model.Serialization.Of(record).NumberFormat;
         DocComment.Append(sb, record.XmlDoc, indent: "");
         // The summaries of the properties go here, as <param> entries (#165), once the parameters are known.
         var parameterDocsAt = sb.Length;
@@ -254,7 +255,7 @@ internal static class ContractsEmitter
         // A collection the client refuses empty says so where the caller sees it (#275).
         DocComment.InsertParameters(sb, parameterDocsAt, parameters.Select(p => (FieldNames.Of(p.Field), nonEmpty.Contains((record.Id.Value, p.Field.Name)) ? WithNonEmptyNote(p.Field.XmlDoc) : p.Field.XmlDoc)).ToList(), indent: "");
         var allParameters = parameters
-            .Select((p, index) => RenderRecordParameter(p.Field, typeNames, ownedIds, p.Forwarded, propertyNaming, model, index >= firstWithDefault ? p.Default : null))
+            .Select((p, index) => RenderRecordParameter(p.Field, typeNames, ownedIds, p.Forwarded, propertyNaming, optionsNumbers, model, index >= firstWithDefault ? p.Default : null))
             .ToList();
         if (allParameters.Count > 0)
         {
@@ -288,7 +289,7 @@ internal static class ContractsEmitter
         {
             DocComment.Append(sb, field.IsExplicitlyRequired ? WithRequiredInBodyNote(field.XmlDoc) : field.XmlDoc, indent: "    ");
             sb.Append("    ").AppendLine(RenderRecordParameter(
-                field with { IsNullable = true }, typeNames, ownedIds, forwarded: false, propertyNaming, model,
+                field with { IsNullable = true }, typeNames, ownedIds, forwarded: false, propertyNaming, optionsNumbers, model,
                 new RecordDefaults.Default("null", IsLeftOutWhenNull: true), asInitProperty: true));
         }
 
@@ -348,8 +349,8 @@ internal static class ContractsEmitter
     };
 
     private static string RenderRecordParameter(
-        FieldShape field, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, bool forwarded, NamingConvention propertyNaming, Model model,
-        RecordDefaults.Default? @default = null, bool asInitProperty = false)
+        FieldShape field, TypeNameResolver typeNames, HashSet<TypeId> ownedIds, bool forwarded, NamingConvention propertyNaming, NumberWireFormat optionsNumbers,
+        Model model, RecordDefaults.Default? @default = null, bool asInitProperty = false)
     {
         // The attributes of a parameter go to the property it declares; an init property has its own.
         var target = asInitProperty ? "" : "property: ";
@@ -387,7 +388,13 @@ internal static class ContractsEmitter
             ? $"[{target}global::System.Text.Json.Serialization.JsonIgnore(Condition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] "
             : "";
 
-        var attributes = $"{propertyName}{leftOutWhenNull}{enumConverter}";
+        // A [JsonNumberHandling] on the server's property or type makes it write this member's
+        // numbers as strings or names where the options do not (ADR 0042): the client reads them so.
+        var numberHandling = !forwarded && NumberHandlings.PropertyExpression(field.NumberFormat, optionsNumbers) is { } flags
+            ? $"[{target}global::System.Text.Json.Serialization.JsonNumberHandling({flags})] "
+            : "";
+
+        var attributes = $"{propertyName}{leftOutWhenNull}{enumConverter}{numberHandling}";
         return asInitProperty
             ? $"{attributes}public {typeExpr} {name} {{ get; init; }}"
             : $"{attributes}{typeExpr} {name}{(@default is null ? "" : " = " + @default.Expression)}";

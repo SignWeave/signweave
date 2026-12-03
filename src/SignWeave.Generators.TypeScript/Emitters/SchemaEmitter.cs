@@ -452,7 +452,9 @@ internal static class SchemaEmitter
     {
         // A wire name is whatever the backend says, not always an identifier (#210).
         var nameOut = TsSyntax.Key(Naming.FieldName(field, propertyNaming));
-        var typeExpr = EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds, direction);
+        // The server's numbers are what it writes; it always reads a JSON number (ADR 0042).
+        var numbers = direction == TypeDirections.Received ? field.NumberFormat : NumberWireFormat.Number;
+        var typeExpr = EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds, direction, numbers);
         var optional = TypeShapes.IsOptionalIn(field, direction);
         var nullSuffix = (field.IsNullable ? " | null" : "") + (optional && acceptsUndefined ? " | undefined" : "");
         return $"{nameOut}{(optional ? "?" : "")}: {typeExpr}{nullSuffix}";
