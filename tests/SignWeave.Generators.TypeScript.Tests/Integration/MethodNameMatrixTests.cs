@@ -11,7 +11,7 @@ namespace SignWeave.Generators.TypeScript.Tests.Integration;
 public sealed class MethodNameMatrixTests
 {
     private static IEnumerable<(string, string)> Plain(Model model)
-        => TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false }).Select(f => (f.RelativePath, f.Contents));
+        => TypeScriptGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false }).Select(f => (f.RelativePath, f.Contents));
 
     [TypeScriptFact]
     public void Every_Name_Compiles()

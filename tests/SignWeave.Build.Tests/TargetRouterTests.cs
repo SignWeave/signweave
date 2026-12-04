@@ -7,7 +7,7 @@ public sealed class TargetRouterTests
 {
     private static Model EmptyModel() => new()
     {
-        Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+        Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
         Types = [],
         Hubs = [],
         Rest = [],
@@ -28,7 +28,6 @@ public sealed class TargetRouterTests
         var files = TargetRouter.Route(target, EmptyModel(), new RouteOptions
         {
             SourceProjectName = "Test",
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = null,
         });
@@ -42,7 +41,6 @@ public sealed class TargetRouterTests
         var files = TargetRouter.Route("dotnet", EmptyModel(), new RouteOptions
         {
             SourceProjectName = "ShopBackend",
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Contoso.Client",
             ClientName = "Contoso",
@@ -92,7 +90,6 @@ public sealed class TargetRouterTests
         var files = TargetRouter.Route(target, model, new RouteOptions
         {
             SourceProjectName = "Test",
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RestWrappers = restWrappers,
         });
@@ -116,7 +113,6 @@ public sealed class TargetRouterTests
         var files = TargetRouter.Route(target, model, new RouteOptions
         {
             SourceProjectName = "Test",
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             TanStackQuery = tanstackQuery,
         });
@@ -132,7 +128,6 @@ public sealed class TargetRouterTests
             TargetRouter.Route("gibberish", EmptyModel(), new RouteOptions
             {
                 SourceProjectName = "Test",
-                IrVersion = "0.1.0",
                 GeneratorVersion = "0.1.0-test",
                 RootNamespace = null,
             }));

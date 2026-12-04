@@ -16,13 +16,12 @@ public sealed class HubOnlyBackendTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Feeds",
             Target = "typescript",
             Config = yaml is null ? null : ConfigLoader.Parse(yaml),
         }).Model;
-        return TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        return TypeScriptGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
     }
 
     public static TheoryData<string, string?> WithoutRest => new()

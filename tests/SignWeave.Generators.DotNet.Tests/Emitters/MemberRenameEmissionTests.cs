@@ -89,14 +89,12 @@ public sealed class MemberRenameEmissionTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(Source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "dotnet",
         });
         return (DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "MyApp.Client",
             EmitBanner = false,

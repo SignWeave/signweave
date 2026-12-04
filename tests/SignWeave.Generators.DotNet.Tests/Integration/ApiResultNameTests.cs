@@ -195,7 +195,7 @@ public sealed class ApiResultNameTests
         // generated from it and called with an answer of the test's own.
         var model = new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types = [],
             Hubs = [],
             Rest =
@@ -226,7 +226,7 @@ public sealed class ApiResultNameTests
                 SignalR = new JsonContext { PropertyNaming = NamingConvention.CamelCase, DefaultEnumNaming = NamingConvention.CamelCase, StringEnumsEnabled = true },
             },
         };
-        var files = DotNetGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", RootNamespace = "Test.Client", EmitBanner = false });
+        var files = DotNetGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", RootNamespace = "Test.Client", EmitBanner = false });
         var assembly = GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "FileResponse.cs" or "ApiResult.cs" or "Rest/RestClients.cs" || f.RelativePath.StartsWith("Internal/", StringComparison.Ordinal)));
         var type = assembly.GetTypes().Single(t => t.IsClass && t.Name == "ItemsClient");
         using var http = new HttpClient(new Answer((HttpStatusCode)status)) { BaseAddress = new Uri("http://localhost/") };

@@ -18,14 +18,12 @@ public sealed class RequestResponseShapeTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(ShapesBackend.Source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Shapes",
             Target = "dotnet",
         });
         return DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Shapes.Client",
             EmitBanner = false,

@@ -24,9 +24,6 @@ public sealed record Model
 /// </summary>
 public sealed record ModelHeader
 {
-    /// <summary>Semver of the IR schema used by this model.</summary>
-    public required string IrVersion { get; init; }
-
     /// <summary>Version of the SignWeave tool that produced this model.</summary>
     public required string GeneratorVersion { get; init; }
 

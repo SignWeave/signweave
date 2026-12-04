@@ -16,13 +16,12 @@ public sealed class SuccessFormsTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.SuccessForms), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "react",
             Config = TestConfig.WithoutValidationArm(),
         }).Model;
-        var files = ReactGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = ReactGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         const string Consumer = """
             import { useEffect } from "react";
             import { createBackendClient } from "./client";
@@ -52,13 +51,12 @@ public sealed class SuccessFormsTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.MixedUntyped), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "react",
             Config = TestConfig.WithoutValidationArm(),
         }).Model;
-        var files = ReactGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = ReactGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         const string Consumer = """
             import { useEffect } from "react";
             import { useMixedClient } from "./hooks/useMixedClient";
@@ -82,13 +80,12 @@ public sealed class SuccessFormsTests
         // #321: [ProducesResponseType(200)] on IActionResult; the body is unknown, as without it.
         var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.UntypedAnnotations), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "react",
             Config = TestConfig.WithoutValidationArm(),
         }).Model;
-        var files = ReactGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = ReactGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         const string Consumer = """
             import { useEffect } from "react";
             import { useAnnotatedClient } from "./hooks/useAnnotatedClient";

@@ -18,7 +18,6 @@ internal static class HubClientEmitter
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
-        so["ir_version"] = options.IrVersion;
         so["body"] = body;
         so["schema_import"] = BuildSchemaImport(model, typeNames);
         ctx.PushGlobal(so);

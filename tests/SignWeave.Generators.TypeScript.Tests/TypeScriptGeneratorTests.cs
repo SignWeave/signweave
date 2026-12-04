@@ -14,7 +14,6 @@ public sealed class TypeScriptGeneratorTests
         {
             Header = new ModelHeader
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = "0.1.0-test",
                 SourceProjectName = "Smoke",
             },
@@ -59,7 +58,6 @@ public sealed class TypeScriptGeneratorTests
 
         var files = global::SignWeave.Generators.TypeScript.TypeScriptGenerator.Generate(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             EmitBanner = false,
         });
@@ -82,7 +80,7 @@ public sealed class TypeScriptGeneratorTests
         // #71, ADR 0024 decision 2: a REST-only consumer must not need @microsoft/signalr.
         var model = new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Smoke" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Smoke" },
             Types = [],
             Hubs = [],
             Rest = [new RestResource { Name = "Smoke", RoutePrefix = "smoke", Operations = [], Filter = FilterMetadata.Empty }],
@@ -95,7 +93,6 @@ public sealed class TypeScriptGeneratorTests
 
         var files = global::SignWeave.Generators.TypeScript.TypeScriptGenerator.Generate(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             EmitBanner = false,
         });

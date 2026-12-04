@@ -16,7 +16,6 @@ public static class ReactGenerator
     {
         var tsOptions = new TsOptions
         {
-            IrVersion = options.IrVersion,
             GeneratorVersion = options.GeneratorVersion,
             Target = "react",
             EmitBanner = options.EmitBanner,
@@ -31,7 +30,7 @@ public static class ReactGenerator
         all.AddRange(hooks);
         // The TanStack Query building blocks (ADR 0041), only with the option.
         if (options.TanStackQuery
-            && TypeScript.Emitters.QueriesEmitter.Emit(model, TypeScript.Emitters.QueriesFramework.React, options.EmitBanner, options.GeneratorVersion, options.IrVersion) is { } queries)
+            && TypeScript.Emitters.QueriesEmitter.Emit(model, TypeScript.Emitters.QueriesFramework.React, options.EmitBanner, options.GeneratorVersion) is { } queries)
         {
             all.Add(queries);
         }

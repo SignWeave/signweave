@@ -14,7 +14,7 @@ public sealed class MethodNameMatrixTests
     {
         var failures = MethodNameMatrix.Failures(
             MethodNameMatrix.Cases(MethodNameMatrix.Words),
-            model => ReactGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false }).Select(f => (f.RelativePath, f.Contents)));
+            model => ReactGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false }).Select(f => (f.RelativePath, f.Contents)));
 
         Xunit.Assert.True(failures.Count == 0, string.Join("\n", failures));
     }

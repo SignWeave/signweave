@@ -133,7 +133,6 @@ public sealed class TypeRenameEmissionTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = target,
@@ -141,7 +140,6 @@ public sealed class TypeRenameEmissionTests
 
         var files = TypeScriptGenerator.Generate(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             Target = target,
             EmitBanner = false,
@@ -153,7 +151,6 @@ public sealed class TypeRenameEmissionTests
     {
         var files = TypeScriptGenerator.Generate(BuildRenamedModel(), new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             EmitBanner = false,
         });
@@ -297,7 +294,7 @@ public sealed class TypeRenameEmissionTests
 
         return new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types = [circle, item, page, shape, shapeUnion, square, status],
             Hubs = [hub],
             Rest = [resource],

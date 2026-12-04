@@ -306,7 +306,6 @@ public sealed class ErrorBodiesRoundTripTests : IAsyncLifetime
 
         var extraction = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "ErrorBodiesBackend",
             Target = "dotnet",
@@ -314,7 +313,6 @@ public sealed class ErrorBodiesRoundTripTests : IAsyncLifetime
         Assert.DoesNotContain(extraction.Diagnostics, d => d.Code == "SW2009");
         var files = DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "ErrorBodiesBackend.Client",
             EmitBanner = false,

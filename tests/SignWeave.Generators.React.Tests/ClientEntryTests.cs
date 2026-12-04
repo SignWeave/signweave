@@ -117,13 +117,12 @@ public sealed class ClientEntryTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(HubBackends.Entry), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "react",
             Config = TestConfig.WithoutValidationArm(null),
         });
-        return ReactGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        return ReactGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
     }
 
     /// <summary>The two modes are two shapes; what compiled before the entry point compiles and means what it meant.</summary>

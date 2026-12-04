@@ -95,7 +95,6 @@ public sealed class ReservedTypeNameTests
 
         var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "typescript",
@@ -127,7 +126,6 @@ public sealed class ReservedTypeNameTests
     private static SignWeave.Core.IR.Model Extract(Microsoft.CodeAnalysis.Compilation compilation, string target)
         => SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = target,

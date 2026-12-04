@@ -55,7 +55,6 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
     private static IReadOnlyList<EmittedFile> Generate()
         => DotNetGenerator.Generate(BuildModel(), new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "UrlValues.Client",
             EmitBanner = false,
@@ -155,7 +154,7 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
 
         return new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "UrlValues" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "UrlValues" },
             Types = [kind, thing, .. namedLikeChecks],
             Hubs = [],
             Rest =

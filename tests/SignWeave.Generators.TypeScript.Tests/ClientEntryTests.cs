@@ -14,7 +14,7 @@ public sealed class ClientEntryTests
 {
     private static Model Model(string project, IReadOnlyList<RestResource> rest, IReadOnlyList<HubContract> hubs) => new()
     {
-        Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = project },
+        Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = project },
         Types = [],
         Rest = rest,
         Hubs = hubs,
@@ -37,7 +37,7 @@ public sealed class ClientEntryTests
     };
 
     private static string Entry(Model model)
-        => TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false })
+        => TypeScriptGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false })
             .Single(f => f.RelativePath == "client.ts").Contents;
 
     [Theory]
@@ -87,7 +87,7 @@ public sealed class ClientEntryTests
     [Fact]
     public void A_Model_Without_Rest_And_Hubs_Has_No_Entry_Point()
         => Assert.DoesNotContain(
-            TypeScriptGenerator.Generate(Model("Shop", [], []), new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test" }),
+            TypeScriptGenerator.Generate(Model("Shop", [], []), new GeneratorOptions { GeneratorVersion = "0.1.0-test" }),
             f => f.RelativePath == "client.ts");
 
     [TypeScriptFact]
@@ -98,7 +98,7 @@ public sealed class ClientEntryTests
                 ("both", Model("Shop", [Resource("Orders"), Resource("Delete")], [Hub("Live", null), Hub("Class", "/hubs/class")])),
                 ("rest", Model("Shop", [Resource("Orders")], [])),
                 ("hubs", Model("Shop", [], [Hub("Live", "/hubs/live")])),
-            }.SelectMany(variant => TypeScriptGenerator.Generate(variant.Item2, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test" })
+            }.SelectMany(variant => TypeScriptGenerator.Generate(variant.Item2, new GeneratorOptions { GeneratorVersion = "0.1.0-test" })
                 .Select(f => (variant.Item1 + "/" + f.RelativePath, f.Contents))),
             // A resource without operations and a hub without methods leave their factory's parameter unused.
             """{ "noUnusedParameters": false }""");

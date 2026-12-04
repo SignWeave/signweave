@@ -17,7 +17,6 @@ public sealed class KeywordNameRoundTripTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.Keywords), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "dotnet",
@@ -25,7 +24,6 @@ public sealed class KeywordNameRoundTripTests
         });
         return DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Backend.Client",
             EmitBanner = false,

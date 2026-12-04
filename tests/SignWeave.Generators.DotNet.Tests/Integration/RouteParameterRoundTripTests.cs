@@ -38,14 +38,12 @@ public sealed class RouteParameterRoundTripTests
             """);
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "dotnet",
         }).Model;
         var files = DotNetGenerator.Generate(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "MyApp.Client",
             EmitBanner = false,

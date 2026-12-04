@@ -371,7 +371,6 @@ public static class SymbolExtractor
         {
             Header = new ModelHeader
             {
-                IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
                 SourceProjectName = options.SourceProjectName,
                 ExtractedAt = DateTimeOffset.UtcNow,

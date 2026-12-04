@@ -66,7 +66,6 @@ public sealed class ControllerDiscoveryTests
 
         var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(Backend), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "dotnet",

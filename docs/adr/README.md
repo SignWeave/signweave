@@ -74,7 +74,7 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0036 — Hub payloads follow the hubs' JSON options](0036-hub-json-options.md)
 - [ADR 0037 — The TypeScript family gets one entry point, provided to Vue and React](0037-typescript-client-entry-point.md)
 - [ADR 0038 — An arm with several bodies says which one arrived](0038-response-body-forms.md)
-- [ADR 0039 — Operations are queries or mutations](0039-queries-and-mutations.md)
+- [ADR 0039 — Operations are queries or mutations](0039-queries-and-mutations.md) (the removal of the IR version in its addendum)
 - [ADR 0040 — Every TypeScript method returns a result, and the runtime takes it apart](0040-results-and-helpers-typescript.md)
 - [ADR 0041 — TanStack Query building blocks for Vue and React](0041-tanstack-query-building-blocks.md)
 - [ADR 0042 — Four gaps in the JSON model](0042-json-model-gaps.md)

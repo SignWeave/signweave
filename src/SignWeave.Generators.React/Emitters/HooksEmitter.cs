@@ -75,7 +75,6 @@ internal static class HooksEmitter
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
-        so["ir_version"] = options.IrVersion;
         so["root"] = root;
         so["no_client"] = NoClient(root);
         ctx.PushGlobal(so);

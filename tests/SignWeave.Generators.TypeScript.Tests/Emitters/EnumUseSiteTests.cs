@@ -41,7 +41,7 @@ public sealed class EnumUseSiteTests
         var record = new RecordType { Id = new TypeId("Test.Dto"), Name = "Dto", SourceKind = RecordSourceKind.Record, Fields = fields, Filter = FilterMetadata.Empty };
         var model = new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types = [Priority, Status, record],
             Hubs = [],
             Rest = [],
@@ -51,7 +51,7 @@ public sealed class EnumUseSiteTests
                 SignalR = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.CamelCase },
             },
         };
-        return SchemaEmitter.Emit(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false }).Contents;
+        return SchemaEmitter.Emit(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false }).Contents;
     }
 
     private static FieldShape Field(string name, string enumId, EnumWireFormat? format, bool nullable = false) => new()

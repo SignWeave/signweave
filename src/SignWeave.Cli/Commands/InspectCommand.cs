@@ -47,7 +47,6 @@ internal static class InspectCommand
 
             var extractions = await SymbolExtractor.ExtractFromProjectAsync(options.Project, targets.Select(target => new ExtractionOptions
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = "0.0.0",
                 SourceProjectName = Path.GetFileNameWithoutExtension(options.Project),
                 Target = target,

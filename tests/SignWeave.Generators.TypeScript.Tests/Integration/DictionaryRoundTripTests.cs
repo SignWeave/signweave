@@ -56,13 +56,12 @@ public sealed class DictionaryRoundTripTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(Backend), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "typescript",
             Config = TestConfig.WithoutValidationArm(),
         });
-        var files = TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         return (files, extraction.Diagnostics.Where(d => d.Code is "SW2005" or "SW2007").Select(d => $"{d.Code} {d.Message.Split('\'')[1]}").ToList());
     });
 

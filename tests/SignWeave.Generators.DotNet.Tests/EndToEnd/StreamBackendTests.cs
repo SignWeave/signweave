@@ -20,14 +20,12 @@ public sealed class StreamBackendTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(StreamBackend.Source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Streams",
             Target = "dotnet",
         });
         var files = DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Streams.Client",
             EmitBanner = false,

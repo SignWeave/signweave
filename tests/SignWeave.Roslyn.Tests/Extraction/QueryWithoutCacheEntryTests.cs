@@ -45,7 +45,6 @@ public sealed class QueryWithoutCacheEntryTests
         var compilation = CompilationFixture.Build(Source);
         return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "App",
             Target = target,

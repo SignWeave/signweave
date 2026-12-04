@@ -41,13 +41,12 @@ public sealed class ShapeEchoTypeCheckTests
         // The backend takes its condition as an argument, which detection cannot read.
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "ShapeEcho",
             Target = "typescript",
             Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(ConfigLoader.Parse($"serialization:\n  rest:\n    defaultIgnoreCondition: {condition}\n")),
         }).Model;
-        return TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        return TypeScriptGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
     }
 
     /// <summary>Every action, called with what the same action answered.</summary>

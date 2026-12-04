@@ -250,12 +250,11 @@ public sealed class BytesRoundTripTests
             """);
         var model = Roslyn.Extraction.SymbolExtractor.ExtractFromCompilation(compilation, new Roslyn.Extraction.ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "typescript",
         }).Model;
-        var hub = TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false })
+        var hub = TypeScriptGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false })
             .First(f => f.RelativePath == "hub-client.ts").Contents;
 
         Assert.Contains("send(data: string): Promise<string>;", hub);

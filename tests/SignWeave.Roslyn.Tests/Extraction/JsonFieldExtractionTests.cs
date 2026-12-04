@@ -52,7 +52,6 @@ public sealed class JsonFieldExtractionTests
         Assert.True(errors.Count == 0, string.Join("\n", errors));
         return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "typescript",
@@ -125,7 +124,6 @@ public sealed class JsonFieldExtractionTests
             """);
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "typescript",
@@ -174,7 +172,6 @@ public sealed class JsonFieldExtractionTests
             """);
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "dotnet",
@@ -231,7 +228,6 @@ public sealed class JsonFieldExtractionTests
             """);
         var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = target,
@@ -293,7 +289,6 @@ public sealed class JsonFieldExtractionTests
             """);
         var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "typescript",

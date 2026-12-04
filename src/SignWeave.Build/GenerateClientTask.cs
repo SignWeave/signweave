@@ -22,7 +22,6 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
     public string? Config { get; set; }
     public string? RootNamespace { get; set; }
     public string? ClientName { get; set; }
-    public string IrVersion { get; set; } = "0.1.0";
 
     /// <summary>
     /// Every file this run generated, written or left as it was, and the manifest, as full paths.
@@ -110,7 +109,6 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
 
             var extraction = SymbolExtractor.ExtractFromProjectAsync(BackendProject, new ExtractionOptions
             {
-                IrVersion = IrVersion,
                 GeneratorVersion = version,
                 SourceProjectName = sourceName,
                 Target = Target,
@@ -130,7 +128,6 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
             var files = TargetRouter.Route(adapter, extraction.Model, new RouteOptions
             {
                 SourceProjectName = sourceName,
-                IrVersion = IrVersion,
                 GeneratorVersion = version,
                 RootNamespace = rootNamespace,
                 ClientName = clientName,

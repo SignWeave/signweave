@@ -6,13 +6,13 @@ namespace SignWeave.Generators.TypeScript.Tests.Emitters;
 /// <summary>#132, ADR 0026: a form body is one `form` object, sent as a FormData without Content-Type.</summary>
 public sealed class FormUploadEmitterTests
 {
-    private static readonly GeneratorOptions Options = new() { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false };
+    private static readonly GeneratorOptions Options = new() { GeneratorVersion = "0.1.0-test", EmitBanner = false };
 
     private static string Emit(RestForm form)
     {
         var model = new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types = [new EnumType
             {
                 Id = new TypeId("Test.Kind"),

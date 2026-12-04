@@ -480,7 +480,6 @@ public sealed class ApiConventionExtractionTests
     private static ExtractionResult Run(Microsoft.CodeAnalysis.Compilation compilation, SignWeave.Config.SignWeaveConfig? config = null, bool validationArm = false)
         => SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "typescript",

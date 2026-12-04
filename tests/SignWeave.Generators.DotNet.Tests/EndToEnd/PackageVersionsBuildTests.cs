@@ -58,7 +58,7 @@ public sealed class PackageVersionsBuildTests : IDisposable
     public async Task The_Generators_Versions_Float_In_Their_Line()
     {
         await Task.Yield();
-        var project = Write(new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", RootNamespace = "Backend.Client", EmitBanner = false });
+        var project = Write(new GeneratorOptions { GeneratorVersion = "0.1.0-test", RootNamespace = "Backend.Client", EmitBanner = false });
 
         Build(project);
 
@@ -72,7 +72,7 @@ public sealed class PackageVersionsBuildTests : IDisposable
     public async Task A_Lock_File_Keeps_What_The_First_Restore_Took()
     {
         await Task.Yield();
-        var project = Write(new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", RootNamespace = "Backend.Client", EmitBanner = false });
+        var project = Write(new GeneratorOptions { GeneratorVersion = "0.1.0-test", RootNamespace = "Backend.Client", EmitBanner = false });
 
         // The reproducible build the documentation names, for the floating default.
         Build(project, "-p:RestorePackagesWithLockFile=true");
@@ -88,7 +88,6 @@ public sealed class PackageVersionsBuildTests : IDisposable
         await Task.Yield();
         var project = Write(new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Backend.Client",
             EmitBanner = false,
@@ -108,7 +107,6 @@ public sealed class PackageVersionsBuildTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "Directory.Packages.props"), DirectoryPackagesProps);
         var project = Write(new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Backend.Client",
             EmitBanner = false,
@@ -126,7 +124,7 @@ public sealed class PackageVersionsBuildTests : IDisposable
         await Task.Yield();
         Directory.CreateDirectory(_root);
         File.WriteAllText(Path.Combine(_root, "Directory.Packages.props"), DirectoryPackagesProps);
-        var project = Write(new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", RootNamespace = "Backend.Client", EmitBanner = false }, folder: "client");
+        var project = Write(new GeneratorOptions { GeneratorVersion = "0.1.0-test", RootNamespace = "Backend.Client", EmitBanner = false }, folder: "client");
 
         Build(project);
 
@@ -138,7 +136,6 @@ public sealed class PackageVersionsBuildTests : IDisposable
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(Source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "dotnet",

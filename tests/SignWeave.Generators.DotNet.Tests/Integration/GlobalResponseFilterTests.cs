@@ -130,7 +130,6 @@ public sealed class GlobalResponseFilterTests
 
         return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "GlobalResponsesBackend",
             Target = "dotnet",
@@ -161,7 +160,6 @@ public sealed class GlobalResponseFilterTests
     {
         var files = DotNetGenerator.Generate(Extracted.Value, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "GlobalResponsesBackend.Client",
             EmitBanner = false,

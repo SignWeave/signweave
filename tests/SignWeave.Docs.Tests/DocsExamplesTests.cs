@@ -116,12 +116,12 @@ public sealed class DocsExamplesTests
     private static IReadOnlyList<Generators.TypeScript.EmittedFile> GenerateTypeScript(string backend)
         => TypeScriptGenerator.Generate(
             Extract(backend, "typescript"),
-            new TypeScriptOptions { IrVersion = "0.1.0", GeneratorVersion = Version, EmitBanner = false });
+            new TypeScriptOptions { GeneratorVersion = Version, EmitBanner = false });
 
     private static IReadOnlyList<Generators.DotNet.EmittedFile> GenerateDotNet(string backend)
         => DotNetGenerator.Generate(
             Extract(backend, "dotnet"),
-            new DotNetOptions { IrVersion = "0.1.0", GeneratorVersion = Version, RootNamespace = backend + ".Client", EmitBanner = false });
+            new DotNetOptions { GeneratorVersion = Version, RootNamespace = backend + ".Client", EmitBanner = false });
 
     /// <summary>The model of an example backend, extracted from the source that is also hosted.</summary>
     private static Core.IR.Model Extract(string backend, string target)
@@ -137,7 +137,6 @@ public sealed class DocsExamplesTests
 
         var extraction = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = Version,
             SourceProjectName = backend,
             Target = target,

@@ -17,7 +17,7 @@ public sealed class DocCommentEscapingTests
     {
         var model = new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Docs" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Docs" },
             Types =
             [
                 new RecordType
@@ -81,7 +81,6 @@ public sealed class DocCommentEscapingTests
 
         return DotNetGenerator.Generate(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Docs.Client",
             EmitBanner = false,

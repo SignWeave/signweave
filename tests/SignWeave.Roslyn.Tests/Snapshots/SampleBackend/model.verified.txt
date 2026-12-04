@@ -1,6 +1,5 @@
 ﻿{
   Header: {
-    IrVersion: 0.1.0,
     GeneratorVersion: 0.1.0-test,
     SourceProjectName: SampleBackend,
     ExtractedAt: DateTimeOffset_1

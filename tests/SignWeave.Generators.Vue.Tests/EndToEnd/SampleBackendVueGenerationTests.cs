@@ -27,7 +27,6 @@ public sealed class SampleBackendVueGenerationTests
 
         var extraction = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "SampleBackend",
             Target = "vue",
@@ -35,7 +34,6 @@ public sealed class SampleBackendVueGenerationTests
 
         return VueGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             EmitBanner = false,
         });

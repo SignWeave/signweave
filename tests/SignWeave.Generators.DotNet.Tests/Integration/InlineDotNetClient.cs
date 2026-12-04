@@ -69,7 +69,6 @@ internal sealed class InlineDotNetClient
             config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(config);
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "dotnet",
@@ -77,7 +76,6 @@ internal sealed class InlineDotNetClient
         });
         var files = DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = rootNamespace,
             EmitBanner = false,

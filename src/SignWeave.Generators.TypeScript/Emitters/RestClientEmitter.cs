@@ -31,7 +31,6 @@ internal static class RestClientEmitter
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
-        so["ir_version"] = options.IrVersion;
         so["body"] = body;
         so["schema_import"] = BuildSchemaImport(model, typeNames);
         so["runtime_import"] = BuildRuntimeImport(model, typeNames);
@@ -118,7 +117,6 @@ internal static class RestClientEmitter
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
-        so["ir_version"] = options.IrVersion;
         so["expect_status_name"] = RuntimeNames.ExpectStatus;
         ctx.PushGlobal(so);
 

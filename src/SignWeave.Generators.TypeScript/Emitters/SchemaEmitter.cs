@@ -27,7 +27,6 @@ internal static class SchemaEmitter
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
-        so["ir_version"] = options.IrVersion;
         so["body"] = body;
         ctx.PushGlobal(so);
 

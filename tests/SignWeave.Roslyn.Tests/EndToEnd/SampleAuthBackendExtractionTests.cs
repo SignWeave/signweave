@@ -16,7 +16,6 @@ public sealed class SampleAuthBackendExtractionTests
         var compilation = CompilationFixture.BuildFromFolder(LocateSampleAuthBackendFolder(), "SampleAuthBackend");
         return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "SampleAuthBackend",
             Target = "typescript",

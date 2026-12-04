@@ -135,7 +135,7 @@ public sealed class FileResponseRuntimeTests
     {
         var model = new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types = [],
             Hubs = [],
             // The runtime files are generated with a REST client only (#224).
@@ -146,7 +146,7 @@ public sealed class FileResponseRuntimeTests
                 SignalR = new JsonContext { PropertyNaming = NamingConvention.CamelCase, DefaultEnumNaming = NamingConvention.AsWritten },
             },
         };
-        var runtime = TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false })
+        var runtime = TypeScriptGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false })
             .Where(file => file.RelativePath.StartsWith("runtime/", StringComparison.Ordinal));
 
         var output = TypeScriptCheck.Run([.. runtime.Select(file => (file.RelativePath, file.Contents)), ("main.ts", Script)], "main.ts");

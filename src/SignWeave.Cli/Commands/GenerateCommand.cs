@@ -67,7 +67,6 @@ internal static class GenerateCommand
             // One project load for every consumer (ADR 0022).
             var extractions = await SymbolExtractor.ExtractFromProjectAsync(options.Project, jobs.Select(job => new ExtractionOptions
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = version,
                 SourceProjectName = sourceName,
                 Target = job.Name,
@@ -242,14 +241,12 @@ internal static class GenerateCommand
         {
             Adapters.TypeScript => TsGenerator.Generate(extraction.Model, new TsOptions
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = version,
                 Target = job.Name,
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             Adapters.DotNet => DotNetGenerator.Generate(extraction.Model, new DotNetOptions
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = version,
                 RootNamespace = dotnetOptions.RootNamespace ?? $"{sourceName}.Client",
                 ClientName = dotnetOptions.ClientName,
@@ -259,7 +256,6 @@ internal static class GenerateCommand
 
             Adapters.Vue => VueGen.Generate(extraction.Model, new VueOptions
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = version,
                 RestWrappers = wrapperOptions.RestWrappers,
                 TanStackQuery = wrapperOptions.TanStackQuery,
@@ -267,7 +263,6 @@ internal static class GenerateCommand
 
             Adapters.React => ReactGen.Generate(extraction.Model, new ReactOptions
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = version,
                 RestWrappers = wrapperOptions.RestWrappers,
                 TanStackQuery = wrapperOptions.TanStackQuery,

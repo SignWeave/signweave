@@ -12,7 +12,6 @@ public sealed class SampleOutputTests
     internal static IReadOnlyList<EmittedFile> Generate(Sample sample)
         => DotNetGenerator.Generate(sample.Extract("dotnet"), new GeneratorOptions
         {
-            IrVersion = Sample.IrVersion,
             GeneratorVersion = Sample.GeneratorVersion,
             RootNamespace = $"{sample.Name}.Client",
         });

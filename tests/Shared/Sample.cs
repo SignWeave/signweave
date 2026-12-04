@@ -26,7 +26,6 @@ internal sealed class Sample
     /// </summary>
     public static readonly Sample AuthBackend = new("SampleAuthBackend", "SampleAuthBackend");
 
-    public const string IrVersion = "0.1.0";
     public const string GeneratorVersion = "0.1.0-test";
 
     public static Sample Named(string name) => name switch
@@ -53,7 +52,6 @@ internal sealed class Sample
     public Model Extract(string target)
         => SymbolExtractor.ExtractFromCompilation(Compilation, new ExtractionOptions
         {
-            IrVersion = IrVersion,
             GeneratorVersion = GeneratorVersion,
             SourceProjectName = Name,
             Target = target,

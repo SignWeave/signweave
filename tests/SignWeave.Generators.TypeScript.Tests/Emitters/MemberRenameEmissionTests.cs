@@ -57,14 +57,13 @@ public sealed class MemberRenameEmissionTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(Source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "typescript",
             // Not what these tests are about: the operations keep the result their action declares.
             Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
         });
-        return (TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false }), extraction);
+        return (TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false }), extraction);
     });
 
     private static string File(string path) => Generated.Value.Files.First(f => f.RelativePath == path).Contents;

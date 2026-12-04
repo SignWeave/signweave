@@ -59,7 +59,6 @@ public sealed class ConfigRenameTests
         var yaml = $"targets:\n  - name: {name}{adapter}\n    renames:\n{renames}";
         return SymbolExtractor.ExtractFromCompilation(Compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = name,
@@ -88,7 +87,6 @@ public sealed class ConfigRenameTests
         var yaml = "targets:\n  - name: typescript\n    renames:\n" + ResolvesTheCollision + "  - name: dotnet\n";
         var ex = Assert.Throws<ExtractionException>(() => SymbolExtractor.ExtractFromCompilation(Compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "dotnet",

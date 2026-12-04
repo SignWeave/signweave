@@ -58,7 +58,6 @@ public sealed class MethodNameCompileTests
 
     private static readonly Lazy<Model> Base = new(() => SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(Source), new ExtractionOptions
     {
-        IrVersion = "0.1.0",
         GeneratorVersion = "0.1.0-test",
         SourceProjectName = "Backend",
         Target = "dotnet",
@@ -67,7 +66,6 @@ public sealed class MethodNameCompileTests
 
     private static IReadOnlyList<EmittedFile> Generate(Model model) => DotNetGenerator.Generate(model, new GeneratorOptions
     {
-        IrVersion = "0.1.0",
         GeneratorVersion = "0.1.0-test",
         RootNamespace = "Backend.Client",
         EmitBanner = false,
@@ -227,7 +225,6 @@ public sealed class MethodNameCompileTests
             }
             """), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "dotnet",

@@ -42,7 +42,6 @@ public sealed class SampleBackendCompileTests : IDisposable
 
         var extraction = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "SampleBackend",
             Target = "dotnet",
@@ -51,7 +50,6 @@ public sealed class SampleBackendCompileTests : IDisposable
         // 2. Generate the .NET client.
         var files = DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "SampleBackend.Client",
             EmitBanner = false,

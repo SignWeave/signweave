@@ -16,13 +16,12 @@ public sealed class KeywordNameTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.Keywords), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "typescript",
             Config = TestConfig.WithoutValidationArm(),
         }).Model;
-        var files = VueGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = VueGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         const string Consumer = """
             import { watch } from "vue";
             import { useeventClient } from "./composables/useeventClient";

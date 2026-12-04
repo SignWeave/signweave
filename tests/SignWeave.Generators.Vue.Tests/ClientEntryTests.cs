@@ -118,13 +118,12 @@ public sealed class ClientEntryTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(HubBackends.Entry), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "vue",
             Config = TestConfig.WithoutValidationArm(null),
         });
-        return VueGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        return VueGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
     }
 
     /// <summary>

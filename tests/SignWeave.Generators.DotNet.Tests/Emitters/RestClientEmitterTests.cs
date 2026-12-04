@@ -8,7 +8,6 @@ public sealed class RestClientEmitterTests
 {
     private static readonly GeneratorOptions DefaultOptions = new()
     {
-        IrVersion = "0.1.0",
         GeneratorVersion = "0.1.0-test",
         RootNamespace = "Test.Generated",
         EmitBanner = false,
@@ -16,7 +15,7 @@ public sealed class RestClientEmitterTests
 
     private static Model BuildModel(params RestResource[] resources) => new()
     {
-        Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+        Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
         Types = [],
         Hubs = [],
         Rest = resources,
@@ -589,7 +588,7 @@ public sealed class RestClientEmitterTests
     {
         var model = new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types = [],
             Hubs = [],
             Rest =
@@ -639,7 +638,7 @@ public sealed class RestClientEmitterTests
     {
         var model = new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types = [],
             Hubs = [],
             Rest =

@@ -12,7 +12,7 @@ public sealed class HubParameterNameTests
     [TypeScriptFact]
     public void A_Consumer_Of_A_Hub_With_Awkward_Parameter_Names_Type_Checks()
     {
-        var files = ReactGenerator.Generate(AwkwardHub.Model(), new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = ReactGenerator.Generate(AwkwardHub.Model(), new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         const string Consumer = """
             import { useEffect } from "react";
             import { useOddHub } from "./hooks/useOddHub";

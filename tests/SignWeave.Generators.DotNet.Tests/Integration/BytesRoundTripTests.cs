@@ -177,7 +177,6 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
 
             var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = "0.1.0-test",
                 SourceProjectName = "BytesEcho",
                 Target = "dotnet",
@@ -186,7 +185,6 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
             }).Model;
             var files = DotNetGenerator.Generate(model, new GeneratorOptions
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = "0.1.0-test",
                 RootNamespace = "BytesEcho.Client",
                 EmitBanner = false,

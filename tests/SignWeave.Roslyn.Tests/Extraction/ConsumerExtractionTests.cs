@@ -52,7 +52,6 @@ public sealed class ConsumerExtractionTests
         Assert.True(errors.Count == 0, string.Join("\n", errors));
         return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = consumer,
@@ -115,7 +114,6 @@ public sealed class ConsumerExtractionTests
         var config = ConfigLoader.Parse("targets:\n  - name: web\n    adapter: vue\n  - name: mod\n    adapter: dotnet\n");
         ExtractionResult Run(string consumer) => SymbolExtractor.ExtractFromCompilation(CompilationFixture.Build(source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = consumer,

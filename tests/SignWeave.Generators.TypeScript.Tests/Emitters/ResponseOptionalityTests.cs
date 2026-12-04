@@ -96,14 +96,13 @@ public sealed class ResponseOptionalityTests
         Assert.True(errors.Count == 0, string.Join("\n", errors));
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Shapes",
             Target = "typescript",
             // Not what these tests are about: the operations keep the result their action declares.
             Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
         }).Model;
-        return TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        return TypeScriptGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
     }
 
     private static string Schema(Lazy<IReadOnlyList<EmittedFile>> files) => files.Value.Single(f => f.RelativePath == "schema.ts").Contents;

@@ -18,12 +18,11 @@ public sealed class PrunedBackendTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(PrunedBackend.Source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Pruned",
             Target = "typescript",
         });
-        var files = TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         return (files, extraction);
     }
 

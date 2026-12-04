@@ -16,7 +16,6 @@ public sealed class TanStackQueryTests
     private static IReadOnlyList<TsFile> Generate(Sample sample, bool tanstackQuery)
         => ReactGenerator.Generate(sample.Extract("react"), new GeneratorOptions
         {
-            IrVersion = Sample.IrVersion,
             GeneratorVersion = Sample.GeneratorVersion,
             TanStackQuery = tanstackQuery,
         });
@@ -25,13 +24,12 @@ public sealed class TanStackQueryTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(TanStackQueryCases.Backend), new ExtractionOptions
         {
-            IrVersion = Sample.IrVersion,
             GeneratorVersion = Sample.GeneratorVersion,
             SourceProjectName = "Backend",
             Target = "react",
             Config = TestConfig.WithoutValidationArm(),
         }).Model;
-        return ReactGenerator.Generate(model, new GeneratorOptions { IrVersion = Sample.IrVersion, GeneratorVersion = Sample.GeneratorVersion, TanStackQuery = true });
+        return ReactGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = Sample.GeneratorVersion, TanStackQuery = true });
     }
 
     [Theory]

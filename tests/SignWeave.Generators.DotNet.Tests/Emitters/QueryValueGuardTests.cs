@@ -34,7 +34,6 @@ public sealed class QueryValueGuardTests
 
     private static readonly Lazy<Model> Base = new(() => SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(Backend), new ExtractionOptions
     {
-        IrVersion = "0.1.0",
         GeneratorVersion = "0.1.0-test",
         SourceProjectName = "Backend",
         Target = "dotnet",
@@ -64,7 +63,6 @@ public sealed class QueryValueGuardTests
             {
                 var generate = () => DotNetGenerator.Generate(changed, new GeneratorOptions
                 {
-                    IrVersion = "0.1.0",
                     GeneratorVersion = "0.1.0-test",
                     RootNamespace = "Backend.Client",
                     EmitBanner = false,

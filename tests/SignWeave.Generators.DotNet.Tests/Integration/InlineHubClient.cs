@@ -51,7 +51,6 @@ internal sealed class InlineHubClient
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "dotnet",
@@ -59,7 +58,6 @@ internal sealed class InlineHubClient
         });
         var files = DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Backend.Client",
             EmitBanner = false,

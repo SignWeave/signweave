@@ -11,7 +11,6 @@ public sealed class SampleOutputTests
     internal static IReadOnlyList<EmittedFile> Generate(Sample sample)
         => TypeScriptGenerator.Generate(sample.Extract("typescript"), new GeneratorOptions
         {
-            IrVersion = Sample.IrVersion,
             GeneratorVersion = Sample.GeneratorVersion,
         });
 

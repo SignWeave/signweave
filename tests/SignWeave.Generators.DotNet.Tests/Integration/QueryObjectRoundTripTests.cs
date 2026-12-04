@@ -262,7 +262,6 @@ public sealed class QueryObjectRoundTripTests : IClassFixture<QueryObjectRoundTr
 
             var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = "0.1.0-test",
                 SourceProjectName = "QueryObjectEcho",
                 Target = "dotnet",
@@ -271,7 +270,6 @@ public sealed class QueryObjectRoundTripTests : IClassFixture<QueryObjectRoundTr
             }).Model;
             return DotNetGenerator.Generate(model, new GeneratorOptions
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = "0.1.0-test",
                 RootNamespace = "QueryObjectEcho.Client",
                 EmitBanner = false,

@@ -16,7 +16,6 @@ public static class VueGenerator
     {
         var tsOptions = new TsOptions
         {
-            IrVersion = options.IrVersion,
             GeneratorVersion = options.GeneratorVersion,
             Target = "vue",
             EmitBanner = options.EmitBanner,
@@ -31,7 +30,7 @@ public static class VueGenerator
         all.AddRange(composables);
         // The TanStack Query building blocks (ADR 0041), only with the option.
         if (options.TanStackQuery
-            && TypeScript.Emitters.QueriesEmitter.Emit(model, TypeScript.Emitters.QueriesFramework.Vue, options.EmitBanner, options.GeneratorVersion, options.IrVersion) is { } queries)
+            && TypeScript.Emitters.QueriesEmitter.Emit(model, TypeScript.Emitters.QueriesFramework.Vue, options.EmitBanner, options.GeneratorVersion) is { } queries)
         {
             all.Add(queries);
         }

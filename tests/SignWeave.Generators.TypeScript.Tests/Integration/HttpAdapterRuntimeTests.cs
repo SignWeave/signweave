@@ -467,14 +467,13 @@ public sealed class HttpAdapterRuntimeTests
             """);
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "typescript",
             // Not what these tests are about: the operations keep the result their action declares.
             Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
         }).Model;
-        var files = TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = TypeScriptGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
 
         var output = TypeScriptCheck.Run([.. files.Select(file => (file.RelativePath, file.Contents)), ("main.ts", Script)], "main.ts");
         return JsonDocument.Parse(output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[^1]).RootElement.Clone();
@@ -878,7 +877,7 @@ public sealed class HttpAdapterRuntimeTests
         => RestClientEmitter.Emit(
                 new Model
                 {
-                    Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+                    Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
                     Types = [],
                     Hubs = [],
                     Rest = [],
@@ -888,7 +887,7 @@ public sealed class HttpAdapterRuntimeTests
                         SignalR = new JsonContext { PropertyNaming = NamingConvention.CamelCase, DefaultEnumNaming = NamingConvention.AsWritten },
                     },
                 },
-                new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false })
+                new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false })
             .Where(file => file.RelativePath.StartsWith("runtime/", StringComparison.Ordinal));
 
     [TypeScriptFact]

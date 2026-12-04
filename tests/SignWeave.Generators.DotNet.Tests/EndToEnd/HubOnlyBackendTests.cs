@@ -17,7 +17,6 @@ public sealed class HubOnlyBackendTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Feeds",
             Target = "dotnet",
@@ -25,7 +24,6 @@ public sealed class HubOnlyBackendTests
         }).Model;
         return DotNetGenerator.Generate(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Feeds.Client",
             EmitBanner = false,

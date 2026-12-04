@@ -16,7 +16,6 @@ public sealed class TanStackQueryTests
     private static IReadOnlyList<TsFile> Generate(Sample sample, bool tanstackQuery)
         => VueGenerator.Generate(sample.Extract("vue"), new GeneratorOptions
         {
-            IrVersion = Sample.IrVersion,
             GeneratorVersion = Sample.GeneratorVersion,
             TanStackQuery = tanstackQuery,
         });
@@ -25,13 +24,12 @@ public sealed class TanStackQueryTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(TanStackQueryCases.Backend), new ExtractionOptions
         {
-            IrVersion = Sample.IrVersion,
             GeneratorVersion = Sample.GeneratorVersion,
             SourceProjectName = "Backend",
             Target = "vue",
             Config = TestConfig.WithoutValidationArm(),
         }).Model;
-        return VueGenerator.Generate(model, new GeneratorOptions { IrVersion = Sample.IrVersion, GeneratorVersion = Sample.GeneratorVersion, TanStackQuery = true });
+        return VueGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = Sample.GeneratorVersion, TanStackQuery = true });
     }
 
     [Theory]
@@ -70,7 +68,7 @@ public sealed class TanStackQueryTests
     public void A_Backend_Without_Rest_Gets_No_Queries()
     {
         var model = Sample.Backend.Extract("vue") with { Rest = [] };
-        var files = VueGenerator.Generate(model, new GeneratorOptions { IrVersion = Sample.IrVersion, GeneratorVersion = Sample.GeneratorVersion, TanStackQuery = true });
+        var files = VueGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = Sample.GeneratorVersion, TanStackQuery = true });
 
         Assert.DoesNotContain(files, file => file.RelativePath == "queries.ts");
         Assert.DoesNotContain(files, file => file.Contents.Contains("./queries", StringComparison.Ordinal));

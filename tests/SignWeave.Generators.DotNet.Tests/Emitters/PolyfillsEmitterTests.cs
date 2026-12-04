@@ -8,14 +8,13 @@ public sealed class PolyfillsEmitterTests
 {
     private static readonly GeneratorOptions DefaultOptions = new()
     {
-        IrVersion = "0.1.0",
         GeneratorVersion = "0.1.0-test",
         EmitBanner = false,
     };
 
     private static Model EmptyModel() => new()
     {
-        Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+        Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
         Types = [],
         Hubs = [],
         Rest = [],

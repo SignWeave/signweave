@@ -32,7 +32,6 @@ public sealed class FileResponseTests
 
         return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "typescript",
@@ -118,7 +117,7 @@ public sealed class FileResponseTests
             """;
         ExtractionResult Run(string file) => SymbolExtractor.ExtractFromCompilation(
             CompilationFixture.Build(source.Replace("{{FILE}}", file, StringComparison.Ordinal)),
-            new ExtractionOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test", Target = target });
+            new ExtractionOptions { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test", Target = target });
 
         Assert.NotNull(Run(string.Empty));
         var ex = Assert.Throws<ExtractionException>(() => Run("""[HttpGet("f")] public FileContentHttpResult GetFile() => default!;"""));

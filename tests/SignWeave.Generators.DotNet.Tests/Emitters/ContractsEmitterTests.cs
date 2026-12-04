@@ -8,7 +8,6 @@ public sealed class ContractsEmitterTests
 {
     private static readonly GeneratorOptions DefaultOptions = new()
     {
-        IrVersion = "0.1.0",
         GeneratorVersion = "0.1.0-test",
         RootNamespace = "Test.Generated",
         EmitBanner = false,
@@ -18,7 +17,7 @@ public sealed class ContractsEmitterTests
 
     private static Model BuildModel(bool stringEnumsEnabled, params TypeDefinition[] types) => new()
     {
-        Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+        Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
         Types = types,
         Hubs = [],
         Rest = [],

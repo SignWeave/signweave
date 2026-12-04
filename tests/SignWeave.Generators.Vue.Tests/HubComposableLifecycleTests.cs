@@ -63,12 +63,11 @@ public sealed class HubComposableLifecycleTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(HubBackends.Authorized), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "vue",
         });
-        var files = VueGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = VueGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         await using var backend = await InlineBackend.HostAsync(HubBackends.Authorized, listen: true);
 
         var output = await Task.Run(() => TypeScriptCheck.Run(

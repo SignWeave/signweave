@@ -139,12 +139,11 @@ public sealed class HubHookLifecycleTests
         var compilation = InlineBackend.Compile(HubBackends.Authorized);
         var extraction = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "react",
         });
-        var files = ReactGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = ReactGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         await using var backend = await InlineBackend.HostAsync(HubBackends.Authorized, listen: true);
 
         var output = await Task.Run(() => TypeScriptCheck.Run(

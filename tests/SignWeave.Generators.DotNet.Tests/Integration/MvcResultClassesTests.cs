@@ -111,7 +111,7 @@ public sealed class MvcResultClassesTests
                 {{actions}}
                 }
                 """),
-            new ExtractionOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Backend", Target = "dotnet" });
+            new ExtractionOptions { GeneratorVersion = "0.1.0-test", SourceProjectName = "Backend", Target = "dotnet" });
         var operations = Assert.Single(extraction.Model.Rest).Operations.ToDictionary(o => o.Name);
         var unknownSuccess = extraction.Diagnostics.Where(d => d.Code == "SW2006").Select(d => d.Subject).ToHashSet();
 

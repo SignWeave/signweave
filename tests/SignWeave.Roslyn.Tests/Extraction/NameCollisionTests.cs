@@ -457,7 +457,6 @@ public sealed class NameCollisionTests
 
         var ex = Assert.Throws<ExtractionException>(() => SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
         }));
@@ -660,7 +659,6 @@ public sealed class NameCollisionTests
     private static Model Extract(Microsoft.CodeAnalysis.Compilation compilation, string target, SignWeaveConfig? config = null)
         => SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = target,

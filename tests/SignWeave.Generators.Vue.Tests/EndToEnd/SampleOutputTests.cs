@@ -13,7 +13,6 @@ public sealed class SampleOutputTests
     internal static IReadOnlyList<TsFile> Generate(Sample sample)
         => VueGenerator.Generate(sample.Extract("vue"), new GeneratorOptions
         {
-            IrVersion = Sample.IrVersion,
             GeneratorVersion = Sample.GeneratorVersion,
         });
 
@@ -53,7 +52,6 @@ public sealed class SampleOutputTests
         var sample = Sample.Named(backend);
         var typescript = TypeScript.TypeScriptGenerator.Generate(sample.Extract("typescript"), new TypeScript.GeneratorOptions
         {
-            IrVersion = Sample.IrVersion,
             GeneratorVersion = Sample.GeneratorVersion,
         });
 
@@ -66,7 +64,6 @@ public sealed class SampleOutputTests
     private static IReadOnlyList<TsFile> GenerateWithoutRestWrappers(Sample sample)
         => VueGenerator.Generate(sample.Extract("vue"), new GeneratorOptions
         {
-            IrVersion = Sample.IrVersion,
             GeneratorVersion = Sample.GeneratorVersion,
             RestWrappers = false,
         });

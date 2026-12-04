@@ -21,7 +21,6 @@ public sealed class SampleBackendGenerationTests
 
         var extraction = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "SampleBackend",
             Target = "typescript",
@@ -29,7 +28,6 @@ public sealed class SampleBackendGenerationTests
 
         return TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             EmitBanner = false,
         });

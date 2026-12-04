@@ -78,7 +78,6 @@ internal static class ComposablesEmitter
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
-        so["ir_version"] = options.IrVersion;
         so["root"] = root;
         ctx.PushGlobal(so);
         return (ctx, so);

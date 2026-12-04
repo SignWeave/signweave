@@ -48,7 +48,7 @@ public sealed class EnumWireRoundTripTests
 
     private static Model ModelOf(bool optionsConvertEnums, params TypeDefinition[] types) => new()
     {
-        Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+        Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
         Types = types,
         Hubs = [],
         Rest = [],
@@ -63,7 +63,6 @@ public sealed class EnumWireRoundTripTests
     {
         var contracts = ContractsEmitter.Emit(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Test.Generated",
             EmitBanner = false,
@@ -229,7 +228,6 @@ public sealed class EnumWireRoundTripTests
         var shipping = memberNames ? Shipping : Shipping with { Members = [Shipping.Members[0], Shipping.Members[1]] };
         var csproj = CsprojEmitter.Emit(ModelOf(optionsConvertEnums: true, shipping), new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Test.Generated",
         }).Contents;

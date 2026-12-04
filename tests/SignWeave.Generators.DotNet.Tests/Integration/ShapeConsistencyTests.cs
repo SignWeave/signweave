@@ -295,7 +295,6 @@ public sealed class ShapeConsistencyTests
         var config = SignWeave.Config.ConfigLoader.Parse($"serialization:\n  rest:\n    defaultIgnoreCondition: {condition}\n");
         return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "ShapeEcho",
             Target = "typescript",

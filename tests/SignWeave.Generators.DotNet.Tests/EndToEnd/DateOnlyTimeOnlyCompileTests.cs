@@ -39,7 +39,6 @@ public sealed class DateOnlyTimeOnlyCompileTests : IDisposable
 
         var files = DotNetGenerator.Generate(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "DateOnlyCheck.Client",
             EmitBanner = false,
@@ -110,7 +109,6 @@ public sealed class DateOnlyTimeOnlyCompileTests : IDisposable
         {
             Header = new ModelHeader
             {
-                IrVersion = "0.1.0",
                 GeneratorVersion = "0.1.0-test",
                 SourceProjectName = "DateOnlyCheck",
             },

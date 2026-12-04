@@ -14,7 +14,7 @@ public sealed class TypeNameMatrixTests
     {
         var disagreements = TypeNameMatrix.Disagreements(
             TypeNameMatrix.Cases([.. TypeNameMatrix.Globals, "readonly", "class", "string"]),
-            model => ReactGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false }).Select(f => (f.RelativePath, f.Contents)));
+            model => ReactGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false }).Select(f => (f.RelativePath, f.Contents)));
 
         Xunit.Assert.True(disagreements.Count == 0, string.Join("\n", disagreements));
     }

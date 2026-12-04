@@ -86,14 +86,13 @@ public sealed class NonIdentifierPropertyTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "typescript",
             // Not what these tests are about: the operations keep the result their action declares.
             Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(),
         }).Model;
-        return TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        return TypeScriptGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
     }
 
     private static string Schema => Files.Value.First(f => f.RelativePath == "schema.ts").Contents;

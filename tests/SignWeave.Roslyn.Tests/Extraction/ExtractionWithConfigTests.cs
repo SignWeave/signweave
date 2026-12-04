@@ -9,7 +9,6 @@ public sealed class ExtractionWithConfigTests
 {
     private static ExtractionOptions Options(SignWeaveConfig? config = null, string target = "typescript") => new()
     {
-        IrVersion = "0.1.0",
         GeneratorVersion = "0.1.0-test",
         SourceProjectName = "Test",
         Target = target,
@@ -347,7 +346,6 @@ public sealed class ExtractionWithConfigTests
 
         var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "typescript",

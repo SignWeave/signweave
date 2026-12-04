@@ -62,7 +62,6 @@ public sealed class ReferencedProjectHubTests
         Assert.True(errors.Count == 0, "Compilation errors:\n" + string.Join("\n", errors));
         return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = target,

@@ -16,7 +16,7 @@ public sealed class TemplateLimitTests
     private static Model LargeModel()
         => new()
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Large" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Large" },
             Types =
             [
                 new RecordType
@@ -64,7 +64,7 @@ public sealed class TemplateLimitTests
     [InlineData("rest-client.ts")]
     public void A_File_Longer_Than_Scribans_Default_Limit_Is_Written_Whole(string path)
     {
-        var files = TypeScriptGenerator.Generate(LargeModel(), new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = TypeScriptGenerator.Generate(LargeModel(), new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         var file = files.Single(f => f.RelativePath == path).Contents;
 
         Assert.True(file.Length > 1_048_576, $"{path} has {file.Length} characters");
@@ -111,7 +111,7 @@ public sealed class TemplateLimitTests
     [Fact]
     public void More_Than_A_Thousand_Controllers_And_Hubs_Are_Generated()
     {
-        var files = TypeScriptGenerator.Generate(ManyControllers(1_001), new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = TypeScriptGenerator.Generate(ManyControllers(1_001), new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
 
         Assert.Contains(files, f => f.Contents.Contains("C1000", StringComparison.Ordinal));
         Assert.Contains(files, f => f.Contents.Contains("H1000", StringComparison.Ordinal));

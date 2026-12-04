@@ -33,7 +33,6 @@ public sealed class QueryValueGuardTests
 
     private static readonly Lazy<Model> Base = new(() => SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(Backend), new ExtractionOptions
     {
-        IrVersion = "0.1.0",
         GeneratorVersion = "0.1.0-test",
         SourceProjectName = "Backend",
         Target = "typescript",
@@ -62,7 +61,7 @@ public sealed class QueryValueGuardTests
         {
             foreach (var changed in Positions(model, type))
             {
-                var generate = () => TypeScriptGenerator.Generate(changed, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+                var generate = () => TypeScriptGenerator.Generate(changed, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
                 if (kind == FlatValueKind.None)
                     Assert.Contains("has no text for a value", Assert.Throws<InvalidOperationException>(generate).Message, StringComparison.Ordinal);
                 else

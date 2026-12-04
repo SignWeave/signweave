@@ -78,7 +78,6 @@ public sealed class FilterExplanationTests
         compilation = compilation.ReplaceSyntaxTree(tree, tree.WithFilePath("Backend.cs"));
         return SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "App",
             Target = "web",
@@ -183,7 +182,6 @@ public sealed class FilterExplanationTests
 
         var explanation = SymbolExtractor.ExtractFromCompilation(entry, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Api",
             Target = "typescript",
@@ -238,7 +236,6 @@ public sealed class FilterExplanationTests
         var compilation = CompilationFixture.Build(Backend);
         var explanation = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "App",
             Target = "dotnet",

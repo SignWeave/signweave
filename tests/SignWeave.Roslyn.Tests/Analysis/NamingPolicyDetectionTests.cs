@@ -198,7 +198,6 @@ public sealed class NamingPolicyDetectionTests
 
         var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
             Target = "typescript",
@@ -213,7 +212,7 @@ public sealed class NamingPolicyDetectionTests
         var result = SymbolExtractor.ExtractFromCompilation(
             CompilationFixture.Build(Program(
                 "o.JsonSerializerOptions.PropertyNamingPolicy = null; o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.KebabCaseUpper));")),
-            new ExtractionOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test", Target = "typescript" });
+            new ExtractionOptions { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test", Target = "typescript" });
 
         Assert.Equal(NamingConvention.AsWritten, result.Model.Serialization.Rest.PropertyNaming);
         var kind = Assert.IsType<EnumType>(result.Model.Types.Single(t => t.Name == "Kind"));

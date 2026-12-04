@@ -36,7 +36,7 @@ public sealed class PlainInheritanceRoundTripTests
     {
         var model = new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types =
             [
                 Record("BaseDto", null, Field("BaseId", PrimitiveKind.Int32), Field("BaseName", PrimitiveKind.String, nullable: true)),
@@ -52,7 +52,6 @@ public sealed class PlainInheritanceRoundTripTests
         };
         var contracts = ContractsEmitter.Emit(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Test.Generated",
             EmitBanner = false,
@@ -75,7 +74,7 @@ public sealed class PlainInheritanceRoundTripTests
         var baseId = Field("BaseId", PrimitiveKind.Int32) with { WireName = "base_id" };
         var model = new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types = [Record("BaseDto", null, baseId), Record("DerivedDto", "BaseDto", Field("Extra", PrimitiveKind.Boolean))],
             Hubs = [],
             Rest = [],
@@ -87,7 +86,6 @@ public sealed class PlainInheritanceRoundTripTests
         };
         var contracts = ContractsEmitter.Emit(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Test.Generated",
             EmitBanner = false,

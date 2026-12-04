@@ -17,13 +17,12 @@ public sealed class RootNameCollisionTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.RootNames), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = project,
             Target = "typescript",
             Config = TestConfig.WithoutValidationArm(),
         });
-        return TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        return TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
     }
 
     [Theory]

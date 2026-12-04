@@ -14,7 +14,6 @@ namespace SignWeave.Build;
 internal sealed record RouteOptions
 {
     public required string SourceProjectName { get; init; }
-    public required string IrVersion { get; init; }
     public required string GeneratorVersion { get; init; }
     public string? RootNamespace { get; init; }
     public string? ClientName { get; init; }
@@ -38,14 +37,12 @@ internal static class TargetRouter
         {
             Adapters.TypeScript => TsGen.Generate(model, new TsOptions
             {
-                IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
                 Target = "typescript",
             }).Select(f => (f.RelativePath, f.Contents)).ToList(),
 
             Adapters.Vue => VueGen.Generate(model, new VueOptions
             {
-                IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
                 RestWrappers = options.RestWrappers,
                 TanStackQuery = options.TanStackQuery,
@@ -53,7 +50,6 @@ internal static class TargetRouter
 
             Adapters.React => ReactGen.Generate(model, new ReactOptions
             {
-                IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
                 RestWrappers = options.RestWrappers,
                 TanStackQuery = options.TanStackQuery,
@@ -61,7 +57,6 @@ internal static class TargetRouter
 
             Adapters.DotNet => DotNetGen.Generate(model, new DotNetOptions
             {
-                IrVersion = options.IrVersion,
                 GeneratorVersion = options.GeneratorVersion,
                 RootNamespace = options.RootNamespace ?? $"{options.SourceProjectName}.Client",
                 ClientName = options.ClientName,

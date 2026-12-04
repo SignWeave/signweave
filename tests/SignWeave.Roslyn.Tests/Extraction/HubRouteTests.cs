@@ -194,7 +194,6 @@ public sealed class HubRouteTests
 
     private static ExtractionOptions Options(string target) => new()
     {
-        IrVersion = "0.1.0",
         GeneratorVersion = "0.1.0-test",
         SourceProjectName = "Test",
         Target = target,

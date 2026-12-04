@@ -17,13 +17,12 @@ public sealed class WideEnumTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.WideEnums), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "typescript",
             Config = TestConfig.WithoutValidationArm(),
         });
-        return (TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false }), extraction.Diagnostics);
+        return (TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false }), extraction.Diagnostics);
     });
 
     private static string Schema => Output.Value.Files.First(f => f.RelativePath == "schema.ts").Contents.Replace("\r\n", "\n", StringComparison.Ordinal);

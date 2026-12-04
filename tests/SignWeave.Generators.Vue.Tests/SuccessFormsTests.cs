@@ -16,13 +16,12 @@ public sealed class SuccessFormsTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.SuccessForms), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "vue",
             Config = TestConfig.WithoutValidationArm(),
         }).Model;
-        var files = VueGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = VueGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         const string Consumer = """
             import { createBackendClient } from "./client";
             import { useStockClient } from "./composables/useStockClient";
@@ -47,13 +46,12 @@ public sealed class SuccessFormsTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.MixedUntyped), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "vue",
             Config = TestConfig.WithoutValidationArm(),
         }).Model;
-        var files = VueGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = VueGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         const string Consumer = """
             import { useMixedClient } from "./composables/useMixedClient";
             import { createHttpAdapter } from "./runtime/http-client";
@@ -75,13 +73,12 @@ public sealed class SuccessFormsTests
         // #321: [ProducesResponseType(200)] on IActionResult; the body is unknown, as without it.
         var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.UntypedAnnotations), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "vue",
             Config = TestConfig.WithoutValidationArm(),
         }).Model;
-        var files = VueGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = VueGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         const string Consumer = """
             import { useAnnotatedClient } from "./composables/useAnnotatedClient";
             import { createHttpAdapter } from "./runtime/http-client";

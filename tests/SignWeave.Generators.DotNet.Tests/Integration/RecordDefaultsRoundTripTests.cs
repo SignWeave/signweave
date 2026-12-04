@@ -249,7 +249,6 @@ public sealed class RecordDefaultsRoundTripTests : IDisposable
 
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "DefaultsEcho",
             Target = "dotnet",
@@ -258,7 +257,6 @@ public sealed class RecordDefaultsRoundTripTests : IDisposable
         }).Model;
         return DotNetGenerator.Generate(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "DefaultsEcho.Client",
             EmitBanner = false,

@@ -18,7 +18,6 @@ internal static class RestClientEmitter
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
-        so["ir_version"] = options.IrVersion;
         so["root_namespace"] = options.RootNamespace;
         so["body"] = body;
         ctx.PushGlobal(so);

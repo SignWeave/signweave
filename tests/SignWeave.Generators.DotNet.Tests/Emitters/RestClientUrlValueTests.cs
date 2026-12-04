@@ -27,7 +27,7 @@ public sealed class RestClientUrlValueTests
         };
         var model = new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types = [kind],
             Hubs = [],
             Rest = [new RestResource { Name = "Things", RoutePrefix = "things", Operations = operations, Filter = FilterMetadata.Empty }],
@@ -37,7 +37,7 @@ public sealed class RestClientUrlValueTests
                 SignalR = new JsonContext { PropertyNaming = NamingConvention.AsWritten, DefaultEnumNaming = NamingConvention.AsWritten },
             },
         };
-        return RestClientEmitter.Emit(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", RootNamespace = "Test.Generated", EmitBanner = false }).Contents;
+        return RestClientEmitter.Emit(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", RootNamespace = "Test.Generated", EmitBanner = false }).Contents;
     }
 
     private static RestOperation Operation(string name, string path, params RestParameter[] parameters)

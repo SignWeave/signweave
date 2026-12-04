@@ -18,13 +18,12 @@ public sealed class GenericMemberTypeCheckTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.GenericMembers), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "vue",
             Config = TestConfig.WithoutValidationArm(null),
         });
-        var files = VueGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = VueGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
 
         Assert.Contains("export interface Marker<_T> {", files.Single(f => f.RelativePath == "schema.ts").Contents, StringComparison.Ordinal);
         TypeScriptCheck.AssertTypeChecks(files.Select(f => (f.RelativePath, f.Contents)));

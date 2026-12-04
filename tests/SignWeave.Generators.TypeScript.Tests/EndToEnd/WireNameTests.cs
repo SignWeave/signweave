@@ -40,12 +40,11 @@ public sealed class WireNameTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(Source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "typescript",
         }).Model;
-        var schema = TypeScriptGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false })
+        var schema = TypeScriptGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false })
             .Single(f => f.RelativePath == "schema.ts").Contents;
 
         // Properties: camelCase is the framework default once AddControllers is there.
@@ -77,12 +76,11 @@ public sealed class WireNameTests
             StringComparison.Ordinal);
         var extraction = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "typescript",
         });
-        var files = TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         var schema = files.Single(f => f.RelativePath == "schema.ts").Contents;
 
         Assert.Empty(extraction.Diagnostics);

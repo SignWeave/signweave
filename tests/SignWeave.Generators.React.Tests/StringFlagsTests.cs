@@ -16,13 +16,12 @@ public sealed class StringFlagsTests
     {
         var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(HubBackends.StringFlags), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "react",
             Config = TestConfig.WithoutValidationArm(),
         }).Model;
-        var files = ReactGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = ReactGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         const string Consumer = """
             import { useEffect } from "react";
             import { useGrantsClient } from "./hooks/useGrantsClient";

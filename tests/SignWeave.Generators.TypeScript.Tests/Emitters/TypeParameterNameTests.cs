@@ -15,7 +15,7 @@ public sealed class TypeParameterNameTests
     private static readonly IReadOnlyList<EmittedFile> Files = TypeScriptGenerator.Generate(
         new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Backend" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Backend" },
             Types =
             [
                 new RecordType
@@ -38,7 +38,7 @@ public sealed class TypeParameterNameTests
                 SignalR = new JsonContext { PropertyNaming = NamingConvention.CamelCase, DefaultEnumNaming = NamingConvention.CamelCase },
             },
         },
-        new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
 
     private static string Schema => Files.Single(f => f.RelativePath == "schema.ts").Contents;
 

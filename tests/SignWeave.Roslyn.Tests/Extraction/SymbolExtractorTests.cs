@@ -61,7 +61,6 @@ public sealed class SymbolExtractorTests
 
         var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "TestAssembly",
             Target = "typescript",
@@ -69,7 +68,6 @@ public sealed class SymbolExtractorTests
 
         var model = result.Model;
 
-        Assert.Equal("0.1.0", model.Header.IrVersion);
         Assert.Equal("TestAssembly", model.Header.SourceProjectName);
         Assert.Equal(NamingConvention.CamelCase, model.Serialization.Rest.PropertyNaming);
         Assert.Equal(NamingConvention.CamelCase, model.Serialization.SignalR.PropertyNaming);

@@ -19,14 +19,12 @@ public sealed class PrunedBackendTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(SourceCompilation.Build(PrunedBackend.Source), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Pruned",
             Target = "dotnet",
         });
         var files = DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Pruned.Client",
             EmitBanner = false,

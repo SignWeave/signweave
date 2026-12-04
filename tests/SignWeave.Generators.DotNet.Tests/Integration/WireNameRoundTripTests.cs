@@ -14,7 +14,7 @@ public sealed class WireNameRoundTripTests
 {
     private static Model BuildModel() => new()
     {
-        Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+        Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
         Types =
         [
             new RecordType
@@ -61,7 +61,6 @@ public sealed class WireNameRoundTripTests
         };
         var contracts = ContractsEmitter.Emit(BuildModel(), new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Test.Generated",
             EmitBanner = false,
@@ -117,14 +116,12 @@ public sealed class WireNameRoundTripTests
             """);
         var model = SignWeave.Roslyn.Extraction.SymbolExtractor.ExtractFromCompilation(compilation, new SignWeave.Roslyn.Extraction.ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "dotnet",
         }).Model;
         var contracts = ContractsEmitter.Emit(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "Test.Generated",
             EmitBanner = false,
@@ -186,14 +183,12 @@ public sealed class WireNameRoundTripTests
             """);
         var extraction = SignWeave.Roslyn.Extraction.SymbolExtractor.ExtractFromCompilation(compilation, new SignWeave.Roslyn.Extraction.ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "dotnet",
         });
         var files = DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "MyApp.Client",
             EmitBanner = false,

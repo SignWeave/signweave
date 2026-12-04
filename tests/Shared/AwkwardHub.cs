@@ -15,7 +15,7 @@ internal static class AwkwardHub
 
         return new Model
         {
-            Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
+            Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test" },
             Types = [],
             Rest = [],
             Hubs =

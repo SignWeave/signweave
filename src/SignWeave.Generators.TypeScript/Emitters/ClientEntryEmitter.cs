@@ -20,7 +20,6 @@ internal static class ClientEntryEmitter
         var so = new ScriptObject();
         so["banner"] = options.EmitBanner;
         so["generator_version"] = options.GeneratorVersion;
-        so["ir_version"] = options.IrVersion;
         so["root"] = ClientEntry.RootName(model);
         so["has_rest"] = model.Rest.Count > 0;
         so["has_hubs"] = model.Hubs.Count > 0;

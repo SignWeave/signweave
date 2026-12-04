@@ -117,7 +117,7 @@ public sealed class RootNameCollisionTests : IDisposable
     {
         var model = new Core.IR.Model
         {
-            Header = new Core.IR.ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = project },
+            Header = new Core.IR.ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = project },
             Types = [],
             Rest = controller is null ? [] : [new Core.IR.RestResource { Name = controller, RoutePrefix = "x", Operations = [], Filter = Core.IR.FilterMetadata.Empty }],
             Hubs = hub is null ? [] : [new Core.IR.HubContract { Name = hub, RoutePath = "/x", ServerMethods = [], ReceiverMethods = [], Filter = Core.IR.FilterMetadata.Empty }],
@@ -128,7 +128,7 @@ public sealed class RootNameCollisionTests : IDisposable
             },
         };
 
-        Assert.Equal(root, Naming.ClientPrefix(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", RootNamespace = "X" }));
+        Assert.Equal(root, Naming.ClientPrefix(model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", RootNamespace = "X" }));
     }
 
     [Fact(Timeout = 300_000)]
@@ -188,7 +188,6 @@ public sealed class RootNameCollisionTests : IDisposable
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(backend), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = project,
             Target = "dotnet",
@@ -196,7 +195,6 @@ public sealed class RootNameCollisionTests : IDisposable
         });
         return DotNetGenerator.Generate(extraction.Model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = project + ".Client",
             ClientName = clientName,

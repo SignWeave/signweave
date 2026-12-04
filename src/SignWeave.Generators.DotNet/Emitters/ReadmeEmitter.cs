@@ -27,7 +27,6 @@ internal static class ReadmeEmitter
               + "For a build that restores the same packages every time, pin them with `packageVersions` of the target in `signweave.yaml`, "
               + "restore with a lock file (`RestorePackagesWithLockFile`), or take the versions from your repository's `Directory.Packages.props` with `centralPackageManagement: true`.";
         so["generator_version"] = options.GeneratorVersion;
-        so["ir_version"] = options.IrVersion;
         ctx.PushGlobal(so);
 
         return new EmittedFile("README.md", template.Render(ctx));

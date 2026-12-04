@@ -33,7 +33,6 @@ public sealed class ProblemDetailsRoundTripTests
             """);
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "MyApp",
             Target = "dotnet",
@@ -43,7 +42,6 @@ public sealed class ProblemDetailsRoundTripTests
 
         var files = DotNetGenerator.Generate(model, new GeneratorOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             RootNamespace = "MyApp.Client",
             EmitBanner = false,

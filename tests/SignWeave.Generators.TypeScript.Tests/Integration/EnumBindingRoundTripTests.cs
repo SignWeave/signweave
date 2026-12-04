@@ -19,13 +19,12 @@ public sealed class EnumBindingRoundTripTests
     {
         var extraction = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.EnumBinding), new ExtractionOptions
         {
-            IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Backend",
             Target = "typescript",
             Config = TestConfig.WithoutValidationArm(),
         });
-        var files = TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        var files = TypeScriptGenerator.Generate(extraction.Model, new GeneratorOptions { GeneratorVersion = "0.1.0-test", EmitBanner = false });
         return (files, extraction.Diagnostics.Where(d => d.Code == "SW2026").Select(d => $"{d.Code} {d.Subject} '{d.Message.Split('\'')[1]}'").Order(StringComparer.Ordinal).ToList());
     });
 

@@ -8,7 +8,6 @@ public sealed class OptionsEmitterTests
 {
     private static readonly GeneratorOptions DefaultOptions = new()
     {
-        IrVersion = "0.1.0",
         GeneratorVersion = "0.1.0-test",
         RootNamespace = "Test.Generated",
         EmitBanner = false,
@@ -16,7 +15,7 @@ public sealed class OptionsEmitterTests
 
     private static Model BuildModel(params HubContract[] hubs) => new()
     {
-        Header = new ModelHeader { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", SourceProjectName = "SampleBackend" },
+        Header = new ModelHeader { GeneratorVersion = "0.1.0-test", SourceProjectName = "SampleBackend" },
         Types = [],
         Hubs = hubs,
         Rest = [],
