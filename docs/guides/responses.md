@@ -240,7 +240,7 @@ public static async Task<Note?> NoteOrNullAsync(INotebookClient client, int id)
 - **The catch-all arm always throws,** also with a 2xx status: nothing says what its body is.
 - **A success without a body** has an `EnsureSuccess()` that returns nothing.
 - **Several success arms with the same body** (a 200 and a 201 with a `Note`) share one `EnsureSuccess()`, which gives the body whichever arrived. Several without a body (200 and 204) share a `void EnsureSuccess()`.
-- **A result whose success arms differ** (another type or nullability, a body next to none) has no `EnsureSuccess()`, and neither has one without a success arm. Use a `switch` there. In a `switch`, `throw result.ToException()` throws the same exception for the arms you do not handle.
+- **A result whose success arms differ** (another type or nullability, a typed body next to none) has no `EnsureSuccess()`, and neither has one without a success arm. Use a `switch` there. In a `switch`, `throw result.ToException()` throws the same exception for the arms you do not handle.
 - **A file is yours until `EnsureSuccess()` runs.** If you use a `switch` instead, dispose the `FileResponse` of every arm that has one, the error arms too.
 - **Coming from a client that returned the value?** Some old calls still compile but no longer throw: `await client.Rest.Notes.DeleteAsync(id);`, `var x = await …`, and `catch (HttpRequestException e) when (e.StatusCode == …)`. Add `.EnsureSuccess()` to each. [Calls that compile but act differently](../reference/responses.md#calls-that-compile-but-act-differently) lists them and shows how to find them.
 

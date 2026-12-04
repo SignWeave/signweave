@@ -180,8 +180,31 @@ public sealed class ApiResultRoundTripTests
     [Theory]
     // The bodies of all success arms must be the same type, with the same nullability, or all none.
     [InlineData("[ProducesResponseType<Item>(200), ProducesResponseType<Item>(201)] public IActionResult Act()", "Item")]
-    [InlineData("[ProducesResponseType(200), ProducesResponseType(204)] public IActionResult Act()", "void")]
+    [InlineData("[ProducesResponseType(typeof(void), 200), ProducesResponseType(204)] public IActionResult Act()", "void")]
+    // An untyped 200 on an untyped result keeps its untyped body (#321). Beside arms without a body
+    // it returns object?, null for those: the owner's decision for #321.
+    [InlineData("[ProducesResponseType(200), ProducesResponseType(204)] public IActionResult Act()", "object?")]
+    [InlineData("[ProducesResponseType(200), ProducesResponseType(202), ProducesResponseType(204)] public IActionResult Act()", "object?")]
+    [InlineData("[ProducesResponseType(200), ProducesResponseType(typeof(void), 202)] public IActionResult Act()", "object?")]
+    // Untyped 200 and 202 on an untyped result: the same untyped, optional body (#321).
+    [InlineData("[ProducesResponseType(200), ProducesResponseType(202)] public IActionResult Act()", "object?")]
+    // Untyped bodies only: a typed body, a file included, beside none has no EnsureSuccess(),
+    // and neither has an untyped body beside a typed one.
     [InlineData("[ProducesResponseType<Item>(200), ProducesResponseType(204)] public IActionResult Act()", null)]
+    [InlineData("[ProducesResponseType(typeof(FileContentResult), 200), ProducesResponseType(204)] public IActionResult Act()", null)]
+    [InlineData("[ProducesResponseType(200), ProducesResponseType<Item>(201)] public IActionResult Act()", null)]
+    [InlineData("[ProducesResponseType(200), ProducesResponseType<Item>(201), ProducesResponseType(204)] public IActionResult Act()", null)]
+    // A declared object is a declared body, not one nobody declares: none beside a 204. Merged
+    // with another body (SW2004), the 200 is read by its content type, but it is not the body
+    // nobody declares.
+    [InlineData("public Microsoft.AspNetCore.Http.HttpResults.Results<Microsoft.AspNetCore.Http.HttpResults.Ok<Item>, Microsoft.AspNetCore.Http.HttpResults.Ok<object>, Microsoft.AspNetCore.Http.HttpResults.NoContent> Act()", null)]
+    // The return type's 200 has a required object; the untyped 202 has it optional (#307).
+    [InlineData("[ProducesResponseType(202), ProducesResponseType(204)] public ActionResult<object> Act()", null)]
+    [InlineData("[ProducesResponseType(204)] public ActionResult<object> Act()", null)]
+    // Open: the optional object of an untyped 202 on ActionResult<object> is, in the model, the
+    // body nobody declares (one object, optional), and is read as one since #267. Without the 200
+    // nothing tells it apart, so it shares EnsureSuccess() with the 204s.
+    [InlineData("[ProducesResponseType(typeof(void), 200), ProducesResponseType(202), ProducesResponseType(204)] public ActionResult<object> Act()", "object?")]
     [InlineData("[ProducesResponseType<Item>(200), ProducesResponseType<Other>(201)] public IActionResult Act()", null)]
     [InlineData("[ProducesResponseType<Item>(201)] public ActionResult<Item?> Act()", null)]
     // An untyped 202 has the return type's body, optional (#307): another nullability than the 200.

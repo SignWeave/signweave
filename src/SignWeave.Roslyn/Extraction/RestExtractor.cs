@@ -960,8 +960,13 @@ internal static class RestExtractor
         // A file has no content type in its type; [Produces] can name one (ADR 0026).
         var binaryContentType = ResponseAnnotations.ProducedContentType(method, controller) ?? BinaryContentType;
         var (handlerArms, isPlaceholder) = BuildResponses(method.ReturnType, registry, binaryContentType, isApiController);
-        // An annotation without a type takes the success body the return type declares; the
-        // placeholder's untyped body is none it declares (#267).
+        // The success statuses whose annotation keeps the placeholder's untyped body (#321).
+        var untypedBodyStatuses = isPlaceholder && handlerArms[0].BodyTypes.Count > 0
+            ? ResponseAnnotations.UntypedSuccessStatuses(method, controller)
+            : [];
+        // An annotation without a type takes the success body the return type declares. On a
+        // result that declares none, it keeps the placeholder's untyped body (#321): the server
+        // writes what the action returns, and without the annotation the client read it.
         // An API convention declares the responses of an action that declares none itself (#307):
         // its statuses are read as annotations are. Not for a result that says nothing about its
         // success (IActionResult): its client takes any success status, with the body read by its
@@ -988,7 +993,12 @@ internal static class RestExtractor
         else
         {
             annotatedArms = ResponseAnnotations.Read(
-                method, controller, isPlaceholder ? null : handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry, binaryContentType);
+                method,
+                controller,
+                isPlaceholder ? null : handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300),
+                registry,
+                binaryContentType,
+                isPlaceholder ? handlerArms[0] : null);
         }
         var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
         // The 200 arm of a return type that names no status is a placeholder: an untyped result,
@@ -1070,7 +1080,23 @@ internal static class RestExtractor
         if (appResponses.EmptyErrorsAreProblemDetails)
             responses = GlobalArms.WithProblemDetails(responses, globallyDeclared, ownEmptyJoined, registry);
 
-        if (UntypedResult(method.ReturnType) is { } untyped && !(untyped.Status is >= 400 ? annotatedStatuses.Contains(untyped.Status.Value) : successIsAnnotated))
+        if (UntypedResult(method.ReturnType) is not null && untypedBodyStatuses.Count > 0)
+        {
+            // A success annotation without a type names the status, not the body (#321): the
+            // body is still the untyped one, and the warning still says so.
+            var returnTypeName = method.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            var statuses = untypedBodyStatuses.Count == 1
+                ? $"status {untypedBodyStatuses[0]}"
+                : $"statuses {string.Join(", ", untypedBodyStatuses.Take(untypedBodyStatuses.Count - 1))} and {untypedBodyStatuses[^1]}";
+            report?.Invoke(
+                DiagnosticCatalog.UnknownSuccessResponse,
+                $"The return type {returnTypeName} does not say what the action writes, and [ProducesResponseType] declares the {statuses} without a type, "
+                + $"so the client hands out the body of {statuses} untyped (unknown in TypeScript, object in .NET), optional and read by its content type: "
+                + "parsed JSON, text, or a file. "
+                + $"Declare its type with [ProducesResponseType<T>({untypedBodyStatuses[0]})], "
+                + $"or [ProducesResponseType(typeof(void), {untypedBodyStatuses[0]})] where the action writes no body.");
+        }
+        else if (UntypedResult(method.ReturnType) is { } untyped && !(untyped.Status is >= 400 ? annotatedStatuses.Contains(untyped.Status.Value) : successIsAnnotated))
         {
             var returnTypeName = method.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
             report?.Invoke(
@@ -1090,7 +1116,12 @@ internal static class RestExtractor
                           : "and no annotation declares it, so the clients take any 2xx status as the success, with the status that arrived, "
                             + "and hand out its body untyped (unknown in TypeScript, object in .NET), read by its content type: parsed JSON, text, or a file. ")
                       + "Return a type that says it (ActionResult<T>, a file result, Results<…> with TypedResults), "
-                      + "or declare the response with [ProducesResponseType].");
+                      // An annotation without a type keeps an untyped body untyped (#321): it
+                      // declares the type, or that there is no body.
+                      + (untyped.WritesNothing
+                          ? "or declare the response with [ProducesResponseType]."
+                          : "or declare the response: [ProducesResponseType<T>(200)] for a body, "
+                            + "[ProducesResponseType(204)] or [ProducesResponseType(typeof(void), 200)] where the action writes none."));
         }
 
         if (ReturnsProblemHttpResult(method.ReturnType) && !annotatedStatuses.Any(s => s >= 400))

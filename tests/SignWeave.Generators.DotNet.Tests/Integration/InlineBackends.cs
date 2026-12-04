@@ -1822,6 +1822,115 @@ internal static class InlineBackends
         """;
 
     /// <summary>
+    /// #321: success annotations without a type on results that do not say what they write. The
+    /// annotation names the status; the body stays what the action writes, untyped.
+    /// </summary>
+    public const string UntypedAnnotations = """
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        public record Item(int Id, string Name);
+
+        [ApiController, Route("api/annotated")]
+        public class AnnotatedController : ControllerBase
+        {
+            // One success status declared without a type.
+            [HttpGet("item"), ProducesResponseType(200)] public IActionResult Item() => Ok(new Item(1, "one"));
+            [HttpGet("text"), ProducesResponseType(200)] public IActionResult Text() => Ok("plain");
+            [HttpGet("empty"), ProducesResponseType(200)] public IActionResult Empty() => Ok();
+            [HttpGet("none"), ProducesResponseType(204)] public IActionResult None() => NoContent();
+            [HttpPost("accepted"), ProducesResponseType(202)] public IActionResult Accept() => Accepted(new Item(2, "two"));
+            [HttpPost("created"), ProducesResponseType(201)] public async Task<IActionResult> Create() { await Task.Yield(); return Created("/api/annotated/item", new Item(3, "three")); }
+            [HttpGet("result"), ProducesResponseType(200)] public IResult Result() => Results.Ok(new Item(4, "four"));
+            [HttpGet("class"), ProducesResponseType(200)] public OkObjectResult Class() => Ok(new Item(5, "five"));
+
+            // Several statuses declared without a type, and an error status beside them.
+            [HttpPost("either"), ProducesResponseType(200), ProducesResponseType(202)]
+            public IActionResult Either(int mode) => mode switch
+            {
+                0 => Ok(new Item(6, "six")),
+                1 => Accepted(new Item(7, "seven")),
+                2 => Accepted(),
+                _ => Ok(),
+            };
+            [HttpGet("maybe"), ProducesResponseType(200), ProducesResponseType(204)]
+            public IActionResult Maybe(int id) => id == 0 ? NoContent() : Ok(new Item(id, "maybe"));
+            [HttpGet("find"), ProducesResponseType(200), ProducesResponseType(404)]
+            public IActionResult Find(int id) => id == 0 ? NotFound() : Ok(new Item(id, "found"));
+
+            // What does not change: typeof(void) says there is no body, a status code alone writes none.
+            [HttpGet("void"), ProducesResponseType(typeof(void), 200)] public IActionResult Void() => Ok(new Item(8, "eight"));
+            [HttpGet("status"), ProducesResponseType(200)] public StatusCodeResult Status() => StatusCode(200);
+            // A status the annotation does not declare.
+            [HttpGet("gone"), ProducesResponseType(200)] public IActionResult Gone() => NoContent();
+        }
+
+        /// <summary>How many endless bodies the server stopped writing because the client let go of them.</summary>
+        public static class Aborts
+        {
+            private static int _count;
+            public static int Count => Volatile.Read(ref _count);
+            public static void Add() => Interlocked.Increment(ref _count);
+        }
+
+        /// <summary>A body that never ends, with the given content type.</summary>
+        public sealed class EndlessResult(string contentType) : IActionResult
+        {
+            public async Task ExecuteResultAsync(ActionContext context)
+            {
+                var response = context.HttpContext.Response;
+                response.ContentType = contentType;
+                try
+                {
+                    while (true)
+                    {
+                        await response.Body.WriteAsync(System.Text.Encoding.ASCII.GetBytes(contentType == "text/event-stream" ? "data: tick\n\n" : "xxxx"), context.HttpContext.RequestAborted);
+                        await response.Body.FlushAsync(context.HttpContext.RequestAborted);
+                        await Task.Delay(50, context.HttpContext.RequestAborted);
+                    }
+                }
+                catch (Exception e) when (e is OperationCanceledException or System.IO.IOException)
+                {
+                    Aborts.Add();
+                }
+            }
+        }
+
+        /// <summary>The same bodies under an annotation without a type, and without one ("plain").</summary>
+        [ApiController, Route("api/bodies")]
+        public class BodiesController : ControllerBase
+        {
+            private static readonly byte[] Pdf = [0x25, 0x50, 0x44, 0x46, 0x2D, 0x00, 0xFF, 0x0A];
+
+            [HttpGet("file"), ProducesResponseType(200)] public IActionResult File() => File(Pdf, "application/pdf", "a.pdf");
+            [HttpGet("plain-file")] public IActionResult PlainFile() => File(Pdf, "application/pdf", "a.pdf");
+            [HttpGet("endless"), ProducesResponseType(200)] public IActionResult Endless() => new EndlessResult("application/octet-stream");
+            [HttpGet("plain-endless")] public IActionResult PlainEndless() => new EndlessResult("application/octet-stream");
+            [HttpGet("events"), ProducesResponseType(200)] public IActionResult Events() => new EndlessResult("text/event-stream");
+            [HttpHead("head"), ProducesResponseType(200)] public IActionResult Head() => File(Pdf, "application/pdf", "a.pdf");
+            [HttpGet("problem"), ProducesResponseType(200)]
+            public IActionResult Problem200() => new ObjectResult(new ProblemDetails { Status = 200, Title = "fine" }) { StatusCode = 200, ContentTypes = { "application/problem+json" } };
+            [HttpGet("empty-json"), ProducesResponseType(200)] public IActionResult EmptyJson() => Content("", "application/json");
+            [HttpGet("broken"), ProducesResponseType(200)] public IActionResult Broken() => Content("{oops", "application/json");
+            [HttpGet("plain-broken")] public IActionResult PlainBroken() => Content("{oops", "application/json");
+            [HttpGet("aborted")] public int Aborted() => Aborts.Count;
+
+            // An untyped 200 beside a 204 (#321): EnsureSuccess() returns object?, null for the 204.
+            [HttpGet("some"), ProducesResponseType(200), ProducesResponseType(204)]
+            public IActionResult Some(int mode) => mode switch
+            {
+                0 => Ok(new Item(1, "one")),
+                1 => Ok(),
+                2 => NoContent(),
+                3 => NotFound(),
+                _ => File(Pdf, "application/pdf", "a.pdf"),
+            };
+        }
+        """;
+
+    /// <summary>
     /// #267: an error status whose value nobody declares, next to a global body for the same
     /// status. The arm has both bodies, which a client cannot tell apart.
     /// </summary>

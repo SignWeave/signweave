@@ -37,6 +37,9 @@ public sealed class ProducesTypeTests
             // Both attributes for 200, in either order.
             [HttpGet("first"), Produces(typeof(Item)), ProducesResponseType(typeof(Other), 200)] public IActionResult First() => Ok(new Other("x"));
             [HttpGet("second"), ProducesResponseType(typeof(Other), 200), Produces(typeof(Item))] public IActionResult Second() => Ok(new Other("x"));
+            // [ProducesResponseType] for 200 without a type, in either order (#321).
+            [HttpGet("bare"), Produces(typeof(Item)), ProducesResponseType(200)] public IActionResult Bare() => Ok(new Item(1));
+            [HttpGet("bare-second"), ProducesResponseType(200), Produces(typeof(Item))] public IActionResult BareSecond() => Ok(new Item(1));
         }
 
         [ApiController, Route("api/whole"), Produces(typeof(Other))]
@@ -64,6 +67,9 @@ public sealed class ProducesTypeTests
         Assert.Equal(
             [
                 "DELETE api/whole/gone 200:Other",
+                // Of [Produces] and [ProducesResponseType] for 200, the one written later wins; without a type, no body.
+                "GET api/things/bare 200:Void",
+                "GET api/things/bare-second 200:Item",
                 "GET api/things/both 200:Item,404:ProblemDetails",
                 "GET api/things/content",
                 // Of [Produces] and [ProducesResponseType] for 200, the one written later wins.
@@ -135,14 +141,18 @@ public sealed class ProducesTypeTests
         // Whatever their order: ApiExplorer's answer depends on it, a client's must not.
         Assert.Equal("Other", Client.Value.Success("ThingsFirstResult"));
         Assert.Equal("Other", Client.Value.Success("ThingsSecondResult"));
+        // Without a type it names the status, and the body stays untyped, whatever the order (#321).
+        Assert.Equal("object?", Client.Value.Success("ThingsBareResult"));
+        Assert.Equal("object?", Client.Value.Success("ThingsBareSecondResult"));
     }
 
     [Fact]
     public void Produces_Without_A_Type_Or_For_A_Body_That_Is_No_Json_Declares_Nothing()
     {
         // Content types alone name no type; a text/plain body is not what a client parses.
+        // [ProducesResponseType(200)] wins over [Produces] and leaves the body untyped (#321).
         Assert.Equal(
-            ["Things.Content", "Things.Text"],
+            ["Things.Bare", "Things.BareSecond", "Things.Content", "Things.Text"],
             Client.Value.Diagnostics.Where(d => d.Code == "SW2006").Select(d => d.Subject).Order(StringComparer.Ordinal));
         Assert.Equal("object?", Client.Value.Success("ThingsTextResult"));
     }

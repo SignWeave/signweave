@@ -31,16 +31,57 @@ internal static class ResponseAnnotations
     /// default error type for an error status (ApiExplorer rules). A file type is a binary arm
     /// with the annotation's content type, else <c>binaryContentType</c> (ADR 0026).
     /// </summary>
+    /// <remarks>
+    /// <paramref name="untypedSuccess"/> is the placeholder arm of a result that declares no body
+    /// (<c>IActionResult</c>, <c>OkObjectResult</c>), or null: an untyped success annotation of a
+    /// status no other annotation types keeps the placeholder's untyped body (#321, see
+    /// <see cref="KeepsUntypedBody"/>).
+    /// </remarks>
     public static IReadOnlyList<RestResponse> Read(
         IMethodSymbol action,
         INamedTypeSymbol controller,
         RestResponse? declaredSuccess,
         TypeRegistry registry,
-        string binaryContentType)
+        string binaryContentType,
+        RestResponse? untypedSuccess = null)
     {
-        // Every annotation of a status on the nearest holder that declares it: two annotations of
-        // one status are two bodies the server may write (#273), which the arms of that status
-        // merge into one arm with both (ADR 0017, ADR 0038).
+        var annotations = Effective(action, controller);
+        if (annotations.Count == 0)
+            return [];
+
+        var defaultError = DefaultErrorBody(action, controller, registry);
+        return annotations
+            .Select(a => ToArm(a, untypedSuccess is not null && KeepsUntypedBody(a, annotations) ? untypedSuccess : declaredSuccess, defaultError, registry, binaryContentType))
+            .ToList();
+    }
+
+    /// <summary>
+    /// The success statuses whose annotation keeps the untyped body of a result that declares
+    /// none (#321), in ascending order: what <c>SW2006</c> names, since their body is still untyped.
+    /// </summary>
+    public static IReadOnlyList<int> UntypedSuccessStatuses(IMethodSymbol action, INamedTypeSymbol controller)
+    {
+        var annotations = Effective(action, controller);
+        return annotations.Where(a => KeepsUntypedBody(a, annotations)).Select(a => a.StatusCode).Distinct().Order().ToList();
+    }
+
+    /// <summary>
+    /// Whether an annotation, on a result that declares no body, keeps the untyped body the action
+    /// had without it (#321): a success status without a type, not 204 (which never has a body),
+    /// and no other annotation of its status names a type or <c>typeof(void)</c>, which then says
+    /// what the body is.
+    /// </summary>
+    internal static bool KeepsUntypedBody(Annotation a, IReadOnlyList<Annotation> annotations)
+        => a is { Type: null, ExplicitlyVoid: false, StatusCode: >= 200 and < 300 and not 204 }
+            && !annotations.Any(o => o.StatusCode == a.StatusCode && (o.Type is not null || o.ExplicitlyVoid));
+
+    /// <summary>
+    /// Every annotation of a status on the nearest holder that declares it: two annotations of
+    /// one status are two bodies the server may write (#273), which the arms of that status
+    /// merge into one arm with both (ADR 0017, ADR 0038).
+    /// </summary>
+    private static List<Annotation> Effective(IMethodSymbol action, INamedTypeSymbol controller)
+    {
         var annotations = new List<Annotation>();
         var declared = new HashSet<int>();
         foreach (var holder in new ISymbol[] { action }.Concat(ClassChain(controller)))
@@ -49,18 +90,15 @@ internal static class ResponseAnnotations
             annotations.AddRange(own.Where(a => !declared.Contains(a.StatusCode)));
             declared.UnionWith(own.Select(a => a.StatusCode));
         }
-
-        if (annotations.Count == 0)
-            return [];
-
-        var defaultError = DefaultErrorBody(action, controller, registry);
-        return annotations.Select(a => ToArm(a, declaredSuccess, defaultError, registry, binaryContentType)).ToList();
+        return annotations;
     }
 
     /// <summary>
     /// The arm of one annotation (ADR 0019, decision 2): its type; no body for <c>typeof(void)</c>;
     /// without a type, the declared success body for 200 and 201, an optional one for another
-    /// success status, none for 204, and the default error body for an error status.
+    /// success status, none for 204, and the default error body for an error status. On a result
+    /// that declares no body, the declared success body is the placeholder's untyped, optional
+    /// one (#321).
     /// </summary>
     internal static RestResponse ToArm(Annotation a, RestResponse? declaredSuccess, TypeRef? defaultError, TypeRegistry registry, string binaryContentType)
         => a switch

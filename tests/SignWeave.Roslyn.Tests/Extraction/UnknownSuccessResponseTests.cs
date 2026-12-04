@@ -53,16 +53,124 @@ public sealed class UnknownSuccessResponseTests
         Assert.Empty(Warnings(action));
     }
 
-    [Fact]
-    public void A_Success_Annotation_Without_A_Type_Declares_A_Response_Without_A_Body()
+    [Theory]
+    [InlineData("[HttpGet, ProducesResponseType(200)] public IActionResult Export() => Ok(new Item(1));", "", 200)]
+    [InlineData("[HttpGet, ProducesResponseType(200)] public ActionResult Export() => Ok(new Item(1));", "", 200)]
+    [InlineData("[HttpPost, ProducesResponseType(201)] public async Task<IActionResult> Export() { await Task.Yield(); return Created(\"/items/1\", new Item(1)); }", "", 201)]
+    [InlineData("[HttpPost, ProducesResponseType(202)] public IActionResult Export() => Accepted(new Item(1));", "", 202)]
+    [InlineData("[HttpGet, ProducesResponseType(200)] public IResult Export() => Results.Ok(new Item(1));", "", 200)]
+    [InlineData("[HttpGet, ProducesResponseType(200)] public OkObjectResult Export() => Ok(new Item(1));", "", 200)]
+    [InlineData("[HttpGet, ProducesResponseType(200)] public JsonResult Export() => new(new Item(1));", "", 200)]
+    [InlineData("[HttpGet] public IActionResult Export() => Ok(new Item(1));", ", ProducesResponseType(200)", 200)]
+    public void A_Success_Annotation_Without_A_Type_Keeps_The_Untyped_Body(string action, string controllerAttributes, int status)
     {
-        // As in ApiExplorer: [ProducesResponseType(200)] says "200, nothing in it". The action
-        // may write a body all the same, but then the annotation is wrong, not missing.
-        var result = Extract("[HttpGet, ProducesResponseType(200)] public IActionResult Export() => Ok(new Item(1));");
+        // #321: the annotation names the status. The server still writes what the action returns,
+        // which the client read without the annotation: the body stays untyped and optional.
+        var result = Extract(action, controllerAttributes);
 
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
+        Assert.Equal(status, arm.StatusCode);
+        Assert.Equal(SignWeave.Core.IR.PrimitiveKind.Object, Assert.IsType<SignWeave.Core.IR.PrimitiveRef>(arm.Type).Kind);
+        Assert.True(arm.IsBodyOptional);
+        Assert.False(arm.IsBodyNullable);
+        Assert.Null(arm.ContentType);
+        Assert.False(arm.TakesAnySuccessStatus);
+        // The body is still untyped: SW2006 says so, and how to declare it.
+        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2006");
+        Assert.Contains($"declares the status {status} without a type", warning.Message);
+        Assert.Contains("untyped", warning.Message);
+        Assert.Contains($"[ProducesResponseType<T>({status})]", warning.Message);
+    }
+
+    [Fact]
+    public void Several_Success_Annotations_Without_A_Type_Each_Keep_The_Untyped_Body()
+    {
+        var result = Extract("[HttpPost, ProducesResponseType(202), ProducesResponseType(200), ProducesResponseType(204), ProducesResponseType(404)] public IActionResult Export() => Ok(new Item(1));");
+
+        var responses = Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses;
+        Assert.Equal([200, 202, 204, 404], responses.Select(r => r.StatusCode).Order());
+        foreach (var arm in responses.Where(r => r.StatusCode is 200 or 202))
+        {
+            Assert.Equal(SignWeave.Core.IR.PrimitiveKind.Object, Assert.IsType<SignWeave.Core.IR.PrimitiveRef>(arm.Type).Kind);
+            Assert.True(arm.IsBodyOptional);
+        }
+        // 204 never has a body; an error status has the default error body.
+        Assert.Empty(responses.Single(r => r.StatusCode == 204).BodyTypes);
+        Assert.Equal("Microsoft.AspNetCore.Mvc.ProblemDetails", Assert.IsType<SignWeave.Core.IR.NamedTypeRef>(responses.Single(r => r.StatusCode == 404).Type).Target.Value);
+        // One warning, for every status whose body is untyped.
+        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2006");
+        Assert.Contains("declares the statuses 200 and 202 without a type", warning.Message);
+    }
+
+    [Theory]
+    // Another annotation of the status says what its body is.
+    [InlineData("[HttpGet, ProducesResponseType(200), ProducesResponseType<Item>(200)] public IActionResult Export() => Ok(new Item(1));", "Test.Item")]
+    [InlineData("[HttpGet, ProducesResponseType(200), ProducesResponseType(typeof(void), 200)] public IActionResult Export() => Ok(new Item(1));", null)]
+    // A status code alone never writes a body.
+    [InlineData("[HttpGet, ProducesResponseType(200)] public StatusCodeResult Export() => StatusCode(200);", null)]
+    public void An_Untyped_Annotation_Has_No_Untyped_Body_Where_Something_Says_What_Is_Written(string action, string? body)
+    {
+        var result = Extract(action);
+
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
+        Assert.Equal(200, arm.StatusCode);
+        Assert.DoesNotContain(arm.BodyTypes, t => t is SignWeave.Core.IR.PrimitiveRef { Kind: SignWeave.Core.IR.PrimitiveKind.Object });
+        Assert.Equal(body, (arm.Type as SignWeave.Core.IR.NamedTypeRef)?.Target.Value);
         Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2006");
-        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses, r => r.StatusCode == 200);
-        Assert.Null(arm.Type);
+    }
+
+    [Fact]
+    public void Only_The_Untyped_Statuses_Are_Named()
+    {
+        var result = Extract("[HttpGet, ProducesResponseType(200), ProducesResponseType<Item>(202)] public IActionResult Export() => Ok(new Item(1));");
+
+        var responses = Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses;
+        Assert.IsType<SignWeave.Core.IR.PrimitiveRef>(responses.Single(r => r.StatusCode == 200).Type);
+        Assert.Equal("Test.Item", Assert.IsType<SignWeave.Core.IR.NamedTypeRef>(responses.Single(r => r.StatusCode == 202).Type).Target.Value);
+        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2006");
+        Assert.Contains("declares the status 200 without a type", warning.Message);
+    }
+
+    [Theory]
+    // [ProducesResponseType] for a success status wins over [Produces]: the body stays untyped.
+    [InlineData("[HttpGet, Produces(typeof(Item)), ProducesResponseType(200)] public IActionResult Export() => Ok(new Item(1));", "SW2006")]
+    // A return type whose status is only known at run time: the placeholder's body too, SW2001 as before.
+    [InlineData("[HttpGet, ProducesResponseType(200)] public JsonHttpResult<Item> Export() => TypedResults.Json(new Item(1));", "SW2001")]
+    public void Every_Placeholder_Keeps_Its_Untyped_Body_Under_An_Untyped_Annotation(string action, string warning)
+    {
+        var result = Extract(action);
+
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
+        Assert.Equal(200, arm.StatusCode);
+        Assert.Equal(SignWeave.Core.IR.PrimitiveKind.Object, Assert.IsType<SignWeave.Core.IR.PrimitiveRef>(arm.Type).Kind);
+        Assert.True(arm.IsBodyOptional);
+        Assert.Contains(result.Diagnostics, d => d.Code == warning);
+        // SW2006 only where the return type is an untyped result: SW2001 already names a JsonHttpResult<T>.
+        Assert.Equal(warning == "SW2006", result.Diagnostics.Any(d => d.Code == "SW2006"));
+    }
+
+    [Fact]
+    public void A_Repeated_Annotation_Names_Its_Status_Once()
+    {
+        var result = Extract("[HttpGet, ProducesResponseType(200), ProducesResponseType(200)] public IActionResult Export() => Ok(new Item(1));");
+
+        var arm = Assert.Single(Assert.Single(Assert.Single(result.Model.Rest).Operations).Responses);
+        Assert.Equal(SignWeave.Core.IR.PrimitiveKind.Object, Assert.IsType<SignWeave.Core.IR.PrimitiveRef>(arm.Type).Kind);
+        var warning = Assert.Single(result.Diagnostics, d => d.Code == "SW2006");
+        Assert.Contains("declares the status 200 without a type", warning.Message);
+    }
+
+    [Fact]
+    public void Without_An_Annotation_The_Warning_Asks_For_A_Typed_One_Or_For_None()
+    {
+        // An annotation without a type would keep the body untyped (#321): the remedy names the
+        // type, or that there is no body.
+        var warning = Assert.Single(Warnings("[HttpGet] public IActionResult Export() => Ok(new Item(1));"));
+
+        Assert.Contains("[ProducesResponseType<T>(200)] for a body", warning.Message);
+        Assert.EndsWith("[ProducesResponseType(204)] or [ProducesResponseType(typeof(void), 200)] where the action writes none.", warning.Message);
+        // A status code alone writes no body: an annotation without a type says all there is.
+        Assert.EndsWith("[ProducesResponseType].", Assert.Single(Warnings("[HttpGet] public StatusCodeResult Export() => StatusCode(202);")).Message);
     }
 
     [Theory]
@@ -195,10 +303,9 @@ public sealed class UnknownSuccessResponseTests
     }
 
     [Theory]
-    [InlineData("[HttpPost, ProducesResponseType(201)] public IActionResult Export() => Created(\"/items/1\", new Item(1));", 201)]
     [InlineData("[HttpGet, ProducesResponseType(typeof(void), 200)] public IActionResult Export() => Ok(new Item(1));", 200)]
     [InlineData("[HttpGet, ProducesResponseType(204)] public OkObjectResult Export() => Ok(new Item(1));", 204)]
-    public void A_Success_Status_Declared_Without_A_Type_Has_No_Body(string action, int status)
+    public void A_Success_Status_Declared_With_Void_Or_204_Has_No_Body(string action, int status)
     {
         var result = Extract(action);
 

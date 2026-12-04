@@ -27,9 +27,9 @@ public sealed class UnknownBodyRoundTripTests
         Assert.Contains("created(options?: RequestOptions): Promise<ApiResponseOptionalBody<201, unknown> | UnexpectedResponse>;", Client);
         // An error status with a value has the same untyped body.
         Assert.Contains("refused(options?: RequestOptions): Promise<ApiResponseOptionalBody<400, unknown> | UnexpectedResponse>;", Client);
-        // A status declared without a type has no body.
-        Assert.Contains("made(id: number, options?: RequestOptions): Promise<ApiResponseNoBody<201> | ApiResponseNoBody<404> | UnexpectedResponse>;", Client);
-        Assert.Contains("touched(options?: RequestOptions): Promise<ApiResponseNoBody<200> | UnexpectedResponse>;", Client);
+        // A success status declared without a type keeps the untyped body (#321); typeof(void) has none.
+        Assert.Contains("made(id: number, options?: RequestOptions): Promise<ApiResponseOptionalBody<201, unknown> | ApiResponseNoBody<404> | UnexpectedResponse>;", Client);
+        Assert.Contains("touched(options?: RequestOptions): Promise<ApiResponseOptionalBody<200, unknown> | UnexpectedResponse>;", Client);
         // A status only the action knows, and never a body: any 2xx, without a body.
         Assert.Contains("status(options?: RequestOptions): Promise<ApiResponseNoBody<SuccessStatus> | UnexpectedResponse>;", Client);
     }
@@ -166,10 +166,11 @@ public sealed class UnknownBodyRoundTripTests
                 // An error status with a value: the same reading.
                 """refused {"status":400,"body":"no"} true""",
                 """taken {"status":409,"body":{"file":null,"type":"application/pdf","size":null,"bytes":[37,80,68,70,45,0,255,10]}} true""",
-                // Declared without a body, answered with one: let go of.
+                // typeof(void) for 404: declared without a body, answered with one: let go of.
                 """made 0 {"status":404} true""",
-                """made 7 {"status":201} true""",
-                """touched undefined true""",
+                // A success status declared without a type: the untyped body (#321).
+                """made 7 {"status":201,"body":{"id":7,"name":"made"}} true""",
+                """touched {"id":5,"name":"touched"} true""",
                 // The action answers 202: the success, with that status and no body (ADR 0040).
                 """status {"status":202} true""",
                 // Headers without a Content-Type, then no byte: no body, not an empty file.

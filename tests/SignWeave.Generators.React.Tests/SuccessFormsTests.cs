@@ -75,4 +75,35 @@ public sealed class SuccessFormsTests
 
         TypeScriptCheck.AssertTypeChecks([.. files.Select(f => (f.RelativePath, f.Contents)), ("consumer.ts", Consumer)]);
     }
+
+    [TypeScriptFact]
+    public void An_Untyped_Success_Annotation_Keeps_The_Untyped_Body()
+    {
+        // #321: [ProducesResponseType(200)] on IActionResult; the body is unknown, as without it.
+        var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.UntypedAnnotations), new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "Backend",
+            Target = "react",
+            Config = TestConfig.WithoutValidationArm(),
+        }).Model;
+        var files = ReactGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        const string Consumer = """
+            import { useEffect } from "react";
+            import { useAnnotatedClient } from "./hooks/useAnnotatedClient";
+            import type { HttpAdapter } from "./runtime/http-adapter";
+
+            export function useAnnotated(adapter: HttpAdapter): void {
+                const client = useAnnotatedClient(adapter);
+                useEffect(() => {
+                    void client.item().then((r): unknown => (r.unexpected ? r.json : r.body));
+                    void client.either(1).then((r): unknown => (r.unexpected ? undefined : r.body));
+                    void client.maybe(1).then((r): unknown => (!r.unexpected && r.status === 200 ? r.body : undefined));
+                }, [client]);
+            }
+            """;
+
+        TypeScriptCheck.AssertTypeChecks([.. files.Select(f => (f.RelativePath, f.Contents)), ("consumer.ts", Consumer)]);
+    }
 }

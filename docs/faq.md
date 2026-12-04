@@ -133,7 +133,7 @@ Look at `kind`: where a client can tell the bodies of a status apart, by their J
 
 ### Why does my method return `unknown` (`object?` in .NET)?
 
-Because the action does not say what it writes: it returns `IActionResult`, `ActionResult` or `IResult` without a success annotation, or a result class with a value such as `OkObjectResult` (warning `SW2006`). The client hands out the body as it arrives: the parsed JSON (a `JsonElement` in .NET), the text, or a file response for anything else; `undefined` (`null`) where there is none. Return a type that says it (`ActionResult<Item>`, `Results<Ok<Item>, NotFound>`) or declare it with `[ProducesResponseType<Item>(200)]`, and the success arm has an `Item` (`EnsureSuccess()` returns it in .NET). See [A body nobody declares](reference/responses.md#a-body-nobody-declares).
+Because the action does not say what it writes: it returns `IActionResult`, `ActionResult` or `IResult` without a success annotation or with one without a type (`[ProducesResponseType(200)]`), or a result class with a value such as `OkObjectResult` (warning `SW2006`). The client hands out the body as it arrives: the parsed JSON (a `JsonElement` in .NET), the text, or a file response for anything else; `undefined` (`null`) where there is none. Return a type that says it (`ActionResult<Item>`, `Results<Ok<Item>, NotFound>`) or declare it with `[ProducesResponseType<Item>(200)]`, and the success arm has an `Item` (`EnsureSuccess()` returns it in .NET). See [A body nobody declares](reference/responses.md#a-body-nobody-declares).
 
 ### Why does my method have a 400 arm I never declared, and how do I switch it off?
 

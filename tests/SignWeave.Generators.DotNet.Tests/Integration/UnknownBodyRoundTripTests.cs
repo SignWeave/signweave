@@ -24,9 +24,9 @@ public sealed class UnknownBodyRoundTripTests
         Assert.Equal("object?", client.Success("UnknownCreatedResult"));
         // An error status with a value has the same untyped body.
         Assert.Contains("public sealed record BadRequest(object? Value) : UnknownRefusedResult(400);", client.RestClients);
-        // A status declared without a type has no body.
-        Assert.Contains("public sealed record Created() : UnknownMadeResult(201);", client.RestClients);
-        Assert.Equal("void", client.Success("UnknownTouchedResult"));
+        // A success status declared without a type keeps the untyped body (#321).
+        Assert.Contains("public sealed record Created(object? Value) : UnknownMadeResult(201);", client.RestClients);
+        Assert.Equal("object?", client.Success("UnknownTouchedResult"));
         // A status only the action knows, and never a body: no body.
         Assert.Equal("void", client.Success("UnknownStatusResult"));
     }
@@ -57,10 +57,11 @@ public sealed class UnknownBodyRoundTripTests
     // An error status with a value: the same reading.
     [InlineData("RefusedAsync", "BadRequest string no")]
     [InlineData("TakenAsync", "Conflict file - application/pdf - JVBERi0A/wo=")]
-    // Declared without a body, answered with one.
+    // typeof(void) for 404: declared without a body, answered with one.
     [InlineData("MadeAsync", "NotFound", 0)]
-    [InlineData("MadeAsync", "Created", 7)]
-    [InlineData("TouchedAsync", "null")]
+    // A success status declared without a type: the untyped body (#321).
+    [InlineData("MadeAsync", """Created json {"id":7,"name":"made"}""", 7)]
+    [InlineData("TouchedAsync", """json {"id":5,"name":"touched"}""")]
     [InlineData("StatusAsync", "null")]
     // Headers without a Content-Type, then no byte: no body, not an empty file.
     [InlineData("StartedEmptyAsync", "null")]

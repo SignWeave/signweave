@@ -68,4 +68,33 @@ public sealed class SuccessFormsTests
 
         TypeScriptCheck.AssertTypeChecks([.. files.Select(f => (f.RelativePath, f.Contents)), ("consumer.ts", Consumer)]);
     }
+
+    [TypeScriptFact]
+    public void An_Untyped_Success_Annotation_Keeps_The_Untyped_Body()
+    {
+        // #321: [ProducesResponseType(200)] on IActionResult; the body is unknown, as without it.
+        var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(InlineBackends.UntypedAnnotations), new ExtractionOptions
+        {
+            IrVersion = "0.1.0",
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "Backend",
+            Target = "vue",
+            Config = TestConfig.WithoutValidationArm(),
+        }).Model;
+        var files = VueGenerator.Generate(model, new GeneratorOptions { IrVersion = "0.1.0", GeneratorVersion = "0.1.0-test", EmitBanner = false });
+        const string Consumer = """
+            import { useAnnotatedClient } from "./composables/useAnnotatedClient";
+            import { createHttpAdapter } from "./runtime/http-client";
+
+            export async function use(): Promise<unknown[]> {
+                const { client } = useAnnotatedClient({ adapter: createHttpAdapter({ baseUrl: "/" }) });
+                const item = await client.value.item();
+                const either = await client.value.either(1);
+                const maybe = await client.value.maybe(1);
+                return [item.unexpected ? item.json : item.body, either.unexpected ? undefined : either.body, !maybe.unexpected && maybe.status === 200 ? maybe.body : undefined];
+            }
+            """;
+
+        TypeScriptCheck.AssertTypeChecks([.. files.Select(f => (f.RelativePath, f.Contents)), ("consumer.ts", Consumer)]);
+    }
 }

@@ -1832,6 +1832,16 @@ internal static class RestClientEmitter
               .Append(success.TakesAnySuccessStatus ? ", which takes every 2xx status" : "")
               .AppendLine(". Every other arm throws its exception, <see cref=\"Unexpected\"/> also for a 2xx status.</summary>");
         }
+        else if (successes.Any(s => s.BodyTypes.Count == 0) && value != "")
+        {
+            // An untyped body beside arms without one (#321): null for those.
+            var withBody = successes.Where(s => s.BodyTypes.Count > 0).Select(s => $"<see cref=\"{StatusCodeToCaseName(s.StatusCode)}\"/>");
+            var without = successes.Where(s => s.BodyTypes.Count == 0).Select(s => $"<see cref=\"{StatusCodeToCaseName(s.StatusCode)}\"/>");
+            sb.Append("    /// <summary>The body of the ").Append(string.Join(" or ", withBody))
+              .Append(" arm, which the operation does not declare, and null for the ").Append(string.Join(" or ", without))
+              .Append(" arm, a status without a body. Which of them arrived is not returned: switch on the arm to tell the statuses apart. ")
+              .AppendLine("Every other arm throws its exception, <see cref=\"Unexpected\"/> also for a 2xx status.</summary>");
+        }
         else
         {
             // Several success arms with the same body (option F of the addendum): which of them
@@ -1854,6 +1864,13 @@ internal static class RestClientEmitter
             // A pattern variable of an if is in scope after it: each has a name of its own.
             for (var i = 0; i < caseNames.Count; i++)
             {
+                if (successes[i].BodyTypes.Count == 0)
+                {
+                    // A status without a body beside the untyped body (#321).
+                    sb.Append("        if (this is ").Append(caseNames[i]).AppendLine(")");
+                    sb.AppendLine("            return null;");
+                    continue;
+                }
                 var name = i == 0 ? "success" : "success" + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 sb.Append("        if (this is ").Append(caseNames[i]).Append(' ').Append(name).AppendLine(")");
                 sb.Append("            return ").Append(name).AppendLine(".Value;");
@@ -1886,8 +1903,26 @@ internal static class RestClientEmitter
             [_] => null,
             _ when successes.Any(s => FormsOf(s) is not null) => "a success arm has several forms of body, and C# has no one type for them",
             [var first, ..] when successes.All(s => SameBody(s, first)) => null,
+            _ when UntypedBesideNone(successes) => null,
             _ => "its success arms do not all carry the same body (type, nullability, or a body at all), and C# has no one type for them",
         };
+    }
+
+    /// <summary>
+    /// Success arms of which some carry the same body nobody declares, read by its content type
+    /// (<c>object?</c>), and the others none (204, <c>typeof(void)</c>): the owner's decision for
+    /// #321 (ADR 0040, addendum). <c>EnsureSuccess()</c> returns <c>object?</c>, null for an arm
+    /// without a body, as for an untyped arm whose response has none. Untyped bodies only
+    /// (<see cref="HasUntypedBody"/>): a typed body beside none (200 <c>Item</c> and 204) still has
+    /// no <c>EnsureSuccess()</c>, nor has a status whose bodies were merged and are read by their
+    /// content type (<c>Item</c> and <c>object</c>, <c>SW2004</c>), which <see cref="ReadsUntyped"/> covers.
+    /// </summary>
+    private static bool UntypedBesideNone(IReadOnlyList<RestResponse> successes)
+    {
+        var untyped = successes.Where(s => s.BodyTypes.Count > 0).ToList();
+        return untyped.Count > 0
+            && untyped.Count < successes.Count
+            && untyped.All(s => HasUntypedBody(s) && SameBody(s, untyped[0]));
     }
 
     /// <summary>
@@ -1924,7 +1959,8 @@ internal static class RestClientEmitter
     /// one where the operation has exactly one success arm, a 2xx it declares, or every 2xx of an
     /// action that says nothing about its success (ADR 0040, 7), and that arm has one value; and
     /// where it has several success arms that all carry the same body, or all none (option F of
-    /// the addendum). Not where it has no success arm, success arms with different bodies, or one
+    /// the addendum); and where arms with the same untyped body stand beside arms without one
+    /// (#321, <see cref="UntypedBesideNone"/>): <c>object?</c>. Not where it has no success arm, success arms with different bodies, or one
     /// with several forms (#269): C# has no union of their bodies, and a method added later breaks
     /// nothing, while one changed later would. See <see cref="WhyNoEnsureSuccess"/>.
     /// </summary>
@@ -1932,7 +1968,9 @@ internal static class RestClientEmitter
     {
         if (WhyNoEnsureSuccess(op) is not null)
             return null;
-        var success = op.Responses.First(IsSuccess);
+        // An untyped body beside arms without one (#321): the type of the arm with the body.
+        var successes = op.Responses.Where(IsSuccess).ToList();
+        var success = successes.FirstOrDefault(s => s.BodyTypes.Count > 0) ?? successes[0];
         return success.BodyTypes.Count == 0 ? "" : ArmValueType(success, typeNames);
     }
 
