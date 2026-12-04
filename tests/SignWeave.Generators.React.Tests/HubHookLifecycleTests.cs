@@ -41,13 +41,17 @@ public sealed class HubHookLifecycleTests
             });
             return null;
         }
+        // Waits for a connection on a loaded machine too (#303), and fails instead of going on without it.
         async function settle(until: () => boolean): Promise<void> {
-            for (let i = 0; i < 100 && !until(); i++)
+            for (const end = Date.now() + 30_000; !until();) {
+                if (Date.now() > end) throw new Error("settle: gave up after 30 s on " + until.toString());
                 await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+            }
         }
 
+        let renderer: TestRenderer.ReactTestRenderer | undefined;
+
         async function main(): Promise<void> {
-            let renderer: TestRenderer.ReactTestRenderer | undefined;
             await act(async () => { renderer = TestRenderer.create(createElement(Probe, { autoConnect: false, token: "ann" })); });
             print("created", current().state, current().client === null);
 
@@ -123,7 +127,10 @@ public sealed class HubHookLifecycleTests
             print("unmounted while connecting");
         }
 
-        main().catch((e: unknown) => print("failed:", e instanceof Error ? e.message : e));
+        // Whatever failed, the hook's connection closes with the component, so that Node exits and the output shows the failure (#303).
+        main()
+            .catch((e: unknown) => print("failed:", e instanceof Error ? e.message : e))
+            .finally(async () => { await act(async () => { renderer?.unmount(); }); });
         """;
 
     [TypeScriptFact]

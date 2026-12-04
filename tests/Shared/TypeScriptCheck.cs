@@ -19,6 +19,41 @@ internal static class TypeScriptCheck
     /// </summary>
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(10);
 
+    /// <summary>How often a script that <see cref="Run"/> runs writes down what keeps it alive.</summary>
+    private static readonly TimeSpan HangReportInterval = TimeSpan.FromSeconds(30);
+
+    private const string HangReportScript = "hang-report.cjs";
+
+    private const string HangReportFile = "hang-report.json";
+
+    /// <summary>
+    /// Loaded before a script that <see cref="Run"/> runs (#303). Every
+    /// <see cref="HangReportInterval"/> it writes to a file what keeps Node's event loop alive:
+    /// the active, referenced handles with their endpoints (an open socket names the port it is
+    /// connected to), and the pending resources, this report's own timer among them. When the script does
+    /// not finish, the failure shows the last report. The timer is unref'd, so it never keeps a
+    /// script alive itself, and it writes to a file, so a slow run that does finish prints
+    /// nothing more than it did.
+    /// </summary>
+    private const string HangReport = """
+        const fs = require("fs");
+        const file = process.env.SIGNWEAVE_HANG_REPORT_FILE;
+        const every = Number(process.env.SIGNWEAVE_HANG_REPORT_MS);
+        if (file && every > 0) {
+            const started = Date.now();
+            setInterval(() => {
+                const handles = process.report.getReport().libuv
+                    .filter((h) => h.is_active && h.is_referenced && h.type !== "loop")
+                    .map(({ address, ...rest }) => rest);
+                fs.writeFileSync(file, JSON.stringify({
+                    seconds: Math.round((Date.now() - started) / 1000),
+                    resources: process.getActiveResourcesInfo(),
+                    handles,
+                }, null, 1));
+            }, every).unref();
+        }
+        """;
+
     private static readonly string Project = LocateProject();
 
     private static string Compiler => Path.Combine(Project, "node_modules", "typescript", "bin", "tsc");
@@ -64,7 +99,7 @@ internal static class TypeScriptCheck
         return InWorkFolder(files, Config, work =>
         {
             Compile(work);
-            var (exitCode, output) = Node(work, Path.Combine("out", Path.ChangeExtension(script, ".js")));
+            var (exitCode, output) = Node(work, reportHang: true, Path.Combine("out", Path.ChangeExtension(script, ".js")));
             Xunit.Assert.True(exitCode == 0, $"node {script} failed (exit code {exitCode}):\n{output}");
             return output;
         });
@@ -162,6 +197,12 @@ internal static class TypeScriptCheck
     }
 
     private static (int ExitCode, string Output) Node(string work, params string[] arguments)
+        => Node(work, reportHang: false, arguments);
+
+    /// <param name="work">The work folder, where Node runs.</param>
+    /// <param name="reportHang">Whether Node loads <see cref="HangReport"/> first.</param>
+    /// <param name="arguments">The script or the tool and its arguments.</param>
+    private static (int ExitCode, string Output) Node(string work, bool reportHang, params string[] arguments)
     {
         var start = new ProcessStartInfo("node")
         {
@@ -171,6 +212,15 @@ internal static class TypeScriptCheck
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        var report = Path.Combine(work, HangReportFile);
+        if (reportHang)
+        {
+            File.WriteAllText(Path.Combine(work, HangReportScript), HangReport);
+            start.ArgumentList.Add("--require");
+            start.ArgumentList.Add(Path.Combine(work, HangReportScript));
+            start.Environment["SIGNWEAVE_HANG_REPORT_FILE"] = report;
+            start.Environment["SIGNWEAVE_HANG_REPORT_MS"] = ((int)HangReportInterval.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
 
@@ -183,7 +233,16 @@ internal static class TypeScriptCheck
         if (!process.WaitForExit(Timeout))
         {
             process.Kill(entireProcessTree: true);
-            Xunit.Assert.Fail($"node {arguments[0]} did not finish within {Timeout.TotalMinutes} minutes.");
+            process.WaitForExit(TimeSpan.FromSeconds(30));
+            // What the script printed before it was stopped, and what kept it alive (#303).
+            var printed = Task.WaitAll([stdout, stderr], TimeSpan.FromSeconds(30))
+                ? (stdout.Result + stderr.Result).Trim()
+                : "(the output could not be read)";
+            var alive = File.Exists(report) ? File.ReadAllText(report) : "(no report was written)";
+            Xunit.Assert.Fail(
+                $"node {arguments[0]} did not finish within {Timeout.TotalMinutes} minutes.\n"
+                + $"--- what it printed ---\n{printed}\n"
+                + $"--- what kept it running (the last report, every {HangReportInterval.TotalSeconds} s) ---\n{alive}");
         }
 
         return (process.ExitCode, (stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult()).Trim());

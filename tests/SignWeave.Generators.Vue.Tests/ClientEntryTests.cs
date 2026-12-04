@@ -36,13 +36,19 @@ public sealed class ClientEntryTests
                 return e instanceof Error ? e.message : String(e);
             }
         }
+        // Waits for a connection on a loaded machine too (#303), and fails instead of going on without it.
         async function until(condition: () => boolean): Promise<void> {
-            for (let i = 0; i < 200 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+            for (const end = Date.now() + 30_000; !condition();) {
+                if (Date.now() > end) throw new Error("until: gave up after 30 s on " + condition.toString());
+                await new Promise(resolve => setTimeout(resolve, 10));
+            }
         }
 
+        let token = "ann";
+        const client = createBackendClient({ baseUrl: url, accessTokenFactory: () => token, configureHubs: b => { b.configureLogging(LogLevel.None); } });
+        const own = effectScope();
+
         async function main(): Promise<void> {
-            let token = "ann";
-            const client = createBackendClient({ baseUrl: url, accessTokenFactory: () => token, configureHubs: b => { b.configureLogging(LogLevel.None); } });
 
             print("outside setup", message(() => useBackendClient()));
             print("none provided", message(() => createApp({}).runWithContext(() => useBackendClient())));
@@ -79,7 +85,6 @@ public sealed class ClientEntryTests
             print("stopped", used.first.state.value, used.first.client.value === null, used.first.error.value === null);
             scope.stop();
 
-            const own = effectScope();
             const mine = own.run(() => ({
                 hub: useSecureHub({ url: url + "/live/secure", accessTokenFactory: () => "cyd", autoConnect: false }),
                 me: useMeClient({ adapter: createHttpAdapter({ baseUrl: url, headers: () => ({ Authorization: "Bearer dan" }) }) }),
@@ -98,10 +103,15 @@ public sealed class ClientEntryTests
             });
             renderer.createApp(Parent).mount({});
             print("provided by a component", seen === client);
-            await client.stop();
         }
 
-        main().catch((e: unknown) => print("failed:", e instanceof Error ? e.message : e));
+        // Whatever failed, the connections close, so that Node exits and the output shows the failure (#303).
+        main()
+            .catch((e: unknown) => print("failed:", e instanceof Error ? e.message : e))
+            .finally(async () => {
+                own.stop();
+                await client.stop();
+            });
         """;
 
     private static IReadOnlyList<SignWeave.Generators.TypeScript.EmittedFile> Generate()

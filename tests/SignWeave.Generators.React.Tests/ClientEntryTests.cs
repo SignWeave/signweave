@@ -31,9 +31,12 @@ public sealed class ClientEntryTests
         function print(...values: unknown[]): void {
             console.log(values.map(v => typeof v === "string" ? v : JSON.stringify(v)).join(" "));
         }
+        // Waits for a connection on a loaded machine too (#303), and fails instead of going on without it.
         async function settle(until: () => boolean): Promise<void> {
-            for (let i = 0; i < 100 && !until(); i++)
+            for (const end = Date.now() + 30_000; !until();) {
+                if (Date.now() > end) throw new Error("settle: gave up after 30 s on " + until.toString());
                 await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+            }
         }
 
         type Hub = ReturnType<typeof useSecureHub>;
@@ -64,11 +67,11 @@ public sealed class ClientEntryTests
         }
         const adapter = createHttpAdapter({ baseUrl: url, headers: () => ({ Authorization: "Bearer dan" }) });
 
-        async function main(): Promise<void> {
-            let token = "ann";
-            const client = createBackendClient({ baseUrl: url, accessTokenFactory: () => token, configureHubs: b => { b.configureLogging(LogLevel.None); } });
+        let token = "ann";
+        const client = createBackendClient({ baseUrl: url, accessTokenFactory: () => token, configureHubs: b => { b.configureLogging(LogLevel.None); } });
+        let renderer: TestRenderer.ReactTestRenderer | undefined;
 
-            let renderer: TestRenderer.ReactTestRenderer | undefined;
+        async function main(): Promise<void> {
             await act(async () => { renderer = TestRenderer.create(createElement(Outside)); });
             await act(async () => { renderer!.unmount(); });
             print("outside", seen.outside);
@@ -99,11 +102,15 @@ public sealed class ClientEntryTests
             await act(async () => { renderer = TestRenderer.create(createElement(Own)); });
             await settle(() => must(seen.own).client !== null);
             print("own", await must(must(seen.own).client).who(), await must(seen.ownMe).get(), await ok(client.rest.stats.connections()));
-            await act(async () => { renderer!.unmount(); });
-            await client.stop();
         }
 
-        main().catch((e: unknown) => print("failed:", e instanceof Error ? e.message : e));
+        // Whatever failed, the connections close, so that Node exits and the output shows the failure (#303).
+        main()
+            .catch((e: unknown) => print("failed:", e instanceof Error ? e.message : e))
+            .finally(async () => {
+                await act(async () => { renderer?.unmount(); });
+                await client.stop();
+            });
         """;
 
     private static IReadOnlyList<SignWeave.Generators.TypeScript.EmittedFile> Generate()
@@ -198,13 +205,13 @@ public sealed class ClientEntryTests
             return null;
         }
 
-        async function main(): Promise<void> {
-            let token = "ann";
-            const client = createBackendClient({ baseUrl: url, accessTokenFactory: () => token, configureHubs: b => { b.configureLogging(LogLevel.None); } });
-            const tree = (...children: ReturnType<typeof createElement>[]) => createElement(BackendClientProvider, { client }, ...children);
+        let token = "ann";
+        const client = createBackendClient({ baseUrl: url, accessTokenFactory: () => token, configureHubs: b => { b.configureLogging(LogLevel.None); } });
+        const tree = (...children: ReturnType<typeof createElement>[]) => createElement(BackendClientProvider, { client }, ...children);
+        let renderer: TestRenderer.ReactTestRenderer | undefined;
 
+        async function main(): Promise<void> {
             // A is there before the connection is up, B comes after.
-            let renderer: TestRenderer.ReactTestRenderer | undefined;
             await act(async () => { renderer = TestRenderer.create(tree(createElement(Consumer, { key: "A", name: "A" }))); });
             await act(async () => { await client.hubs.secure.start(); });
             await act(async () => { renderer!.update(tree(createElement(Consumer, { key: "A", name: "A" }), createElement(Consumer, { key: "B", name: "B" }))); });
@@ -224,11 +231,15 @@ public sealed class ClientEntryTests
             // Mounted on a connection that is up, the first render says so.
             await act(async () => { renderer = TestRenderer.create(tree(createElement(Late))); });
             print("first render", rendered[0]);
-            await act(async () => { renderer!.unmount(); });
-            await client.stop();
         }
 
-        main().catch((e: unknown) => print("failed:", e instanceof Error ? e.message : e));
+        // Whatever failed, the connection closes, so that Node exits and the output shows the failure (#303).
+        main()
+            .catch((e: unknown) => print("failed:", e instanceof Error ? e.message : e))
+            .finally(async () => {
+                await act(async () => { renderer?.unmount(); });
+                await client.stop();
+            });
         """;
 
     [TypeScriptFact]
