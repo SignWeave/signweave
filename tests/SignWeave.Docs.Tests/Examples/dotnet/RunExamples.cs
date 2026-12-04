@@ -37,6 +37,9 @@ public static class RunExamples
         Expect(errors is ["A note needs a title."], "the 400 arm");
         Expect((await Responses.FindNoteAsync(client, added!.Id))?.Title == "Milk", "the 200 arm");
         Expect(await Responses.FindNoteAsync(client, 999) is null, "the 404 arm");
+        Expect((await Responses.NoteOrNullAsync(client, added.Id))?.Title == "Milk", "EnsureSuccess() gives the body");
+        Expect(await Responses.NoteOrNullAsync(client, 999) is null, "EnsureSuccess() throws the 404 arm");
+        Expect(await Responses.NoteOrNullAsync(anonymous, 1).ContinueWith(t => (t.Exception?.InnerException as Notebook.Client.ApiException)?.Status) == 401, "EnsureSuccess() throws the 401 arm");
         Expect(Responses.Describe(new NotesGetResult.Unexpected(502, "Bad Gateway")) == "HTTP 502: Bad Gateway", "the catch-all arm");
 
         // A query object.

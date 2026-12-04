@@ -41,7 +41,7 @@ await using var client = new SampleAuthBackendClient(new SampleAuthBackendClient
 
 | Namespace | What is in it |
 |---|---|
-| `SampleAuthBackend.Client` | `SampleAuthBackendClient` and `ISampleAuthBackendClient`; `FileResponse` and `FileUpload`, if the backend has downloads or form uploads. |
+| `SampleAuthBackend.Client` | `SampleAuthBackendClient` and `ISampleAuthBackendClient`; `ApiResult`, `ApiException` and `EnsureSuccess()` on a task (`ApiResultExtensions`); `FileResponse` and `FileUpload`, if the backend has downloads or form uploads. |
 | `SampleAuthBackend.Client.Contracts` | The types of the backend, as records and enums. |
 | `SampleAuthBackend.Client.Rest` | The REST clients and their interfaces, the result records (`<Controller><Action>Result`) and the form records. |
 | `SampleAuthBackend.Client.Hubs` | The hub clients and their interfaces. |
@@ -50,7 +50,11 @@ await using var client = new SampleAuthBackendClient(new SampleAuthBackendClient
 
 ## Results
 
-An operation that declares one response returns its value and throws an `HttpRequestException` for a status that is not 2xx. An operation that declares several returns a result record with one case per status and an `Unexpected` case for every other status; match on it with `switch` or `is`.
+Every REST method returns a result record. It has one case per status the operation declares, and an `Unexpected` case for every other status. A method does not throw because of a status.
+
+- To get just the success value, call `EnsureSuccess()` on the task: `await client.Rest.Items.GetAsync(id).EnsureSuccess()`. It throws an `ApiException` for every other case.
+- `ApiException` is an `HttpRequestException`. It has the `Status`, the `Headers`, the `Body` text and the case that arrived (`Result`).
+- To handle each case yourself, match on the result with `switch` or `is`.
 
 ## Options (`SampleAuthBackendClientOptions`)
 

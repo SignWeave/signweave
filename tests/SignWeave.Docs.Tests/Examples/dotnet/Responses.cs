@@ -5,6 +5,7 @@ using Notebook.Client.Contracts;
 using Notebook.Client.Rest;
 using Reporting.Client;
 using Reporting.Client.Rest;
+using ApiException = Notebook.Client.ApiException;   // each client has its own; Reporting.Client has one too
 // docs:end responses-usings
 
 namespace DocsExamples;
@@ -31,6 +32,21 @@ public static class Responses
         }
     }
     // docs:end arms
+
+    // docs:begin ensure-success
+    public static async Task<Note?> NoteOrNullAsync(INotebookClient client, int id)
+    {
+        try
+        {
+            return await client.Rest.Notes.GetAsync(id).EnsureSuccess();   // Note, or an ApiException
+        }
+        catch (ApiException e) when (e.Result is NotesGetResult.NotFound)
+        {
+            // e.Status, e.Headers and e.Body (the text) say what arrived; e.Result is the arm.
+            return null;
+        }
+    }
+    // docs:end ensure-success
 
     // docs:begin validation
     public static async Task<(Note? Note, string[] Errors)> AddNoteAsync(INotebookClient client, string title)

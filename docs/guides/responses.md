@@ -42,7 +42,7 @@ The controller is under `[Authorize]`, so every operation also has a 401 arm tha
 ## What a method returns
 
 - **TypeScript, Vue, React:** every method returns a result that carries the status, also one with a single arm. It does not throw for a status. It throws only for a failure without a response, such as a network error or an abort. To get just the body, or an error, pass the call to `ok()` ([below](#the-value-or-an-error)).
-- **.NET:** an operation with exactly one success form and no other arm returns its body and throws for a status that is not 2xx (`Task<ServiceStatus>`). Every other operation returns a result. [Getting started](../getting-started.md#net) shows the first case.
+- **.NET:** every method returns a result as well, also one with a single arm. It does not throw for a status. To get just the body, or an exception, call `EnsureSuccess()` on the task ([below](#the-value-or-an-exception)).
 
 The rule is in [What a REST method returns](../reference/responses.md#what-a-rest-method-returns). `Get` above has three arms: 200, 404, and 401 from `[Authorize]`.
 
@@ -171,6 +171,7 @@ using Notebook.Client.Contracts;
 using Notebook.Client.Rest;
 using Reporting.Client;
 using Reporting.Client.Rest;
+using ApiException = Notebook.Client.ApiException;   // each client has its own; Reporting.Client has one too
 ```
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#arms -->
@@ -213,6 +214,37 @@ public static async Task<(Note? Note, string[] Errors)> AddNoteAsync(INotebookCl
 ```
 
 `Text` may be left out of a request, so the record's parameter defaults to `null` and the call leaves it out; the client then sends no `text` key at all.
+
+### The value or an exception
+
+Often you just want the success body. Call `EnsureSuccess()` on the task. It gives the body, or throws an `ApiException` for every other arm:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#ensure-success -->
+```csharp
+public static async Task<Note?> NoteOrNullAsync(INotebookClient client, int id)
+{
+    try
+    {
+        return await client.Rest.Notes.GetAsync(id).EnsureSuccess();   // Note, or an ApiException
+    }
+    catch (ApiException e) when (e.Result is NotesGetResult.NotFound)
+    {
+        // e.Status, e.Headers and e.Body (the text) say what arrived; e.Result is the arm.
+        return null;
+    }
+}
+```
+
+- **`ApiException` is an `HttpRequestException`.** Code that catches `HttpRequestException` still catches it.
+- **It says what arrived:** the status, the headers, the text of the body, and the arm itself in `Result`.
+- **The catch-all arm always throws,** also with a 2xx status: nothing says what its body is.
+- **A success without a body** has an `EnsureSuccess()` that returns nothing.
+- **Several success arms with the same body** (a 200 and a 201 with a `Note`) share one `EnsureSuccess()`, which gives the body whichever arrived. Several without a body (200 and 204) share a `void EnsureSuccess()`.
+- **A result whose success arms differ** (another type or nullability, a body next to none) has no `EnsureSuccess()`, and neither has one without a success arm. Use a `switch` there. In a `switch`, `throw result.ToException()` throws the same exception for the arms you do not handle.
+- **A file is yours until `EnsureSuccess()` runs.** If you use a `switch` instead, dispose the `FileResponse` of every arm that has one, the error arms too.
+- **Coming from a client that returned the value?** Some old calls still compile but no longer throw: `await client.Rest.Notes.DeleteAsync(id);`, `var x = await …`, and `catch (HttpRequestException e) when (e.StatusCode == …)`. Add `.EnsureSuccess()` to each. [Calls that compile but act differently](../reference/responses.md#calls-that-compile-but-act-differently) lists them and shows how to find them.
+
+The details are in [Taking a result apart (.NET)](../reference/responses.md#taking-a-result-apart-net).
 
 ## The catch-all arm
 
@@ -282,7 +314,7 @@ public sealed class ReportsController : ControllerBase
 }
 ```
 
-`Get` declares one response itself. With the global 500 it has two arms, so the .NET method returns a result as well:
+`Get` declares one response itself. With the global 500 it has two arms, and the result has a case for each:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#global-arm -->
 ```ts

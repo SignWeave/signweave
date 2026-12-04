@@ -58,7 +58,7 @@ The hub composables and hooks are generated either way, and nothing else in the 
 
 The TypeScript clients send through an `HttpAdapter`. If the project already has an HTTP layer with its interceptors, wrap it in an adapter instead of replacing it: the interface has one method ([Writing your own adapter](../reference/http-adapter.md#writing-your-own-adapter)). The clients you move then go through the same code as the ones you have not moved.
 
-A hand-written client often returns the data and throws for an error status. A generated TypeScript method returns a result instead. Wrap the call in `ok()` to keep the old behaviour at a call site: `await ok(client.rest.orders.get(id))` gives the body or throws an `ApiError` ([The value or an error](responses.md#the-value-or-an-error)).
+A hand-written client often returns the data and throws for an error status. A generated TypeScript method returns a result instead. Wrap the call in `ok()` to keep the old behaviour at a call site: `await ok(client.rest.orders.get(id))` gives the body or throws an `ApiError` ([The value or an error](responses.md#the-value-or-an-error)). In .NET, `EnsureSuccess()` does the same: `await client.Rest.Orders.GetAsync(id).EnsureSuccess()` gives the value or throws an `ApiException`, which is an `HttpRequestException` ([The value or an exception](responses.md#the-value-or-an-exception)). A call you do not change may still compile and stop reporting errors; [Calls that compile but act differently](../reference/responses.md#calls-that-compile-but-act-differently) shows how to find them.
 
 The .NET per-controller clients are public for the same purpose: `new OrdersClient(httpClient)` takes any `HttpClient`, next to or instead of the façade.
 

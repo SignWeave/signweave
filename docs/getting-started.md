@@ -244,6 +244,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Notebook.Client;
 using Notebook.Client.Extensions;
 using Notebook.Client.Options;
+using Notebook.Client.Rest;
 ```
 
 The way in is one façade, `NotebookClient`. Register it once:
@@ -273,18 +274,18 @@ public static async Task<string> ShowStatusAsync(INotebookClient client)
 {
     try
     {
-        var status = await client.Rest.Status.GetAsync();          // ServiceStatus
+        var status = await client.Rest.Status.GetAsync().EnsureSuccess();   // ServiceStatus
         return $"Version {status.Version}, {status.Notes} notes";
     }
-    catch (HttpRequestException e)
+    catch (ApiException e)                                          // an HttpRequestException
     {
-        return $"The backend answered {(int?)e.StatusCode}";       // a status that is not 2xx
+        return $"The backend answered {e.Status}";                  // not the success of the call
     }
 }
 ```
 
 - `client.Rest` has one client per controller, `client.Hubs` one per hub.
-- This operation declares one response, so the method returns the value and throws an `HttpRequestException` for a status that is not 2xx. An operation that declares several returns a result record you match on: see [Call an endpoint and handle its response arms](guides/responses.md).
+- Every method returns a result record, with one arm per response the operation declares. `EnsureSuccess()` on the task gives the success value, or throws an `ApiException` for any other arm. `ApiException` is an `HttpRequestException` that also has the status, the headers and the body. To handle each arm yourself, match on the result: see [Call an endpoint and handle its response arms](guides/responses.md).
 - The options of the façade (the token, the `HttpClient`, the hubs) are in [The .NET client](reference/dotnet-client.md).
 
 The Blazor sample registers its client the same way:

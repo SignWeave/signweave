@@ -124,7 +124,7 @@ The template has `<a :href="reportUrl" download>`. A link sends no headers, so t
 ```csharp
 public static async Task<string> SaveExportAsync(INotebookClient client, string folder)
 {
-    await using var file = await client.Rest.Attachments.ExportAsync();    // a FileResponse owns the response: dispose it
+    await using var file = await client.Rest.Attachments.ExportAsync().EnsureSuccess();   // a FileResponse owns the response: dispose it
     var path = Path.Combine(folder, Path.GetFileName(file.FileName ?? "export.csv"));
 
     await using var target = File.Create(path);

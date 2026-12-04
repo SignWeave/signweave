@@ -107,7 +107,7 @@ Pass it as an argument: a `[FromHeader]` parameter of the action is a parameter 
 
 ### Why does a call return `{ status, body }` instead of the value?
 
-Because the operation can answer in more than one way. Each response arm has its own typed body, and the compiler makes you look at the 404 or the 401. In TypeScript every method returns such a result and does not throw for a status. Rule out the catch-all arm first (`if (result.unexpected) …`), then `result.status` narrows the type of `result.body`. In .NET a method with exactly one success form and no other arm returns its value and throws for a status that is not 2xx; every other method returns a record with one nested record per status. See [Call an endpoint and handle its response arms](guides/responses.md).
+Because the operation can answer in more than one way. Each response arm has its own typed body, and the compiler makes you look at the 404 or the 401. In TypeScript every method returns such a result and does not throw for a status. Rule out the catch-all arm first (`if (result.unexpected) …`), then `result.status` narrows the type of `result.body`. .NET works the same way: every method returns a record with one nested record per status, and `EnsureSuccess()` gives just the success value. See [Call an endpoint and handle its response arms](guides/responses.md).
 
 ### How do I get "just the value or throw"?
 
@@ -125,7 +125,7 @@ export async function noteTitle(notes: NotesClient, id: number): Promise<string>
 
 The error's `response` is the arm that arrived, with its typed body. `expectStatus(call, 200, 404)` keeps the arms of the statuses you name and throws for the others. Both are exported by `runtime/http-adapter.ts` and by the client entry point. See [The value or an error](guides/responses.md#the-value-or-an-error).
 
-In .NET the same is one pattern match per call, as in the guides: `await client.Rest.Notes.ListAsync(filter) is NotesListResult.Ok ok ? ok.Value : throw …`. See [Send a query object](guides/query-objects.md#net) for that line in context.
+In .NET, call `EnsureSuccess()` on the task: `await client.Rest.Notes.GetAsync(id).EnsureSuccess()` gives the `Note`, or throws an `ApiException`. That exception is an `HttpRequestException` and carries the status, the headers, the body text and the arm that arrived. See [The value or an exception](guides/responses.md#the-value-or-an-exception).
 
 ### One status has two bodies. How do I know which one arrived?
 
@@ -133,11 +133,11 @@ Look at `kind`: where a client can tell the bodies of a status apart, by their J
 
 ### Why does my method return `unknown` (`object?` in .NET)?
 
-Because the action does not say what it writes: it returns `IActionResult`, `ActionResult` or `IResult` without a success annotation, or a result class with a value such as `OkObjectResult` (warning `SW2006`). The client hands out the body as it arrives: the parsed JSON (a `JsonElement` in .NET), the text, or a file response for anything else; `undefined` (`null`) where there is none. Return a type that says it (`ActionResult<Item>`, `Results<Ok<Item>, NotFound>`) or declare it with `[ProducesResponseType<Item>(200)]`, and the success arm has an `Item` (the .NET method returns it). See [A body nobody declares](reference/responses.md#a-body-nobody-declares).
+Because the action does not say what it writes: it returns `IActionResult`, `ActionResult` or `IResult` without a success annotation, or a result class with a value such as `OkObjectResult` (warning `SW2006`). The client hands out the body as it arrives: the parsed JSON (a `JsonElement` in .NET), the text, or a file response for anything else; `undefined` (`null`) where there is none. Return a type that says it (`ActionResult<Item>`, `Results<Ok<Item>, NotFound>`) or declare it with `[ProducesResponseType<Item>(200)]`, and the success arm has an `Item` (`EnsureSuccess()` returns it in .NET). See [A body nobody declares](reference/responses.md#a-body-nobody-declares).
 
 ### Why does my method have a 400 arm I never declared, and how do I switch it off?
 
-A controller with `[ApiController]` answers a request that model binding refuses with a 400 and a `ValidationProblemDetails`, before the action runs. SignWeave derives that arm for the operations whose request is validated: those with a body, a form, a query object, a required text or a validation attribute. In .NET such a method returns a result even when the action declares one response. `responses.invalidModelState: none` in `signweave.yaml` removes the arm everywhere. The 400 then arrives in the catch-all arm, or as an exception from a .NET method that returns its body. A backend that sets `SuppressModelStateInvalidFilter = true` gets no arm without the key. See [400 from model validation](reference/responses.md#400-from-model-validation).
+A controller with `[ApiController]` answers a request that model binding refuses with a 400 and a `ValidationProblemDetails`, before the action runs. SignWeave derives that arm for the operations whose request is validated: those with a body, a form, a query object, a required text or a validation attribute. `responses.invalidModelState: none` in `signweave.yaml` removes the arm everywhere. The 400 then arrives in the catch-all arm. A backend that sets `SuppressModelStateInvalidFilter = true` gets no arm without the key. See [400 from model validation](reference/responses.md#400-from-model-validation).
 
 ### How do I download a large file without holding it in memory?
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Notebook.Client;
 using Notebook.Client.Extensions;
 using Notebook.Client.Options;
+using Notebook.Client.Rest;
 // docs:end setup-usings
 
 namespace DocsExamples;
@@ -43,12 +44,12 @@ public static class Setup
     {
         try
         {
-            var status = await client.Rest.Status.GetAsync();          // ServiceStatus
+            var status = await client.Rest.Status.GetAsync().EnsureSuccess();   // ServiceStatus
             return $"Version {status.Version}, {status.Notes} notes";
         }
-        catch (HttpRequestException e)
+        catch (ApiException e)                                          // an HttpRequestException
         {
-            return $"The backend answered {(int?)e.StatusCode}";       // a status that is not 2xx
+            return $"The backend answered {e.Status}";                  // not the success of the call
         }
     }
     // docs:end first-call

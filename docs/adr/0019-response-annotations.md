@@ -176,7 +176,7 @@ Decision 5 left API conventions out. But some backends declare their statuses on
 **Consequences:**
 
 - Typed actions under a convention get the arms it declares, in every target. A 201, 202 or 204 that was the catch-all arm (`Unexpected` in .NET) is now a declared arm. Error statuses such as 400 and 404 are declared arms too.
-- In .NET, a typed action that had a single arm returned its body (`Task<Item> GetAsync`). Under a convention it has several arms, so it returns a result record (`Task<DefaultGetResult>`) and the caller reads the arm.
+- In .NET, a typed action that had a single arm returned its body (`Task<Item> GetAsync`). Under a convention it has several arms, so it returns a result record (`Task<DefaultGetResult>`) and the caller reads the arm. Since #297 every .NET method returns its result record; `EnsureSuccess()` stays where all success arms carry the same body, such as a 200 and a 201 with `Item` (ADR 0040, addendum).
 - Untyped results under a convention keep the output they had.
 - An annotation without a type for 204, or for another 2xx than 200 and 201, now gives no body or an optional body, with or without a convention.
 - Backends without conventions keep the same output and the same warnings, except for that annotation rule.

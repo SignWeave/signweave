@@ -3,7 +3,7 @@
 Date: 2026-12-02
 Status: Accepted
 
-Revises ADR 0013 (a method with one response returned its body), ADR 0020 (the arms were written inline) and ADR 0038, addendum (the rule of when a method returns its body). Builds on ADR 0027 and ADR 0037. Applies to the TypeScript family (`typescript`, `vue`, `react`); the .NET client is #297.
+Revises ADR 0013 (a method with one response returned its body), ADR 0020 (the arms were written inline) and ADR 0038, addendum (the rule of when a method returns its body). Builds on ADR 0027 and ADR 0037. Applies to the TypeScript family (`typescript`, `vue`, `react`); the .NET client follows in the addendum (#297).
 
 ## Context
 
@@ -98,7 +98,7 @@ What stays strict:
 - **A typed action.** When the return type or an annotation declares the success (`ActionResult<T>`, `Results<…>`, `[ProducesResponseType(204)]`, `[Produces(typeof(T))]`), only the declared statuses are the success. Another 2xx is the catch-all arm.
 - **A result class that says its status** (`OkObjectResult`: 200, `CreatedResult`: 201, `AcceptedResult`: 202). Only that status is the success.
 - **An error status nobody declares**, also on an untyped action. It is the catch-all arm.
-- **The .NET client.** It still expects 200 (#297).
+- **The .NET client.** It still expected 200 here; since the addendum (#297) it takes any 2xx as well.
 
 **Warning `SW2024` (#298).** A typed action whose own `return` statements answer a 2xx it does not declare gets `SW2024` at generation, since the catch-all arm takes that status and `ok()` throws for it. Under an API convention (`[ApiConventionMethod]`, `[ApiConventionType]`) the warning is reported too, with a text of its own. The convention may declare the status for OpenAPI, but SignWeave does not read conventions (#307), so the generated client lacks it all the same. Staying silent there would let a call that worked before 1.0 start throwing without a word. ASP.NET Core applies a convention only to an `[ApiController]` (`ApiBehaviorApplicationModelProvider`), only to an action without response metadata of its own (`ApiResponseTypeProvider.GetApiResponseTypes`), and only where the action's name matches a convention method or `[ApiConventionMethod]` names one. Response metadata is `[ProducesResponseType]`, `[Produces]` with a type, `[ProducesDefaultResponseType]` or any other attribute that implements `IApiResponseMetadataProvider`, on the action, a method it overrides, its controller or a base class; one such attribute replaces the convention completely. The convention text comes only where the first two hold; otherwise the normal text comes. SignWeave does not match names (that belongs to #307), so the convention text can come for an action no convention method matches, or for a status the convention does not declare; the remedy is the same and does no harm. Response metadata added as a global filter is not seen. Because an annotation on the action replaces the convention, the action has to declare all its statuses there, not only the missing one.
 
@@ -118,7 +118,7 @@ The IR marks the arm with `RestResponse.TakesAnySuccessStatus`. Its `StatusCode`
 - **Breaking:** every method that returned its body returns a result. `await x()` becomes `await ok(x())`. `catch (e) { e.body }` becomes `e.response` (`e.response.body` is the text where `e.response.unexpected`, the typed body otherwise). A success status that a typed action does not declare is no longer a success: an action declared `Ok<T>` that answers 201, or an `ActionResult<T>` that answers `Accepted()`, arrives in the catch-all arm, and `ok()` throws for it. An untyped action still succeeds with any 2xx (see 7).
 - `ApiError` is no longer a reserved TypeScript type name: no generated client imports it.
 - **Cost:** checking the generated output of the two sample backends takes about 8 % more types and 14 % more instantiations; the check time stayed within the noise of the runs (0.3 s against 0.36 s).
-- **Not covered:** the .NET client (#297).
+- **Not covered here:** the .NET client. The addendum below covers it (#297).
 
 ## Rejected
 
@@ -129,3 +129,59 @@ The IR marks the arm with `RestResponse.TakesAnySuccessStatus`. Its `StatusCode`
 - **`status: number` for the success of an untyped action:** a check of a declared error status no longer narrows (see 7).
 - **Only 200 for the success of an untyped action:** nothing says 200, and an ordinary `NoContent()` would throw in `ok()`.
 - **A plain generic class `ApiError<T>`:** `instanceof` gives `ApiError<any>`.
+
+## Addendum (2026-12-04): the .NET client returns a result too (#297)
+
+The .NET client now follows section 1. Before, a method of an operation with one success form and no other arm returned the value (`Task<Order>`) and threw an `HttpRequestException` for a status that was not 2xx. That had the same problems as in TypeScript: two ways to fail, and a call site that broke when the backend added an arm.
+
+### Decided by the owner
+
+1. **Every .NET REST method returns its result record,** also for an operation with one declared response. No generated method throws because of a status.
+2. **`ApiException : HttpRequestException`** carries the status (`Status`), the response headers (`Headers`), the raw body (`Body`) and the arm that arrived (`Result`). It has a public constructor. An existing `catch (HttpRequestException)` still catches it. `StatusCode` of the base class is set in the client's `net8.0` and `net10.0` builds. The `netstandard2.0` build has no constructor that takes it, and the property has no setter. An app on .NET 5, 6 or 7 uses that build, so `StatusCode` is `null` there; before, `EnsureSuccessStatusCode()` set it on those runtimes. We did not set it through reflection: that would cost trimming warnings for a value that `Status` already has.
+3. **Each result record has `EnsureSuccess()`.** It returns the success value, or throws the `ApiException`. An extension method on `Task<TResult>` makes `await client.Items.GetAsync(id).EnsureSuccess()` work. It uses `ConfigureAwait(false)` and builds without warnings on all three targets.
+4. **There is no counterpart of `expectStatus`.** A `switch` on the result does that job in C#.
+5. **Each client keeps its own `ApiException`,** in its root namespace: no shared runtime type, no new package dependency. A file that imports two generated clients names the exception by an alias (`using ShopError = Shop.Client.ApiException;`) or by its full name; the bare name is ambiguous there (CS0104). `catch (HttpRequestException)` catches the exceptions of both. A shared base class between `HttpRequestException` and each client's `ApiException` can be added after 1.0 without a break: code that catches either type keeps catching what it caught.
+6. **Several success arms with the same body share `EnsureSuccess()`** (option F, [below](#several-success-forms-what-ensuresuccess-returns)).
+
+### Decided by me
+
+These are choices the owner left open. Each can be changed later.
+
+- **A success without a body:** `EnsureSuccess()` returns `void`, and the task version a plain `Task`. TypeScript's `ok()` gives `undefined` there; `void` is the C# way to say the same.
+- **An action that says nothing about its success** (`SW2006`, section 7): every 2xx that the operation does not declare otherwise goes into its success arm, as in TypeScript. The arm stands for 200, but the status that arrived is kept, and `ApiException.Status` shows it. Before, the .NET client expected exactly 200.
+- **Files:** a `FileResponse` that is the success is handed out open; the caller disposes it. A file, or an untyped value that may be a file, in an arm that `EnsureSuccess()` throws is disposed before the exception leaves. The exception's `Body` is `null` there, because the client did not read the body as text; the value is in `Result`.
+- **Streaming endpoints** (`SW2019`) still get no method, as before.
+- **The catch-all arm `Unexpected` is always thrown,** also with a 2xx status, as `ok()` does: nothing says what its body is. A 204 where the value may not be null is `Unexpected` now. Before, it threw a `JsonException`.
+- **An error arm without a body reads the response text,** so the exception's `Body` has what the server sent.
+- **Status and headers are not public members of the arms.** They are stored inside the record and come out through the exception. So two arms with the same members stay equal, and `ToString()` shows only the members. A public `Status` on every arm can be added later without breaking anything.
+- **`ToException()` is public on every arm,** so a `switch` can end with `default: throw result.ToException();`.
+- **Where the types live:** `ApiResult` (the base of every result), `ApiException` and `ApiResultExtensions` are in the client's root namespace, in `ApiResult.cs`. The generated code refers to them with `global::`. Inside a result record, the backend's types are written with their namespace too (`global::Root.Contracts.Item`), because a nested arm such as `Ok` hides a type of the same name. `ApiResultExtensions` is not in the `.Rest` namespace: there it would hide a type of the backend with that name. What is measured: a backend type named `Ok`, `Created`, `NoContent`, `BadRequest`, `NotFound`, `Conflict`, `Unexpected`, `ApiResult`, `ApiException` or `ApiResultExtensions` compiles, and each arm holds the backend's type when called against a hosted backend.
+- **A file belongs to the caller until `EnsureSuccess()` runs.** Every arm that holds a `FileResponse`, the success and the errors alike, keeps the response open. A caller that switches on the arm instead disposes the file itself; an untouched 404 with a file keeps its connection (measured).
+- **Reading:** a success body that has to be there is read from the stream, as before. The other arms read the text, which the exception needs.
+- **No trace of the old shape:** no method returns its value any more, and no option brings it back. `RestResults.IsResult` in `SignWeave.Core` is now unused; it is left in place to keep this change out of the IR.
+- **Hub clients are not part of this.** A hub method's result is not an HTTP response.
+
+### Several success forms: what `EnsureSuccess()` returns
+
+An operation can have several success arms (200 and 201 with different bodies), or one success arm with several forms (ADR 0038). There is no single type for `EnsureSuccess()` to return then.
+
+**Count.** In the two sample backends there are 22 operations (19 in `SampleBackend`, 3 in `SampleAuthBackend`). Each has exactly one success arm, and none has several forms. So none of them is affected today.
+
+**Options:**
+
+| | What `EnsureSuccess()` does | Cost |
+|---|---|---|
+| A | It does not exist for such a result. The caller uses a `switch`. | The caller writes more code for these operations. Adding any other option later breaks nothing. |
+| B | It returns the result itself, after throwing for every arm that is not a success. | The caller still has to take the result apart. The return type differs from every other result. |
+| C | It returns `object?`. | No type safety. The caller casts. |
+| D | It returns a common base type of the bodies. | Most bodies share no base type except `object`. Needs type analysis in the generator. |
+| E | For 200 with a body plus 204 without: it returns `T?`. | Only covers that one case. Hides whether the 204 arrived. |
+| F | When all success arms share one body type: it returns that type. | Only covers that case. The status that arrived is lost. |
+
+**Decided by the owner: F, on top of A.** A result gets `EnsureSuccess()` when it has exactly one success arm that is not a case of forms, as before. It also gets one when it has several success arms that all carry the same body: the same C# type with the same nullability and optionality, none a case of forms. `EnsureSuccess()` then returns that body, and the `Task<TResult>` extension does the same. Which status arrived is not returned; the XML comment says so and points to a `switch` on the arm. Since #307 this case is common: a convention gives `ActionResult<Item> Post` a 200 and a 201, both with an `Item`.
+
+- **Not the same body, so no `EnsureSuccess()`:** another type (200 `Item`, 201 `Other`), another nullability (200 `Item` next to the optional `Item?` of an untyped 202, #307), a body next to none (200 `Item` and 204). The XML comment says why.
+- **All without a body** (200 and 204): `void EnsureSuccess()`. I decided this myself: a single success without a body has `void EnsureSuccess()` too, and nothing is lost, since no arm has a body to return.
+- **Files:** the same rules as for one success arm. A file in a success arm is handed out; a file in an arm that is thrown is disposed.
+
+**Left for after 1.0: E, and a union-typed return.** E (`T?` for 200 `T` and 204) hides whether the 204 arrived, and C# has no union type to return the bodies of different arms. Both can be added later without a break: a result that has no `EnsureSuccess()` today can get one, and no caller's code changes meaning. Adding them now would fix a shape before we know which one callers need.

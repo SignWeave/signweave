@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Notebook.Client;
 using Notebook.Client.Extensions;
 using Notebook.Client.Options;
+using Notebook.Client.Rest;
 ```
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Setup.cs#register-client -->
@@ -41,12 +42,12 @@ public static async Task<string> ShowStatusAsync(INotebookClient client)
 {
     try
     {
-        var status = await client.Rest.Status.GetAsync();          // ServiceStatus
+        var status = await client.Rest.Status.GetAsync().EnsureSuccess();   // ServiceStatus
         return $"Version {status.Version}, {status.Notes} notes";
     }
-    catch (HttpRequestException e)
+    catch (ApiException e)                                          // an HttpRequestException
     {
-        return $"The backend answered {(int?)e.StatusCode}";       // a status that is not 2xx
+        return $"The backend answered {e.Status}";                  // not the success of the call
     }
 }
 ```
@@ -57,12 +58,14 @@ public static async Task<string> ShowStatusAsync(INotebookClient client)
 
 | Namespace | What is in it |
 |---|---|
-| `<Root>` | The façade `<Name>Client` and `I<Name>Client`; `FileResponse` and `FileUpload`. |
+| `<Root>` | The façade `<Name>Client` and `I<Name>Client`; `ApiResult`, `ApiException` and `EnsureSuccess()` on a task (`ApiResultExtensions`); `FileResponse` and `FileUpload`. |
 | `<Root>.Contracts` | The types of the backend, as records and enums. |
 | `<Root>.Rest` | The REST clients and their interfaces, the result records (`<Controller><Action>Result`) and the form records (`<Controller><Action>Form`). |
 | `<Root>.Hubs` | The hub clients and their interfaces. |
 | `<Root>.Options` | `<Name>ClientOptions`. |
 | `<Root>.Extensions` | `Add<Name>Client`. |
+
+**Two clients in one file.** Each generated client has its own `ApiException`, in its root namespace. A file that imports the root namespaces of two clients cannot use the bare name `ApiException`: it is ambiguous there (CS0104). Name it by an alias (`using ShopError = Shop.Client.ApiException;`) or by its full name (`Shop.Client.ApiException`). `catch (HttpRequestException)` catches the exceptions of both clients ([`ApiException`](responses.md#apiexception)).
 
 **Names that are C# keywords.** A backend can call a type, a member, an enum member, a type parameter, a parameter or a controller `@class`, `@default` or `@event`. The client declares and uses such a name with its `@`, so it is the same identifier (`Status.@default`, `client.@event`), and the name on the wire is the one without the `@`. A name that is put together from one needs none: `eventClient`, `classResult`. A type named `file`, `required`, `scoped` or `record`, which C# refuses or warns about as a type's name, gets its `@` as well.
 
