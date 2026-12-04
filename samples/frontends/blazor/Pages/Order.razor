@@ -149,7 +149,7 @@ else
 
         try
         {
-            _order = await Client.Rest.Orders.GetAsync(Id);
+            _order = await Client.Rest.Orders.GetAsync(Id).EnsureSuccess();
         }
         catch (Exception ex)
         {

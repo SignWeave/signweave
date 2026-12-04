@@ -44,7 +44,7 @@ else
     {
         try
         {
-            var page = await Client.Rest.Orders.ListAsync(pageSize: 10);
+            var page = await Client.Rest.Orders.ListAsync(pageSize: 10).EnsureSuccess();
             _orders = [..page.Items.OrderByDescending(o => o.PlacedAt)];
         }
         catch (Exception ex)

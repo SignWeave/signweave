@@ -162,7 +162,7 @@ else
         {
             try
             {
-                var restaurant = await Client.Rest.Restaurants.GetAsync(restaurantId);
+                var restaurant = await Client.Rest.Restaurants.GetAsync(restaurantId).EnsureSuccess();
                 _line1 = restaurant.Address.Line1;
                 _line2 = restaurant.Address.Line2;
                 _city = restaurant.Address.City;

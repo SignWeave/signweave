@@ -58,7 +58,7 @@ else
         AppState.OnChange += StateHasChanged;
         try
         {
-            var page = await Client.Rest.Restaurants.ListAsync();
+            var page = await Client.Rest.Restaurants.ListAsync().EnsureSuccess();
             _restaurants = page.Items.ToList();
         }
         catch (Exception ex)

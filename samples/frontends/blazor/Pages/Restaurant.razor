@@ -70,7 +70,7 @@ else
     {
         try
         {
-            _restaurant = await Client.Rest.Restaurants.GetAsync(Id);
+            _restaurant = await Client.Rest.Restaurants.GetAsync(Id).EnsureSuccess();
         }
         catch (Exception ex)
         {
