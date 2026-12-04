@@ -10,7 +10,7 @@ namespace SignWeave.Roslyn.Tests.Extraction;
 /// </summary>
 public sealed class QueryObjectTests
 {
-    private static ExtractionResult Extract(string actions, string types = "")
+    private static ExtractionResult Extract(string actions, string types = "", string target = "typescript")
     {
         var compilation = CompilationFixture.Build($$"""
             using System;
@@ -50,7 +50,7 @@ public sealed class QueryObjectTests
             IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Test",
-            Target = "typescript",
+            Target = target,
         });
     }
 
@@ -207,18 +207,131 @@ public sealed class QueryObjectTests
             }
             """);
 
-        // A dictionary of values is sent as numbered pairs (#290); one of objects is not.
-        Assert.Equal("Page:Int32? Labels:{String:String}? Node?{Node.Name:String?}", Describe(List(result).Parameters.Single().QueryMembers!));
+        // A dictionary of values is sent as numbered pairs (#290); one of objects is not. A type
+        // that parses itself is its text (#315).
+        Assert.Equal("Page:Int32? Labels:{String:String}? Node?{Node.Name:String?} Code:String?", Describe(List(result).Parameters.Single().QueryMembers!));
         Assert.Equal(
             [
                 "SW2007 Items.List: 'wide.Sorts' is a collection of objects",
                 "SW2007 Items.List: 'wide.Groups' is a dictionary whose keys or values are objects",
                 "SW2007 Items.List: 'wide.Anything' has a type without a known text",
                 "SW2007 Items.List: 'wide.Node.Parent' is an object that contains itself",
-                "SW2007 Items.List: 'wide.Code' has a type without a known text",
             ],
             result.Diagnostics.Where(d => d.Code == "SW2007").Select(d => $"{d.Code} {d.Subject}: {d.Message[..d.Message.IndexOf(',')]}"));
         Assert.All(result.Diagnostics.Where(d => d.Code == "SW2007"), d => Assert.EndsWith("so it is left out of the request. Bind its values as members of their own, or post JSON.", d.Message));
+    }
+
+    // ── A type that parses itself (#315) ──
+
+    private const string TextTypes = """
+        [TypeConverter(typeof(StringConverter))] public sealed class Code { public string? Value { get; set; } }
+        public sealed class Box { public Code? Code { get; set; } }
+        public sealed class Bound { public Code? Code { get; set; } public Box In { get; set; } = new(); public int Page { get; set; } }
+        public sealed class Both { public Code? Code { get; set; } public int Page { get; set; } }
+        public sealed class Echoed { public Code? Code { get; set; } public int Page { get; set; } }
+        """;
+
+    private const string TextActions = """
+        [HttpGet("bound")] public ActionResult<Dto> FindBound([FromQuery] Bound bound) => default!;
+        [HttpGet("both")] public ActionResult<Dto> FindBoth([FromQuery] Both both) => default!;
+        [HttpPost("both")] public ActionResult<Dto> SaveBoth(Both both) => default!;
+        [HttpGet("echoed")] public ActionResult<Echoed> FindEchoed([FromQuery] Echoed echoed) => default!;
+        """;
+
+    private static FieldShape Field(ExtractionResult result, string record, string field)
+        => result.Model.Types.OfType<RecordType>().Single(r => r.Name == record).Fields.Single(f => f.Name == field);
+
+    private static RestOperation Operation(ExtractionResult result, string name) => result.Model.Rest.Single().Operations.Single(o => o.Name == name);
+
+    [Fact]
+    public void A_Member_That_Parses_Itself_Is_Sent_As_A_String_Under_Its_Key_Also_Inside_An_Object()
+    {
+        var result = Extract(TextActions, TextTypes);
+
+        Assert.Equal("Code:String? In{In.Code:String?} Page:Int32", Describe(Operation(result, "FindBound").Parameters.Single().QueryMembers!));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2007");
+
+        // Only bound: the request shape has an optional string, and the record's type is gone.
+        foreach (var (record, name) in new[] { ("Bound", "Code"), ("Box", "Code") })
+        {
+            var field = Field(result, record, name);
+            Assert.True(field.IsSentAsText && field.IsReadByServer && !field.IsRequired);
+            Assert.Equal(new PrimitiveRef(PrimitiveKind.String), field.Type);
+        }
+        // Where nothing else uses it, the type that parses itself is not part of the model.
+        var alone = Extract("""[HttpGet("bound")] public ActionResult<Dto> FindBound([FromQuery] Bound bound) => default!;""", TextTypes);
+        Assert.DoesNotContain(alone.Model.Types, t => t.Name == "Code");
+    }
+
+    [Fact]
+    public void A_Record_That_Is_Json_Or_Received_As_Well_Keeps_The_Object_Where_The_Json_Has_It()
+    {
+        var result = Extract(TextActions, TextTypes);
+
+        // A JSON body as well: the field is the record's; the query sends the string.
+        Assert.False(Field(result, "Both", "Code").IsSentAsText);
+        Assert.Equal("Code", ((NamedTypeRef)Field(result, "Both", "Code").Type).Target.Value.Split('.')[^1]);
+        Assert.Equal("Code:String? Page:Int32", Describe(Operation(result, "FindBoth").Parameters.Single().QueryMembers!));
+        // A response as well: the request shape has the string, the response shape the record.
+        Assert.True(Field(result, "Echoed", "Code").IsSentAsText);
+        Assert.IsType<NamedTypeRef>(Field(result, "Echoed", "Code").Type);
+    }
+
+    [Fact]
+    public void The_Dotnet_Client_Leaves_Out_What_Its_One_Record_Holds_As_An_Object()
+    {
+        var result = Extract(TextActions, TextTypes, target: "dotnet");
+
+        Assert.Equal("Code:String? In{In.Code:String?} Page:Int32", Describe(Operation(result, "FindBound").Parameters.Single().QueryMembers!));
+        Assert.True(Field(result, "Bound", "Code").IsSentAsText);
+        Assert.Equal("Page:Int32", Describe(Operation(result, "FindBoth").Parameters.Single().QueryMembers!));
+        Assert.Equal("Page:Int32", Describe(Operation(result, "FindEchoed").Parameters.Single().QueryMembers!));
+        Assert.False(Field(result, "Echoed", "Code").IsSentAsText);
+        Assert.Equal(
+            [
+                "SW2007 Items.FindBoth: 'both.Code' … which a JSON payload has as an object",
+                "SW2007 Items.FindEchoed: 'echoed.Code' … which a response has as an object",
+            ],
+            result.Diagnostics.Where(d => d.Code == "SW2007")
+                .Select(d => $"{d.Code} {d.Subject}: {d.Message[..d.Message.IndexOf(' ')]} … {d.Message[d.Message.IndexOf("which a", StringComparison.Ordinal)..d.Message.IndexOf(", so", StringComparison.Ordinal)]}")
+                .Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_Member_New_To_The_Request_Is_Added_And_One_The_Server_Demands_Is_Required()
+    {
+        var result = Extract(
+            """
+            [HttpGet("demands")] public ActionResult<Dto> FindDemands([FromQuery] Demands demands) => default!;
+            [HttpGet("labeled")] public ActionResult<Dto> FindLabeled([FromQuery] Labeled labeled) => default!;
+            """,
+            TextTypes + """
+            public sealed class Demands
+            {
+                [BindRequired] public Code? Bound { get; set; }
+                [System.ComponentModel.DataAnnotations.Required] public Code? Marked { get; set; }
+                public Code Plain { get; set; }
+                public Code? Free { get; set; }
+                public Code Given { get; set; } = new();
+                public List<Code>? Codes { get; set; }
+                [BindRequired] public List<Code>? MustCodes { get; set; }
+            }
+            public sealed class LabelConverter : TypeConverter { }
+            [TypeConverter(typeof(LabelConverter))] public class LabelBase { public string? Text { get; set; } }
+            public sealed class Label : LabelBase { }
+            public sealed class Labeled { public Label? Label { get; set; } }
+            """);
+
+        // The server refuses a request without these: they are required, and so not added.
+        foreach (var name in new[] { "Bound", "Marked", "Plain", "MustCodes" })
+            Assert.True(Field(result, "Demands", name) is { IsSentAsText: true, IsRequired: true, IsExplicitlyRequired: true, IsAddedForText: false }, name);
+        // Earlier versions did not send these: they are optional and added.
+        foreach (var name in new[] { "Free", "Given", "Codes" })
+            Assert.True(Field(result, "Demands", name) is { IsSentAsText: true, IsRequired: false, IsAddedForText: true }, name);
+        Assert.Equal(new PrimitiveRef(PrimitiveKind.String), Assert.IsType<ListTypeRef>(Field(result, "Demands", "Codes").Type).Element);
+        // A converter only the base class declares: earlier versions sent the member as an
+        // object, so it keeps its place.
+        Assert.True(Field(result, "Labeled", "Label") is { IsSentAsText: true, IsAddedForText: false });
     }
 
     // ── The prefix ──

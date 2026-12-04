@@ -105,13 +105,23 @@ internal static class TypeDirectionAnalysis
             }
 
             registry.Register(type is RecordType record
-                ? record with { Directions = pass.Of(type.Id), Fields = record.Fields.Where(f => Crosses(f, crossed)).ToList() }
+                ? record with { Directions = pass.Of(type.Id), Fields = record.Fields.Where(f => Crosses(f, crossed)).Select(f => AsText(f, crossed, byId)).ToList() }
                 : type with { Directions = pass.Of(type.Id) });
         }
 
         if (removed.Count > 0)
             diagnostics.RemoveAll(removed.Contains);
     }
+
+    /// <summary>
+    /// A field the client sends as a text (#315) has that text type (a <c>string</c>, a list of
+    /// them, a dictionary of them) where its record is never received: no shape has the record's
+    /// type then, which is not emitted for it.
+    /// </summary>
+    private static FieldShape AsText(FieldShape field, TypeDirections directions, IReadOnlyDictionary<string, TypeDefinition> types)
+        => field.IsSentAsText && (directions & TypeDirections.Received) == 0
+            ? field with { Type = TypeShapes.TextOf(field.Type, id => types.TryGetValue(id.Value, out var t) && FlatValues.IsObject(t)) }
+            : field;
 
     private static bool Crosses(FieldShape field, TypeDirections directions) => directions switch
     {
@@ -150,7 +160,7 @@ internal static class TypeDirectionAnalysis
         IEnumerable<RestResource> rest, IEnumerable<HubContract> hubs)
     {
         if (registry.BindingRequired.Count == 0 && registry.BoundNotNull.Count == 0 && registry.NeverBound.Count == 0 && registry.BoundDefault.Count == 0
-            && registry.KeyDemanded.Count == 0)
+            && registry.KeyDemanded.Count == 0 && registry.TextFields.Count == 0)
         {
             return types;
         }
@@ -178,12 +188,60 @@ internal static class TypeDirectionAnalysis
             // A member one object leaves out and another one sends is read by the server (#294).
             if (registry.NeverBound.Contains(key) && onlyBound && !sentAsMembers.Contains(key))
                 field = field with { IsReadByServer = false };
+            // A text model binding reads, which the client sends as a string (#315). It is
+            // required exactly where the server refuses a request without it. An optional one is
+            // new to the type, unless it was sent as an object before.
+            if (registry.TextFields.Contains(key) && onlyBound)
+            {
+                var demanded = registry.TextDemanded.Contains(key);
+                field = field with { IsSentAsText = true, IsReadByServer = true, IsRequired = demanded, IsExplicitlyRequired = demanded };
+                if (!demanded && !registry.TextInPlace.Contains(key))
+                    field = field with { IsAddedForText = true };
+            }
             return field;
         }
 
-        return types
+        var applied = types
             .Select(type => type is RecordType record ? record with { Fields = record.Fields.Select(f => Apply(record, f)).ToList() } : type)
             .ToList();
+        return registry.TextFields.Count == 0 ? applied : MarkObjectsOfText(applied, json);
+    }
+
+    /// <summary>
+    /// Marks an optional object field as new to its type (<see cref="FieldShape.IsAddedForText"/>)
+    /// where everything its object sends is new (#315): before, nothing of it was sent, so its
+    /// type did not have the field. This holds two and more levels down as well.
+    /// </summary>
+    private static IReadOnlyList<TypeDefinition> MarkObjectsOfText(IReadOnlyList<TypeDefinition> types, Pass json)
+    {
+        var records = types.OfType<RecordType>().ToDictionary(r => r.Id.Value, StringComparer.Ordinal);
+        bool OnlyNew(TypeId id)
+            => records.TryGetValue(id.Value, out var record)
+               && record.Fields.Where(f => f.IsReadByServer).ToList() is { Count: > 0 } sent
+               && sent.All(f => f.IsAddedForText);
+
+        var changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (var record in records.Values.ToList())
+            {
+                if ((json.Fields(record.Id) & TypeDirections.Sent) != 0)
+                    continue;
+                var fields = record.Fields
+                    .Select(f => !f.IsAddedForText && !f.IsRequired && f.IsReadByServer && f.Type is NamedTypeRef named && OnlyNew(named.Target)
+                        ? f with { IsAddedForText = true }
+                        : f)
+                    .ToList();
+                if (!fields.SequenceEqual(record.Fields))
+                {
+                    records[record.Id.Value] = record with { Fields = fields };
+                    changed = true;
+                }
+            }
+        }
+
+        return types.Select(t => t is RecordType r ? records[r.Id.Value] : t).ToList();
     }
 
     /// <summary>The records a JSON payload of the client names, a body or an argument of a hub method, and what they reference.</summary>
@@ -237,6 +295,161 @@ internal static class TypeDirectionAnalysis
                 }
                 : resource)
             .ToList();
+    }
+
+    /// <summary>
+    /// Decides what the client's type has for a member that model binding reads from one text
+    /// the backend's own code parses (#315, <see cref="TypeRegistry.SentAsText"/>). The member of
+    /// the query object or the form object is a <c>string</c> the client sends under its key.
+    /// <list type="bullet">
+    ///   <item>Where the record is never a JSON payload a client sends, the request shape has the
+    ///   field as an optional <c>string</c> (<see cref="FieldShape.IsSentAsText"/>).</item>
+    ///   <item>Where the record is a JSON payload as well, the field keeps the record's type: a
+    ///   JSON body reads it as an object. The TypeScript family gives the query or form parameter
+    ///   a type of its own with the <c>string</c> in it.</item>
+    ///   <item>The .NET client has one record per type. Where a JSON payload or a response has the
+    ///   field as an object, that record cannot hold the text, so the member is left out of the
+    ///   request, with <c>SW2007</c> or <c>SW2005</c>, as before.</item>
+    /// </list>
+    /// </summary>
+    /// <returns>The resources, without the members the .NET client cannot send; the same instances where nothing changes.</returns>
+    public static IReadOnlyList<RestResource> ApplyTextMembers(
+        TypeRegistry registry, IReadOnlyList<RestResource> rest, IEnumerable<HubContract> hubs, IEnumerable<TypeId> globalArmTypes,
+        bool dotNet, List<SignWeaveDiagnostic> diagnostics)
+    {
+        if (registry.SentAsText.Count == 0)
+            return rest;
+
+        hubs = hubs.ToList();
+        var types = registry.SnapshotOrdered();
+        var json = JsonPayloads(types, rest, hubs);
+        var received = ReceivedPayloads(types, rest, hubs, globalArmTypes);
+
+        // Where the client cannot hold the text: the reason, by (record, field).
+        var leftOut = new Dictionary<(string Record, string Field), string>();
+        foreach (var key in registry.SentAsText)
+        {
+            var id = new TypeId(key.Record);
+            var inJson = (json.Fields(id) & TypeDirections.Sent) != 0;
+            if (dotNet && (inJson || (received.Fields(id) & TypeDirections.Received) != 0))
+                leftOut[key] = inJson ? "a JSON payload" : "a response";
+            else if (!inJson)
+                registry.TextFields.Add(key);
+        }
+
+        var records = types.OfType<RecordType>().ToDictionary(r => r.Id.Value, StringComparer.Ordinal);
+        (string Record, string Field)? Declared(TypeRef owner, string field)
+        {
+            for (TypeId? id = (owner as NamedTypeRef)?.Target; id is { } current && records.TryGetValue(current.Value, out var record); id = record.BaseType)
+            {
+                if (record.Fields.Any(f => f.Name == field))
+                    return (record.Id.Value, field);
+            }
+            return null;
+        }
+
+        IReadOnlyList<RestQueryMember>? Without(IReadOnlyList<RestQueryMember>? members, TypeRef owner, string path, Action<string, string> report)
+        {
+            if (members is null)
+                return null;
+            var kept = new List<RestQueryMember>();
+            foreach (var member in members)
+            {
+                var memberPath = path + "." + member.Field;
+                if (member.Members is null && Declared(owner, member.Field) is { } key && leftOut.TryGetValue(key, out var where))
+                {
+                    // Left out as before #315; a record that is only bound does not ask for it (#294).
+                    registry.NeverBound.Add(key);
+                    report(memberPath, where);
+                    continue;
+                }
+
+                if (member.Members is null)
+                {
+                    kept.Add(member);
+                    continue;
+                }
+
+                // An object of which nothing is left is not sent either, as before #315.
+                var nested = Without(member.Members, member.Type, memberPath, report)!;
+                if (nested.Count == 0)
+                {
+                    if (Declared(owner, member.Field) is { } objectKey)
+                        registry.NeverBound.Add(objectKey);
+                    continue;
+                }
+                kept.Add(ReferenceEquals(nested, member.Members) ? member : member with { Members = nested });
+            }
+            return kept.Count == members.Count && kept.SequenceEqual(members) ? members : kept;
+        }
+
+        // Whether everything an object sends is a text that #315 added, so that earlier versions
+        // did not send the object at all.
+        bool OnlyNewText(IReadOnlyList<RestQueryMember> members, TypeRef owner)
+            => members.Count > 0 && members.All(m => m.Members is { } nested
+                ? OnlyNewText(nested, m.Type)
+                : Declared(owner, m.Field) is { } key && registry.SentAsText.Contains(key) && !registry.TextInPlace.Contains(key)
+                  && !registry.BindingRequired.Contains(key) && !registry.BoundNotNull.Contains(key));
+
+        // A form field that earlier versions did not have goes after the others, so that the form
+        // record's parameters keep their places (#315). A demanded one stays where it is.
+        IReadOnlyList<RestFormField> Ordered(IReadOnlyList<RestFormField> fields)
+        {
+            var added = fields.Where(f => !f.IsRequired && f.Members is { } members && OnlyNewText(members, f.Type)).ToList();
+            return added.Count == 0 ? fields : [.. fields.Except(added), .. added];
+        }
+
+        string Message(string path, string where, string what)
+            => $"'{path}' is or holds a type the backend parses from one text, which model binding reads. The dotnet client has one record for its type, "
+               + $"which {where} has as an object, so it cannot hold that text, and the member is left out of the {what}. "
+               + "The typescript, vue and react clients send that text.";
+
+        return rest.Select(resource => resource with
+        {
+            Operations = resource.Operations.Select(operation =>
+            {
+                var label = registry.OperationLabels.GetValueOrDefault(operation.Responses) ?? $"{resource.Name}.{operation.Name}";
+                void Report(DiagnosticDescriptor descriptor, string path, string where, string what)
+                    => diagnostics.Add(new SignWeaveDiagnostic(descriptor, label, Message(path, where, what)));
+
+                return operation with
+                {
+                    Parameters = operation.Parameters
+                        .Select(p => p.QueryMembers is null ? p : p with
+                        {
+                            QueryMembers = Without(p.QueryMembers, p.Type, p.Name, (path, where) => Report(
+                                p.MembersInForm ? DiagnosticCatalog.FormFieldOmitted : DiagnosticCatalog.QueryMemberOmitted, path, where, p.MembersInForm ? "form" : "request")),
+                        })
+                        .ToList(),
+                    Form = operation.Form is { } form
+                        ? form with
+                        {
+                            Fields = Ordered(form.Fields
+                                .Select(f => f.Members is null ? f : f with
+                                {
+                                    Members = Without(f.Members, f.Type, f.Name, (path, where) => Report(DiagnosticCatalog.FormFieldOmitted, path, where, "form")),
+                                })
+                                .Where(f => f.Members is not { Count: 0 })
+                                .ToList()),
+                        }
+                        : null,
+                };
+            }).ToList(),
+        }).ToList();
+    }
+
+    /// <summary>The records a response, a hub result or a hub event's parameter names, and what they reference.</summary>
+    private static Pass ReceivedPayloads(
+        IReadOnlyList<TypeDefinition> types, IEnumerable<RestResource> rest, IEnumerable<HubContract> hubs, IEnumerable<TypeId> globalArmTypes)
+    {
+        var received = new Pass(types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal));
+        received.Seed(rest.SelectMany(r => r.Operations).SelectMany(o => o.Responses).SelectMany(r => r.BodyTypes), TypeDirections.Received);
+        if (rest.Any(r => r.Operations.Count > 0))
+            received.Seed(globalArmTypes.Select(id => (TypeRef)new NamedTypeRef { Target = id }), TypeDirections.Received);
+        received.Seed(hubs.SelectMany(h => h.ServerMethods).Select(m => m.ReturnType).OfType<TypeRef>(), TypeDirections.Received);
+        received.Seed(hubs.SelectMany(h => h.ReceiverMethods).SelectMany(m => m.Parameters).Select(p => p.Type), TypeDirections.Received);
+        received.Run();
+        return received;
     }
 
     /// <summary>
@@ -354,7 +567,8 @@ internal static class TypeDirectionAnalysis
                     case RecordType record:
                         if (record.BaseType is { } baseId)
                             Mark(baseId.Value, direction, asBase: true);
-                        var fields = record.Fields.Where(f => direction == TypeDirections.Sent ? f.IsReadByServer : f.IsWrittenByServer);
+                        // A field sent as a text (#315) sends no value of its type.
+                        var fields = record.Fields.Where(f => direction == TypeDirections.Sent ? f.IsReadByServer && !f.IsSentAsText : f.IsWrittenByServer);
                         Seed(fields.Select(f => f.Type), direction);
                         if (record.AdditionalProperties is { } extra)
                             Seed([extra.ValueType], direction);

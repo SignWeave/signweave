@@ -74,6 +74,34 @@ internal sealed class TypeRegistry
     public HashSet<(string Record, string Field)> BoundDefault { get; } = [];
 
     /// <summary>
+    /// The members of a query object or a form object whose type is a record of the model that
+    /// parses itself (#315): model binding reads them from one text, which the client sends as a
+    /// <c>string</c>. <see cref="TypeDirectionAnalysis"/> decides per record what the client's
+    /// type has for them.
+    /// </summary>
+    public HashSet<(string Record, string Field)> SentAsText { get; } = [];
+
+    /// <summary>
+    /// The members of <see cref="SentAsText"/> whose record is never a JSON payload a client
+    /// sends: the request shape has them as a <c>string</c> (<see cref="FieldShape.IsSentAsText"/>).
+    /// </summary>
+    public HashSet<(string Record, string Field)> TextFields { get; } = [];
+
+    /// <summary>
+    /// The members of <see cref="SentAsText"/> that earlier versions sent member by member, as an
+    /// object: a type whose converter only a base class declares. Such a field keeps its place in
+    /// the client's type (<see cref="FieldShape.IsAddedForText"/> stays false).
+    /// </summary>
+    public HashSet<(string Record, string Field)> TextInPlace { get; } = [];
+
+    /// <summary>
+    /// The members of <see cref="SentAsText"/> the server refuses a request without (#315,
+    /// <c>NestedMemberBindingTests</c>): <c>[BindRequired]</c>, or null without the key and
+    /// demanded by <c>[Required]</c> or a reference annotated as never null.
+    /// </summary>
+    public HashSet<(string Record, string Field)> TextDemanded { get; } = [];
+
+    /// <summary>
     /// The form fields that are optional only because form binding leaves a missing value at its
     /// default (#262), each with the DTO it comes from. Such a field is required after all where
     /// the DTO is a JSON body as well; <see cref="TypeDirectionAnalysis"/> decides it.

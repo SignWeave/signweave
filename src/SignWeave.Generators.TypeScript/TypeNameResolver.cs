@@ -41,6 +41,9 @@ internal sealed class TypeNameResolver
     private readonly IReadOnlySet<string>? _aliased;
     private readonly NamingConvention _restNaming;
 
+    /// <summary>The enums of the model; every other named type in a field is a record or a union.</summary>
+    private readonly HashSet<TypeId> _enums;
+
     public TypeNameResolver(IEnumerable<TypeDefinition> types, NamingConvention restNaming = default)
     {
         var all = types.ToList();
@@ -48,6 +51,7 @@ internal sealed class TypeNameResolver
             _names[type.Id] = type.Name;
         Shapes = new TypeShapes(all);
         _restNaming = restNaming;
+        _enums = all.OfType<EnumType>().Select(t => t.Id).ToHashSet();
     }
 
     private TypeNameResolver(TypeNameResolver resolver, IReadOnlySet<string> aliased)
@@ -55,6 +59,7 @@ internal sealed class TypeNameResolver
         _names = resolver._names;
         Shapes = resolver.Shapes;
         _restNaming = resolver._restNaming;
+        _enums = resolver._enums;
         _aliased = aliased;
     }
 
@@ -106,7 +111,20 @@ internal sealed class TypeNameResolver
         var nested = new List<string>();
         foreach (var member in members ?? [])
         {
-            if (member.Members is null || Shapes.Field(named.Target, member.Field) is not { } field)
+            if (Shapes.Field(named.Target, member.Field) is not { } field)
+                continue;
+            // A type the backend parses itself is sent as its text (#315), also as the element of
+            // a collection and the key or value of a dictionary. Where a JSON payload of the same
+            // record has it as an object, the parameter's type has the text in its place; null and
+            // undefined stay what they are.
+            if (member.Members is null && !field.IsSentAsText
+                && TypeShapes.TextOf(field.Type, id => !_enums.Contains(id)) is var text && text != field.Type && text == member.Type)
+            {
+                var rendered = TypeRenderer.Render(text, this, direction: TypeDirections.Sent);
+                nested.Add($"{key} extends {TsSyntax.Quoted(Naming.FieldName(field, _restNaming))} ? ({expression}[{key}] extends infer {value} ? {value} extends object ? {rendered} : {value} : never) : ");
+                continue;
+            }
+            if (member.Members is null)
                 continue;
             if (WithoutNotBound(member.Type, value, member.Members, depth + 1) is { } inner)
                 nested.Add($"{key} extends {TsSyntax.Quoted(Naming.FieldName(field, _restNaming))} ? ({expression}[{key}] extends infer {value} ? {value} extends object ? {inner} : {value} : never) : ");

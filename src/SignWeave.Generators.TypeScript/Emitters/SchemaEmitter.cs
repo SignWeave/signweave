@@ -510,7 +510,10 @@ internal static class SchemaEmitter
         var nameOut = TsSyntax.Key(Naming.FieldName(field, propertyNaming));
         // The server's numbers are what it writes; it always reads a JSON number (ADR 0042).
         var numbers = direction == TypeDirections.Received ? field.NumberFormat : NumberWireFormat.Number;
-        var typeExpr = EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds, direction, numbers);
+        // A request sends the text of a type the backend parses itself (#315).
+        var typeExpr = direction == TypeDirections.Sent && field.IsSentAsText
+            ? TypeRenderer.Render(TypeShapes.TextOf(field.Type, id => !enumsById.ContainsKey(id.Value)), typeNames, ownedIds, direction, numbers)
+            : EnumAtUseSite(field, enumsById) ?? TypeRenderer.Render(field.Type, typeNames, ownedIds, direction, numbers);
         var optional = TypeShapes.IsOptionalIn(field, direction);
         var nullSuffix = (field.IsNullable ? " | null" : "") + (optional && acceptsUndefined ? " | undefined" : "");
         return $"{nameOut}{(optional ? "?" : "")}: {typeExpr}{nullSuffix}";

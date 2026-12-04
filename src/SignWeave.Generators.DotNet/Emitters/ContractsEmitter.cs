@@ -430,6 +430,14 @@ internal static class ContractsEmitter
             foreach (var field in record.Fields.Where(f => f.IsSerializerOnly))
                 found.Add((id, field.Name));
         }
+
+        // A field that earlier versions did not have (#315) is no parameter: a call by position, a
+        // deconstruction and a call with named arguments stay what they were.
+        foreach (var record in recordsById.Values)
+        {
+            foreach (var field in record.Fields.Where(f => f.IsAddedForText))
+                found.Add((record.Id.Value, field.Name));
+        }
         return found;
     }
 

@@ -148,6 +148,27 @@ public sealed record FieldShape
     public bool IsSerializerOnly { get; init; }
 
     /// <summary>
+    /// True if the request shape has the field as text, whatever <see cref="Type"/> says (#315):
+    /// <see cref="TypeShapes.TextOf"/> of it, a <c>string</c> for each record in it. Model binding
+    /// reads the member, or each element, key or value of it, from one text that the backend's
+    /// own code parses (<c>TryParse</c>, <c>IParsable&lt;T&gt;</c>, a type converter), and the
+    /// record is only ever bound from a query or a form, never read from JSON. So the caller
+    /// passes that text. The response shape keeps <see cref="Type"/>; where the record is never
+    /// received, <see cref="Type"/> is the text type as well.
+    /// </summary>
+    public bool IsSentAsText { get; init; }
+
+    /// <summary>
+    /// True for a field that the request shape has only since #315, and that earlier versions of
+    /// the generated client did not have: a field with <see cref="IsSentAsText"/>, or an object
+    /// whose request shape has only such fields. Such a field is optional. A target whose types
+    /// take their fields as positional parameters keeps it out of them, so that code written
+    /// against an earlier version still compiles: no new parameter, and none moved. False where
+    /// the server demands the field; a request without it always failed.
+    /// </summary>
+    public bool IsAddedForText { get; init; }
+
+    /// <summary>
     /// The constant the source gives the member where a payload has no key for it: the default
     /// of a positional record's parameter (<c>int Page = 1</c>) or a property's initializer that
     /// is a constant (<c>= 20</c>, <c>= ""</c>). Null where there is none, where it is

@@ -92,6 +92,13 @@ internal sealed class InlineDotNetClient
     private static IEnumerable<EmittedFile> RestFiles(IEnumerable<EmittedFile> files)
         => files.Where(f => f.RelativePath is "Contracts.cs" or "Forms.cs" or "FileResponse.cs" or "ApiResult.cs" or "Rest/RestClients.cs" || f.RelativePath.StartsWith("Internal/", StringComparison.Ordinal));
 
+    /// <summary>
+    /// The client compiled together with <paramref name="consumer"/>, code of a caller's own, e.g.
+    /// calls written for an earlier version of the client. Compiling fails where a call does not.
+    /// </summary>
+    public Assembly CompileWith(string consumer)
+        => GeneratedCodeCompiler.Compile(RestFiles().Append(new EmittedFile("Consumer.cs", consumer)));
+
     /// <summary>The names of the methods the client class declares to call operations, sorted, e.g. <c>GetAsync</c>.</summary>
     public string[] Methods(string client)
         => ClientType(client).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)

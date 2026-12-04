@@ -621,6 +621,55 @@ internal static class QueryObjects
                     });
                 }
             }
+            else if (IsParsedText(property.Type) && IsModelObject(property.Type, registry))
+            {
+                // A record of the model that parses itself (#315, NestedMemberBindingTests): model
+                // binding reads it from one text under its key, never member by member, and its
+                // members are no keys. The client sends the text the caller passes as a string.
+                // The binder sets the value through the setter, and never without one.
+                if (!hasSetter)
+                    continue;
+                readKeys.Add(key);
+                // The server demands it as it demands any value: [BindRequired], [Required], a
+                // reference that may not be null (NestedMemberBindingTests).
+                Require();
+                if (inClient)
+                {
+                    registry.SentAsText.Add(declared);
+                    if (NullabilityAnalyzer.IsRefusedWithoutKey(property, type, parameter, behavior == BindingBehavior.Required))
+                        registry.TextDemanded.Add(declared);
+                    // A type whose converter only a base class declares was sent member by member
+                    // before, as an object: the member keeps its place in the client's type.
+                    if (ObjectType(property.Type, registry) is not null)
+                        registry.TextInPlace.Add(declared);
+                    members.Add(new RestQueryMember { Field = property.Name, Key = key, Type = new PrimitiveRef(PrimitiveKind.String), IsNullable = nullable });
+                }
+            }
+            else if (typeRef is ArrayTypeRef or ListTypeRef && ElementOf(property.Type) is { } textElement && IsParsedText(textElement) && IsModelObject(textElement, registry))
+            {
+                // A collection of such records: one text per element under the member's key, as
+                // for any value (NestedMemberBindingTests). Without a setter the binder adds to the
+                // collection it finds, which it cannot do with an array.
+                if (!hasSetter && typeRef is ArrayTypeRef)
+                    continue;
+                readKeys.Add(key);
+                Require();
+                if (inClient)
+                {
+                    var refused = NullabilityAnalyzer.IsRefusedWithoutKey(property, type, parameter, behavior == BindingBehavior.Required);
+                    registry.SentAsText.Add(declared);
+                    if (refused)
+                        registry.TextDemanded.Add(declared);
+                    members.Add(new RestQueryMember
+                    {
+                        Field = property.Name,
+                        Key = key,
+                        Type = TextOf(typeRef, registry),
+                        IsNullable = nullable,
+                        IsRefusedWithoutKey = refused,
+                    });
+                }
+            }
             else if (IsCollectionClass(property.Type, registry))
             {
                 // Model binding reads it as its collection (#302), a repeated key. The client's
@@ -640,9 +689,6 @@ internal static class QueryObjects
                 readKeys.Add(key);
                 var why = typeRef is not MapTypeRef ? "is a class derived from a dictionary, which the client's type holds as an object"
                     : WhyNotSent(property.Type, registry, inForm) is { } notSent ? notSent
-                    // A key or value the backend parses itself is an object of the member's type,
-                    // whose text the client does not know.
-                    : HasParsedText(property.Type, registry) ? "is a dictionary of a type the backend parses from its own text, which the client's type holds as an object"
                     : null;
                 if (why is not null)
                 {
@@ -651,13 +697,22 @@ internal static class QueryObjects
                 }
 
                 Require();
+                // A key or value the backend parses itself is sent as its text (#315,
+                // NestedMemberBindingTests), as numbered pairs like any other.
+                var parsedText = HasParsedText(property.Type, registry);
+                if (inClient && parsedText)
+                {
+                    registry.SentAsText.Add(declared);
+                    if (NullabilityAnalyzer.IsRefusedWithoutKey(property, type, parameter, behavior == BindingBehavior.Required))
+                        registry.TextDemanded.Add(declared);
+                }
                 if (inClient)
                 {
                     members.Add(new RestQueryMember
                     {
                         Field = property.Name,
                         Key = key,
-                        Type = typeRef,
+                        Type = parsedText ? TextOf(typeRef, registry) : typeRef,
                         IsNullable = nullable,
                         // Without its key the server may refuse the request; an empty dictionary
                         // has a key of its own (Tags=), so the client sends it as it is.
@@ -833,6 +888,10 @@ internal static class QueryObjects
     /// </summary>
     private static bool IsTextValue(ITypeSymbol type, TypeRegistry registry)
         => IsFlatValue(type) && !IsModelObject(type, registry);
+
+    /// <summary>The type with a <c>string</c> for every record of the model in it (#315, <see cref="TypeShapes.TextOf"/>).</summary>
+    private static TypeRef TextOf(TypeRef type, TypeRegistry registry)
+        => TypeShapes.TextOf(type, id => FlatValues.IsObject(registry.DefinitionFor(id)));
 
     /// <summary>Whether the client has a record or a union for the type, which it holds as an object.</summary>
     private static bool IsModelObject(ITypeSymbol type, TypeRegistry registry)

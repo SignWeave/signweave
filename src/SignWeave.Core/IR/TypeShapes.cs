@@ -240,6 +240,23 @@ public sealed class TypeShapes
         return merged;
     }
 
+    /// <summary>
+    /// The type a request sends for a field with <see cref="FieldShape.IsSentAsText"/> (#315):
+    /// <paramref name="type"/> with a <c>string</c> for every record or union of the model in it,
+    /// also as the element of a collection and as the key or value of a dictionary. An enum stays
+    /// what it is.
+    /// </summary>
+    /// <param name="type">The field's type.</param>
+    /// <param name="isObject">Whether a type of the model is a record or a union.</param>
+    public static TypeRef TextOf(TypeRef type, Func<TypeId, bool> isObject) => type switch
+    {
+        NamedTypeRef named when isObject(named.Target) => new PrimitiveRef(PrimitiveKind.String),
+        ArrayTypeRef array => array with { Element = TextOf(array.Element, isObject) },
+        ListTypeRef list => list with { Element = TextOf(list.Element, isObject) },
+        MapTypeRef map => map with { Key = TextOf(map.Key, isObject), Value = TextOf(map.Value, isObject) },
+        _ => type,
+    };
+
     /// <summary>Whether the field is part of its record's shape for <paramref name="direction"/>.</summary>
     public static bool IsIn(FieldShape field, TypeDirections direction)
         => direction == TypeDirections.Sent ? field.IsReadByServer : field.IsWrittenByServer;
@@ -331,7 +348,9 @@ public sealed class TypeShapes
            || (IsIn(field, TypeDirections.Sent)
                && (IsOptionalIn(field, TypeDirections.Sent) != IsOptionalIn(field, TypeDirections.Received) || RefersToTwoShapes(field.Type)
                    // The server writes the numbers as strings or names and reads a number (ADR 0042).
-                   || field.NumberFormat != NumberWireFormat.Number));
+                   || field.NumberFormat != NumberWireFormat.Number
+                   // A request sends the text model binding reads, a response has the record (#315).
+                   || field.IsSentAsText));
 
     private bool RefersToTwoShapes(TypeRef type) => type switch
     {

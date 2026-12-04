@@ -39,6 +39,26 @@ public sealed class NestedMemberRoundTripTests
             }
         }
 
+        // A record class that parses itself (#315): in a type that is only bound, in a JSON body
+        // as well, in a response as well, and inside an object of a query and a form.
+        public sealed record Span(int From, int To) : IParsable<Span>
+        {
+            public static Span Parse(string s, IFormatProvider? provider) => TryParse(s, provider, out var r) ? r : throw new FormatException();
+            public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out Span result)
+            {
+                result = null;
+                if (s?.Split('-') is not [var from, var to] || !int.TryParse(from, out var f) || !int.TryParse(to, out var t))
+                    return false;
+                result = new Span(f, t);
+                return true;
+            }
+            public override string ToString() => $"{From}~{To}";
+        }
+        public sealed class Both { public int Page { get; set; } public Span? S { get; set; } }
+        public sealed class Echoed { public Span? S { get; set; } public string? Text { get; set; } }
+        public sealed class SpanBox { public Span? S { get; set; } }
+        public sealed class Spanned { public SpanBox In { get; set; } = new(); public Span? S { get; set; } public int Page { get; set; } }
+
         public sealed class Deep { public int Y { get; set; } }
         public sealed class Inner { public int X { get; set; } public List<int>? Items { get; set; } public Deep? Deep { get; set; } }
         public sealed class Node { public int V { get; set; } public Node? Next { get; set; } }
@@ -134,6 +154,11 @@ public sealed class NestedMemberRoundTripTests
             [HttpPost("mode")] public string[] Mode([FromForm] ModeDto filter) => [$"{filter.FilterMode ?? "-"} {filter.X}"];
             [HttpPost("bound")] public string[] SaveBound([FromForm] Bound v) => [$"{v.V}"];
             [HttpPost("provided")] public string[] SaveProvided([FromForm] Provided v) => [$"{v.V}"];
+            [HttpGet("both")] public string[] FindBoth([FromQuery] Both b) => [$"{b.Page} {b.S?.ToString() ?? "null"}"];
+            [HttpPost("both")] public string[] SaveBoth(Both b) => [$"{b.Page} {b.S?.ToString() ?? "null"}"];
+            [HttpGet("echoed")] public Echoed Echo([FromQuery] Echoed e) => e;
+            [HttpGet("spanned")] public string[] FindSpanned([FromQuery] Spanned sp) => [$"{sp.S?.ToString() ?? "null"} {sp.In.S?.ToString() ?? "null"} {sp.Page}"];
+            [HttpPost("spanned")] public string[] SaveSpanned([FromForm] Spanned sp) => [$"{sp.S?.ToString() ?? "null"} {sp.In.S?.ToString() ?? "null"} {sp.Page}"];
         }
         """;
 
@@ -145,6 +170,7 @@ public sealed class NestedMemberRoundTripTests
         import { createNestClient } from "./rest-client";
         import { adapter } from "./recorder";
         import { ok } from "./runtime/http-adapter";
+        import type { Echoed } from "./schema";
 
         async function main(): Promise<void> {
             const nest = createNestClient(adapter);
@@ -157,7 +183,7 @@ public sealed class NestedMemberRoundTripTests
                 note: "n",
             }))));
             console.log("RESULT " + JSON.stringify(await ok(nest.upload({ must: { Name: "c" }, m: { Leaf: { Name: "d" } } }))));
-            const search = { Owner: { Name: "e", Count: 5 }, Node: { V: 6 }, Text: "t" };
+            const search = { Owner: { Name: "e", Count: 5 }, Range: "1,2", Node: { V: 6 }, Text: "t" };
             console.log("RESULT " + JSON.stringify([nest.find.url(search), await ok(nest.find(search))]));
         }
 
@@ -196,10 +222,23 @@ public sealed class NestedMemberRoundTripTests
             console.log("RESULT " + JSON.stringify(await ok(nest.saveBound({ v: 3 }))));
             console.log("RESULT " + JSON.stringify(await ok(nest.saveProvided({ v: 3 }))));
         }
+
+        // A type that parses itself is sent as the text the caller passes (#315).
+        async function texts(): Promise<void> {
+            const nest = createNestClient(adapter);
+            const both = { Page: 1, S: "1-2" };
+            console.log("RESULT " + JSON.stringify([nest.findBoth.url(both), await ok(nest.findBoth(both))]));
+            console.log("RESULT " + JSON.stringify(await ok(nest.saveBoth({ Page: 2, S: { From: 3, To: 4 } }))));
+            const echoed: Echoed = await ok(nest.echo({ S: "5-6", Text: "t" }));
+            console.log("RESULT " + JSON.stringify(echoed));
+            const spanned = { In: { S: "7-8" }, S: "9-10", Page: 3 };
+            console.log("RESULT " + JSON.stringify([nest.findSpanned.url(spanned), await ok(nest.findSpanned(spanned))]));
+            console.log("RESULT " + JSON.stringify(await ok(nest.saveSpanned({ in: { S: "11-12" }, s: "13-14" }))));
+        }
         """;
 
     /// <summary>The script that runs one of its functions; the others are only named, which a strict compiler wants.</summary>
-    private static string Run(string function) => Script + "\nvoid [main, shared, names, prefixes];\nvoid " + function + "();\n";
+    private static string Run(string function) => Script + "\nvoid [main, shared, names, prefixes, texts];\nvoid " + function + "();\n";
 
     [TypeScriptFact]
     public async Task An_Object_Is_Sent_Member_By_Member_And_Arrives()
@@ -212,8 +251,43 @@ public sealed class NestedMemberRoundTripTests
         Assert.True(actual == """
             ["7 [1 2] 3 a/2 b 4 n"]
             ["0 [] null c/0 d null null"]
-            ["/api/nest/find?Owner.Name=e&Owner.Count=5&Node.V=6&Text=t",["e/5 0..0 6 t"]]
+            ["/api/nest/find?Owner.Name=e&Owner.Count=5&Range=1%2C2&Node.V=6&Text=t",["e/5 1..2 6 t"]]
             """, actual);
+    }
+
+    [TypeScriptFact]
+    public async Task A_Type_That_Parses_Itself_Is_Sent_As_Its_Text_And_Arrives()
+    {
+        await using var backend = await InlineBackend.HostAsync(Backend);
+
+        var results = await ReplayedResponses.RoundTripAsync(Files.Value, Run("texts"), backend.Http);
+
+        // The query and the form send the text under the member's key, also inside an object; a
+        // JSON body of the same record sends the object, and a response has the object.
+        var actual = string.Join("\n", results.Select(r => r.GetRawText()));
+        Assert.True(actual == """
+            ["/api/nest/both?Page=1&S=1-2",["1 1~2"]]
+            ["2 3~4"]
+            {"s":{"from":5,"to":6},"text":"t"}
+            ["/api/nest/spanned?In.S=7-8&S=9-10&Page=3",["9~10 7~8 3"]]
+            ["13~14 11~12 0"]
+            """, actual);
+    }
+
+    [Fact]
+    public void A_Type_That_Parses_Itself_Is_A_String_Where_The_Client_Sends_It()
+    {
+        var rest = File("rest-client.ts");
+        var schema = File("schema.ts");
+
+        // Only bound: an optional string in the type.
+        Assert.Contains("export interface SpanBox {\n    S?: string | null | undefined;\n}", schema, StringComparison.Ordinal);
+        // Bound and received: the request shape has the text, the response the record.
+        Assert.Contains("export interface Echoed {\n    S: Span | null;\n    Text: string | null;\n}", schema, StringComparison.Ordinal);
+        Assert.Contains("export interface EchoedInput {\n    S?: string | null | undefined;\n    Text?: string | null | undefined;\n}", schema, StringComparison.Ordinal);
+        // A JSON body as well: the record keeps the object, the query parameter has the text.
+        Assert.Contains("export interface Both {\n    Page: number;\n    S?: Span | null;\n}", schema, StringComparison.Ordinal);
+        Assert.Contains("""K0 extends "S" ? (Both[K0] extends infer V0 ? V0 extends object ? string : V0 : never) : Both[K0]""", rest, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -226,9 +300,9 @@ public sealed class NestedMemberRoundTripTests
         // required where the server demands a key inside it (M), and optional otherwise (In).
         Assert.Contains("async upload(form: { in?: Inner | undefined; must: Req; m: Mid; node?: Node | null | undefined; note?: string | null | undefined }",
             rest, StringComparison.Ordinal);
-        // The same in a query object; a type that parses itself and an object that contains
-        // itself are not sent, so the type does not have them.
-        Assert.Contains("export interface Search {\n    Owner: Req;\n    Node?: Node | null | undefined;\n    Text?: string | null | undefined;\n}", schema, StringComparison.Ordinal);
+        // The same in a query object. A type that parses itself is its text (#315); an object that
+        // contains itself is not sent, so the type does not have it.
+        Assert.Contains("export interface Search {\n    Owner: Req;\n    Range?: string | undefined;\n    Node?: Node | null | undefined;\n    Text?: string | null | undefined;\n}", schema, StringComparison.Ordinal);
         Assert.Contains("export interface Node {\n    V?: number | undefined;\n}", schema, StringComparison.Ordinal);
     }
 

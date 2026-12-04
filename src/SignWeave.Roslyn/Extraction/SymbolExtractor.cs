@@ -297,6 +297,13 @@ public static class SymbolExtractor
         var formChecked = TypeDirectionAnalysis.ApplyFormDefaults(registry, restBySource.Select(r => r.Resource).ToList(), hubsBySource.Select(h => h.Hub));
         restBySource = restBySource.Zip(formChecked, (r, resource) => (r.SourceName, Resource: resource)).ToList();
 
+        // A member model binding reads from one text is a string the client sends, where the
+        // client's type can hold it; that too is only known once every payload is (#315).
+        var textChecked = TypeDirectionAnalysis.ApplyTextMembers(
+            registry, restBySource.Select(r => r.Resource).ToList(), hubsBySource.Select(h => h.Hub), globalArmTypes.Select(registry.GetOrCreateId),
+            dotNet: filter.Adapter == SignWeave.Config.Adapters.DotNet, warnings);
+        restBySource = restBySource.Zip(textChecked, (r, resource) => (r.SourceName, Resource: resource)).ToList();
+
         // A client without any operation is legitimate for a backend that loads cleanly, but it is
         // most often the wrong project or patterns that match nothing; it is said, not passed over (#260).
         if (restBySource.Count == 0 && hubsBySource.Count == 0)

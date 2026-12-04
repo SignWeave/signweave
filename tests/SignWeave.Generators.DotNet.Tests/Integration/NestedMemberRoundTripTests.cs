@@ -39,6 +39,26 @@ public sealed class NestedMemberRoundTripTests
             }
         }
 
+        // A record class that parses itself (#315): in a type that is only bound, in a JSON body
+        // as well, in a response as well, and inside an object of a query and a form.
+        public sealed record Span(int From, int To) : IParsable<Span>
+        {
+            public static Span Parse(string s, IFormatProvider? provider) => TryParse(s, provider, out var r) ? r : throw new FormatException();
+            public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out Span result)
+            {
+                result = null;
+                if (s?.Split('-') is not [var from, var to] || !int.TryParse(from, out var f) || !int.TryParse(to, out var t))
+                    return false;
+                result = new Span(f, t);
+                return true;
+            }
+            public override string ToString() => $"{From}~{To}";
+        }
+        public sealed class Both { public int Page { get; set; } public Span? S { get; set; } }
+        public sealed class Echoed { public Span? S { get; set; } public string? Text { get; set; } }
+        public sealed class SpanBox { public Span? S { get; set; } }
+        public sealed class Spanned { public SpanBox In { get; set; } = new(); public Span? S { get; set; } public int Page { get; set; } }
+
         public sealed class Deep { public int Y { get; set; } }
         public sealed class Inner { public int X { get; set; } public List<int>? Items { get; set; } public Deep? Deep { get; set; } }
         public sealed class Node { public int V { get; set; } public Node? Next { get; set; } }
@@ -138,6 +158,11 @@ public sealed class NestedMemberRoundTripTests
             [HttpPost("mode")] public string[] Mode([FromForm] ModeDto filter) => [$"{filter.FilterMode ?? "-"} {filter.X}"];
             [HttpPost("bound")] public string[] SaveBound([FromForm] Bound v) => [$"{v.V}"];
             [HttpPost("provided")] public string[] SaveProvided([FromForm] Provided v) => [$"{v.V}"];
+            [HttpGet("both")] public string[] FindBoth([FromQuery] Both b) => [$"{b.Page} {b.S?.ToString() ?? "null"}"];
+            [HttpPost("both")] public string[] SaveBoth(Both b) => [$"{b.Page} {b.S?.ToString() ?? "null"}"];
+            [HttpGet("echoed")] public Echoed Echo([FromQuery] Echoed e) => e;
+            [HttpGet("spanned")] public string[] FindSpanned([FromQuery] Spanned sp) => [$"{sp.S?.ToString() ?? "null"} {sp.In.S?.ToString() ?? "null"} {sp.Page}"];
+            [HttpPost("spanned")] public string[] SaveSpanned([FromForm] Spanned sp) => [$"{sp.S?.ToString() ?? "null"} {sp.In.S?.ToString() ?? "null"} {sp.Page}"];
         }
         """;
 
@@ -155,6 +180,8 @@ public sealed class NestedMemberRoundTripTests
             client.Create("Inner", 7, new List<int> { 1, 2 }, client.Create("Deep", 3)), client.Create("Node", 4), "n");
         var least = client.Create("NestUploadForm", Req("c"), Mid("d"), null, null, null);
         var search = client.Create("Search", Req("e", 5), client.Create("Node", 6), "t");
+        // A type that parses itself is an init property of its text (#315).
+        search.GetType().GetProperty("Range")!.SetValue(search, "1,2");
 
         var actual = string.Join("\n",
             await client.CallAsync(backend, "NestClient", "UploadAsync", full),
@@ -165,9 +192,66 @@ public sealed class NestedMemberRoundTripTests
             """
             POST /api/nest/upload {in.X=7&in.Items=1&in.Items=2&in.Deep.Y=3&must.Name=a&must.Count=2&m.Leaf.Name=b&m.Leaf.Count=0&node.V=4&note=n} → 7 [1 2] 3 a/2 b 4 n
             POST /api/nest/upload {must.Name=c&must.Count=0&m.Leaf.Name=d&m.Leaf.Count=0} → 0 [] null c/0 d null null
-            GET /api/nest/find?Owner.Name=e&Owner.Count=5&Node.V=6&Text=t → e/5 0..0 6 t
+            GET /api/nest/find?Owner.Name=e&Owner.Count=5&Range=1%2C2&Node.V=6&Text=t → e/5 1..2 6 t
             """,
             actual);
+    }
+
+    [Fact]
+    public async Task A_Type_That_Parses_Itself_Is_Sent_As_Its_Text_Where_The_Record_Can_Hold_It()
+    {
+        await using var backend = await InlineBackend.HostAsync(Backend);
+        var client = Client.Value;
+
+        object With(object record, string member, object value)
+        {
+            record.GetType().GetProperty(member)!.SetValue(record, value);
+            return record;
+        }
+        object WithText(object record, string text) => With(record, "S", text);
+        var spanned = WithText(With(client.Create("Spanned", 3), "In", WithText(client.Create("SpanBox"), "7-8")), "9-10");
+        // The object is new to the form, so it comes after the fields earlier versions had.
+        var form = client.Create("NestSaveSpannedForm", "13-14", null, WithText(client.Create("SpanBox"), "11-12"));
+
+        var actual = string.Join("\n",
+            await client.CallAsync(backend, "NestClient", "FindSpannedAsync", spanned),
+            await client.CallAsync(backend, "NestClient", "SaveSpannedAsync", form),
+            // One record for a JSON body and a query, or for a query and a response: the record
+            // has the object, so the query has no text for it.
+            await client.CallAsync(backend, "NestClient", "FindBothAsync", client.Create("Both", 1, client.Create("Span", 1, 2))),
+            await client.CallAsync(backend, "NestClient", "SaveBothAsync", client.Create("Both", 2, client.Create("Span", 3, 4))),
+            // Only the request counts here.
+            (await client.CallAsync(backend, "NestClient", "EchoAsync", client.Create("Echoed", null, "t"))).Split(" → ")[0]);
+
+        Assert.Equal(
+            """
+            GET /api/nest/spanned?In.S=7-8&S=9-10&Page=3 → 9~10 7~8 3
+            POST /api/nest/spanned {s=13-14&in.S=11-12} → 13~14 11~12 0
+            GET /api/nest/both?Page=1 → 1 null
+            POST /api/nest/both → 2 3~4
+            GET /api/nest/echoed?Text=t
+            """,
+            actual);
+    }
+
+    [Fact]
+    public void A_Type_That_Parses_Itself_Is_An_Init_Property_Of_Its_Text_Or_Left_Out_With_A_Warning()
+    {
+        var client = Client.Value;
+
+        // Only bound: an init property, so a call by position stays what it was. An object that
+        // only such members fill is an init property too (In).
+        Assert.Contains("public sealed record SpanBox\n{\n    [global::System.Text.Json.Serialization.JsonIgnore(Condition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? S { get; init; }\n}",
+            client.Files.Single(f => f.RelativePath == "Contracts.cs").Contents, StringComparison.Ordinal);
+        Assert.Equal(["Page"], client.Type("Spanned").GetConstructors().Single().GetParameters().Select(p => p.Name));
+        // A JSON body or a response has the object: the record keeps it, and the query leaves it out.
+        Assert.Equal(["Page", "S"], client.Type("Both").GetConstructors().Single().GetParameters().Select(p => p.Name));
+        Assert.Equal(
+            [
+                "SW2007 Nest.Echo: 'e.S' is or holds a type the backend parses from one text, which model binding reads. The dotnet client has one record for its type, which a response has as an object, so it cannot hold that text, and the member is left out of the request. The typescript, vue and react clients send that text.",
+                "SW2007 Nest.FindBoth: 'b.S' is or holds a type the backend parses from one text, which model binding reads. The dotnet client has one record for its type, which a JSON payload has as an object, so it cannot hold that text, and the member is left out of the request. The typescript, vue and react clients send that text.",
+            ],
+            client.Diagnostics.Where(d => d.Message.Contains("parses from one text", StringComparison.Ordinal)).Select(d => $"{d.Code} {d.Subject}: {d.Message}").Order(StringComparer.Ordinal));
     }
 
     [Fact]

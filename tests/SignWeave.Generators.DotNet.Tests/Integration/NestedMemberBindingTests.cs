@@ -51,6 +51,61 @@ public sealed class NestedMemberBindingTests
                 => $"{In.X} [{string.Join(" ", In.Items ?? [])}] {In.Deep?.Y.ToString() ?? "null"} {Node?.ToString() ?? "null"} {R} [{string.Join(" ", RL ?? [])}]";
         }
 
+        // A record class of the model that parses itself, and a class with a type converter (#315).
+        public sealed record Span(int From, int To) : IParsable<Span>
+        {
+            public static Span Parse(string s, IFormatProvider? provider) => TryParse(s, provider, out var r) ? r : throw new FormatException();
+            public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out Span result)
+            {
+                result = null;
+                if (s?.Split('-') is not [var from, var to] || !int.TryParse(from, out var f) || !int.TryParse(to, out var t))
+                    return false;
+                result = new Span(f, t);
+                return true;
+            }
+            public override string ToString() => $"{From}~{To}";
+        }
+        public sealed class TagConverter : TypeConverter
+        {
+            public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType) => sourceType == typeof(string);
+            public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value)
+                => value is string { Length: > 0 } s ? new Tag { Text = s.ToUpperInvariant() } : throw new FormatException();
+        }
+        [TypeConverter(typeof(TagConverter))] public sealed class Tag { public string Text { get; set; } = ""; public override string ToString() => Text; }
+        public sealed class Spans { public Span? S { get; set; } public Tag? T { get; set; } public override string ToString() => $"{S?.ToString() ?? "null"} {T?.ToString() ?? "null"}"; }
+        public sealed class SpanHolder
+        {
+            public Span? S { get; set; }
+            public Tag? T { get; set; }
+            public Spans In { get; set; } = new();
+            public override string ToString() => $"{S?.ToString() ?? "null"} {T?.ToString() ?? "null"} {In}";
+        }
+        public sealed record SpanRecord(int Page, Span? S, int Size = 10) { public override string ToString() => $"{Page} {S?.ToString() ?? "null"} {Size}"; }
+        // Collections and dictionaries of such a record, and one without a setter (#315).
+        public sealed class SpanMore
+        {
+            public List<Span>? L { get; set; }
+            public Span[]? A { get; set; }
+            public Dictionary<string, Span>? V { get; set; }
+            public Dictionary<Span, string>? K { get; set; }
+            public Span? G { get; } = new(0, 0);
+            static string Of(IEnumerable<object>? items) => items is null ? "null" : "(" + string.Join(",", items) + ")";
+            public override string ToString()
+                => $"{Of(L)} {Of(A)} {Of(V?.Select(e => (object)$"{e.Key}={e.Value}"))} {Of(K?.Select(e => (object)$"{e.Key}={e.Value}"))} {G}";
+        }
+        // What the server demands of such a member: [BindRequired], [Required], a reference that may not be null.
+        public sealed class SpanDemands
+        {
+            [BindRequired] public Span? RB { get; set; }
+            [Required] public Span? RR { get; set; }
+            public Span RN { get; set; }
+            public Span? Free { get; set; }
+            public override string ToString() => $"{RB} {RR} {RN} {Free?.ToString() ?? "null"}";
+        }
+        // An object without an initializer that holds only such a member.
+        public sealed class SpanOnly { public Span? S { get; set; } }
+        public sealed class SpanObject { public SpanOnly In { get; set; } public int Page { get; set; } public override string ToString() => $"{In?.S?.ToString() ?? "null"} {Page}"; }
+
         public sealed class Req { public string Name { get; set; } public int Count { get; set; } }
         public sealed class ReqB { [BindRequired] public int B { get; set; } public int? C { get; set; } }
         public sealed class ReqA { [Required] public int? N { get; set; } }
@@ -131,6 +186,14 @@ public sealed class NestedMemberBindingTests
         {
             [HttpGet("q")] public string Q([FromQuery] Holder o) => o.ToString();
             [HttpPost("f")] public string F([FromForm] Holder o) => o.ToString();
+            [HttpGet("spans")] public string QSpans([FromQuery] SpanHolder o) => o.ToString();
+            [HttpPost("spans")] public string FSpans([FromForm] SpanHolder o) => o.ToString();
+            [HttpPost("spans/json")] public string JSpans(SpanHolder o) => o.ToString();
+            [HttpGet("spanrecord")] public string QSpanRecord([FromQuery] SpanRecord o) => o.ToString();
+            [HttpGet("more")] public string QMore([FromQuery] SpanMore o) => o.ToString();
+            [HttpPost("more")] public string FMore([FromForm] SpanMore o) => o.ToString();
+            [HttpGet("demands")] public string QDemands([FromQuery] SpanDemands o) => o.ToString();
+            [HttpGet("spanobject")] public string QSpanObject([FromQuery] SpanObject o) => o.ToString();
             [HttpGet("new")] public string QNew([FromQuery] WithNew o) => "ok";
             [HttpPost("new")] public string FNew([FromForm] WithNew o) => "ok";
             [HttpGet("nullable")] public string QNullable([FromQuery] WithNullable o) => "ok";
@@ -218,6 +281,92 @@ public sealed class NestedMemberBindingTests
                 "8 [4 5] null null 0..0 []",
                 "0 [] null null 0..0 []",
                 "400",
+            ],
+            lines);
+    }
+
+    [Fact]
+    public async Task A_Record_Class_That_Parses_Itself_Is_Read_From_One_Text_Under_Its_Key_At_Any_Depth()
+    {
+        await using var backend = await InlineBackend.HostAsync(Backend);
+
+        string[] lines =
+        [
+            // IParsable<T> and a type converter, as a member and inside an object, in a query and a form.
+            await Answer(backend, "GET", "/n/spans", ("S", "1-2"), ("T", "ab"), ("In.S", "3-4"), ("In.T", "cd")),
+            await Answer(backend, "POST", "/n/spans", ("S", "1-2"), ("T", "ab"), ("In.S", "3-4"), ("In.T", "cd")),
+            // The members of such a type are never read, and nothing else is read in their place.
+            await Answer(backend, "GET", "/n/spans", ("S.From", "1"), ("S.To", "2"), ("In.S.From", "3"), ("T.Text", "x")),
+            // A text the code refuses is a 400, also the JSON the serializer writes for the record.
+            await Answer(backend, "GET", "/n/spans", ("S", "bad")),
+            await Answer(backend, "GET", "/n/spans", ("S", """{"from":1,"to":2}""")),
+            // An empty text is no value: the member stays null.
+            await Answer(backend, "GET", "/n/spans", ("In.T", "")),
+            // A positional record reads it through its constructor.
+            await Answer(backend, "GET", "/n/spanrecord", ("Page", "2"), ("S", "5-6")),
+            await Answer(backend, "GET", "/n/spanrecord", ("Page", "2")),
+        ];
+
+        Assert.Equal(
+            [
+                "1~2 AB 3~4 CD",
+                "1~2 AB 3~4 CD",
+                "null null null null",
+                "400",
+                "400",
+                "null null null null",
+                "2 5~6 10",
+                "2 null 10",
+            ],
+            lines);
+
+        // A JSON body has the record as an object: the server writes and reads its members.
+        using var json = await backend.Http.PostAsync("/n/spans/json", new StringContent("""{"s":{"from":1,"to":2},"in":{"s":{"from":3,"to":4}}}""", System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal("1~2 null 3~4 null", await json.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Collections_Dictionaries_And_Demanded_Members_Of_A_Type_That_Parses_Itself()
+    {
+        await using var backend = await InlineBackend.HostAsync(Backend);
+
+        string[] lines =
+        [
+            // Collections: repeated keys and numbered keys, in a query and a form.
+            await Answer(backend, "GET", "/n/more", ("L", "1-2"), ("L", "3-4"), ("A", "5-6"), ("A", "7-8")),
+            await Answer(backend, "GET", "/n/more", ("L[0]", "1-2"), ("L[1]", "3-4")),
+            await Answer(backend, "POST", "/n/more", ("L", "1-2"), ("L", "3-4"), ("A", "5-6")),
+            // Dictionaries: numbered pairs, as for any value (#290), with the text as value and as key.
+            await Answer(backend, "GET", "/n/more", ("V[0].Key", "a"), ("V[0].Value", "1-2"), ("K[0].Key", "3-4"), ("K[0].Value", "b")),
+            await Answer(backend, "POST", "/n/more", ("V[0].Key", "a"), ("V[0].Value", "1-2"), ("K[0].Key", "3-4"), ("K[0].Value", "b")),
+            // Without a setter nothing is set.
+            await Answer(backend, "GET", "/n/more", ("G", "1-2")),
+            // What the server demands.
+            await Answer(backend, "GET", "/n/demands"),
+            await Answer(backend, "GET", "/n/demands", ("RB", "1-2"), ("RR", "3-4")),
+            await Answer(backend, "GET", "/n/demands", ("RB", "1-2"), ("RN", "5-6")),
+            await Answer(backend, "GET", "/n/demands", ("RR", "3-4"), ("RN", "5-6")),
+            await Answer(backend, "GET", "/n/demands", ("RB", "1-2"), ("RR", "3-4"), ("RN", "5-6")),
+            // An object without an initializer is demanded; one of its keys creates it.
+            await Answer(backend, "GET", "/n/spanobject", ("Page", "1")),
+            await Answer(backend, "GET", "/n/spanobject", ("Page", "1"), ("In.S", "1-2")),
+        ];
+
+        Assert.Equal(
+            [
+                "(1~2,3~4) (5~6,7~8) null null 0~0",
+                "(1~2,3~4) null null null 0~0",
+                "(1~2,3~4) (5~6) null null 0~0",
+                "null null (a=1~2) (3~4=b) 0~0",
+                "null null (a=1~2) (3~4=b) 0~0",
+                "null null null null 0~0",
+                "400",
+                "400",
+                "400",
+                "400",
+                "1~2 3~4 5~6 null",
+                "400",
+                "1~2 1",
             ],
             lines);
     }

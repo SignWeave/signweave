@@ -47,6 +47,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           WireName: errors,
           Filter: {}
         }
@@ -84,6 +86,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: true,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           WireName: type,
           Filter: {}
         },
@@ -100,6 +104,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: true,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           WireName: title,
           Filter: {}
         },
@@ -116,6 +122,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: true,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           WireName: status,
           Filter: {}
         },
@@ -132,6 +140,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: true,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           WireName: detail,
           Filter: {}
         },
@@ -148,6 +158,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: true,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           WireName: instance,
           Filter: {}
         }
@@ -210,6 +222,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -225,6 +239,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -240,6 +256,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -255,6 +273,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -270,6 +290,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -310,6 +332,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -325,6 +349,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -366,6 +392,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -381,6 +409,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -396,6 +426,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -411,6 +443,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -426,6 +460,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -446,6 +482,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -519,6 +557,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -534,6 +574,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -549,6 +591,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -585,6 +629,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -620,6 +666,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -655,6 +703,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -670,6 +720,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -726,6 +778,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -741,6 +795,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -761,6 +817,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -776,6 +834,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -791,6 +851,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -806,6 +868,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -821,6 +885,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -836,6 +902,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -851,6 +919,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -886,6 +956,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -901,6 +973,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -916,6 +990,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -931,6 +1007,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -966,6 +1044,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -981,6 +1061,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -1126,6 +1208,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1146,6 +1230,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1161,6 +1247,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1176,6 +1264,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -1211,6 +1301,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -1248,6 +1340,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1263,6 +1357,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           EnumWireFormat: {
             $type: StringEnumWireFormat,
             Naming: AsWritten
@@ -1282,6 +1378,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           EnumWireFormat: {
             $type: IntegerEnumWireFormat
           },
@@ -1300,6 +1398,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -1375,6 +1475,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1390,6 +1492,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1405,6 +1509,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1420,6 +1526,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1435,6 +1543,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -1471,6 +1581,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1486,6 +1598,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1501,6 +1615,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1521,6 +1637,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -1557,6 +1675,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1572,6 +1692,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1587,6 +1709,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -1622,6 +1746,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1637,6 +1763,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1652,6 +1780,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -1687,6 +1817,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1702,6 +1834,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1717,6 +1851,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1732,6 +1868,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1747,6 +1885,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],
@@ -1782,6 +1922,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1797,6 +1939,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1812,6 +1956,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1827,6 +1973,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         },
         {
@@ -1842,6 +1990,8 @@
           IsWrittenByServer: true,
           MayBeOmittedByServer: false,
           IsSerializerOnly: false,
+          IsSentAsText: false,
+          IsAddedForText: false,
           Filter: {}
         }
       ],

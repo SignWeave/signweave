@@ -2337,4 +2337,122 @@ internal static class InlineBackends
             public string Ping() => "pong";
         }
         """;
+
+    /// <summary>
+    /// #315: members of a query object and a form object whose type parses itself: alone, in a
+    /// list, in a dictionary, inside an object, demanded by the server, and one whose converter
+    /// only its base class declares. Each action answers what model binding read.
+    /// </summary>
+    public const string TextMembers = """
+        using System.ComponentModel;
+        using System.ComponentModel.DataAnnotations;
+        using System.Diagnostics.CodeAnalysis;
+        using System.Globalization;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.Mvc.ModelBinding;
+
+        namespace Backend;
+
+        public sealed class Span : IParsable<Span>
+        {
+            public int From { get; set; }
+            public int To { get; set; }
+            public static Span Parse(string s, IFormatProvider? provider) => TryParse(s, provider, out var r) ? r : throw new FormatException();
+            public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out Span result)
+            {
+                result = null;
+                if (s?.Split('-') is not [var from, var to] || !int.TryParse(from, out var f) || !int.TryParse(to, out var t))
+                    return false;
+                result = new Span { From = f, To = t };
+                return true;
+            }
+            public override string ToString() => $"{From}~{To}";
+            public override bool Equals(object? obj) => obj is Span other && other.From == From && other.To == To;
+            public override int GetHashCode() => HashCode.Combine(From, To);
+        }
+        public readonly record struct Pair(int A, int B) : IParsable<Pair>
+        {
+            public static Pair Parse(string s, IFormatProvider? provider) => TryParse(s, provider, out var r) ? r : throw new FormatException();
+            public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Pair result)
+            {
+                result = default;
+                if (s?.Split('-') is not [var a, var b] || !int.TryParse(a, out var x) || !int.TryParse(b, out var y))
+                    return false;
+                result = new Pair(x, y);
+                return true;
+            }
+            public override string ToString() => $"{A}~{B}";
+        }
+
+        // A converter that only the base class declares: earlier versions sent the member as an object.
+        public sealed class LabelConverter : TypeConverter
+        {
+            public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType) => sourceType == typeof(string);
+            public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value) => new Label { Text = (string)value };
+        }
+        [TypeConverter(typeof(LabelConverter))] public class LabelBase { public string Text { get; set; } = ""; }
+        public sealed class Label : LabelBase { }
+
+        public sealed class Inner { public Span? S { get; set; } }
+        public sealed class Query
+        {
+            public int Page { get; set; }
+            public Span? S { get; set; }
+            public Pair P { get; set; }
+            public Label? L { get; set; }
+            public Inner In { get; set; } = new();
+            public List<Span>? List { get; set; }
+            public Span[]? Array { get; set; }
+            public Span? Fixed { get; } = new() { From = 0, To = 0 };
+            public override string ToString()
+                => $"{Page} {S?.ToString() ?? "null"} {P} {L?.Text ?? "null"} {In.S?.ToString() ?? "null"} ({J(List)}) ({J(Array)}) {Fixed}";
+            private static string J(IEnumerable<Span>? items) => string.Join(",", items ?? []);
+        }
+        public sealed class Maps
+        {
+            public Dictionary<string, Span>? Values { get; set; }
+            public Dictionary<Span, string>? Keys { get; set; }
+            public override string ToString()
+                => $"({string.Join(",", (Values ?? []).Select(p => p.Key + "=" + p.Value))}) ({string.Join(",", (Keys ?? []).Select(p => p.Key + "=" + p.Value))})";
+        }
+        public sealed class Demands
+        {
+            [BindRequired] public Span? Bound { get; set; }
+            [Required] public Span? Marked { get; set; }
+            public Span Plain { get; set; }
+            public Span? Free { get; set; }
+            public string? Name { get; set; }
+            public override string ToString() => $"{Bound} {Marked} {Plain} {Free?.ToString() ?? "null"} {Name ?? "null"}";
+        }
+        public sealed record Positional(int Page, Span? S, int Size = 10);
+        // A JSON body as well: the record keeps its objects, and a query sends their texts.
+        public sealed class Mixed
+        {
+            public Span? S { get; set; }
+            public List<Span>? List { get; set; }
+            public Dictionary<string, Span>? Map { get; set; }
+            public override string ToString()
+                => $"{S?.ToString() ?? "null"} ({string.Join(",", (IEnumerable<Span>?)List ?? [])}) ({string.Join(",", (Map ?? []).Select(p => p.Key + "=" + p.Value))})";
+        }
+        public sealed class Upload
+        {
+            public Span? S { get; set; }
+            public List<Span>? List { get; set; }
+            public Inner In { get; set; } = new();
+            public string? Note { get; set; }
+            public override string ToString() => $"{S?.ToString() ?? "null"} ({string.Join(",", (IEnumerable<Span>?)List ?? [])}) {In.S?.ToString() ?? "null"} {Note ?? "null"}";
+        }
+
+        [ApiController, Route("api/text")]
+        public class TextController : ControllerBase
+        {
+            [HttpGet("query")] public string[] Find([FromQuery] Query q) => [q.ToString()];
+            [HttpGet("maps")] public string[] FindMaps([FromQuery] Maps m) => [m.ToString()];
+            [HttpGet("demands")] public string[] FindDemands([FromQuery] Demands d) => [d.ToString()];
+            [HttpGet("positional")] public string[] FindPositional([FromQuery] Positional p) => [$"{p.Page} {p.S?.ToString() ?? "null"} {p.Size}"];
+            [HttpPost("upload")] public string[] Save([FromForm] Upload u) => [u.ToString()];
+            [HttpGet("mixed")] public string[] FindMixed([FromQuery] Mixed m) => [m.ToString()];
+            [HttpPost("mixed")] public string[] SaveMixed([FromBody] Mixed m) => [m.ToString()];
+        }
+        """;
 }
