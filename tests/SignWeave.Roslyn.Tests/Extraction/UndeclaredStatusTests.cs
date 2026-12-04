@@ -133,7 +133,7 @@ public sealed class UndeclaredStatusTests
             "The action returns Accepted(…), which answers status 202, but the operation declares no 202: "
             + "the API convention DefaultApiConventions.Create that applies to the action declares 201, 400. "
             + "The generated clients take it as a response they do not expect: TypeScript as the catch-all arm, for which ok() throws; "
-            + ".NET as Unexpected, or as the declared success where the method returns the body itself. "
+            + ".NET as Unexpected, for which EnsureSuccess() throws. "
             + "Declare the status with a return type that has it (Results<…> with TypedResults), "
             + "or on the action with [ProducesResponseType(typeof(Item), 202)] together with the convention's statuses, since an annotation there replaces the convention.",
             warning.Message);
@@ -177,7 +177,7 @@ public sealed class UndeclaredStatusTests
             + "An API convention applies to the action and may declare the status, but SignWeave cannot read all of it: "
             + "Custom.Create has [CreatedResponseAttribute], a class derived from ProducesResponseTypeAttribute, whose status SignWeave cannot read. "
             + "The generated clients take it as a response they do not expect: TypeScript as the catch-all arm, for which ok() throws; "
-            + ".NET as Unexpected, or as the declared success where the method returns the body itself. "
+            + ".NET as Unexpected, for which EnsureSuccess() throws. "
             + "Declare the status on the action, together with its other statuses, since an annotation there replaces the convention: "
             + "[ProducesResponseType(typeof(Item), 201)].",
             warning.Message);
@@ -191,7 +191,7 @@ public sealed class UndeclaredStatusTests
         Assert.Equal(
             "The action returns CreatedAtAction(…), which answers status 201, but the operation declares no 201. "
             + "The generated clients take it as a response they do not expect: TypeScript as the catch-all arm, for which ok() throws; "
-            + ".NET as Unexpected, or as the declared success where the method returns the body itself. "
+            + ".NET as Unexpected, for which EnsureSuccess() throws. "
             + "Declare the status with a return type that has it (Results<…> with TypedResults), or with [ProducesResponseType(typeof(Item), 201)].",
             warning.Message);
     }

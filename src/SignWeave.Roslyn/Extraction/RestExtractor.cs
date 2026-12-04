@@ -1082,15 +1082,13 @@ internal static class RestExtractor
                       + "read by its content type: parsed JSON, text, or a file. "
                       + (status >= 400 ? "Return a type that says it, " : "Return a type that says it (ActionResult<T>, Results<…> with TypedResults), ")
                       + $"or declare the response with [ProducesResponseType<T>({status})]."
-                    // Nothing says the status (ADR 0040): the TypeScript family takes every 2xx
-                    // status as the success, the .NET client still only 200.
+                    // Nothing says the status (ADR 0040 and its addendum): every client takes any
+                    // 2xx status as the success.
                     : $"The return type {returnTypeName} does not say what the action answers on success, "
                       + (untyped.WritesNothing
-                          ? "and no annotation declares it, so the TypeScript client takes any 2xx status as the success, with the status that arrived and without a body; "
-                            + "the .NET client expects status 200 without a body. "
-                          : "and no annotation declares it, so the TypeScript client takes any 2xx status as the success, with the status that arrived, "
-                            + "and hands out its body untyped (unknown), read by its content type: parsed JSON, text, or a file. "
-                            + "The .NET client expects status 200 and hands out its body as object, read the same way. ")
+                          ? "and no annotation declares it, so the clients take any 2xx status as the success, with the status that arrived and without a body. "
+                          : "and no annotation declares it, so the clients take any 2xx status as the success, with the status that arrived, "
+                            + "and hand out its body untyped (unknown in TypeScript, object in .NET), read by its content type: parsed JSON, text, or a file. ")
                       + "Return a type that says it (ActionResult<T>, a file result, Results<…> with TypedResults), "
                       + "or declare the response with [ProducesResponseType].");
         }
@@ -1196,7 +1194,7 @@ internal static class RestExtractor
         IMethodSymbol method, IReadOnlyList<RestResponse> responses, SemanticModels models, ApiConventions.Convention? convention, Action<SignWeaveDescriptor, string>? report)
     {
         const string clientsText = "The generated clients take it as a response they do not expect: TypeScript as the catch-all arm, for which ok() throws; "
-            + ".NET as Unexpected, or as the declared success where the method returns the body itself. ";
+            + ".NET as Unexpected, for which EnsureSuccess() throws. ";
         var anySuccess = responses.Any(r => r.TakesAnySuccessStatus);
         var nullTakes204 = responses.Any(r => r.StatusCode == 200 && r.IsBodyNullable && r.BodyTypes.Count > 0);
         var reported = new HashSet<int>();
