@@ -342,7 +342,11 @@ public sealed class PlainControllerBindingRoundTripTests
 
         string Returns(string type, string method) => client.Type(type).GetMethod(method)!.ReturnType.GetGenericArguments()[0].Name;
         foreach (var method in new[] { "CreateAsync", "SearchAsync", "PutAsync", "UploadAsync", "LoginAsync", "PostFullAsync", "BothAsync", "PostKindAsync" })
-            Assert.Equal("String[]", Returns("PlainClient", method));
+        {
+            var result = client.Type(Returns("PlainClient", method));
+            Assert.DoesNotContain("BadRequest", result.GetNestedTypes().Select(t => t.Name));
+            Assert.Equal(typeof(string[]), result.GetMethod("EnsureSuccess")!.ReturnType);
+        }
         Assert.Equal("BehavedCreateResult", Returns("BehavedClient", "CreateAsync"));
         Assert.Contains("BadRequest", client.Type("BehavedCreateResult").GetNestedTypes().Select(t => t.Name));
     }

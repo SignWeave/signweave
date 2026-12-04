@@ -223,7 +223,7 @@ public sealed class UrlValueRoundTripTests : IClassFixture<UrlValueRoundTripTest
 
         var task = (Task)info.Invoke(client, values)!;
         await task;
-        return (string[])task.GetType().GetProperty("Result")!.GetValue(task)!;
+        return (string[])GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task))!;
     }
 
     /// <summary>The echo backend in memory, and the client generated for it.</summary>
@@ -292,7 +292,7 @@ public sealed class UrlValueRoundTripTests : IClassFixture<UrlValueRoundTripTest
                 RootNamespace = "UrlValueEcho.Client",
                 EmitBanner = false,
             });
-            return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Internal/GlobalUsings.cs"));
+            return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs" or "Internal/GlobalUsings.cs"));
         }
 
         private static string ReadSource()

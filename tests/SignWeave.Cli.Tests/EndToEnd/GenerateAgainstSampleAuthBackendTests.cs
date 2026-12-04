@@ -54,7 +54,7 @@ public sealed class GenerateAgainstSampleAuthBackendTests : IDisposable
         await Generate("dotnet");
 
         var rest = await File.ReadAllTextAsync(Path.Combine(_outputDir, "Rest", "RestClients.cs"));
-        Assert.Contains("public sealed record Unauthorized : NotificationsListResult;", rest);
+        Assert.Contains("public sealed record Unauthorized() : NotificationsListResult(401);", rest);
 
         var csproj = Path.Combine(_outputDir, "SampleAuthBackend.Client.csproj");
         RunDotnetBuild(csproj, "netstandard2.0");

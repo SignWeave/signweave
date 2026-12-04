@@ -5,11 +5,16 @@ namespace SampleBackend.Client.Rest;
 
 using SampleBackend.Client.Contracts;
 
-public abstract record FilesImageResult
+public abstract record FilesImageResult : global::SampleBackend.Client.ApiResult
 {
-    public sealed record Ok(FileResponse Value) : FilesImageResult;
-    public sealed record NotFound(ProblemDetails? Value) : FilesImageResult;
-    public sealed record Unexpected(int Status, string Body) : FilesImageResult
+    private FilesImageResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(FileResponse Value) : FilesImageResult(200);
+    public sealed record NotFound(global::SampleBackend.Client.Contracts.ProblemDetails? Value) : FilesImageResult(404);
+    public sealed record Unexpected(int Status, string Body) : FilesImageResult(Status, Body)
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
@@ -19,13 +24,26 @@ public abstract record FilesImageResult
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public FileResponse EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
 }
 
-public abstract record FilesUploadResult
+public abstract record FilesReportResult : global::SampleBackend.Client.ApiResult
 {
-    public sealed record Ok(UploadReceipt Value) : FilesUploadResult;
-    public sealed record BadRequest(ValidationProblemDetails? Value) : FilesUploadResult;
-    public sealed record Unexpected(int Status, string Body) : FilesUploadResult
+    private FilesReportResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(FileResponse Value) : FilesReportResult(200);
+    public sealed record Unexpected(int Status, string Body) : FilesReportResult(Status, Body)
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
@@ -35,13 +53,27 @@ public abstract record FilesUploadResult
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public FileResponse EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
 }
 
-public abstract record FilesUploadDocumentResult
+public abstract record FilesUploadResult : global::SampleBackend.Client.ApiResult
 {
-    public sealed record Ok(UploadReceipt Value) : FilesUploadDocumentResult;
-    public sealed record BadRequest(ValidationProblemDetails? Value) : FilesUploadDocumentResult;
-    public sealed record Unexpected(int Status, string Body) : FilesUploadDocumentResult
+    private FilesUploadResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.UploadReceipt Value) : FilesUploadResult(200);
+    public sealed record BadRequest(global::SampleBackend.Client.Contracts.ValidationProblemDetails? Value) : FilesUploadResult(400);
+    public sealed record Unexpected(int Status, string Body) : FilesUploadResult(Status, Body)
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
@@ -51,13 +83,27 @@ public abstract record FilesUploadDocumentResult
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.UploadReceipt EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
 }
 
-public abstract record FilesUploadManyResult
+public abstract record FilesUploadDocumentResult : global::SampleBackend.Client.ApiResult
 {
-    public sealed record Ok(UploadReceipt[] Value) : FilesUploadManyResult;
-    public sealed record BadRequest(ValidationProblemDetails? Value) : FilesUploadManyResult;
-    public sealed record Unexpected(int Status, string Body) : FilesUploadManyResult
+    private FilesUploadDocumentResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.UploadReceipt Value) : FilesUploadDocumentResult(200);
+    public sealed record BadRequest(global::SampleBackend.Client.Contracts.ValidationProblemDetails? Value) : FilesUploadDocumentResult(400);
+    public sealed record Unexpected(int Status, string Body) : FilesUploadDocumentResult(Status, Body)
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
@@ -66,6 +112,45 @@ public abstract record FilesUploadManyResult
         public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.UploadReceipt EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
+}
+
+public abstract record FilesUploadManyResult : global::SampleBackend.Client.ApiResult
+{
+    private FilesUploadManyResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.UploadReceipt[] Value) : FilesUploadManyResult(200);
+    public sealed record BadRequest(global::SampleBackend.Client.Contracts.ValidationProblemDetails? Value) : FilesUploadManyResult(400);
+    public sealed record Unexpected(int Status, string Body) : FilesUploadManyResult(Status, Body)
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.UploadReceipt[] EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
     }
 }
 
@@ -84,7 +169,7 @@ public interface IFilesClient
     /// <summary>The URL that <see cref="ImageAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri ImageUrl(string name);
-    global::System.Threading.Tasks.Task<FileResponse> ReportAsync(global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<FilesReportResult> ReportAsync(global::System.Threading.CancellationToken ct = default);
     /// <summary>The URL that <see cref="ReportAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri ReportUrl();
@@ -127,14 +212,14 @@ public sealed class FilesClient : IFilesClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         var response = await _http.SendAsync(request, global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if ((int)response.StatusCode == 200) return new FilesImageResult.Ok(await FileResponse.ReadAsync(response).ConfigureAwait(false));
+        if ((int)response.StatusCode == 200) return global::SampleBackend.Client.ApiResult.Received(new FilesImageResult.Ok(await FileResponse.ReadAsync(response).ConfigureAwait(false)), response, null);
         using var __owned = response;
         var __body = await ReadTextAsync(response, ct).ConfigureAwait(false);
-        return (int)response.StatusCode switch
+        return global::SampleBackend.Client.ApiResult.Received<FilesImageResult>((int)response.StatusCode switch
         {
             404 => new FilesImageResult.NotFound(TryReadJson<ProblemDetails>(response, __body, _json)),
             _ => new FilesImageResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
-        };
+        }, response, __body);
     }
 
     public global::System.Uri ImageUrl(string name)
@@ -147,16 +232,20 @@ public sealed class FilesClient : IFilesClient
         return path;
     }
 
-    public async global::System.Threading.Tasks.Task<FileResponse> ReportAsync(global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<FilesReportResult> ReportAsync(global::System.Threading.CancellationToken ct = default)
     {
         var url = this.ReportTarget();
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         var response = await _http.SendAsync(request, global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) response.Dispose();
-        response.EnsureSuccessStatusCode();
-        return await FileResponse.ReadAsync(response).ConfigureAwait(false);
+        if ((int)response.StatusCode == 200) return global::SampleBackend.Client.ApiResult.Received(new FilesReportResult.Ok(await FileResponse.ReadAsync(response).ConfigureAwait(false)), response, null);
+        using var __owned = response;
+        var __body = await ReadTextAsync(response, ct).ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<FilesReportResult>((int)response.StatusCode switch
+        {
+            _ => new FilesReportResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        }, response, __body);
     }
 
     public global::System.Uri ReportUrl()
@@ -178,13 +267,21 @@ public sealed class FilesClient : IFilesClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return (int)response.StatusCode switch
+        if ((int)response.StatusCode == 200)
         {
-            200 => new FilesUploadResult.Ok(ReadJson<UploadReceipt>(response, __body, _json)),
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<UploadReceipt>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new FilesUploadResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<FilesUploadResult>((int)response.StatusCode switch
+        {
             400 => new FilesUploadResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
             _ => new FilesUploadResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
-        };
+        }, response, __body);
     }
 
     public global::System.Uri UploadUrl()
@@ -207,13 +304,21 @@ public sealed class FilesClient : IFilesClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return (int)response.StatusCode switch
+        if ((int)response.StatusCode == 200)
         {
-            200 => new FilesUploadDocumentResult.Ok(ReadJson<UploadReceipt>(response, __body, _json)),
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<UploadReceipt>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new FilesUploadDocumentResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<FilesUploadDocumentResult>((int)response.StatusCode switch
+        {
             400 => new FilesUploadDocumentResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
             _ => new FilesUploadDocumentResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
-        };
+        }, response, __body);
     }
 
     public global::System.Uri UploadDocumentUrl()
@@ -236,13 +341,21 @@ public sealed class FilesClient : IFilesClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return (int)response.StatusCode switch
+        if ((int)response.StatusCode == 200)
         {
-            200 => new FilesUploadManyResult.Ok(ReadJson<UploadReceipt[]>(response, __body, _json)),
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<UploadReceipt[]>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new FilesUploadManyResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<FilesUploadManyResult>((int)response.StatusCode switch
+        {
             400 => new FilesUploadManyResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
             _ => new FilesUploadManyResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
-        };
+        }, response, __body);
     }
 
     public global::System.Uri UploadManyUrl()
@@ -262,20 +375,6 @@ public sealed class FilesClient : IFilesClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
-    }
-
-    /// <summary>
-    /// The JSON body of a success response the operation declares, which is not nullable:
-    /// a response without a body, and the JSON null, are errors that say what arrived.
-    /// </summary>
-    private static T ReadJson<T>(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
-    {
-        if (body.Length == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var value = global::System.Text.Json.JsonSerializer.Deserialize<T>(body, json);
-        if (value is null)
-            throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
-        return value;
     }
 
     /// <summary>
@@ -371,12 +470,17 @@ public sealed class FilesClient : IFilesClient
 
 }
 
-public abstract record ItemsCreateResult
+public abstract record ItemsCreateResult : global::SampleBackend.Client.ApiResult
 {
-    public sealed record Created(ItemDto Value) : ItemsCreateResult;
-    public sealed record BadRequest(HttpValidationProblemDetails? Value) : ItemsCreateResult;
-    public sealed record Conflict(ProblemDetails? Value) : ItemsCreateResult;
-    public sealed record Unexpected(int Status, string Body) : ItemsCreateResult
+    private ItemsCreateResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Created(global::SampleBackend.Client.Contracts.ItemDto Value) : ItemsCreateResult(201);
+    public sealed record BadRequest(global::SampleBackend.Client.Contracts.HttpValidationProblemDetails? Value) : ItemsCreateResult(400);
+    public sealed record Conflict(global::SampleBackend.Client.Contracts.ProblemDetails? Value) : ItemsCreateResult(409);
+    public sealed record Unexpected(int Status, string Body) : ItemsCreateResult(Status, Body)
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
@@ -386,14 +490,28 @@ public abstract record ItemsCreateResult
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    /// <summary>The body of the <see cref="Created"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.ItemDto EnsureSuccess()
+    {
+        if (this is Created success)
+            return success.Value;
+        throw NotSuccess();
+    }
 }
 
-public abstract record ItemsGetResult
+public abstract record ItemsGetResult : global::SampleBackend.Client.ApiResult
 {
-    public sealed record Ok(ItemDto Value) : ItemsGetResult;
-    public sealed record BadRequest(string? Value) : ItemsGetResult;
-    public sealed record NotFound(ProblemDetails? Value) : ItemsGetResult;
-    public sealed record Unexpected(int Status, string Body) : ItemsGetResult
+    private ItemsGetResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.ItemDto Value) : ItemsGetResult(200);
+    public sealed record BadRequest(string? Value) : ItemsGetResult(400);
+    public sealed record NotFound(global::SampleBackend.Client.Contracts.ProblemDetails? Value) : ItemsGetResult(404);
+    public sealed record Unexpected(int Status, string Body) : ItemsGetResult(Status, Body)
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
@@ -402,6 +520,15 @@ public abstract record ItemsGetResult
         public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.ItemDto EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
     }
 }
 
@@ -445,14 +572,22 @@ public sealed class ItemsClient : IItemsClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return (int)response.StatusCode switch
+        if ((int)response.StatusCode == 201)
         {
-            201 => new ItemsCreateResult.Created(ReadJson<ItemDto>(response, __body, _json)),
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<ItemDto>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new ItemsCreateResult.Created(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<ItemsCreateResult>((int)response.StatusCode switch
+        {
             400 => new ItemsCreateResult.BadRequest(TryReadJson<HttpValidationProblemDetails>(response, __body, _json)),
             409 => new ItemsCreateResult.Conflict(TryReadJson<ProblemDetails>(response, __body, _json)),
             _ => new ItemsCreateResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
-        };
+        }, response, __body);
     }
 
     public global::System.Uri CreateUrl()
@@ -471,14 +606,22 @@ public sealed class ItemsClient : IItemsClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return (int)response.StatusCode switch
+        if ((int)response.StatusCode == 200)
         {
-            200 => new ItemsGetResult.Ok(ReadJson<ItemDto>(response, __body, _json)),
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<ItemDto>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new ItemsGetResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<ItemsGetResult>((int)response.StatusCode switch
+        {
             400 => new ItemsGetResult.BadRequest(TryReadString(response, __body, _json)),
             404 => new ItemsGetResult.NotFound(TryReadJson<ProblemDetails>(response, __body, _json)),
             _ => new ItemsGetResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
-        };
+        }, response, __body);
     }
 
     public global::System.Uri GetUrl(global::System.Guid id)
@@ -556,20 +699,6 @@ public sealed class ItemsClient : IItemsClient
     }
 
     /// <summary>
-    /// The JSON body of a success response the operation declares, which is not nullable:
-    /// a response without a body, and the JSON null, are errors that say what arrived.
-    /// </summary>
-    private static T ReadJson<T>(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
-    {
-        if (body.Length == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var value = global::System.Text.Json.JsonSerializer.Deserialize<T>(body, json);
-        if (value is null)
-            throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
-        return value;
-    }
-
-    /// <summary>
     /// Reads the JSON body of an error response the operation declares. A proxy or CDN in front
     /// of the backend can answer the same status with plain text, HTML or nothing, so this never
     /// throws: it returns null for an empty body, a content type that isn't JSON, or malformed
@@ -619,11 +748,16 @@ public sealed class ItemsClient : IItemsClient
 
 }
 
-public abstract record OrdersCancelResult
+public abstract record OrdersCancelResult : global::SampleBackend.Client.ApiResult
 {
-    public sealed record Ok(Order Value) : OrdersCancelResult;
-    public sealed record BadRequest(ValidationProblemDetails? Value) : OrdersCancelResult;
-    public sealed record Unexpected(int Status, string Body) : OrdersCancelResult
+    private OrdersCancelResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.Order Value) : OrdersCancelResult(200);
+    public sealed record BadRequest(global::SampleBackend.Client.Contracts.ValidationProblemDetails? Value) : OrdersCancelResult(400);
+    public sealed record Unexpected(int Status, string Body) : OrdersCancelResult(Status, Body)
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
@@ -633,13 +767,26 @@ public abstract record OrdersCancelResult
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.Order EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
 }
 
-public abstract record OrdersPlaceResult
+public abstract record OrdersGetResult : global::SampleBackend.Client.ApiResult
 {
-    public sealed record Ok(Order Value) : OrdersPlaceResult;
-    public sealed record BadRequest(ValidationProblemDetails? Value) : OrdersPlaceResult;
-    public sealed record Unexpected(int Status, string Body) : OrdersPlaceResult
+    private OrdersGetResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.Order Value) : OrdersGetResult(200);
+    public sealed record Unexpected(int Status, string Body) : OrdersGetResult(Status, Body)
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
@@ -648,6 +795,74 @@ public abstract record OrdersPlaceResult
         public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.Order EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
+}
+
+public abstract record OrdersListResult : global::SampleBackend.Client.ApiResult
+{
+    private OrdersListResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.Page<global::SampleBackend.Client.Contracts.Order> Value) : OrdersListResult(200);
+    public sealed record Unexpected(int Status, string Body) : OrdersListResult(Status, Body)
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.Page<global::SampleBackend.Client.Contracts.Order> EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
+}
+
+public abstract record OrdersPlaceResult : global::SampleBackend.Client.ApiResult
+{
+    private OrdersPlaceResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.Order Value) : OrdersPlaceResult(200);
+    public sealed record BadRequest(global::SampleBackend.Client.Contracts.ValidationProblemDetails? Value) : OrdersPlaceResult(400);
+    public sealed record Unexpected(int Status, string Body) : OrdersPlaceResult(Status, Body)
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.Order EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
     }
 }
 
@@ -663,11 +878,11 @@ public interface IOrdersClient
     /// </summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri EventsUrl(global::System.Guid id);
-    global::System.Threading.Tasks.Task<Order> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<OrdersGetResult> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default);
     /// <summary>The URL that <see cref="GetAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri GetUrl(global::System.Guid id);
-    global::System.Threading.Tasks.Task<Page<Order>> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<OrdersListResult> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default);
     /// <summary>The URL that <see cref="ListAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri ListUrl(int? pageSize = null, string? cursor = null);
@@ -704,13 +919,21 @@ public sealed class OrdersClient : IOrdersClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return (int)response.StatusCode switch
+        if ((int)response.StatusCode == 200)
         {
-            200 => new OrdersCancelResult.Ok(ReadJson<Order>(response, __body, _json)),
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<Order>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new OrdersCancelResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<OrdersCancelResult>((int)response.StatusCode switch
+        {
             400 => new OrdersCancelResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
             _ => new OrdersCancelResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
-        };
+        }, response, __body);
     }
 
     public global::System.Uri CancelUrl(global::System.Guid id)
@@ -733,19 +956,27 @@ public sealed class OrdersClient : IOrdersClient
         return path;
     }
 
-    public async global::System.Threading.Tasks.Task<Order> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<OrdersGetResult> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default)
     {
         var url = this.GetTarget(id);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<Order>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+        if ((int)response.StatusCode == 200)
+        {
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<Order>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new OrdersGetResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<OrdersGetResult>((int)response.StatusCode switch
+        {
+            _ => new OrdersGetResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        }, response, __body);
     }
 
     public global::System.Uri GetUrl(global::System.Guid id)
@@ -758,19 +989,27 @@ public sealed class OrdersClient : IOrdersClient
         return path;
     }
 
-    public async global::System.Threading.Tasks.Task<Page<Order>> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<OrdersListResult> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default)
     {
         var url = this.ListTarget(pageSize, cursor);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<Page<Order>>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+        if ((int)response.StatusCode == 200)
+        {
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<Page<Order>>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new OrdersListResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<OrdersListResult>((int)response.StatusCode switch
+        {
+            _ => new OrdersListResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        }, response, __body);
     }
 
     public global::System.Uri ListUrl(int? pageSize = null, string? cursor = null)
@@ -796,13 +1035,21 @@ public sealed class OrdersClient : IOrdersClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return (int)response.StatusCode switch
+        if ((int)response.StatusCode == 200)
         {
-            200 => new OrdersPlaceResult.Ok(ReadJson<Order>(response, __body, _json)),
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<Order>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new OrdersPlaceResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<OrdersPlaceResult>((int)response.StatusCode switch
+        {
             400 => new OrdersPlaceResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
             _ => new OrdersPlaceResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
-        };
+        }, response, __body);
     }
 
     public global::System.Uri PlaceUrl()
@@ -822,20 +1069,6 @@ public sealed class OrdersClient : IOrdersClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
-    }
-
-    /// <summary>
-    /// The JSON body of a success response the operation declares, which is not nullable:
-    /// a response without a body, and the JSON null, are errors that say what arrived.
-    /// </summary>
-    private static T ReadJson<T>(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
-    {
-        if (body.Length == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var value = global::System.Text.Json.JsonSerializer.Deserialize<T>(body, json);
-        if (value is null)
-            throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
-        return value;
     }
 
     /// <summary>
@@ -888,35 +1121,210 @@ public sealed class OrdersClient : IOrdersClient
 
 }
 
+public abstract record PingEchoResult : global::SampleBackend.Client.ApiResult
+{
+    private PingEchoResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.CrossProjectPing Value) : PingEchoResult(200);
+    public sealed record Unexpected(int Status, string Body) : PingEchoResult(Status, Body)
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.CrossProjectPing EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
+}
+
+public abstract record PingEnumWireResult : global::SampleBackend.Client.ApiResult
+{
+    private PingEnumWireResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.EnumWire Value) : PingEnumWireResult(200);
+    public sealed record Unexpected(int Status, string Body) : PingEnumWireResult(Status, Body)
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.EnumWire EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
+}
+
+public abstract record PingForgetResult : global::SampleBackend.Client.ApiResult
+{
+    private PingForgetResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    /// <param name="Value">The body, which the operation does not declare, by its content type: a <c>JsonElement</c> for JSON (the JSON null included), a <c>string</c> for text, a <c>FileResponse</c> for anything else, which the caller disposes; null where the response has none.</param>
+    public sealed record Ok(object? Value) : PingForgetResult(200);
+    public sealed record Unexpected(int Status, string Body) : PingForgetResult(Status, Body)
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm, which takes every 2xx status. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public object? EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
+}
+
+public abstract record PingMaybeResult : global::SampleBackend.Client.ApiResult
+{
+    private PingMaybeResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.CrossProjectPing Value) : PingMaybeResult(200);
+    public sealed record Unexpected(int Status, string Body) : PingMaybeResult(Status, Body)
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.CrossProjectPing EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
+}
+
+public abstract record PingPingResult : global::SampleBackend.Client.ApiResult
+{
+    private PingPingResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.CrossProjectPing Value) : PingPingResult(200);
+    public sealed record Unexpected(int Status, string Body) : PingPingResult(Status, Body)
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.CrossProjectPing EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
+}
+
+public abstract record PingPingRootResult : global::SampleBackend.Client.ApiResult
+{
+    private PingPingRootResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.CrossProjectPing Value) : PingPingRootResult(200);
+    public sealed record Unexpected(int Status, string Body) : PingPingRootResult(Status, Body)
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.CrossProjectPing EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
+}
+
 public interface IPingClient
 {
     /// <summary>A catch-all placeholder: echoes the rest of the path. The client keeps the / between its segments and encodes each segment.</summary>
-    global::System.Threading.Tasks.Task<CrossProjectPing> EchoAsync(string rest, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<PingEchoResult> EchoAsync(string rest, global::System.Threading.CancellationToken ct = default);
     /// <summary>The URL that <see cref="EchoAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri EchoUrl(string rest);
     /// <summary>The same enum value in each wire form the server can produce (see `PingController.EnumWire`). An ActionResult, so the MVC formatter writes it with the AddJsonOptions settings.</summary>
-    global::System.Threading.Tasks.Task<EnumWire> EnumWireAsync(global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<PingEnumWireResult> EnumWireAsync(global::System.Threading.CancellationToken ct = default);
     /// <summary>The URL that <see cref="EnumWireAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri EnumWireUrl();
     /// <summary>A bodyless single-response action: 204 for known, 404 otherwise. The generated TypeScript method must throw on the 404 rather than return as if it succeeded.</summary>
-    global::System.Threading.Tasks.Task<object?> ForgetAsync(string id, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<PingForgetResult> ForgetAsync(string id, global::System.Threading.CancellationToken ct = default);
     /// <summary>The URL that <see cref="ForgetAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri ForgetUrl(string id);
     /// <summary>An optional placeholder: echoes its value, or none when the client leaves the segment out.</summary>
-    global::System.Threading.Tasks.Task<CrossProjectPing> MaybeAsync(string? id = null, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<PingMaybeResult> MaybeAsync(string? id = null, global::System.Threading.CancellationToken ct = default);
     /// <summary>The URL that <see cref="MaybeAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri MaybeUrl(string? id = null);
     /// <summary>Returns a cross-project DTO to verify owned-assembly extraction.</summary>
-    global::System.Threading.Tasks.Task<CrossProjectPing> PingAsync(global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<PingPingResult> PingAsync(global::System.Threading.CancellationToken ct = default);
     /// <summary>The URL that <see cref="PingAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri PingUrl();
     /// <summary>An absolute action route: the leading / replaces the controller's ping prefix, so this is served at /ping-root, not /ping/ping-root.</summary>
-    global::System.Threading.Tasks.Task<CrossProjectPing> PingRootAsync(global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<PingPingRootResult> PingRootAsync(global::System.Threading.CancellationToken ct = default);
     /// <summary>The URL that <see cref="PingRootAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri PingRootUrl();
@@ -940,19 +1348,27 @@ public sealed class PingClient : IPingClient
         _json = json ?? CreateDefaultJsonOptions();
     }
 
-    public async global::System.Threading.Tasks.Task<CrossProjectPing> EchoAsync(string rest, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<PingEchoResult> EchoAsync(string rest, global::System.Threading.CancellationToken ct = default)
     {
         var url = this.EchoTarget(rest);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<CrossProjectPing>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+        if ((int)response.StatusCode == 200)
+        {
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<CrossProjectPing>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new PingEchoResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<PingEchoResult>((int)response.StatusCode switch
+        {
+            _ => new PingEchoResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        }, response, __body);
     }
 
     public global::System.Uri EchoUrl(string rest)
@@ -965,19 +1381,27 @@ public sealed class PingClient : IPingClient
         return path;
     }
 
-    public async global::System.Threading.Tasks.Task<EnumWire> EnumWireAsync(global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<PingEnumWireResult> EnumWireAsync(global::System.Threading.CancellationToken ct = default)
     {
         var url = this.EnumWireTarget();
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<EnumWire>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+        if ((int)response.StatusCode == 200)
+        {
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<EnumWire>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new PingEnumWireResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<PingEnumWireResult>((int)response.StatusCode switch
+        {
+            _ => new PingEnumWireResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        }, response, __body);
     }
 
     public global::System.Uri EnumWireUrl()
@@ -989,16 +1413,20 @@ public sealed class PingClient : IPingClient
         return path;
     }
 
-    public async global::System.Threading.Tasks.Task<object?> ForgetAsync(string id, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<PingForgetResult> ForgetAsync(string id, global::System.Threading.CancellationToken ct = default)
     {
         var url = this.ForgetTarget(id);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Delete, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         var response = await _http.SendAsync(request, global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) response.Dispose();
-        response.EnsureSuccessStatusCode();
-        return await ReadUntypedAsync(response, lenient: false, ct).ConfigureAwait(false);
+        if ((int)response.StatusCode is >= 200 and < 300) return global::SampleBackend.Client.ApiResult.Received(new PingForgetResult.Ok(await ReadUntypedAsync(response, lenient: false, ct).ConfigureAwait(false)), response, null);
+        using var __owned = response;
+        var __body = await ReadTextAsync(response, ct).ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<PingForgetResult>((int)response.StatusCode switch
+        {
+            _ => new PingForgetResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        }, response, __body);
     }
 
     public global::System.Uri ForgetUrl(string id)
@@ -1011,19 +1439,27 @@ public sealed class PingClient : IPingClient
         return path;
     }
 
-    public async global::System.Threading.Tasks.Task<CrossProjectPing> MaybeAsync(string? id = null, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<PingMaybeResult> MaybeAsync(string? id = null, global::System.Threading.CancellationToken ct = default)
     {
         var url = this.MaybeTarget(id);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<CrossProjectPing>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+        if ((int)response.StatusCode == 200)
+        {
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<CrossProjectPing>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new PingMaybeResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<PingMaybeResult>((int)response.StatusCode switch
+        {
+            _ => new PingMaybeResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        }, response, __body);
     }
 
     public global::System.Uri MaybeUrl(string? id = null)
@@ -1036,19 +1472,27 @@ public sealed class PingClient : IPingClient
         return path;
     }
 
-    public async global::System.Threading.Tasks.Task<CrossProjectPing> PingAsync(global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<PingPingResult> PingAsync(global::System.Threading.CancellationToken ct = default)
     {
         var url = this.PingTarget();
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<CrossProjectPing>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+        if ((int)response.StatusCode == 200)
+        {
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<CrossProjectPing>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new PingPingResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<PingPingResult>((int)response.StatusCode switch
+        {
+            _ => new PingPingResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        }, response, __body);
     }
 
     public global::System.Uri PingUrl()
@@ -1060,19 +1504,27 @@ public sealed class PingClient : IPingClient
         return path;
     }
 
-    public async global::System.Threading.Tasks.Task<CrossProjectPing> PingRootAsync(global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<PingPingRootResult> PingRootAsync(global::System.Threading.CancellationToken ct = default)
     {
         var url = this.PingRootTarget();
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<CrossProjectPing>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+        if ((int)response.StatusCode == 200)
+        {
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<CrossProjectPing>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new PingPingRootResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<PingPingRootResult>((int)response.StatusCode switch
+        {
+            _ => new PingPingRootResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        }, response, __body);
     }
 
     public global::System.Uri PingRootUrl()
@@ -1092,6 +1544,30 @@ public sealed class PingClient : IPingClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
+    }
+
+    /// <summary>
+    /// Reads the body of a response whose status the operation does not declare as JSON, for
+    /// the catch-all case. It returns null unless the content type is JSON and the body parses;
+    /// a response without a content type is not tried. This never throws.
+    /// </summary>
+    private static global::System.Text.Json.JsonElement? ReadUnexpectedJson(global::System.Net.Http.HttpResponseMessage response, string body)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var isJson = mediaType is not null
+            && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+        if (!isJson)
+            return null;
+        try
+        {
+            using var document = global::System.Text.Json.JsonDocument.Parse(body);
+            return document.RootElement.Clone();
+        }
+        catch (global::System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -1215,13 +1691,71 @@ public sealed class PingClient : IPingClient
 
 }
 
+public abstract record RestaurantsGetResult : global::SampleBackend.Client.ApiResult
+{
+    private RestaurantsGetResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.RestaurantDetails Value) : RestaurantsGetResult(200);
+    public sealed record Unexpected(int Status, string Body) : RestaurantsGetResult(Status, Body)
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.RestaurantDetails EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
+}
+
+public abstract record RestaurantsListResult : global::SampleBackend.Client.ApiResult
+{
+    private RestaurantsListResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleBackend.Client.Contracts.Page<global::SampleBackend.Client.Contracts.RestaurantSummary> Value) : RestaurantsListResult(200);
+    public sealed record Unexpected(int Status, string Body) : RestaurantsListResult(Status, Body)
+    {
+        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
+        public global::System.Text.Json.JsonElement? Json { get; init; }
+
+        /// <summary>Two values are equal when their status and their body text are; <see cref="Json"/> is that text parsed.</summary>
+        public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
+
+        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleBackend.Client.Contracts.Page<global::SampleBackend.Client.Contracts.RestaurantSummary> EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
+}
+
 public interface IRestaurantsClient
 {
-    global::System.Threading.Tasks.Task<RestaurantDetails> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<RestaurantsGetResult> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default);
     /// <summary>The URL that <see cref="GetAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri GetUrl(global::System.Guid id);
-    global::System.Threading.Tasks.Task<Page<RestaurantSummary>> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default);
+    global::System.Threading.Tasks.Task<RestaurantsListResult> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default);
     /// <summary>The URL that <see cref="ListAsync"/> requests, with the same encoding and checks. Nothing is sent.</summary>
     /// <returns>Absolute where the client knows its base address, else relative; never with a user name or a password.</returns>
     global::System.Uri ListUrl(int? pageSize = null, string? cursor = null);
@@ -1245,19 +1779,27 @@ public sealed class RestaurantsClient : IRestaurantsClient
         _json = json ?? CreateDefaultJsonOptions();
     }
 
-    public async global::System.Threading.Tasks.Task<RestaurantDetails> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<RestaurantsGetResult> GetAsync(global::System.Guid id, global::System.Threading.CancellationToken ct = default)
     {
         var url = this.GetTarget(id);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<RestaurantDetails>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+        if ((int)response.StatusCode == 200)
+        {
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<RestaurantDetails>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new RestaurantsGetResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<RestaurantsGetResult>((int)response.StatusCode switch
+        {
+            _ => new RestaurantsGetResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        }, response, __body);
     }
 
     public global::System.Uri GetUrl(global::System.Guid id)
@@ -1270,19 +1812,27 @@ public sealed class RestaurantsClient : IRestaurantsClient
         return path;
     }
 
-    public async global::System.Threading.Tasks.Task<Page<RestaurantSummary>> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default)
+    public async global::System.Threading.Tasks.Task<RestaurantsListResult> ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default)
     {
         var url = this.ListTarget(pageSize, cursor);
         var request = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Get, url);
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if ((int)response.StatusCode == 204 || response.Content.Headers.ContentLength == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<Page<RestaurantSummary>>(stream, _json, ct).ConfigureAwait(false)
-            ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+        if ((int)response.StatusCode == 200)
+        {
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<Page<RestaurantSummary>>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleBackend.Client.ApiResult.Received(new RestaurantsListResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleBackend.Client.ApiResult.Received<RestaurantsListResult>((int)response.StatusCode switch
+        {
+            _ => new RestaurantsListResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
+        }, response, __body);
     }
 
     public global::System.Uri ListUrl(int? pageSize = null, string? cursor = null)
@@ -1307,6 +1857,30 @@ public sealed class RestaurantsClient : IRestaurantsClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
+    }
+
+    /// <summary>
+    /// Reads the body of a response whose status the operation does not declare as JSON, for
+    /// the catch-all case. It returns null unless the content type is JSON and the body parses;
+    /// a response without a content type is not tried. This never throws.
+    /// </summary>
+    private static global::System.Text.Json.JsonElement? ReadUnexpectedJson(global::System.Net.Http.HttpResponseMessage response, string body)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var isJson = mediaType is not null
+            && (mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase));
+        if (!isJson)
+            return null;
+        try
+        {
+            using var document = global::System.Text.Json.JsonDocument.Parse(body);
+            return document.RootElement.Clone();
+        }
+        catch (global::System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
 }

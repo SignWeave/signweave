@@ -22,7 +22,7 @@ public sealed class UnfollowableGroupTests
 
         Assert.Equal("200 [\"plain\"]", await backend.SendAsync("GET", "/plain"));
         Assert.Equal(warned, client.Diagnostics.Any(d => d.Code == "SW2009" && d.Subject == "responses.controllerAuthorization"));
-        Assert.Contains("global::System.Threading.Tasks.Task<string[]> GetAsync(global::System.Threading.CancellationToken ct = default);", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("global::System.Threading.Tasks.Task<PlainGetResult> GetAsync(global::System.Threading.CancellationToken ct = default);", client.RestClients, StringComparison.Ordinal);
         Assert.Equal("GET /plain → plain", await client.CallAsync(backend, "PlainClient", "GetAsync"));
     }
 }

@@ -49,7 +49,7 @@ public sealed class ValueTypeResponseCompileTests
         });
 
         var assembly = GeneratedCodeCompiler.Compile(
-            files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs"));
+            files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs"));
 
         Assert.NotNull(assembly.GetType("MyApp.Client.Rest.ValuesClient", throwOnError: false));
     }

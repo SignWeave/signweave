@@ -102,7 +102,8 @@ public sealed class AppWideResponsesRoundTripTests : IAsyncLifetime
     [Fact]
     public async Task An_Anonymous_Operation_Is_Not_Under_The_Fallback_Policy_And_Returns_Its_Value()
     {
-        var order = await Call("OpenAsync", []);
+        // One arm: its value is what EnsureSuccess() returns (#297).
+        var order = GeneratedResults.OfOneArm(await Call("OpenAsync", []));
 
         Assert.Equal(1, order!.GetType().GetProperty("Id")!.GetValue(order));
     }
@@ -150,6 +151,6 @@ public sealed class AppWideResponsesRoundTripTests : IAsyncLifetime
             RootNamespace = "AppWideResponsesBackend.Client",
             EmitBanner = false,
         });
-        return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Internal/GlobalUsings.cs"));
+        return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs" or "Internal/GlobalUsings.cs"));
     }
 }

@@ -45,8 +45,8 @@ internal static class GeneratedCodeCompiler
             .Select(d => d.ToString())
             .ToList();
         // A generated type has no overloads: a second member of a name is one that took another's
-        // (a lambda would bind to either).
-        foreach (var type in Types(compilation.Assembly.GlobalNamespace).Where(t => !t.IsRecord))
+        // (a lambda would bind to either). Except EnsureSuccess() on tasks, one per result (#297).
+        foreach (var type in Types(compilation.Assembly.GlobalNamespace).Where(t => !t.IsRecord && t.Name != "ApiResultExtensions"))
         {
             foreach (var group in type.GetMembers().Where(m => !m.IsImplicitlyDeclared && m is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IPropertySymbol)
                 .GroupBy(m => m.Name, StringComparer.Ordinal).Where(g => g.Count() > 1))

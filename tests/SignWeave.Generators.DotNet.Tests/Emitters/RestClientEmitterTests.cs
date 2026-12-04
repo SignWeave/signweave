@@ -73,7 +73,8 @@ public sealed class RestClientEmitterTests
         Assert.Contains("public interface IRestaurantsClient", file.Contents);
         Assert.Contains("public sealed class RestaurantsClient : IRestaurantsClient", file.Contents);
         Assert.Contains("ListAsync(int? pageSize = null, string? cursor = null, global::System.Threading.CancellationToken ct = default)", file.Contents);
-        Assert.Contains("global::System.Threading.Tasks.Task<Page<RestaurantSummary>>", file.Contents);
+        Assert.Contains("global::System.Threading.Tasks.Task<RestaurantsListResult> ListAsync(", file.Contents);
+        Assert.Contains("    public Page<RestaurantSummary> EnsureSuccess()", file.Contents);
     }
 
     [Fact]
@@ -229,10 +230,13 @@ public sealed class RestClientEmitterTests
 
         var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
 
-        Assert.Contains("global::System.Threading.Tasks.Task DeleteAsync(", file.Contents);
+        Assert.Contains("global::System.Threading.Tasks.Task<ThingsDeleteResult> DeleteAsync(", file.Contents);
+        // No body: EnsureSuccess() returns nothing, and the 204 is not read (#267).
+        Assert.Contains("    public void EnsureSuccess()", file.Contents);
+        Assert.Contains("if ((int)response.StatusCode == 204) return global::Test.Generated.ApiResult.Received(new ThingsDeleteResult.NoContent(), response, null);", file.Contents);
         Assert.Contains("new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.Delete, url)", file.Contents);
         Assert.Contains("_http.SendAsync(request, ct)", file.Contents);
-        Assert.DoesNotContain("JsonSerializer.DeserializeAsync", file.Contents);
+        Assert.DoesNotContain("ReadJson", file.Contents);
     }
 
     [Fact]
@@ -261,10 +265,10 @@ public sealed class RestClientEmitterTests
         var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
 
         Assert.Contains("public abstract record ItemsGetResult", file.Contents);
-        Assert.Contains("public sealed record Ok(ItemDto Value) : ItemsGetResult;", file.Contents);
-        Assert.Contains("public sealed record NotFound : ItemsGetResult;", file.Contents);
+        Assert.Contains("public sealed record Ok(ItemDto Value) : ItemsGetResult(200);", file.Contents);
+        Assert.Contains("public sealed record NotFound() : ItemsGetResult(404);", file.Contents);
         // The catch-all case keeps its two positional members; the JSON is a member next to them (#195).
-        Assert.Contains("public sealed record Unexpected(int Status, string Body) : ItemsGetResult\n", file.Contents);
+        Assert.Contains("public sealed record Unexpected(int Status, string Body) : ItemsGetResult(Status, Body)\n", file.Contents);
         Assert.Contains("public global::System.Text.Json.JsonElement? Json { get; init; }", file.Contents);
         Assert.Contains("global::System.Threading.Tasks.Task<ItemsGetResult>", file.Contents);
     }
@@ -300,7 +304,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 200, BodyTypes = [Named("ItemDto")], IsBodyOptional = true },
             new RestResponse { StatusCode = 404 });
 
-        Assert.Contains("public sealed record Ok(ItemDto? Value) : ItemsGetResult;", contents);
+        Assert.Contains("public sealed record Ok(ItemDto? Value) : ItemsGetResult(200);", contents);
         Assert.Contains(
             "200 => new ItemsGetResult.Ok(string.IsNullOrEmpty(__body) ? null : global::System.Text.Json.JsonSerializer.Deserialize<ItemDto>(__body, _json)),",
             contents);
@@ -315,7 +319,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
             new RestResponse { StatusCode = 404, Type = Named("ProblemDetails") });
 
-        Assert.Contains("public sealed record NotFound(ProblemDetails? Value) : ItemsGetResult;", contents);
+        Assert.Contains("public sealed record NotFound(ProblemDetails? Value) : ItemsGetResult(404);", contents);
         Assert.Contains("404 => new ItemsGetResult.NotFound(TryReadJson<ProblemDetails>(response, __body, _json)),", contents);
         Assert.Contains("private static T? TryReadJson<T>(", contents);
     }
@@ -327,8 +331,12 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 200, Type = Named("ItemDto") },
             new RestResponse { StatusCode = 404, Type = Named("ProblemDetails") });
 
-        Assert.Contains("public sealed record Ok(ItemDto Value) : ItemsGetResult;", contents);
-        Assert.Contains("200 => new ItemsGetResult.Ok(ReadJson<ItemDto>(response, __body, _json)),", contents);
+        Assert.Contains("public sealed record Ok(ItemDto Value) : ItemsGetResult(200);", contents);
+        // A body that has to be there is read from the stream, not kept as text (#297).
+        Assert.Contains("        if ((int)response.StatusCode == 200)\n        {\n            if (response.Content.Headers.ContentLength == 0)", contents);
+        Assert.Contains("var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<ItemDto>(stream, _json, ct).ConfigureAwait(false)", contents);
+        Assert.Contains("return global::Test.Generated.ApiResult.Received(new ItemsGetResult.Ok(__value), response, null);", contents);
+        Assert.DoesNotContain("200 => new ItemsGetResult.Ok(", contents);
     }
 
     [Fact]
@@ -339,9 +347,9 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 400, Type = new PrimitiveRef(PrimitiveKind.Int32) },
             new RestResponse { StatusCode = 409, BodyTypes = [Named("A"), Named("B")] });
 
-        Assert.Contains("public sealed record BadRequest(int? Value) : ItemsGetResult;", contents);
+        Assert.Contains("public sealed record BadRequest(int? Value) : ItemsGetResult(400);", contents);
         Assert.Contains("400 => new ItemsGetResult.BadRequest(TryReadJson<int?>(response, __body, _json)),", contents);
-        Assert.Contains("public sealed record Conflict(global::System.Text.Json.JsonElement? Value) : ItemsGetResult;", contents);
+        Assert.Contains("public sealed record Conflict(global::System.Text.Json.JsonElement? Value) : ItemsGetResult(409);", contents);
         Assert.Contains("409 => new ItemsGetResult.Conflict(TryReadJson<global::System.Text.Json.JsonElement?>(response, __body, _json)),", contents);
     }
 
@@ -362,7 +370,7 @@ public sealed class RestClientEmitterTests
             new RestResponse { StatusCode = 200, BodyTypes = [Named("A"), Named("B")] },
             new RestResponse { StatusCode = 404 });
 
-        Assert.Contains("public sealed record Ok(global::System.Text.Json.JsonElement Value) : ItemsGetResult;", contents);
+        Assert.Contains("public sealed record Ok(global::System.Text.Json.JsonElement Value) : ItemsGetResult(200);", contents);
         Assert.Contains("200 => new ItemsGetResult.Ok(ReadJson<global::System.Text.Json.JsonElement>(response, __body, _json)),", contents);
     }
 
@@ -371,8 +379,9 @@ public sealed class RestClientEmitterTests
     {
         var contents = EmitItemsGet(new RestResponse { StatusCode = 200, BodyTypes = [Named("ItemDto")], IsBodyOptional = true });
 
-        Assert.Contains("global::System.Threading.Tasks.Task<ItemDto?> GetAsync(", contents);
-        Assert.Contains("return string.IsNullOrEmpty(__body) ? null : global::System.Text.Json.JsonSerializer.Deserialize<ItemDto>(__body, _json);", contents);
+        Assert.Contains("global::System.Threading.Tasks.Task<ItemsGetResult> GetAsync(", contents);
+        Assert.Contains("    public ItemDto? EnsureSuccess()", contents);
+        Assert.Contains("200 => new ItemsGetResult.Ok(string.IsNullOrEmpty(__body) ? null : global::System.Text.Json.JsonSerializer.Deserialize<ItemDto>(__body, _json)),", contents);
     }
 
     [Fact]
@@ -401,9 +410,9 @@ public sealed class RestClientEmitterTests
         var file = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
 
         Assert.Contains("(int)response.StatusCode switch", file.Contents);
-        Assert.Contains("200 => new ItemsGetResult.Ok(", file.Contents);
-        // An arm without a body reads none: the response is disposed unread (#267).
-        Assert.Contains("if ((int)response.StatusCode == 404) return new ItemsGetResult.NotFound();", file.Contents);
+        Assert.Contains("if ((int)response.StatusCode == 200)", file.Contents);
+        // An error arm without a body reads the text, for the exception of EnsureSuccess() (#297).
+        Assert.Contains("404 => new ItemsGetResult.NotFound(),", file.Contents);
         Assert.Contains("_ => new ItemsGetResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },", file.Contents);
         Assert.Contains("private static global::System.Text.Json.JsonElement? ReadUnexpectedJson(", file.Contents);
         Assert.DoesNotContain("EnsureSuccessStatusCode", file.Contents);
@@ -440,7 +449,7 @@ public sealed class RestClientEmitterTests
         Assert.Contains("CreateAsync(CreateItemRequest body,", file.Contents);
         Assert.Contains("SerializeToUtf8Bytes(body, _json)", file.Contents);
         Assert.Contains("var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);", file.Contents);
-        Assert.Contains("ReadJson<ItemDto>(response, __body, _json)", file.Contents);
+        Assert.Contains("DeserializeAsync<ItemDto>(stream, _json, ct)", file.Contents);
         Assert.DoesNotContain("var body = ", file.Contents);
     }
 

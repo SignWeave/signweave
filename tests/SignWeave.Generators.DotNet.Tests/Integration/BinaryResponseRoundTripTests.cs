@@ -56,7 +56,7 @@ public sealed class BinaryResponseRoundTripTests
             [HttpGet("{name}")] public Results<FileContentHttpResult, NotFound<ProblemDetails>> Get(string name) => default!;
             [HttpGet("item")] public ActionResult<ItemDto> Item() => default!;
             """);
-        return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "FileResponse.cs"));
+        return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "FileResponse.cs" or "ApiResult.cs"));
     }
 
     private sealed class Stub(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
@@ -80,7 +80,8 @@ public sealed class BinaryResponseRoundTripTests
         var client = Activator.CreateInstance(clientType, http, null)!;
         var task = (Task)clientType.GetMethod(method)!.Invoke(client, [.. args, CancellationToken.None])!;
         await task;
-        return task.GetType().GetProperty("Result")!.GetValue(task)!;
+        // For one arm, what EnsureSuccess() returns (#297); otherwise the result.
+        return GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task))!;
     }
 
     private static T Get<T>(object target, string property) => (T)target.GetType().GetProperty(property)!.GetValue(target)!;
@@ -112,7 +113,9 @@ public sealed class BinaryResponseRoundTripTests
     [Fact]
     public async Task A_Failed_Download_Throws()
     {
-        await Assert.ThrowsAsync<HttpRequestException>(() => Call(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError), "ReportAsync"));
+        // The call returns the Unexpected arm; EnsureSuccess() throws its ApiException (#297).
+        var thrown = await Assert.ThrowsAnyAsync<HttpRequestException>(() => Call(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError), "ReportAsync"));
+        Assert.Equal(500, thrown.GetType().GetProperty("Status")!.GetValue(thrown));
     }
 
     [Fact]

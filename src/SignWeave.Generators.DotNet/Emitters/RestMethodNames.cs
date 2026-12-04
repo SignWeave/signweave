@@ -50,6 +50,7 @@ internal sealed class RestMethodNames
         Response = Take("response");
         Content = Take("content");
         Stream = Take("stream");
+        Value = Take("__value");
         ResponseText = Take("__body");
         Item = Take("__item");
         Index = Take("__index");
@@ -131,6 +132,9 @@ internal sealed class RestMethodNames
 
     /// <summary>The response body as a stream.</summary>
     public string Stream { get; }
+
+    /// <summary>The success body read from <see cref="Stream"/> (#297).</summary>
+    public string Value { get; }
 
     /// <summary>The response body as text.</summary>
     public string ResponseText { get; }

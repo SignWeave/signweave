@@ -91,11 +91,11 @@ public sealed class RootNameCollisionTests : IDisposable
         await using var facade = (IAsyncDisposable)Activator.CreateInstance(Type(assembly, $"{root}Client"), options)!;
 
         dynamic rest = facade.GetType().GetProperty("Rest")!.GetValue(facade)!;
-        Assert.Equal(["Shop.List"], (string[])await rest.Shop.ListAsync(CancellationToken.None));
-        Assert.Equal(["Orders.List"], (string[])await rest.Orders.ListAsync(CancellationToken.None));
-        Assert.Equal(["OrdersApi.List"], (string[])await rest.OrdersApi.ListAsync(CancellationToken.None));
-        Assert.Equal(["IBasket.List"], (string[])await rest.IBasket.ListAsync(CancellationToken.None));
-        Assert.Equal(["ChatHub.List"], (string[])await rest.ChatHub.ListAsync(CancellationToken.None));
+        Assert.Equal(["Shop.List"], (string[])(await rest.Shop.ListAsync(CancellationToken.None)).EnsureSuccess());
+        Assert.Equal(["Orders.List"], (string[])(await rest.Orders.ListAsync(CancellationToken.None)).EnsureSuccess());
+        Assert.Equal(["OrdersApi.List"], (string[])(await rest.OrdersApi.ListAsync(CancellationToken.None)).EnsureSuccess());
+        Assert.Equal(["IBasket.List"], (string[])(await rest.IBasket.ListAsync(CancellationToken.None)).EnsureSuccess());
+        Assert.Equal(["ChatHub.List"], (string[])(await rest.ChatHub.ListAsync(CancellationToken.None)).EnsureSuccess());
         dynamic hubs = facade.GetType().GetProperty("Hubs")!.GetValue(facade)!;
         Assert.Equal("pong", (string)await hubs.Chat.PingAsync(CancellationToken.None));
     }
@@ -179,7 +179,7 @@ public sealed class RootNameCollisionTests : IDisposable
         await using var client = (IAsyncDisposable)Activator.CreateInstance(Type(assembly, "OtherClient"), options)!;
 
         dynamic rest = client.GetType().GetProperty("Rest")!.GetValue(client)!;
-        Assert.Equal(["IChatHub.List"], (string[])await rest.IChatHub.ListAsync(CancellationToken.None));
+        Assert.Equal(["IChatHub.List"], (string[])(await rest.IChatHub.ListAsync(CancellationToken.None)).EnsureSuccess());
         dynamic hubs = client.GetType().GetProperty("Hubs")!.GetValue(client)!;
         Assert.Equal("pong", (string)await hubs.Chat.PingAsync(CancellationToken.None));
     }

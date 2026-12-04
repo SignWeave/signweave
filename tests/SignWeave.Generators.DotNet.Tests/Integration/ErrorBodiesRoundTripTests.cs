@@ -319,6 +319,6 @@ public sealed class ErrorBodiesRoundTripTests : IAsyncLifetime
             RootNamespace = "ErrorBodiesBackend.Client",
             EmitBanner = false,
         });
-        return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Internal/GlobalUsings.cs"));
+        return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs" or "Internal/GlobalUsings.cs"));
     }
 }

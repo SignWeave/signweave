@@ -16,15 +16,34 @@ internal sealed class TypeNameResolver
 {
     private readonly Dictionary<TypeId, string> _names = [];
 
+    /// <summary>What goes in front of a defined type's name: nothing, or its namespace (see <see cref="Qualified"/>).</summary>
+    private readonly string _prefix = "";
+
     public TypeNameResolver(IEnumerable<TypeDefinition> types)
     {
         foreach (var type in types)
             _names[type.Id] = type.Name;
     }
 
+    private TypeNameResolver(Dictionary<TypeId, string> names, string prefix)
+    {
+        _names = names;
+        _prefix = prefix;
+    }
+
     public static TypeNameResolver For(Model model) => new(model.Types);
+
+    /// <summary>
+    /// The same names, but a defined type is written with the namespace it is emitted in:
+    /// <c>global::Root.Contracts.Order</c>. For code where a type of the client can have the same
+    /// name as a type of the backend, such as the arms of a result (<c>Ok</c>, <c>Unexpected</c>,
+    /// #297). A type without a definition keeps its simple name.
+    /// </summary>
+    public TypeNameResolver Qualified(string contractsNamespace) => new(_names, $"global::{contractsNamespace}.");
 
     /// <summary>The type's name as it is written in C#: with an <c>@</c> where it is a keyword (#235).</summary>
     public string Resolve(TypeId id)
-        => CSharpIdentifier.EscapeTypeName(_names.TryGetValue(id, out var name) ? name : Naming.TypeIdToCsName(id));
+        => _names.TryGetValue(id, out var name)
+            ? _prefix + CSharpIdentifier.EscapeTypeName(name)
+            : CSharpIdentifier.EscapeTypeName(Naming.TypeIdToCsName(id));
 }

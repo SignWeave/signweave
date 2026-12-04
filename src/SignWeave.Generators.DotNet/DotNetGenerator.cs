@@ -33,6 +33,9 @@ public static class DotNetGenerator
         // ADR 0024). The façade keeps its empty Rest group, like its Hubs group without hubs.
         if (model.Rest.Count > 0)
             files = [.. files, RestClientEmitter.Emit(model, options)];
+        // The base of the results and the exception they throw (#297), with REST only.
+        if (ApiResultEmitter.IsNeeded(model))
+            files = [.. files, ApiResultEmitter.Emit(model, options)];
         // Only a client with downloads gets FileResponse, only one with forms Forms.cs (ADR 0024, ADR 0026).
         if (FileResponseEmitter.IsNeeded(model))
             files = [.. files, FileResponseEmitter.Emit(options)];

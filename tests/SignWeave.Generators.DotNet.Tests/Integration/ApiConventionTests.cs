@@ -174,16 +174,18 @@ public sealed class ApiConventionTests
         var client = Client.Value.RestClients;
 
         // ActionResult<Item> Post(Item) under DefaultApiConventions.Post: 200, 201 and 400.
-        Assert.Contains("public sealed record Ok(Item Value) : DefaultPostResult;", client);
-        Assert.Contains("public sealed record Created(Item Value) : DefaultPostResult;", client);
-        Assert.Contains("public sealed record BadRequest(ProblemDetails? Value) : DefaultPostResult;", client);
+        Assert.Contains("public sealed record Ok(global::Backend.Client.Contracts.Item Value) : DefaultPostResult(200);", client);
+        Assert.Contains("public sealed record Created(global::Backend.Client.Contracts.Item Value) : DefaultPostResult(201);", client);
+        Assert.Contains("public sealed record BadRequest(global::Backend.Client.Contracts.ProblemDetails? Value) : DefaultPostResult(400);", client);
         // ActionResult<Item> Update under DefaultApiConventions.Update: 204 without a body.
-        Assert.Contains("public sealed record NoContent : DefaultUpdateResult;", client);
+        Assert.Contains("public sealed record NoContent() : DefaultUpdateResult(204);", client);
         // The convention's 202 without a type: the success body, which may be absent.
-        Assert.Contains("public sealed record Accepted(Item? Value) : OwnKickOffResult;", client);
-        // An untyped result takes no arm of the convention: its method returns the body, as before.
-        Assert.Contains("Task<object?> DeleteAsync(int id,", client);
-        Assert.Contains("Task<object?> PutUntypedAsync(int id, Item body,", client);
+        Assert.Contains("public sealed record Accepted(global::Backend.Client.Contracts.Item? Value) : OwnKickOffResult(202);", client);
+        // The 200 and the 201 carry the same Item: EnsureSuccess() gives it, whichever arrived (#297, option F).
+        Assert.Equal("Item", Client.Value.Success("DefaultPostResult"));
+        // An untyped result takes no arm of the convention: its result has the arm of every 2xx only.
+        Assert.Contains("Task<DefaultDeleteResult> DeleteAsync(int id,", client);
+        Assert.Contains("Task<DefaultPutUntypedResult> PutUntypedAsync(int id, Item body,", client);
     }
 
     /// <summary>The client calls the backend with the default JSON options, which read property names as written; the backend writes them so too.</summary>
@@ -234,7 +236,7 @@ public sealed class ApiConventionTests
     public async Task The_Convention_s_400_Is_The_ValidationProblemDetails_Of_The_Automatic_Validation()
     {
         var client = InlineDotNetClient.Generate(ApiConventionBackends.Main, validationArm: true);
-        Assert.Contains("public sealed record BadRequest(ValidationProblemDetails? Value) : DefaultPostResult;", client.RestClients);
+        Assert.Contains("public sealed record BadRequest(global::Backend.Client.Contracts.ValidationProblemDetails? Value) : DefaultPostResult(400);", client.RestClients);
         await using var backend = await HostMainAsync();
 
         // The body misses its required member, so the framework refuses it with its errors.

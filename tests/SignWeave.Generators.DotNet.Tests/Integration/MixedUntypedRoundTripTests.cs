@@ -15,8 +15,8 @@ public sealed class MixedUntypedRoundTripTests
     [Fact]
     public void The_Case_Holds_A_Value_That_May_Be_Null()
     {
-        Assert.Contains("public sealed record Ok(object? Value) : MixedAloneResult;", Client.Value.RestClients, StringComparison.Ordinal);
-        Assert.Contains("public sealed record Ok(object? Value) : MixedNextResult;", Client.Value.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record Ok(object? Value) : MixedAloneResult(200);", Client.Value.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record Ok(object? Value) : MixedNextResult(200);", Client.Value.RestClients, StringComparison.Ordinal);
         Assert.Contains(Client.Value.Diagnostics, d => d.Code == "SW2004" && d.Subject == "Mixed.Alone");
     }
 
@@ -28,7 +28,8 @@ public sealed class MixedUntypedRoundTripTests
         var client = Client.Value;
         await using var backend = await InlineBackend.HostAsync(InlineBackends.MixedUntyped);
 
-        string Read(object? result) => result!.GetType().GetProperty("Value")!.GetValue(result) switch
+        // Alone has one arm, and the test gets what EnsureSuccess() returns; Next a case of its result.
+        string Read(object? result) => (result?.GetType().GetProperty("Value") is { } value ? value.GetValue(result) : result) switch
         {
             System.Text.Json.JsonElement json => json.GetRawText(),
             null => "none",

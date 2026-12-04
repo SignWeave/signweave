@@ -44,15 +44,18 @@ public sealed class StreamBackendTests
     [Fact]
     public void An_IAsyncEnumerable_From_A_Rest_Action_Is_A_List()
     {
-        const string Items = "global::System.Collections.Generic.IEnumerable<Item>";
+        // Inside a result, a type of the backend is written with its namespace (#297).
+        const string Items = "global::System.Collections.Generic.IEnumerable<global::Streams.Client.Contracts.Item>";
         var rest = File("Rest/RestClients.cs");
 
-        Assert.Contains($"global::System.Threading.Tasks.Task<{Items}> StreamAsync(", rest);
-        Assert.Contains($"global::System.Threading.Tasks.Task<{Items}> TaskStreamAsync(", rest);
-        Assert.Contains($"global::System.Threading.Tasks.Task<{Items}> ValueTaskStreamAsync(", rest);
-        Assert.Contains($"global::System.Threading.Tasks.Task<{Items}> ActionStreamAsync(", rest);
+        Assert.Contains("global::System.Threading.Tasks.Task<ItemsStreamResult> StreamAsync(", rest);
+        Assert.Contains("global::System.Threading.Tasks.Task<ItemsTaskStreamResult> TaskStreamAsync(", rest);
+        Assert.Contains("global::System.Threading.Tasks.Task<ItemsValueTaskStreamResult> ValueTaskStreamAsync(", rest);
+        Assert.Contains("global::System.Threading.Tasks.Task<ItemsActionStreamResult> ActionStreamAsync(", rest);
+        // The four above and TypedStream (Ok or NotFound): EnsureSuccess() gives the list.
+        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(rest, $@"public {System.Text.RegularExpressions.Regex.Escape(Items)} EnsureSuccess\(\)").Count);
         Assert.Contains($"public sealed record Ok({Items} Value)", rest);
-        Assert.Contains($"{Items} Items", File("Contracts.cs"));
+        Assert.Contains("global::System.Collections.Generic.IEnumerable<Item> Items", File("Contracts.cs"));
         Assert.DoesNotContain("IAsyncEnumerable", rest);
     }
 

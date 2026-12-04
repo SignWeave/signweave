@@ -43,7 +43,7 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
     {
         dynamic client = _backend.NewClient();
 
-        var packet = await client.SampleAsync(CancellationToken.None);
+        var packet = (await client.SampleAsync(CancellationToken.None)).EnsureSuccess();
 
         Assert.Equal(Awkward, (byte[])packet.Data);
         Assert.Null((byte[]?)packet.Maybe);
@@ -53,7 +53,7 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
         Assert.Equal([6, 7], (IList<byte>)packet.Listed);
         Assert.Equal([8, null], (byte?[])packet.Sparse);
 
-        string[] described = await client.DescribeAsync(packet, CancellationToken.None);
+        string[] described = (await client.DescribeAsync(packet, CancellationToken.None)).EnsureSuccess();
         Assert.Equal(["FBFFFE00", "none", "010203", "0405", "01|0203", "0607", "8,null"], described);
     }
 
@@ -62,7 +62,7 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
     {
         dynamic client = _backend.NewClient();
 
-        byte[] reversed = await client.RawAsync(Awkward, CancellationToken.None);
+        byte[] reversed = (await client.RawAsync(Awkward, CancellationToken.None)).EnsureSuccess();
 
         Assert.Equal([0x00, 0xFE, 0xFF, 0xFB], reversed);
     }
@@ -73,9 +73,9 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
         dynamic client = _backend.NewClient();
 
         // The Base64 text of a path value has no "/" here: ASP.NET Core does not decode %2F (ADR 0028).
-        Assert.Equal(["010203"], (string[])await client.ByPathAsync(new byte[] { 1, 2, 3 }, CancellationToken.None));
-        Assert.Equal(["FBFFFE00", "none"], (string[])await client.ByQueryAsync(Awkward, null, CancellationToken.None));
-        Assert.Equal(["010203", "FBFFFE00"], (string[])await client.ByQueryAsync(new byte[] { 1, 2, 3 }, Awkward, CancellationToken.None));
+        Assert.Equal(["010203"], (string[])(await client.ByPathAsync(new byte[] { 1, 2, 3 }, CancellationToken.None)).EnsureSuccess());
+        Assert.Equal(["FBFFFE00", "none"], (string[])(await client.ByQueryAsync(Awkward, null, CancellationToken.None)).EnsureSuccess());
+        Assert.Equal(["010203", "FBFFFE00"], (string[])(await client.ByQueryAsync(new byte[] { 1, 2, 3 }, Awkward, CancellationToken.None)).EnsureSuccess());
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
         dynamic client = _backend.NewClient();
         dynamic search = _backend.New("Search", ("Hash", Awkward), ("Name", "a"));
 
-        Assert.Equal(["FBFFFE00", "a"], (string[])await client.BySearchAsync(search, CancellationToken.None));
+        Assert.Equal(["FBFFFE00", "a"], (string[])(await client.BySearchAsync(search, CancellationToken.None)).EnsureSuccess());
     }
 
     [Fact]
@@ -94,8 +94,8 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
         dynamic form = _backend.New("PacketsByFormForm", ("Hash", Awkward), ("Name", "a"));
         dynamic upload = _backend.New("PacketsByUploadForm", ("Hash", new byte[] { 1, 2, 3 }), ("Name", null));
 
-        Assert.Equal(["FBFFFE00", "a"], (string[])await client.ByFormAsync(form, CancellationToken.None));
-        Assert.Equal(["010203", "none"], (string[])await client.ByUploadAsync(upload, CancellationToken.None));
+        Assert.Equal(["FBFFFE00", "a"], (string[])(await client.ByFormAsync(form, CancellationToken.None)).EnsureSuccess());
+        Assert.Equal(["010203", "none"], (string[])(await client.ByUploadAsync(upload, CancellationToken.None)).EnsureSuccess());
     }
 
     [Fact]
@@ -107,15 +107,16 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
 
         foreach (var (q, n) in new[] { (Array.Empty<byte>(), (byte[]?)null), ([1], []) })
         {
-            var refused = await Assert.ThrowsAsync<HttpRequestException>(() => (Task<string[]>)client.ByQueryAsync(q, n, CancellationToken.None));
-            Assert.Equal(System.Net.HttpStatusCode.BadRequest, refused.StatusCode);
+            // The ApiException of EnsureSuccess() (#297), an HttpRequestException.
+            var refused = await Assert.ThrowsAnyAsync<HttpRequestException>(async () => { (await client.ByQueryAsync(q, n, CancellationToken.None)).EnsureSuccess(); });
+            Assert.Equal(400, refused.GetType().GetProperty("Status")!.GetValue(refused));
         }
         dynamic search = _backend.New("Search", ("Hash", Array.Empty<byte>()), ("Name", "a"));
         dynamic upload = _backend.New("PacketsByUploadForm", ("Hash", Array.Empty<byte>()), ("Name", "a"));
-        Assert.Equal(["none", "a"], (string[])await client.BySearchAsync(search, CancellationToken.None));
-        Assert.Equal(["none", "a"], (string[])await client.ByUploadAsync(upload, CancellationToken.None));
+        Assert.Equal(["none", "a"], (string[])(await client.BySearchAsync(search, CancellationToken.None)).EnsureSuccess());
+        Assert.Equal(["none", "a"], (string[])(await client.ByUploadAsync(upload, CancellationToken.None)).EnsureSuccess());
 
-        byte[] none = await client.RawAsync(Array.Empty<byte>(), CancellationToken.None);
+        byte[] none = (await client.RawAsync(Array.Empty<byte>(), CancellationToken.None)).EnsureSuccess();
         Assert.Empty(none);
     }
 
@@ -190,7 +191,7 @@ public sealed class BytesRoundTripTests : IClassFixture<BytesRoundTripTests.Back
                 RootNamespace = "BytesEcho.Client",
                 EmitBanner = false,
             });
-            return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Internal/GlobalUsings.cs" or "Forms.cs"));
+            return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs" or "Internal/GlobalUsings.cs" or "Forms.cs"));
         }
     }
 }

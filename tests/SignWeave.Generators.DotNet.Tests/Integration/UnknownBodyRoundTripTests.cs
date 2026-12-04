@@ -17,18 +17,18 @@ public sealed class UnknownBodyRoundTripTests
     [Fact]
     public void The_Placeholder_Case_Carries_The_Body_Untyped()
     {
-        var client = Client.Value.RestClients;
+        var client = Client.Value;
 
-        // One arm: the body itself, as a typed single success arm returns it.
-        Assert.Contains("Task<object?> JsonAsync(", client);
-        Assert.Contains("Task<object?> CreatedAsync(", client);
+        // One arm: EnsureSuccess() gives the body itself, as for a typed single success arm.
+        Assert.Equal("object?", client.Success("UnknownJsonResult"));
+        Assert.Equal("object?", client.Success("UnknownCreatedResult"));
         // An error status with a value has the same untyped body.
-        Assert.Contains("public sealed record BadRequest(object? Value) : UnknownRefusedResult;", client);
+        Assert.Contains("public sealed record BadRequest(object? Value) : UnknownRefusedResult(400);", client.RestClients);
         // A status declared without a type has no body.
-        Assert.Contains("public sealed record Created : UnknownMadeResult;", client);
-        Assert.Contains("Task TouchedAsync(", client);
+        Assert.Contains("public sealed record Created() : UnknownMadeResult(201);", client.RestClients);
+        Assert.Equal("void", client.Success("UnknownTouchedResult"));
         // A status only the action knows, and never a body: no body.
-        Assert.Contains("global::System.Threading.Tasks.Task StatusAsync(", client);
+        Assert.Equal("void", client.Success("UnknownStatusResult"));
     }
 
     [Theory]
@@ -215,7 +215,7 @@ public sealed class UnknownBesideGlobalRoundTripTests
 
     [Fact]
     public void The_Arm_Is_Untyped()
-        => Assert.Contains("public sealed record BadRequest(object? Value) : RefusalsFileResult;", Client.Value.RestClients);
+        => Assert.Contains("public sealed record BadRequest(object? Value) : RefusalsFileResult(400);", Client.Value.RestClients);
 
     [Theory]
     [InlineData("FileAsync", "file application/pdf JVBERgD/")]

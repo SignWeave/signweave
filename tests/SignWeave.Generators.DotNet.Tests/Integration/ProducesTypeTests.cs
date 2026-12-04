@@ -107,15 +107,15 @@ public sealed class ProducesTypeTests
     {
         var client = Client.Value;
 
-        Assert.Contains("Task<Item> TypedAsync(", client.RestClients);
-        Assert.Contains("Task<Item> GenericAsync(", client.RestClients);
-        Assert.Contains("Task<Item> NamedAsync(", client.RestClients);
-        Assert.Contains("Task<Other> InheritedAsync(", client.RestClients);
-        Assert.Contains("Task<Item> OwnAsync(", client.RestClients);
+        Assert.Equal("Item", client.Success("ThingsTypedResult"));
+        Assert.Equal("Item", client.Success("ThingsGenericResult"));
+        Assert.Equal("Item", client.Success("ThingsNamedResult"));
+        Assert.Equal("Other", client.Success("WholeInheritedResult"));
+        Assert.Equal("Item", client.Success("WholeOwnResult"));
         Assert.Contains("Task<ThingsBothResult> BothAsync(", client.RestClients);
-        Assert.Contains("public sealed record Ok(Item Value) : ThingsBothResult;", client.RestClients);
+        Assert.Contains("public sealed record Ok(global::Backend.Client.Contracts.Item Value) : ThingsBothResult(200);", client.RestClients);
         // A result class that says its status keeps it: the type is the body of that status.
-        Assert.Contains("Task<Other> MadeAsync(", client.RestClients);
+        Assert.Equal("Other", client.Success("WholeMadeResult"));
     }
 
     [Fact]
@@ -123,18 +123,18 @@ public sealed class ProducesTypeTests
     {
         var client = Client.Value;
 
-        Assert.Contains("Task<Item> ReplacedAsync(", client.RestClients);
-        Assert.Contains("Task<Item> ItemAsync(", client.RestClients);
-        Assert.Contains("Task NothingAsync(", client.RestClients);
-        Assert.Contains("Task GoneAsync(", client.RestClients);
+        Assert.Equal("Item", client.Success("ThingsReplacedResult"));
+        Assert.Equal("Item", client.Success("WholeItemResult"));
+        Assert.Equal("void", client.Success("WholeNothingResult"));
+        Assert.Equal("void", client.Success("WholeGoneResult"));
     }
 
     [Fact]
     public void ProducesResponseType_Wins_Over_Produces_For_Its_Status()
     {
         // Whatever their order: ApiExplorer's answer depends on it, a client's must not.
-        Assert.Contains("Task<Other> FirstAsync(", Client.Value.RestClients);
-        Assert.Contains("Task<Other> SecondAsync(", Client.Value.RestClients);
+        Assert.Equal("Other", Client.Value.Success("ThingsFirstResult"));
+        Assert.Equal("Other", Client.Value.Success("ThingsSecondResult"));
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class ProducesTypeTests
         Assert.Equal(
             ["Things.Content", "Things.Text"],
             Client.Value.Diagnostics.Where(d => d.Code == "SW2006").Select(d => d.Subject).Order(StringComparer.Ordinal));
-        Assert.Contains("Task<object?> TextAsync(", Client.Value.RestClients);
+        Assert.Equal("object?", Client.Value.Success("ThingsTextResult"));
     }
 
     [Theory]

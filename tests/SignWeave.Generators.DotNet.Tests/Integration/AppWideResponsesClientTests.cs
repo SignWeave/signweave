@@ -66,7 +66,7 @@ public sealed class AppWideResponsesClientTests
             RootNamespace = "MyApp.Client",
             EmitBanner = false,
         });
-        var assembly = GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs"));
+        var assembly = GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs"));
         return (assembly, files.Single(f => f.RelativePath == "Rest/RestClients.cs").Contents);
     }
 
@@ -94,10 +94,11 @@ public sealed class AppWideResponsesClientTests
     {
         var source = Client.Value.Source;
 
-        Assert.Contains("public sealed record Unauthorized(ProblemDetails? Value) : OrdersGetResult;", source);
-        Assert.Contains("public sealed record NotFound(ProblemDetails? Value) : OrdersGetResult;", source);
-        // The anonymous operation has neither arm and still returns its value.
-        Assert.Contains("global::System.Threading.Tasks.Task<Order> OpenAsync(", source);
+        Assert.Contains("public sealed record Unauthorized(global::MyApp.Client.Contracts.ProblemDetails? Value) : OrdersGetResult(401);", source);
+        Assert.Contains("public sealed record NotFound(global::MyApp.Client.Contracts.ProblemDetails? Value) : OrdersGetResult(404);", source);
+        // The anonymous operation has neither arm.
+        Assert.Contains("public sealed record Ok(global::MyApp.Client.Contracts.Order Value) : OrdersOpenResult(200);", source);
+        Assert.DoesNotContain("OrdersOpenResult(401)", source);
     }
 
     [Theory]

@@ -20,7 +20,7 @@ public sealed class SuccessFormsRoundTripTests
 
         Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW2004" && d.Subject == "Stock.Get");
         Assert.Contains("global::System.Threading.Tasks.Task<StockGetResult> GetAsync(int id, ", client.RestClients, StringComparison.Ordinal);
-        Assert.Contains("public sealed record Ok(Shelf? Shelf = null, Crate? Crate = null) : StockGetResult;", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record Ok(global::Backend.Client.Contracts.Shelf? Shelf = null, global::Backend.Client.Contracts.Crate? Crate = null) : StockGetResult(200);", client.RestClients, StringComparison.Ordinal);
         Assert.Equal("GET /api/stock/1 → Ok { Shelf = Shelf { Label = top }, Crate =  }", await client.CallAsync(backend, "StockClient", "GetAsync", 1));
         Assert.Equal("GET /api/stock/2 → Ok { Shelf = , Crate = Crate { Count = 3 } }", await client.CallAsync(backend, "StockClient", "GetAsync", 2));
     }
@@ -32,9 +32,10 @@ public sealed class SuccessFormsRoundTripTests
         await using var backend = await InlineBackend.HostAsync(InlineBackends.SuccessForms);
 
         Assert.Contains(client.Diagnostics, d => d.Code == "SW2004" && d.Subject == "Stock.Vague");
-        Assert.Contains("public sealed record Ok(global::System.Text.Json.JsonElement Value) : StockVagueResult;", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record Ok(global::System.Text.Json.JsonElement Value) : StockVagueResult(200);", client.RestClients, StringComparison.Ordinal);
+        // One arm: what EnsureSuccess() returns is the JsonElement itself.
         var (_, result) = await client.ResultAsync(backend, "StockClient", "VagueAsync", 2);
-        Assert.Equal("""{"hint":"h"}""", ((System.Text.Json.JsonElement)result!.GetType().GetProperty("Value")!.GetValue(result)!).GetRawText());
+        Assert.Equal("""{"hint":"h"}""", ((System.Text.Json.JsonElement)result!).GetRawText());
     }
 
     [Fact]
@@ -53,7 +54,7 @@ public sealed class SuccessFormsRoundTripTests
         var client = Client.Value;
         await using var backend = await InlineBackend.HostAsync(InlineBackends.SuccessForms);
 
-        Assert.Contains("public sealed record Ok(Shelf? Shelf = null, Crate? Crate = null) : StockMaybeResult;", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record Ok(global::Backend.Client.Contracts.Shelf? Shelf = null, global::Backend.Client.Contracts.Crate? Crate = null) : StockMaybeResult(200);", client.RestClients, StringComparison.Ordinal);
         Assert.Equal("GET /api/stock/maybe/1 → Ok { Shelf = Shelf { Label = top }, Crate =  }", await client.CallAsync(backend, "StockClient", "MaybeAsync", 1));
         Assert.Equal("GET /api/stock/maybe/2 → Ok { Shelf = , Crate = Crate { Count = 3 } }", await client.CallAsync(backend, "StockClient", "MaybeAsync", 2));
         Assert.Equal("GET /api/stock/maybe/3 → Ok { Shelf = , Crate =  }", await client.CallAsync(backend, "StockClient", "MaybeAsync", 3));
@@ -65,7 +66,7 @@ public sealed class SuccessFormsRoundTripTests
         var client = Client.Value;
         await using var backend = await InlineBackend.HostAsync(InlineBackends.SuccessForms);
 
-        Assert.Contains("global::System.Threading.Tasks.Task<Shelf> OneAsync(global::System.Threading.CancellationToken ct = default);", client.RestClients, StringComparison.Ordinal);
+        Assert.Equal("Shelf", client.Success("StockOneResult"));
         Assert.Equal("GET /api/stock/one → Shelf { Label = one }", await client.CallAsync(backend, "StockClient", "OneAsync"));
     }
 
@@ -73,8 +74,8 @@ public sealed class SuccessFormsRoundTripTests
     public void A_File_Next_To_A_Json_Body_Is_Still_The_File_Itself()
     {
         // As before #269: the file form is the form of its arm, read as a file.
-        Assert.Contains("global::System.Threading.Tasks.Task<FileResponse> DownloadAsync(global::System.Threading.CancellationToken ct = default);", Client.Value.RestClients, StringComparison.Ordinal);
-        Assert.Contains("        return await FileResponse.ReadAsync(response).ConfigureAwait(false);", Client.Value.RestClients, StringComparison.Ordinal);
-        Assert.DoesNotContain("StockDownloadResult", Client.Value.RestClients, StringComparison.Ordinal);
+        Assert.Equal("FileResponse", Client.Value.Success("StockDownloadResult"));
+        Assert.Contains("new StockDownloadResult.Ok(await FileResponse.ReadAsync(response).ConfigureAwait(false))", Client.Value.RestClients, StringComparison.Ordinal);
+        Assert.DoesNotContain("record Ok(Shelf", Client.Value.Result("StockDownloadResult"), StringComparison.Ordinal);
     }
 }

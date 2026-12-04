@@ -332,8 +332,9 @@ public sealed class JsonFieldRoundTripTests
 
         await using var backend = await InlineBackend.HostAsync(HierarchyBackend);
         Assert.EndsWith("→ 1 0", await client.CallAsync(backend, "HClient", "DemandingQueryAsync", client.Create("Demanding", 1)));
-        var refused = await Assert.ThrowsAsync<HttpRequestException>(() => client.CallAsync(backend, "HClient", "DemandingBodyAsync", client.Create("Demanding", 2)));
-        Assert.Equal(System.Net.HttpStatusCode.BadRequest, refused.StatusCode);
+        // The ApiException of EnsureSuccess() (#297), an HttpRequestException.
+        var refused = await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.CallAsync(backend, "HClient", "DemandingBodyAsync", client.Create("Demanding", 2)));
+        Assert.Equal(400, refused.GetType().GetProperty("Status")!.GetValue(refused));
         var withField = client.Create("Demanding", 3);
         withField.GetType().GetProperty("Needed")!.SetValue(withField, 4);
         Assert.EndsWith("→ 3 4", await client.CallAsync(backend, "HClient", "DemandingBodyAsync", withField));

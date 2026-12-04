@@ -63,7 +63,7 @@ public sealed class DotNetGeneratorTests
             EmitBanner = false,
         });
 
-        Assert.Equal(12, files.Count);
+        Assert.Equal(13, files.Count);
         Assert.Contains(files, f => f.RelativePath == "Smoke.Client.csproj");
         Assert.Contains(files, f => f.RelativePath == "Directory.Build.props");
         Assert.Contains(files, f => f.RelativePath == "NuGet.config");
@@ -75,6 +75,7 @@ public sealed class DotNetGeneratorTests
         // SmokeClient is the controller's client.
         Assert.Contains(files, f => f.RelativePath == "Options/SmokeApiClientOptions.cs");
         Assert.Contains(files, f => f.RelativePath == "Rest/RestClients.cs");
+        Assert.Contains(files, f => f.RelativePath == "ApiResult.cs");
         Assert.Contains(files, f => f.RelativePath == "Hubs/HubClients.cs");
         Assert.Contains(files, f => f.RelativePath == "SmokeApiClient.cs");
         Assert.Contains(files, f => f.RelativePath == "Extensions/SmokeApiClientServiceCollectionExtensions.cs");

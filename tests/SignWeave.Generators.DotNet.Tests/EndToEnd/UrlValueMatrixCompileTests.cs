@@ -31,7 +31,7 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
 
     [Fact]
     public void The_Client_Compiles_For_Every_Kind_Of_Value_In_Every_Position_And_For_Every_Parameter_Name()
-        => GeneratedCodeCompiler.Compile(Generate().Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Forms.cs" or "FileResponse.cs" or "Internal/GlobalUsings.cs"));
+        => GeneratedCodeCompiler.Compile(Generate().Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Forms.cs" or "FileResponse.cs" or "ApiResult.cs" or "Internal/GlobalUsings.cs"));
 
     // netstandard2.0 is where the difference is: DateOnly and TimeOnly are DateTime and TimeSpan
     // there, and several format overloads do not exist.

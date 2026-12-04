@@ -47,9 +47,9 @@ public sealed class UnreadableAuthorizationTests
         await using var backend = await InlineBackend.HostAsync(SessionBackend.WithUnreadableFallbackPolicy);
 
         Assert.Contains(client.Diagnostics, d => d.Code == "SW2009" && d.Subject == "responses.fallbackAuthorization");
-        Assert.Contains("public sealed record Unauthorized(Refusal? Value) : NotesMineResult;", client.RestClients, StringComparison.Ordinal);
-        Assert.Contains("public sealed record Forbidden : NotesMineResult;", client.RestClients, StringComparison.Ordinal);
-        Assert.DoesNotContain("public sealed record Forbidden : SessionOpenResult;", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record Unauthorized(global::Backend.Client.Contracts.Refusal? Value) : NotesMineResult(401);", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record Forbidden() : NotesMineResult(403);", client.RestClients, StringComparison.Ordinal);
+        Assert.DoesNotContain("public sealed record Forbidden() : SessionOpenResult(403);", client.RestClients, StringComparison.Ordinal);
         Assert.Equal("GET /notes/mine → Unauthorized { Value = Refusal { Reason = no token } }", await client.CallAsync(backend, "NotesClient", "MineAsync"));
         Assert.Equal("POST /session → Unauthorized { }", await client.CallAsync(backend, "SessionClient", "OpenAsync", client.Create("Credentials", "ann", "wrong")));
     }
@@ -68,10 +68,10 @@ public sealed class UnreadableAuthorizationTests
             Assert.Equal(401, (int)plain.StatusCode);
         using (var open = await backend.Http.GetAsync("/plain/open"))
             Assert.Equal(200, (int)open.StatusCode);
-        Assert.Contains("public sealed record Unauthorized : PlainGetResult;", client.RestClients, StringComparison.Ordinal);
-        Assert.Contains("public sealed record Forbidden : PlainGetResult;", client.RestClients, StringComparison.Ordinal);
-        Assert.Contains("public sealed record Forbidden : PlainAdminResult;", client.RestClients, StringComparison.Ordinal);
-        Assert.Contains("global::System.Threading.Tasks.Task<string> OpenAsync(", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record Unauthorized() : PlainGetResult(401);", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record Forbidden() : PlainGetResult(403);", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record Forbidden() : PlainAdminResult(403);", client.RestClients, StringComparison.Ordinal);
+        Assert.Equal("string", client.Success("PlainOpenResult"));
         Assert.Equal("GET /plain → Unauthorized { }", await client.CallAsync(backend, "PlainClient", "GetAsync"));
     }
 }

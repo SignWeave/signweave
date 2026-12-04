@@ -15,14 +15,16 @@ public sealed class DefaultConfigurationRoundTripTests
     private static readonly Lazy<InlineDotNetClient> Client = new(() => InlineDotNetClient.Generate(InlineBackends.DefaultShapes, validationArm: true));
 
     [Fact]
-    public void The_Validated_Operations_Return_A_Result_And_The_Others_Their_Value()
+    public void The_Validated_Operations_Have_The_400_Arm_And_The_Others_Only_Their_Value()
     {
-        var client = Client.Value.RestClients;
+        var client = Client.Value;
 
-        Assert.Contains("Task<MixedUploadResult> UploadAsync(", client);
-        Assert.Contains("Task<MixedSearchResult> SearchAsync(", client);
-        Assert.Contains("Task<string[]> ValuesAsync(", client);
-        Assert.Contains("Task<string[]> ByColourAsync(", client);
+        Assert.Contains("record BadRequest(", client.Result("MixedUploadResult"));
+        Assert.Contains("record BadRequest(", client.Result("MixedSearchResult"));
+        Assert.DoesNotContain("record BadRequest(", client.Result("MixedValuesResult"));
+        Assert.DoesNotContain("record BadRequest(", client.Result("MixedByColourResult"));
+        Assert.Equal("string[]", client.Success("MixedValuesResult"));
+        Assert.Equal("string[]", client.Success("MixedByColourResult"));
     }
 
     [Fact]

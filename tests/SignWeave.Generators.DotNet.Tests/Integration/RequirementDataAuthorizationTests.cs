@@ -67,17 +67,18 @@ public sealed class RequirementDataAuthorizationTests
     [InlineData("GuardedSignedResult")]
     public void A_Guarded_Operation_Has_The_401_And_The_403_Arm(string result)
     {
-        Assert.Contains($"public sealed record Unauthorized : {result};", Client.Value.RestClients);
-        Assert.Contains($"public sealed record Forbidden : {result};", Client.Value.RestClients);
+        Assert.Contains($"public sealed record Unauthorized() : {result}(401);", Client.Value.RestClients);
+        Assert.Contains($"public sealed record Forbidden() : {result}(403);", Client.Value.RestClients);
     }
 
     [Fact]
     public void AllowAnonymous_Leaves_The_Value()
     {
-        Assert.Contains("Task<string[]> OpenAsync(", Client.Value.RestClients);
-        Assert.Contains("Task<string[]> FreeAsync(", Client.Value.RestClients);
-        Assert.DoesNotContain("GuardedOpenResult", Client.Value.RestClients);
-        Assert.DoesNotContain("WholeOpenResult", Client.Value.RestClients);
+        Assert.Equal("string[]", Client.Value.Success("GuardedOpenResult"));
+        Assert.Equal("string[]", Client.Value.Success("GuardedFreeResult"));
+        Assert.Equal("string[]", Client.Value.Success("WholeOpenResult"));
+        Assert.DoesNotContain("record Unauthorized() : GuardedOpenResult", Client.Value.RestClients);
+        Assert.DoesNotContain("record Unauthorized() : WholeOpenResult", Client.Value.RestClients);
     }
 
     [Theory]

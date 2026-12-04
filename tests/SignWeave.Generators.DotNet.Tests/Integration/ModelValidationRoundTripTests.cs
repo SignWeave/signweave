@@ -22,7 +22,14 @@ public sealed class ModelValidationRoundTripTests
     private static void AssertHasArm(InlineDotNetClient client, string action)
     {
         Assert.Contains($"Task<Checked{action}Result> {action}Async(", client.RestClients);
-        Assert.Contains($"public sealed record BadRequest(ValidationProblemDetails? Value) : Checked{action}Result;", client.RestClients);
+        Assert.Contains($"public sealed record BadRequest(global::Backend.Client.Contracts.ValidationProblemDetails? Value) : Checked{action}Result(400);", client.RestClients);
+    }
+
+    /// <summary>A result with the success arm and no 400 (#297: every method returns a result).</summary>
+    private static void AssertHasNoArm(InlineDotNetClient client, string action)
+    {
+        Assert.Contains($"Task<Checked{action}Result> {action}Async(", client.RestClients);
+        Assert.DoesNotContain("record BadRequest", client.Result($"Checked{action}Result"));
     }
 
     [Theory]
@@ -63,10 +70,8 @@ public sealed class ModelValidationRoundTripTests
     [InlineData("Defaulted")]
     [InlineData("Typed")]
     [InlineData("Texts")]
-    public void By_Default_An_Operation_That_Only_Converts_Values_Returns_Its_Value(string action)
-    {
-        Assert.Contains($"Task<string[]> {action}Async(", Client.Value.RestClients);
-    }
+    public void By_Default_An_Operation_That_Only_Converts_Values_Has_No_400_Arm(string action)
+        => AssertHasNoArm(Client.Value, action);
 
     [Theory]
     [InlineData("Number")]
@@ -94,10 +99,8 @@ public sealed class ModelValidationRoundTripTests
     [InlineData("Defaulted")]
     [InlineData("Typed")]
     [InlineData("Texts")]
-    public void With_All_An_Operation_With_Nothing_To_Refuse_Returns_Its_Value(string action)
-    {
-        Assert.Contains($"Task<string[]> {action}Async(", AllClient.Value.RestClients);
-    }
+    public void With_All_An_Operation_With_Nothing_To_Refuse_Has_No_400_Arm(string action)
+        => AssertHasNoArm(AllClient.Value, action);
 
     [Fact]
     public async Task With_All_A_Blank_Text_In_The_Route_Arrives_In_The_Arm()
@@ -128,7 +131,7 @@ public sealed class ModelValidationRoundTripTests
         var plain = client[client.IndexOf("public interface IUncheckedClient", StringComparison.Ordinal)..];
 
         Assert.DoesNotContain("BadRequest", plain[..plain.IndexOf("public sealed class UncheckedClient", StringComparison.Ordinal)]);
-        Assert.DoesNotContain("UncheckedNumberResult", client);
+        Assert.DoesNotContain("record BadRequest", Client.Value.Result("UncheckedNumberResult"));
     }
 
     [Fact]
@@ -140,7 +143,7 @@ public sealed class ModelValidationRoundTripTests
         await using var backend = await InlineBackend.HostAsync(InlineBackends.ModelValidation);
         var client = Client.Value;
         // One member per form, which a client tells apart (#269).
-        Assert.Contains("public sealed record BadRequest(ValidationProblemDetails? ValidationProblemDetails = null, Item? Item = null) : CheckedOwnResult;", client.RestClients);
+        Assert.Contains("public sealed record BadRequest(global::Backend.Client.Contracts.ValidationProblemDetails? ValidationProblemDetails = null, global::Backend.Client.Contracts.Item? Item = null) : CheckedOwnResult(400);", client.RestClients);
         Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW2004");
 
         // The framework refuses a request without a body …
@@ -206,7 +209,7 @@ public sealed class ModelValidationRoundTripTests
         var client = InlineDotNetClient.Generate(source, validationArm: true);
         await using var backend = await InlineBackend.HostAsync(source);
 
-        Assert.Contains("Task<string[]> RangedAsync(", client.RestClients);
+        Assert.DoesNotContain("record BadRequest", client.Result("CheckedRangedResult"));
         Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW2009");
         Assert.Equal("GET /api/ranged?n=9 → Ranged 9", await client.CallAsync(backend, "CheckedClient", "RangedAsync", 9));
     }
@@ -221,9 +224,9 @@ public sealed class ModelValidationRoundTripTests
         var client = InlineDotNetClient.Generate(source, validationArm: true);
         await using var backend = await InlineBackend.HostAsync(source);
 
-        Assert.Contains("Task<string[]> RangedAsync(", client.RestClients);
+        Assert.DoesNotContain("record BadRequest", client.Result("CheckedRangedResult"));
         Assert.Equal("responses.invalidModelState", Assert.Single(client.Diagnostics, d => d.Code == "SW2009").Subject);
-        // The factory's response is no arm: a method with one arm throws for it.
+        // The factory's response is no arm: EnsureSuccess() throws for it.
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => client.CallAsync(backend, "CheckedClient", "RangedAsync", 9));
         Assert.Contains("422", (refused.InnerException ?? refused).Message);
     }
@@ -265,9 +268,9 @@ public sealed class ModelValidationRoundTripTests
         // A client tells the validation problem, the global ErrorInfo and the action's own Item
         // apart by a member each always writes (#269): no SW2004, and one member per form.
         Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW2004");
-        Assert.Contains("public sealed record BadRequest(ValidationProblemDetails? ValidationProblemDetails = null, ErrorInfo? ErrorInfo = null) : CheckedRangedResult;", client.RestClients);
+        Assert.Contains("public sealed record BadRequest(global::Backend.Client.Contracts.ValidationProblemDetails? ValidationProblemDetails = null, global::Backend.Client.Contracts.ErrorInfo? ErrorInfo = null) : CheckedRangedResult(400);", client.RestClients);
         // An operation with nothing to refuse has the global body alone.
-        Assert.Contains("public sealed record BadRequest(ErrorInfo? Value) : CheckedNoneResult;", client.RestClients);
+        Assert.Contains("public sealed record BadRequest(global::Backend.Client.Contracts.ErrorInfo? Value) : CheckedNoneResult(400);", client.RestClients);
 
         var (sent, result) = await client.ResultAsync(backend, "CheckedClient", "RangedAsync", 9);
         Assert.Equal("GET /api/ranged?n=9", sent);

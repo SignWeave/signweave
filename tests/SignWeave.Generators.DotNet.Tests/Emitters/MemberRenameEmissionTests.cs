@@ -116,7 +116,7 @@ public sealed class MemberRenameEmissionTests
     {
         var rest = File("Rest/RestClients.cs");
 
-        Assert.Contains("global::System.Threading.Tasks.Task<Item> FetchItemAsync(int id,", rest);
+        Assert.Contains("> FetchItemAsync(int id,", rest);
         Assert.Contains("FindAsync(Search search,", rest);
         // Scoped to another target.
         Assert.Contains("CreateAsync(Item body,", rest);

@@ -266,7 +266,7 @@ public sealed class RecordDefaultsRoundTripTests : IDisposable
     }
 
     private static Assembly Compile(IReadOnlyList<EmittedFile> files)
-        => GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Internal/GlobalUsings.cs"));
+        => GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs" or "Internal/GlobalUsings.cs"));
 
     private sealed class Backend : IAsyncDisposable
     {
@@ -311,7 +311,7 @@ public sealed class RecordDefaultsRoundTripTests : IDisposable
             var client = Activator.CreateInstance(type, Http, null)!;
             var task = (Task)type.GetMethod(method)!.Invoke(client, [.. arguments, CancellationToken.None])!;
             await task;
-            return task.GetType().GetProperty("Result")!.GetValue(task);
+            return GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task));
         }
 
         public async ValueTask DisposeAsync()

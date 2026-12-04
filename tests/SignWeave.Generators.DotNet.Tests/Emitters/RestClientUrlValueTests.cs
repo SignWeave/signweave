@@ -139,7 +139,7 @@ public sealed class RestClientUrlValueTests
         Assert.Contains("return __query.Count > 0 ? path + \"?\" + string.Join(\"&\", __query) : path;", contents);
         Assert.Contains("var __url = this.SearchTarget(query, url, response);", contents);
         Assert.Contains("using var __response = await _http.SendAsync(request, ct).ConfigureAwait(false);", contents);
-        Assert.Contains("__response.EnsureSuccessStatusCode();", contents);
+        Assert.Contains("if ((int)__response.StatusCode == 204) return global::Test.Generated.ApiResult.Received(new ThingsSearchResult.NoContent(), __response, null);", contents);
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed class RestClientUrlValueTests
         });
 
         Assert.Contains("await this._http.SendAsync(request, ct).ConfigureAwait(false);", contents);
-        Assert.Contains("ReadString(response, __body, this._json, nullable: false)!;", contents);
+        Assert.Contains("200 => new ThingsFindResult.Ok(ReadString(response, __body, this._json, nullable: false)!),", contents);
     }
 
     [Theory]

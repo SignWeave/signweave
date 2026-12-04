@@ -184,7 +184,7 @@ public sealed class QueryObjectRoundTripTests : IClassFixture<QueryObjectRoundTr
 
         var task = (Task)info.Invoke(client, values)!;
         await task;
-        return (string[]?)task.GetType().GetProperty("Result")!.GetValue(task) ?? Never;
+        return (string[]?)GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task)) ?? Never;
     }
 
     /// <summary>The backend in memory, the client generated for it, and the last request it got.</summary>
@@ -234,7 +234,7 @@ public sealed class QueryObjectRoundTripTests : IClassFixture<QueryObjectRoundTr
         private static Assembly GenerateClient()
         {
             var files = Generate();
-            return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Internal/GlobalUsings.cs"));
+            return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs" or "Internal/GlobalUsings.cs"));
         }
 
         /// <summary>The .NET client for <c>QueryObjectEcho.cs</c>, which is embedded in this assembly.</summary>

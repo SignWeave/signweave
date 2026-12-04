@@ -76,7 +76,7 @@ public sealed class HttpPipelineRoundTripTests
     private static async Task<string> GetAsync(IAsyncDisposable facade)
     {
         dynamic rest = facade.GetType().GetProperty("Rest")!.GetValue(facade)!;
-        return await rest.Echo.GetAsync(CancellationToken.None);
+        return (await rest.Echo.GetAsync(CancellationToken.None)).EnsureSuccess();
     }
 
     /// <summary>A hub connection on a test server: it has no WebSockets.</summary>

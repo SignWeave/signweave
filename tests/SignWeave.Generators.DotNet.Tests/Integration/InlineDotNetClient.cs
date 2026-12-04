@@ -4,6 +4,7 @@ using SignWeave.Core.Diagnostics;
 using SignWeave.Generators.DotNet.Tests.Fixtures;
 using SignWeave.Roslyn.Extraction;
 using SignWeave.Tests.Backends;
+using Xunit;
 
 namespace SignWeave.Generators.DotNet.Tests.Integration;
 
@@ -16,9 +17,10 @@ internal sealed class InlineDotNetClient
 {
     private readonly Assembly _assembly;
 
-    private InlineDotNetClient(Assembly assembly, IReadOnlyList<EmittedFile> files, IReadOnlyList<SignWeaveDiagnostic> diagnostics)
+    private InlineDotNetClient(Assembly assembly, IReadOnlyList<EmittedFile> files, IReadOnlyList<SignWeaveDiagnostic> diagnostics, string rootNamespace)
     {
         _assembly = assembly;
+        RootNamespace = rootNamespace;
         Files = files;
         Diagnostics = diagnostics;
     }
@@ -31,6 +33,27 @@ internal sealed class InlineDotNetClient
     /// <summary><c>Rest/RestClients.cs</c>.</summary>
     public string RestClients => Files.Single(f => f.RelativePath == "Rest/RestClients.cs").Contents;
 
+    /// <summary>The declaration of a result record in <see cref="RestClients"/>, e.g. <c>ThingsGetResult</c>, up to its closing brace.</summary>
+    public string Result(string name)
+    {
+        var start = RestClients.IndexOf($"public abstract record {name} ", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"No result {name}.");
+        return RestClients[start..(RestClients.IndexOf("\n}\n", start, StringComparison.Ordinal) + 3)];
+    }
+
+    /// <summary>
+    /// What <c>EnsureSuccess()</c> of a result returns (#297), e.g. <c>Item</c>, or <c>void</c>
+    /// where the success arm has no body; null where the result has no <c>EnsureSuccess()</c>.
+    /// A type of the backend is shown without its namespace, which the result writes in front of it.
+    /// </summary>
+    public string? Success(string result)
+        => System.Text.RegularExpressions.Regex.Match(Result(result), @"public (\S+) EnsureSuccess\(\)") is { Success: true } match
+            ? match.Groups[1].Value.Replace($"global::{RootNamespace}.Contracts.", "", StringComparison.Ordinal)
+            : null;
+
+    /// <summary>The root namespace the client was generated with.</summary>
+    public string RootNamespace { get; }
+
     /// <param name="source">The backend.</param>
     /// <param name="config">The <c>signweave.yaml</c> of the backend, for what it has to say itself.</param>
     /// <param name="validationArm">
@@ -39,7 +62,8 @@ internal sealed class InlineDotNetClient
     /// the result their action declares.
     /// </param>
     /// <param name="symbols">The preprocessor symbols the generated client is compiled with, e.g. those of a modern target framework.</param>
-    public static InlineDotNetClient Generate(string source, SignWeaveConfig? config = null, bool validationArm = false, IReadOnlyList<string>? symbols = null)
+    /// <param name="rootNamespace">The root namespace of the client, for a test with two clients.</param>
+    public static InlineDotNetClient Generate(string source, SignWeaveConfig? config = null, bool validationArm = false, IReadOnlyList<string>? symbols = null, string rootNamespace = "Backend.Client")
     {
         if (!validationArm)
             config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(config);
@@ -55,12 +79,18 @@ internal sealed class InlineDotNetClient
         {
             IrVersion = "0.1.0",
             GeneratorVersion = "0.1.0-test",
-            RootNamespace = "Backend.Client",
+            RootNamespace = rootNamespace,
             EmitBanner = false,
         });
-        var assembly = GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Forms.cs" or "FileResponse.cs" or "Rest/RestClients.cs" || f.RelativePath.StartsWith("Internal/", StringComparison.Ordinal)), symbols);
-        return new InlineDotNetClient(assembly, files, extraction.Diagnostics);
+        var assembly = GeneratedCodeCompiler.Compile(RestFiles(files), symbols);
+        return new InlineDotNetClient(assembly, files, extraction.Diagnostics, rootNamespace);
     }
+
+    /// <summary>The files that make the contracts and the REST clients: all but the hubs and the façade.</summary>
+    public IEnumerable<EmittedFile> RestFiles() => RestFiles(Files);
+
+    private static IEnumerable<EmittedFile> RestFiles(IEnumerable<EmittedFile> files)
+        => files.Where(f => f.RelativePath is "Contracts.cs" or "Forms.cs" or "FileResponse.cs" or "ApiResult.cs" or "Rest/RestClients.cs" || f.RelativePath.StartsWith("Internal/", StringComparison.Ordinal));
 
     /// <summary>The names of the methods the client class declares to call operations, sorted, e.g. <c>GetAsync</c>.</summary>
     public string[] Methods(string client)
@@ -87,8 +117,9 @@ internal sealed class InlineDotNetClient
 
     /// <summary>
     /// Calls a method of a generated client against the backend. Returns the request it sent
-    /// and the answer, e.g. <c>GET /things/1 → Things.Get</c>; a method without a result has
-    /// no answer.
+    /// and the answer, e.g. <c>GET /things/1 → Things.Get</c>. For an operation with one arm the
+    /// answer is what <c>EnsureSuccess()</c> returns (<see cref="GeneratedResults.OfOneArm(object?)"/>),
+    /// and there is none where that arm has no body.
     /// </summary>
     public async Task<string> CallAsync(InlineBackend backend, string client, string method, params object?[] arguments)
     {
@@ -98,7 +129,7 @@ internal sealed class InlineDotNetClient
         var target = type.GetMethod(method) ?? throw new MissingMethodException(client, method);
         var task = (Task)target.Invoke(Activator.CreateInstance(type, http, null), [.. arguments, CancellationToken.None])!;
         await task;
-        var result = task.GetType().GetProperty("Result") is { } property && target.ReturnType.IsGenericType ? property.GetValue(task) : null;
+        var result = GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task));
         return result is null ? recorder.Sent! : $"{recorder.Sent} → {Describe(result)}";
     }
 
@@ -114,11 +145,14 @@ internal sealed class InlineDotNetClient
         var target = type.GetMethod(method) ?? throw new MissingMethodException(client, method);
         var task = (Task)target.Invoke(Activator.CreateInstance(type, http, null), [.. arguments, CancellationToken.None])!;
         await task;
-        return (recorder.Sent!, target.ReturnType.IsGenericType ? task.GetType().GetProperty("Result")!.GetValue(task) : null);
+        return (recorder.Sent!, GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task)));
     }
 
     /// <summary>A generated type, e.g. an enum.</summary>
     public Type Type(string name) => _assembly.GetTypes().Single(t => t.Name == name);
+
+    /// <summary>A generated type in a given namespace, where a type of the backend has the same name.</summary>
+    public Type Type(string name, string ns) => _assembly.GetTypes().Single(t => t.Name == name && t.Namespace == ns);
 
     /// <summary>Calls a method of a generated client against the backend and returns its result as it is.</summary>
     public async Task<object?> ValueAsync(InlineBackend backend, string client, string method, params object?[] arguments)
@@ -134,7 +168,7 @@ internal sealed class InlineDotNetClient
         var target = type.GetMethod(method) ?? throw new MissingMethodException(client, method);
         var task = (Task)target.Invoke(Activator.CreateInstance(type, http, null), [.. arguments, CancellationToken.None])!;
         await task;
-        return target.ReturnType.IsGenericType ? task.GetType().GetProperty("Result")!.GetValue(task) : null;
+        return GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task));
     }
 
     /// <summary>Calls a method of a generated client with an <see cref="HttpClient"/> of the test's own.</summary>
@@ -142,7 +176,9 @@ internal sealed class InlineDotNetClient
     {
         var type = ClientType(client);
         var target = type.GetMethod(method) ?? throw new MissingMethodException(client, method);
-        await (Task)target.Invoke(Activator.CreateInstance(type, http, null), [.. arguments, CancellationToken.None])!;
+        var task = (Task)target.Invoke(Activator.CreateInstance(type, http, null), [.. arguments, CancellationToken.None])!;
+        await task;
+        GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task));
     }
 
     /// <summary>

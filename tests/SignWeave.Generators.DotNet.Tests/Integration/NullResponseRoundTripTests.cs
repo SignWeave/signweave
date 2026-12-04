@@ -27,19 +27,19 @@ public sealed class NullResponseRoundTripTests
     {
         var source = Client.Value.RestClients;
 
-        Assert.Contains("Task<Item?> PlainAsync(int id,", source);
-        Assert.Contains("Task<Item?> AwaitedWrappedAsync(int id,", source);
-        Assert.Contains("Task<Item?> TypedAsync(int id,", source);
-        Assert.Contains("Task<int?> NumberAsync(int id,", source);
-        Assert.Contains("Task<string?> TextAsync(int id,", source);
-        Assert.Contains("public sealed record Ok(Item? Value) : MaybeUnionResult;", source);
-        Assert.Contains("Task<Item?> ItemAsync(int id,", source);
+        Assert.Equal("Item?", Client.Value.Success("MaybePlainResult"));
+        Assert.Equal("Item?", Client.Value.Success("MaybeAwaitedWrappedResult"));
+        Assert.Equal("Item?", Client.Value.Success("MaybeTypedResult"));
+        Assert.Equal("int?", Client.Value.Success("MaybeNumberResult"));
+        Assert.Equal("string?", Client.Value.Success("MaybeTextResult"));
+        Assert.Contains("public sealed record Ok(global::Backend.Client.Contracts.Item? Value) : MaybeUnionResult(200);", source);
+        Assert.Equal("Item?", Client.Value.Success("ObliviousItemResult"));
         // Not nullable.
-        Assert.Contains("Task<Item> NeverAsync(int id,", source);
-        Assert.Contains("Task<Item> AnnotatedAsync(int id,", source);
-        Assert.Contains("Task<string> NeverTextAsync(int id,", source);
-        Assert.Contains("public sealed record Ok(Item Value) : MaybeNeverUnionResult;", source);
-        Assert.Contains("Task<int> NumberAsync(int id,", source);
+        Assert.Equal("Item", Client.Value.Success("MaybeNeverResult"));
+        Assert.Equal("Item", Client.Value.Success("MaybeAnnotatedResult"));
+        Assert.Equal("string", Client.Value.Success("MaybeNeverTextResult"));
+        Assert.Contains("public sealed record Ok(global::Backend.Client.Contracts.Item Value) : MaybeNeverUnionResult(200);", source);
+        Assert.Equal("int", Client.Value.Success("ObliviousNumberResult"));
     }
 
     public static TheoryData<NoContent, string?> Settings()
@@ -100,13 +100,15 @@ public sealed class NullResponseRoundTripTests
         async Task<string> ErrorAsync(string method)
         {
             var error = await Assert.ThrowsAnyAsync<Exception>(() => CallAsync(backend, accept, "MaybeClient", method, 0));
-            Assert.True(error is System.Text.Json.JsonException or InvalidOperationException, error.ToString());
+            // A body that breaks the declared shape is an error of the reader. A 204 the operation
+            // does not declare is its Unexpected arm, which EnsureSuccess() throws for (#297).
+            Assert.True(error is System.Text.Json.JsonException or InvalidOperationException or HttpRequestException, error.ToString());
             return error.Message;
         }
 
         // What MVC writes: 204, or the JSON null without the formatter.
         var fromMvc = formatter == NoContent.Default
-            ? "The response has status 204 and no body, where the operation declares one."
+            ? "The response has status 204 (arm Unexpected). It is not the success of the operation."
             : "The response is the JSON null, where the operation declares a body that is not nullable.";
         Assert.Equal(fromMvc, await ErrorAsync("NeverAsync"));
         Assert.Equal(fromMvc, await ErrorAsync("AnnotatedAsync"));

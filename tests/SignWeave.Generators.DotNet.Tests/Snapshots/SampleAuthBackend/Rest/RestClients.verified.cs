@@ -5,12 +5,17 @@ namespace SampleAuthBackend.Client.Rest;
 
 using SampleAuthBackend.Client.Contracts;
 
-public abstract record AuthExpireResult
+public abstract record AuthExpireResult : global::SampleAuthBackend.Client.ApiResult
 {
+    private AuthExpireResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
     /// <param name="Value">The body, which the operation does not declare, by its content type: a <c>JsonElement</c> for JSON (the JSON null included), a <c>string</c> for text, a <c>FileResponse</c> for anything else, which the caller disposes; null where the response has none.</param>
-    public sealed record Ok(object? Value) : AuthExpireResult;
-    public sealed record Unauthorized : AuthExpireResult;
-    public sealed record Unexpected(int Status, string Body) : AuthExpireResult
+    public sealed record Ok(object? Value) : AuthExpireResult(200);
+    public sealed record Unauthorized() : AuthExpireResult(401);
+    public sealed record Unexpected(int Status, string Body) : AuthExpireResult(Status, Body)
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
@@ -20,14 +25,28 @@ public abstract record AuthExpireResult
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    /// <summary>The body of the <see cref="Ok"/> arm, which takes every 2xx status. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleAuthBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public object? EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
+    }
 }
 
-public abstract record AuthLoginResult
+public abstract record AuthLoginResult : global::SampleAuthBackend.Client.ApiResult
 {
-    public sealed record Ok(LoginResponse Value) : AuthLoginResult;
-    public sealed record BadRequest(ValidationProblemDetails? Value) : AuthLoginResult;
-    public sealed record Unauthorized : AuthLoginResult;
-    public sealed record Unexpected(int Status, string Body) : AuthLoginResult
+    private AuthLoginResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::SampleAuthBackend.Client.Contracts.LoginResponse Value) : AuthLoginResult(200);
+    public sealed record BadRequest(global::SampleAuthBackend.Client.Contracts.ValidationProblemDetails? Value) : AuthLoginResult(400);
+    public sealed record Unauthorized() : AuthLoginResult(401);
+    public sealed record Unexpected(int Status, string Body) : AuthLoginResult(Status, Body)
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
@@ -36,6 +55,15 @@ public abstract record AuthLoginResult
         public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleAuthBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::SampleAuthBackend.Client.Contracts.LoginResponse EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
     }
 }
 
@@ -79,14 +107,14 @@ public sealed class AuthClient : IAuthClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         var response = await _http.SendAsync(request, global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if ((int)response.StatusCode == 200) return new AuthExpireResult.Ok(await ReadUntypedAsync(response, lenient: false, ct).ConfigureAwait(false));
+        if ((int)response.StatusCode is >= 200 and < 300) return global::SampleAuthBackend.Client.ApiResult.Received(new AuthExpireResult.Ok(await ReadUntypedAsync(response, lenient: false, ct).ConfigureAwait(false)), response, null);
         using var __owned = response;
-        if ((int)response.StatusCode == 401) return new AuthExpireResult.Unauthorized();
         var __body = await ReadTextAsync(response, ct).ConfigureAwait(false);
-        return (int)response.StatusCode switch
+        return global::SampleAuthBackend.Client.ApiResult.Received<AuthExpireResult>((int)response.StatusCode switch
         {
+            401 => new AuthExpireResult.Unauthorized(),
             _ => new AuthExpireResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
-        };
+        }, response, __body);
     }
 
     public global::System.Uri ExpireUrl()
@@ -107,14 +135,22 @@ public sealed class AuthClient : IAuthClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        if ((int)response.StatusCode == 401) return new AuthLoginResult.Unauthorized();
-        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return (int)response.StatusCode switch
+        if ((int)response.StatusCode == 200)
         {
-            200 => new AuthLoginResult.Ok(ReadJson<LoginResponse>(response, __body, _json)),
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<LoginResponse>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleAuthBackend.Client.ApiResult.Received(new AuthLoginResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleAuthBackend.Client.ApiResult.Received<AuthLoginResult>((int)response.StatusCode switch
+        {
             400 => new AuthLoginResult.BadRequest(TryReadJson<ValidationProblemDetails>(response, __body, _json)),
+            401 => new AuthLoginResult.Unauthorized(),
             _ => new AuthLoginResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
-        };
+        }, response, __body);
     }
 
     public global::System.Uri LoginUrl()
@@ -134,20 +170,6 @@ public sealed class AuthClient : IAuthClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
-    }
-
-    /// <summary>
-    /// The JSON body of a success response the operation declares, which is not nullable:
-    /// a response without a body, and the JSON null, are errors that say what arrived.
-    /// </summary>
-    private static T ReadJson<T>(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
-    {
-        if (body.Length == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var value = global::System.Text.Json.JsonSerializer.Deserialize<T>(body, json);
-        if (value is null)
-            throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
-        return value;
     }
 
     /// <summary>
@@ -286,11 +308,16 @@ public sealed class AuthClient : IAuthClient
 
 }
 
-public abstract record NotificationsListResult
+public abstract record NotificationsListResult : global::SampleAuthBackend.Client.ApiResult
 {
-    public sealed record Ok(global::System.Collections.Generic.IReadOnlyList<Notification> Value) : NotificationsListResult;
-    public sealed record Unauthorized : NotificationsListResult;
-    public sealed record Unexpected(int Status, string Body) : NotificationsListResult
+    private NotificationsListResult(int status, string? body = null)
+        : base(status, body)
+    {
+    }
+
+    public sealed record Ok(global::System.Collections.Generic.IReadOnlyList<global::SampleAuthBackend.Client.Contracts.Notification> Value) : NotificationsListResult(200);
+    public sealed record Unauthorized() : NotificationsListResult(401);
+    public sealed record Unexpected(int Status, string Body) : NotificationsListResult(Status, Body)
     {
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
@@ -299,6 +326,15 @@ public abstract record NotificationsListResult
         public bool Equals(Unexpected? other) => other is not null && Status == other.Status && string.Equals(Body, other.Body, global::System.StringComparison.Ordinal);
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
+    }
+
+    /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
+    /// <exception cref="global::SampleAuthBackend.Client.ApiException">The response is not the success of the operation.</exception>
+    public global::System.Collections.Generic.IReadOnlyList<global::SampleAuthBackend.Client.Contracts.Notification> EnsureSuccess()
+    {
+        if (this is Ok success)
+            return success.Value;
+        throw NotSuccess();
     }
 }
 
@@ -335,13 +371,21 @@ public sealed class NotificationsClient : INotificationsClient
         if (this._requests is not null)
             await this._requests.PrepareAsync(request, ct).ConfigureAwait(false);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        if ((int)response.StatusCode == 401) return new NotificationsListResult.Unauthorized();
-        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return (int)response.StatusCode switch
+        if ((int)response.StatusCode == 200)
         {
-            200 => new NotificationsListResult.Ok(ReadJson<global::System.Collections.Generic.IReadOnlyList<Notification>>(response, __body, _json)),
+            if (response.Content.Headers.ContentLength == 0)
+                throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
+            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var __value = await global::System.Text.Json.JsonSerializer.DeserializeAsync<global::System.Collections.Generic.IReadOnlyList<Notification>>(stream, _json, ct).ConfigureAwait(false)
+                ?? throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
+            return global::SampleAuthBackend.Client.ApiResult.Received(new NotificationsListResult.Ok(__value), response, null);
+        }
+        var __body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return global::SampleAuthBackend.Client.ApiResult.Received<NotificationsListResult>((int)response.StatusCode switch
+        {
+            401 => new NotificationsListResult.Unauthorized(),
             _ => new NotificationsListResult.Unexpected((int)response.StatusCode, __body) { Json = ReadUnexpectedJson(response, __body) },
-        };
+        }, response, __body);
     }
 
     public global::System.Uri ListUrl()
@@ -361,20 +405,6 @@ public sealed class NotificationsClient : INotificationsClient
         };
         o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(global::System.Text.Json.JsonNamingPolicy.CamelCase));
         return o;
-    }
-
-    /// <summary>
-    /// The JSON body of a success response the operation declares, which is not nullable:
-    /// a response without a body, and the JSON null, are errors that say what arrived.
-    /// </summary>
-    private static T ReadJson<T>(global::System.Net.Http.HttpResponseMessage response, string body, global::System.Text.Json.JsonSerializerOptions json)
-    {
-        if (body.Length == 0)
-            throw new global::System.Text.Json.JsonException($"The response has status {(int)response.StatusCode} and no body, where the operation declares one.");
-        var value = global::System.Text.Json.JsonSerializer.Deserialize<T>(body, json);
-        if (value is null)
-            throw new global::System.InvalidOperationException("The response is the JSON null, where the operation declares a body that is not nullable.");
-        return value;
     }
 
     /// <summary>

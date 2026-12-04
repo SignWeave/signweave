@@ -33,9 +33,9 @@ internal static class RestClientEmitter
         ObsoleteRendering.AppendPragmaSuppression(sb, model);
         foreach (var resource in model.Rest)
         {
-            // Emit union records for any multi-status operations BEFORE the interface
+            // The result records of the operations, before the interface (ADR 0040, addendum of #297).
             foreach (var op in resource.Operations.Where(HasStatusResult))
-                AppendUnionRecord(sb, resource, op, typeNames);
+                AppendUnionRecord(sb, resource, op, typeNames, rootNamespace);
             foreach (var op in resource.Operations.Where(o => o.Form is { IsRaw: false }))
                 AppendFormRecord(sb, resource, op, typeNames);
             AppendInterface(sb, resource, typeNames);
@@ -44,6 +44,51 @@ internal static class RestClientEmitter
         if (model.Rest.Count > 0)
             AppendRequests(sb);
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// <c>EnsureSuccess()</c> on the task a REST method returns (#297), so that
+    /// <c>await client.Items.GetAsync(id).EnsureSuccess()</c> needs no parentheses: one overload
+    /// per result that has the method. A <c>Task&lt;T&gt;</c> is not covariant, so one generic
+    /// method over the results could not take them.
+    /// <para>
+    /// The class goes into <c>ApiResult.cs</c>, in the root namespace, and writes every type with
+    /// its namespace. In the <c>Rest</c> namespace a class of the client would hide a contract of
+    /// the same name (<c>ApiResultExtensions</c>), and the contracts imported there would hide a
+    /// result's name.
+    /// </para>
+    /// </summary>
+    internal static void AppendEnsureSuccessExtensions(StringBuilder sb, Model model, string rootNamespace)
+    {
+        var typeNames = TypeNameResolver.For(model).Qualified(rootNamespace + ".Contracts");
+        var results = model.Rest.SelectMany(r => r.Operations.Where(HasStatusResult).Select(op => (Resource: r, Operation: op)))
+            .Select(x => (Name: $"global::{rootNamespace}.Rest.{BuildUnionTypeName(x.Resource, x.Operation)}", Value: SuccessValueType(x.Operation, typeNames)))
+            .Where(x => x.Value is not null)
+            .ToList();
+        if (results.Count == 0)
+            return;
+
+        sb.AppendLine().AppendLine($$"""
+            /// <summary>
+            /// <c>EnsureSuccess()</c> on the task a REST method returns: <c>await client.Items.GetAsync(id).EnsureSuccess()</c>
+            /// awaits the result and returns the body of its success arm, or throws the
+            /// <see cref="global::{{rootNamespace}}.ApiException"/> of any other arm.
+            /// </summary>
+            public static class ApiResultExtensions
+            {
+            """);
+        for (var i = 0; i < results.Count; i++)
+        {
+            var (name, value) = results[i];
+            if (i > 0)
+                sb.AppendLine();
+            sb.AppendLine($"    /// <summary>Awaits the result and returns <see cref=\"{name}.EnsureSuccess\"/>.</summary>");
+            sb.AppendLine(value == ""
+                ? $"    public static async global::System.Threading.Tasks.Task EnsureSuccess(this global::System.Threading.Tasks.Task<{name}> result)"
+                : $"    public static async global::System.Threading.Tasks.Task<{value}> EnsureSuccess(this global::System.Threading.Tasks.Task<{name}> result)");
+            sb.AppendLine("        => (await result.ConfigureAwait(false)).EnsureSuccess();");
+        }
+        sb.AppendLine("}");
     }
 
     /// <summary>
@@ -119,7 +164,7 @@ internal static class RestClientEmitter
             {
                 DocComment.Append(sb, op.XmlDoc, indent: "    ");
                 ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
-                sb.Append("    ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(MethodName(op)).Append('(');
+                sb.Append("    ").Append(BuildReturnType(op, resource)).Append(' ').Append(MethodName(op)).Append('(');
                 sb.Append(BuildParameterList(op, typeNames, resource));
                 sb.AppendLine(");");
             }
@@ -169,7 +214,7 @@ internal static class RestClientEmitter
         {
             // Each operation: the call (none for a stream), its URL, and what builds both (#272).
             if (!op.IsStreaming)
-                AppendMethodBody(sb, resource, op, model, typeNames, pathChecks);
+                AppendMethodBody(sb, resource, op, model, typeNames, pathChecks, rootNamespace);
             AppendUrlMethod(sb, op, typeNames, rootNamespace);
             AppendTarget(sb, resource, op, model, typeNames, pathChecks);
         }
@@ -224,10 +269,10 @@ internal static class RestClientEmitter
     private static string ClassName(RestResource resource) => resource.Name + "Client";
 
     /// <summary>
-    /// Whether the method returns a status-keyed result (ADR 0013) and not a bare value: unless
-    /// the operation has exactly one success form and no other arm (<see cref="RestResults.IsResult"/>).
+    /// Whether the operation has a method, which returns a result (ADR 0040, addendum of #297):
+    /// every operation but a stream, which has its URL only (#272).
     /// </summary>
-    private static bool HasStatusResult(RestOperation op) => RestResults.IsResult(op);
+    private static bool HasStatusResult(RestOperation op) => !op.IsStreaming;
 
     private const string NullBodyMessage = "The response is the JSON null, where the operation declares a body that is not nullable.";
 
@@ -270,10 +315,13 @@ internal static class RestClientEmitter
     private static bool AnswersNullWith204(RestResponse resp, RestOperation op)
         => resp.IsBodyNullable && resp.StatusCode == 200 && resp.BodyTypes.Count > 0 && !IsBinary(resp) && op.Responses.All(r => r.StatusCode != 204);
 
-    /// <summary>A success arm of a result with several arms whose JSON body has to be there.</summary>
+    /// <summary>
+    /// A success arm whose JSON body has to be there and is read from the text: one of several
+    /// merged bodies (a <c>JsonElement</c>). One body is read from the stream (<see cref="ReadsFromStream"/>).
+    /// </summary>
     private static bool NeedsReadJson(RestOperation op)
         => HasStatusResult(op) && op.Responses.Any(r => r.StatusCode is >= 200 and < 300 && r.BodyTypes.Count > 0 && !IsBinary(r)
-            && !IsStringArm(r) && !r.IsBodyOptional && !r.IsBodyNullable && FormsOf(r) is null);
+            && !IsStringArm(r) && !r.IsBodyOptional && !r.IsBodyNullable && FormsOf(r) is null && !ReadsFromStream(r));
 
     /// <summary>The reader of a JSON body that has to be there (#246), emitted into each client class that has one.</summary>
     private static void AppendReadJson(StringBuilder sb)
@@ -530,12 +578,12 @@ internal static class RestClientEmitter
     }
 
     private static void AppendMethodBody(
-        StringBuilder sb, RestResource resource, RestOperation op, Model model, TypeNameResolver typeNames, ISet<string> pathChecks)
+        StringBuilder sb, RestResource resource, RestOperation op, Model model, TypeNameResolver typeNames, ISet<string> pathChecks, string rootNamespace)
     {
         // The implementation carries [Obsolete] too, so call sites typed as the
         // concrete client class (not just the interface) also get CS0618/CS0619.
         ObsoleteRendering.AppendAttribute(sb, op.Obsolete, indent: "    ");
-        sb.Append("    public async ").Append(BuildReturnType(op, typeNames, resource)).Append(' ').Append(MethodName(op)).Append('(');
+        sb.Append("    public async ").Append(BuildReturnType(op, resource)).Append(' ').Append(MethodName(op)).Append('(');
         sb.Append(BuildParameterList(op, typeNames, resource));
         sb.AppendLine(")");
         sb.AppendLine("    {");
@@ -629,129 +677,97 @@ internal static class RestClientEmitter
         // The local for the response text is named __body, so it never collides with a
         // request-body parameter named `body` (CS0136/CS0841).
         var text = names.ResponseText;
-        if (HasStatusResult(op))
+        // Every method returns its result and throws for no status (ADR 0040, addendum of #297).
+        // Each arm notes the response it was read from, for the exception of EnsureSuccess().
+        var unionName = BuildUnionTypeName(resource, op);
+        string Received(string arm) => $"global::{rootNamespace}.ApiResult.Received({arm}, {response}, null)";
+        string Is(RestResponse resp) => resp.TakesAnySuccessStatus ? AnySuccess(op, resp, response) : $"(int){response}.StatusCode == {resp.StatusCode}";
+        string Arm(RestResponse resp) => $"{unionName}.{StatusCodeToCaseName(resp.StatusCode)}";
+        // A file arm takes the response before anything reads the body as text (ADR 0026).
+        foreach (var resp in op.Responses.Where(IsBinary))
+            sb.AppendLine($"        if ({Is(resp)}) return {Received($"new {Arm(resp)}(await FileResponse.ReadAsync({response}).ConfigureAwait(false))")};");
+        // A body nobody declares (#241, #267), read by its content type: the reader disposes
+        // the response unless it hands it out as a file.
+        foreach (var resp in op.Responses.Where(r => HandsOutUntyped(r, op)))
         {
-            // Multi-status: read body first, then switch on status code. No EnsureSuccessStatusCode.
-            var unionName = BuildUnionTypeName(resource, op);
-            // A file arm takes the response before anything reads the body as text (ADR 0026).
-            foreach (var resp in op.Responses.Where(IsBinary))
-            {
-                sb.AppendLine($"        if ((int){response}.StatusCode == {resp.StatusCode}) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}"
-                    + $"(await FileResponse.ReadAsync({response}).ConfigureAwait(false));");
-            }
-            // A body nobody declares (#241, #267), read by its content type: the reader disposes
-            // the response unless it hands it out as a file.
-            foreach (var resp in op.Responses.Where(r => HandsOutUntyped(r, op)))
-            {
-                sb.AppendLine($"        if ((int){response}.StatusCode == {resp.StatusCode}) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}"
-                    + $"(await ReadUntypedAsync({response}, lenient: {(IsLenientErrorArm(resp) ? "true" : "false")}, {ct}).ConfigureAwait(false));");
-            }
-            // Every other path disposes the response.
-            if (handsOut)
-                sb.AppendLine($"        using var {names.Owned} = {response};");
-            // An arm without a body reads none (#267); neither does a 204 that is the null of an arm (#246).
-            foreach (var resp in op.Responses.Where(r => !IsBinary(r) && IsBodyless(r, op)))
-            {
-                sb.AppendLine($"        if ((int){response}.StatusCode == {resp.StatusCode}) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}"
-                    + (resp.BodyTypes.Count == 0 ? "();" : "(null);"));
-            }
-            // A case of forms (#269) has every member null for it.
-            foreach (var resp in op.Responses.Where(r => AnswersNullWith204(r, op)))
-                sb.AppendLine($"        if ((int){response}.StatusCode == 204) return new {unionName}.{StatusCodeToCaseName(resp.StatusCode)}({(FormsOf(resp) is null ? "null" : "")});");
-            // After ResponseHeadersRead the token has to end the read (#267).
-            sb.AppendLine(headersRead
-                ? $"        var {text} = await ReadTextAsync({response}, {ct}).ConfigureAwait(false);"
-                : $"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
-            sb.AppendLine($"        return (int){response}.StatusCode switch");
+            var lenient = IsLenientErrorArm(resp) ? "true" : "false";
+            sb.AppendLine($"        if ({Is(resp)}) return {Received($"new {Arm(resp)}(await ReadUntypedAsync({response}, lenient: {lenient}, {ct}).ConfigureAwait(false))")};");
+        }
+        // Every other path disposes the response.
+        if (handsOut)
+            sb.AppendLine($"        using var {names.Owned} = {response};");
+        // A success arm without a body reads none (#267, #268); neither does a 204 that is the null of an arm (#246).
+        foreach (var resp in op.Responses.Where(r => IsSuccess(r) && !IsBinary(r) && IsBodyless(r, op)))
+            sb.AppendLine($"        if ({Is(resp)}) return {Received($"new {Arm(resp)}{(resp.BodyTypes.Count == 0 ? "()" : "(null)")}")};");
+        // A case of forms (#269) has every member null for it.
+        foreach (var resp in op.Responses.Where(r => AnswersNullWith204(r, op)))
+            sb.AppendLine($"        if ((int){response}.StatusCode == 204) return {Received($"new {Arm(resp)}({(FormsOf(resp) is null ? "null" : "")})")};");
+        // A success body that has to be there is read from the stream, as before #297: the text
+        // is not kept in memory. Only an error arm needs the text, for its exception.
+        foreach (var resp in op.Responses.Where(ReadsFromStream))
+        {
+            var type = BodyTypeExpression(resp, typeNames) + (IsValueTypeBody(resp, model) ? "?" : "");
+            sb.AppendLine($"        if ({Is(resp)})");
             sb.AppendLine("        {");
-            foreach (var resp in op.Responses.Where(r => !IsBinary(r) && !HandsOutUntyped(r, op) && !IsBodyless(r, op)))
-            {
-                var caseName = StatusCodeToCaseName(resp.StatusCode);
-                if (FormsOf(resp) is not null)
-                {
-                    sb.AppendLine($"            {resp.StatusCode} => {FormReaderName(op, resp)}({response}, {text}, {json}),");
-                    continue;
-                }
-                sb.Append("            ").Append(resp.StatusCode).Append(" => new ").Append(unionName).Append('.').Append(caseName).Append('(');
-                if (IsLenientErrorArm(resp) && HasStringBody(resp))
-                {
-                    // A string of an error arm is the text or a JSON string, as the content type says (#232).
-                    sb.Append($"TryReadString({response}, {text}, {json})");
-                }
-                else if (IsLenientErrorArm(resp) && HasTextAmongBodies(resp))
-                {
-                    // Several bodies, one of them a string (#261): the JSON where the response is
-                    // JSON, else its text, as a JSON string.
-                    sb.Append($"ReadUnexpectedJson({response}, {text}) ?? ({text}.Length == 0 ? null : (global::System.Text.Json.JsonElement?)"
-                        + $"global::System.Text.Json.JsonSerializer.Deserialize<global::System.Text.Json.JsonElement>(global::System.Text.Json.JsonSerializer.Serialize({text})))");
-                }
-                else if (IsLenientErrorArm(resp))
-                {
-                    // An error arm (ADR 0027) has a value only when the response carries the declared JSON (#154).
-                    sb.Append("TryReadJson<").Append(BodyTypeExpression(resp, typeNames)).Append(IsValueTypeBody(resp, model) ? "?" : "")
-                      .Append($">({response}, {text}, {json})");
-                }
-                else if (resp.BodyTypes.Count > 0)
-                {
-                    sb.Append(SuccessValue(resp, model, typeNames, response, text, json));
-                }
-                sb.AppendLine("),");
-            }
-            // The catch-all case: the text, and the parsed JSON when the response is JSON (#195).
-            sb.AppendLine($"            _ => new {unionName}.Unexpected((int){response}.StatusCode, {text}) {{ Json = ReadUnexpectedJson({response}, {text}) }},");
-            sb.AppendLine("        };");
+            // No body where the operation declares one (#246): say what arrived, where the
+            // deserializer would only say that it found no JSON.
+            sb.AppendLine($"            if ({response}.Content.Headers.ContentLength == 0)");
+            sb.AppendLine($"                throw new global::System.Text.Json.JsonException($\"The response has status {{(int){response}.StatusCode}} and no body, where the operation declares one.\");");
+            sb.AppendLine($"            var {names.Stream} = await {response}.Content.ReadAsStreamAsync().ConfigureAwait(false);");
+            sb.AppendLine($"            var {names.Value} = await global::System.Text.Json.JsonSerializer.DeserializeAsync<{type}>({names.Stream}, {json}, {ct}).ConfigureAwait(false)");
+            sb.AppendLine("                ?? throw new global::System.InvalidOperationException(\"" + NullBodyMessage + "\");");
+            sb.AppendLine($"            return {Received($"new {Arm(resp)}({names.Value})")};");
+            sb.AppendLine("        }");
         }
-        else
+        // After ResponseHeadersRead the token has to end the read (#267). An error arm without a
+        // body reads the text as well, for the exception.
+        sb.AppendLine(headersRead
+            ? $"        var {text} = await ReadTextAsync({response}, {ct}).ConfigureAwait(false);"
+            : $"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
+        sb.AppendLine($"        return global::{rootNamespace}.ApiResult.Received<{unionName}>((int){response}.StatusCode switch");
+        sb.AppendLine("        {");
+        // Every 2xx of an action that says nothing about its success comes after the declared statuses (ADR 0040, 7).
+        foreach (var resp in op.Responses.Where(r => !IsBinary(r) && !HandsOutUntyped(r, op) && !(IsSuccess(r) && IsBodyless(r, op)) && !ReadsFromStream(r)).OrderBy(r => r.TakesAnySuccessStatus))
         {
-            // Single-status: keep original EnsureSuccessStatusCode + deserialization shape. A
-            // response the method would hand out is disposed where it throws instead (#267).
-            if (handsOut)
-                sb.AppendLine($"        if (!{response}.IsSuccessStatusCode) {response}.Dispose();");
-            sb.AppendLine($"        {response}.EnsureSuccessStatusCode();");
-
-            var returnType = BuildReturnType(op, typeNames, resource);
-            if (returnType == "global::System.Threading.Tasks.Task")
+            var label = resp.TakesAnySuccessStatus ? ">= 200 and < 300" : resp.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (IsBodyless(resp, op))
             {
-                // Void return: nothing is read, and the response is disposed (#267).
+                sb.AppendLine($"            {label} => new {Arm(resp)}{(resp.BodyTypes.Count == 0 ? "()" : "(null)")},");
+                continue;
             }
-            else if (IsBinary(op.Responses[0]))
+            if (FormsOf(resp) is not null)
             {
-                // A file: the caller streams and disposes it (ADR 0026).
-                sb.AppendLine($"        return await FileResponse.ReadAsync({response}).ConfigureAwait(false);");
+                sb.AppendLine($"            {label} => {FormReaderName(op, resp)}({response}, {text}, {json}),");
+                continue;
             }
-            else if (HandsOutUntyped(op.Responses[0], op))
+            sb.Append("            ").Append(label).Append(" => new ").Append(Arm(resp)).Append('(');
+            if (IsLenientErrorArm(resp) && HasStringBody(resp))
             {
-                // A body nobody declares (#267): JSON, text or a file, by its content type.
-                sb.AppendLine($"        return await ReadUntypedAsync({response}, lenient: false, {ct}).ConfigureAwait(false);");
+                // A string of an error arm is the text or a JSON string, as the content type says (#232).
+                sb.Append($"TryReadString({response}, {text}, {json})");
             }
-            else if (HasUntypedBody(op.Responses[0]))
+            else if (IsLenientErrorArm(resp) && HasTextAmongBodies(resp))
             {
-                // HEAD: no body, whatever the headers say.
-                sb.AppendLine("        return null;");
+                // Several bodies, one of them a string (#261): the JSON where the response is
+                // JSON, else its text, as a JSON string.
+                sb.Append($"ReadUnexpectedJson({response}, {text}) ?? ({text}.Length == 0 ? null : (global::System.Text.Json.JsonElement?)"
+                    + $"global::System.Text.Json.JsonSerializer.Deserialize<global::System.Text.Json.JsonElement>(global::System.Text.Json.JsonSerializer.Serialize({text})))");
             }
-            else if (op.Responses[0].IsBodyOptional || op.Responses[0].IsBodyNullable || IsStringArm(op.Responses[0]))
+            else if (IsLenientErrorArm(resp))
             {
-                // A body that may be absent (ADR 0017) or null (#246), and a string, which is
-                // text or JSON as the response's content type says (#232): read from the text.
-                sb.AppendLine($"        var {text} = await {response}.Content.ReadAsStringAsync().ConfigureAwait(false);");
-                sb.AppendLine($"        return {SuccessValue(op.Responses[0], model, typeNames, response, text, json)};");
+                // An error arm (ADR 0027) has a value only when the response carries the declared JSON (#154).
+                sb.Append("TryReadJson<").Append(BodyTypeExpression(resp, typeNames)).Append(IsValueTypeBody(resp, model) ? "?" : "")
+                  .Append($">({response}, {text}, {json})");
             }
-            else
+            else if (resp.BodyTypes.Count > 0)
             {
-                // Task<T> — unwrap T, deserialize. A value type is read as T? so the null-body
-                // check below still compiles (`??` needs a nullable left operand, #99).
-                var innerType = returnType["global::System.Threading.Tasks.Task<".Length..^1];
-                if (IsValueTypeBody(op.Responses[0], model))
-                    innerType += "?";
-                // No body where the operation declares one (#246): say what arrived, where the
-                // deserializer would only say that it found no JSON.
-                sb.AppendLine($"        if ((int){response}.StatusCode == 204 || {response}.Content.Headers.ContentLength == 0)");
-                sb.AppendLine($"            throw new global::System.Text.Json.JsonException($\"The response has status {{(int){response}.StatusCode}} and no body, where the operation declares one.\");");
-                sb.AppendLine($"        var {names.Stream} = await {response}.Content.ReadAsStreamAsync().ConfigureAwait(false);");
-                sb.AppendLine($"        return await global::System.Text.Json.JsonSerializer.DeserializeAsync<{innerType}>({names.Stream}, {json}, {ct}).ConfigureAwait(false)");
-                sb.AppendLine("            ?? throw new global::System.InvalidOperationException(\"" + NullBodyMessage + "\");");
+                sb.Append(SuccessValue(resp, model, typeNames, response, text, json));
             }
+            sb.AppendLine("),");
         }
+        // The catch-all case: the text, and the parsed JSON when the response is JSON (#195).
+        sb.AppendLine($"            _ => new {unionName}.Unexpected((int){response}.StatusCode, {text}) {{ Json = ReadUnexpectedJson({response}, {text}) }},");
+        sb.AppendLine($"        }}, {response}, {text});");
 
         sb.AppendLine("    }");
         sb.AppendLine();
@@ -1465,9 +1481,10 @@ internal static class RestClientEmitter
     private static IReadOnlyList<(string Type, string Name, BodyForm Form)> FormMembers(IReadOnlyList<BodyForm> forms, string caseName, TypeNameResolver typeNames)
     {
         var members = new List<(string, string, BodyForm)>();
-        var taken = new HashSet<string>(StringComparer.Ordinal) { caseName, "EqualityContract" };
+        var taken = new HashSet<string>(StringComparer.Ordinal) { caseName, "EqualityContract", "EnsureSuccess", "ToException", "NotSuccess" };
         foreach (var form in forms)
         {
+            // The member's name is the type's own name, also where the type is written with its namespace.
             var name = FormMemberName(form.Type, typeNames);
             var unique = name;
             for (var i = 2; !taken.Add(unique); i++)
@@ -1725,20 +1742,38 @@ internal static class RestClientEmitter
         }
     }
 
-    private static void AppendUnionRecord(StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames)
+    private static void AppendUnionRecord(StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, string rootNamespace)
     {
         var unionName = BuildUnionTypeName(resource, op);
-        sb.Append("public abstract record ").AppendLine(unionName);
+        var apiResult = $"global::{rootNamespace}.ApiResult";
+        // Inside the record, a nested arm (Ok, NotFound, Unexpected …) hides a type of the backend
+        // with the same name: the bodies are written with their namespace (#297).
+        typeNames = typeNames.Qualified(rootNamespace + ".Contracts");
+        if (WhyNoEnsureSuccess(op) is { } why)
+        {
+            sb.AppendLine("/// <summary>");
+            sb.Append("/// The result of the operation. It has no <c>EnsureSuccess()</c>: ").Append(why).AppendLine(".");
+            sb.AppendLine("/// Switch on the arm instead; <c>ToException()</c> gives the exception of an arm the caller does not handle.");
+            sb.AppendLine("/// </summary>");
+        }
+        sb.Append("public abstract record ").Append(unionName).Append(" : ").AppendLine(apiResult);
         sb.AppendLine("{");
+        // Every arm says the status it stands for (#297); only the arms below derive from it.
+        sb.Append("    private ").Append(unionName).AppendLine("(int status, string? body = null)");
+        sb.AppendLine("        : base(status, body)");
+        sb.AppendLine("    {");
+        sb.AppendLine("    }");
+        sb.AppendLine();
         foreach (var resp in op.Responses)
         {
             var caseName = StatusCodeToCaseName(resp.StatusCode);
+            var status = resp.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (FormsOf(resp) is { } forms)
                 // Bodies the client tells apart (#269, ADR 0038): one member per form, the one
                 // that arrived set, all null where the response has no body.
                 sb.Append("    public sealed record ").Append(caseName).Append('(')
                   .Append(string.Join(", ", FormMembers(forms, caseName, typeNames).Select(m => $"{m.Type}? {m.Name} = null")))
-                  .Append(") : ").Append(unionName).AppendLine(";");
+                  .Append(") : ").Append(unionName).Append('(').Append(status).AppendLine(");");
             else if (resp.BodyTypes.Count > 0)
             {
                 if (ReadsUntyped(resp))
@@ -1749,17 +1784,15 @@ internal static class RestClientEmitter
                         + "null where the response has none.</param>");
                 }
                 sb.Append("    public sealed record ").Append(caseName).Append('(')
-                  // An error arm's value is nullable as well (ADR 0027): the response may not carry the JSON.
-                  // So is a body read by its content type (#267), which may be none.
-                  .Append(BodyTypeExpression(resp, typeNames)).Append(resp.IsBodyOptional || resp.IsBodyNullable || IsLenientErrorArm(resp) || ReadsUntyped(resp) ? "?" : "")
-                  .Append(" Value) : ").Append(unionName).AppendLine(";");
+                  .Append(ArmValueType(resp, typeNames))
+                  .Append(" Value) : ").Append(unionName).Append('(').Append(status).AppendLine(");");
             }
             else
-                sb.Append("    public sealed record ").Append(caseName).Append(" : ").Append(unionName).AppendLine(";");
+                sb.Append("    public sealed record ").Append(caseName).Append("() : ").Append(unionName).Append('(').Append(status).AppendLine(");");
         }
         // The catch-all case keeps its two positional members, so code that builds or deconstructs
         // it keeps compiling; the JSON is a member next to them (#195, ADR 0020).
-        sb.Append("    public sealed record Unexpected(int Status, string Body) : ").AppendLine(unionName);
+        sb.Append("    public sealed record Unexpected(int Status, string Body) : ").Append(unionName).AppendLine("(Status, Body)");
         sb.AppendLine("    {");
         sb.AppendLine("        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>");
         sb.AppendLine("        public global::System.Text.Json.JsonElement? Json { get; init; }");
@@ -1770,18 +1803,151 @@ internal static class RestClientEmitter
         sb.AppendLine();
         sb.AppendLine("        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));");
         sb.AppendLine("    }");
+        AppendEnsureSuccess(sb, op, typeNames, rootNamespace);
         sb.AppendLine("}").AppendLine();
     }
 
-    private static string BuildReturnType(RestOperation op, TypeNameResolver typeNames, RestResource? resource = null)
+    /// <summary>
+    /// <c>EnsureSuccess()</c> of a result (#297): the success arm's value, or nothing where it has
+    /// no body; the <c>ApiException</c> of every other arm, <c>Unexpected</c> also for a 2xx. A file
+    /// in an arm it throws for is disposed: only the exception could reach it. None where
+    /// <see cref="SuccessValueType"/> says so.
+    /// </summary>
+    private static void AppendEnsureSuccess(StringBuilder sb, RestOperation op, TypeNameResolver typeNames, string rootNamespace)
     {
-        if (HasStatusResult(op) && resource is not null)
-            return $"global::System.Threading.Tasks.Task<{BuildUnionTypeName(resource, op)}>";
-        var primary = op.Responses.FirstOrDefault();
-        if (primary is null || primary.BodyTypes.Count == 0)
-            return "global::System.Threading.Tasks.Task";
-        return $"global::System.Threading.Tasks.Task<{BodyValueType(primary, typeNames)}>";
+        if (SuccessValueType(op, typeNames) is not { } value)
+            return;
+        var successes = op.Responses.Where(IsSuccess).ToList();
+        var caseNames = successes.Select(s => StatusCodeToCaseName(s.StatusCode)).ToList();
+        sb.AppendLine();
+        if (successes is [var success])
+        {
+            sb.Append("    /// <summary>The body of the <see cref=\"").Append(caseNames[0]).Append("\"/> arm")
+              .Append(success.TakesAnySuccessStatus ? ", which takes every 2xx status" : "")
+              .AppendLine(". Every other arm throws its exception, <see cref=\"Unexpected\"/> also for a 2xx status.</summary>");
+        }
+        else
+        {
+            // Several success arms with the same body (option F of the addendum): which of them
+            // arrived is not returned.
+            sb.Append("    /// <summary>The body of the ").Append(string.Join(" or ", caseNames.Select(c => $"<see cref=\"{c}\"/>")))
+              .Append(" arm, which all have ").Append(value == "" ? "no body" : "the same body")
+              .Append(". Which of them arrived is not returned: switch on the arm for that. Every other arm throws its exception, ")
+              .AppendLine("<see cref=\"Unexpected\"/> also for a 2xx status.</summary>");
+        }
+        sb.Append("    /// <exception cref=\"global::").Append(rootNamespace).AppendLine(".ApiException\">The response is not the success of the operation.</exception>");
+        sb.Append("    public ").Append(value == "" ? "void" : value).AppendLine(" EnsureSuccess()");
+        sb.AppendLine("    {");
+        if (value == "")
+        {
+            sb.Append("        if (this is ").Append(string.Join(" or ", caseNames)).AppendLine(")");
+            sb.AppendLine("            return;");
+        }
+        else
+        {
+            // A pattern variable of an if is in scope after it: each has a name of its own.
+            for (var i = 0; i < caseNames.Count; i++)
+            {
+                var name = i == 0 ? "success" : "success" + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                sb.Append("        if (this is ").Append(caseNames[i]).Append(' ').Append(name).AppendLine(")");
+                sb.Append("            return ").Append(name).AppendLine(".Value;");
+            }
+        }
+        // An arm that may hold a file: one with a file, and one with a body nobody declares (#267).
+        // A pattern variable of an if is in scope after it: each has a name of its own.
+        var files = op.Responses.Where(r => !successes.Contains(r) && (IsBinary(r) || ReadsUntyped(r))).ToList();
+        for (var i = 0; i < files.Count; i++)
+        {
+            var file = files.Count == 1 ? "file" : "file" + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            sb.Append("        if (this is ").Append(StatusCodeToCaseName(files[i].StatusCode)).Append(" { Value: global::System.IDisposable ").Append(file).AppendLine(" })")
+              .Append("            ").Append(file).AppendLine(".Dispose();");
+        }
+        sb.AppendLine("        throw NotSuccess();");
+        sb.AppendLine("    }");
     }
+
+    /// <summary>
+    /// Why a result has no <c>EnsureSuccess()</c> (#297), as the XML comment of the result, so the
+    /// caller sees it where the method is missing. Null where the result has the method.
+    /// </summary>
+    private static string? WhyNoEnsureSuccess(RestOperation op)
+    {
+        var successes = op.Responses.Where(IsSuccess).ToList();
+        return successes switch
+        {
+            [] => "the operation declares no success arm",
+            [var one] when FormsOf(one) is not null => "its success arm has several forms of body, and C# has no one type for them",
+            [_] => null,
+            _ when successes.Any(s => FormsOf(s) is not null) => "a success arm has several forms of body, and C# has no one type for them",
+            [var first, ..] when successes.All(s => SameBody(s, first)) => null,
+            _ => "its success arms do not all carry the same body (type, nullability, or a body at all), and C# has no one type for them",
+        };
+    }
+
+    /// <summary>
+    /// Whether two success arms carry the same body (#297, option F): the same C# type, the same
+    /// nullability and optionality, both a file or both read untyped, or both none. Only then can
+    /// <c>EnsureSuccess()</c> return the body of either.
+    /// </summary>
+    private static bool SameBody(RestResponse a, RestResponse b)
+    {
+        var names = new TypeNameResolver([]);
+        return (a.BodyTypes.Count == 0) == (b.BodyTypes.Count == 0)
+            && a.IsBodyOptional == b.IsBodyOptional
+            && a.IsBodyNullable == b.IsBodyNullable
+            && IsBinary(a) == IsBinary(b)
+            && ReadsUntyped(a) == ReadsUntyped(b)
+            && a.BodyTypes.Select(t => CSharpTypeRenderer.Render(t, names)).SequenceEqual(b.BodyTypes.Select(t => CSharpTypeRenderer.Render(t, names)));
+    }
+
+    /// <summary>
+    /// The test for every 2xx status of an action that says nothing about its success (ADR 0040,
+    /// 7): any 2xx but those the operation declares as arms of their own.
+    /// </summary>
+    private static string AnySuccess(RestOperation op, RestResponse arm, string response)
+        => $"(int){response}.StatusCode is >= 200 and < 300"
+            + string.Concat(op.Responses.Where(r => r != arm && IsSuccess(r)).Select(r => $" && (int){response}.StatusCode != {r.StatusCode}"));
+
+    /// <summary>Every method returns the result of its operation (ADR 0040, addendum of #297).</summary>
+    private static string BuildReturnType(RestOperation op, RestResource resource)
+        => $"global::System.Threading.Tasks.Task<{BuildUnionTypeName(resource, op)}>";
+
+    /// <summary>
+    /// What <c>EnsureSuccess()</c> returns (#297): the type of the success arm's value, <c>""</c>
+    /// where the arm has no body, and null where the result has no <c>EnsureSuccess()</c>. It has
+    /// one where the operation has exactly one success arm, a 2xx it declares, or every 2xx of an
+    /// action that says nothing about its success (ADR 0040, 7), and that arm has one value; and
+    /// where it has several success arms that all carry the same body, or all none (option F of
+    /// the addendum). Not where it has no success arm, success arms with different bodies, or one
+    /// with several forms (#269): C# has no union of their bodies, and a method added later breaks
+    /// nothing, while one changed later would. See <see cref="WhyNoEnsureSuccess"/>.
+    /// </summary>
+    private static string? SuccessValueType(RestOperation op, TypeNameResolver typeNames)
+    {
+        if (WhyNoEnsureSuccess(op) is not null)
+            return null;
+        var success = op.Responses.First(IsSuccess);
+        return success.BodyTypes.Count == 0 ? "" : ArmValueType(success, typeNames);
+    }
+
+    /// <summary>
+    /// A success arm whose one JSON body has to be there: the method reads it from the stream, not
+    /// from the text (#297). Not a string, which may be text (#232), nor a body that may be absent
+    /// or null, which the text says (ADR 0017, #246).
+    /// </summary>
+    private static bool ReadsFromStream(RestResponse resp)
+        => IsSuccess(resp) && !resp.TakesAnySuccessStatus && resp.BodyTypes.Count == 1 && FormsOf(resp) is null
+            && !IsBinary(resp) && !ReadsUntyped(resp) && !resp.IsBodyOptional && !resp.IsBodyNullable && !IsStringArm(resp);
+
+    /// <summary>A success arm: a 2xx status. The catch-all arm is none, whatever its status.</summary>
+    private static bool IsSuccess(RestResponse response) => response.StatusCode is >= 200 and < 300;
+
+    /// <summary>
+    /// The type of an arm's <c>Value</c>. An error arm's value is nullable (ADR 0027): the response
+    /// may not carry the JSON. So is a body read by its content type (#267), which may be none.
+    /// </summary>
+    private static string ArmValueType(RestResponse resp, TypeNameResolver typeNames)
+        => BodyTypeExpression(resp, typeNames) + (resp.IsBodyOptional || resp.IsBodyNullable || IsLenientErrorArm(resp) || ReadsUntyped(resp) ? "?" : "");
 
     /// <summary>
     /// The body's type. Several merged bodies (ADR 0017) have no common C# type, so they fall
@@ -1870,10 +2036,6 @@ internal static class RestClientEmitter
             NamedTypeRef named => IsEnumType(named, model),
             _ => false,
         };
-
-    /// <summary>The body's type as a value: nullable when the body is optional, or may be null (#246).</summary>
-    private static string BodyValueType(RestResponse response, TypeNameResolver typeNames)
-        => BodyTypeExpression(response, typeNames) + (response.IsBodyOptional || response.IsBodyNullable ? "?" : "");
 
     private static string BuildParameterList(RestOperation op, TypeNameResolver typeNames, RestResource resource)
     {

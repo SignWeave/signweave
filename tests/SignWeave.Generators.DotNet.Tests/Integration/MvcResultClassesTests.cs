@@ -143,19 +143,20 @@ public sealed class MvcResultClassesTests
     {
         var client = Client.Value;
 
-        Assert.DoesNotContain("ObjectResult", client.RestClients);
-        Assert.DoesNotContain("NoContentResult", client.RestClients);
+        // As a word: the result of an operation Results.Object is ResultsObjectResult.
+        Assert.DoesNotMatch(@"\bObjectResult\b", client.RestClients);
+        Assert.DoesNotMatch(@"\bNoContentResult\b", client.RestClients);
         Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW4002");
         // The classes with a value say nothing about it; an annotation for their status does
         // (Made), one for another status does not (MissingItem).
         Assert.Equal(
             ["Results.Bad", "Results.Item", "Results.Json", "Results.MissingItem", "Results.Object", "Results.Taken"],
             client.Diagnostics.Where(d => d.Code == "SW2006").Select(d => d.Subject).Order(StringComparer.Ordinal));
-        Assert.Contains("Task GoneAsync(", client.RestClients);
-        Assert.Contains("Task OkAsync(", client.RestClients);
-        Assert.Contains("Task<string[]> MadeAsync(", client.RestClients);
+        Assert.Equal("void", client.Success("ResultsGoneResult"));
+        Assert.Equal("void", client.Success("ResultsOkResult"));
+        Assert.Equal("string[]", client.Success("ResultsMadeResult"));
         // An error status under [ApiController] has the ProblemDetails the framework writes.
-        Assert.Contains("public sealed record NotFound(ProblemDetails? Value) : ResultsMissingResult;", client.RestClients);
+        Assert.Contains("public sealed record NotFound(global::Backend.Client.Contracts.ProblemDetails? Value) : ResultsMissingResult(404);", client.RestClients);
     }
 
     [Theory]
@@ -188,9 +189,12 @@ public sealed class MvcResultClassesTests
         var client = Client.Value;
 
         Assert.Contains("Task<ResultsRemovedResult> RemovedAsync(", client.RestClients);
-        Assert.Contains("public sealed record NotFound(ProblemDetails? Value) : ResultsRemovedResult;", client.RestClients);
+        Assert.Contains("public sealed record NotFound(global::Backend.Client.Contracts.ProblemDetails? Value) : ResultsRemovedResult(404);", client.RestClients);
         Assert.Contains("Task<ResultsRefusedResult> RefusedAsync(", client.RestClients);
         Assert.Contains("Task<PlainResultsRemovedResult> RemovedAsync(", client.RestClients);
+        // No success arm, so nothing for EnsureSuccess() to return (#297).
+        Assert.Null(client.Success("ResultsRemovedResult"));
+        Assert.Null(client.Success("ResultsRefusedResult"));
     }
 
     [Theory]

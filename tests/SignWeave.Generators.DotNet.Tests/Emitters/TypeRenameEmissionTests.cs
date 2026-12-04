@@ -46,7 +46,7 @@ public sealed class TypeRenameEmissionTests
     {
         var rest = Generate("Rest/RestClients.cs");
 
-        Assert.Contains("global::System.Threading.Tasks.Task<BPage<BItem>> GetAsync(", rest);
+        Assert.Contains("public global::Test.Generated.Contracts.BPage<global::Test.Generated.Contracts.BItem> EnsureSuccess()", rest);
         Assert.Contains("PutAsync(BShape body,", rest);
         Assert.DoesNotContain("Page<Item>", rest);
     }
@@ -85,7 +85,7 @@ public sealed class TypeRenameEmissionTests
         Assert.DoesNotContain("enum Rank", contracts);
         Assert.DoesNotContain("TsRank", contracts);
 
-        Assert.Contains("global::System.Threading.Tasks.Task<PlayerProfile> GetAsync(", rest);
+        Assert.Contains("public global::Test.Generated.Contracts.PlayerProfile EnsureSuccess()", rest);
     }
 
     private const string RenamedBackendSource = """

@@ -62,7 +62,7 @@ public sealed class StringResponseTests
         });
         return (
             files.Single(f => f.RelativePath == "Rest/RestClients.cs").Contents,
-            GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Internal/GlobalUsings.cs")));
+            GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs" or "Internal/GlobalUsings.cs")));
     }
 
     [Fact]
@@ -70,13 +70,12 @@ public sealed class StringResponseTests
     {
         var source = Client.Value.Source;
 
-        // A single response.
-        Assert.Contains("return ReadString(response, __body, _json, nullable: false)!;", source);
-        // Every success arm of a result, and an optional body when the response has text.
+        // Every success arm of a result, the only one included, and an optional body when the response has text.
+        Assert.Contains("200 => new NamesOneResult.Ok(ReadString(response, __body, _json, nullable: false)!),", source);
         Assert.Contains("200 => new NamesArmsResult.Ok(ReadString(response, __body, _json, nullable: false)!),", source);
         Assert.Contains("201 => new NamesArmsResult.Created(ReadString(response, __body, _json, nullable: false)!),", source);
         Assert.Contains("200 => new NamesMaybeResult.Ok(string.IsNullOrEmpty(__body) ? null : ReadString(response, __body, _json, nullable: false)!),", source);
-        Assert.Contains("return string.IsNullOrEmpty(__body) ? null : ReadString(response, __body, _json, nullable: false)!;", source);
+        Assert.Contains("200 => new NamesMaybeOneResult.Ok(string.IsNullOrEmpty(__body) ? null : ReadString(response, __body, _json, nullable: false)!),", source);
     }
 
     [Fact]
@@ -92,8 +91,10 @@ public sealed class StringResponseTests
     {
         var source = Client.Value.Source;
 
+        // A success body that has to be there is read from the stream (#297).
         Assert.Contains("DeserializeAsync<string[]>(", source);
         Assert.Contains("DeserializeAsync<global::System.Guid?>(", source);
+        Assert.DoesNotContain("ReadJson<string>(", source);
         Assert.DoesNotContain("DeserializeAsync<string>(", source);
     }
 
@@ -110,8 +111,9 @@ public sealed class StringResponseTests
     {
         var type = Client.Value.Assembly.GetType("MyApp.Client.Rest.NamesClient", throwOnError: true)!;
         using var http = new HttpClient(new Answer(contentType, text, encoding: encoding)) { BaseAddress = new Uri("http://localhost/") };
-        var task = (Task<string>)type.GetMethod("OneAsync")!.Invoke(Activator.CreateInstance(type, http, null), [CancellationToken.None])!;
-        return await task;
+        var task = (Task)type.GetMethod("OneAsync")!.Invoke(Activator.CreateInstance(type, http, null), [CancellationToken.None])!;
+        await task;
+        return GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task));
     }
 
     [Theory]

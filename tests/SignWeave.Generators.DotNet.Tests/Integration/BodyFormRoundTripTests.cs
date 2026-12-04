@@ -104,7 +104,7 @@ public sealed class BodyFormRoundTripTests
         await using var backend = await InlineBackend.HostAsync(Backend);
 
         Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW2004" && d.Subject == "Forms.Get");
-        Assert.Contains("public sealed record Ok(int[]? Int32List = null, Shelf? Shelf = null, Crate? Crate = null) : FormsGetResult;", client.RestClients);
+        Assert.Contains("public sealed record Ok(int[]? Int32List = null, global::Backend.Client.Contracts.Shelf? Shelf = null, global::Backend.Client.Contracts.Crate? Crate = null) : FormsGetResult(200);", client.RestClients);
         Assert.Equal("GET /api/forms/1 → Ok { Int32List = , Shelf = Shelf { Label = top }, Crate =  }", await client.CallAsync(backend, "FormsClient", "GetAsync", 1));
         Assert.Equal("GET /api/forms/2 → Ok { Int32List = , Shelf = , Crate = Crate { Count = 3 } }", await client.CallAsync(backend, "FormsClient", "GetAsync", 2));
         var (_, list) = await client.ResultAsync(backend, "FormsClient", "GetAsync", 3);
@@ -144,7 +144,7 @@ public sealed class BodyFormRoundTripTests
         Assert.EndsWith(
             "Rack has the derived type RackPlus, which may carry any member. Bin has the derived type BinPlus, which may carry any member.",
             Assert.Single(client.Diagnostics, d => d.Code == "SW2004" && d.Subject == "Forms.Derived").Message, StringComparison.Ordinal);
-        Assert.Contains("public sealed record Ok(global::System.Text.Json.JsonElement Value) : FormsDerivedResult;", client.RestClients);
+        Assert.Contains("public sealed record Ok(global::System.Text.Json.JsonElement Value) : FormsDerivedResult(200);", client.RestClients);
         var (_, result) = await client.ResultAsync(backend, "FormsClient", "DerivedAsync", 2);
         Assert.Equal("""{"label":"top","count":3}""", ((System.Text.Json.JsonElement)result!.GetType().GetProperty("Value")!.GetValue(result)!).GetRawText());
     }

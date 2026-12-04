@@ -63,6 +63,7 @@ public sealed class BoundControllerPropertyTests
         Assert.All(warnings, w => Assert.Contains("no parameter", w.Message));
         Assert.Contains("'Tenant'", warnings.Single(w => w.Subject == "Tenant.Tenant").Message);
         // Not modelled: the method has no parameter and one arm.
-        Assert.Contains("Task<string[]> PingAsync(global::System.Threading.CancellationToken ct = default);", client.RestClients);
+        Assert.Contains("PingAsync(global::System.Threading.CancellationToken ct = default);", client.RestClients);
+        Assert.Equal("string[]", client.Success("TenantPingResult"));
     }
 }

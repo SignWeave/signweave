@@ -1,3 +1,4 @@
+using SignWeave.Generators.DotNet.Tests.Fixtures;
 using System.Reflection;
 using System.Text;
 using SignWeave.Tests.Backends;
@@ -37,7 +38,7 @@ public sealed class OperationUrlRoundTripTests
             {
                 var task = (Task)links.GetMethod(action + "Async")!.Invoke(client, [.. callArguments, CancellationToken.None])!;
                 await task;
-                return string.Join(",", (string[])task.GetType().GetProperty("Result")!.GetValue(task)!);
+                return string.Join(",", (string[])GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task))!);
             });
             Uri? url = null;
             var fetched = await Describe(async () =>

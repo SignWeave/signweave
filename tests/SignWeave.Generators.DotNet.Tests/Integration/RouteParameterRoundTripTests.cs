@@ -50,7 +50,7 @@ public sealed class RouteParameterRoundTripTests
             RootNamespace = "MyApp.Client",
             EmitBanner = false,
         });
-        return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs"));
+        return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs"));
     }
 
     private sealed class Recorder : HttpMessageHandler

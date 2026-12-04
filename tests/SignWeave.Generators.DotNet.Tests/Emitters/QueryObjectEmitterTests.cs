@@ -18,9 +18,9 @@ public sealed class QueryObjectEmitterTests
     [Fact]
     public void The_Object_Is_One_Parameter_Of_The_Method()
     {
-        Assert.Contains("Task<string[]> ItemsAsync(ItemFilter filter, global::System.Threading.CancellationToken ct = default);", Client.Value);
-        Assert.Contains("Task<string[]> OptionalAsync(Paging? paging = null, global::System.Threading.CancellationToken ct = default);", Client.Value);
-        Assert.Contains("Task<string[]> MixedAsync(Paging paging, int? page = null, string? text = null, global::System.Threading.CancellationToken ct = default);", Client.Value);
+        Assert.Contains("> ItemsAsync(ItemFilter filter, global::System.Threading.CancellationToken ct = default);", Client.Value);
+        Assert.Contains("> OptionalAsync(Paging? paging = null, global::System.Threading.CancellationToken ct = default);", Client.Value);
+        Assert.Contains("> MixedAsync(Paging paging, int? page = null, string? text = null, global::System.Threading.CancellationToken ct = default);", Client.Value);
     }
 
     [Fact]

@@ -43,29 +43,59 @@ public sealed class TextResponseNetStandardTests : IDisposable
             .Single(path => path.Contains("netstandard2.0", StringComparison.Ordinal) && path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
         // From bytes, so that the file is not held and the folder can be deleted. The type by
         // its name: the assembly's other types need packages this test does not load.
-        var client = Assembly.Load(File.ReadAllBytes(built)).GetType("Backend.Client.Rest.TextClient", throwOnError: true)!;
+        var assembly = Assembly.Load(File.ReadAllBytes(built));
+        var client = assembly.GetType("Backend.Client.Rest.TextClient", throwOnError: true)!;
 
         await using var backend = await InlineBackend.HostAsync(InlineBackends.TextResponses);
 
-        async Task<object?> CallAsync(string method, string? accept, params object?[] arguments)
+        using var http = new HttpClient(backend.CreateHandler()) { BaseAddress = new Uri("http://localhost/") };
+
+        Task StartAsync(string method, params object?[] arguments)
+            => (Task)client.GetMethod(method)!.Invoke(Activator.CreateInstance(client, http, null), [.. arguments, CancellationToken.None])!;
+
+        // For one arm, what EnsureSuccess() returns (#297); otherwise the result.
+        async Task<object?> CallAsync(string method, params object?[] arguments)
         {
-            using var http = new HttpClient(backend.CreateHandler()) { BaseAddress = new Uri("http://localhost/") };
-            if (accept is not null)
-                http.DefaultRequestHeaders.Add("Accept", accept);
-            var task = (Task)client.GetMethod(method)!.Invoke(Activator.CreateInstance(client, http, null), [.. arguments, CancellationToken.None])!;
+            var task = StartAsync(method, arguments);
             await task;
-            return task.GetType().GetProperty("Result")!.GetValue(task);
+            return Fixtures.GeneratedResults.OfOneArm(Fixtures.GeneratedResults.ResultOf(task));
         }
 
         foreach (var accept in new[] { null, "application/json" })
         {
-            Assert.Equal("plain", await CallAsync("PlainAsync", accept));
-            Assert.Equal("123", await CallAsync("DigitsAsync", accept));
-            Assert.Equal("\"q\"", await CallAsync("QuotedAsync", accept));
-            Assert.Equal("typed", await CallAsync("TypedAsync", accept));
-            Assert.Equal("grüße", await CallAsync("LatinAsync", accept));
-            Assert.Equal("Ok { Value = found }", (await CallAsync("FoundAsync", accept, 1))!.ToString());
-            Assert.Equal("BadRequest { Value = refused }", (await CallAsync("RefusedAsync", accept))!.ToString());
+            http.DefaultRequestHeaders.Accept.Clear();
+            if (accept is not null)
+                http.DefaultRequestHeaders.Add("Accept", accept);
+            Assert.Equal("plain", await CallAsync("PlainAsync"));
+            Assert.Equal("123", await CallAsync("DigitsAsync"));
+            Assert.Equal("\"q\"", await CallAsync("QuotedAsync"));
+            Assert.Equal("typed", await CallAsync("TypedAsync"));
+            Assert.Equal("grüße", await CallAsync("LatinAsync"));
+            Assert.Equal("Ok { Value = found }", (await CallAsync("FoundAsync", 1))!.ToString());
+            Assert.Equal("BadRequest { Value = refused }", (await CallAsync("RefusedAsync"))!.ToString());
+        }
+
+        // #297 on netstandard2.0: EnsureSuccess() on the task, and the ApiException of an error arm.
+        var extensions = assembly.GetType("Backend.Client.ApiResultExtensions", throwOnError: true)!;
+        var plain = StartAsync("PlainAsync");
+        var onTask = extensions.GetMethods().Single(m => m.Name == "EnsureSuccess" && m.GetParameters()[0].ParameterType == client.GetMethod("PlainAsync")!.ReturnType);
+        var value = (Task)onTask.Invoke(null, [plain])!;
+        await value;
+        Assert.Equal("plain", Fixtures.GeneratedResults.ResultOf(value));
+
+        var refused = Fixtures.GeneratedResults.ResultOf(await Awaited(StartAsync("RefusedAsync")))!;
+        var exception = (HttpRequestException)refused.GetType().GetMethod("ToException")!.Invoke(refused, null)!;
+        Assert.Equal("ApiException", exception.GetType().Name);
+        Assert.Equal(400, exception.GetType().GetProperty("Status")!.GetValue(exception));
+        // The text as it arrived: under the Accept header of the last round, a JSON string.
+        Assert.Equal("\"refused\"", exception.GetType().GetProperty("Body")!.GetValue(exception));
+        // The constructor that takes the status is not in netstandard2.0: a build for it leaves StatusCode empty.
+        Assert.Null(exception.StatusCode);
+
+        static async Task<Task> Awaited(Task task)
+        {
+            await task;
+            return task;
         }
     }
 

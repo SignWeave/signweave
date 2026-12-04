@@ -66,7 +66,7 @@ public sealed class EnumRouteConstraintRoundTripTests : IAsyncLifetime
         await task;
 
         Assert.Equal(url, _lastUrl);
-        Assert.Equal(["Green"], (string[])task.GetType().GetProperty("Result")!.GetValue(task)!);
+        Assert.Equal(["Green"], (string[])GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task))!);
     }
 
     private sealed class Recorder(EnumRouteConstraintRoundTripTests test, HttpMessageHandler inner) : DelegatingHandler(inner)
@@ -114,6 +114,6 @@ public sealed class EnumRouteConstraintRoundTripTests : IAsyncLifetime
             RootNamespace = "IntegerEnumEcho.Client",
             EmitBanner = false,
         });
-        return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Internal/GlobalUsings.cs"));
+        return GeneratedCodeCompiler.Compile(files.Where(f => f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs" or "Internal/GlobalUsings.cs"));
     }
 }

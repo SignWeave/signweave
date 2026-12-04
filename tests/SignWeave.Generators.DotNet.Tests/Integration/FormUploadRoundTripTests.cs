@@ -14,7 +14,7 @@ namespace SignWeave.Generators.DotNet.Tests.Integration;
 public sealed class FormUploadRoundTripTests
 {
     private static readonly Lazy<Assembly> Client = new(() => GeneratedCodeCompiler.Compile(Generate().Where(f => f.RelativePath.EndsWith(".cs", StringComparison.Ordinal)
-        && f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "Forms.cs")));
+        && f.RelativePath is "Contracts.cs" or "Rest/RestClients.cs" or "ApiResult.cs" or "Forms.cs")));
 
     private static IReadOnlyList<EmittedFile> Generate()
     {
@@ -86,7 +86,7 @@ public sealed class FormUploadRoundTripTests
             var disposition = part.Headers.ContentDisposition!;
             parts.Add((disposition.Name!.Trim('"'), disposition.FileName?.Trim('"'), part.Headers.ContentType?.MediaType, await part.ReadAsStringAsync()));
         }
-        return ((int)task.GetType().GetProperty("Result")!.GetValue(task)!, parts);
+        return ((int)GeneratedResults.OfOneArm(GeneratedResults.ResultOf(task))!, parts);
     }
 
     [Fact]

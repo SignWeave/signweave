@@ -80,8 +80,8 @@ public sealed class TwoAnnotationsRoundTripTests
         var client = Client.Value;
 
         Assert.DoesNotContain(client.Diagnostics, d => d.Code == "SW2004");
-        Assert.Contains("public sealed record BadRequest(Other? Other = null, string? String = null) : TwiceErrorResult;", client.RestClients, StringComparison.Ordinal);
-        Assert.Contains("public sealed record Ok(Shelf? Shelf = null, Crate? Crate = null) : TwiceSuccessResult;", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record BadRequest(global::Backend.Client.Contracts.Other? Other = null, string? String = null) : TwiceErrorResult(400);", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record Ok(global::Backend.Client.Contracts.Shelf? Shelf = null, global::Backend.Client.Contracts.Crate? Crate = null) : TwiceSuccessResult(200);", client.RestClients, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public sealed class TwoAnnotationsRoundTripTests
         var client = Client.Value;
         await using var backend = await InlineBackend.HostAsync(Backend);
 
-        Assert.Contains("public sealed record BadRequest(Other? Other = null, string? String = null) : TwiceOwnResult;", client.RestClients, StringComparison.Ordinal);
+        Assert.Contains("public sealed record BadRequest(global::Backend.Client.Contracts.Other? Other = null, string? String = null) : TwiceOwnResult(400);", client.RestClients, StringComparison.Ordinal);
         Assert.Equal("GET /api/twice/own/2 → BadRequest { Other = Other { Code = own }, String =  }", await client.CallAsync(backend, "TwiceClient", "OwnAsync", 2));
     }
 }
