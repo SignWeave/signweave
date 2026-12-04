@@ -102,6 +102,13 @@ internal sealed class TypeRegistry
     public HashSet<(string Record, string Field)> TextDemanded { get; } = [];
 
     /// <summary>
+    /// The enums with a <c>[TypeConverter]</c> of their own, each with the converter's name
+    /// (#311). Model binding reads such an enum through the converter, which may read neither
+    /// the member name nor the number a client sends (<see cref="EnumTextCheck"/>).
+    /// </summary>
+    public Dictionary<TypeId, string> EnumTypeConverters { get; } = [];
+
+    /// <summary>
     /// The form fields that are optional only because form binding leaves a missing value at its
     /// default (#262), each with the DTO it comes from. Such a field is required after all where
     /// the DTO is a JSON body as well; <see cref="TypeDirectionAnalysis"/> decides it.

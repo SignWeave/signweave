@@ -967,12 +967,18 @@ internal static class RestClientEmitter
         var nullable = p.IsNullable || !p.IsRequired;
         var unwrapped = nullable ? UrlValue.Unwrap(parameter, p.Type, model) : parameter;
         // A member name does not match a placeholder whose constraints only the enum's numbers
-        // pass ({status:int}), so there an enum is written by its number (#163). Everywhere else
-        // it is written by its name, which also passes a constraint no number does ({status:alpha}).
-        var text = p.Type is NamedTypeRef named && UrlValue.EnumMembers(named, model) is { } members
-                && RouteConstraints.EnumForm(slot.Part, members) == RouteValueForm.Number
-            ? UrlValue.EnumNumber(unwrapped)
-            : UrlValue.Text(unwrapped, p.Type, model);
+        // pass ({status:int}), so there an enum is written by its number (#163). A constraint no
+        // number passes ({status:alpha}) takes the name. Everywhere else the value is written as
+        // in a query: by its name, or by its number where two names differ only in case (#311).
+        var form = p.Type is NamedTypeRef named && UrlValue.EnumMembers(named, model) is { } members
+            ? RouteConstraints.EnumForm(slot.Part, members)
+            : RouteValueForm.Either;
+        var text = form switch
+        {
+            RouteValueForm.Number => UrlValue.EnumNumber(unwrapped),
+            RouteValueForm.Name => UrlValue.EnumName(unwrapped),
+            _ => UrlValue.Text(unwrapped, p.Type, model),
+        };
         var name = "\"" + p.Name + "\"";
 
         if (slot.Part.IsCatchAll)

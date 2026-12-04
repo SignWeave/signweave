@@ -50,7 +50,11 @@ internal static class TypeGraphWalker
                 case TypeKind.Enum:
                     var enumDef = BuildEnum(current, id, serialization, enumConverters, filter, own);
                     if (enumDef is not null)
+                    {
                         registry.Register(enumDef);
+                        if (OwnEnumConverter(current) is { } converter)
+                            registry.EnumTypeConverters[id] = converter;
+                    }
                     break;
 
                 case TypeKind.Class or TypeKind.Struct when current.IsRecord || current.TypeKind is TypeKind.Class or TypeKind.Struct:
@@ -699,6 +703,23 @@ internal static class TypeGraphWalker
         };
     }
 
+    /// <summary>
+    /// The type converter of an enum's own <c>[TypeConverter]</c>, or null (#311). Model binding
+    /// reads a query, form, route or header value of the enum through it. The framework's
+    /// <c>EnumConverter</c> reads the member name and the number, as without the attribute.
+    /// </summary>
+    private static string? OwnEnumConverter(INamedTypeSymbol enumSymbol)
+    {
+        var attribute = enumSymbol.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "System.ComponentModel.TypeConverterAttribute");
+        var converter = attribute?.ConstructorArguments.FirstOrDefault().Value switch
+        {
+            ITypeSymbol type => type.ToDisplayString(),
+            string name => name.Split(',')[0].Trim(),
+            _ => null,
+        };
+        return converter is null or "System.ComponentModel.EnumConverter" ? null : converter;
+    }
+
     private static EnumType? BuildEnum(
         INamedTypeSymbol enumSymbol, TypeId id, SerializationContext serialization, IReadOnlyDictionary<string, NamingConvention>? enumConverters,
         FilterContext filter, ICollection<SignWeaveDiagnostic>? warnings)
@@ -802,6 +823,25 @@ internal static class TypeGraphWalker
                 DiagnosticCatalog.EnumMemberNotSafeInteger,
                 enumSymbol.ToDisplayString(),
                 WideEnumMessage("the server writes the enum as a JSON number", loss)));
+        }
+
+        // Members whose JSON names are the same, e.g. Mode, mode and MODE under camelCase (#311).
+        if (wireFormat is StringEnumWireFormat)
+        {
+            foreach (var shared in members.GroupBy(m => m.WireName, StringComparer.Ordinal).Where(g => g.Count() > 1))
+            {
+                var names = shared.Select(m => $"'{m.Name}'").ToList();
+                warnings?.Add(new SignWeaveDiagnostic(
+                    DiagnosticCatalog.EnumMembersShareJsonName,
+                    enumSymbol.ToDisplayString(),
+                    $"{string.Join(", ", names.SkipLast(1))} and {names[^1]} have the same JSON name '{shared.Key}'. "
+                    + $"In JSON neither the server nor a client can tell them apart: each reads '{shared.Key}' as one member. "
+                    + (enumType.HasNamesDifferingOnlyInCase()
+                        ? $"In a path, a query, a header and a form the typescript, vue and react clients send the number of {names[0]} for '{shared.Key}'; "
+                          + "the dotnet client sends the number of the member it holds."
+                        : $"In a path, a query, a header and a form the typescript, vue and react clients send the name {names[0]} for '{shared.Key}'; "
+                          + "the dotnet client sends the name of the member it holds.")));
+            }
         }
 
         return enumType;

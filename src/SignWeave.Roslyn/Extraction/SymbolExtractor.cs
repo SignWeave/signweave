@@ -304,6 +304,9 @@ public static class SymbolExtractor
             dotNet: filter.Adapter == SignWeave.Config.Adapters.DotNet, warnings);
         restBySource = restBySource.Zip(textChecked, (r, resource) => (r.SourceName, Resource: resource)).ToList();
 
+        // An enum that model binding reads through a type converter of its own (#311).
+        EnumTextCheck.Report(registry, restBySource.Select(r => r.Resource), warnings);
+
         // A client without any operation is legitimate for a backend that loads cleanly, but it is
         // most often the wrong project or patterns that match nothing; it is said, not passed over (#260).
         if (restBySource.Count == 0 && hubsBySource.Count == 0)

@@ -7,6 +7,123 @@ namespace SignWeave.Tests.Backends;
 /// </summary>
 internal static class InlineBackends
 {
+    /// <summary>
+    /// #311: enums at every place model binding reads them, under a <c>JsonStringEnumConverter</c>
+    /// with a naming policy: a member with <c>[EnumMember]</c>, which System.Text.Json does not
+    /// read, one with <c>[JsonStringEnumMemberName]</c>, names the policy changes, a <c>[Flags]</c>
+    /// enum, and an enum whose own type converter reads only <c>L</c> and <c>D</c>.
+    /// </summary>
+    public const string EnumBinding = """
+        using System.ComponentModel;
+        using System.Globalization;
+        using System.Runtime.Serialization;
+        using System.Text.Json;
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public enum Level { [EnumMember(Value = "lo")] Low = 1, High = 2 }
+        public enum Speed { [JsonStringEnumMemberName("x-fast")] Fast, Slow }
+        public enum Kind { NextDay, PickUp }
+        [Flags] public enum Access { None = 0, Read = 1, Write = 2 }
+        public sealed class ShadeConverter : EnumConverter
+        {
+            public ShadeConverter() : base(typeof(Shade)) { }
+            public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value)
+                => value switch { "L" => Shade.Light, "D" => Shade.Dark, _ => throw new FormatException() };
+        }
+        [TypeConverter(typeof(ShadeConverter))] public enum Shade { Light, Dark }
+
+        public sealed class All
+        {
+            public Level L { get; set; }
+            public Speed S { get; set; }
+            public Kind K { get; set; }
+            public Access A { get; set; }
+            public override string ToString() => $"{L} {S} {K} {A}";
+        }
+        public sealed class Box { public All In { get; set; } = new(); public int N { get; set; } public override string ToString() => $"{In} {N}"; }
+        public sealed class Shaded { public Shade H { get; set; } public List<Shade>? Hs { get; set; } }
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+                => services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.KebabCaseLower)));
+        }
+
+        [ApiController, Route("api/e")]
+        public class EController : ControllerBase
+        {
+            [HttpGet("all")] public All Get() => new() { L = Level.Low, S = Speed.Fast, K = Kind.NextDay, A = Access.Read | Access.Write };
+            [HttpGet("q")] public string[] Q([FromQuery] Level l, [FromQuery] Speed s, [FromQuery] Kind k, [FromQuery] Access a) => [$"{l} {s} {k} {a}"];
+            [HttpGet("o")] public string[] O([FromQuery] All o) => [o.ToString()];
+            [HttpGet("qn")] public string[] QN([FromQuery] Box b) => [b.ToString()];
+            [HttpGet("r/{l}/{s}/{k}/{a}")] public string[] R(Level l, Speed s, Kind k, Access a) => [$"{l} {s} {k} {a}"];
+            [HttpGet("h")] public string[] H([FromHeader] Level l, [FromHeader] Speed s, [FromHeader] Kind k, [FromHeader] Access a) => [$"{l} {s} {k} {a}"];
+            [HttpGet("list")] public string[] L([FromQuery] List<Speed> s, [FromQuery] List<Kind> k) => [$"{string.Join(",", s)} {string.Join(",", k)}"];
+            [HttpGet("dict")] public string[] D([FromQuery] Dictionary<Speed, Kind> m) => [string.Join(",", m.Select(e => $"{e.Key}={e.Value}"))];
+            [HttpPost("f")] public string[] F([FromForm] Level l, [FromForm] Speed s, [FromForm] Kind k, [FromForm] Access a) => [$"{l} {s} {k} {a}"];
+            [HttpPost("fo")] public string[] FO([FromForm] All o) => [o.ToString()];
+            [HttpPost("fn")] public string[] FN([FromForm] Box b) => [b.ToString()];
+            [HttpPost("fd")] public string[] FD([FromForm] Dictionary<Speed, Kind> m) => [string.Join(",", m.Select(e => $"{e.Key}={e.Value}"))];
+            [HttpGet("shade")] public string[] QShade([FromQuery] Shade h) => [$"{h}"];
+            [HttpPost("shade")] public string[] FShade([FromForm] Shaded s) => [$"{s.H}"];
+        }
+        """;
+
+    /// <summary>
+    /// #311: an enum whose member names differ only in case. Model binding reads a name without
+    /// regard to case and takes the first match, so the clients send the number. The JSON names
+    /// stay apart: a string converter without a naming policy. Each action answers the number
+    /// and the name it got.
+    /// </summary>
+    public const string CaseNames = """
+        using System.Globalization;
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public enum Cs { Mode = 0, mode = 1, MODE = 2 }
+        [Flags] public enum Fc { None = 0, Read = 1, read = 2, Write = 4 }
+        public sealed class Inner { public Cs V { get; set; } }
+        public sealed class Holder
+        {
+            public Cs V { get; set; }
+            public Cs? N { get; set; }
+            public Inner In { get; set; } = new();
+            public List<Cs> L { get; set; } = [];
+            public Fc F { get; set; }
+        }
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+                => services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+        }
+
+        [ApiController, Route("api/cs")]
+        public class CsController : ControllerBase
+        {
+            private static string S(Cs v) => ((int)v).ToString(CultureInfo.InvariantCulture) + ":" + v;
+            private static string S(Cs? v) => v is null ? "null" : S(v.Value);
+            private static string S(Fc v) => ((int)v).ToString(CultureInfo.InvariantCulture);
+            private static string S(Holder h) => $"{S(h.V)} {S(h.N)} {S(h.In.V)} [{string.Join(",", h.L.Select(S))}] {S(h.F)}";
+            [HttpGet("r/{v}")] public string[] R(Cs v) => [S(v)];
+            [HttpGet("a/{v:alpha}")] public string[] A(Cs v) => [S(v)];
+            [HttpGet("q")] public string[] Q([FromQuery] Cs v, [FromQuery] Cs? n, [FromQuery] Fc f) => [$"{S(v)} {S(n)} {S(f)}"];
+            [HttpGet("h")] public string[] H([FromHeader(Name = "X-V")] Cs v) => [S(v)];
+            [HttpGet("o")] public string[] O([FromQuery] Holder o) => [S(o)];
+            [HttpGet("d")] public string[] D([FromQuery] Dictionary<Cs, Cs> m) => [string.Join(",", m.Select(p => S(p.Key) + "=" + S(p.Value)))];
+            [HttpPost("f")] public string[] F([FromForm] Holder o) => [S(o)];
+            [HttpPost("fd")] public string[] FD([FromForm] Dictionary<Cs, Cs> m) => [string.Join(",", m.Select(p => S(p.Key) + "=" + S(p.Value)))];
+            [HttpPost("b")] public Holder B([FromBody] Holder o) => o;
+        }
+        """;
+
     /// <summary>#47: actions and routes a controller has from its base classes.</summary>
     public const string Inheritance = """
         using Microsoft.AspNetCore.Mvc;

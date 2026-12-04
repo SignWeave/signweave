@@ -84,6 +84,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor OwnModelBinder =
         new("SW2023", "A query parameter is read by a model binder of its own; the client cannot know which keys and texts it reads");
 
+    public static readonly DiagnosticDescriptor EnumTypeConverter =
+        new("SW2026", "An enum in a query, form, route or header value has a type converter of its own; the client cannot know which text it reads");
+
     public static readonly DiagnosticDescriptor UndeclaredStatusAnswered =
         new("SW2024", "An action answers a success status it does not declare; the TypeScript client takes it as the catch-all arm");
 
@@ -177,6 +180,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor EnumMemberNotSafeInteger =
         new("SW4006", "An integer enum has a member beyond the integers JavaScript has exactly");
 
+    public static readonly DiagnosticDescriptor EnumMembersShareJsonName =
+        new("SW4009", "Members of a string enum have the same JSON name; JSON cannot tell them apart");
+
     public static readonly DiagnosticDescriptor VariantWithoutDiscriminator =
         new("SW4007", "A polymorphic type lists a derived type without a discriminator; the dotnet client reads such a value as the base");
 
@@ -261,6 +267,7 @@ public static class DiagnosticCatalog
         MinimalApisNotRead,
         BoundControllerProperty,
         OwnModelBinder,
+        EnumTypeConverter,
         UndeclaredStatusAnswered,
         ParameterWithoutSourceOmitted,
         ConventionalRouteNotRead,
@@ -288,6 +295,7 @@ public static class DiagnosticCatalog
         PropertyRenameNotApplied,
         AttributeWithoutEffect,
         EnumMemberNotSafeInteger,
+        EnumMembersShareJsonName,
         UnknownConfigKey,
         IneffectiveConfigKey,
         UnknownTargetName,

@@ -150,3 +150,25 @@ What the clients' HTTP stacks do, measured against a server on a socket (`Header
 - **A custom header makes a cross-origin browser request preflighted:** the backend's CORS policy has to allow the header (`Access-Control-Allow-Headers`). That is the backend's to set; the reference page says so.
 - **Not covered:** `[FromHeader]` on a property of a controller (`SW2022`, ADR 0035); cookies, which no attribute of MVC binds; a text beyond ASCII, which the caller has to encode (what Kestrel makes of a Latin-1 value from `fetch` was not measured; `HttpClient` does not send one).
 - **Tested against a hosted backend:** `HeaderBindingTests` for the binder, `HeaderOnTheWireTests` for `HttpClient` over a socket, `HeaderParameterRoundTripTests` in both generator test projects (the TypeScript one records behind the shipped adapter from a real `Request`), `ModelValidationRoundTripTests` for the arm.
+
+## Addendum (2026-12-04): `[EnumMember]` and enums with a type converter of their own (#311)
+
+#311 reported that the TypeScript family sends an `[EnumMember]` value in a form or a query, which MVC refuses with 400. Measured against a hosted backend (`EnumBindingTests`, `EnumBindingRoundTripTests`), that does not happen:
+
+| What was measured | Result |
+|---|---|
+| JSON of `[EnumMember(Value = "lo")] Low` under a `JsonStringEnumConverter` with a kebab-case policy | `"low"`: System.Text.Json ignores `[EnumMember]` |
+| Model binding of `Low`, `low`, `1` | all three read |
+| Model binding of `lo`, `x-fast` (`[JsonStringEnumMemberName]`), `next-day` (policy) | 400 |
+| TypeScript client, every place model binding reads: path, query, header, query object and object inside it, collection, dictionary key and value, form field, form DTO, object inside a form | the C# member name, which arrives |
+| `.NET` client at the same places | the member name, and the number in a form, which arrives |
+| An enum with `[TypeConverter(typeof(ShadeConverter))]` that reads `L` and `D` | `Dark` and `1` are 400, `D` reads |
+| `enum Cs { Mode = 0, mode = 1, MODE = 2 }`: model binding of `mode` and `MODE` (`CaseNameEnumTests`) | both read as `Mode`: the name is matched without regard to case, and the first member wins. `1` and `2` read right |
+| The same enum before this addendum | TypeScript sent `mode` and the server got `Mode`; .NET sent `mode` in a path, a query and a header, with the same result, and the number in a form, which arrived |
+| The same enum under `JsonStringEnumConverter(JsonNamingPolicy.CamelCase)` or kebab-case | every member has the JSON name `mode`: no client and not the server can tell them apart in JSON |
+
+1. **Nothing changes for `[EnumMember]`.** The wire name a client holds is never that text, and the lookup of this ADR already turns the wire name into the member name at every place. The reference docs said otherwise since #294; they are corrected.
+2. **An enum with a `[TypeConverter]` of its own gets `SW2026`** wherever model binding reads it. Only the converter knows which text it reads, so the clients keep sending what they send for any enum. The framework's own `EnumConverter` gets no warning: it reads what the default conversion reads. A converter added at run time (`TypeDescriptor.AddAttributes`) is not visible in the source.
+3. **An enum whose member names differ only in case is sent by its number** at every place model binding reads it, in both families: a path, a query, a header, a form, inside objects, in collections, and as a dictionary key or value. The caller's type stays the enum. In a path whose constraints only a name passes (`{v:alpha}`) the name stays; no text there reaches the right member. For a `[Flags]` combination of names, TypeScript sends the numbers combined into one. Every other enum's output is unchanged, byte for byte.
+4. **Members with one JSON name get `SW4009`**: names that differ only in case under a policy that changes case, or one `[JsonStringEnumMemberName]` for two members. Only renaming helps there, so the warning says so. The TypeScript family holds the shared name and sends the first of those members.
+5. Decided by me: the number, not a different spelling. Any spelling of such a name is read as the first member, so the number is the only text that reaches the others.

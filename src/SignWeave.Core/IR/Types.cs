@@ -138,6 +138,15 @@ public sealed record EnumType : TypeDefinition
         => UnderlyingType == EnumUnderlyingType.UInt64 ? unchecked((ulong)member.IntegerValue) : member.IntegerValue;
 
     /// <summary>
+    /// Whether two members have names that differ only in case (<c>Mode</c>, <c>mode</c>). Model
+    /// binding reads a member name without regard to case and takes the first member that
+    /// matches, so it reads <c>mode</c> as <c>Mode</c> (#311, <c>EnumBindingTests</c>). An adapter
+    /// sends the number of such an enum in a path, a query, a header and a form.
+    /// </summary>
+    public bool HasNamesDifferingOnlyInCase()
+        => Members.Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() < Members.Count;
+
+    /// <summary>
     /// Whether a double has the number exactly and alone (<c>Number.isSafeInteger</c>): up to
     /// 2^53 - 1 in both directions. Beyond that a double has only some integers, and a client
     /// that holds numbers as doubles neither reads nor writes every one of them.

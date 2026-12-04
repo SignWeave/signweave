@@ -40,8 +40,11 @@ internal static class UrlValue
             // bool and the numbers.
             _ => $"{value}.ToString({Invariant})",
         },
+        // By number where two member names differ only in case: binding reads a name without
+        // regard to case and takes the first match (#311).
+        NamedTypeRef named when EnumOf(named, model) is { } enumType && enumType.HasNamesDifferingOnlyInCase() => EnumNumber(value),
         // By name: the generated enum keeps the server's member names, and binding reads them.
-        NamedTypeRef named when IsEnum(named, model) => $"{value}.ToString()",
+        NamedTypeRef named when IsEnum(named, model) => EnumName(value),
         _ => Any(value),
     };
 
@@ -73,6 +76,15 @@ internal static class UrlValue
     /// constraint only a number satisfies. <paramref name="value"/> is not null.
     /// </summary>
     public static string EnumNumber(string value) => $"{value}.ToString(\"D\")";
+
+    /// <summary>
+    /// A string expression for the member name of an enum value, for a path segment whose route
+    /// constraints only a name passes. <paramref name="value"/> is not null.
+    /// </summary>
+    public static string EnumName(string value) => $"{value}.ToString()";
+
+    private static EnumType? EnumOf(NamedTypeRef named, Model model)
+        => model.Types.OfType<EnumType>().FirstOrDefault(t => t.Id == named.Target);
 
     /// <summary>
     /// <see cref="Text"/> for a value that can be null where the expression runs: the empty

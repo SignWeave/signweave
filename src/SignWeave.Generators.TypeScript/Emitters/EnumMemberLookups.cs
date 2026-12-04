@@ -60,12 +60,25 @@ internal sealed class EnumMemberLookups
 
     /// <summary>
     /// The text of <paramref name="value"/> as model binding reads it: the member name for an
-    /// enum that has a lookup, else <c>String(value)</c>.
+    /// enum that has a lookup, else <c>String(value)</c>. For an enum with two names that differ
+    /// only in case it is the number (#311): model binding reads a name without regard to case
+    /// and takes the first member that matches.
     /// </summary>
     public string Text(TypeRef type, string value)
-        => Names(type) is not { } lookup ? $"String({value})"
+    {
+        if (NamesDifferOnlyInCase(type))
+        {
+            return Numbers(type) is not { } numbers ? $"String({value})"
+                : IsFlags(type) ? EachNumber(numbers, value)
+                : $"String({numbers}.get({value}) ?? {value})";
+        }
+        return Names(type) is not { } lookup ? $"String({value})"
             : IsFlags(type) ? EachName(lookup, value)
             : $"{lookup}.get({value}) ?? String({value})";
+    }
+
+    private bool NamesDifferOnlyInCase(TypeRef type)
+        => type is NamedTypeRef named && _enums.TryGetValue(named.Target, out var enumType) && enumType.HasNamesDifferingOnlyInCase();
 
     /// <summary>
     /// A combination of a <c>[Flags]</c> enum held as names (#236): each name looked up, the
@@ -73,6 +86,13 @@ internal sealed class EnumMemberLookups
     /// </summary>
     private static string EachName(string lookup, string value)
         => $"String({value}).split(\",\").map((n) => {lookup}.get(n.trim()) ?? n.trim()).join(\", \")";
+
+    /// <summary>
+    /// A combination of a <c>[Flags]</c> enum held as names, as one number: the numbers of the
+    /// names, combined bit by bit (#311). A number is taken as it is.
+    /// </summary>
+    private static string EachNumber(string lookup, string value)
+        => $"String(String({value}).split(\",\").reduce((all, n) => all | Number({lookup}.get(n.trim()) ?? n.trim()), 0))";
 
     private bool IsFlags(TypeRef type)
         => type is NamedTypeRef named && _enums.TryGetValue(named.Target, out var enumType) && enumType is { IsFlags: true, WireFormat: StringEnumWireFormat };
@@ -96,6 +116,8 @@ internal sealed class EnumMemberLookups
         var lookup = form switch
         {
             RouteValueForm.Number => Numbers(type),
+            // A name could be read as another member's (#311); the number cannot.
+            RouteValueForm.Either when enumType.HasNamesDifferingOnlyInCase() => Numbers(type),
             RouteValueForm.Name when enumType.WireFormat is IntegerEnumWireFormat => NamesByNumber(enumType),
             _ => Names(type),
         };
@@ -135,7 +157,10 @@ internal sealed class EnumMemberLookups
         // not have the number at all: such a member's number is here as its digits (#234).
         var exact = enumType.Members.All(m => EnumType.IsSafeInteger(enumType.NumberOf(m)));
         return Declare(
-            enumType, NumbersSuffix, exact ? "number" : "number | string", "numbers", "for a route whose constraint only a number satisfies",
+            enumType, NumbersSuffix, exact ? "number" : "number | string", "numbers",
+            enumType.HasNamesDifferingOnlyInCase()
+                ? "which model binding reads in a path, a query and a form, where it reads two of the names as one"
+                : "for a route whose constraint only a number satisfies",
             Entries(enumType, _ => true, m => enumType.NumberOf(m) is var number && EnumType.IsSafeInteger(number)
                 ? number.ToString(CultureInfo.InvariantCulture)
                 : JsonSerializer.Serialize(number.ToString(CultureInfo.InvariantCulture))));
