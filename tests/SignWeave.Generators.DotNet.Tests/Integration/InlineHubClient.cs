@@ -118,7 +118,27 @@ internal sealed class InlineHubClient
         var body = System.Linq.Expressions.Expression.Call(System.Linq.Expressions.Expression.Constant(received), typeof(TaskCompletionSource<string>).GetMethod(nameof(TaskCompletionSource<string>.SetResult))!, joined);
         var handler = System.Linq.Expressions.Expression.Lambda(handlerType, body, parameters).Compile();
         method.Invoke(hubClient, [handler]);
-        return received.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        return WaitAsync(received.Task, onMethod);
+    }
+
+    /// <summary>
+    /// How long a test waits for a hub event that is to arrive. The wait of <see cref="Next"/>
+    /// begins before the façade connects, so it covers the connection as well. It stays below the
+    /// 30 s <c>[Fact(Timeout = 30_000)]</c> of the tests that wait, so an event that does not come
+    /// fails with its name instead of with xUnit's timeout (#328).
+    /// </summary>
+    public static readonly TimeSpan EventTimeout = TimeSpan.FromSeconds(20);
+
+    private static async Task<string> WaitAsync(Task<string> received, string onMethod)
+    {
+        try
+        {
+            return await received.WaitAsync(EventTimeout);
+        }
+        catch (TimeoutException e)
+        {
+            throw new TimeoutException($"{onMethod} was not received within {EventTimeout.TotalSeconds} s.", e);
+        }
     }
 
     private static string Join(object?[] values) => string.Join(" ", values.Select(v => v?.ToString() ?? "null"));

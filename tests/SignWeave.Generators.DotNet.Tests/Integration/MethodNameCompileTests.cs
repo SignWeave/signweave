@@ -119,7 +119,9 @@ public sealed class MethodNameCompileTests
     public void Every_Name_Compiles_And_Hides_Nothing()
     {
         var failures = new ConcurrentBag<string>();
-        Parallel.ForEach(Cases(), c =>
+        // On half the processors: unbounded, the loop takes every thread of the pool, and the
+        // hub tests that run meanwhile wait seconds for each message (#328).
+        Parallel.ForEach(Cases(), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, c =>
         {
             var problems = GeneratedCodeCompiler.Problems(Generate(c.Model));
             if (problems.Count > 0)
@@ -188,7 +190,7 @@ public sealed class MethodNameCompileTests
         using var subscription = (IDisposable)hub.OnClosed_((Action<int>)closed.SetResult);
 
         Assert.Equal(4, (int)await hub.StartAsync_(3));
-        Assert.Equal(3, await closed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(3, await closed.Task.WaitAsync(InlineHubClient.EventTimeout));
     }
 
     [Fact]

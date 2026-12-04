@@ -119,6 +119,6 @@ public sealed class PitfallFixtureRoundTripTests
 
         // The variant arrives as the variant, in the result and in the event.
         Assert.Equal(circle, answer);
-        Assert.Equal(circle, await drawn.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(circle, await drawn.Task.WaitAsync(InlineHubClient.EventTimeout));
     }
 }

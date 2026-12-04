@@ -31,6 +31,12 @@ internal static class GeneratedCodeCompiler
     /// The errors of a whole client, and the warnings that a member hides another (CS0108, CS0114),
     /// one line each; empty when it compiles cleanly.
     /// </summary>
+    /// <remarks>
+    /// The compilation is checked on the calling thread only (<c>concurrentBuild: false</c>): a
+    /// test checks many at once (<c>MethodNameCompileTests</c>), and checked concurrently, each fans
+    /// out into the thread pool that the hosted backends and the hub clients of the other tests run
+    /// on, whose messages then wait behind it (#328).
+    /// </remarks>
     public static IReadOnlyList<string> Problems(IEnumerable<EmittedFile> files)
     {
         var trees = files
@@ -39,7 +45,7 @@ internal static class GeneratedCodeCompiler
             .ToList();
         var compilation = CSharpCompilation.Create(
             "Generated." + Guid.NewGuid().ToString("N"), trees, WholeClientReferences.Value,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, concurrentBuild: false));
         var problems = compilation.GetDiagnostics()
             .Where(d => d.Severity == DiagnosticSeverity.Error || d.Id is "CS0108" or "CS0114")
             .Select(d => d.ToString())

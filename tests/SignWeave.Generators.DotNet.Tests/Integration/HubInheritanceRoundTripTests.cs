@@ -75,8 +75,8 @@ public sealed class HubInheritanceRoundTripTests
         await connection.InvokeAsync("Announce", "hello");
         await connection.InvokeAsync("Count", 5);
 
-        Assert.Equal("hello", await notice.Task.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.Equal(5, await tick.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal("hello", await notice.Task.WaitAsync(InlineHubClient.EventTimeout));
+        Assert.Equal(5, await tick.Task.WaitAsync(InlineHubClient.EventTimeout));
     }
 
     [Fact]

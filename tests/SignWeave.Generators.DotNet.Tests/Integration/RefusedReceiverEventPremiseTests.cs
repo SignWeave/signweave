@@ -91,7 +91,7 @@ public sealed class RefusedReceiverEventPremiseTests
         });
 
         Assert.Equal("sent", await connection.InvokeAsync<string>("Fire"));
-        await both.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await both.Task.WaitAsync(InlineHubClient.EventTimeout);
         Assert.Equal(["5", "\"five\""], received);
     }
 

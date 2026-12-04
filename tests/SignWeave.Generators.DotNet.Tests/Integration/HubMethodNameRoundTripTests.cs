@@ -42,8 +42,8 @@ public sealed class HubMethodNameRoundTripTests
         await connection.InvokeAsync("Emit", 3);
 
         // Plain is sent after Ticked, on the same connection: once it is here, Ticked is not coming.
-        Assert.Equal("p3", await plain.Task.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.Equal(3, await tock.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal("p3", await plain.Task.WaitAsync(InlineHubClient.EventTimeout));
+        Assert.Equal(3, await tock.Task.WaitAsync(InlineHubClient.EventTimeout));
         Assert.False(ticked.Task.IsCompleted);
     }
 

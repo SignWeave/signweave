@@ -27,9 +27,9 @@ public sealed class HubSendEventRoundTripTests
 
         await connection.InvokeAsync("Send", new { author = "ann", text = "hi" });
 
-        Assert.Equal("""{"author":"ann","text":"hi"}""", await message.Task.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.Equal("ann 2", await joined.Task.WaitAsync(TimeSpan.FromSeconds(10)));
-        await cleared.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("""{"author":"ann","text":"hi"}""", await message.Task.WaitAsync(InlineHubClient.EventTimeout));
+        Assert.Equal("ann 2", await joined.Task.WaitAsync(InlineHubClient.EventTimeout));
+        await cleared.Task.WaitAsync(InlineHubClient.EventTimeout);
     }
 
     [Fact]
