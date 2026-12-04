@@ -58,6 +58,18 @@ public sealed class ApiResultRoundTripTests
 
             [HttpGet("report")]
             public FileContentResult Report() => File(Pdf, "application/pdf", "report.pdf");
+
+            // Two success arms with the same body (option F): 200 and 201 with an Item, and a 404.
+            [HttpPut("{id:int}"), ProducesResponseType<Item>(200), ProducesResponseType<Item>(201), ProducesResponseType(404)]
+            public IActionResult Put(int id) => id switch { 1 => Ok(new Item(1, "one")), 2 => StatusCode(201, new Item(2, "two")), _ => NotFound() };
+        }
+
+        // Without [ApiController], a declared error has no body: the arm carries none.
+        [Route("api/plain")]
+        public class PlainController : ControllerBase
+        {
+            [HttpGet("{id:int}"), ProducesResponseType<Item>(200), ProducesResponseType(409)]
+            public IActionResult Get(int id) => id == 1 ? Ok(new Item(1, "one")) : Conflict("taken");
         }
         """;
 
@@ -67,11 +79,11 @@ public sealed class ApiResultRoundTripTests
     private static readonly Lazy<InlineDotNetClient> ModernClient = new(() => InlineDotNetClient.Generate(
         Backend, symbols: ["NET", "NETCOREAPP", "NET5_0_OR_GREATER", "NET6_0_OR_GREATER", "NET7_0_OR_GREATER", "NET8_0_OR_GREATER"]));
 
-    /// <summary>Calls a method of ItemsClient and returns the task, not awaited.</summary>
-    private static Task Start(InlineDotNetClient client, InlineBackend backend, string method, object?[] arguments, CancellationToken ct = default, HttpMessageHandler? handler = null)
+    /// <summary>Calls a method of ItemsClient, or of another client, and returns the task, not awaited.</summary>
+    private static Task Start(InlineDotNetClient client, InlineBackend backend, string method, object?[] arguments, CancellationToken ct = default, HttpMessageHandler? handler = null, string clientName = "ItemsClient")
     {
         var http = new HttpClient(handler ?? backend.CreateHandler()) { BaseAddress = new Uri(backend.BaseUrl ?? "http://localhost/") };
-        var type = client.Type("ItemsClient");
+        var type = client.Type(clientName);
         return (Task)type.GetMethod(method)!.Invoke(Activator.CreateInstance(type, http, null), [.. arguments, ct])!;
     }
 
@@ -129,6 +141,101 @@ public sealed class ApiResultRoundTripTests
         var headers = Get<IReadOnlyDictionary<string, IReadOnlyList<string>>>(caught, "Headers");
         Assert.Equal(["trace-4"], headers["x-trace"]);
         Assert.StartsWith("application/problem+json", Assert.Single(headers["Content-Type"]));
+    }
+
+    [Theory]
+    // Several success arms with the same body: EnsureSuccess() gives it, whichever arrived.
+    [InlineData(1, "Ok", "Item { Id = 1, Name = one }")]
+    [InlineData(2, "Created", "Item { Id = 2, Name = two }")]
+    public async Task Success_Arms_With_The_Same_Body_Share_EnsureSuccess(int id, string arm, string body)
+    {
+        await using var backend = await InlineBackend.HostAsync(Backend);
+        var client = Client.Value;
+
+        var result = await ResultAsync(client, backend, "PutAsync", id);
+
+        Assert.Equal("Item", client.Success("ItemsPutResult"));
+        Assert.Equal(arm, result.GetType().Name);
+        Assert.Equal(body, EnsureSuccess(result)!.ToString());
+        // The same on the task.
+        var onTask = client.Type("ApiResultExtensions").GetMethods().Single(m => m.Name == "EnsureSuccess" && m.GetParameters()[0].ParameterType == client.Type("ItemsClient").GetMethod("PutAsync")!.ReturnType);
+        var task = (Task)onTask.Invoke(null, [Start(client, backend, "PutAsync", [id])])!;
+        await task;
+        Assert.Equal(body, GeneratedResults.ResultOf(task)!.ToString());
+    }
+
+    [Fact]
+    public async Task Success_Arms_With_The_Same_Body_Still_Throw_For_An_Error()
+    {
+        await using var backend = await InlineBackend.HostAsync(Backend);
+
+        var result = await ResultAsync(Client.Value, backend, "PutAsync", 3);
+
+        Assert.Equal("NotFound", result.GetType().Name);
+        var thrown = Assert.ThrowsAny<HttpRequestException>(() => EnsureSuccess(result));
+        Assert.Equal("ApiException", thrown.GetType().Name);
+        Assert.Equal(404, Get<int>(thrown, "Status"));
+    }
+
+    [Theory]
+    // The bodies of all success arms must be the same type, with the same nullability, or all none.
+    [InlineData("[ProducesResponseType<Item>(200), ProducesResponseType<Item>(201)] public IActionResult Act()", "Item")]
+    [InlineData("[ProducesResponseType(200), ProducesResponseType(204)] public IActionResult Act()", "void")]
+    [InlineData("[ProducesResponseType<Item>(200), ProducesResponseType(204)] public IActionResult Act()", null)]
+    [InlineData("[ProducesResponseType<Item>(200), ProducesResponseType<Other>(201)] public IActionResult Act()", null)]
+    [InlineData("[ProducesResponseType<Item>(201)] public ActionResult<Item?> Act()", null)]
+    // An untyped 202 has the return type's body, optional (#307): another nullability than the 200.
+    [InlineData("[ProducesResponseType(200), ProducesResponseType(202)] public ActionResult<Item> Act()", null)]
+    public void Which_Success_Arms_Share_EnsureSuccess(string action, string? success)
+    {
+        var client = InlineDotNetClient.Generate($$"""
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace Backend;
+
+            public sealed record Item(int Id);
+            public sealed record Other(string Text);
+
+            [ApiController, Route("api/shared")]
+            public class SharedController : ControllerBase
+            {
+                [HttpPost] {{action}} => throw new System.NotImplementedException();
+            }
+            """);
+
+        Assert.Equal(success, client.Success("SharedActResult"));
+        if (success is null)
+            Assert.Contains("It has no <c>EnsureSuccess()</c>", client.RestClients);
+    }
+
+    [Fact]
+    public async Task A_Declared_Error_Without_A_Body_Keeps_The_Text_For_The_Exception()
+    {
+        await using var backend = await InlineBackend.HostAsync(Backend);
+        var task = Start(Client.Value, backend, "GetAsync", [2], clientName: "PlainClient");
+        await task;
+        var result = GeneratedResults.ResultOf(task)!;
+
+        // The arm has no body of its own; the exception still has the text that arrived.
+        Assert.Equal("Conflict", result.GetType().Name);
+        Assert.Null(result.GetType().GetProperty("Value"));
+        var thrown = Assert.ThrowsAny<HttpRequestException>(() => EnsureSuccess(result));
+        Assert.Equal(409, Get<int>(thrown, "Status"));
+        Assert.Equal("taken", Get<string>(thrown, "Body"));
+    }
+
+    [Fact]
+    public async Task The_Message_Says_The_Status_And_The_Arm_And_Only_EnsureSuccess_Calls_It_No_Success()
+    {
+        await using var backend = await InlineBackend.HostAsync(Backend);
+
+        var notFound = await ResultAsync(Client.Value, backend, "GetAsync", 4);
+        var ok = await ResultAsync(Client.Value, backend, "GetAsync", 1);
+
+        Assert.Equal("The response has status 404 (arm NotFound). It is not the success of the operation.", Assert.ThrowsAny<HttpRequestException>(() => EnsureSuccess(notFound)).Message);
+        // ToException() of a success arm does not call it a failure.
+        var exception = (HttpRequestException)ok.GetType().GetMethod("ToException")!.Invoke(ok, null)!;
+        Assert.Equal("The response has status 200 (arm Ok).", exception.Message);
     }
 
     [Theory]
@@ -198,6 +305,7 @@ public sealed class ApiResultRoundTripTests
     public async Task Without_The_Modern_Constructor_StatusCode_Is_Empty()
     {
         // netstandard2.0 has no constructor that takes the status: Status has it, StatusCode not.
+        // An app on .NET 5, 6 or 7 uses that build of the client.
         await using var backend = await InlineBackend.HostAsync(Backend);
 
         var result = await ResultAsync(Client.Value, backend, "GetAsync", 4);
@@ -288,6 +396,31 @@ public sealed class ApiResultRoundTripTests
         Assert.Equal("report.pdf", Get<string>(file, "FileName"));
         Assert.Equal(0x25, Get<Stream>(file, "Content").ReadByte());
         ((IDisposable)file).Dispose();
+    }
+
+    [Fact]
+    public void A_Type_Of_The_Backend_Named_Like_The_Client_Types_Keeps_Working()
+    {
+        // The contracts are imported into the Rest namespace; the client names its own types with global::.
+        var client = InlineDotNetClient.Generate("""
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace Backend;
+
+            public sealed record ApiResult(string Text);
+            public sealed record ApiException(int Code);
+
+            [ApiController, Route("api/named")]
+            public class NamedController : ControllerBase
+            {
+                [HttpGet("result")] public ActionResult<ApiResult> Result() => new ApiResult("x");
+                [HttpGet("exception")] public ActionResult<ApiException> Exception() => new ApiException(1);
+            }
+            """);
+
+        Assert.Equal("ApiResult", client.Success("NamedResultResult"));
+        Assert.Equal("ApiException", client.Success("NamedExceptionResult"));
+        Assert.Contains("public abstract record NamedResultResult : global::Backend.Client.ApiResult", client.RestClients);
     }
 
     [Fact]
