@@ -195,6 +195,7 @@ A record is serialized as a whole, so "left out" needs a value that stands for i
   - **Not where the client would read it wrongly.** System.Text.Json fills a key that is missing in what it reads with the parameter's default. A value the server may leave out of a response (section 5) in a record the client also receives keeps a constant only if it is the type's own default: `Page = 1` would turn a `0` the server left out under `WhenWritingDefault` into a `1`. Such a member has no default, and the run starts behind it.
 - **A reference that is not nullable has no default** and stays an argument: `string Title = ""`, a collection `= []`. An empty text is not "left out": in a query the client would send `Title=`, which `[ApiController]` refuses as a missing value, and `null` is refused everywhere. A list has no constant a parameter could have.
 - **A record that is only received is unchanged:** nothing a request may leave out says anything about it.
+- **A member of a type parameter has no default** (`T? Value` in `Box<T>`, #301), and nothing leaves it out: the caller always gives the value, and it is sent as given, `null` included. Where `T` is a value type, `T?` is `T` itself, so `= null` does not compile (CS1750). `= default` with a rule that leaves the default out was tried and rejected: System.Text.Json refuses `WhenWritingNull` on a value when it first uses the type, and `WhenWritingDefault` drops a `0` or `false` the caller gave, so a server that puts its own value into the member (a constructor that sets `7`) got `7`. A member behind it keeps its default by the rule above. `GenericMemberRoundTripTests` holds this against a hosted backend, over REST and a hub. The TypeScript client sends the same (`{"value":0}`, `{"value":null}`).
 - **A derived record** has its base's parameters first, as before, and passes them on by position. A base's member has its attribute on the base, where it is at the end of the base's parameters; in a derived record whose own members follow it, it is an argument again, and its `null` is still not sent.
 
 ### Not possible with this
@@ -202,6 +203,7 @@ A record is serialized as a whole, so "left out" needs a value that stands for i
 - A member a request may leave out that stands before one that must be given cannot be left out. For a class with settable properties the order is the declaration order of the backend.
 - A text or a list with a default in the backend is always an argument.
 - An explicit `null` for a nullable member at the end of a record cannot be sent.
+- A member of a type parameter cannot be left out; the caller gives its value.
 
 ## Addendum (2026-11-25): what model binding requires is explicitly required too (#242)
 

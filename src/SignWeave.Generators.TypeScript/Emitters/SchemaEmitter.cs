@@ -153,13 +153,6 @@ internal static class SchemaEmitter
         var name = typeNames.Resolve(record.Id, direction);
         sb.Append("export interface ").Append(name);
 
-        if (record.TypeParameters.Count > 0)
-        {
-            sb.Append('<').Append(string.Join(", ", record.TypeParameters.Select(p => TsSyntax.TypeParameter(p.Name)))).Append('>');
-        }
-
-        sb.AppendLine(" {");
-
         // A polymorphic union variant's own RecordType.Fields only holds its *own* members —
         // fields declared on the (shadowed, unemitted) base interface must be merged in here,
         // or the variant's interface silently loses them on the wire contract.
@@ -168,10 +161,22 @@ internal static class SchemaEmitter
             : [];
         // A field the record redeclares stands in for the base's (ADR 0033).
         var allFields = TypeShapes.Merge(baseFields.Concat(record.Fields));
-
         // The fields of this shape: what the server reads where the type is sent, what it writes
         // where the type is received, and optional as that direction has it (ADR 0033).
-        foreach (var field in allFields.Where(f => TypeShapes.IsIn(f, direction)))
+        var fields = allFields.Where(f => TypeShapes.IsIn(f, direction)).ToList();
+        var extra = FindAdditionalProperties(record, baseOfVariant, recordsById);
+
+        if (record.TypeParameters.Count > 0)
+        {
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var type in fields.Select(f => f.Type).Concat(extra is null ? [] : [extra.ValueType]))
+                CollectTypeParameters(type, used, ownedIds);
+            sb.Append('<').Append(string.Join(", ", TypeParameterNames(record.TypeParameters, used))).Append('>');
+        }
+
+        sb.AppendLine(" {");
+
+        foreach (var field in fields)
         {
             var doc = WithBytesNote(field.XmlDoc, field.Type);
             // A collection the client refuses empty says so where the caller sees it (#275).
@@ -184,10 +189,61 @@ internal static class SchemaEmitter
         // Additional properties (ADR 0016) sit at the top level of the JSON object. The client
         // parses with `JSON.parse(...) as T`, so they can only be an index signature; derived
         // interfaces repeat it because their base fields are flattened in, not inherited.
-        if (FindAdditionalProperties(record, baseOfVariant, recordsById) is { } extra)
+        if (extra is not null)
             sb.Append("    [key: string]: ").Append(TypeRenderer.Render(extra.ValueType, typeNames, ownedIds, direction)).AppendLine(";");
 
         sb.AppendLine("}").AppendLine();
+    }
+
+    /// <summary>
+    /// The names of an interface's type parameters (#301). One that no member of the interface
+    /// uses gets a leading underscore: <c>noUnusedParameters</c> and <c>noUnusedLocals</c> report
+    /// an unused type parameter (TS6133), and skip a name that starts with one. A type parameter
+    /// is unused where the backend's type does not use it, or where this shape leaves out the
+    /// members that do. Its name is no part of what a caller writes (<c>Marker&lt;number&gt;</c>).
+    /// </summary>
+    private static IEnumerable<string> TypeParameterNames(IReadOnlyList<TypeParameter> parameters, HashSet<string> used)
+    {
+        var names = parameters.Select(p => TsSyntax.TypeParameter(p.Name)).ToList();
+        var taken = new HashSet<string>(names, StringComparer.Ordinal);
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            if (used.Contains(parameters[i].Name) || names[i].StartsWith('_'))
+                continue;
+            var name = "_" + names[i];
+            while (!taken.Add(name))
+                name = "_" + name;
+            names[i] = name;
+        }
+        return names;
+    }
+
+    /// <summary>
+    /// Adds the names of the type parameters that <paramref name="type"/> has where
+    /// <see cref="TypeRenderer"/> writes it: not in a map's key, which is <c>string</c>, nor in
+    /// the arguments of a type that is not emitted, which is <c>unknown</c>.
+    /// </summary>
+    private static void CollectTypeParameters(TypeRef type, HashSet<string> names, HashSet<TypeId> ownedIds)
+    {
+        switch (type)
+        {
+            case TypeParameterRef parameter:
+                names.Add(parameter.Name);
+                break;
+            case NamedTypeRef named when ownedIds.Contains(named.Target):
+                foreach (var argument in named.TypeArguments)
+                    CollectTypeParameters(argument, names, ownedIds);
+                break;
+            case ArrayTypeRef array:
+                CollectTypeParameters(array.Element, names, ownedIds);
+                break;
+            case ListTypeRef list:
+                CollectTypeParameters(list.Element, names, ownedIds);
+                break;
+            case MapTypeRef map:
+                CollectTypeParameters(map.Value, names, ownedIds);
+                break;
+        }
     }
 
     /// <summary>

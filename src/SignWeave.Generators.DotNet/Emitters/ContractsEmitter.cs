@@ -384,7 +384,10 @@ internal static class ContractsEmitter
         // missing, and the server applies its own default (#223). The attribute is on the
         // property, which a forwarded parameter does not declare; the base does, where the
         // member is at the end of the base's parameters as well.
-        var leftOutWhenNull = @default is { IsLeftOutWhenNull: true } && !forwarded
+        // A member of a type parameter never gets the attribute (#301): where the type argument
+        // is a value type, System.Text.Json refuses WhenWritingNull at run time. Only an init
+        // property of one reaches here; it is sent as it is, its default included.
+        var leftOutWhenNull = @default is { IsLeftOutWhenNull: true } && !forwarded && field.Type is not TypeParameterRef
             ? $"[{target}global::System.Text.Json.Serialization.JsonIgnore(Condition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] "
             : "";
 

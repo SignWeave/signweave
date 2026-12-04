@@ -2109,4 +2109,127 @@ internal static class InlineBackends
             }
         }
         """;
+
+    /// <summary>
+    /// #301: generic types with a nullable member of their type parameter, used with value types
+    /// and with a reference type, also where the server puts its own value into the member
+    /// (<c>Seeded&lt;T&gt;</c>); generic types that do not use their type parameter, or use it
+    /// only in a map, in extension data or in another generic type; a hub that takes them.
+    /// </summary>
+    public const string GenericMembers = """
+        using System.Text.Json;
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Builder;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.SignalR;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddControllers();
+                services.AddSignalR();
+            }
+
+            public static void Map(WebApplication app) => app.MapHub<GenericHub>("/hubs/generic");
+        }
+
+        public class Box<T>
+        {
+            public T? Value { get; set; }
+        }
+
+        // Without the key the server has its own value: 7 for an int, true for a bool.
+        public class Seeded<T>
+        {
+            public Seeded()
+            {
+                if (typeof(T) == typeof(int))
+                    Value = (T)(object)7;
+                else if (typeof(T) == typeof(bool))
+                    Value = (T)(object)true;
+            }
+
+            public T? Value { get; set; }
+        }
+
+        // A member of the type parameter before another member.
+        public class Pair<T>
+        {
+            public T? First { get; set; }
+            public string? Note { get; set; }
+        }
+
+        public class Marker<T>
+        {
+            public string Label { get; set; } = "";
+        }
+
+        // T only in what the server writes: the request shape does not use it.
+        public class Tagged<T>
+        {
+            public string Label { get; set; } = "";
+            public T? Last => default;
+        }
+
+        // T only in a map's value, in a map's key (a string in TypeScript), in extension data,
+        // and as the argument of another generic type.
+        public class Valued<T>
+        {
+            public Dictionary<string, T> Items { get; set; } = new();
+        }
+
+        public class Keyed<T>
+        {
+            public Dictionary<T, string> Items { get; set; } = new();
+        }
+
+        public class Open<T>
+        {
+            public string Label { get; set; } = "";
+
+            [JsonExtensionData] public Dictionary<string, T>? Rest { get; set; }
+        }
+
+        public class Wrap<T>
+        {
+            public Marker<T> Inner { get; set; } = new();
+        }
+
+        // T is not used, and its name with an underscore is taken.
+        public class Clash<T, _T>
+        {
+            public _T? Value { get; set; }
+        }
+
+        [ApiController, Route("api/box")]
+        public class BoxController : ControllerBase
+        {
+            [HttpPost("number")] public Box<int> Number(Box<int> box) => box;
+            [HttpPost("flag")] public Box<bool> Flag(Box<bool> box) => box;
+            [HttpPost("text")] public Box<string> Text(Box<string> box) => box;
+            [HttpPost("seeded-number")] public Seeded<int> SeededNumber(Seeded<int> seeded) => seeded;
+            [HttpPost("seeded-flag")] public Seeded<bool> SeededFlag(Seeded<bool> seeded) => seeded;
+            [HttpPost("pair")] public Pair<int> Pair(Pair<int> pair) => pair;
+            [HttpGet("number")] public Box<int> ReadNumber() => new() { Value = 7 };
+            [HttpGet("text")] public Box<string> ReadText() => new();
+            [HttpPost("marker")] public Marker<int> Mark(Marker<int> marker) => marker;
+            [HttpPost("tagged")] public Tagged<int> Tag(Tagged<int> tagged) => tagged;
+            [HttpPost("valued")] public Valued<int> Value(Valued<int> valued) => valued;
+            [HttpPost("keyed")] public Keyed<int> Key(Keyed<int> keyed) => keyed;
+            [HttpPost("open")] public Open<JsonElement> Open(Open<JsonElement> open) => open;
+            [HttpPost("wrap")] public Wrap<int> Wrap(Wrap<int> wrap) => wrap;
+            [HttpPost("clash")] public Clash<string, int> Clash(Clash<string, int> clash) => clash;
+        }
+
+        public class GenericHub : Hub
+        {
+            public Box<int> SendNumber(Box<int> box) => box;
+            public Seeded<int> SendSeeded(Seeded<int> seeded) => seeded;
+            public Box<string> SendText(Box<string> box) => box;
+        }
+        """;
 }

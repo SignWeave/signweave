@@ -47,6 +47,14 @@ internal static class RecordDefaults
         if (directions == TypeDirections.Received || !TypeShapes.IsOptionalIn(field, TypeDirections.Sent))
             return null;
 
+        // A member of a type parameter has no default (#301). T? of an unconstrained T is T
+        // itself where T is a value type, so "= null" does not compile (CS1750). "= default" with
+        // a rule that leaves the default out would drop a 0 or a false the caller gave, and the
+        // server would put its own value there. Without a default the caller always gives the
+        // value, and it is sent as given, null included.
+        if (field.Type is TypeParameterRef)
+            return null;
+
         if (field.IsNullable)
             return new Default("null", IsLeftOutWhenNull: true);
 
