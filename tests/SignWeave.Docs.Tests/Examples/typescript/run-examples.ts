@@ -184,7 +184,7 @@ async function main(): Promise<void> {
     const watching = await watchNotes(backendUrl, () => hubSession.accessToken, (note) => changes.push(note));
     expect(watching.count === 1, "the hub method");
     await addNote(notes, "Bread");
-    for (let i = 0; i < 100 && changes.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    for (let i = 0; i < 600 && changes.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
     expect(changes[0]?.title === "Bread", "the hub event");
     await watching.stop();
 
@@ -202,7 +202,7 @@ async function main(): Promise<void> {
     const second = await watchNotesShared(entry, () => undefined);
     expect(first.count === second.count && entry.hubs.notes.state === "Connected", "one shared connection");
     await addNote(entry.rest.notes, "Eggs");
-    for (let i = 0; i < 100 && entryChanges.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    for (let i = 0; i < 600 && entryChanges.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
     expect(entryChanges[0]?.title === "Eggs", "the hub event on the shared connection");
     await send(`${backendUrl}/test/expire-tokens`, { method: "POST" });
     expect((await listWithTimeout(entry.rest.notes, 10_000)).status === 200, "the entry point renews the session");

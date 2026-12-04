@@ -41,15 +41,20 @@ internal static class TypeScriptCheck
         const every = Number(process.env.SIGNWEAVE_HANG_REPORT_MS);
         if (file && every > 0) {
             const started = Date.now();
+            // Without this the report looks up the host name of every socket endpoint.
+            process.report.excludeNetwork = true;
             setInterval(() => {
-                const handles = process.report.getReport().libuv
-                    .filter((h) => h.is_active && h.is_referenced && h.type !== "loop")
-                    .map(({ address, ...rest }) => rest);
-                fs.writeFileSync(file, JSON.stringify({
-                    seconds: Math.round((Date.now() - started) / 1000),
-                    resources: process.getActiveResourcesInfo(),
-                    handles,
-                }, null, 1));
+                // A report that cannot be written must not fail a script that would have passed.
+                try {
+                    const handles = process.report.getReport().libuv
+                        .filter((h) => h.is_active && h.is_referenced && h.type !== "loop")
+                        .map(({ address, ...rest }) => rest);
+                    fs.writeFileSync(file, JSON.stringify({
+                        seconds: Math.round((Date.now() - started) / 1000),
+                        resources: process.getActiveResourcesInfo(),
+                        handles,
+                    }, null, 1));
+                } catch {}
             }, every).unref();
         }
         """;
