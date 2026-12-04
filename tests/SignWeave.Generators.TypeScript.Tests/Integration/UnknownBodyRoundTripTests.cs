@@ -45,13 +45,17 @@ public sealed class UnknownBodyRoundTripTests
             console.log(line.replace(/[^ -~]/g, c => "U+" + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")));
         }
 
-        // Every response the client got, to ask afterwards whether its body was read or let go of.
-        const responses: HttpResponse[] = [];
+        // Every response the client got, with the call that asked for it, to ask afterwards whether its
+        // body was read or let go of. By the call, not by the order: a response that arrives after its
+        // call timed out is not taken for the next call's.
+        let currentCall = 0;
+        const responses: { call: number; response: HttpResponse }[] = [];
         const inner = createHttpAdapter({ baseUrl: url });
         const adapter: HttpAdapter = {
             async request(input) {
+                const call = currentCall;
                 const response = await inner.request(input);
-                responses.push(response);
+                responses.push({ call, response });
                 return response;
             },
         };
@@ -71,14 +75,15 @@ public sealed class UnknownBodyRoundTripTests
 
         // Node's process and timers, which the type check knows nothing of.
         const node = globalThis as unknown as { process: { exit(code: number): never } };
-        const timeout = new Promise<string>(resolve => (setTimeout(() => resolve("timed out"), 10_000) as unknown as { unref(): void }).unref());
+        // Ten seconds for each call, from its start: a slow machine does not make the later calls time out.
+        const timeout = (): Promise<string> => new Promise<string>(resolve => (setTimeout(() => resolve("timed out"), 10_000) as unknown as { unref(): void }).unref());
 
         async function call(name: string, method: () => Promise<unknown>): Promise<void> {
-            const before = responses.length;
+            const id = ++currentCall;
             try {
-                const value = await Promise.race([method(), timeout]);
-                const shownValue = await shown(value);
-                const response = responses[before] as unknown as Response | undefined;
+                // Reading a file's bytes is part of the call, and of its ten seconds.
+                const shownValue = await Promise.race([method().then(shown), timeout()]);
+                const response = responses.find(r => r.call === id)?.response as unknown as Response | undefined;
                 print(name, shownValue, response?.bodyUsed ?? "no response");
             } catch (e) {
                 print(name, "threw", e instanceof Error ? e.name : String(e));
@@ -86,6 +91,9 @@ public sealed class UnknownBodyRoundTripTests
         }
 
         async function main(): Promise<void> {
+            // A first request outside the calls, so that starting the server and the fetch of Node,
+            // slow on a busy machine, is no call's ten seconds.
+            await Promise.race([fetch(new URL("api/unknown/json", url)).then(r => r.text()), timeout()]);
             await call("json", () => ok(api.json()));
             await call("text", () => ok(api.text()));
             await call("emptyText", () => ok(api.emptyText()));
@@ -114,7 +122,8 @@ public sealed class UnknownBodyRoundTripTests
 
             // A file whose rest arrives after 30 seconds is handed out at once, unread.
             const started = Date.now();
-            const slow = await ok(api.slow());
+            ++currentCall;
+            const slow = await Promise.race([ok(api.slow()), timeout()]);
             const fast = Date.now() - started < 5_000;
             if (isFileResponse(slow)) {
                 print("slow", fast, slow.size ?? null);
