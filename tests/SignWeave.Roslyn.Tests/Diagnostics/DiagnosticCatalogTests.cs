@@ -16,6 +16,21 @@ public sealed class DiagnosticCatalogTests
     }
 
     [Fact]
+    public void Every_Descriptor_Is_In_The_List_Of_All()
+    {
+        // All is what the other checks read: a descriptor missing from it is neither checked for
+        // a unique code nor for its documentation.
+        var declared = typeof(DiagnosticCatalog)
+            .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.FieldType == typeof(DiagnosticDescriptor))
+            .Select(f => (DiagnosticDescriptor)f.GetValue(null)!)
+            .ToList();
+
+        Assert.Empty(declared.Except(DiagnosticCatalog.All).Select(d => d.Code));
+        Assert.Equal(declared.Count, DiagnosticCatalog.All.Count);
+    }
+
+    [Fact]
     public void Every_Code_Is_Documented()
     {
         var docs = File.ReadAllText(Path.Combine(RepoRoot(), "docs", "diagnostics.md"));
