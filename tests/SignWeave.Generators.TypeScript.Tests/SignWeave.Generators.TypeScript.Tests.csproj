@@ -61,6 +61,7 @@
     <!-- Backends written as strings, compiled and hosted per test (InlineBackend). -->
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\InlineBackend.cs" Link="Integration\Backends\InlineBackend.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\InlineBackends.cs" Link="Integration\Backends\InlineBackends.cs" />
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\ApiConventionBackends.cs" Link="Integration\Backends\ApiConventionBackends.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\HubBackends.cs" Link="Integration\Backends\HubBackends.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\SessionBackend.cs" Link="Integration\Backends\SessionBackend.cs" />
     <!-- The requests both clients are held to; not part of the backend, so not embedded. -->

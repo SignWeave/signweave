@@ -21,7 +21,8 @@ internal static class ResponseAnnotations
     private const string ApiController = "Microsoft.AspNetCore.Mvc.ApiControllerAttribute";
     private static readonly TypeId ProblemDetailsId = new("Microsoft.AspNetCore.Mvc.ProblemDetails");
 
-    private sealed record Annotation(int StatusCode, ITypeSymbol? Type, bool ExplicitlyVoid, string? ContentType);
+    /// <summary>One <c>[ProducesResponseType]</c>: its status, its type (null without one or for <c>typeof(void)</c>), and its content type.</summary>
+    internal sealed record Annotation(int StatusCode, ITypeSymbol? Type, bool ExplicitlyVoid, string? ContentType);
 
     /// <summary>
     /// The annotated arms of <paramref name="action"/>; for a status declared on both the action
@@ -53,30 +54,40 @@ internal static class ResponseAnnotations
             return [];
 
         var defaultError = DefaultErrorBody(action, controller, registry);
-        return annotations
-            .Select(a => a switch
-            {
-                { ExplicitlyVoid: true } => new RestResponse { StatusCode = a.StatusCode },
-                { Type: { } type } when FileResponses.IsFile(type) => new RestResponse
-                {
-                    StatusCode = a.StatusCode,
-                    Type = new BinaryRef(),
-                    ContentType = a.ContentType ?? binaryContentType,
-                },
-                { Type: { } type } => new RestResponse { StatusCode = a.StatusCode, Type = TypeRefBuilder.BuildJson(type, registry) },
-                { StatusCode: >= 200 and < 300 } => new RestResponse
-                {
-                    StatusCode = a.StatusCode,
-                    BodyTypes = declaredSuccess?.BodyTypes ?? [],
-                    IsBodyOptional = declaredSuccess?.IsBodyOptional ?? false,
-                    IsBodyNullable = declaredSuccess?.IsBodyNullable ?? false,
-                    ContentType = declaredSuccess?.ContentType,
-                },
-                { StatusCode: >= 400 } => new RestResponse { StatusCode = a.StatusCode, Type = defaultError },
-                _ => new RestResponse { StatusCode = a.StatusCode },
-            })
-            .ToList();
+        return annotations.Select(a => ToArm(a, declaredSuccess, defaultError, registry, binaryContentType)).ToList();
     }
+
+    /// <summary>
+    /// The arm of one annotation (ADR 0019, decision 2): its type; no body for <c>typeof(void)</c>;
+    /// without a type, the declared success body for 200 and 201, an optional one for another
+    /// success status, none for 204, and the default error body for an error status.
+    /// </summary>
+    internal static RestResponse ToArm(Annotation a, RestResponse? declaredSuccess, TypeRef? defaultError, TypeRegistry registry, string binaryContentType)
+        => a switch
+        {
+            { ExplicitlyVoid: true } => new RestResponse { StatusCode = a.StatusCode },
+            { Type: { } type } when FileResponses.IsFile(type) => new RestResponse
+            {
+                StatusCode = a.StatusCode,
+                Type = new BinaryRef(),
+                ContentType = a.ContentType ?? binaryContentType,
+            },
+            { Type: { } type } => new RestResponse { StatusCode = a.StatusCode, Type = TypeRefBuilder.BuildJson(type, registry) },
+            // 204 never has a body: the server writes none, and a client that expects one fails.
+            { StatusCode: 204 } => new RestResponse { StatusCode = a.StatusCode },
+            // 200 and 201 have the declared success body. Any other 2xx (202, 207) may come
+            // without one (Accepted()), so its body is optional.
+            { StatusCode: >= 200 and < 300 } => new RestResponse
+            {
+                StatusCode = a.StatusCode,
+                BodyTypes = declaredSuccess?.BodyTypes ?? [],
+                IsBodyOptional = (declaredSuccess?.IsBodyOptional ?? false) || a.StatusCode is not (200 or 201),
+                IsBodyNullable = declaredSuccess?.IsBodyNullable ?? false,
+                ContentType = declaredSuccess?.ContentType,
+            },
+            { StatusCode: >= 400 } => new RestResponse { StatusCode = a.StatusCode, Type = defaultError },
+            _ => new RestResponse { StatusCode = a.StatusCode },
+        };
 
     /// <summary>The types that success (2xx) annotations on the action or its controller chain name.</summary>
     public static IEnumerable<ITypeSymbol> SuccessTypes(IMethodSymbol action, INamedTypeSymbol controller)
@@ -172,28 +183,35 @@ internal static class ResponseAnnotations
     }
 
     private static IEnumerable<Annotation> Annotations(ISymbol symbol)
+        => InheritedAttributes.Of(symbol).Select(FromAttribute).OfType<Annotation>();
+
+    /// <summary>
+    /// The annotation of a <c>[ProducesResponseType]</c> or <c>[ProducesResponseType&lt;T&gt;]</c>;
+    /// null for any other attribute, also a class derived from them, and for one without a status.
+    /// </summary>
+    internal static Annotation? FromAttribute(AttributeData attribute)
     {
-        foreach (var attribute in InheritedAttributes.Of(symbol))
-        {
-            var name = attribute.AttributeClass?.OriginalDefinition.ToDisplayString();
-            if (name is not (ProducesResponseType or ProducesResponseTypeOfT))
-                continue;
+        if (!IsResponseType(attribute))
+            return null;
 
-            // TypedConstant.Value throws for arrays (the params content-type list), so skip them.
-            var status = attribute.ConstructorArguments.FirstOrDefault(a => a.Kind != TypedConstantKind.Array && a.Value is int).Value as int?;
-            if (attribute.NamedArguments.FirstOrDefault(n => n.Key == "StatusCode").Value.Value is int namedStatus)
-                status = namedStatus;
-            if (status is not { } statusCode)
-                continue;
+        // TypedConstant.Value throws for arrays (the params content-type list), so skip them.
+        var status = attribute.ConstructorArguments.FirstOrDefault(a => a.Kind != TypedConstantKind.Array && a.Value is int).Value as int?;
+        if (attribute.NamedArguments.FirstOrDefault(n => n.Key == "StatusCode").Value.Value is int namedStatus)
+            status = namedStatus;
+        if (status is not { } statusCode)
+            return null;
 
-            var type = ProducedType(attribute);
-            var explicitlyVoid = type?.SpecialType == SpecialType.System_Void;
-            // The content type is the string argument after the status: (Type, int, string, params string[]).
-            var contentType = attribute.ConstructorArguments
-                .FirstOrDefault(a => a.Kind != TypedConstantKind.Array && a.Value is string).Value as string;
-            yield return new Annotation(statusCode, explicitlyVoid ? null : type, explicitlyVoid, contentType);
-        }
+        var type = ProducedType(attribute);
+        var explicitlyVoid = type?.SpecialType == SpecialType.System_Void;
+        // The content type is the string argument after the status: (Type, int, string, params string[]).
+        var contentType = attribute.ConstructorArguments
+            .FirstOrDefault(a => a.Kind != TypedConstantKind.Array && a.Value is string).Value as string;
+        return new Annotation(statusCode, explicitlyVoid ? null : type, explicitlyVoid, contentType);
     }
+
+    /// <summary>Whether the attribute is <c>[ProducesResponseType]</c> or <c>[ProducesResponseType&lt;T&gt;]</c> itself.</summary>
+    internal static bool IsResponseType(AttributeData attribute)
+        => attribute.AttributeClass?.OriginalDefinition.ToDisplayString() is ProducesResponseType or ProducesResponseTypeOfT;
 
     private static ITypeSymbol? ProducedType(AttributeData attribute)
     {

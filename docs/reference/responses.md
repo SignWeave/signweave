@@ -257,21 +257,22 @@ The message ends with the annotation to add. It is `[ProducesResponseType(typeof
 
 **What counts as declared.** Any arm of the operation with that status: an annotation on the action, its controller or a base class, the return type, a result class, a global arm or an authorization arm. A 204 also counts where the 200's body may be null ([A response that may be null](#a-response-that-may-be-null)). An action that says nothing about its success (`SW2006`) takes every 2xx, so it never gets `SW2024`.
 
-**Under API conventions it has a text of its own.** With `[ApiConventionMethod]` on the action, or `[ApiConventionType]` on the controller, a base class or the assembly, a convention may declare the status. SignWeave does not read conventions (#307), so the generated clients lack the status all the same, and the warning says so:
+**Under an API convention.** The statuses an [API convention](#api-conventions) declares are arms of the operation, so they count as declared. Where the convention does not declare the status, the message names the convention and the statuses it declares:
 
 ```text
-warning SW2024: Items.Create: The action returns CreatedAtAction(…), which answers status 201, but the generated client has no 201 for it. An API convention ([ApiConventionType], [ApiConventionMethod]) may declare the status, and SignWeave does not read conventions. … since an annotation there replaces the convention for it: [ProducesResponseType(typeof(Item), 201)].
+warning SW2024: Items.Create: The action returns Accepted(…), which answers status 202, but the operation declares no 202: the API convention DefaultApiConventions.Create that applies to the action declares 201, 400. … or on the action with [ProducesResponseType(typeof(Item), 202)] together with the convention's statuses, since an annotation there replaces the convention.
 ```
 
-**When a convention applies.** ASP.NET Core applies a convention only when all three hold:
+Where SignWeave cannot read the whole convention, it may declare the status, and the message says that and why:
 
-- the controller is an `[ApiController]`;
-- the action has no response metadata of its own;
-- the action's name matches a method of the convention, or `[ApiConventionMethod]` names one.
+- a convention type of `[ApiConventionType]`, or the method `[ApiConventionMethod]` names, cannot be resolved (for example a type that does not compile);
+- the convention method has an attribute derived from `ProducesResponseTypeAttribute`: its status is set in its constructor, which SignWeave does not run.
 
-Response metadata is `[ProducesResponseType]`, `[Produces]` with a type, `[ProducesDefaultResponseType]` or any other attribute that implements `IApiResponseMetadataProvider`, on the action, a method it overrides, its controller or a base class. One such attribute replaces the convention for that action completely. SignWeave gives the convention text only where the first two hold; otherwise it gives the normal text. SignWeave does not match names (#307), so the convention text can also come for an action that no convention method matches, or for a status the convention does not declare; the remedy is the same there and does no harm. Response metadata added as a global filter (`options.Filters.Add(…)`) is not seen here.
+```text
+warning SW2024: Items.Create: The action returns CreatedAtAction(…), which answers status 201, but the generated client has no 201 for it. An API convention applies to the action and may declare the status, but SignWeave cannot read all of it: Custom.Create has [CreatedResponseAttribute], a class derived from ProducesResponseTypeAttribute, whose status SignWeave cannot read. … [ProducesResponseType(typeof(Item), 201)].
+```
 
-**Declare all the action's statuses, not only the missing one.** Because an annotation on the action replaces the convention, adding only the missing status removes the others. `DefaultApiConventions.Post`, for example, declares 201, 400 and a default response. If you add only the 201, the 400 and the default response are gone, from OpenAPI (Swagger) too. So copy the convention's statuses onto the action as well.
+**Declare all the action's statuses, not only the missing one.** An annotation on the action switches the convention off for that action. So adding only the missing status removes the others: `DefaultApiConventions.Post` declares 201, 400 and a default response, and with only `[ProducesResponseType(201)]` on the action the 400 and the default response are gone, from the generated clients and from OpenAPI (Swagger). Copy the convention's statuses onto the action as well.
 
 The warning reports each status once per operation, with the operation as its subject. It changes nothing in the generated clients. If the caller is meant to read the status as unexpected, accept the warning in a baseline.
 
@@ -609,11 +610,58 @@ public IActionResult Delete(Guid id) => ...;
   - **A declared `object`** (also `dynamic`, `Task<object>`): it says nothing about the body, so the annotation says it, as for `IActionResult`. The other way round, an annotation of `typeof(object)` next to a declared type says nothing either: the declared type is the body. `JsonElement` and `JsonNode`, which the model types as the same any-type, are treated alike.
   - **A structurally identical type:** `ActionResult<Product>` with `typeof(ProductDto)` where both have the same members the server writes, by wire name in any order (a `[JsonPropertyName]` counts as the name), each of the same form, recursively, with the same nullability, the same optionality on the wire and the same enum format (a converter on a member counts); inherited members count, a record and a class may be identical; neither may be polymorphic or have extension data; a generic type only with another use of the same definition. A type only the return type names is then not generated.
   - **Everything else is two forms**, told apart as any arm with several bodies ([below](#an-arm-with-several-bodies)): by `kind`, or as an untagged union with `SW2004` (and a `JsonElement` in .NET) where nothing tells them apart. A .NET method whose only arm is such a success returns a result instead of its body.
-- **Untyped annotations:** a success status takes the declared return type. An error status takes `[ProducesErrorResponseType]`, otherwise `ProblemDetails` under `[ApiController]`.
+- **Untyped annotations:** 200 and 201 take the declared return type. 204 has no body. Another success status (202, 207) takes the declared return type, but the body is optional, since `Accepted()` sends none (#307). An error status takes `[ProducesErrorResponseType]`, otherwise `ProblemDetails` under `[ApiController]`.
 - **Untyped results:** `IActionResult`, `ActionResult` and `IResult` say nothing about success. The TypeScript, Vue and React clients take any 2xx status as the success, the .NET client expects status 200, and both hand out its body untyped ([A body nobody declares](#a-body-nobody-declares), warning `SW2006`). An annotation for a success status replaces that success: with `[ProducesResponseType<ItemDto>(201)]` the result has a 201 arm and no 200 arm. Annotations for error statuses alone leave it, and the warning.
 - **A concrete MVC result class as the return type** is read for what the class fixes, never as a body of its own type:
   - **A fixed status and no value** (`OkResult`, `NoContentResult`, `EmptyResult`, `NotFoundResult`, `ConflictResult`, …): that status without a body. For an error status under `[ApiController]` the body is an optional `ProblemDetails`, which the framework writes into such a result.
   - **A fixed status and a value the action hands it** (`OkObjectResult`, `CreatedResult`, `CreatedAtActionResult`, `AcceptedResult`, `NotFoundObjectResult`, …): that status, with the value as an untyped body ([A body nobody declares](#a-body-nobody-declares), #241, #267): `body?: unknown` in TypeScript, `object? Value` in .NET, the parsed JSON, the text or a file, for a success status (`CreatedResult`) as for an error status (`BadRequestObjectResult`, `NotFoundObjectResult`, `ConflictObjectResult`, …). Warning `SW2006` reports it until an annotation declares it: `[ProducesResponseType<ItemDto>(201)]` on a `CreatedResult`.
   - **A status only the action's code knows** (`ObjectResult`, `JsonResult`, `ContentResult`, `StatusCodeResult`, a redirect, a result class of your own): an untyped result, as above.
 - **`[Produces(typeof(T))]` and `[Produces<T>]`** say what an untyped result writes on success, on the action or on the controller: `IActionResult` with `[Produces(typeof(ItemDto))]` has the body `ItemDto`. They change nothing for an action whose return type says its response (`ActionResult<T>`, `void`, `NoContentResult`): the server writes what the action returns, whatever the attribute names. `[ProducesResponseType]` for a success status wins over it. `[Produces("application/json")]` with content types alone declares nothing, and neither does one for a content type that is no JSON.
-- **Not read:** `[ProducesDefaultResponseType]` and API conventions.
+- **Not read:** `[ProducesDefaultResponseType]`. API conventions are read ([below](#api-conventions)).
+
+## API conventions
+
+An API convention declares the statuses of actions by their name and parameters, so that the actions need no `[ProducesResponseType]` of their own. Since #307 SignWeave reads them, and their statuses are arms of the operation, where ApiExplorer, and an OpenAPI document built from it, lists them:
+
+<!-- illustration: a backend action under an API convention -->
+```csharp
+[ApiController, Route("api/items"), ApiConventionType(typeof(DefaultApiConventions))]
+public class ItemsController : ControllerBase
+{
+    // DefaultApiConventions.Post: 201 and 400.
+    [HttpPost] public ActionResult<Item> Post(Item item) => CreatedAtAction(nameof(Get), new { id = item.Id }, item);
+}
+```
+
+The client of `Post` has a 200 with an `Item` (the return type), a 201 with an `Item` and a 400 with a `ProblemDetails`. Before #307 the 201 was a response the client did not expect.
+
+**When a convention applies.** SignWeave follows ASP.NET Core's rules, checked against a hosted ApiExplorer (`ApiConventionTests`):
+
+- **Only for an `[ApiController]`.**
+- **Only for an action without response metadata of its own.** Response metadata is `[ProducesResponseType]`, `[Produces]` with a type, `[ProducesDefaultResponseType]` or any other attribute that implements `IApiResponseMetadataProvider`, on the action, a method it overrides, its controller or a base class. One such attribute switches the convention off for the action. `[Produces("application/json")]` without a type and `[ProducesErrorResponseType]` do not.
+- **Not when a global filter adds response metadata** (`options.Filters.Add(new ProducesResponseTypeAttribute(500))`). That switches conventions off for every action. SignWeave sees such a filter where the backend's source adds it in `AddControllers`, `AddMvc` (and their variants such as `AddMvcOptions`) or `Configure<MvcOptions>`. It does not see one added in an `IConfigureOptions<MvcOptions>` class, in another assembly or through a method group.
+- **`[ApiConventionMethod]` on the action** names the convention method, without matching. It wins over `[ApiConventionType]`.
+- **Otherwise `[ApiConventionType]`** of the controller and its base classes, the controller's first. Only where none of them has one, the assembly's. For each convention type, its public static methods are tried in the order they are written, and the first that matches applies.
+- **A convention method matches** by the action's name: exactly by default, or as `[ApiConventionNameMatch]` says (`Prefix`: `PostItem` for `Post`; `Suffix`; `Any`). Its parameters match the action's one by one, in order: the name the same way, and the type must be assignable to the convention's (by default), or may be any type (`[ApiConventionTypeMatch(Any)]`). A `params` array matches the rest. Otherwise both must have as many parameters.
+
+**An untyped result takes no arm of a convention.** `IActionResult`, `ActionResult`, `IResult` and result classes such as `CreatedResult` stay as they are without a convention: any 2xx is the success, with the body read by its content type ([A body nobody declares](#a-body-nobody-declares)). The action's code decides the status. `IActionResult Delete(int id) => NoContent()` answers 204, although `DefaultApiConventions.Delete` declares 200. ApiExplorer lists the convention's statuses for such an action; the client does not take them. To get typed arms, return a type that says the response (`ActionResult<Item>`, `Results<…>`), or declare the statuses on the action.
+
+**What the bodies are.** As for an annotation without a type ([above](#response-annotations-producesresponsetype)), with ApiExplorer's rule for `typeof(void)`:
+
+| The convention's status | Its body |
+|---|---|
+| With a type (`[ProducesResponseType(typeof(Receipt), 201)]`) | that type |
+| 200 or 201 without a type, or with `typeof(void)` | the return type's success body (`Item` of `ActionResult<Item>`) |
+| 204 without a type | none |
+| Another 2xx without a type (202) | the return type's success body, optional: `Accepted()` sends none |
+| 400 without a type, where the automatic validation applies ([400 from model validation](#400-from-model-validation)) | `ValidationProblemDetails`, with its `errors` |
+| Another error status without a type | `[ProducesErrorResponseType]` of the action, the controller or the assembly, otherwise `ProblemDetails` |
+| `[ProducesDefaultResponseType]` | no arm: any other status is the catch-all arm already |
+
+- **The return type's own arms stay** next to the convention's, as next to an annotation: the server writes what the action returns. `ActionResult<Item>` under `DefaultApiConventions.Post` keeps its 200.
+- **Authorization arms** merge with the convention's by status, as with an annotation (ADR 0017, ADR 0018).
+- **The validation 400** is added as for an annotation. Where `[ProducesErrorResponseType]` names another error type, the 400 has both bodies: that type and the `ValidationProblemDetails` ([An arm with several bodies](#an-arm-with-several-bodies)).
+- **A type of a referenced assembly** without its source is not generated (ADR 0014): its body is untyped, as for an annotation that names it.
+- **In .NET, a typed action that had one arm returned its body** (`Task<Item> GetAsync`). Under a convention it has several arms, so it returns a result record (`Task<ItemsGetResult>`), and you read the arm.
+
+**What SignWeave cannot see.** A convention that declares a typed 204 for an action that answers `NoContent()` makes the client expect a body that never comes. So does `StatusCode(201)`, which writes no body, where the convention declares 201 without a type on `ActionResult<Item>`.

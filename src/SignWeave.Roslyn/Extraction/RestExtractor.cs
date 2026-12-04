@@ -962,8 +962,34 @@ internal static class RestExtractor
         var (handlerArms, isPlaceholder) = BuildResponses(method.ReturnType, registry, binaryContentType, isApiController);
         // An annotation without a type takes the success body the return type declares; the
         // placeholder's untyped body is none it declares (#267).
-        var annotatedArms = ResponseAnnotations.Read(
-            method, controller, isPlaceholder ? null : handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry, binaryContentType);
+        // An API convention declares the responses of an action that declares none itself (#307):
+        // its statuses are read as annotations are. Not for a result that says nothing about its
+        // success (IActionResult): its client takes any success status, with the body read by its
+        // content type, and the convention's statuses would take that away. In .NET, its error
+        // statuses would turn the method that returns the body into a result whose success is 200
+        // only (ADR 0040), so a 204 the action answers would be unexpected.
+        var validates = isApiController && canBeRefused && appResponses.InvalidModelState != SignWeave.Config.InvalidModelStateResponse.None;
+        var convention = isPlaceholder ? null : ApiConventions.Of(method, controller, isApiController, appResponses.ResponseMetadataFilters);
+        IReadOnlyList<RestResponse> annotatedArms;
+        if (convention is not null)
+        {
+            var defaultError = ResponseAnnotations.DefaultErrorBody(method, controller, registry);
+            annotatedArms = ApiConventions.Arms(
+                convention,
+                handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300),
+                defaultError,
+                // The framework answers a request it refuses with this body, its errors included.
+                validates && defaultError is NamedTypeRef { TypeArguments.Count: 0 } error && error.Target == WellKnownTypes.ProblemDetailsId
+                    ? registry.Problem(new NamedTypeRef { Target = WellKnownTypes.ValidationProblemDetailsId })
+                    : null,
+                registry,
+                binaryContentType);
+        }
+        else
+        {
+            annotatedArms = ResponseAnnotations.Read(
+                method, controller, isPlaceholder ? null : handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300), registry, binaryContentType);
+        }
         var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
         // The 200 arm of a return type that names no status is a placeholder: an untyped result,
         // or one whose statuses are only known at run time (#196). The action's body, which says
@@ -1037,7 +1063,7 @@ internal static class RestExtractor
             () => ResponseAnnotations.DefaultErrorBody(method, controller, registry),
             registry);
         // The automatic 400 of [ApiController] for a request model binding refuses (ADR 0035).
-        if (isApiController && canBeRefused && appResponses.InvalidModelState != SignWeave.Config.InvalidModelStateResponse.None)
+        if (validates)
             arms = ValidationArms.Add(arms, registry);
         var responses = ResponseMerger.MergeByStatus(arms);
         // Last, what status code pages write into an error response that is still empty.
@@ -1098,7 +1124,7 @@ internal static class RestExtractor
         }
 
         if (models is not null)
-            ReportUndeclaredStatuses(method, responses, models, isApiController && MayUseApiConventions(method, controller), report);
+            ReportUndeclaredStatuses(method, responses, models, convention, report);
 
         var operation = new RestOperation
         {
@@ -1158,14 +1184,16 @@ internal static class RestExtractor
     /// <summary>
     /// Warns once per status that a return statement of the action answers for certain and the
     /// operation has no arm for (#298, SW2024). An arm from any source counts: the return type, an
-    /// annotation, a global or an authorization arm. So does the 204 that a 200 arm whose body may
-    /// be null takes (#246). The success of an action that says nothing about it takes every 2xx
-    /// (ADR 0040), so no 2xx is reported for it. Where an API convention may declare the status
-    /// (<paramref name="underConventions"/>), the message says so: SignWeave does not read
-    /// conventions, so the generated clients lack the status all the same.
+    /// annotation, an API convention, a global or an authorization arm. So does the 204 that a 200
+    /// arm whose body may be null takes (#246). The success of an action that says nothing about
+    /// it takes every 2xx (ADR 0040), so no 2xx is reported for it.
     /// </summary>
+    /// <remarks>
+    /// Where an API convention applies (#307) that SignWeave cannot read in full, it may declare
+    /// the status, and the message says so.
+    /// </remarks>
     private static void ReportUndeclaredStatuses(
-        IMethodSymbol method, IReadOnlyList<RestResponse> responses, SemanticModels models, bool underConventions, Action<SignWeaveDescriptor, string>? report)
+        IMethodSymbol method, IReadOnlyList<RestResponse> responses, SemanticModels models, ApiConventions.Convention? convention, Action<SignWeaveDescriptor, string>? report)
     {
         const string clientsText = "The generated clients take it as a response they do not expect: TypeScript as the catch-all arm, for which ok() throws; "
             + ".NET as Unexpected, or as the declared success where the method returns the body itself. ";
@@ -1184,79 +1212,33 @@ internal static class RestExtractor
             var annotation = answer.ValueType is { } type && AnsweredStatuses.TypeOfText(type) is { } name
                 ? $"[ProducesResponseType(typeof({name}), {answer.Status})]"
                 : $"[ProducesResponseType({answer.Status})]";
+            var answers = $"The action returns {answer.Call}, which answers status {answer.Status}";
             report?.Invoke(
                 DiagnosticCatalog.UndeclaredStatusAnswered,
-                underConventions
-                    ? $"The action returns {answer.Call}, which answers status {answer.Status}, but the generated client has no {answer.Status} for it. "
-                        + "An API convention ([ApiConventionType], [ApiConventionMethod]) may declare the status, and SignWeave does not read conventions. "
+                convention switch
+                {
+                    // A convention SignWeave cannot read in full may declare the status.
+                    { Unreadable: { } why } =>
+                        $"{answers}, but the generated client has no {answer.Status} for it. "
+                        + $"An API convention applies to the action and may declare the status, but SignWeave cannot read all of it: {why}. "
                         + clientsText
-                        + "Declare the status on the action, together with its other statuses, since an annotation there replaces the convention for it: "
-                        + $"{annotation}."
-                    : $"The action returns {answer.Call}, which answers status {answer.Status}, but the operation declares no {answer.Status}. "
+                        + "Declare the status on the action, together with its other statuses, since an annotation there replaces the convention: "
+                        + $"{annotation}.",
+                    // The convention is read, and it does not declare the status.
+                    { Method: { } conventionMethod } =>
+                        $"{answers}, but the operation declares no {answer.Status}: the API convention {conventionMethod} that applies to the action "
+                        + (convention.Statuses.Count == 0
+                            ? "declares no status. "
+                            : $"declares {string.Join(", ", convention.Statuses.Select(s => s.StatusCode).Distinct())}. ")
                         + clientsText
-                        + $"Declare the status with a return type that has it (Results<…> with TypedResults), or with {annotation}.");
+                        + "Declare the status with a return type that has it (Results<…> with TypedResults), "
+                        + $"or on the action with {annotation} together with the convention's statuses, since an annotation there replaces the convention.",
+                    _ =>
+                        $"{answers}, but the operation declares no {answer.Status}. "
+                        + clientsText
+                        + $"Declare the status with a return type that has it (Results<…> with TypedResults), or with {annotation}.",
+                });
         }
-    }
-
-    /// <summary>
-    /// Whether an API convention may add responses to the action (#298): <c>[ApiConventionMethod]</c>
-    /// on it or on a method it overrides, or <c>[ApiConventionType]</c> on its controller, a base
-    /// class of the controller or the controller's assembly, while the action has no response
-    /// metadata of its own. The caller asks only for an <c>[ApiController]</c>: the framework applies
-    /// conventions to no other controller (<c>ApiBehaviorApplicationModelProvider</c>). ApiExplorer
-    /// applies a convention only to an action without response metadata (<c>ApiResponseTypeProvider</c>):
-    /// an attribute implementing <c>IApiResponseMetadataProvider</c> on the action, a method it
-    /// overrides, its controller or a base class, except a <c>[Produces]</c> (or a class derived from
-    /// it) without a type. Whether the action's name matches a convention method is not read, nor is
-    /// response metadata added as a global filter.
-    /// </summary>
-    private static bool MayUseApiConventions(IMethodSymbol method, INamedTypeSymbol controller)
-    {
-        const string ResponseMetadataProvider = "Microsoft.AspNetCore.Mvc.ApiExplorer.IApiResponseMetadataProvider";
-        const string Produces = "Microsoft.AspNetCore.Mvc.ProducesAttribute";
-
-        static bool Has(IEnumerable<AttributeData> attributes, string name)
-            => attributes.Any(a => a.AttributeClass?.ToDisplayString() == name);
-
-        static bool IsProduces(INamedTypeSymbol type)
-        {
-            for (INamedTypeSymbol? t = type; t is not null; t = t.BaseType)
-            {
-                if (t.ToDisplayString() == Produces)
-                    return true;
-            }
-            return false;
-        }
-
-        static bool HasResponseMetadata(IEnumerable<AttributeData> attributes)
-            => attributes.Any(a => a.AttributeClass is { } type
-                && type.AllInterfaces.Any(i => i.ToDisplayString() == ResponseMetadataProvider)
-                && (!IsProduces(type)
-                    || a.ConstructorArguments.Any(c => c.Kind == TypedConstantKind.Type)
-                    || a.NamedArguments.Any(n => n.Key == "Type" && n.Value.Value is not null)));
-
-        // The framework reads an action's attributes with those of the methods it overrides.
-        var methodAttributes = new List<AttributeData>();
-        for (IMethodSymbol? m = method; m is not null; m = m.OverriddenMethod)
-            methodAttributes.AddRange(m.GetAttributes());
-
-        if (HasResponseMetadata(methodAttributes))
-            return false;
-        for (var type = controller; type is not null; type = type.BaseType)
-        {
-            if (HasResponseMetadata(type.GetAttributes()))
-                return false;
-        }
-
-        if (Has(methodAttributes, "Microsoft.AspNetCore.Mvc.ApiConventionMethodAttribute"))
-            return true;
-        const string typeConvention = "Microsoft.AspNetCore.Mvc.ApiConventionTypeAttribute";
-        for (var type = controller; type is not null; type = type.BaseType)
-        {
-            if (Has(type.GetAttributes(), typeConvention))
-                return true;
-        }
-        return Has(controller.ContainingAssembly.GetAttributes(), typeConvention);
     }
 
     /// <summary>
@@ -1628,7 +1610,7 @@ internal static class RestExtractor
     /// Whether <c>[ApiController]</c> applies to the controller: on the class, on a base class
     /// or on its assembly. It makes the framework infer where a parameter is read from.
     /// </summary>
-    private static bool IsApiController(INamedTypeSymbol controller)
+    internal static bool IsApiController(INamedTypeSymbol controller)
     {
         const string ApiControllerAttribute = "Microsoft.AspNetCore.Mvc.ApiControllerAttribute";
         // What the framework asks for is the interface (#230): an attribute of the application's

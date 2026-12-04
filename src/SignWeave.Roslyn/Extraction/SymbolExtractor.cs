@@ -221,7 +221,7 @@ public static class SymbolExtractor
         // The walk starts from every action and hub method, whatever the target leaves out: the
         // extractors below read the definitions, and only their result says what is emitted.
         // What nothing emitted references is removed once they have run (#176).
-        var seedTypes = CollectSeedTypes(discovery)
+        var seedTypes = CollectSeedTypes(discovery, appResponses.ResponseMetadataFilters)
             .Concat(globalArmTypes)
             .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation, filter, ownedAssemblies, warnings, json.RestEnumNaming);
@@ -431,7 +431,7 @@ public static class SymbolExtractor
         return decision.IsIncluded ? "no definition was extracted" : $"excluded by {decision.Reason}";
     }
 
-    private static IEnumerable<INamedTypeSymbol> CollectSeedTypes(DiscoveryResult discovery)
+    private static IEnumerable<INamedTypeSymbol> CollectSeedTypes(DiscoveryResult discovery, bool responseMetadataFilters)
     {
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
 
@@ -463,6 +463,12 @@ public static class SymbolExtractor
                 // Bodies named only in response annotations (ADR 0019).
                 foreach (var annotated in ResponseAnnotations.ReferencedTypes(method, controller))
                     foreach (var n in CollectNamedTypes(annotated))
+                        if (seen.Add(n))
+                            yield return n;
+
+                // Bodies named only in the API convention that applies to the action (#307).
+                foreach (var conventional in ApiConventions.ReferencedTypes(method, controller, RestExtractor.IsApiController(controller), responseMetadataFilters))
+                    foreach (var n in CollectNamedTypes(conventional))
                         if (seen.Add(n))
                             yield return n;
             }

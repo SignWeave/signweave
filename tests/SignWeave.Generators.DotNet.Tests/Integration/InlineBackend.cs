@@ -136,18 +136,30 @@ internal sealed class InlineBackend : IAsyncDisposable
     /// hands it to the extractor: a compilation reference, whose source is at hand (#254).
     /// </param>
     public static CSharpCompilation Compile(string source, CSharpCompilation? library = null)
-        => Compile("InlineBackend", source, library);
+        => Compile("InlineBackend", source, library?.ToMetadataReference());
+
+    /// <summary>
+    /// The source as a compilation that references <paramref name="library"/> as an assembly: a
+    /// package or a DLL, whose types the extractor reads from metadata, without their source.
+    /// </summary>
+    public static CSharpCompilation CompileWithAssembly(string source, string library)
+    {
+        using var image = new MemoryStream();
+        var emitted = CompileLibrary(library).Emit(image);
+        Xunit.Assert.True(emitted.Success, "The library could not be emitted:\n" + string.Join("\n", emitted.Diagnostics));
+        return Compile("InlineBackend", source, MetadataReference.CreateFromImage(image.ToArray()));
+    }
 
     /// <summary>A project a backend references, compiled like a backend.</summary>
     public static CSharpCompilation CompileLibrary(string source) => Compile("InlineLibrary", source, library: null);
 
-    private static CSharpCompilation Compile(string name, string source, CSharpCompilation? library)
+    private static CSharpCompilation Compile(string name, string source, MetadataReference? library)
     {
         var parse = new CSharpParseOptions(LanguageVersion.CSharp12);
         var compilation = CSharpCompilation.Create(
             name + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(source, parse), CSharpSyntaxTree.ParseText(ImplicitUsings, parse)],
-            library is null ? References.Value : [.. References.Value, library.ToMetadataReference()],
+            library is null ? References.Value : [.. References.Value, library],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         Xunit.Assert.True(errors.Count == 0, "The backend does not compile:\n" + string.Join("\n", errors));

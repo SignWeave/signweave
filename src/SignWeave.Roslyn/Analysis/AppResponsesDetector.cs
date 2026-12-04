@@ -39,6 +39,12 @@ internal sealed record GlobalResponse(int StatusCode, ITypeSymbol? Type, bool Ha
 /// The authorization settings that are set but cannot be read (<c>SW2009</c>, #266), each a
 /// policy of unknown content where it applies.
 /// </param>
+/// <param name="ResponseMetadataFilters">
+/// MVC's global filters hold response metadata (#307): a response type, or another attribute
+/// that implements <c>IApiResponseMetadataProvider</c>, except a <c>[Produces]</c> without a type.
+/// ApiExplorer then applies no API convention to any action. Read from the source also where
+/// <c>responses.global</c> replaces the detection of the global arms.
+/// </param>
 internal sealed record AppResponses(
     IReadOnlyList<GlobalResponse> Global,
     bool EmptyErrorsAreProblemDetails = false,
@@ -46,7 +52,8 @@ internal sealed record AppResponses(
     RequiredAuthorization Controllers = RequiredAuthorization.None,
     InvalidModelStateResponse InvalidModelState = InvalidModelStateResponse.None,
     RequiredAuthorization Filters = RequiredAuthorization.None,
-    UnreadableAuthorization UnreadableAuthorization = UnreadableAuthorization.None)
+    UnreadableAuthorization UnreadableAuthorization = UnreadableAuthorization.None,
+    bool ResponseMetadataFilters = false)
 {
     public static AppResponses None { get; } = new([]);
 }
@@ -63,6 +70,9 @@ internal static class AppResponsesDetector
     private const string ProducesResponseTypeOfT = "Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute<T>";
     private const string MvcOptions = "Microsoft.AspNetCore.Mvc.MvcOptions";
     private const string FilterCollection = "Microsoft.AspNetCore.Mvc.Filters.FilterCollection";
+    private const string ResponseMetadataProvider = "Microsoft.AspNetCore.Mvc.ApiExplorer.IApiResponseMetadataProvider";
+    private const string Produces = "Microsoft.AspNetCore.Mvc.ProducesAttribute";
+    private const string ProducesOfT = "Microsoft.AspNetCore.Mvc.ProducesAttribute<T>";
 
     public static AppResponses Detect(Compilation compilation, ResponsesConfig? config, ICollection<SignWeaveDiagnostic> diagnostics)
     {
@@ -83,7 +93,9 @@ internal static class AppResponsesDetector
         var invalidRequests = config?.ResolveInvalidModelState()
             ?? (ApiBehaviorDetector.AnswersWithValidationProblem(compilation, diagnostics) ? InvalidModelStateResponse.Validation : InvalidModelStateResponse.None);
 
-        return new AppResponses(global, emptyErrors, authorization.Fallback, authorization.Controllers, invalidRequests, authorization.Filters, authorization.Unreadable);
+        return new AppResponses(
+            global, emptyErrors, authorization.Fallback, authorization.Controllers, invalidRequests, authorization.Filters, authorization.Unreadable,
+            HasResponseMetadataFilter(compilation));
     }
 
     // ── responses.global ──
@@ -195,6 +207,72 @@ internal static class AppResponsesDetector
         }
 
         return findings.Responses.Values.OrderBy(r => r.StatusCode).ToList();
+    }
+
+    /// <summary>
+    /// Whether an options lambda adds response metadata to MVC's global filters (#307): the same
+    /// calls <see cref="DetectGlobal"/> reads, with any filter whose type implements
+    /// <c>IApiResponseMetadataProvider</c>. A <c>[Produces]</c> counts only with a type, as in
+    /// ApiExplorer. Where the type of a filter cannot be bound, its written name decides.
+    /// </summary>
+    private static bool HasResponseMetadataFilter(Compilation compilation)
+    {
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var semanticModel = compilation.GetSemanticModel(tree);
+            foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (invocation.Expression is not MemberAccessExpressionSyntax member || !ConfiguresMvcOptions(member, invocation, semanticModel))
+                    continue;
+
+                foreach (var body in invocation.ArgumentList.Arguments.SelectMany(a => ConfigurationLambda.Bodies(a.Expression, semanticModel)))
+                {
+                    if (AddsResponseMetadata(body, compilation))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static bool AddsResponseMetadata(SyntaxNode body, Compilation compilation)
+    {
+        var model = ConfigurationLambda.ModelFor(body, compilation);
+        foreach (var call in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+        {
+            if (call.Expression is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: var method and ("Add" or "Insert"), Expression: var collection }
+                || call.ArgumentList.Arguments.ElementAtOrDefault(method == "Insert" ? 1 : 0)?.Expression is not { } filter)
+            {
+                continue;
+            }
+
+            // Without a model, or without a bound type, the written name decides.
+            if (model is null || model.GetTypeInfo(filter).Type is not INamedTypeSymbol { TypeKind: not TypeKind.Error } type)
+            {
+                if (collection.ToString().EndsWith("Filters", StringComparison.Ordinal)
+                    && filter is ObjectCreationExpressionSyntax { Type: var written }
+                    && written.ToString().Contains("Produces", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+                continue;
+            }
+
+            if (!IsFilterCollection(collection, model) || !type.AllInterfaces.Any(i => i.ToDisplayString() == ResponseMetadataProvider))
+                continue;
+            if (!BaseTypes(type).Any(t => t.OriginalDefinition.ToDisplayString() is Produces or ProducesOfT))
+                return true;
+            // [Produces] is response metadata only with a type: Produces<T>, typeof(T) or Type = typeof(T).
+            if (BaseTypes(type).Any(t => t.OriginalDefinition.ToDisplayString() == ProducesOfT)
+                || (model.GetOperation(filter) is IObjectCreationOperation creation
+                    && (creation.Arguments.Any(a => TypeOf(a.Value) is not null)
+                        || creation.Initializer?.Initializers.OfType<ISimpleAssignmentOperation>()
+                            .Any(a => (a.Target as IPropertyReferenceOperation)?.Property.Name == "Type") == true)))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     internal static bool ConfiguresMvcOptions(MemberAccessExpressionSyntax member, InvocationExpressionSyntax invocation, SemanticModel semanticModel)

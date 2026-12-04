@@ -102,6 +102,7 @@ SignWeave reads the C# source and the serializer configuration with Roslyn, and 
 **SignWeave.** An operation's result has a response arm per status it can be shown to answer with, and a catch-all arm for the rest:
 
 - the statuses of `Results<…>` and of `[ProducesResponseType]` ([ADR 0013](adr/0013-multistatus-rest-responses.md), [ADR 0019](adr/0019-response-annotations.md));
+- the statuses an API convention declares (`[ApiConventionType]`, `[ApiConventionMethod]`), where ASP.NET Core applies it ([ADR 0019](adr/0019-response-annotations.md), addendum #307);
 - 401 and 403 from authorization metadata ([ADR 0018](adr/0018-authorization-derived-response-arms.md));
 - statuses and bodies the backend declares once for the whole API ([ADR 0032](adr/0032-app-wide-responses.md));
 - the body of an error arm is read only if it is JSON, so a proxy's answer keeps its status and has no body ([ADR 0027](adr/0027-lenient-error-bodies.md)).
