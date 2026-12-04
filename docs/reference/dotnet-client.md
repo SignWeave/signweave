@@ -2,7 +2,11 @@
 
 # The .NET client
 
-The `dotnet` adapter generates a class library. `<Name>Client` is its way in (ADR 0012); `<Name>` is the backend project's name, or the `clientName` target option. In the examples the backend project is called `Notebook`.
+The `dotnet` adapter generates a class library. `<Name>Client` is its way in (ADR 0012); `<Name>` is the backend project's name, or the `clientName` target option. Where `<Name>Client` or `I<Name>Client` is already the name of a controller's or a hub's client, or of its interface, `Api` is added to `<Name>` until it is not. For example, a `ShopController` in a project `Shop` has the client `ShopClient`, so the façade becomes `ShopApiClient`, with `ShopApiClientOptions` and `AddShopApiClient`. The same happens for an `IShopController` (client `IShopClient`), for a project `IShop` with a `ShopController`, and for a hub `ChatHub` in a project `ChatHub`. The controller's client keeps its name `ShopClient`. Names are compared with their case, as C# compares them. The TypeScript entry point has a similar rule (`createShopApiClient`), but it ignores case, so the two roots can differ.
+
+A controller and a hub can also have clients of the same name: a `ChatHubController` and a hub `ChatHub` both give `ChatHubClient`, one in `Rest` and one in `Hubs` (and an `IChatHubController` gives `IChatHubClient`, the name of the hub client's interface). The façade's file writes these two with their namespace, so it compiles. Your own code that imports both `Rest` and `Hubs` must do the same, or use an alias, where it names `ChatHubClient`. The same is true for a type of the contracts named like the façade (a DTO `ShopApiClient`), when your code imports the root namespace and `Contracts` together.
+
+In the examples the backend project is called `Notebook`.
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Setup.cs#setup-usings -->
 ```csharp

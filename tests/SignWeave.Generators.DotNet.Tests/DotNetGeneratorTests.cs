@@ -71,11 +71,13 @@ public sealed class DotNetGeneratorTests
         Assert.Contains(files, f => f.RelativePath == "Contracts.cs");
         // The token is set on each request (#89): no handler of its own.
         Assert.DoesNotContain(files, f => f.RelativePath.StartsWith("Auth/", StringComparison.Ordinal));
-        Assert.Contains(files, f => f.RelativePath == "Options/SmokeClientOptions.cs");
+        // The controller and the hub are named like the project, so the façade gets Api (#313):
+        // SmokeClient is the controller's client.
+        Assert.Contains(files, f => f.RelativePath == "Options/SmokeApiClientOptions.cs");
         Assert.Contains(files, f => f.RelativePath == "Rest/RestClients.cs");
         Assert.Contains(files, f => f.RelativePath == "Hubs/HubClients.cs");
-        Assert.Contains(files, f => f.RelativePath == "SmokeClient.cs");
-        Assert.Contains(files, f => f.RelativePath == "Extensions/SmokeClientServiceCollectionExtensions.cs");
+        Assert.Contains(files, f => f.RelativePath == "SmokeApiClient.cs");
+        Assert.Contains(files, f => f.RelativePath == "Extensions/SmokeApiClientServiceCollectionExtensions.cs");
         Assert.Contains(files, f => f.RelativePath == "Internal/Polyfills.cs");
         Assert.Contains(files, f => f.RelativePath == "README.md");
 

@@ -21,13 +21,17 @@ internal static class ClientEntry
     /// client or a hub client already has a name the entry point would take
     /// (<c>create&lt;Root&gt;Client</c>, <c>use&lt;Root&gt;Client</c>, the file of a composable or a
     /// hook), <c>Api</c> is appended until none has: a backend <c>Orders</c> with an
-    /// <c>OrdersController</c> gets <c>createOrdersApiClient</c>.
+    /// <c>OrdersController</c> gets <c>createOrdersApiClient</c>. Names are compared without their
+    /// case (#313): the names become file names (<c>composables/use&lt;Root&gt;Client.ts</c>), and
+    /// on a file system that ignores case, <c>useMyshopClient.ts</c> of a project <c>my-shop</c>
+    /// and <c>useMyShopClient.ts</c> of a <c>MyShopController</c> are one file. That project gets
+    /// <c>createMyshopApiClient</c>.
     /// </summary>
     public static string RootName(Model model)
     {
         var root = Identifier(model.Header.SourceProjectName);
-        while (model.Rest.Any(r => string.Equals(r.Name, root, StringComparison.Ordinal))
-            || model.Hubs.Any(h => string.Equals(h.Name + "Hub", root, StringComparison.Ordinal)))
+        while (model.Rest.Any(r => string.Equals(r.Name, root, StringComparison.OrdinalIgnoreCase))
+            || model.Hubs.Any(h => string.Equals(h.Name + "Hub", root, StringComparison.OrdinalIgnoreCase)))
         {
             root += "Api";
         }

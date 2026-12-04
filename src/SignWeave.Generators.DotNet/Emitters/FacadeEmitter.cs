@@ -29,7 +29,7 @@ internal static class FacadeEmitter
 
         AppendInterface(sb, projectName);
         AppendFacadeClass(sb, projectName, model, options.RootNamespace);
-        AppendRestGroup(sb, projectName, model);
+        AppendRestGroup(sb, projectName, model, options.RootNamespace);
         AppendHubGroup(sb, projectName, model, options.RootNamespace);
 
         return new EmittedFile($"{projectName}Client.cs", sb.ToString());
@@ -303,7 +303,23 @@ internal static class FacadeEmitter
         return field is "_http" or "_json" ? field + "_" : field;
     }
 
-    private static void AppendRestGroup(StringBuilder sb, string projectName, Model model)
+    /// <summary>
+    /// The prefix of a controller's or a hub's client in the façade's file: none, or the full
+    /// namespace where the client or its interface has a name that is also in the other namespace.
+    /// <c>ChatHubController</c> and the hub <c>ChatHub</c> both have <c>ChatHubClient</c>; an
+    /// <c>IChatHubController</c> has the class <c>IChatHubClient</c>, the interface of that hub's
+    /// client. The file's two usings would make such a name ambiguous (CS0104, #313). The names
+    /// stay the backend's.
+    /// </summary>
+    private static string Qualifier(string clientName, Model model, string rootNamespace, string ns)
+    {
+        var rest = model.Rest.SelectMany(r => new[] { r.Name + "Client", "I" + r.Name + "Client" });
+        var hubs = model.Hubs.SelectMany(h => new[] { h.Name + "HubClient", "I" + h.Name + "HubClient" });
+        var shared = rest.Intersect(hubs, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+        return shared.Contains(clientName) || shared.Contains("I" + clientName) ? $"global::{rootNamespace}.{ns}." : "";
+    }
+
+    private static void AppendRestGroup(StringBuilder sb, string projectName, Model model, string rootNamespace)
     {
         sb.Append("public sealed class ").Append(projectName).AppendLine("RestClients");
         sb.AppendLine("{");
@@ -311,7 +327,8 @@ internal static class FacadeEmitter
         sb.AppendLine("    private readonly global::System.Text.Json.JsonSerializerOptions _json;");
         foreach (var resource in model.Rest)
         {
-            sb.Append("    private readonly global::System.Lazy<I").Append(resource.Name).Append("Client> ").Append(RestField(resource.Name)).AppendLine(";");
+            var at = Qualifier(resource.Name + "Client", model, rootNamespace, "Rest");
+            sb.Append("    private readonly global::System.Lazy<").Append(at).Append('I').Append(resource.Name).Append("Client> ").Append(RestField(resource.Name)).AppendLine(";");
         }
         sb.AppendLine();
 
@@ -335,9 +352,10 @@ internal static class FacadeEmitter
             sb.AppendLine("        _json = json ?? throw new global::System.ArgumentNullException(nameof(json));");
             foreach (var resource in model.Rest)
             {
-                sb.Append("        ").Append(RestField(resource.Name)).Append(" = new global::System.Lazy<I").Append(resource.Name)
-                  .Append("Client>(() => requests is null ? new ").Append(resource.Name).Append("Client(_http, _json) : new ")
-                  .Append(resource.Name).AppendLine("Client(_http, _json, requests));");
+                var at = Qualifier(resource.Name + "Client", model, rootNamespace, "Rest");
+                sb.Append("        ").Append(RestField(resource.Name)).Append(" = new global::System.Lazy<").Append(at).Append('I').Append(resource.Name)
+                  .Append("Client>(() => requests is null ? new ").Append(at).Append(resource.Name).Append("Client(_http, _json) : new ")
+                  .Append(at).Append(resource.Name).AppendLine("Client(_http, _json, requests));");
             }
             sb.AppendLine("    }");
         }
@@ -345,7 +363,7 @@ internal static class FacadeEmitter
         foreach (var resource in model.Rest)
         {
             AppendRenameNote(sb, "controller", resource.Name, RestGroupMembers);
-            sb.Append("    public I").Append(resource.Name).Append("Client ").Append(GroupMember(resource.Name, RestGroupMembers)).Append(" => ").Append(RestField(resource.Name)).AppendLine(".Value;");
+            sb.Append("    public ").Append(Qualifier(resource.Name + "Client", model, rootNamespace, "Rest")).Append('I').Append(resource.Name).Append("Client ").Append(GroupMember(resource.Name, RestGroupMembers)).Append(" => ").Append(RestField(resource.Name)).AppendLine(".Value;");
         }
         sb.AppendLine("}");
         sb.AppendLine();
@@ -360,7 +378,7 @@ internal static class FacadeEmitter
         sb.Append("    private readonly global::").Append(rootNamespace).AppendLine(".HttpMessageHandlers _handlers;");
         foreach (var hub in model.Hubs)
         {
-            sb.Append("    private readonly global::System.Lazy<").Append(hub.Name).Append("HubClient> _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(";");
+            sb.Append("    private readonly global::System.Lazy<").Append(Qualifier(hub.Name + "HubClient", model, rootNamespace, "Hubs")).Append(hub.Name).Append("HubClient> _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(";");
         }
         sb.AppendLine();
 
@@ -379,7 +397,7 @@ internal static class FacadeEmitter
         sb.AppendLine("        _handlers = handlers;");
         foreach (var hub in model.Hubs)
         {
-            sb.Append("        _").Append(LowerFirst(hub.Name)).Append("Hub = new global::System.Lazy<").Append(hub.Name).Append("HubClient>(() => Build").Append(hub.Name).AppendLine("());");
+            sb.Append("        _").Append(LowerFirst(hub.Name)).Append("Hub = new global::System.Lazy<").Append(Qualifier(hub.Name + "HubClient", model, rootNamespace, "Hubs")).Append(hub.Name).Append("HubClient>(() => Build").Append(hub.Name).AppendLine("());");
         }
         sb.AppendLine("    }");
         sb.AppendLine();
@@ -387,14 +405,14 @@ internal static class FacadeEmitter
         foreach (var hub in model.Hubs)
         {
             AppendRenameNote(sb, "hub", hub.Name, HubGroupMembers);
-            sb.Append("    public I").Append(hub.Name).Append("HubClient ").Append(GroupMember(hub.Name, HubGroupMembers)).Append(" => _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(".Value;");
+            sb.Append("    public ").Append(Qualifier(hub.Name + "HubClient", model, rootNamespace, "Hubs")).Append('I').Append(hub.Name).Append("HubClient ").Append(GroupMember(hub.Name, HubGroupMembers)).Append(" => _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(".Value;");
         }
         sb.AppendLine();
 
         // Builders
         foreach (var hub in model.Hubs)
         {
-            sb.Append("    private ").Append(hub.Name).Append("HubClient Build").Append(hub.Name).AppendLine("()");
+            sb.Append("    private ").Append(Qualifier(hub.Name + "HubClient", model, rootNamespace, "Hubs")).Append(hub.Name).Append("HubClient Build").Append(hub.Name).AppendLine("()");
             sb.AppendLine("    {");
             // The options' Url, else BaseAddress and the options' Path or the path that was read
             // (#79). Where the path could not be read (SW3007), no URL is guessed (#64).
@@ -421,7 +439,7 @@ internal static class FacadeEmitter
             sb.AppendLine("            builder = builder.WithAutomaticReconnect();");
             sb.Append("        _options.").Append(hub.Name).AppendLine("Hub.Configure?.Invoke(builder);");
             sb.AppendLine("        _options.ConfigureAllHubs?.Invoke(builder);");
-            sb.Append("        return new ").Append(hub.Name).AppendLine("HubClient(builder.Build());");
+            sb.Append("        return new ").Append(Qualifier(hub.Name + "HubClient", model, rootNamespace, "Hubs")).Append(hub.Name).AppendLine("HubClient(builder.Build());");
             sb.AppendLine("    }");
             sb.AppendLine();
         }

@@ -2232,4 +2232,109 @@ internal static class InlineBackends
             public Box<string> SendText(Box<string> box) => box;
         }
         """;
+
+    /// <summary>
+    /// #313: controllers and a hub whose clients have a name of the root client's in some
+    /// project: <c>Shop</c> (<c>ShopController</c>), <c>Orders</c> (<c>OrdersController</c>, and
+    /// <c>OrdersApiController</c> for the next name), <c>Basket</c> (<c>IBasketController</c>, whose
+    /// client is <c>IBasketClient</c>, the façade's interface), <c>ChatHub</c> (the hub
+    /// <c>ChatHub</c>), and <c>my-shop</c> (<c>MyShopController</c>, in another case). The hub's
+    /// client and <c>ChatHubController</c>'s have one name in every project.
+    /// </summary>
+    public const string RootNames = """
+        using Microsoft.AspNetCore.Builder;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.SignalR;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddControllers();
+                services.AddSignalR();
+            }
+
+            public static void Map(WebApplication app) => app.MapHub<ChatHub>("/hubs/chat");
+        }
+
+        [ApiController, Route("api/shop")]
+        public class ShopController : ControllerBase
+        {
+            [HttpGet] public string[] List() => ["Shop.List"];
+        }
+
+        [ApiController, Route("api/orders")]
+        public class OrdersController : ControllerBase
+        {
+            [HttpGet] public string[] List() => ["Orders.List"];
+        }
+
+        [ApiController, Route("api/orders-api")]
+        public class OrdersApiController : ControllerBase
+        {
+            [HttpGet] public string[] List() => ["OrdersApi.List"];
+        }
+
+        [ApiController, Route("api/basket")]
+        public class IBasketController : ControllerBase
+        {
+            [HttpGet] public string[] List() => ["IBasket.List"];
+        }
+
+        [ApiController, Route("api/my-shop")]
+        public class MyShopController : ControllerBase
+        {
+            [HttpGet] public string[] List() => ["MyShop.List"];
+        }
+
+        [ApiController, Route("api/chat")]
+        public class ChatHubController : ControllerBase
+        {
+            [HttpGet] public string[] List() => ["ChatHub.List"];
+        }
+
+        public class ChatHub : Hub
+        {
+            public string Ping() => "pong";
+        }
+        """;
+
+    /// <summary>
+    /// #313: a controller whose client class has the name of a hub client's interface.
+    /// <c>IChatHubController</c>'s client is <c>IChatHubClient</c>; the hub <c>ChatHub</c>'s client
+    /// is <c>ChatHubClient</c>, and its interface is <c>IChatHubClient</c> too.
+    /// </summary>
+    public const string InterfaceClash = """
+        using Microsoft.AspNetCore.Builder;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.SignalR;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddControllers();
+                services.AddSignalR();
+            }
+
+            public static void Map(WebApplication app) => app.MapHub<ChatHub>("/hubs/chat");
+        }
+
+        [ApiController, Route("api/chat")]
+        public class IChatHubController : ControllerBase
+        {
+            [HttpGet] public string[] List() => ["IChatHub.List"];
+        }
+
+        public class ChatHub : Hub
+        {
+            public string Ping() => "pong";
+        }
+        """;
 }

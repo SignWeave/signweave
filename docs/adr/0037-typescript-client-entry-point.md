@@ -33,6 +33,8 @@ What is read from the backend already covers what such an entry point needs: the
 - **`@microsoft/signalr`** stays optional for a backend without hubs: `client.ts` imports it only when there are hubs, as `hub-client.ts` does. With hubs, `client.ts` imports `HubConnectionBuilder` as a value, so a bundle that uses the entry point contains SignalR even where it calls REST only; an application that wants REST alone from a backend with hubs keeps using `create<Controller>Client`, whose module does not import it.
 - **The warnings about a hub's route** for TypeScript targets are new warnings in existing runs: breaking for `--warnings-as-errors` and baselines, which the changelog says how to adapt to (map the hub with a constant path, or accept the warning).
 - A project that names a controller after itself gets an entry point with `Api` in its name; the documentation says so.
+- The names are compared without their case (#313): they become file names, and on a file system that ignores case, `useMyshopClient.ts` of a project `my-shop` and `useMyShopClient.ts` of a `MyShopController` are one file. That project gets `createMyshopApiClient`. A project whose root differed from a controller's name in case only gets `Api` now.
+- Since #313 the .NET façade also adds `Api` where it shares a name with a client (ADR 0012, addendum): a project `Shop` with a `ShopController` gets `createShopApiClient` and `ShopApiClient`. The two roots can still differ: the .NET rule compares client type names with their case, and the target option `clientName` names only the .NET façade.
 
 ## Rejected
 

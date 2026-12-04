@@ -8,7 +8,7 @@
 
 The names follow the backend project, as the .NET façade's do: the project `SampleBackend` gets `createSampleBackendClient`, `SampleBackendClient` and `SampleBackendClientOptions`. A character that is no letter, digit or `_` is dropped (`My.Shop` is `MyShop`), and the first letter is upper case.
 
-Where a controller or a hub already has the name the entry point would take, `Api` is appended until none has: a backend `Orders` with an `OrdersController` gets `createOrdersApiClient`, since `createOrdersClient` and `composables/useOrdersClient.ts` are the controller's.
+Where a controller or a hub already has the name the entry point would take, `Api` is appended until none has: a backend `Orders` with an `OrdersController` gets `createOrdersApiClient`, since `createOrdersClient` and `composables/useOrdersClient.ts` are the controller's. The names are compared without their case, because they become file names: a project `my-shop` with a `MyShopController` gets `createMyshopApiClient`, so its `useMyshopApiClient.ts` is not the controller's `useMyShopClient.ts` on Windows or macOS. The .NET façade can have a different root, since it compares C# type names, which keep their case (see the .NET client reference).
 
 A method gets a trailing underscore where its plain name would break the client (#270, #287). Its doc comment says why, so searching for the plain name in the editor finds it. The request is unchanged.
 
