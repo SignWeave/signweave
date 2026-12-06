@@ -9,9 +9,11 @@ namespace SignWeave.Roslyn.Analysis;
 /// <summary>
 /// An error response declared once for the whole API (ADR 0032): an error status (4xx, 5xx) and
 /// the body written for it. <see cref="Type"/> is null for a declaration without a type;
-/// <see cref="HasNoBody"/> is set for an explicit <c>typeof(void)</c>.
+/// <see cref="HasNoBody"/> is set for an explicit <c>typeof(void)</c>. <see cref="ContentTypes"/>
+/// are the constant content types a global filter names (#334); none for a declaration of the
+/// configuration, which names none.
 /// </summary>
-internal sealed record GlobalResponse(int StatusCode, ITypeSymbol? Type, bool HasNoBody);
+internal sealed record GlobalResponse(int StatusCode, ITypeSymbol? Type, bool HasNoBody, IReadOnlyList<string>? ContentTypes = null);
 
 /// <summary>What the backend answers app-wide, outside its actions (ADR 0032).</summary>
 /// <param name="Global">The responses declared once for the whole API.</param>
@@ -360,6 +362,7 @@ internal static class AppResponsesDetector
         int? status = null;
         ITypeSymbol? type = null;
         var explicitArguments = creation.Arguments.Where(a => a.ArgumentKind == ArgumentKind.Explicit).ToList();
+        var contentTypes = new List<string>();
 
         if (IsFrameworkAttribute(attribute))
         {
@@ -377,6 +380,9 @@ internal static class AppResponsesDetector
                         if (TypeOf(argument.Value) is not { } named)
                             return null;
                         type = named;
+                        break;
+                    case "contentType" or "additionalContentTypes":
+                        contentTypes.AddRange(Texts(argument.Value));
                         break;
                 }
             }
@@ -415,7 +421,21 @@ internal static class AppResponsesDetector
         if (status is not { } statusCode)
             return null;
         var isVoid = type?.SpecialType == SpecialType.System_Void;
-        return new GlobalResponse(statusCode, isVoid ? null : type, isVoid);
+        return new GlobalResponse(statusCode, isVoid ? null : type, isVoid, contentTypes);
+    }
+
+    /// <summary>The constant texts of a content type argument, a params array included.</summary>
+    private static IEnumerable<string> Texts(IOperation value)
+    {
+        while (value is IConversionOperation conversion)
+            value = conversion.Operand;
+        IEnumerable<IOperation> elements = value switch
+        {
+            IArrayCreationOperation { Initializer: { } initializer } => initializer.ElementValues,
+            ICollectionExpressionOperation collection => collection.Elements,
+            _ => [value],
+        };
+        return elements.Select(e => e.ConstantValue).Where(c => c.HasValue).Select(c => c.Value).OfType<string>();
     }
 
     private static int? Constant(IOperation value)

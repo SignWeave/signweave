@@ -498,6 +498,25 @@ With `AddProblemDetails()` and `UseStatusCodePages()` the server writes a `Probl
 
 - **Optional,** because the middleware only fills what passes it. Registered behind `UseAuthorization()`, it never sees that middleware's 401.
 - **An arm with a body stays as it is,** and so does an arm from a global declaration (below). An empty arm of the action for a status a global declaration names gets the `ProblemDetails` and the global body (below).
+- **An action that answers a status both empty and with a body** gets the `ProblemDetails` next to that body (#334): the pages fill the empty answer, and the body arrives as it is. The body may be typed by an annotation on the action or on its controller, an [API convention](#api-conventions), a [result type of your own](#a-result-type-of-your-own), a [global declaration](#one-error-body-for-the-whole-api) or another member of `Results<…>` (`Results<Ok<Lantern>, NotFound, NotFound<DenialProblem>>`):
+
+  <!-- illustration: an action that answers 401 in two ways -->
+  ```csharp
+  [HttpPost("{id:int}/unlock")]
+  [ProducesResponseType<DenialProblem>(401)]
+  public Results<Ok<Lantern>, UnauthorizedHttpResult, JsonHttpResult<DenialProblem>> Unlock(int id) => …;
+  ```
+
+  | The typed body | With status code pages and `AddProblemDetails()` | TypeScript | .NET |
+  |---|---|---|---|
+  | `DenialProblem`, no `ProblemDetails`, written as `application/json` | both, told apart by the content type | `kind: "ProblemDetails"` or `"DenialProblem"` | `Unauthorized(ProblemDetails? ProblemDetails, DenialProblem? DenialProblem)` |
+  | the same, which the source says is written as `application/problem+json` (see [evidence 4](#an-arm-with-several-bodies)) | both, which the content type does not tell apart: warning `SW2004` | `body?: ProblemDetails \| DenialProblem` | `Unauthorized(JsonElement? Value)` |
+  | `RefusalProblem : ProblemDetails` | both, which nothing tells apart: warning `SW2004` | `body?: ProblemDetails \| RefusalProblem` | `Unauthorized(JsonElement? Value)` |
+  | `ValidationProblem` next to an empty `BadRequest` | both problem JSON, which nothing tells apart: warning `SW2004` | `body?: ProblemDetails \| HttpValidationProblemDetails` | `BadRequest(JsonElement? Value)` |
+  | `object` | nothing to add: the body is read as it arrives | `body?: unknown` | `NotFound(object? Value)` |
+  | any, without the two calls | the typed body, optional: the empty answer has no body or plain text | `body?: DenialProblem` | `Unauthorized(DenialProblem? Value)` |
+
+  Without both bodies, the filled answer arrived under the typed one: in TypeScript a `DenialProblem` whose `flavor` was missing, in .NET a `DenialProblem` with `Flavor` null. The same arm as for a [global body](#one-error-body-for-the-whole-api) of the status. The 400 of [model validation](#400-from-model-validation) is no body of the action: an empty `BadRequest` next to it alone keeps the arm `ValidationProblemDetails`, optional.
 - **Status code pages with a handler or a format of their own,** `UseStatusCodePagesWithReExecute` and `UseStatusCodePagesWithRedirects` change nothing. Next to `AddProblemDetails()` they are warning `SW2009`: say what they write with `responses.emptyErrorBody: problemDetails` or `none` in `signweave.yaml`. The key replaces the detection.
 
 ### A status the operation does not declare
@@ -535,7 +554,12 @@ A status can carry more than one body: two results of the action (`Results<Ok<Sh
 3. **A member one form always writes** (required, never null, no ignore condition such as `WhenWritingDefault`) **and the other forms do not have.** The others have to be closed: **no other type can stand for them**, without extension data (`[JsonExtensionData]`, as `ProblemDetails` has, also a base's), and no dictionary. The server writes the run-time type of a response body, so an instance of a derived class may have any member. A type is closed when it is sealed or a struct, or when **no type of the source the generator reads derives from it** (your project and the referenced projects whose source is at hand): an ordinary record or class qualifies without `sealed`. Open are a type with a derived type in that source, an abstract type, an interface, and a type of a package or a compiled assembly that is not sealed; where a derived type is why two forms cannot be told apart, `SW2004` names it.
 
    **A limit:** a type deriving from one of yours in an assembly whose source is not read (a plug-in built on your contracts) is not seen. Its instance arrives under the kind of the first form whose test it passes, which may be another form's when it carries that form's member. Seal the type to rule that out.
-4. **The content type `application/problem+json`,** for a `ProblemDetails` or `ValidationProblemDetails` the framework writes (model validation, the client error mapping of `[ApiController]`, status code pages, the exception handler, `Problem()`, `ValidationProblem()`), where no other form is a `ProblemDetails`. A `ProblemDetails` an action returns in a typed result is written as `application/json`. This assumes that only the framework's problem details carry that content type: a middleware that writes a type of your own with it (`WriteAsJsonAsync(error, null, "application/problem+json")`) is not read, and its body arrives as the `ProblemDetails` form.
+4. **The content type `application/problem+json`,** for a `ProblemDetails` or `ValidationProblemDetails` the framework writes (model validation, the client error mapping of `[ApiController]`, status code pages, the exception handler, `Problem()`, `ValidationProblem()`), where no other form is a `ProblemDetails`. A `ProblemDetails` an action returns in a typed result is written as `application/json`. This assumes that only the framework's problem details carry that content type: a middleware that writes a type of your own with it (`WriteAsJsonAsync(error, null, "application/problem+json")`) is not read, and its body arrives as the `ProblemDetails` form. Where the source says that a body of your own is written with that content type, next to the `ProblemDetails` of status code pages the content type tells nothing apart (#334), and the arm is a union with `SW2004`. Read are:
+   - any content type of an annotation on the action or its controller, of an API convention, of a result type's metadata and of a global filter, the additional ones included (`[ProducesResponseType<DenialProblem>(401, "application/problem+json")]`, `[ProducesResponseType(typeof(DenialProblem), 404, "application/json", "application/problem+json")]`);
+   - a `[Produces]` on the action or its controller that names it, for every error status of the action;
+   - a return statement of the action that writes it with a constant: `TypedResults.Json(denial, contentType: "application/problem+json", statusCode: 401)` and `Results.Json(…)`, for that status, or for every error status where the status is no constant; `new ObjectResult(denial) { StatusCode = 401, ContentTypes = { "application/problem+json" } }`. Return statements are read as for `SW2024`: not those of a helper method, a local function or a lambda.
+
+   **Not read,** and so still taken as the `ProblemDetails` form: a body of your own written with that content type where the source does not show it, by a helper method, a filter, a middleware, a content type that is no constant, or `ContentTypes` assigned a collection (`ContentTypes = new MediaTypeCollection { … }`) instead of initialised. TypeScript hands it out with `kind: "ProblemDetails"`, .NET as a `ProblemDetails` whose members are in `Extensions`; nothing warns. Declare the content type on the annotation (`[ProducesResponseType<DenialProblem>(401, "application/problem+json")]`) to have the union instead.
 
 Member names are compared whatever their case.
 

@@ -1076,8 +1076,9 @@ internal static class RestExtractor
         // 401/403 arms, joins the action's own arms of its statuses (#261) and adds the others.
         // One decision gives the operation its authorization and its derived arms (#266).
         var authorization = AuthorizationArms.Of(method, controller, appResponses.Fallback, appResponses.Controllers, appResponses.Filters, appResponses.UnreadableAuthorization);
-        var (arms, globallyDeclared, ownEmptyJoined) = GlobalArms.Apply(
+        var (arms, globallyDeclared, ownEmptyFilled) = GlobalArms.Apply(
             ownArms,
+            isPlaceholder ? new HashSet<int>() : EmptyNextToBody(method.ReturnType, registry, binaryContentType),
             AuthorizationArms.Arms(authorization),
             appResponses.Global,
             () => ResponseAnnotations.DefaultErrorBody(method, controller, registry),
@@ -1088,7 +1089,21 @@ internal static class RestExtractor
         var responses = ResponseMerger.MergeByStatus(arms);
         // Last, what status code pages write into an error response that is still empty.
         if (appResponses.EmptyErrorsAreProblemDetails)
-            responses = GlobalArms.WithProblemDetails(responses, globallyDeclared, ownEmptyJoined, registry);
+        {
+            // A body of the backend's own that the source says is written as problem JSON has the
+            // content type of the pages' problem (#334): an annotation, a result type of the
+            // backend or a convention that names it, a [Produces] that names it, a global
+            // declaration that names it, or a return statement that writes it.
+            var problemJsonDeclared = ResponseAnnotations.ProblemJsonStatuses(method, controller, ofReturnType, convention?.Statuses).ToHashSet();
+            problemJsonDeclared.UnionWith(appResponses.Global
+                .Where(g => g.Type is { } type && !ResponseAnnotations.IsFrameworkProblem(type) && (g.ContentTypes ?? []).Any(ResponseAnnotations.IsProblemJson))
+                .Select(g => g.StatusCode));
+            var (written, anyStatus) = models is null ? (new HashSet<int>(), false) : AnsweredStatuses.ProblemJsonWritten(method, models);
+            problemJsonDeclared.UnionWith(written);
+            if (anyStatus || ResponseAnnotations.ProducesProblemJson(method, controller))
+                problemJsonDeclared.UnionWith(responses.Select(r => r.StatusCode).Where(s => s is >= 400 and <= 599));
+            responses = GlobalArms.WithProblemDetails(responses, globallyDeclared, ownEmptyFilled, problemJsonDeclared, registry);
+        }
 
         if (UntypedResult(method.ReturnType) is not null && untypedBodyStatuses.Count > 0)
         {
@@ -1394,6 +1409,26 @@ internal static class RestExtractor
     /// <summary>An arm whose body nobody declares: optional, of no known type (#241, #267).</summary>
     private static RestResponse UnknownBody(int status)
         => new() { StatusCode = status, Type = new PrimitiveRef(PrimitiveKind.Object), IsBodyOptional = true };
+
+    /// <summary>
+    /// The error statuses a <c>Results&lt;…&gt;</c> return type answers both without a body and
+    /// with one (<c>NotFound</c> and <c>NotFound&lt;T&gt;</c>, <c>BadRequest</c> and
+    /// <c>ValidationProblem</c>), which the merge by status makes one arm with an optional body
+    /// (#334). Status code pages fill the empty one, so the arm needs their problem as well.
+    /// </summary>
+    private static IReadOnlySet<int> EmptyNextToBody(ITypeSymbol returnType, TypeRegistry registry, string binaryContentType)
+    {
+        if (UnwrapTaskLike(returnType) is not INamedTypeSymbol named || !IsResultsUnion(named))
+            return new HashSet<int>();
+        return OwnResultMetadata.Members(named)
+            .Select(t => MapHttpResult(t, registry, binaryContentType))
+            .OfType<RestResponse>()
+            .Where(r => r.StatusCode is >= 400 and <= 599)
+            .GroupBy(r => r.StatusCode)
+            .Where(g => g.Any(r => r.BodyTypes.Count == 0) && g.Any(r => r.BodyTypes.Count > 0))
+            .Select(g => g.Key)
+            .ToHashSet();
+    }
 
     /// <summary>The arms the return type declares; none for a type that names no status.</summary>
     private static IReadOnlyList<RestResponse> DeclaredResponses(

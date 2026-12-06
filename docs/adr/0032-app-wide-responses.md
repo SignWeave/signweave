@@ -259,3 +259,44 @@ Consequences:
 - **Breaking:** arm types widen. `BadRequest(OwnError? Value)` becomes `BadRequest(JsonElement? Value)` where the global type differs, and `{ status: 400; body?: OwnError }` becomes `body?: OwnError | ErrorInfo`; an empty own arm gains the global body. The new `SW2004` warnings can fail a run with `--warnings-as-errors` or a baseline; accept them per operation (`SW2004 Orders.Get`) or declare one type for both.
 - **No IR change.** A joined arm is an ordinary `RestResponse` with several bodies.
 - **A backend without a global declaration** generates byte-identical output, except for an arm whose own merged bodies include a `string` (`Results<BadRequest<string>, BadRequest<Problem>>`), which now reads a text body as text as well.
+
+## Addendum (2026-12-06): an empty answer of the action next to a body of the same status (#334)
+
+Section 7 gives every error arm without a body the optional `ProblemDetails` of status code pages, and the addendum of 2026-11-30 an empty arm of the action that is joined with a global body. One case fell between them: an action that answers a status both empty and with a body that something else types.
+
+```csharp
+[HttpPost("{id:int}/unlock")]
+[ProducesResponseType<DenialProblem>(401)]
+public Results<Ok<Lantern>, UnauthorizedHttpResult, JsonHttpResult<DenialProblem>> Unlock(int id) => …;
+```
+
+The action's empty arm and the annotated one were merged by status first (ADR 0017), and status code pages were applied to the merged arm, which had a body. That the action's own arm was empty was lost, so the arm was `DenialProblem` alone, optional.
+
+`EmptyErrorArmRoundTripTests` asks a hosted backend (.NET 10), for 401 and 404:
+
+| Set-up | The empty answer | The typed answer |
+|---|---|---|
+| `AddProblemDetails()` and `UseStatusCodePages()` | `application/problem+json`, a `ProblemDetails` (`type`, `title`, `status`, `traceId`) | as written: `application/json`, or the content type the action names |
+| `UseStatusCodePages()` alone | `text/plain`, `Status Code: 401; Unauthorized` | the same |
+| `AddProblemDetails()` alone | no body, no content type | the same |
+| neither | no body, no content type | the same |
+
+The clients before this change, with both calls: TypeScript handed out the filled answer as a `DenialProblem` whose required `flavor` was `undefined`; .NET deserialized it into `Unauthorized(DenialProblem? Value)` without an error, with `Flavor` null although its type is not nullable. Nothing threw and nothing warned.
+
+**Decision:** where status code pages write ProblemDetails (the condition of section 7: both calls, or `responses.emptyErrorBody: problemDetails`) and the action answers an error status empty next to a body of its own for that status, the arm has both: the pages' `ProblemDetails` and that body.
+
+- **A body of its own** is one the action declares for the status: its return type, an annotation on the action or its controller chain, an API convention, a result type of the backend's own (`IEndpointMetadataProvider`). The same rule as for a global body (addendum of 2026-11-30, point 4), so an annotation of the action and a global declaration of the same type give the same arm.
+- **Both answers may be members of the return type** (`Results<Ok<Lantern>, NotFound, NotFound<DenialProblem>>`, `Results<Ok<Lantern>, BadRequest, ValidationProblem>`). The return type's arms are merged by status before anything else, so the extractor reads the members a second time for the error statuses that have an empty member next to one with a body; no IR change. `BadRequest` next to `ValidationProblem` gives the pages' problem next to `HttpValidationProblemDetails`, both problem JSON: a union with `SW2004`.
+- **A body of the any-type** (`[ProducesResponseType<object>(404)]` next to `NotFound`) gets nothing: `unknown` and `object?` read the pages' problem as it arrives, so adding it would only warn.
+- **The exception of section 4 stands:** an empty 401 or 403 of the action that is the derived arm with a global body gets no ProblemDetails.
+- **The 400 of model validation is no body of the action.** An empty `BadRequest` next to it alone stays as it was (`ValidationProblemDetails`, optional). Next to a body of the action as well, the arm has all three, which nothing tells apart (`SW2004`): both problems are problem JSON.
+- **The rules for several bodies apply unchanged** (ADR 0038). A body of the backend's own written as `application/json` is told apart from the pages' problem by its content type: `kind: "ProblemDetails"` or `"DenialProblem"`, `Unauthorized(ProblemDetails? ProblemDetails, DenialProblem? DenialProblem)`. A body derived from `ProblemDetails` is not: the arm is a union, `JsonElement?` in .NET, with `SW2004`.
+- **A body the source declares as `application/problem+json`** is written with the content type of the pages' problem, so that content type is no evidence there (ADR 0038, evidence 4, whose premise is that only the framework's problems carry it). The arm is a union with `SW2004`. Without this, the issue's own action would have sorted its `DenialProblem` into the `ProblemDetails` form, where the .NET client read it correctly before. Read is what the source shows without analysing what the action's code computes: any content type of an annotation, a convention, a result type's metadata or a global filter (the additional ones included); a `[Produces]` of the action or its controller that names it (for every error status); and a constant content type in the action's own return statements, as `SW2024` reads them (`TypedResults.Json`, `Results.Json`, the `ContentTypes` initializer of an MVC `ObjectResult`; for every error status where the status is no constant).
+- **A body written as problem JSON where the source does not show it** (a helper, a filter, a middleware, a content type that is no constant, `ContentTypes` assigned a collection instead of initialised) keeps the content-type evidence and arrives as the `ProblemDetails` form, without a warning, as documented under evidence 4 in `docs/reference/responses.md`. Decided so: the common case, a body written as `application/json`, keeps its typed forms, and a body of another type written as problem JSON is rare. Rejected: dropping the content-type evidence on this path (every such arm would be one union with `SW2004`, and `JsonElement` in .NET), and a test of the body's required members before the content type (a new rule for ADR 0038, and a `ProblemDetails` with an extension of that name would be taken for the body). The second can still be added later without changing a type.
+- **Without the two calls nothing changes:** the arm is the typed body, optional, as before, since the empty answer has no body or one that is no JSON.
+
+Consequences:
+
+- **Breaking** for a backend with status code pages and such an action: the arm is split by `kind` (one member per form in .NET) or becomes a union with `SW2004`. Every other backend generates byte-identical output; the sample backends and the documentation's backends have no such action.
+- **No IR change.** The arm is an ordinary `RestResponse` with several bodies.
+- **Not covered:** an annotated body next to the middleware's own empty 401 or 403 under `[Authorize]`, without an empty answer of the action. Section 7 fills that answer too where the pages run before the authorization middleware, so the same mistyping is possible there; whether the middleware or an authorization result handler writes the annotated body cannot be told from the source.

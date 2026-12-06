@@ -26,6 +26,10 @@ internal static class GlobalArms
     private static readonly TypeId ProblemDetailsId = new("Microsoft.AspNetCore.Mvc.ProblemDetails");
 
     /// <param name="own">The arms the action declares: its return type's, with annotations applied.</param>
+    /// <param name="emptyInReturnType">
+    /// The error statuses the return type answers both empty and with a body
+    /// (<c>Results&lt;NotFound, NotFound&lt;T&gt;&gt;</c>), whose members are one arm already (#334).
+    /// </param>
     /// <param name="derived">The arms authorization derives, without a body.</param>
     /// <param name="global">The app-wide declarations.</param>
     /// <param name="defaultErrorBody">The body of an error status declared without a type, as for an annotation (ADR 0019).</param>
@@ -35,11 +39,14 @@ internal static class GlobalArms
     /// joined with the global arm of their status, the derived arms, typed where a global
     /// declaration says so, and the other global arms.
     /// <c>Declared</c>: the statuses among them that a global declaration describes.
-    /// <c>OwnEmpty</c>: those among them whose arm of the action has no body of its own, which
-    /// status code pages fill (<see cref="WithProblemDetails"/>).
+    /// <c>OwnEmpty</c>: the error statuses whose arm of the action has no body of its own, which
+    /// status code pages fill (<see cref="WithProblemDetails"/>), where the merged arm has a body
+    /// all the same: a global body joined with it (#261), or another arm of the action for the
+    /// status with a body (#334).
     /// </returns>
     public static (IReadOnlyList<RestResponse> Arms, IReadOnlySet<int> Declared, IReadOnlySet<int> OwnEmpty) Apply(
         IReadOnlyList<RestResponse> own,
+        IReadOnlySet<int> emptyInReturnType,
         IReadOnlyList<RestResponse> derived,
         IReadOnlyList<GlobalResponse> global,
         Func<TypeRef?> defaultErrorBody,
@@ -90,6 +97,25 @@ internal static class GlobalArms
                 others.Add(arm);
             applied.Add(declared.StatusCode);
         }
+
+        // An error status the action answers empty and with a body of its own (#334): the
+        // empty answer is filled by status code pages, the other is not, so the merged arm needs
+        // both. The merge by status would otherwise lose that one of them was empty. Either the
+        // two are arms of their own here (an annotation, a convention or a result type of the
+        // backend next to the return type's empty member), or they are members of the return
+        // type's Results<…>, which the return type's arms have merged already. An empty 401 or
+        // 403 that is the derived arm (above) is gone from the list.
+        foreach (var arm in ownArms)
+        {
+            if (arm.StatusCode is >= 400 and <= 599 && arm.BodyTypes.Count == 0
+                && ownArms.Any(other => other.StatusCode == arm.StatusCode && other.BodyTypes.Count > 0))
+                ownEmpty.Add(arm.StatusCode);
+        }
+        foreach (var status in emptyInReturnType)
+        {
+            if (ownArms.Any(arm => arm.StatusCode == status && arm.BodyTypes.Count > 0))
+                ownEmpty.Add(status);
+        }
         return ([.. ownArms, .. others], applied, ownEmpty);
     }
 
@@ -123,10 +149,22 @@ internal static class GlobalArms
     /// optional because the middleware only fills what passes it: not a response of a middleware
     /// registered before it, and not one a proxy answers. An arm a global declaration describes
     /// (<paramref name="declared"/>) stays as declared, except where the action's own arm of
-    /// that status has no body (<paramref name="ownEmpty"/>, #261): the pages fill the action's
-    /// empty response, the middleware writes the global body, so the arm has both.
+    /// that status has no body (<paramref name="ownEmpty"/>): the pages fill the action's empty
+    /// response, and the other body of the status (the global one, #261, or the action's own
+    /// other answer, #334) arrives as it is, so the arm has both.
     /// </summary>
-    public static IReadOnlyList<RestResponse> WithProblemDetails(IReadOnlyList<RestResponse> arms, IReadOnlySet<int> declared, IReadOnlySet<int> ownEmpty, TypeRegistry registry)
+    /// <param name="arms">The operation's arms, merged by status.</param>
+    /// <param name="declared">The statuses a global declaration describes.</param>
+    /// <param name="ownEmpty">The statuses whose empty arm of the action is filled next to another body (<see cref="Apply"/>).</param>
+    /// <param name="registry">Notes the problems the framework writes as problem JSON.</param>
+    /// <param name="problemJsonDeclared">
+    /// The statuses for which the source declares a body that is no <c>ProblemDetails</c> as
+    /// <c>application/problem+json</c> (an annotation's content type). There the pages' problem is
+    /// not marked as the only body written with that content type, so the content type does not
+    /// tell the two apart (ADR 0038, evidence 4, #334).
+    /// </param>
+    public static IReadOnlyList<RestResponse> WithProblemDetails(
+        IReadOnlyList<RestResponse> arms, IReadOnlySet<int> declared, IReadOnlySet<int> ownEmpty, IReadOnlySet<int> problemJsonDeclared, TypeRegistry registry)
         => arms
             .Select(arm => arm.StatusCode is >= 400 and <= 599 && arm.BodyTypes.Count == 0 && !declared.Contains(arm.StatusCode)
                 ? arm with
@@ -135,8 +173,21 @@ internal static class GlobalArms
                     IsBodyOptional = true,
                     ContentType = "application/problem+json",
                 }
-                : ownEmpty.Contains(arm.StatusCode) && !arm.BodyTypes.Any(b => b is NamedTypeRef { TypeArguments.Count: 0 } n && n.Target == ProblemDetailsId)
-                    ? arm with { BodyTypes = [registry.Problem(new NamedTypeRef { Target = ProblemDetailsId }), .. arm.BodyTypes], IsBodyOptional = true }
+                // A body of the any-type reads the problem as it is: nothing to add (#334).
+                : ownEmpty.Contains(arm.StatusCode)
+                    && !arm.BodyTypes.Any(b => b is NamedTypeRef { TypeArguments.Count: 0 } n && n.Target == ProblemDetailsId)
+                    && !arm.BodyTypes.Any(b => b is PrimitiveRef { Kind: PrimitiveKind.Object })
+                    ? arm with
+                    {
+                        BodyTypes =
+                        [
+                            problemJsonDeclared.Contains(arm.StatusCode)
+                                ? new NamedTypeRef { Target = ProblemDetailsId }
+                                : registry.Problem(new NamedTypeRef { Target = ProblemDetailsId }),
+                            .. arm.BodyTypes,
+                        ],
+                        IsBodyOptional = true,
+                    }
                     : arm)
             .ToList();
 

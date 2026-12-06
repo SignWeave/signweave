@@ -21,8 +21,18 @@ internal static class ResponseAnnotations
     private const string ApiController = "Microsoft.AspNetCore.Mvc.ApiControllerAttribute";
     private static readonly TypeId ProblemDetailsId = new("Microsoft.AspNetCore.Mvc.ProblemDetails");
 
-    /// <summary>One <c>[ProducesResponseType]</c>: its status, its type (null without one or for <c>typeof(void)</c>), and its content type.</summary>
-    internal sealed record Annotation(int StatusCode, ITypeSymbol? Type, bool ExplicitlyVoid, string? ContentType);
+    /// <summary>
+    /// One <c>[ProducesResponseType]</c>: its status, its type (null without one or for
+    /// <c>typeof(void)</c>), its content type, and the content types it names after that one
+    /// (<c>additionalContentTypes</c>), which the arm does not take but which say how the body may
+    /// be written (#334).
+    /// </summary>
+    internal sealed record Annotation(int StatusCode, ITypeSymbol? Type, bool ExplicitlyVoid, string? ContentType, IReadOnlyList<string>? AdditionalContentTypes = null)
+    {
+        /// <summary>Every content type the annotation names.</summary>
+        public IEnumerable<string> ContentTypes
+            => (ContentType is null ? [] : new[] { ContentType }).Concat(AdditionalContentTypes ?? []);
+    }
 
     /// <summary>
     /// The annotated arms of <paramref name="action"/>; for a status declared on both the action
@@ -58,6 +68,47 @@ internal static class ResponseAnnotations
             .Select(a => ToArm(a, untypedSuccess is not null && KeepsUntypedBody(a, attributes) ? untypedSuccess : declaredSuccess, defaultError, registry, binaryContentType))
             .ToList();
     }
+
+    /// <summary>
+    /// The statuses for which an annotation on the action or its controller chain, a result type
+    /// of the backend's own (<paramref name="ofReturnType"/>) or an API convention
+    /// (<paramref name="convention"/>) declares a body that is no framework problem
+    /// (<c>ProblemDetails</c>, <c>ValidationProblemDetails</c>, <c>HttpValidationProblemDetails</c>)
+    /// with the content type <c>application/problem+json</c>, as its content type or as one of
+    /// the additional ones (#334). Such a body may be written with the content type of the
+    /// problems the framework writes, so that content type does not tell it from them (ADR 0038,
+    /// evidence 4).
+    /// </summary>
+    public static IReadOnlySet<int> ProblemJsonStatuses(
+        IMethodSymbol action, INamedTypeSymbol controller, IReadOnlyList<Annotation> ofReturnType, IReadOnlyList<Annotation>? convention)
+        => Effective(action, controller, ofReturnType).Concat(convention ?? [])
+            .Where(a => a.Type is { } type && !IsFrameworkProblem(type) && a.ContentTypes.Any(IsProblemJson))
+            .Select(a => a.StatusCode)
+            .ToHashSet();
+
+    /// <summary>
+    /// Whether a <c>[Produces]</c> on the action or its controller chain names
+    /// <c>application/problem+json</c> among its content types (#334): MVC then writes the
+    /// action's objects, its error bodies included, with that content type.
+    /// </summary>
+    public static bool ProducesProblemJson(IMethodSymbol action, INamedTypeSymbol controller)
+        => new ISymbol[] { action }.Concat(ClassChain(controller))
+            .SelectMany(s => InheritedAttributes.Of(s))
+            .Where(a => a.AttributeClass?.OriginalDefinition.ToDisplayString() is Produces or ProducesOfT)
+            .SelectMany(a => a.ConstructorArguments)
+            .SelectMany(c => c.Kind == TypedConstantKind.Array ? c.Values : [c])
+            .Select(c => c.Value)
+            .OfType<string>()
+            .Any(IsProblemJson);
+
+    /// <summary>Whether a content type is <c>application/problem+json</c>, parameters aside.</summary>
+    internal static bool IsProblemJson(string contentType)
+        => contentType.Split(';')[0].Trim().Equals("application/problem+json", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the type is one of the problems the framework writes itself.</summary>
+    internal static bool IsFrameworkProblem(ITypeSymbol type)
+        => type.ToDisplayString() is "Microsoft.AspNetCore.Mvc.ProblemDetails" or "Microsoft.AspNetCore.Mvc.ValidationProblemDetails"
+            or "Microsoft.AspNetCore.Http.HttpValidationProblemDetails";
 
     /// <summary>
     /// The success statuses whose annotation keeps the untyped body of a result that declares
@@ -260,7 +311,12 @@ internal static class ResponseAnnotations
         // The content type is the string argument after the status: (Type, int, string, params string[]).
         var contentType = attribute.ConstructorArguments
             .FirstOrDefault(a => a.Kind != TypedConstantKind.Array && a.Value is string).Value as string;
-        return new Annotation(statusCode, explicitlyVoid ? null : type, explicitlyVoid, contentType);
+        var additional = attribute.ConstructorArguments
+            .Where(a => a.Kind == TypedConstantKind.Array)
+            .SelectMany(a => a.Values.Select(v => v.Value))
+            .OfType<string>()
+            .ToList();
+        return new Annotation(statusCode, explicitlyVoid ? null : type, explicitlyVoid, contentType, additional);
     }
 
     /// <summary>Whether the attribute is <c>[ProducesResponseType]</c> or <c>[ProducesResponseType&lt;T&gt;]</c> itself.</summary>

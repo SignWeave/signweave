@@ -72,6 +72,95 @@ internal static class AnsweredStatuses
     }
 
     /// <summary>
+    /// The error statuses for which a return statement of <paramref name="method"/> visibly writes
+    /// a body as <c>application/problem+json</c> (#334): <c>TypedResults.Json</c> or
+    /// <c>Results.Json</c> with that content type as a constant, or an MVC <c>ObjectResult</c>
+    /// whose initializer adds it to <c>ContentTypes</c>. <c>AnyStatus</c> is set where such a call
+    /// names its status with no constant: it may be any error status. As for <see cref="Of"/>,
+    /// what a helper, a filter, a local function or a lambda writes is not read.
+    /// </summary>
+    public static (IReadOnlySet<int> Statuses, bool AnyStatus) ProblemJsonWritten(IMethodSymbol method, SemanticModels models)
+    {
+        var statuses = new HashSet<int>();
+        var anyStatus = false;
+        foreach (var reference in (method.PartialImplementationPart ?? method).DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is not MethodDeclarationSyntax declaration || models.Of(declaration.SyntaxTree) is not { } model)
+                continue;
+
+            foreach (var operand in Returned(declaration).SelectMany(Operands))
+            {
+                var (isProblemJson, status) = model.GetOperation(operand) switch
+                {
+                    IInvocationOperation invocation => JsonCall(invocation),
+                    IObjectCreationOperation creation => ObjectResult(creation),
+                    _ => (false, null),
+                };
+                if (!isProblemJson)
+                    continue;
+                if (status is { } known)
+                    statuses.Add(known);
+                else
+                    anyStatus = true;
+            }
+        }
+        return (statuses, anyStatus);
+    }
+
+    /// <summary><c>TypedResults.Json(value, contentType: "application/problem+json", statusCode: n)</c>.</summary>
+    private static (bool IsProblemJson, int? Status) JsonCall(IInvocationOperation invocation)
+    {
+        var method = invocation.TargetMethod;
+        if (method.Name != "Json" || method.ContainingType?.OriginalDefinition.ToDisplayString() is not (TypedResults or Results))
+            return (false, null);
+        if (Argument(invocation.Arguments, "contentType") is not { ConstantValue: { HasValue: true, Value: string contentType } }
+            || !ResponseAnnotations.IsProblemJson(contentType))
+        {
+            return (false, null);
+        }
+        // Without a status the call answers 200, which is no error.
+        return Argument(invocation.Arguments, "statusCode") switch
+        {
+            null or { ConstantValue: { HasValue: true, Value: null } } => (false, null),
+            { ConstantValue: { HasValue: true, Value: int status } } => (status is >= 400 and <= 599, status),
+            _ => (true, null),
+        };
+    }
+
+    /// <summary><c>new ObjectResult(value) { StatusCode = n, ContentTypes = { "application/problem+json" } }</c>.</summary>
+    private static (bool IsProblemJson, int? Status) ObjectResult(IObjectCreationOperation creation)
+    {
+        if (creation.Type is not INamedTypeSymbol type || type.ContainingNamespace?.ToDisplayString() != MvcNamespace)
+            return (false, null);
+        var isProblemJson = false;
+        int? status = null;
+        var statusIsConstant = true;
+        foreach (var initializer in creation.Initializer?.Initializers ?? [])
+        {
+            switch (initializer)
+            {
+                case ISimpleAssignmentOperation { Target: IPropertyReferenceOperation { Property.Name: "StatusCode" } } assignment:
+                    status = WithoutConversion(assignment.Value).ConstantValue is { HasValue: true, Value: int code } ? code : null;
+                    statusIsConstant = status is not null;
+                    break;
+                case IMemberInitializerOperation { InitializedMember: IPropertyReferenceOperation { Property.Name: "ContentTypes" } } member:
+                    isProblemJson |= member.Initializer is IObjectOrCollectionInitializerOperation collection
+                        && collection.Initializers.OfType<IInvocationOperation>()
+                            .SelectMany(add => add.Arguments)
+                            .Any(a => WithoutConversion(a.Value).ConstantValue is { HasValue: true, Value: string text } && ResponseAnnotations.IsProblemJson(text));
+                    break;
+            }
+        }
+        if (!isProblemJson)
+            return (false, null);
+        if (!statusIsConstant)
+            return (true, null);
+        // Without an assigned status, the class's own (NotFoundObjectResult: 404).
+        status ??= MvcResultClasses.Describe(type) is { IsKnown: true, Status: { } fixedStatus } ? fixedStatus : null;
+        return status is >= 400 and <= 599 ? (true, status) : (false, null);
+    }
+
+    /// <summary>
     /// The expressions the method's own return statements return: an expression body, and the
     /// return statements of a block body, also inside if, switch, try and loops, but not those of a
     /// local function or a lambda.

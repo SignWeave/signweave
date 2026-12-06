@@ -253,6 +253,7 @@ internal static class OwnResultMetadata
         ITypeSymbol? body = null;
         var hasType = false;
         string? contentType = null;
+        IReadOnlyList<string> additionalContentTypes = [];
         foreach (var argument in creation.Arguments)
         {
             if (argument.ArgumentKind == ArgumentKind.DefaultValue)
@@ -279,6 +280,7 @@ internal static class OwnResultMetadata
                     if (ContentTypes(value) is not { } contentTypes)
                         return new(null, $"the content types in {text} are no constants");
                     contentType = contentTypes.FirstOrDefault();
+                    additionalContentTypes = [.. contentTypes.Skip(1)];
                     break;
                 default:
                     if (!value.ConstantValue.HasValue)
@@ -294,7 +296,7 @@ internal static class OwnResultMetadata
             return new(null, $"it declares the status {statusCode} without a type, which ApiExplorer does not list either");
 
         var isVoid = body!.SpecialType == SpecialType.System_Void;
-        return new(new ResponseAnnotations.Annotation(statusCode, isVoid ? null : body, isVoid, contentType), null);
+        return new(new ResponseAnnotations.Annotation(statusCode, isVoid ? null : body, isVoid, contentType, additionalContentTypes), null);
     }
 
     private static IOperation Strip(IOperation operation)
