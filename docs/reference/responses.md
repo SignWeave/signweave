@@ -680,9 +680,50 @@ public IActionResult Delete(Guid id) => ...;
 - **A concrete MVC result class as the return type** is read for what the class fixes, never as a body of its own type:
   - **A fixed status and no value** (`OkResult`, `NoContentResult`, `EmptyResult`, `NotFoundResult`, `ConflictResult`, …): that status without a body. For an error status under `[ApiController]` the body is an optional `ProblemDetails`, which the framework writes into such a result.
   - **A fixed status and a value the action hands it** (`OkObjectResult`, `CreatedResult`, `CreatedAtActionResult`, `AcceptedResult`, `NotFoundObjectResult`, …): that status, with the value as an untyped body ([A body nobody declares](#a-body-nobody-declares), #241, #267): `body?: unknown` in TypeScript, `object? Value` in .NET, the parsed JSON, the text or a file, for a success status (`CreatedResult`) as for an error status (`BadRequestObjectResult`, `NotFoundObjectResult`, `ConflictObjectResult`, …). Warning `SW2006` reports it until an annotation declares its type: `[ProducesResponseType<ItemDto>(201)]` on a `CreatedResult`.
-  - **A status only the action's code knows** (`ObjectResult`, `JsonResult`, `ContentResult`, `StatusCodeResult`, a redirect, a result class of your own): an untyped result, as above.
+  - **A status only the action's code knows** (`ObjectResult`, `JsonResult`, `ContentResult`, `StatusCodeResult`, a redirect, a result class of your own that does not say its response): an untyped result, as above. A result class of your own that says its response through `IEndpointMetadataProvider` adds what it says, as an annotation would ([below](#a-result-type-of-your-own)).
 - **`[Produces(typeof(T))]` and `[Produces<T>]`** say what an untyped result writes on success, on the action or on the controller: `IActionResult` with `[Produces(typeof(ItemDto))]` has the body `ItemDto`. They change nothing for an action whose return type says its response (`ActionResult<T>`, `void`, `NoContentResult`): the server writes what the action returns, whatever the attribute names. `[ProducesResponseType]` for a success status wins over it. `[Produces("application/json")]` with content types alone declares nothing, and neither does one for a content type that is no JSON.
 - **Not read:** `[ProducesDefaultResponseType]`. API conventions are read ([below](#api-conventions)).
+
+## A result type of your own
+
+A result type that is none of the framework's `HttpResults` types (an `IResult` of your own, or an MVC `ActionResult` class) can say its response itself: it implements `IEndpointMetadataProvider`, and its static `PopulateMetadata` adds a `ProducesResponseTypeMetadata`. ASP.NET Core calls it for a controller action's return type, and ApiExplorer, and with it every OpenAPI document, lists what it adds. SignWeave reads it where the source says it unambiguously (#333), and the client gets the arm that `[ProducesResponseType<T>(status)]` on the action would give:
+
+<!-- illustration: a result type that says its response -->
+```csharp
+public interface ICode { static abstract int Value { get; } }
+public sealed class Code422 : ICode { public static int Value => 422; }
+
+public sealed class TypedProblem<TCode, TBody>(TBody body) : IResult, IEndpointMetadataProvider
+    where TCode : ICode where TBody : ProblemDetails
+{
+    // …
+    public static void PopulateMetadata(MethodInfo method, EndpointBuilder builder) =>
+        builder.Metadata.Add(new ProducesResponseTypeMetadata(TCode.Value, typeof(TBody), ["application/problem+json"]));
+}
+
+[HttpPost("{id:int}/allot")]
+public Results<Ok<Lantern>, TypedProblem<Code422, ShortageProblem>> Allot(int id, AllotRequest request) => …;
+// TypeScript: Promise<ApiResponse<200, Lantern> | … | ApiResponseOptionalBody<422, ShortageProblem> | UnexpectedResponse>
+// .NET:       LanternsAllotResult.UnprocessableEntity(ShortageProblem? Value)
+```
+
+- **Where it is read,** as the framework reads it (measured on .NET 10): a member of `Results<…>`, also of a `Results<…>` nested in it at any depth (`Results<Results<Ok<Lantern>, TypedProblem<…>>, NotFound>` has the arms of all three), the return type itself, each also in a `Task<…>` or a `ValueTask<…>`, and an MVC result class of your own (`: ActionResult, IEndpointMetadataProvider`). Not behind `IActionResult` (the framework sees the declared type only), and not as the `T` of `ActionResult<T>`, which the framework takes as a value. A nested `Results<…>` is read as its members for the framework's result types as well.
+- **What is read:** a `PopulateMetadata` whose body (a block or an expression) is made of statements `builder.Metadata.Add(new ProducesResponseTypeMetadata(status, typeof(T), contentTypes))`, also with named arguments and without content types, next to `ArgumentNullException.ThrowIfNull(…)` of a parameter. It may be an explicit implementation (`static void IEndpointMetadataProvider.PopulateMetadata(…)`), an implementation in a base class (`DerivedShortage : ProblemBase<Code422, ShortageProblem>`, with the base's type arguments), or a partial method, read from its implementing part. Each statement is an arm.
+  - **The status** is a constant (`422`, `StatusCodes.Status422UnprocessableEntity`, a `const`, `(int)HttpStatusCode.Conflict`), or a static property whose getter returns a constant (`=> 422`, `{ get => 422; }`, `{ get { return 422; } }`, also in the implementing part of a partial property): a property of a type (`Status`, `Codes.Teapot`), or one that a type parameter reaches (`TCode.Value`, a `static abstract` member), for the type argument at the action.
+  - **The body** is `typeof(X)` of a concrete type, or of the type parameters of the type that declares `PopulateMetadata`, with the action's type arguments (`typeof(TBody)` is `ShortageProblem` above, `typeof(List<TBody>)` a list of it). `typeof(void)` is a status without a body. An array over a type parameter (`typeof(TBody[])`) is not read. The type, and what it references (an enum), is generated.
+  - **The content type:** the first one counts, as for an annotation: `[ProducesResponseType]` is read for its first content type too.
+- **It adds, and takes nothing away.** Every status and every body the operation has without the type's metadata, it has with it; the metadata adds its body to its status. Two things change form: bodies of one status that a client cannot tell apart are one arm with `SW2004`, as for any two such bodies, and a success status of the return type itself replaces the untyped success (below). That is what the server can write: the type's body when the action returns the type, the other bodies of the status when something else answers with it. Where no other source declares the status, the arm is the one `[ProducesResponseType<T>(status)]` on the action gives, and the one ApiExplorer lists. A 400 next to model validation follows [400 from model validation](#400-from-model-validation), an error without a body takes what [status code pages](#empty-errors-filled-by-status-code-pages) write, a [global error body](#one-error-body-for-the-whole-api) joins it, and an [API convention](#api-conventions) still applies. The same annotation as well adds nothing. As the return type itself, the type is read as an untyped result with that annotation: a success status (`TypedOk<T>` with 200) is its success arm; an error status alone leaves the untyped success and `SW2006`.
+- **Where it differs from ApiExplorer:** where another source declares the same status, ApiExplorer lists one type for it, and SignWeave keeps both bodies (measured on .NET 10):
+
+  | Next to the type's body | ApiExplorer lists | The client has |
+  |---|---|---|
+  | `[ProducesResponseType<Refusal>(422)]` on the action or the controller, the type's 422 `ShortageProblem` | 422 `Refusal`; the server writes the `ShortageProblem` | both forms: `ApiResponseWithKind<422, "ShortageProblem", ShortageProblem> \| ApiResponseWithKind<422, "Refusal", Refusal>`, `UnprocessableEntity(ShortageProblem? ShortageProblem, Refusal? Refusal)` |
+  | an API convention's 404 `ProblemDetails`, the type's 404 `Refusal` | 404 `ProblemDetails`; the server writes `{"reason":"none"}` | both forms |
+  | another member of `Results<…>` of the same status, 422 `ShortageProblem` and 422 `Refusal` | 422 `Refusal` | both forms |
+
+  The server writes the type's body whenever the action returns the type, so a client with the listed type alone would take that body for another. A global filter (`options.Filters.Add(new ProducesResponseTypeAttribute(…))`) and `responses.global` join the type's body in the same way; `[ProducesDefaultResponseType]` gives no arm and changes nothing.
+- **A status outside 100–599** (`0`, `999`) is an arm of that status (`Status0`, `Status999` in .NET), as ApiExplorer lists it and as the same annotation gives.
+- **What is not read,** with warning `SW2027` that names the operation, the type and the reason: a member of `Results<…>` that does not implement `IEndpointMetadataProvider`, whose responses would otherwise be dropped; a `PopulateMetadata` with any other statement (an `if`, a loop, a local, a helper call), a status that is no constant (a `static readonly` field, a property that computes, an auto-property with an initializer), a type that is no `typeof` as above, an array over a type parameter, content types that are no constants, an object initializer; metadata without a type and a `ProducesResponseTypeAttribute` added as metadata, which ApiExplorer does not list either; a type from a package or a DLL, whose source is not read. Whatever makes the reading fail is a reason as well, and never fails the run. Statements that are read still give their arms. A return type without `IEndpointMetadataProvider` keeps `SW2006` alone, as before. The remedy is the annotation on the action, `[ProducesResponseType<T>(status)]`; since the type's own status is what cannot be read, the warning stays next to it, and a baseline entry accepts it once the annotation covers the type. The other remedy, a `PopulateMetadata` in the form that is read, the message offers only where the backend's source declares the type: not for a type of a package or of the framework, such as `SignOutResult` in `Results<…>`.
 
 ## API conventions
 

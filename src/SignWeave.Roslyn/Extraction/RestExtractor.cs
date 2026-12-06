@@ -960,6 +960,11 @@ internal static class RestExtractor
         // A file has no content type in its type; [Produces] can name one (ADR 0026).
         var binaryContentType = ResponseAnnotations.ProducedContentType(method, controller) ?? BinaryContentType;
         var (handlerArms, isPlaceholder) = BuildResponses(method.ReturnType, registry, binaryContentType, isApiController);
+        // A result type that is none of the framework's HttpResults types and says its response
+        // itself (#333): what its PopulateMetadata declares is read as an annotation, as ApiExplorer
+        // lists it. It adds to the arms the action has without it and never takes one away.
+        var ownResults = OwnResultMetadata.Of(method.ReturnType, models);
+        var ofReturnType = ownResults.SelectMany(r => r.Annotations).ToList();
         // The success statuses whose annotation keeps the placeholder's untyped body (#321).
         var untypedBodyStatuses = isPlaceholder && handlerArms[0].BodyTypes.Count > 0
             ? ResponseAnnotations.UntypedSuccessStatuses(method, controller)
@@ -989,6 +994,10 @@ internal static class RestExtractor
                     : null,
                 registry,
                 binaryContentType);
+            // The framework lists what the return type's own results declare next to the
+            // convention's statuses (#333): endpoint metadata does not switch a convention off.
+            var declaredSuccess = handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300);
+            annotatedArms = [.. annotatedArms, .. ofReturnType.Select(a => ResponseAnnotations.ToArm(a, declaredSuccess, defaultError, registry, binaryContentType))];
         }
         else
         {
@@ -998,7 +1007,8 @@ internal static class RestExtractor
                 isPlaceholder ? null : handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300),
                 registry,
                 binaryContentType,
-                isPlaceholder ? handlerArms[0] : null);
+                isPlaceholder ? handlerArms[0] : null,
+                ofReturnType);
         }
         var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
         // The 200 arm of a return type that names no status is a placeholder: an untyped result,
@@ -1124,6 +1134,8 @@ internal static class RestExtractor
                             + "[ProducesResponseType(204)] or [ProducesResponseType(typeof(void), 200)] where the action writes none."));
         }
 
+        ReportUnreadOwnResults(ownResults, annotatedStatuses, report);
+
         if (ReturnsProblemHttpResult(method.ReturnType) && !annotatedStatuses.Any(s => s >= 400))
         {
             report?.Invoke(
@@ -1209,6 +1221,56 @@ internal static class RestExtractor
     }
 
     private const string BinaryContentType = "application/octet-stream";
+
+    /// <summary>
+    /// Warns about a result type that is none of the framework's <c>HttpResults</c> types and whose
+    /// response SignWeave cannot read (#333, SW2027): a member of <c>Results&lt;…&gt;</c>, also of a
+    /// nested one, which is otherwise dropped, and a return type
+    /// that declares its response through <c>IEndpointMetadataProvider</c>, which ApiExplorer lists
+    /// and the client does not have. A return type without that interface keeps <c>SW2006</c> alone.
+    /// </summary>
+    /// <remarks>
+    /// The warning stays where an annotation of the action declares a status: the type's own status
+    /// is what cannot be read, so whether an annotation covers it cannot be known either.
+    /// </remarks>
+    private static void ReportUnreadOwnResults(
+        IReadOnlyList<OwnResultMetadata.Reading> ownResults, IReadOnlySet<int> annotatedStatuses, Action<SignWeaveDescriptor, string>? report)
+    {
+        foreach (var reading in ownResults)
+        {
+            if (reading.Unread.Count == 0 || !(reading.InResults || reading.IsProvider))
+                continue;
+
+            var name = reading.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            var read = reading.Annotations.Select(a => a.StatusCode).Distinct().Order().ToList();
+            var others = annotatedStatuses.Except(read).Order().ToList();
+            var where = reading.InResults
+                ? $"The result type {name} is a member of Results<…>"
+                : $"The return type {name} declares its response through IEndpointMetadataProvider, which ApiExplorer lists";
+            var consequence = read.Count > 0
+                ? $"SignWeave reads its status{(read.Count == 1 ? "" : "es")} {string.Join(", ", read)}, but cannot read all it declares: "
+                : "but SignWeave cannot read what it answers: ";
+            var lost = (reading.InResults, read.Count) switch
+            {
+                (true, 0) => "Its responses are not part of the generated result type: they arrive in the catch-all arm (Unexpected in .NET). ",
+                (true, _) => "A response of it that is not read is not part of the generated result type: it arrives in the catch-all arm (Unexpected in .NET). ",
+                _ => "ApiExplorer, and an OpenAPI document built from it, lists what the type declares; the generated client does not have what is not read. ",
+            };
+            // The type's PopulateMetadata is a remedy only where the backend's source declares it:
+            // not for a type of a referenced assembly or of the framework.
+            report?.Invoke(
+                DiagnosticCatalog.OwnResultUnread,
+                $"{where}, {consequence}{string.Join("; ", reading.Unread)}. "
+                + lost
+                + "Declare its response on the action with [ProducesResponseType<T>(status)], the type it writes and its status"
+                + (others.Count > 0
+                    ? $". The operation declares {string.Join(", ", others)} already; SignWeave cannot tell which status the type writes, "
+                      + "so it cannot tell whether that covers it: once it does, accept this warning in a baseline."
+                    : reading.InSource
+                        ? ", or say it in the type's PopulateMetadata as builder.Metadata.Add(new ProducesResponseTypeMetadata(status, typeof(T), contentTypes)) with a constant status."
+                        : "."));
+        }
+    }
 
     /// <summary>
     /// Warns once per status that a return statement of the action answers for certain and the
@@ -1363,9 +1425,9 @@ internal static class RestExtractor
         {
             // Two type-args mapping to the same status (e.g. Ok<T1> + Ok<T2>, NotFound +
             // NotFound<T>) merge into one arm (ADR 0017) instead of the first silently winning.
+            // A Results<…> nested in it adds its members (#333), as ApiExplorer lists them.
             return ResponseMerger.MergeByStatus(
-                named.TypeArguments
-                    .OfType<INamedTypeSymbol>()
+                OwnResultMetadata.Members(named)
                     .Select(t => MapHttpResult(t, registry, binaryContentType))
                     .Where(r => r is not null)
                     .Select(r => r!));
@@ -1540,7 +1602,7 @@ internal static class RestExtractor
     {
         if (UnwrapTaskLike(returnType) is not INamedTypeSymbol named)
             return [];
-        var candidates = IsResultsUnion(named) ? named.TypeArguments.OfType<INamedTypeSymbol>() : [named];
+        var candidates = IsResultsUnion(named) ? OwnResultMetadata.Members(named) : [named];
         return candidates.Where(t => t.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults");
     }
 

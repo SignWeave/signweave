@@ -87,6 +87,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor EnumTypeConverter =
         new("SW2026", "An enum in a query, form, route or header value has a type converter of its own; the client cannot know which text it reads");
 
+    public static readonly DiagnosticDescriptor OwnResultUnread =
+        new("SW2027", "A result type that is none of the framework's HttpResults types does not say its response in a form SignWeave reads; the client does not have that response");
+
     public static readonly DiagnosticDescriptor UndeclaredStatusAnswered =
         new("SW2024", "An action answers a success status it does not declare; the TypeScript client takes it as the catch-all arm");
 
@@ -268,6 +271,7 @@ public static class DiagnosticCatalog
         BoundControllerProperty,
         OwnModelBinder,
         EnumTypeConverter,
+        OwnResultUnread,
         UndeclaredStatusAnswered,
         FormKeyIsParameterName,
         ParameterWithoutSourceOmitted,

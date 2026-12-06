@@ -43,15 +43,19 @@ internal static class ResponseAnnotations
         RestResponse? declaredSuccess,
         TypeRegistry registry,
         string binaryContentType,
-        RestResponse? untypedSuccess = null)
+        RestResponse? untypedSuccess = null,
+        IReadOnlyList<Annotation>? ofReturnType = null)
     {
-        var annotations = Effective(action, controller);
+        var annotations = Effective(action, controller, ofReturnType);
         if (annotations.Count == 0)
             return [];
 
+        // Whether an annotation keeps the untyped body is decided by the annotations alone: what
+        // a result type declares adds its body next to it and takes nothing away (#333).
+        var attributes = Effective(action, controller);
         var defaultError = DefaultErrorBody(action, controller, registry);
         return annotations
-            .Select(a => ToArm(a, untypedSuccess is not null && KeepsUntypedBody(a, annotations) ? untypedSuccess : declaredSuccess, defaultError, registry, binaryContentType))
+            .Select(a => ToArm(a, untypedSuccess is not null && KeepsUntypedBody(a, attributes) ? untypedSuccess : declaredSuccess, defaultError, registry, binaryContentType))
             .ToList();
     }
 
@@ -79,8 +83,12 @@ internal static class ResponseAnnotations
     /// Every annotation of a status on the nearest holder that declares it: two annotations of
     /// one status are two bodies the server may write (#273), which the arms of that status
     /// merge into one arm with both (ADR 0017, ADR 0038).
+    /// <paramref name="ofReturnType"/> is what the return type's own results say about themselves
+    /// (#333, <see cref="OwnResultMetadata"/>). It adds to what the annotations give without it and
+    /// never takes anything away: an annotation of the controller of its status stays, as the
+    /// server may write either. One that says what an annotation says already adds nothing.
     /// </summary>
-    private static List<Annotation> Effective(IMethodSymbol action, INamedTypeSymbol controller)
+    private static List<Annotation> Effective(IMethodSymbol action, INamedTypeSymbol controller, IReadOnlyList<Annotation>? ofReturnType = null)
     {
         var annotations = new List<Annotation>();
         var declared = new HashSet<int>();
@@ -90,8 +98,16 @@ internal static class ResponseAnnotations
             annotations.AddRange(own.Where(a => !declared.Contains(a.StatusCode)));
             declared.UnionWith(own.Select(a => a.StatusCode));
         }
+        foreach (var metadata in ofReturnType ?? [])
+        {
+            if (!annotations.Any(a => Same(a, metadata)))
+                annotations.Add(metadata);
+        }
         return annotations;
     }
+
+    private static bool Same(Annotation a, Annotation b)
+        => a.StatusCode == b.StatusCode && a.ExplicitlyVoid == b.ExplicitlyVoid && SymbolEqualityComparer.Default.Equals(a.Type, b.Type);
 
     /// <summary>
     /// The arm of one annotation (ADR 0019, decision 2): its type; no body for <c>typeof(void)</c>;

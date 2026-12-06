@@ -236,3 +236,70 @@ Everything else is as before: a success annotation still replaces the placeholde
 - **(c) A `JsonHttpResult<T>` alone (a placeholder without `SW2006`) with an untyped success annotation gets the untyped body as well**, as every placeholder does. It is read as parsed JSON; `SW2001` still points to the typed remedy.
 
 **Consequences:** the methods of such actions change their types as the placeholder's did in #267: `Promise<ApiResponseNoBody<200> | …>` becomes `Promise<ApiResponseOptionalBody<200, unknown> | …>`; in .NET a case `Ok()` becomes `Ok(object? Value)`, and `EnsureSuccess()` returns `object?` instead of nothing, also where such a status meets a 204 (null for the 204). Code that relied on `body` being absent, or on `Ok` without a value, has to adapt; so does a call made only for its effect on an action that writes a file (dispose the `FileResponse`, cancel its stream), and one that must not throw for JSON that does not parse. `SW2006` comes back for actions that silenced it with an untyped success annotation. Backends without such annotations keep the same output; the sample backends have none.
+
+## Addendum (2026-12-06): a result type that is none of the framework's says its response (#333)
+
+Decision 3 counted "a class of the backend's own" among the untyped results, and only as the return type itself. As a member of `Results<…>` such a type was dropped without a word: the members of `Results<…>` were mapped by their `HttpResults` name, and any other type gave no arm. A type like this one lost its status and its body, with `--warnings-as-errors` as well:
+
+```csharp
+public sealed class TypedProblem<TCode, TBody>(TBody body) : IResult, IEndpointMetadataProvider, …
+    where TCode : ICode where TBody : ProblemDetails
+{
+    public static void PopulateMetadata(MethodInfo method, EndpointBuilder builder) =>
+        builder.Metadata.Add(new ProducesResponseTypeMetadata(TCode.Value, typeof(TBody), ["application/problem+json"]));
+}
+
+public Results<Ok<Lantern>, TypedProblem<Code422, ShortageProblem>> Allot(int id, AllotRequest request) => …;
+```
+
+The client had a 200 and the catch-all arm; with the status 400, the model-validation arm stood in its place, with a required `errors` the server does not send.
+
+**What the framework does (measured on .NET 10, `OwnResultMetadataRoundTripTests`).** ASP.NET Core calls `PopulateMetadata` of a controller action's declared return type, and ApiExplorer, and every OpenAPI document built from it, lists the `ProducesResponseTypeMetadata` it adds:
+
+| Return type | ApiExplorer |
+|---|---|
+| `Results<Ok<Lantern>, TypedProblem<Code422, ShortageProblem>>`, also in `Task<…>` and `ValueTask<…>` | 200 `Lantern`, 422 `ShortageProblem` |
+| `TypedProblem<Code422, ShortageProblem>`, also in `Task<…>` | 422 `ShortageProblem` |
+| an MVC class of its own, `: ActionResult, IEndpointMetadataProvider`, also in `Task<…>` | 422 `ShortageProblem` |
+| `Results<Ok<Lantern>, X>` with an `X : IResult` without `IEndpointMetadataProvider` | 200 only |
+| `IActionResult` that returns such a type | nothing |
+| `ActionResult<TypedProblem<…>>` | 200 `TypedProblem<…>`: a value |
+| metadata without a type, `new ProducesResponseTypeMetadata(409)` (also 202) | not listed |
+| metadata `typeof(void)`, 204 or 410 | listed, without a body |
+| `new ProducesResponseTypeAttribute<T>(422)` added as metadata | not listed (it is no `IProducesResponseTypeMetadata`) |
+| under `DefaultApiConventions` | the convention's statuses and the type's, both |
+| `Results<Results<Ok<Lantern>, TypedProblem<Code422, ShortageProblem>>, NotFound>` | 200, 404, 422: the members of the nested `Results<…>` |
+| the implementation in a generic base class (`DerivedShortage : ProblemBase<Code422, ShortageProblem>`), a partial method | 422 `ShortageProblem` |
+| `[ProducesResponseType<Refusal>(422)]` on the action or the controller next to the type's 422 `ShortageProblem` | 422 `Refusal` only; the server writes the `ShortageProblem` |
+| an API convention's 404 `ProblemDetails` next to the type's 404 `Refusal` | 404 `ProblemDetails` only; the server writes `{"reason":"none"}` |
+| two members of `Results<…>` with 422, `ShortageProblem` and `Refusal` | 422 `Refusal` only |
+| a status 0 or 999 | listed with that status |
+
+The test pins every row but the annotation on the action, the convention's 404, the two members of one status and the status 0 or 999, which were measured on a hosted backend in the review of #333.
+
+The server writes what the type writes: `422 application/problem+json {"detail":"Too few","shortfall":"Gone"}`.
+
+**Decided by the owner:** what such a type says about itself is read where the source says it unambiguously, and everything else gets a warning; never silent. Reading it follows the framework, and the backend needs no change.
+
+1. **Where.** A member of `Results<…>` that is no `HttpResults` type, also of a `Results<…>` nested in it at any depth (whose members the framework lists, and the server answers with; a nested `Results<…>` is read as its members for the `HttpResults` types too), and a return type that is an `IResult` or an `IActionResult` and implements `IEndpointMetadataProvider`, each also in a `Task<…>` or a `ValueTask<…>`. Not behind `IActionResult` and not as the `T` of `ActionResult<T>`, where the framework does not read it either; those keep what they had.
+2. **The readable form, and why it is narrow.** The body of `PopulateMetadata` (a block or an expression; an explicit implementation, an implementation in a base class, or the implementing part of a partial method as well) is a list of expression statements, each one of:
+   - `builder.Metadata.Add(new ProducesResponseTypeMetadata(status, type, contentTypes))`, where `builder` is a parameter, the arguments positional or named, and `type` and `contentTypes` may be left out;
+   - `ArgumentNullException.ThrowIfNull(p)` of a parameter, the guard the framework's own result types write.
+
+   `status` is a compile-time constant, or a static property without an instance whose getter is `=> c`, `{ get => c; }` or `{ get { return c; } }` with a constant `c` (of a partial property, its implementing part): a property of a type (`Status`, `Codes.Teapot`), or, reached through a type parameter (`TCode.Value`, a `static abstract` member), it is the implementation of the type argument at the action. `type` is `typeof(X)`, `X` concrete or built of the type parameters of the type that declares `PopulateMetadata` (substituted with the type arguments as that type sees them from the action: a base class has its own; a type nested in a generic type is the member of its substituted container; not an array over a type parameter); `typeof(void)` is no body. `contentTypes` is `null`, an array or collection expression of constant strings, of which the first counts, as the first content type of `[ProducesResponseType]` does. Such a statement says the same as `[ProducesResponseType<X>(status, contentType)]` on the action, and nothing else that SignWeave has to guess. Every other form can add metadata under a condition, for another status or type, or not at all, and reading it would mean running the backend's code; so it is not read. A statement that is read still gives its arm next to one that is not: the statements are unconditional.
+3. **The arm is the annotation's, and it only adds.** A statement that is read is an annotation (`ResponseAnnotations.Read` takes it after the annotations of the action and its controller), so everything follows the rules for annotations: it joins the return type's arm of its status (#273), model validation's 400 is added as for an annotation (ADR 0035), status code pages fill a body that is empty, `SW2004` for bodies a client cannot tell apart, the content type of a file. An annotation that says the same adds nothing (the report's workaround: the same output as the annotation alone, no new warning). It never takes away a status or a body the operation has without it (bodies of one status that cannot be told apart become one arm with `SW2004`, as for any two such bodies): unlike an annotation of the action, it does not switch off the controller's annotation of its status, and whether an untyped success annotation keeps the untyped body is decided by the annotations alone. Where another source declares the same status (an annotation of the action or the controller, a convention, another member of `Results<…>`, a global filter, `responses.global`), ApiExplorer lists one type and the client has both bodies, because the server writes the type's body whenever the action returns the type, and the other when something else answers with the status. That is the one place where SignWeave does not follow ApiExplorer, which describes one body per status. A status outside 100–599 is an arm of that status, as ApiExplorer lists it and as the same annotation gives. As the return type itself, the type is an untyped result with that annotation (decision 3): a success status replaces the placeholder (`TypedOk<Lantern>` with 200 is `200: Lantern`); an error status alone keeps the placeholder and `SW2006`, as `[ProducesResponseType<ShortageProblem>(422)]` on `IActionResult` does. Under an API convention the statuses join the convention's, as ApiExplorer lists both (#307: endpoint metadata does not switch a convention off). The body type and what it references are generated.
+4. **Not read, with warning `SW2027`** (subject: the operation; the message names the type and the reason): no `IEndpointMetadataProvider`; any other statement (an `if`, a loop, a local, a `return`, a `try`); a call of another method; a status that is no constant (a `static readonly` field, a getter that computes, an auto-property with an initializer, a type argument that is itself a type parameter); a type that is no `typeof` as above; content types or another argument that are no constants; an object initializer; another metadata class than `ProducesResponseTypeMetadata` (a custom `IProducesResponseTypeMetadata` too); metadata without a type and a `ProducesResponseTypeAttribute` added as metadata, which ApiExplorer does not list either; a `PopulateMetadata` declared in a package or a DLL, whose source is not read; one that adds nothing; and whatever makes the reading fail (an exception of Roslyn, a symbol it cannot build), which is a reason, never a failed run. The message offers a `PopulateMetadata` in the readable form as a remedy only where the backend's source declares it, not for a type of a package or of the framework (`SignOutResult` in `Results<…>`). It is reported for a member of `Results<…>`, and for a return type that implements `IEndpointMetadataProvider` (next to `SW2006`, which speaks of the success only). A return type without the interface keeps `SW2006` alone, as before.
+
+**Decided by me:**
+
+- **(a) `SW2027` stays where an annotation of the action declares a status.** Its subject is a type whose status cannot be read, so SignWeave cannot know which annotation covers it, if any. The message names the statuses the operation declares and says to accept the warning in a baseline once they cover the type. Silencing it by an annotation of any status would make the warning go for an annotation that has nothing to do with the type.
+- **(b) Metadata without a type gives no arm,** although `[ProducesResponseType(409)]` on the action would give an untyped one: ApiExplorer does not list it (measured for 202 and 409), so the framework's description of the endpoint has no such status. It gets `SW2027` instead.
+- **(c) An unreadable `PopulateMetadata` of a plain return type warns next to `SW2006`.** `SW2006` says that nothing declares the success; it would not say that the type declares statuses ApiExplorer lists and the client lacks.
+
+**Consequences:**
+
+- A backend with such a type gets the arm of its status where that status arrived in the catch-all arm (`Unexpected` in .NET): in TypeScript a new member of the method's union, in .NET a new case of the result record, and a body type that is now generated. Where the status is 400 next to model validation, the arm is now the type's body by the rules of ADR 0035 instead of the validation body alone.
+- A type that cannot be read gets `SW2027`, so a warnings baseline gains entries, and `--warnings-as-errors` fails where it passed.
+- A `Results<…>` nested in `Results<…>` gets the arms of its members, also where they are all `HttpResults` types; before, it gave no arm at all, without a warning, and its responses arrived in the catch-all arm.
+- Where an annotation of the controller declares the status of such a type, the arm has both bodies, so that a client tells them apart where it can (ADR 0038) and `SW2004` may name the arm.
+- Nothing changes for a backend without such a type and without a nested `Results<…>`; the sample backends have neither, and their snapshots stay.

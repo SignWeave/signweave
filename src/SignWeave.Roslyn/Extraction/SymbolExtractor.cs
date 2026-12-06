@@ -221,7 +221,10 @@ public static class SymbolExtractor
         // The walk starts from every action and hub method, whatever the target leaves out: the
         // extractors below read the definitions, and only their result says what is emitted.
         // What nothing emitted references is removed once they have run (#176).
-        var seedTypes = CollectSeedTypes(discovery, appResponses.ResponseMetadataFilters)
+        // The actions' own source, for the statuses their return statements answer (#298) and
+        // for what a result type of the backend's own declares about itself (#333).
+        var semanticModels = new Analysis.SemanticModels(compilation);
+        var seedTypes = CollectSeedTypes(discovery, appResponses.ResponseMetadataFilters, semanticModels)
             .Concat(globalArmTypes)
             .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         TypeGraphWalker.Walk(seedTypes, registry, serialization, compilation, filter, ownedAssemblies, warnings, json.RestEnumNaming);
@@ -233,8 +236,6 @@ public static class SymbolExtractor
         var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls ?? false;
         var httpJsonOperations = new List<string>();
         // Queries and mutations (ADR 0039): over every action, whatever the target leaves out.
-        // The actions' own source, for the statuses their return statements answer (#298).
-        var semanticModels = new Analysis.SemanticModels(compilation);
         var classifier = OperationClassifier.Classify(
             discovery.Controllers, ownedAssemblies ?? (IEnumerable<IAssemblySymbol>)[compilation.Assembly], options.Config?.Operations, warnings);
         var restBySource = discovery.Controllers
@@ -440,7 +441,7 @@ public static class SymbolExtractor
         return decision.IsIncluded ? "no definition was extracted" : $"excluded by {decision.Reason}";
     }
 
-    private static IEnumerable<INamedTypeSymbol> CollectSeedTypes(DiscoveryResult discovery, bool responseMetadataFilters)
+    private static IEnumerable<INamedTypeSymbol> CollectSeedTypes(DiscoveryResult discovery, bool responseMetadataFilters, Analysis.SemanticModels models)
     {
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
 
@@ -472,6 +473,12 @@ public static class SymbolExtractor
                 // Bodies named only in response annotations (ADR 0019).
                 foreach (var annotated in ResponseAnnotations.ReferencedTypes(method, controller))
                     foreach (var n in CollectNamedTypes(annotated))
+                        if (seen.Add(n))
+                            yield return n;
+
+                // Bodies named only in what a result type of the backend's own declares (#333).
+                foreach (var declared in OwnResultMetadata.ReferencedTypes(method.ReturnType, models))
+                    foreach (var n in CollectNamedTypes(declared))
                         if (seen.Add(n))
                             yield return n;
 
