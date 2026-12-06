@@ -504,7 +504,7 @@ public async Task<Results<Created<Note>, ValidationProblem>> Create(NoteDraft dr
 
 - **Standard members:** `type`, `title`, `status`, `detail` and `instance` are optional. Their wire names are fixed lowercase, independent of your naming policy.
 - **Extension members:** these (e.g. `traceId`) are written next to the standard members. TypeScript exposes them through an index signature (`[key: string]: unknown`). In .NET they land in `Extensions` (a `[JsonExtensionData]` dictionary of `JsonElement`).
-- **`ValidationProblem`:** maps to a 400 whose body is `HttpValidationProblemDetails`, adding a required `errors: { [field]: string[] }`. MVC's `ValidationProblemDetails` is available under that name too.
+- **`ValidationProblem`:** maps to a 400 whose body is `HttpValidationProblemDetails`, adding a required `errors: { [field]: string[] }`; optional in a backend that calls `AddProblemDetails()` ([below](#validation-problems-under-addproblemdetails)). MVC's `ValidationProblemDetails` is available under that name too.
 - **Your own subclasses:** a type like `class OutOfStockProblem : ProblemDetails` inherits the standard members in the client.
 - **`ProblemHttpResult`** (`TypedResults.Problem(...)`): its status code is only known at runtime, so it can't be part of the typed result. Prefer status-typed results such as `NotFound<ProblemDetails>` whenever the status is fixed. Otherwise declare the statuses with `[ProducesResponseType<ProblemDetails>(404)]` (see below). Without either, generation warns, and those responses arrive in the catch-all arm.
 - **`JsonHttpResult<T>`** (`TypedResults.Json(value, statusCode: …)`): the same holds. It is not read as a 200 response. Name the type in an annotation, `[ProducesResponseType<LoginProblem>(401)]`, and it is the body of that status; without one, generation warns (`SW2001`). For a plain 200 return `Ok<T>`.
@@ -512,6 +512,44 @@ public async Task<Results<Created<Note>, ValidationProblem>> Create(NoteDraft dr
 The body of an error arm is optional (ADR 0027), because a proxy or CDN in front of the backend can answer the same status with plain text, HTML or nothing. That is why the examples at the top of this page read `result.body?.title` and `notFound.Value?.Title`.
 
 The clients parse an error body only when the response's content type is JSON (`application/json`, `application/problem+json`, …) or absent, and they never throw for a declared error status. An error body declared as a `string` is the response's text, or a JSON string ([above](#a-string-response)). 2xx arms keep their required body.
+
+### Validation problems under `AddProblemDetails()`
+
+Where the backend calls `AddProblemDetails()` after `AddControllers()`, ASP.NET Core writes the `ValidationProblem` of `HttpResults` that a controller action returns through MVC's problem writer, as a plain `ProblemDetails`: `type`, `title`, `status`, `traceId` and the extensions arrive, `errors` does not. Outside `[ApiController]` nothing writes it: the 400 arrives without a body. Measured with ASP.NET Core 10 (`ValidationProblemErrorsTests`):
+
+| What answers | Without `AddProblemDetails()` | With it |
+|---|---|---|
+| `TypedResults.ValidationProblem(…)` of an action under `[ApiController]`, as the return type or in `Results<…>`, also in a `Task` | `errors` | **no `errors`** |
+| the same of a controller without `[ApiController]` | `errors` | **no body** |
+| `Results.ValidationProblem(…)` of an action returning `IResult` | `errors` | **no `errors`** |
+| `ValidationProblem(ModelState)` of `ControllerBase`, the automatic 400 of `[ApiController]` | `errors` | `errors` |
+| `BadRequest<HttpValidationProblemDetails>` (written as `application/json`) | `errors` | `errors` |
+| `TypedResults.ValidationProblem(…)` of a minimal API endpoint | `errors` | `errors` |
+
+Status code pages, `CustomizeProblemDetails` and a call in a helper of the backend's own change nothing of it. A writer of the backend's own registered ahead of MVC's (`IProblemDetailsWriter`), or `AddProblemDetails()` before `AddControllers()`, which registers MVC's writer second, lets `errors` arrive.
+
+SignWeave finds the call anywhere in the source. When an operation returns the typed `ValidationProblem` (the return type, a member of `Results<…>` at any depth, also in a `Task` or a `ValueTask`), the member `errors` of `HttpValidationProblemDetails` is optional, for every operation of that client, and warning `SW2029` names each such operation. `ValidationProblemDetails` derives from it as in the framework, so its `errors` is optional as well:
+
+<!-- illustration: an excerpt of generated types -->
+```ts
+export interface HttpValidationProblemDetails {
+    // type, title, status, detail, instance, as in ProblemDetails
+    errors?: { [key: string]: string[] };
+    [key: string]: unknown;
+}
+```
+
+In .NET it is `HttpValidationProblemDetails(…, IReadOnlyDictionary<string, string[]>? Errors)`, and `ValidationProblemDetails(…, IReadOnlyDictionary<string, string[]>? Errors) : HttpValidationProblemDetails(…)`. Read it with a check: `result.body?.errors?.title`, `problem.Errors?["title"]`. The member is absent where it is missing, never `null`: TypeScript has no `| null` for it.
+
+- **Optional, also where it arrives:** a hub or another operation that uses either type gets it optional as well, and so does MVC's `ValidationProblemDetails`, which the automatic 400 and `ValidationProblem(ModelState)` send with it. Minimal API endpoints are not read ([features](../features.md)); one that answers with the type would keep its `errors`, but the type is shared.
+- **The order of the calls is not read:** where `AddProblemDetails()` is registered before `AddControllers()` the errors arrive, the member is optional all the same, and `SW2029` is reported there too; accept it in a baseline.
+- **Next to an empty `BadRequest`** with status code pages (`Results<Ok<Lantern>, BadRequest, ValidationProblem>`): both answers arrive without `errors`, so the arm is `HttpValidationProblemDetails` alone, optional, without `SW2004` ([below](#empty-errors-filled-by-status-code-pages)).
+- **Next to another body of the status** (`responses.global`, an annotation), the forms stay: where the answer is written with `errors`, the member tells it apart, although the type has it optional. That is a validation problem the action writes as its value (`BadRequest<HttpValidationProblemDetails>`, a subclass of your own) and the one of model validation. The typed `ValidationProblem` is told apart by its content type. Not told apart: the typed `ValidationProblem` with `[ProducesResponseType<HttpValidationProblemDetails>(400)]` as well; the annotation's declaration says nothing about the content type, the answer may lack `errors`, and the arm is a union with `SW2004`. Drop the annotation, which the return type already says.
+- **Each client by its own operations:** an action [excluded](configuration.md#filters-include-and-exclude) for one target makes the member optional only in the clients that have it.
+- **Backends without `AddProblemDetails()`,** and those whose actions do not return the typed `ValidationProblem`, keep `errors` required.
+- **To have the errors on the wire,** an action can return `ValidationProblem(ModelState)` of `ControllerBase` after `ModelState.AddModelError(…)`. The client works either way, also with the 400 without a body.
+- `Results.ValidationProblem(…)` returned as `IResult` loses its `errors` too, but the return type does not say what the action answers: it is typed by an annotation, if at all, and not part of this rule.
+- A problem of the backend's own type returned through `TypedResults.Problem(…)` loses the members of its own type the same way; `ProblemHttpResult` has no arm of its own ([above](#error-bodies-problemdetails)).
 
 ### Empty errors filled by status code pages
 
@@ -539,7 +577,8 @@ With `AddProblemDetails()` and `UseStatusCodePages()` the server writes a `Probl
   | `DenialProblem`, no `ProblemDetails`, written as `application/json` | both, told apart by the content type | `kind: "ProblemDetails"` or `"DenialProblem"` | `Unauthorized(ProblemDetails? ProblemDetails, DenialProblem? DenialProblem)` |
   | the same, which the source says is written as `application/problem+json` (see [evidence 4](#an-arm-with-several-bodies)) | both, which the content type does not tell apart: warning `SW2004` | `body?: ProblemDetails \| DenialProblem` | `Unauthorized(JsonElement? Value)` |
   | `RefusalProblem : ProblemDetails` | both, which nothing tells apart: warning `SW2004` | `body?: ProblemDetails \| RefusalProblem` | `Unauthorized(JsonElement? Value)` |
-  | `ValidationProblem` next to an empty `BadRequest` | both problem JSON, which nothing tells apart: warning `SW2004` | `body?: ProblemDetails \| HttpValidationProblemDetails` | `BadRequest(JsonElement? Value)` |
+  | `ValidationProblem` next to an empty `BadRequest` | both without `errors`, which are optional there ([above](#validation-problems-under-addproblemdetails)) | `body?: HttpValidationProblemDetails` | `BadRequest(HttpValidationProblemDetails? Value)` |
+  | the same where only the key `responses.emptyErrorBody: problemDetails` declares the pages, without `AddProblemDetails()` | both problem JSON, the validation problem with its `errors`, which nothing tells apart: warning `SW2004` | `body?: ProblemDetails \| HttpValidationProblemDetails` | `BadRequest(JsonElement? Value)` |
   | `object` | nothing to add: the body is read as it arrives | `body?: unknown` | `NotFound(object? Value)` |
   | any, without the two calls | the typed body, optional: the empty answer has no body or plain text | `body?: DenialProblem` | `Unauthorized(DenialProblem? Value)` |
 

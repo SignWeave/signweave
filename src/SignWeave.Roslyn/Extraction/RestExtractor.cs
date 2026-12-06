@@ -1087,6 +1087,10 @@ internal static class RestExtractor
         if (validates)
             arms = ValidationArms.Add(arms, registry);
         var responses = ResponseMerger.MergeByStatus(arms);
+        // The typed validation problem in a backend with the ProblemDetails service (#343): its
+        // errors are optional, so it covers a problem without them (below, and further down).
+        var returnsValidationProblemUnderService = appResponses.ProblemDetailsService
+            && HttpResultVariants(method.ReturnType).Any(t => t.Name == "ValidationProblem");
         // Last, what status code pages write into an error response that is still empty.
         if (appResponses.EmptyErrorsAreProblemDetails)
         {
@@ -1102,7 +1106,8 @@ internal static class RestExtractor
             problemJsonDeclared.UnionWith(written);
             if (anyStatus || ResponseAnnotations.ProducesProblemJson(method, controller))
                 problemJsonDeclared.UnionWith(responses.Select(r => r.StatusCode).Where(s => s is >= 400 and <= 599));
-            responses = GlobalArms.WithProblemDetails(responses, globallyDeclared, ownEmptyFilled, problemJsonDeclared, registry);
+            responses = GlobalArms.WithProblemDetails(responses, globallyDeclared, ownEmptyFilled, problemJsonDeclared, registry,
+                validationProblemCoversIt: returnsValidationProblemUnderService);
         }
 
         // A navigation as the return type gets SW2028, which says what it answers; SW2006's advice
@@ -1153,6 +1158,23 @@ internal static class RestExtractor
         }
 
         ReportUnreadOwnResults(ownResults, annotatedStatuses, report);
+
+        // Under AddProblemDetails() MVC writes the typed validation problem of a controller action
+        // without its errors (#343, ValidationProblemErrorsTests): the member is optional in the
+        // validation problems, and the operation is named. The order of the calls is not read.
+        if (returnsValidationProblemUnderService
+            && responses.Any(r => r.BodyTypes.Any(b => b is NamedTypeRef named && named.Target == WellKnownTypes.HttpValidationProblemDetailsId)))
+        {
+            registry.ValidationErrorsMayBeOmitted = true;
+            // The answer of its 400 may lack them: no evidence there to tell its forms apart. The
+            // validation problem of that arm is one form, whichever source of the status names it.
+            foreach (var problem in responses.Where(r => r.StatusCode == 400).SelectMany(r => r.BodyTypes))
+            {
+                if (problem is NamedTypeRef named && named.Target == WellKnownTypes.HttpValidationProblemDetailsId)
+                    registry.ValidationErrorsMissing.Add(problem);
+            }
+            report?.Invoke(DiagnosticCatalog.ValidationErrorsNotWritten, ValidationErrorsMessage(isApiController));
+        }
 
         // A redirect, a challenge, a sign-in or a sign-out (#335): what arrives is the target's.
         if (NavigationResults.Of(method.ReturnType) is [_, ..] navigations)
@@ -1668,6 +1690,26 @@ internal static class RestExtractor
         return $"The action is classified as a query, but it {reason}, so queries.ts has no query and no key for it. "
             + "Call its client method (client.rest) directly: a file is not kept in a query cache.";
     }
+
+    /// <summary>
+    /// The message of <c>SW2029</c> (#343): what arrives under <c>AddProblemDetails()</c> for the
+    /// typed validation problem, with <c>[ApiController]</c> and without it
+    /// (<c>ValidationProblemErrorsTests</c> of the .NET adapter), what the client has for it, that
+    /// the order of the calls is not read, and how to have the errors on the wire.
+    /// </summary>
+    private static string ValidationErrorsMessage(bool isApiController)
+        => "The action returns TypedResults.ValidationProblem, and the backend calls AddProblemDetails(). "
+            + "Registered after AddControllers(), that makes ASP.NET Core write this result of a controller action "
+            + (isApiController
+                ? "as a plain ProblemDetails, without errors (its other members and its extensions arrive). "
+                : "without a body: outside [ApiController] the 400 arrives empty. ")
+            + "So the client has errors as optional on HttpValidationProblemDetails and on ValidationProblemDetails, which derives from it: "
+            + "undefined in TypeScript, null in .NET. The client works either way. "
+            + "The order of the calls is not read: where AddProblemDetails() is registered before AddControllers(), the errors arrive, "
+            + "and the warning can be accepted in a baseline. "
+            + (isApiController
+                ? "An action that returns ValidationProblem(ModelState) of ControllerBase, or the automatic 400 of [ApiController], has its errors on the wire."
+                : "An action that returns ValidationProblem(ModelState) of ControllerBase has its errors on the wire.");
 
     /// <summary>
     /// The message of <c>SW2028</c> (#335): what a client gets for a redirect, a challenge, a sign-in

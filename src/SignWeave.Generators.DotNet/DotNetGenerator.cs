@@ -15,6 +15,8 @@ public static class DotNetGenerator
 {
     public static IReadOnlyList<EmittedFile> Generate(Model model, GeneratorOptions options)
     {
+        // A member of the framework's problem types that the server may leave out is null here (#343).
+        model = FrameworkProblems.WithOmittedMembersNullable(model);
         EmittedFile[] files =
         [
             CsprojEmitter.Emit(model, options),

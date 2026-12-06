@@ -16,6 +16,25 @@ internal sealed class TypeRegistry
     /// </summary>
     public NamingConvention RestPropertyNaming { get; set; } = NamingConvention.AsWritten;
 
+    /// <summary>
+    /// The server may leave <c>errors</c> out of a validation problem it answers: an operation of
+    /// the client returns <c>TypedResults.ValidationProblem</c> from a controller action of a
+    /// backend that calls <c>AddProblemDetails()</c> (#343). <see cref="WellKnownTypes"/> then
+    /// defines the member optional in <c>HttpValidationProblemDetails</c>, which
+    /// <c>ValidationProblemDetails</c> derives from. One flag for the client, as the types are one.
+    /// </summary>
+    public bool ValidationErrorsMayBeOmitted { get; set; }
+
+    /// <summary>
+    /// The references to a validation problem in a response arm whose answer may arrive without
+    /// <c>errors</c>: the arm of an operation that returns <c>TypedResults.ValidationProblem</c>
+    /// under the ProblemDetails service (#343). Everywhere else the member is on the wire, also
+    /// where <see cref="ValidationErrorsMayBeOmitted"/> makes it optional in the type, and
+    /// <see cref="BodyForms"/> takes it as evidence that tells the forms of an arm apart. By
+    /// reference, as <see cref="ProblemJson"/>.
+    /// </summary>
+    public HashSet<TypeRef> ValidationErrorsMissing { get; } = new(ReferenceEqualityComparer.Instance);
+
     private readonly Dictionary<string, TypeId> _idsByDisplayName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TypeDefinition> _definitionsById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, INamedTypeSymbol> _symbolsById = new(StringComparer.Ordinal);

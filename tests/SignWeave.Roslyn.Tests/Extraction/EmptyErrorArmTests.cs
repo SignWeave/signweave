@@ -337,12 +337,25 @@ public sealed class EmptyErrorArmTests
     [Fact]
     public void An_Empty_BadRequest_Next_To_A_ValidationProblem_Is_Not_Told_Apart_And_Warns()
     {
-        var result = Extract(ProblemDetailsPages);
+        // Pages declared by the config key, without AddProblemDetails(): the validation problem
+        // arrives with its errors, the pages' problem without. Both are problem JSON, and a
+        // ProblemDetails may have any member (ADR 0038).
+        var result = Extract("", "responses:\n  emptyErrorBody: problemDetails\n");
 
-        // Both are problem JSON, and a ProblemDetails may have any member (ADR 0038).
         Assert.Equal("ProblemDetails|HttpValidationProblemDetails?", Arm(result, "Ledger", "Check", 400));
         Assert.Null(Forms(result, "Ledger", "Check", 400));
         Assert.Contains("Ledger.Check", Merged(result));
+    }
+
+    [Fact]
+    public void Under_AddProblemDetails_An_Empty_BadRequest_Next_To_A_ValidationProblem_Is_The_ValidationProblem()
+    {
+        // There the validation problem arrives without its errors too (#343), which are then
+        // optional: HttpValidationProblemDetails is either answer, and nothing warns.
+        var result = Extract(ProblemDetailsPages);
+
+        Assert.Equal("HttpValidationProblemDetails?", Arm(result, "Ledger", "Check", 400));
+        Assert.DoesNotContain("Ledger.Check", Merged(result));
     }
 
     [Fact]

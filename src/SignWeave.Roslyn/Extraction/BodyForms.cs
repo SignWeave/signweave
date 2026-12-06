@@ -39,7 +39,7 @@ internal static class BodyForms
     public static Model Apply(Model model, TypeRegistry registry, DerivedTypes derived, List<SignWeaveDiagnostic> warnings)
     {
         // A type without a symbol is not known well enough to be closed.
-        var analysis = new Analysis(model, registry.ProblemJson, id => registry.SymbolFor(new TypeId(id)) is { } symbol ? derived.WhyOpen(symbol) : $"{id} is not known");
+        var analysis = new Analysis(model, registry.ProblemJson, registry.ValidationErrorsMissing, id => registry.SymbolFor(new TypeId(id)) is { } symbol ? derived.WhyOpen(symbol) : $"{id} is not known");
         var rest = new List<RestResource>();
         foreach (var resource in model.Rest)
         {
@@ -140,8 +140,9 @@ internal static class BodyForms
 
     /// <param name="model">The model, whose types the tests read.</param>
     /// <param name="problemJson">The bodies the framework writes as <c>application/problem+json</c>.</param>
+    /// <param name="errorsMissing">The validation problems whose answer may arrive without <c>errors</c> (<see cref="TypeRegistry.ValidationErrorsMissing"/>).</param>
     /// <param name="whyOpen">Why an instance of another type may stand for the type of this id; null where none can (<see cref="DerivedTypes.WhyOpen"/>).</param>
-    private sealed class Analysis(Model model, IReadOnlySet<TypeRef> problemJson, Func<string, string?> whyOpen)
+    private sealed class Analysis(Model model, IReadOnlySet<TypeRef> problemJson, IReadOnlySet<TypeRef> errorsMissing, Func<string, string?> whyOpen)
     {
         private readonly Dictionary<string, TypeDefinition> _types = model.Types.ToDictionary(t => t.Id.Value, StringComparer.Ordinal);
 
@@ -181,14 +182,14 @@ internal static class BodyForms
         {
             if (Record(form) is not { } record || !IsObjectOnly(form))
                 return null;
-            foreach (var field in AlwaysWritten(record))
+            foreach (var field in AlwaysWritten(record, form))
             {
                 var name = WireName(record, field);
                 if (Values(record, field) is not { } values)
                     continue;
                 var separates = others.All(o => Record(o) is { } other
                     && IsObjectOnly(o)
-                    && AlwaysWritten(other).FirstOrDefault(f => string.Equals(WireName(other, f), name, StringComparison.OrdinalIgnoreCase)) is { } theirs
+                    && AlwaysWritten(other, o).FirstOrDefault(f => string.Equals(WireName(other, f), name, StringComparison.OrdinalIgnoreCase)) is { } theirs
                     && Values(other, theirs) is { } their
                     && !values.Strings.Intersect(their.Strings, StringComparer.Ordinal).Any()
                     && !values.Numbers.Intersect(their.Numbers).Any());
@@ -202,7 +203,7 @@ internal static class BodyForms
         {
             if (Record(form) is not { } record || !IsObjectOnly(form))
                 return null;
-            foreach (var field in AlwaysWritten(record))
+            foreach (var field in AlwaysWritten(record, form))
             {
                 var name = WireName(record, field);
                 // Another form is no object, or a closed one without the member.
@@ -306,9 +307,32 @@ internal static class BodyForms
             return TypeShapes.Merge(chain.SelectMany(r => r.Fields));
         }
 
-        /// <summary>The fields whose key the server always writes, and never as null.</summary>
-        private IEnumerable<FieldShape> AlwaysWritten(RecordType record)
-            => AllFields(record).Where(f => f.IsWrittenByServer && !f.MayBeOmittedByServer && !f.IsNullable);
+        /// <summary>
+        /// The fields whose key the server always writes, and never as null, for the body
+        /// <paramref name="form"/> of an arm. The <c>errors</c> of a validation problem, its own
+        /// subclasses included, count where the type has them optional (#343, #345) but this
+        /// answer is written with them: everywhere but in an arm whose answer may lack them
+        /// (<see cref="TypeRegistry.ValidationErrorsMissing"/>).
+        /// </summary>
+        private IEnumerable<FieldShape> AlwaysWritten(RecordType record, TypeRef form)
+        {
+            var errorsWritten = IsValidationProblem(record) && !errorsMissing.Contains(form);
+            return AllFields(record).Where(f => f.IsWrittenByServer && !f.IsNullable
+                && (!f.MayBeOmittedByServer || (errorsWritten && f.WireName == "errors" && f.Type is MapTypeRef)));
+        }
+
+        /// <summary>The framework's <c>HttpValidationProblemDetails</c>, or a type that derives from it (<c>ValidationProblemDetails</c> too).</summary>
+        private bool IsValidationProblem(RecordType record)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (RecordType? current = record; current is not null && seen.Add(current.Id.Value);)
+            {
+                if (current.Id == WellKnownTypes.HttpValidationProblemDetailsId)
+                    return true;
+                current = current.BaseType is { } baseId ? _types.GetValueOrDefault(baseId.Value) as RecordType : null;
+            }
+            return false;
+        }
 
         private string WireName(RecordType record, FieldShape field)
             => field.WireName ?? JsonNaming.Apply(field.Name, model.Serialization.Of(record).PropertyNaming);

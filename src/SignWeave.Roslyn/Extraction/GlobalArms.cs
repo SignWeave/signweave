@@ -24,6 +24,7 @@ namespace SignWeave.Roslyn.Extraction;
 internal static class GlobalArms
 {
     private static readonly TypeId ProblemDetailsId = new("Microsoft.AspNetCore.Mvc.ProblemDetails");
+    private static readonly TypeId HttpValidationProblemDetailsId = new("Microsoft.AspNetCore.Http.HttpValidationProblemDetails");
 
     /// <param name="own">The arms the action declares: its return type's, with annotations applied.</param>
     /// <param name="emptyInReturnType">
@@ -176,8 +177,15 @@ internal static class GlobalArms
     /// not marked as the only body written with that content type, so the content type does not
     /// tell the two apart (ADR 0038, evidence 4, #334).
     /// </param>
+    /// <param name="validationProblemCoversIt">
+    /// The operation returns <c>TypedResults.ValidationProblem</c> in a backend with the
+    /// ProblemDetails service (#343): <c>errors</c> of <c>HttpValidationProblemDetails</c> is then
+    /// optional, so that type covers the pages' problem, which has the same members without
+    /// <c>errors</c>. An arm with it gets no <c>ProblemDetails</c> next to it, only an optional body.
+    /// </param>
     public static IReadOnlyList<RestResponse> WithProblemDetails(
-        IReadOnlyList<RestResponse> arms, IReadOnlySet<int> declared, IReadOnlySet<int> ownEmpty, IReadOnlySet<int> problemJsonDeclared, TypeRegistry registry)
+        IReadOnlyList<RestResponse> arms, IReadOnlySet<int> declared, IReadOnlySet<int> ownEmpty, IReadOnlySet<int> problemJsonDeclared, TypeRegistry registry,
+        bool validationProblemCoversIt = false)
         => arms
             .Select(arm => arm.StatusCode is >= 400 and <= 599 && arm.BodyTypes.Count == 0 && !declared.Contains(arm.StatusCode)
                 ? arm with
@@ -186,6 +194,9 @@ internal static class GlobalArms
                     IsBodyOptional = true,
                     ContentType = "application/problem+json",
                 }
+                : ownEmpty.Contains(arm.StatusCode) && validationProblemCoversIt
+                    && arm.BodyTypes.Any(b => b is NamedTypeRef { TypeArguments.Count: 0 } n && n.Target == HttpValidationProblemDetailsId)
+                    ? arm with { IsBodyOptional = true }
                 // A body of the any-type reads the problem as it is: nothing to add (#334).
                 : ownEmpty.Contains(arm.StatusCode)
                     && !arm.BodyTypes.Any(b => b is NamedTypeRef { TypeArguments.Count: 0 } n && n.Target == ProblemDetailsId)

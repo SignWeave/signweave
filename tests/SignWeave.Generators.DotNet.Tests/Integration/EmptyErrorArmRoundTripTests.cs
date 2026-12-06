@@ -65,7 +65,7 @@ public sealed class EmptyErrorArmRoundTripTests
         // Not told apart: a ProblemDetails of the backend's own, and a body written as problem JSON.
         Assert.Contains("public sealed record Unauthorized(global::System.Text.Json.JsonElement? Value) : LanternsRefuseResult(401);", client.RestClients, StringComparison.Ordinal);
         Assert.Contains("public sealed record Unauthorized(global::System.Text.Json.JsonElement? Value) : LanternsUnlockResult(401);", client.RestClients, StringComparison.Ordinal);
-        Assert.Equal(["Lanterns.Refuse", "Lanterns.Unlock", "Ledger.Check", "Ledger.Sneak"], client.Diagnostics.Where(d => d.Code == "SW2004").Select(d => d.Subject).Order(StringComparer.Ordinal));
+        Assert.Equal(["Lanterns.Refuse", "Lanterns.Unlock", "Ledger.Sneak"], client.Diagnostics.Where(d => d.Code == "SW2004").Select(d => d.Subject).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -74,14 +74,15 @@ public sealed class EmptyErrorArmRoundTripTests
         var client = Client.Value;
 
         Assert.Contains($"public sealed record NotFound({Contracts}ProblemDetails? ProblemDetails = null, {Contracts}DenialProblem? DenialProblem = null) : LedgerGetResult(404);", client.RestClients, StringComparison.Ordinal);
-        // The pages' problem and the validation problem: both problem JSON, not told apart.
-        Assert.Contains("public sealed record BadRequest(global::System.Text.Json.JsonElement? Value) : LedgerCheckResult(400);", client.RestClients, StringComparison.Ordinal);
+        // The pages' problem and the validation problem, which arrives without its errors under
+        // AddProblemDetails() (#343): the validation problem, whose errors are optional, is both.
+        Assert.Contains($"public sealed record BadRequest({Contracts}HttpValidationProblemDetails? Value) : LedgerCheckResult(400);", client.RestClients, StringComparison.Ordinal);
         // A return statement that writes the annotated body as problem JSON: not told apart.
         Assert.Contains("public sealed record Unauthorized(global::System.Text.Json.JsonElement? Value) : LedgerSneakResult(401);", client.RestClients, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task The_Empty_BadRequest_And_The_ValidationProblem_Arrive_As_Json()
+    public async Task The_Empty_BadRequest_And_The_ValidationProblem_Arrive_As_The_ValidationProblem()
     {
         var client = Client.Value;
         await using var backend = await InlineBackend.HostAsync(EmptyErrorArmBackends.Kiosk(EmptyErrorArmBackends.PagesWithProblemDetails));
@@ -89,12 +90,14 @@ public sealed class EmptyErrorArmRoundTripTests
         var (_, filled) = await client.ResultAsync(backend, "LedgerClient", "CheckAsync", 0);
         var (_, validation) = await client.ResultAsync(backend, "LedgerClient", "CheckAsync", 1);
 
-        var problem = (JsonElement)Member(filled!, "Value")!;
-        Assert.Equal("Bad Request", problem.GetProperty("title").GetString());
-        Assert.False(problem.TryGetProperty("errors", out _));
+        var problem = Member(filled!, "Value")!;
+        Assert.Equal("Bad Request", Member(problem, "Title"));
+        Assert.Null(Member(problem, "Errors"));
         // Measured: under AddProblemDetails() this backend writes the validation problem without
-        // its errors, so only the title tells the two apart here; a client cannot rely on it.
-        Assert.Equal("One or more validation errors occurred.", ((JsonElement)Member(validation!, "Value")!).GetProperty("title").GetString());
+        // its errors (#343), so only the title tells the two apart here.
+        var validationProblem = Member(validation!, "Value")!;
+        Assert.Equal("One or more validation errors occurred.", Member(validationProblem, "Title"));
+        Assert.Null(Member(validationProblem, "Errors"));
     }
 
     [Theory]

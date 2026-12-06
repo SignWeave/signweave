@@ -47,6 +47,11 @@ internal sealed record GlobalResponse(int StatusCode, ITypeSymbol? Type, bool Ha
 /// ApiExplorer then applies no API convention to any action. Read from the source also where
 /// <c>responses.global</c> replaces the detection of the global arms.
 /// </param>
+/// <param name="ProblemDetailsService">
+/// The backend calls <c>AddProblemDetails()</c> (#343), with or without status code pages. MVC
+/// then writes a <c>TypedResults.ValidationProblem</c> of a controller action without its
+/// <c>errors</c>. Read from the source, whatever <c>responses.emptyErrorBody</c> says.
+/// </param>
 internal sealed record AppResponses(
     IReadOnlyList<GlobalResponse> Global,
     bool EmptyErrorsAreProblemDetails = false,
@@ -55,7 +60,8 @@ internal sealed record AppResponses(
     InvalidModelStateResponse InvalidModelState = InvalidModelStateResponse.None,
     RequiredAuthorization Filters = RequiredAuthorization.None,
     UnreadableAuthorization UnreadableAuthorization = UnreadableAuthorization.None,
-    bool ResponseMetadataFilters = false)
+    bool ResponseMetadataFilters = false,
+    bool ProblemDetailsService = false)
 {
     public static AppResponses None { get; } = new([]);
 }
@@ -97,7 +103,7 @@ internal static class AppResponsesDetector
 
         return new AppResponses(
             global, emptyErrors, authorization.Fallback, authorization.Controllers, invalidRequests, authorization.Filters, authorization.Unreadable,
-            HasResponseMetadataFilter(compilation));
+            HasResponseMetadataFilter(compilation), StatusCodePagesDetector.AddsProblemDetails(compilation));
     }
 
     // ── responses.global ──

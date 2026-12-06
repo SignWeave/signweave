@@ -25,9 +25,9 @@ internal static class WellKnownTypes
     /// <summary>The id of MVC's <c>ValidationProblemDetails</c>, the body of <c>[ApiController]</c>'s automatic 400 (ADR 0035).</summary>
     public static TypeId ValidationProblemDetailsId { get; } = new(ValidationProblemDetails);
 
-    private static readonly Dictionary<string, Func<FilterContext, RecordType>> Catalog = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, Func<FilterContext, bool, RecordType>> Catalog = new(StringComparer.Ordinal)
     {
-        [ProblemDetails] = filter => Define(filter, ProblemDetails, baseType: null,
+        [ProblemDetails] = (filter, _) => Define(filter, ProblemDetails, baseType: null,
             fields:
             [
                 // RFC 9457 members: fixed lowercase JSON names (ASP.NET Core 8.0.3+), all optional,
@@ -45,28 +45,18 @@ internal static class WellKnownTypes
                 MemberName = "Extensions",
             }),
 
-        [HttpValidationProblemDetails] = filter => Define(filter, HttpValidationProblemDetails, baseType: ProblemDetails,
-            fields:
-            [
-                // The server always writes `errors` (non-nullable, initialized by every
-                // constructor), so it is required — unlike Microsoft's OpenAPI output.
-                new FieldShape
-                {
-                    Name = "Errors",
-                    WireName = "errors",
-                    Type = new MapTypeRef
-                    {
-                        Key = new PrimitiveRef(PrimitiveKind.String),
-                        Value = new ArrayTypeRef { Element = new PrimitiveRef(PrimitiveKind.String) },
-                    },
-                    IsRequired = true,
-                    IsNullable = false,
-                    Filter = FilterMetadata.Empty,
-                },
-            ]),
+        // The server writes `errors` wherever it writes the type itself (non-nullable, initialized
+        // by every constructor), so it is required — unlike Microsoft's OpenAPI output. Where it
+        // may leave it out (#343: MVC writes a TypedResults.ValidationProblem of a controller
+        // action as a plain ProblemDetails), it is optional, and not nullable: it is absent, never
+        // null.
+        [HttpValidationProblemDetails] = (filter, errorsMayBeOmitted) => Define(filter, HttpValidationProblemDetails, baseType: ProblemDetails,
+            fields: [Errors(errorsMayBeOmitted)]),
 
-        // MVC's type: same wire shape, but the name user code (and [ApiController] 400s) use.
-        [ValidationProblemDetails] = filter => Define(filter, ValidationProblemDetails, baseType: HttpValidationProblemDetails, fields: []),
+        // MVC's type: same wire shape, but the name user code (and [ApiController] 400s) use. It
+        // keeps the framework's hierarchy, so it has the errors of its base, optional where they
+        // are: one member, declared once (#343).
+        [ValidationProblemDetails] = (filter, _) => Define(filter, ValidationProblemDetails, baseType: HttpValidationProblemDetails, fields: []),
     };
 
     public static bool Contains(INamedTypeSymbol symbol)
@@ -76,7 +66,8 @@ internal static class WellKnownTypes
     /// Registers a definition for every catalog type the model references — through a field, a
     /// base type, a REST signature or a hub signature — plus the catalog bases those need.
     /// Their numbers (<c>status</c>) are written as the REST options write numbers (ADR 0042):
-    /// <paramref name="numbers"/>.
+    /// <paramref name="numbers"/>. <see cref="TypeRegistry.ValidationErrorsMayBeOmitted"/>
+    /// says whether the validation problems have their <c>errors</c> optional (#343).
     /// </summary>
     public static void RegisterReferenced(
         TypeRegistry registry,
@@ -97,7 +88,7 @@ internal static class WellKnownTypes
             if (registry.IsDefined(id))
                 continue;
 
-            var definition = Catalog[id.Value](filter);
+            var definition = Catalog[id.Value](filter, registry.ValidationErrorsMayBeOmitted);
             if (numbers != NumberWireFormat.Number)
                 definition = definition with { Fields = [.. definition.Fields.Select(f => f with { NumberFormat = NumberKinds.For(f.Type, numbers) })] };
             registry.Register(definition);
@@ -127,6 +118,25 @@ internal static class WellKnownTypes
             SourceKind = RecordSourceKind.Class,
         };
     }
+
+    /// <summary>
+    /// The <c>errors</c> of a validation problem: required, or, where the server may leave it
+    /// out, optional. It is never null on the wire, so it is not nullable; the .NET adapter has a
+    /// missing member of the framework's problem types as null.
+    /// </summary>
+    private static FieldShape Errors(bool mayBeOmitted) => new()
+    {
+        Name = "Errors",
+        WireName = "errors",
+        Type = new MapTypeRef
+        {
+            Key = new PrimitiveRef(PrimitiveKind.String),
+            Value = new ArrayTypeRef { Element = new PrimitiveRef(PrimitiveKind.String) },
+        },
+        IsRequired = !mayBeOmitted,
+        MayBeOmittedByServer = mayBeOmitted,
+        Filter = FilterMetadata.Empty,
+    };
 
     private static FieldShape Member(string name, string wireName, PrimitiveKind kind) => new()
     {

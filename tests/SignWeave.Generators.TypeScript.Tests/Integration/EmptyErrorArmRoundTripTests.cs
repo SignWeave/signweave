@@ -107,7 +107,8 @@ public sealed class EmptyErrorArmRoundTripTests
 
         var ledger = Interface(restClient, "LedgerClient");
         Assert.Contains($"    get(id: number, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | {Split(404)} | UnexpectedResponse>;", ledger, StringComparison.Ordinal);
-        Assert.Contains("    check(id: number, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<400, ProblemDetails | HttpValidationProblemDetails> | UnexpectedResponse>;", ledger, StringComparison.Ordinal);
+        // Under AddProblemDetails() the validation problem has its errors optional (#343): it is both answers.
+        Assert.Contains("    check(id: number, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<400, HttpValidationProblemDetails> | UnexpectedResponse>;", ledger, StringComparison.Ordinal);
         Assert.Contains("    sneak(id: number, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<401, ProblemDetails | DenialProblem> | UnexpectedResponse>;", ledger, StringComparison.Ordinal);
     }
 

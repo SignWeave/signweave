@@ -93,6 +93,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor NavigationResult =
         new("SW2028", "An action answers with a redirect, a challenge, a sign-in or a sign-out; a client that follows redirects gets what the target answers, which it cannot type");
 
+    public static readonly DiagnosticDescriptor ValidationErrorsNotWritten =
+        new("SW2029", "An action returns TypedResults.ValidationProblem in a backend that calls AddProblemDetails(), which writes it without its errors; the client has errors as optional");
+
     public static readonly DiagnosticDescriptor UndeclaredStatusAnswered =
         new("SW2024", "An action answers a success status it does not declare; the TypeScript client takes it as the catch-all arm");
 
@@ -276,6 +279,7 @@ public static class DiagnosticCatalog
         EnumTypeConverter,
         OwnResultUnread,
         NavigationResult,
+        ValidationErrorsNotWritten,
         UndeclaredStatusAnswered,
         FormKeyIsParameterName,
         ParameterWithoutSourceOmitted,
