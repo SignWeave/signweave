@@ -161,3 +161,35 @@ Consequences:
 - **Breaking** for a backend with `AddProblemDetails()` and such an action: `errors` of both validation problems needs a check (`body.errors?.…`, `Errors?[…]`). A new `SW2029` can fail a run with `--warnings-as-errors`. The arm of `Results<Ok<T>, BadRequest, ValidationProblem>` with status code pages is `HttpValidationProblemDetails` where it was a union. The arm of such an operation with an annotation of `HttpValidationProblemDetails` for 400 next to another body of the status is a union with `SW2004` where it had forms.
 - Every other backend generates byte-identical output; the sample backends and the documentation's backends do not call `AddProblemDetails()`.
 - **Tested:** `ValidationProblemErrorsTests` (the premise, and the extractor's rule), `ValidationProblemErrorsRoundTripTests` for the .NET and the TypeScript client against the hosted backend, with code of a caller's own that treats one type as the other, under the repository's strict TypeScript options; the forms of an arm with another body: the extractor's rule for each source in `ValidationProblemErrorsTests`, and both families against a hosted backend, where each answer arrives in its own form.
+
+## Addendum (2026-12-06): an empty 400 next to it under status code pages (#345)
+
+Section 4 makes an arm of the action without a body (`BadRequest`) and the derived arm one arm, whose `ValidationProblemDetails` body is optional. Status code pages that write ProblemDetails (ADR 0032, section 7) fill that empty answer, and the addendum of ADR 0032 for #334 left the arm alone: the 400 of model validation is no body of the action.
+
+`EmptyBadRequestErrorsTests` asks a hosted backend (.NET 10) for `Results<Ok<Lantern>, BadRequest> Add(Lantern lantern)` under `[ApiController]`, without an `Accept` header and with `Accept: */*` (the same answers):
+
+| Set-up | `TypedResults.BadRequest()` | model validation's 400 |
+|---|---|---|
+| `AddProblemDetails()` and `UseStatusCodePages()` | `application/problem+json`: `type`, `title: "Bad Request"`, `status`, `traceId`, **no `errors`** | `application/problem+json` with `errors` |
+| `UseStatusCodePages()` alone | `text/plain`, `Status Code: 400; Bad Request` | the same |
+| `AddProblemDetails()` alone | no body | the same |
+| neither | no body | the same |
+
+- `BadRequest()` of `ControllerBase` (`IActionResult`) and a `BadRequestResult` are written by MVC's client error mapping as a `ProblemDetails` without `errors` in all four set-ups.
+- `SuppressModelStateInvalidFilter = true`: the action answers every request, an invalid one too (the filled empty 400). A factory of the backend's own writes what it says (here a `ValidationProblemDetails` with `errors`, without `traceId` and `type`).
+- A controller without `[ApiController]` answered `TypedResults.BadRequest()` with no body under both calls, where the same action under `[ApiController]` got the problem. Measured, not explained here.
+
+The clients before this change, with both calls: the arm `ValidationProblemDetails?` held the filled answer; TypeScript had `errors` `undefined` under a required member, .NET `Errors` null in a non-nullable one. Nothing warned.
+
+**Decision:** where status code pages write ProblemDetails (both calls, or `responses.emptyErrorBody: problemDetails`) and an operation of the client has an empty 400 of the action next to the derived arm, with no other body for 400, the member `errors` is optional, through the same flag as under the addendum for #343: declared once, on `HttpValidationProblemDetails`, which `ValidationProblemDetails` derives from, so both types have it optional (TypeScript `errors?:`, .NET `Errors` nullable). The arm stays `ValidationProblemDetails`, optional: no union, no `SW2004`, and no warning. The title tells the two answers apart, and a client reads both.
+
+- **Which empty 400:** an arm of the action without a body, as the arms are built: `BadRequest` of `HttpResults` as the return type or a member of `Results<…>` (also in a `Task`). `BadRequestResult` as the return type is the client error mapping's `ProblemDetails` arm already, which covers the validation problem (section 4). A `BadRequest()` in the code of an `IActionResult` or `ActionResult<T>` is not read: such an action keeps the arm `ValidationProblemDetails` with a required `errors`, and that answer, a `ProblemDetails` in every set-up, arrives in it without them. Not covered.
+- **The framework's hierarchy stays** (the addendum for #343): code that treats a `ValidationProblemDetails` as an `HttpValidationProblemDetails` keeps working, in .NET and in TypeScript.
+- **`Results<Ok<T>, BadRequest, ValidationProblem>`** is the addendum for #343's: under both calls `HttpValidationProblemDetails` alone, whose `errors` is optional, since neither answer has them on the wire; with the config key and without `AddProblemDetails()`, the union of ADR 0032's addendum for #334 with `SW2004`. This rule changes neither.
+- **Telling bodies apart** (the addendum for #343): the filled empty 400 is the only body of its arm, as the rule requires, so no test is needed there. Elsewhere the `errors` of model validation's problem, which arrive, still tell it apart from another body of the status.
+
+Consequences:
+
+- **Breaking** for a backend with status code pages and such an operation: `errors` of both validation problems needs a check, for every operation of the client, hubs included.
+- Every other backend generates byte-identical output; the sample backends and the documentation's backends have no status code pages.
+- **Tested:** `EmptyBadRequestErrorsTests` (the premise, and the extractor's rule), `EmptyBadRequestErrorsRoundTripTests` for the .NET and the TypeScript client against the hosted backend; the forms of model validation's problem next to another body in `EmptyBadRequestErrorsTests`.

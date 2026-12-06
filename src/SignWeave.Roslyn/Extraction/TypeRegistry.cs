@@ -19,9 +19,11 @@ internal sealed class TypeRegistry
     /// <summary>
     /// The server may leave <c>errors</c> out of a validation problem it answers: an operation of
     /// the client returns <c>TypedResults.ValidationProblem</c> from a controller action of a
-    /// backend that calls <c>AddProblemDetails()</c> (#343). <see cref="WellKnownTypes"/> then
-    /// defines the member optional in <c>HttpValidationProblemDetails</c>, which
-    /// <c>ValidationProblemDetails</c> derives from. One flag for the client, as the types are one.
+    /// backend that calls <c>AddProblemDetails()</c> (#343), or answers an empty 400 next to the
+    /// 400 of model validation, which status code pages fill with a problem without them (#345).
+    /// <see cref="WellKnownTypes"/> then defines the member optional in
+    /// <c>HttpValidationProblemDetails</c>, which <c>ValidationProblemDetails</c> derives from.
+    /// One flag for the client, as the types are one.
     /// </summary>
     public bool ValidationErrorsMayBeOmitted { get; set; }
 

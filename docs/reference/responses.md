@@ -460,7 +460,7 @@ In .NET the result has the case `BadRequest(ValidationProblemDetails? Value)`. `
 - **Without `[ApiController]`** there is no such response and no arm.
 - **The arm adds a `BadRequest` case to the result.** `EnsureSuccess()` throws an `ApiException` for it, like for any arm that is not the success.
 - **Another arm for 400 shares the status:**
-  - an arm of the action without a body (`BadRequest`): one arm, whose `ValidationProblemDetails` body is optional;
+  - an arm of the action without a body (`BadRequest`): one arm, whose `ValidationProblemDetails` body is optional. With [status code pages that write ProblemDetails](#empty-errors-filled-by-status-code-pages) the empty answer arrives in it as a problem without `errors`, so `errors` of `ValidationProblemDetails` (and of its base) is optional in such a backend ([below](#an-empty-400-next-to-it));
   - an arm of the action with a `ProblemDetails` body (`ValidationProblem`, `BadRequest<ProblemDetails>`, `[ProducesResponseType(400)]`): it stays as declared, since it describes the framework's response as well;
   - an arm of the action with another body (`BadRequest<string>`, `[ProducesResponseType(typeof(ErrorInfo), 400)]`), a [global arm](#one-error-body-for-the-whole-api) for 400, or the two joined: the server answers with any of them, so the arm has each as a form, which a client tells apart where it can ([An arm with several bodies](#an-arm-with-several-bodies)).
 - **`SuppressModelStateInvalidFilter = true`** is detected wherever `ApiBehaviorOptions` is configured (`ConfigureApiBehaviorOptions`, `Configure<ApiBehaviorOptions>`, `AddOptions<ApiBehaviorOptions>().Configure`, an `IConfigureOptions<ApiBehaviorOptions>` class; with a lambda or a method group): no arm.
@@ -477,6 +477,23 @@ responses:
 | `validation` | Those whose request is validated, as above. The default when the backend keeps the framework's response. |
 | `all` | Every operation the framework can answer with its 400: also those that only convert a value from text, and a required `string` of the route. Not a route value behind a constraint of its own type (`{id:int}` for an `int`), where another text is a 404. |
 | `none` | None: the response is turned off, or a factory of the backend's own writes something else. |
+
+### An empty 400 next to it
+
+With status code pages that write ProblemDetails (`AddProblemDetails()` and `UseStatusCodePages()`, or `responses.emptyErrorBody: problemDetails`), the empty 400 of an action fills with a `ProblemDetails` without `errors`; model validation's 400 has them. Measured with ASP.NET Core 10 (`EmptyBadRequestErrorsTests`), for `Results<Ok<Lantern>, BadRequest> Add(Lantern lantern)` under `[ApiController]`:
+
+| Set-up | `TypedResults.BadRequest()` | Model validation's 400 |
+|---|---|---|
+| both calls | `application/problem+json`, `title: "Bad Request"`, **no `errors`** | `ValidationProblemDetails` with `errors` |
+| `UseStatusCodePages()` alone | `text/plain` | the same |
+| `AddProblemDetails()` alone, neither | no body | the same |
+
+Both arrive in the one 400 arm, typed `ValidationProblemDetails`, optional. Where an operation has that arm (an empty `BadRequest` of `HttpResults` in its return type, also as a member of `Results<…>` or in a `Task`, next to model validation's 400) and the pages write ProblemDetails, the member `errors` is optional, on `HttpValidationProblemDetails`, where it is declared, and so on `ValidationProblemDetails`, which derives from it, for every use of both types in that client: `errors?: { [key: string]: string[] }` in TypeScript, `IReadOnlyDictionary<string, string[]>? Errors` in .NET. The arm stays as it is, and nothing warns: the client reads both answers, and the title tells them apart.
+
+- **Without both calls** the empty answer has no body or plain text, which the arm does not read: `errors` stays required.
+- **`SuppressModelStateInvalidFilter`, a factory of the backend's own, no `[ApiController]`:** no validation arm, so nothing changes.
+- **One member for both types,** as [below](#validation-problems-under-addproblemdetails): the hierarchy of the framework stays, and code that treats a `ValidationProblemDetails` as an `HttpValidationProblemDetails` keeps working.
+- **`BadRequest()` of `ControllerBase`** (`BadRequestResult`) is written by MVC's client error mapping as a `ProblemDetails` without `errors` in every set-up. As the return type it has the arm `ProblemDetails`, which covers both answers. Returned from an `IActionResult` or `ActionResult<T>`, whose code is not read, the arm is `ValidationProblemDetails` alone, and that answer arrives in it without `errors`.
 
 ## Error bodies (`ProblemDetails`)
 
@@ -546,7 +563,7 @@ In .NET it is `HttpValidationProblemDetails(…, IReadOnlyDictionary<string, str
 - **Next to an empty `BadRequest`** with status code pages (`Results<Ok<Lantern>, BadRequest, ValidationProblem>`): both answers arrive without `errors`, so the arm is `HttpValidationProblemDetails` alone, optional, without `SW2004` ([below](#empty-errors-filled-by-status-code-pages)).
 - **Next to another body of the status** (`responses.global`, an annotation), the forms stay: where the answer is written with `errors`, the member tells it apart, although the type has it optional. That is a validation problem the action writes as its value (`BadRequest<HttpValidationProblemDetails>`, a subclass of your own) and the one of model validation. The typed `ValidationProblem` is told apart by its content type. Not told apart: the typed `ValidationProblem` with `[ProducesResponseType<HttpValidationProblemDetails>(400)]` as well; the annotation's declaration says nothing about the content type, the answer may lack `errors`, and the arm is a union with `SW2004`. Drop the annotation, which the return type already says.
 - **Each client by its own operations:** an action [excluded](configuration.md#filters-include-and-exclude) for one target makes the member optional only in the clients that have it.
-- **Backends without `AddProblemDetails()`,** and those whose actions do not return the typed `ValidationProblem`, keep `errors` required.
+- **Backends without `AddProblemDetails()`,** and those whose actions do not return the typed `ValidationProblem`, keep `errors` required, unless an empty 400 next to model validation's makes it optional ([above](#an-empty-400-next-to-it)).
 - **To have the errors on the wire,** an action can return `ValidationProblem(ModelState)` of `ControllerBase` after `ModelState.AddModelError(…)`. The client works either way, also with the 400 without a body.
 - `Results.ValidationProblem(…)` returned as `IResult` loses its `errors` too, but the return type does not say what the action answers: it is typed by an annotation, if at all, and not part of this rule.
 - A problem of the backend's own type returned through `TypedResults.Problem(…)` loses the members of its own type the same way; `ProblemHttpResult` has no arm of its own ([above](#error-bodies-problemdetails)).
@@ -582,7 +599,7 @@ With `AddProblemDetails()` and `UseStatusCodePages()` the server writes a `Probl
   | `object` | nothing to add: the body is read as it arrives | `body?: unknown` | `NotFound(object? Value)` |
   | any, without the two calls | the typed body, optional: the empty answer has no body or plain text | `body?: DenialProblem` | `Unauthorized(DenialProblem? Value)` |
 
-  Without both bodies, the filled answer arrived under the typed one: in TypeScript a `DenialProblem` whose `flavor` was missing, in .NET a `DenialProblem` with `Flavor` null. The same arm as for a [global body](#one-error-body-for-the-whole-api) of the status. The 400 of [model validation](#400-from-model-validation) is no body of the action: an empty `BadRequest` next to it alone keeps the arm `ValidationProblemDetails`, optional.
+  Without both bodies, the filled answer arrived under the typed one: in TypeScript a `DenialProblem` whose `flavor` was missing, in .NET a `DenialProblem` with `Flavor` null. The same arm as for a [global body](#one-error-body-for-the-whole-api) of the status. The 400 of [model validation](#400-from-model-validation) is no body of the action: an empty `BadRequest` next to it alone keeps the arm `ValidationProblemDetails`, optional, whose `errors` is then optional ([400 from model validation](#400-from-model-validation)).
 
   For the middleware's 401 or 403:
   - **Only where the action declares a body for that status.** An operation under `[Authorize]` without one keeps the derived arm, `ProblemDetails` optional, as above; an `[AllowAnonymous]` operation has no derived arm, and its annotated body stays as it is.

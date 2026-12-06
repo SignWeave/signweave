@@ -1085,7 +1085,18 @@ internal static class RestExtractor
             registry);
         // The automatic 400 of [ApiController] for a request model binding refuses (ADR 0035).
         if (validates)
+        {
+            // An empty 400 of the action shares the arm with it (section 4), and status code
+            // pages fill that answer with a ProblemDetails without errors (#345): the arm's
+            // ValidationProblemDetails has them optional, through its base.
+            if (appResponses.EmptyErrorsAreProblemDetails
+                && arms.Any(a => a.StatusCode == 400 && a.BodyTypes.Count == 0)
+                && !arms.Any(a => a.StatusCode == 400 && a.BodyTypes.Count > 0))
+            {
+                registry.ValidationErrorsMayBeOmitted = true;
+            }
             arms = ValidationArms.Add(arms, registry);
+        }
         var responses = ResponseMerger.MergeByStatus(arms);
         // The typed validation problem in a backend with the ProblemDetails service (#343): its
         // errors are optional, so it covers a problem without them (below, and further down).
