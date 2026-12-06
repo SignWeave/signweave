@@ -10,7 +10,8 @@ namespace SignWeave.Roslyn.Extraction;
 /// Classifies the actions of the backend's controllers as queries or mutations (ADR 0039):
 /// <c>[ClientQuery]</c> or <c>[ClientMutation]</c> on the action, else a pattern of
 /// <c>operations.queries</c> or <c>operations.mutations</c>, else the HTTP method
-/// (<see cref="OperationKinds.ByMethod"/>).
+/// (<see cref="OperationKinds.ByMethod"/>), but a safe method's action that answers only with a
+/// redirect, a challenge, a sign-in or a sign-out is a mutation (#335, <see cref="NavigationResults"/>).
 /// </summary>
 /// <remarks>
 /// The classification is the backend's and the same for every target, so it is settled over every
@@ -30,11 +31,18 @@ internal sealed class OperationClassifier
     /// <param name="Method">The HTTP method of its operation.</param>
     /// <param name="Kind">The classification.</param>
     /// <param name="Rule">
-    /// <c>Default</c>, <c>Attribute:ClientQuery</c>, <c>Attribute:ClientMutation</c>,
+    /// <c>Default</c>, <c>Navigation</c> (a safe method's action that answers only with
+    /// navigations, a mutation: #335), <c>Attribute:ClientQuery</c>, <c>Attribute:ClientMutation</c>,
     /// <c>Config:Queries</c> or <c>Config:Mutations</c>.
     /// </param>
     /// <param name="Pattern">The pattern that decided it, for a <c>Config:</c> rule.</param>
-    public sealed record Classified(INamedTypeSymbol Controller, IMethodSymbol Action, RestMethod Method, OperationKind Kind, string Rule, string? Pattern);
+    /// <param name="Navigates">
+    /// Whether the <c>Navigation</c> rule applies to the action (#335), whatever classifies it: on
+    /// such an action <c>[ClientMutation]</c> and a pattern of <c>operations.mutations</c> pin the
+    /// kind, and <c>[ClientQuery]</c> and a pattern of <c>operations.queries</c> change it, so none
+    /// of them is reported as without effect.
+    /// </param>
+    public sealed record Classified(INamedTypeSymbol Controller, IMethodSymbol Action, RestMethod Method, OperationKind Kind, string Rule, string? Pattern, bool Navigates);
 
     private readonly Dictionary<ISymbol, Dictionary<ISymbol, Classified>> _byController = new(SymbolEqualityComparer.Default);
 
@@ -47,7 +55,8 @@ internal sealed class OperationClassifier
 
     /// <summary>
     /// The classification of an action's operation, or null where the HTTP method decides,
-    /// which is <see cref="OperationKinds.ByMethod"/> of the operation's method.
+    /// which is <see cref="OperationKinds.ByMethod"/> of the operation's method. A safe method's
+    /// action that answers only with navigations is a mutation (#335).
     /// </summary>
     public OperationKind? KindOf(INamedTypeSymbol controller, IMethodSymbol action)
         => _byController.TryGetValue(controller.OriginalDefinition, out var actions)
@@ -55,6 +64,15 @@ internal sealed class OperationClassifier
             && classified.Rule != "Default"
                 ? classified.Kind
                 : null;
+
+    /// <summary>
+    /// Whether the action is a mutation only because it answers with nothing but navigations on a
+    /// safe method (#335): no attribute and no pattern classifies it.
+    /// </summary>
+    public bool IsNavigation(INamedTypeSymbol controller, IMethodSymbol action)
+        => _byController.TryGetValue(controller.OriginalDefinition, out var actions)
+            && actions.TryGetValue(action.OriginalDefinition, out var classified)
+            && classified.Rule == "Navigation";
 
     /// <summary>How an action is classified under each controller that serves it, for <c>inspect --explain</c>.</summary>
     public IReadOnlyList<Classified> Of(ISymbol action)
@@ -72,7 +90,7 @@ internal sealed class OperationClassifier
     {
         if (!_byController.TryGetValue(controller.OriginalDefinition, out var actions)
             || !actions.TryGetValue(action.OriginalDefinition, out var classified)
-            || classified.Rule == "Default")
+            || classified.Rule is "Default" or "Navigation")
         {
             yield break;
         }
@@ -85,7 +103,9 @@ internal sealed class OperationClassifier
             _ => $"the pattern '{classified.Pattern}' of operations.{(classified.Kind == OperationKind.Query ? "queries" : "mutations")}",
         };
         var byMethod = OperationKinds.ByMethod(classified.Method);
-        if (classified.Rule.StartsWith("Attribute:", StringComparison.Ordinal) && classified.Kind == byMethod)
+        // On an action that answers only with navigations (#335), [ClientMutation] pins the kind
+        // and [ClientQuery] changes it: neither is without effect.
+        if (classified.Rule.StartsWith("Attribute:", StringComparison.Ordinal) && classified.Kind == byMethod && !classified.Navigates)
         {
             yield return new SignWeaveDiagnostic(
                 DiagnosticCatalog.ClassificationRepeatsMethod,
@@ -109,7 +129,8 @@ internal sealed class OperationClassifier
         IEnumerable<INamedTypeSymbol> controllers,
         IEnumerable<IAssemblySymbol> assemblies,
         OperationsConfig? config,
-        ICollection<SignWeaveDiagnostic> diagnostics)
+        ICollection<SignWeaveDiagnostic> diagnostics,
+        Analysis.SemanticModels? models = null)
     {
         var classifier = new OperationClassifier();
         var patterns = (config?.Queries ?? []).Select(p => new Pattern("queries", p, OperationKind.Query))
@@ -167,12 +188,15 @@ internal sealed class OperationClassifier
                     overrides.Add((controller, action));
 
                 var byMethod = OperationKinds.ByMethod(method);
+                // A safe method's action that answers only with navigations is a mutation (#335):
+                // a client must not send it again by itself.
+                var navigation = byMethod == OperationKind.Query && NavigationResults.IsOnly(action, controller, models);
                 var verb = method.ToString().ToUpperInvariant();
                 if (isQuery || isMutation)
                 {
                     var kind = isQuery ? OperationKind.Query : OperationKind.Mutation;
                     var attribute = isQuery ? "[ClientQuery]" : "[ClientMutation]";
-                    classified[action.OriginalDefinition] = new Classified(controller, action, method, kind, isQuery ? "Attribute:ClientQuery" : "Attribute:ClientMutation", null);
+                    classified[action.OriginalDefinition] = new Classified(controller, action, method, kind, isQuery ? "Attribute:ClientQuery" : "Attribute:ClientMutation", null, navigation);
                     foreach (var pattern in matching)
                         (pattern.Kind == kind ? pattern.Redundant : pattern.Overruled).Add($"{attribute} on {name}");
                     continue;
@@ -181,17 +205,21 @@ internal sealed class OperationClassifier
                 if (matching.FirstOrDefault() is { } decisive)
                 {
                     classified[action.OriginalDefinition] = new Classified(
-                        controller, action, method, decisive.Kind, decisive.Kind == OperationKind.Query ? "Config:Queries" : "Config:Mutations", decisive.Text);
+                        controller, action, method, decisive.Kind, decisive.Kind == OperationKind.Query ? "Config:Queries" : "Config:Mutations", decisive.Text, navigation);
                     foreach (var pattern in matching)
                     {
                         pattern.Effective++;
-                        if (pattern.Kind == byMethod)
+                        // On an action that answers only with navigations (#335), a pattern of
+                        // mutations pins the kind and one of queries changes it: neither repeats.
+                        if (pattern.Kind == byMethod && !navigation)
                             pattern.Repeating.Add($"{name} ({verb})");
                     }
                     continue;
                 }
 
-                classified[action.OriginalDefinition] = new Classified(controller, action, method, byMethod, "Default", null);
+                classified[action.OriginalDefinition] = navigation
+                    ? new Classified(controller, action, method, OperationKind.Mutation, "Navigation", null, true)
+                    : new Classified(controller, action, method, byMethod, "Default", null, false);
             }
         }
 

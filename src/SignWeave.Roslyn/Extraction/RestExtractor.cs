@@ -1105,7 +1105,10 @@ internal static class RestExtractor
             responses = GlobalArms.WithProblemDetails(responses, globallyDeclared, ownEmptyFilled, problemJsonDeclared, registry);
         }
 
-        if (UntypedResult(method.ReturnType) is not null && untypedBodyStatuses.Count > 0)
+        // A navigation as the return type gets SW2028, which says what it answers; SW2006's advice
+        // to declare a success does not fit it (#335).
+        var navigates = NavigationResults.IsReturnType(method.ReturnType);
+        if (!navigates && UntypedResult(method.ReturnType) is not null && untypedBodyStatuses.Count > 0)
         {
             // A success annotation without a type names the status, not the body (#321): the
             // body is still the untyped one, and the warning still says so.
@@ -1121,7 +1124,7 @@ internal static class RestExtractor
                 + $"Declare its type with [ProducesResponseType<T>({untypedBodyStatuses[0]})], "
                 + $"or [ProducesResponseType(typeof(void), {untypedBodyStatuses[0]})] where the action writes no body.");
         }
-        else if (UntypedResult(method.ReturnType) is { } untyped && !(untyped.Status is >= 400 ? annotatedStatuses.Contains(untyped.Status.Value) : successIsAnnotated))
+        else if (!navigates && UntypedResult(method.ReturnType) is { } untyped && !(untyped.Status is >= 400 ? annotatedStatuses.Contains(untyped.Status.Value) : successIsAnnotated))
         {
             var returnTypeName = method.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
             report?.Invoke(
@@ -1150,6 +1153,12 @@ internal static class RestExtractor
         }
 
         ReportUnreadOwnResults(ownResults, annotatedStatuses, report);
+
+        // A redirect, a challenge, a sign-in or a sign-out (#335): what arrives is the target's.
+        if (NavigationResults.Of(method.ReturnType) is [_, ..] navigations)
+        {
+            report?.Invoke(DiagnosticCatalog.NavigationResult, NavigationMessage(navigations, responses, isApiController, classifier.IsNavigation(controller, method)));
+        }
 
         if (ReturnsProblemHttpResult(method.ReturnType) && !annotatedStatuses.Any(s => s >= 400))
         {
@@ -1658,6 +1667,58 @@ internal static class RestExtractor
             : "takes a file";
         return $"The action is classified as a query, but it {reason}, so queries.ts has no query and no key for it. "
             + "Call its client method (client.rest) directly: a file is not kept in a query cache.";
+    }
+
+    /// <summary>
+    /// The message of <c>SW2028</c> (#335): what a client gets for a redirect, a challenge, a sign-in
+    /// or a sign-out, that the call still works, how to navigate instead, what a 3xx arm means,
+    /// and, for a safe method's action that answers with nothing else, why it gets no query.
+    /// </summary>
+    private static string NavigationMessage(IReadOnlyList<INamedTypeSymbol> navigations, IReadOnlyList<RestResponse> responses, bool isApiController, bool madeMutation)
+    {
+        var kinds = navigations.Select(NavigationResults.Describe).Distinct().ToList();
+        var types = string.Join(", ", navigations.Select(t => t.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+        var redirects = responses.Where(r => r.StatusCode is >= 300 and < 400).Select(r => r.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        var challenges = kinds.Contains("a challenge");
+        var signs = kinds.Where(k => k is "a sign-in" or "a sign-out").ToList();
+
+        // What each kind sends, as measured with the cookie scheme of ASP.NET Core 10.
+        var what = new List<string>();
+        if (kinds.Contains("a redirect"))
+            what.Add("a redirect is a 302 with Location");
+        if (challenges)
+        {
+            what.Add(isApiController
+                ? "a challenge of a cookie scheme answers 401 with Location to its login page under [ApiController]"
+                : "a challenge of a cookie scheme redirects to its login page");
+        }
+        if (signs.Count > 0)
+            what.Add($"{Joined(signs)} without a redirect URI is a 200 with Set-Cookie, with one a 302 with Set-Cookie");
+
+        var cookie = signs.Count == 0 ? ""
+            : signs.Count == 2 ? ", and a sign-in or a sign-out by it still sets or clears its cookie where the client keeps cookies"
+            : signs[0] == "a sign-in" ? ", and a sign-in by it still sets its cookie where the client keeps cookies"
+            : ", and a sign-out by it still clears its cookie where the client keeps cookies";
+        var arms = string.Join(" and ", redirects);
+        var redirectArm = redirects.Count == 0
+            ? ""
+            : challenges && isApiController
+                // Measured: under [ApiController] a cookie scheme answers a challenge with 401, not with a redirect.
+                ? $" The {arms} arm that an annotation declares is not what a challenge answers here: a challenge arrives as 401, and the {arms} arm only from a redirect, through an HttpAdapter or an HttpClient that does not follow redirects."
+                : $" The {arms} arm that an annotation declares arrives only through an HttpAdapter or an HttpClient that does not follow redirects.";
+
+        return $"The action answers with {Joined(kinds)} ({types}): a navigation, whose response is decided at run time, by the redirect or by the authentication scheme "
+            + $"({string.Join("; ", what)}). "
+            + "A client that follows redirects, as fetch and HttpClient do by default, gets what the target answers, which the generated client cannot type. "
+            + $"The method still sends the request{cookie}. To navigate to the operation, open its URL: url on the TypeScript member, the …Url method in .NET."
+            + redirectArm
+            + (madeMutation
+                ? " It answers with nothing else on success, so it is a mutation, not a query: the TanStack Query building blocks give it no query, which would send it again on every mount, "
+                  + "focus and retry. To keep it a query, list it in operations.queries of signweave.yaml, or put [ClientQuery] on the action."
+                : "");
+
+        static string Joined(IReadOnlyList<string> parts)
+            => parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " or " + parts[^1];
     }
 
     /// <summary>Whether the action returns an <c>IResult</c> (TypedResults, Results&lt;…&gt;, Ok&lt;T&gt;, …), possibly in a Task.</summary>

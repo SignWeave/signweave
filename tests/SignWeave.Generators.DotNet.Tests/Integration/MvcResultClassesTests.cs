@@ -88,6 +88,13 @@ public sealed class MvcResultClassesTests
         }
     }
 
+    /// <summary>The result classes that navigate (#335): <c>SW2028</c>, not <c>SW2006</c>.</summary>
+    private static readonly HashSet<Type> Navigations =
+    [
+        typeof(ChallengeResult), typeof(LocalRedirectResult), typeof(RedirectResult), typeof(RedirectToActionResult),
+        typeof(RedirectToPageResult), typeof(RedirectToRouteResult), typeof(SignInResult), typeof(SignOutResult),
+    ];
+
     [Fact]
     public void The_Extractor_Knows_Every_Result_Class_Of_The_Framework()
     {
@@ -114,6 +121,7 @@ public sealed class MvcResultClassesTests
             new ExtractionOptions { GeneratorVersion = "0.1.0-test", SourceProjectName = "Backend", Target = "dotnet" });
         var operations = Assert.Single(extraction.Model.Rest).Operations.ToDictionary(o => o.Name);
         var unknownSuccess = extraction.Diagnostics.Where(d => d.Code == "SW2006").Select(d => d.Subject).ToHashSet();
+        var navigation = extraction.Diagnostics.Where(d => d.Code == "SW2028").Select(d => d.Subject).ToHashSet();
 
         Assert.All(classes.Select((c, i) => (Class: c, Name: $"A{i}")), action =>
         {
@@ -129,9 +137,12 @@ public sealed class MvcResultClassesTests
                 Assert.True(arm.BodyTypes.Count == 0, type.Name);
             // The status the class has; 200 stands in where it is only known at run time.
             Assert.True((status ?? 200) == arm.StatusCode, $"{type.Name}: {arm.StatusCode}");
-            // What is written is unknown unless the class has a status and no value.
+            // What is written is unknown unless the class has a status and no value. A redirect, a
+            // challenge, a sign-in or a sign-out gets SW2028 instead, which says what it answers (#335).
             var saysAll = status is not null && !hasValue;
-            Assert.True(unknownSuccess.Contains("All." + action.Name) == !saysAll, type.Name);
+            var navigates = Navigations.Contains(type);
+            Assert.True(unknownSuccess.Contains("All." + action.Name) == (!saysAll && !navigates), type.Name);
+            Assert.True(navigation.Contains("All." + action.Name) == navigates, type.Name);
         });
         Assert.DoesNotContain(extraction.Diagnostics, d => d.Code == "SW4002");
     }

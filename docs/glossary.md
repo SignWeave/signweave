@@ -35,10 +35,10 @@ One member of a query object that a client sends: a value, a collection of value
 ## Operations
 
 **Query**:
-An operation that only reads, so a client may send it again by itself and keep and share its result. `GET`, `HEAD` and `OPTIONS` are queries unless `[ClientMutation]` or `operations` in `signweave.yaml` say otherwise.
+An operation that only reads, so a client may send it again by itself and keep and share its result. `GET`, `HEAD` and `OPTIONS` are queries unless `[ClientMutation]` or `operations` in `signweave.yaml` say otherwise, except an action that answers only with navigation results.
 
 **Mutation**:
-An operation that changes something, so a client sends it only when the caller asks, once. Every HTTP method other than `GET`, `HEAD` and `OPTIONS` is a mutation unless `[ClientQuery]` or `operations` say otherwise.
+An operation that changes something, so a client sends it only when the caller asks, once. Every HTTP method other than `GET`, `HEAD` and `OPTIONS` is a mutation, and so is an action for one of those that answers only with navigation results, unless `[ClientQuery]` or `operations` say otherwise.
 
 **Cache key**:
 The key under which TanStack Query keeps the result of one query: `[root, controller, action, parameters]`, from `keys` in the generated `queries.ts` (`tanstackQuery: true`). Its start `[root, controller]` matches every query of a controller.
@@ -65,6 +65,9 @@ A response arm's body that may be absent on the wire, because one of the results
 
 **Nullable body**:
 A success arm's body that may be `null`, because the action's return type says so. On the wire the server writes such a `null` as a 204, as an empty body or as the JSON `null`.
+
+**Navigation result**:
+A result that sends the caller elsewhere or changes its sign-in instead of answering the request: a redirect, a challenge, a sign-in or a sign-out (`SW2028`). Its response is decided at run time, by the redirect or by the authentication scheme, and a client that follows redirects gets what the target answers.
 
 ## Requests and clients
 

@@ -32,6 +32,33 @@ public sealed class TanStackQueryTests
         return ReactGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = Sample.GeneratorVersion, TanStackQuery = true });
     }
 
+    private static IReadOnlyList<TsFile> GenerateNavigation()
+    {
+        var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(TanStackQueryCases.NavigationBackend), new ExtractionOptions
+        {
+            GeneratorVersion = Sample.GeneratorVersion,
+            SourceProjectName = "Backend",
+            Target = "react",
+            Config = TestConfig.WithoutValidationArm(),
+        }).Model;
+        return ReactGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = Sample.GeneratorVersion, TanStackQuery = true });
+    }
+
+    [Fact]
+    public void A_Get_That_Answers_Only_With_Navigations_Has_No_Query()
+    {
+        // #335: it is a mutation; a success beside it and [ClientQuery] keep the query.
+        var queries = GenerateNavigation().Single(file => file.RelativePath == "queries.ts").Contents;
+
+        Assert.Equal(["explicit", "lantern"], TanStackQueryCases.KioskEntries(queries, "queries"));
+        Assert.Equal(["annotated", "enter", "handoff", "leave"], TanStackQueryCases.KioskEntries(queries, "mutations"));
+        Assert.DoesNotContain("handoff: (", queries[..queries.IndexOf("export function create", StringComparison.Ordinal)], StringComparison.Ordinal);
+    }
+
+    [TypeScriptFact]
+    public void The_Output_With_Navigations_Type_Checks()
+        => TypeScriptCheck.AssertTypeChecks(GenerateNavigation().Select(file => (file.RelativePath, file.Contents)));
+
     [Theory]
     [InlineData("SampleBackend")]
     [InlineData("SampleAuthBackend")]

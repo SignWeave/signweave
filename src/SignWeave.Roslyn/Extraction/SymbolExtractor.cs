@@ -237,7 +237,7 @@ public static class SymbolExtractor
         var httpJsonOperations = new List<string>();
         // Queries and mutations (ADR 0039): over every action, whatever the target leaves out.
         var classifier = OperationClassifier.Classify(
-            discovery.Controllers, ownedAssemblies ?? (IEnumerable<IAssemblySymbol>)[compilation.Assembly], options.Config?.Operations, warnings);
+            discovery.Controllers, ownedAssemblies ?? (IEnumerable<IAssemblySymbol>)[compilation.Assembly], options.Config?.Operations, warnings, semanticModels);
         var restBySource = discovery.Controllers
             .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(
                 c, registry, filter, lowercaseUrls, warnings, httpJsonOperations, appResponses,

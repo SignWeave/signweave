@@ -200,6 +200,14 @@ internal static class ResponseAnnotations
             .Where(a => a.StatusCode is >= 200 and < 300 && a.Type is not null)
             .Select(a => a.Type!);
 
+    /// <summary>
+    /// Whether an annotation on the action or its controller chain declares a success (2xx)
+    /// status, or <c>[Produces]</c> names a type for the success (#335).
+    /// </summary>
+    public static bool DeclaresSuccess(IMethodSymbol action, INamedTypeSymbol controller)
+        => Annotations(action).Concat(ClassChain(controller).SelectMany(Annotations)).Any(a => a.StatusCode is >= 200 and < 300)
+            || ProducedSuccessType(action, controller) is not null;
+
     /// <summary>The types that annotations on the action or its controller chain name, for whatever status.</summary>
     public static IEnumerable<ITypeSymbol> NamedTypes(IMethodSymbol action, INamedTypeSymbol controller)
         => Annotations(action).Concat(ClassChain(controller).SelectMany(Annotations))

@@ -63,15 +63,15 @@ _Avoid_: model name, namespace
 ### Operations
 
 **Query**:
-An operation that only reads, so a client may send it again by itself and keep and share its result. `GET`, `HEAD` and `OPTIONS` are queries unless `[ClientMutation]` or `operations` in `signweave.yaml` say otherwise.
+An operation that only reads, so a client may send it again by itself and keep and share its result. `GET`, `HEAD` and `OPTIONS` are queries unless `[ClientMutation]` or `operations` in `signweave.yaml` say otherwise, except an action that answers only with navigation results.
 _Avoid_: read, safe operation; "query" for the query string of a URL (say query string or query value there)
 
 **Mutation**:
-An operation that changes something, so a client sends it only when the caller asks, once. Every HTTP method other than `GET`, `HEAD` and `OPTIONS` is a mutation unless `[ClientQuery]` or `operations` say otherwise.
+An operation that changes something, so a client sends it only when the caller asks, once. Every HTTP method other than `GET`, `HEAD` and `OPTIONS` is a mutation, and so is an action for one of those that answers only with navigation results, unless `[ClientQuery]` or `operations` say otherwise.
 _Avoid_: command, write, unsafe operation
 
 **Classification**:
-Whether an operation is a query or a mutation, and what decided it: the HTTP method, an attribute on the action, or a pattern of `operations`.
+Whether an operation is a query or a mutation, and what decided it: the HTTP method, an action that only navigates, an attribute on the action, or a pattern of `operations`.
 _Avoid_: operation type, verb kind
 
 **Cache key**:
@@ -119,6 +119,10 @@ _Avoid_: data, payload
 **Untyped success**:
 The success arm of an action that says neither its success status nor its body (`IActionResult`, `IResult`, warning `SW2006`). In the TypeScript family it takes every 2xx status (`SuccessStatus`), with the status that arrived and the body as `unknown`.
 _Avoid_: placeholder arm (in user-facing text), wildcard arm
+
+**Navigation result**:
+A result that sends the caller elsewhere or changes its sign-in instead of answering the request: a redirect, a challenge, a sign-in or a sign-out (`SW2028`). Its response is decided at run time, by the redirect or by the authentication scheme, and a client that follows redirects gets what the target answers.
+_Avoid_: redirect result (for all four), auth result
 
 **`ApiError`**:
 The error the TypeScript runtime's `ok()` and `expectStatus()` throw for an arm the caller does not take. It carries the status and that arm as `response`. A generated method never throws it itself.

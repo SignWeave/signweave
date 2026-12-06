@@ -32,6 +32,75 @@ public sealed class TanStackQueryTests
         return VueGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = Sample.GeneratorVersion, TanStackQuery = true });
     }
 
+    private static IReadOnlyList<TsFile> GenerateNavigation(string? yaml = null)
+    {
+        var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile(TanStackQueryCases.NavigationBackend), new ExtractionOptions
+        {
+            GeneratorVersion = Sample.GeneratorVersion,
+            SourceProjectName = "Backend",
+            Target = "vue",
+            Config = TestConfig.WithoutValidationArm(yaml is null ? null : SignWeave.Config.ConfigLoader.Parse(yaml)),
+        }).Model;
+        return VueGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = Sample.GeneratorVersion, TanStackQuery = true });
+    }
+
+    [Fact]
+    public void A_Get_That_Answers_Only_With_Navigations_Has_No_Query()
+    {
+        // #335: it is a mutation; a success beside it and [ClientQuery] keep the query.
+        var queries = GenerateNavigation().Single(file => file.RelativePath == "queries.ts").Contents;
+
+        Assert.Equal(["explicit", "lantern"], TanStackQueryCases.KioskEntries(queries, "queries"));
+        Assert.Equal(["annotated", "enter", "handoff", "leave"], TanStackQueryCases.KioskEntries(queries, "mutations"));
+        Assert.DoesNotContain("handoff: (", queries[..queries.IndexOf("export function create", StringComparison.Ordinal)], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_Navigations_Change_Only_The_Query_File()
+    {
+        // Forced to what their HTTP methods say, as before #335: every other file is the same, byte for byte.
+        var now = GenerateNavigation();
+        var forced = GenerateNavigation("""
+            operations:
+              queries:
+                - Backend.KioskController.Handoff
+                - Backend.KioskController.Leave
+                - Backend.KioskController.Annotated
+            """);
+
+        Assert.Equal(forced.Select(f => f.RelativePath), now.Select(f => f.RelativePath));
+        Assert.Equal(
+            forced.Where(f => f.RelativePath != "queries.ts").Select(f => (f.RelativePath, f.Contents)),
+            now.Where(f => f.RelativePath != "queries.ts").Select(f => (f.RelativePath, f.Contents)));
+        Assert.Equal(["annotated", "explicit", "handoff", "lantern", "leave"], TanStackQueryCases.KioskEntries(forced.Single(f => f.RelativePath == "queries.ts").Contents, "queries"));
+    }
+
+    [Fact]
+    public void The_Signatures_Of_The_Navigations_Stay()
+    {
+        var restClient = GenerateNavigation().Single(f => f.RelativePath == "rest-client.ts").Contents;
+        var signatures = restClient.Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.StartsWith("async ", StringComparison.Ordinal) && line.Contains("): Promise<", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal);
+
+        // As without #335: the classification changes queries.ts only.
+        Assert.Equal(
+            """
+            async annotated(options?: RequestOptions): Promise<ApiResponseNoBody<302> | ApiResponseNoBody<404> | UnexpectedResponse> {
+            async enter(options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus, unknown> | UnexpectedResponse> {
+            async explicit(options?: RequestOptions): Promise<ApiResponseNoBody<404> | UnexpectedResponse> {
+            async handoff(destination: string | null, options?: RequestOptions): Promise<ApiResponseNoBody<404> | UnexpectedResponse> {
+            async lantern(options?: RequestOptions): Promise<ApiResponse<200, Lantern> | UnexpectedResponse> {
+            async leave(options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus, unknown> | UnexpectedResponse> {
+            """,
+            string.Join("\n", signatures));
+    }
+
+    [TypeScriptFact]
+    public void The_Output_With_Navigations_Type_Checks()
+        => TypeScriptCheck.AssertTypeChecks(GenerateNavigation().Select(file => (file.RelativePath, file.Contents)));
+
     [Theory]
     [InlineData("SampleBackend")]
     [InlineData("SampleAuthBackend")]

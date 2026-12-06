@@ -379,6 +379,27 @@ What still never returns, by design or because nothing shows the stream:
 
 Consume such endpoints outside the client: `EventSource` or `fetch` and the response's stream, `HttpClient` with `ResponseHeadersRead` and `SseParser` in .NET.
 
+## Navigation results
+
+An action that answers with a redirect, a challenge, a sign-in or a sign-out (`RedirectHttpResult`, `ChallengeHttpResult`, `SignInHttpResult`, `SignOutHttpResult`, `RedirectResult`, `ChallengeResult`, …) answers with a navigation: what arrives is decided at run time, by the redirect or by the authentication scheme. Measured with the cookie scheme on .NET 10:
+
+| Result | `[ApiController]` | Without `[ApiController]` |
+|---|---|---|
+| A redirect | 302 with `Location` | 302 with `Location` |
+| A challenge | 401 with `Location` (the login page) | 302 to the login page |
+| A sign-in or a sign-out | 200 with `Set-Cookie`; a sign-in with a redirect URI: 302 with `Location` | the same |
+| A challenge, a sign-in or a sign-out without an authentication scheme | 500 | 500 |
+
+- **The operation keeps its client method,** with its arms as before: a call sends the request, and a sign-in through it sets its cookie (in .NET, an `HttpClient` keeps it for the next call by default).
+- **A client that follows redirects gets what the target answers.** `fetch` and `HttpClient` follow by default, so the 302 never arrives: the call returns what the redirect's target answers, which the client cannot type. That is an untyped success, an arm of the operation that happens to have the target's status (a login page that does not exist is the operation's 404), or the catch-all arm. A 3xx arm that an annotation declares (`[ProducesResponseType(302)]`) arrives only through an `HttpAdapter` or an `HttpClient` that does not follow redirects. A browser that follows a redirect to another origin needs CORS there as well.
+- **To navigate, open the operation's URL:** `url` on the TypeScript member (`window.location.assign(client.rest.account.login.url(returnUrl))`), the `…Url` method in .NET ([The URL of an operation](typescript-client.md#the-url-of-an-operation)).
+- **Warning `SW2028`** names each such operation, where the return type shows the result: the type itself, a member of `Results<…>` at any depth, also in a `Task` or a `ValueTask`, and an MVC class as the return type. An `IActionResult` whose code returns `Redirect(…)` is not seen; it keeps `SW2006`.
+- **No query for a `GET` that answers with nothing else on success** ([TanStack Query](../guides/tanstack-query.md)): such an operation is a mutation by default, because a query would send it again on every mount, focus and retry. A success beside it keeps the query: a member such as `Ok<Item>` in `Results<…>`, a success annotation of the action or the controller, an API convention with a 2xx, or a result type of the backend's own that declares one through `IEndpointMetadataProvider` (a class derived from `RedirectResult`). A sign-in by `POST` is a mutation, as every `POST` is.
+  - **A redirect to a resource** was a query, and its data was what the target answered (a `GET` that redirects to `/items/1` gave the item, untyped). To keep that query, list the action in `operations.queries` of `signweave.yaml` (`MyApp.Api.ItemsController.Latest`), or put `[ClientQuery]` on it.
+  - **To keep it a mutation** whatever is annotated later (a success annotation, the remedy of `SW2006`, makes it a query again), list it in `operations.mutations` or put `[ClientMutation]` on it. On such an action neither is reported as without effect (`SW2034`, `SW5005`, `SW5006`).
+- **The shapes stay what they were.** Where the return type is the navigation itself, the success is any 2xx, untyped. In `Results<…>`, the navigation is no arm: where nothing else is a success, `ok()` returns `never` in TypeScript and there is no `EnsureSuccess()` in .NET, so read the status of the result.
+- **`ForbidHttpResult` and `ForbidResult` are the 403 arm,** as the 403 that authorization derives is, although the cookie scheme answers both with a redirect to its access-denied page on a controller without `[ApiController]` (and with a 403 with `Location` on one).
+
 ## 401 and 403 from `[Authorize]`
 
 The authentication/authorization middleware answers before your action runs, so its 401 and 403 aren't in the action's `Results<…>`. SignWeave derives them from the same metadata ASP.NET evaluates, on the action, the controller and its base classes: `[Authorize]` and subclasses of `AuthorizeAttribute`, an attribute of your own that implements `IAuthorizeData`, and one that carries its requirements itself (`IAuthorizationRequirementData`).

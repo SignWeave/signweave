@@ -90,6 +90,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor OwnResultUnread =
         new("SW2027", "A result type that is none of the framework's HttpResults types does not say its response in a form SignWeave reads; the client does not have that response");
 
+    public static readonly DiagnosticDescriptor NavigationResult =
+        new("SW2028", "An action answers with a redirect, a challenge, a sign-in or a sign-out; a client that follows redirects gets what the target answers, which it cannot type");
+
     public static readonly DiagnosticDescriptor UndeclaredStatusAnswered =
         new("SW2024", "An action answers a success status it does not declare; the TypeScript client takes it as the catch-all arm");
 
@@ -272,6 +275,7 @@ public static class DiagnosticCatalog
         OwnModelBinder,
         EnumTypeConverter,
         OwnResultUnread,
+        NavigationResult,
         UndeclaredStatusAnswered,
         FormKeyIsParameterName,
         ParameterWithoutSourceOmitted,

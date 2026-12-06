@@ -79,7 +79,8 @@ public sealed record ExplainedOperation
     public required string Kind { get; init; }
 
     /// <summary>
-    /// The rule, as a token: <c>Default</c> (the HTTP method), <c>Attribute:ClientQuery</c>,
+    /// The rule, as a token: <c>Default</c> (the HTTP method), <c>Navigation</c> (a safe method's
+    /// action that answers only with navigations, a mutation: #335), <c>Attribute:ClientQuery</c>,
     /// <c>Attribute:ClientMutation</c>, <c>Config:Queries</c>, <c>Config:Mutations</c>.
     /// </summary>
     public required string Rule { get; init; }
@@ -262,10 +263,15 @@ internal sealed class FilterRecorder
                 "Default" => c.Kind == OperationKind.Query
                     ? $"{verb} is a safe HTTP method, so the action is a query by default."
                     : $"{verb} is not a safe HTTP method, so the action is a mutation by default.",
+                "Navigation" => $"{verb} is a safe HTTP method, but the action answers only with a redirect, a challenge, a sign-in or a sign-out (SW2028), "
+                    + "so it is a mutation by default: a client does not send it again by itself. A pattern of operations.queries in signweave.yaml, or [ClientQuery] on the action, makes it a query.",
                 "Config:Queries" => $"The pattern '{c.Pattern}' of operations.queries makes it a query (it is a {(OperationKinds.ByMethod(c.Method) == OperationKind.Query ? "query" : "mutation")} by its HTTP method, {verb}).",
                 "Config:Mutations" => $"The pattern '{c.Pattern}' of operations.mutations makes it a mutation (it is a {(OperationKinds.ByMethod(c.Method) == OperationKind.Query ? "query" : "mutation")} by its HTTP method, {verb}).",
                 _ => $"[{attribute}]{At(location)} makes it a {kind}, whatever its HTTP method ({verb}) and the operations patterns say.",
             };
+            // An attribute or a pattern on an action that answers only with navigations (#335).
+            if (c.Navigates && c.Rule != "Navigation")
+                because += " Without it, the action would be a mutation: it answers only with a redirect, a challenge, a sign-in or a sign-out (SW2028).";
             return new ExplainedOperation
             {
                 Controller = c.Controller.ToDisplayString(FilterFormat),

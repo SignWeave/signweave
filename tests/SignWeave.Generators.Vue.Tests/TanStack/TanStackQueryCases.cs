@@ -123,6 +123,56 @@ internal static class TanStackQueryCases
         """;
 
     /// <summary>
+    /// #335: actions that answer with a redirect, a challenge, a sign-in or a sign-out. A GET that
+    /// answers with nothing else on success is a mutation, so it has no query; a GET with a success
+    /// beside it, and one with <c>[ClientQuery]</c>, keep theirs.
+    /// </summary>
+    public const string NavigationBackend = """
+        using System.Security.Claims;
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Http.HttpResults;
+        using Microsoft.AspNetCore.Mvc;
+        using SignWeave;
+
+        namespace Backend;
+
+        public record Lantern(int id, string name);
+
+        [ApiController, Route("kiosk")]
+        public class KioskController : ControllerBase
+        {
+            // Only navigations and errors: a mutation, no query.
+            [HttpGet("handoff")]
+            public Results<ChallengeHttpResult, NotFound> Handoff([FromQuery] string? destination) => TypedResults.Challenge();
+            [HttpGet("leave")] public RedirectHttpResult Leave() => TypedResults.Redirect("/");
+            [HttpGet("annotated"), ProducesResponseType(302)]
+            public Results<ChallengeHttpResult, NotFound> Annotated() => TypedResults.Challenge();
+
+            // A sign-in by POST: a mutation by its method, as before.
+            [HttpPost("enter")] public SignInHttpResult Enter() => TypedResults.SignIn(new ClaimsPrincipal());
+
+            // A success beside it, and an explicit query: queries.
+            [HttpGet("lantern")]
+            public Results<Ok<Lantern>, RedirectHttpResult> Lantern() => TypedResults.Ok(new Lantern(1, "a"));
+            [HttpGet("explicit"), ClientQuery]
+            public Results<ChallengeHttpResult, NotFound> Explicit() => TypedResults.Challenge();
+        }
+        """;
+
+    /// <summary>The names of the entries of one group (<c>queries</c> or <c>mutations</c>) of the kiosk controller in a <c>queries.ts</c>.</summary>
+    public static IReadOnlyList<string> KioskEntries(string queries, string group)
+    {
+        var kiosk = queries[queries.IndexOf("        kiosk: {", StringComparison.Ordinal)..];
+        var start = kiosk.IndexOf("            " + group + ": {", StringComparison.Ordinal);
+        var end = kiosk.IndexOf("\n            }", start, StringComparison.Ordinal);
+        return kiosk[start..end].Split('\n').Skip(1)
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0)
+            .Select(line => line[..line.IndexOf(':', StringComparison.Ordinal)])
+            .ToList();
+    }
+
+    /// <summary>
     /// A script for Node that runs the generated file with a real <c>QueryClient</c> and an
     /// adapter that records the requests. It prints one line per check; the test compares them.
     /// </summary>
