@@ -134,9 +134,12 @@ public sealed class ClientEntryTests
     private const string Shapes = """
         import { createHttpAdapter } from "./runtime/http-client";
         import { useSecureHub } from "./composables/useSecureHub";
-        import { useMeClient } from "./composables/useMeClient";
+        import { useMeClient, type UseMeClientOptions } from "./composables/useMeClient";
+        import type { MeClientWithUrls } from "./rest-client";
+        import type { Ref } from "vue";
 
         declare const maybeUrl: string | undefined;
+        declare const optionsList: UseMeClientOptions[];
         declare const maybeAdapter: ReturnType<typeof createHttpAdapter> | undefined;
         const token = () => "t";
 
@@ -165,6 +168,14 @@ public sealed class ClientEntryTests
             useMeClient({ adapter: maybeAdapter });
             // @ts-expect-error options without an adapter
             useMeClient({});
+
+            // #336: why the two overloads stay although unified-signatures reports them. One
+            // signature with a rest tuple took the same calls, but broke these, which compile here.
+            const optional: (options?: UseMeClientOptions) => { client: Ref<MeClientWithUrls> } = useMeClient;
+            const maybe: (options: UseMeClientOptions | undefined) => unknown = useMeClient;
+            const mapped = optionsList.map(useMeClient);
+            const mock: (...args: Parameters<typeof useMeClient>) => unknown = (given: UseMeClientOptions) => given;
+            void [optional, maybe, mapped, mock];
         }
         """;
 

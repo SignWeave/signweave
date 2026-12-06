@@ -240,8 +240,11 @@ internal static class QueriesEmitter
 
     /// <summary>The helper every mutation is made with; only in a file that has a mutation.</summary>
     private const string MutationHelper = """
-        /** The options of a mutation: its key, and a function that calls the client with the variables. */
-        function mutation$<TData, TVariables, TKey extends QueryKey>(mutationKey: TKey, mutationFn: (variables: TVariables) => Promise<TData>) {
+        /**
+         * The options of a mutation: its key, and a function that calls the client with the variables.
+         * A function without parameters gives void variables, so mutate() takes no argument.
+         */
+        function mutation$<TData, TKey extends QueryKey, TVariables = void>(mutationKey: TKey, mutationFn: (variables: TVariables) => Promise<TData>) {
             return mutationOptions$<TData, ApiError, TVariables>({ mutationKey, mutationFn });
         }
 
@@ -313,7 +316,7 @@ internal static class QueriesEmitter
                     var key = "[" + TsSyntax.Quoted(rootSegment) + ", " + TsSyntax.Quoted(controller.Member) + ", " + TsSyntax.Quoted(mutation.Method) + "] as const";
                     var call = rest + TsSyntax.Access(mutation.Method);
                     var fn = parameters.Count == 0
-                        ? $"(_variables: void) => ok$({call}())"
+                        ? $"() => ok$({call}())"
                         : $"(variables: {variables[(controller.Member, mutation.Method)]}) => ok$({call}({string.Join(", ", parameters.Select(p => "variables" + TsSyntax.Access(p.Name)))}))";
                     sb.Append("                ").Append(TsSyntax.LiteralPropertyKey(mutation.Method)).Append(": () => mutation$(").Append(key).Append(", ").Append(fn).AppendLine("),");
                 }

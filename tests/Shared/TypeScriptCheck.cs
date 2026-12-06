@@ -85,6 +85,99 @@ internal static class TypeScriptCheck
         => InWorkFolder(files, $$"""{ "extends": "../../tsconfig.base.json", "compilerOptions": {{compilerOptions}}, "include": ["**/*.ts"] }""", Compile);
 
     /// <summary>
+    /// The flat config the ESLint checks lint with (#336): typescript-eslint's <c>strict</c>
+    /// preset, without type information. With <c>noInlineConfig</c> a comment in a file cannot turn
+    /// a rule off: ESLint reports every such directive as having no effect, as a warning, which
+    /// fails the check through <c>--max-warnings 0</c>. So generated code has to pass as written.
+    /// </summary>
+    /// <param name="exceptions">
+    /// Whether the three documented exceptions apply (docs/reference/generated-output.md), each a
+    /// shape the output keeps on purpose:
+    /// <list type="bullet">
+    /// <item>a type of the backend without members is an empty <c>interface</c>, which
+    /// <c>no-empty-object-type</c> reports unless <c>allowInterfaces: "always"</c>;</item>
+    /// <item>a generic type that does not use its type parameter keeps it as <c>_T</c> (#301), which
+    /// <c>no-unused-vars</c> reports unless <c>varsIgnorePattern: "^_"</c>. The pattern covers
+    /// variables and type parameters, not function parameters;</item>
+    /// <item>a REST wrapper (<c>use&lt;Controller&gt;Client</c>) has two overloads, so that a call with
+    /// an adapter or options that may be undefined does not compile (ADR 0037, decision 8), which
+    /// <c>unified-signatures</c> reports unless <c>ignoreOverloadsWithDifferentJSDoc: true</c>: the
+    /// two overloads have different JSDoc. A hub wrapper's two overloads have different return
+    /// types, which the rule never reports.</item>
+    /// </list>
+    /// <see cref="ESLintFindings"/> pins that nothing else needs them.
+    /// </param>
+    private static string ESLintConfig(bool exceptions) => $$"""
+        import { defineConfig } from "eslint/config";
+        import tseslint from "typescript-eslint";
+
+        export default defineConfig(
+            { ignores: ["eslint.config.mjs"] },
+            tseslint.configs.strict,
+            { linterOptions: { noInlineConfig: true } },
+            {{(exceptions ? Exceptions : "")}}
+        );
+        """;
+
+    /// <summary>The exceptions of <see cref="ESLintConfig"/>, as docs/reference/generated-output.md shows them.</summary>
+    private const string Exceptions = """
+        {
+                rules: {
+                    "@typescript-eslint/no-empty-object-type": ["error", { allowInterfaces: "always" }],
+                    "@typescript-eslint/no-unused-vars": ["error", { varsIgnorePattern: "^_" }],
+                    "@typescript-eslint/unified-signatures": ["error", { ignoreOverloadsWithDifferentJSDoc: true }],
+                },
+            },
+        """;
+
+    private static string ESLint => Path.Combine(Project, "node_modules", "eslint", "bin", "eslint.js");
+
+    /// <summary>
+    /// Why a test that runs ESLint is skipped, or null when it runs: as <see cref="SkipReason"/>,
+    /// for ESLint, which a <c>node_modules</c> installed before #336 lacks.
+    /// </summary>
+    public static string? ESLintSkipReason
+        => File.Exists(ESLint) || Environment.GetEnvironmentVariable("CI") is "true" or "1"
+            ? null
+            : "ESLint is not installed; run `npm ci` in tests/TypeScriptCheck.";
+
+    /// <summary>
+    /// Fails with ESLint's output unless the TypeScript files pass typescript-eslint's
+    /// <c>strict</c> preset, with the three documented exceptions, without an error or a
+    /// warning (#336): a generated client must not fail a project's lint run that includes it.
+    /// </summary>
+    public static void AssertPassesESLint(IEnumerable<(string RelativePath, string Contents)> files)
+    {
+        Xunit.Assert.True(File.Exists(ESLint), $"{ESLint} is missing; run `npm ci` in tests/TypeScriptCheck.");
+        InWorkFolder([.. files, ("eslint.config.mjs", ESLintConfig(exceptions: true))], """{ "extends": "../../tsconfig.base.json", "include": ["**/*.ts"] }""", work =>
+        {
+            var (exitCode, output) = Node(work, ESLint, "--max-warnings", "0", "--no-warn-ignored", ".");
+            Xunit.Assert.True(exitCode == 0, $"ESLint reported problems (exit code {exitCode}):\n{output}");
+        });
+    }
+
+    /// <summary>
+    /// What the unmodified <c>strict</c> preset reports for the files, without the exceptions of
+    /// <see cref="AssertPassesESLint"/>: the file (forward slashes), the line, the rule.
+    /// </summary>
+    public static IReadOnlyList<(string File, int Line, string? Rule)> ESLintFindings(IEnumerable<(string RelativePath, string Contents)> files)
+    {
+        Xunit.Assert.True(File.Exists(ESLint), $"{ESLint} is missing; run `npm ci` in tests/TypeScriptCheck.");
+        return InWorkFolder([.. files, ("eslint.config.mjs", ESLintConfig(exceptions: false))], """{ "extends": "../../tsconfig.base.json", "include": ["**/*.ts"] }""", work =>
+        {
+            var output = Path.Combine(work, "eslint.json");
+            var (exitCode, text) = Node(work, ESLint, "--no-warn-ignored", "--format", "json", "--output-file", output, ".");
+            Xunit.Assert.True(exitCode is 0 or 1 && File.Exists(output), $"ESLint failed (exit code {exitCode}):\n{text}");
+            using var report = System.Text.Json.JsonDocument.Parse(File.ReadAllText(output));
+            return report.RootElement.EnumerateArray()
+                .SelectMany(file => file.GetProperty("messages").EnumerateArray().Select(message => (
+                    File: Path.GetRelativePath(work, file.GetProperty("filePath").GetString()!).Replace('\\', '/'),
+                    Line: message.TryGetProperty("line", out var line) ? line.GetInt32() : 0,
+                    Rule: message.GetProperty("ruleId").ValueKind == System.Text.Json.JsonValueKind.String ? message.GetProperty("ruleId").GetString() : null)))
+                .ToList();
+        });
+    }
+    /// <summary>
     /// Compiles the files, runs one of them with Node and returns what it printed. For what a
     /// type check cannot show, such as the request a generated client makes.
     /// </summary>
@@ -275,4 +368,16 @@ internal sealed class TypeScriptFactAttribute : Xunit.FactAttribute
 internal sealed class TypeScriptTheoryAttribute : Xunit.TheoryAttribute
 {
     public TypeScriptTheoryAttribute() => Skip = TypeScriptCheck.SkipReason;
+}
+
+/// <summary>A fact that runs ESLint over generated TypeScript; see <see cref="TypeScriptCheck.ESLintSkipReason"/>.</summary>
+internal sealed class ESLintFactAttribute : Xunit.FactAttribute
+{
+    public ESLintFactAttribute() => Skip = TypeScriptCheck.ESLintSkipReason;
+}
+
+/// <summary>A theory that runs ESLint over generated TypeScript; see <see cref="TypeScriptCheck.ESLintSkipReason"/>.</summary>
+internal sealed class ESLintTheoryAttribute : Xunit.TheoryAttribute
+{
+    public ESLintTheoryAttribute() => Skip = TypeScriptCheck.ESLintSkipReason;
 }

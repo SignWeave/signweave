@@ -77,6 +77,43 @@ public sealed class TanStackQueryTests
     public void The_Output_Type_Checks(string backend)
         => TypeScriptCheck.AssertTypeChecks(Generate(Sample.Named(backend), tanstackQuery: true).Select(file => (file.RelativePath, file.Contents)));
 
+    [ESLintTheory]
+    [InlineData("SampleBackend", false)]
+    [InlineData("SampleBackend", true)]
+    [InlineData("SampleAuthBackend", false)]
+    [InlineData("SampleAuthBackend", true)]
+    public void The_Output_Passes_ESLint_Strict(string backend, bool tanstackQuery)
+        => TypeScriptCheck.AssertPassesESLint(Generate(Sample.Named(backend), tanstackQuery).Select(file => (file.RelativePath, file.Contents)));
+
+    [ESLintFact]
+    public void The_Unmodified_Preset_Reports_Only_The_Documented_Exceptions()
+    {
+        // #336: without the exceptions, the preset reports schema.ts's CashPayment {} and the two
+        // overloads of each REST wrapper (ADR 0037, decision 8), once each, and nothing else. The
+        // hub wrappers' overloads have different return types, which unified-signatures never reports.
+        var files = Generate(Sample.Backend, tanstackQuery: true);
+        var restWrappers = files.Select(file => file.RelativePath)
+            .Where(path => path.StartsWith("hooks/use", StringComparison.Ordinal) && path.EndsWith("Client.ts", StringComparison.Ordinal) && path != "hooks/useSampleBackendClient.ts")
+            .ToList();
+        Assert.Equal(5, restWrappers.Count);
+
+        var findings = TypeScriptCheck.ESLintFindings(files.Select(file => (file.RelativePath, file.Contents)));
+
+        Assert.Equal(
+            restWrappers.Select(path => (path, "@typescript-eslint/unified-signatures")).Append(("schema.ts", "@typescript-eslint/no-empty-object-type")).Order(),
+            findings.Select(finding => (finding.File, finding.Rule!)).Order());
+    }
+    [ESLintFact]
+    public void The_Output_With_A_Mutation_Without_Parameters_Passes_ESLint_Strict()
+    {
+        // #336: the cases have one (clear), which the sample backends' output may lack.
+        var files = GenerateCases();
+        Assert.Contains(", () => ok$(rest$.items.clear())),", files.Single(file => file.RelativePath == "queries.ts").Contents, StringComparison.Ordinal);
+        // Written without a parameter, not hidden by the check's exception for names with a leading underscore.
+        Assert.DoesNotContain("_variables", files.Single(file => file.RelativePath == "queries.ts").Contents, StringComparison.Ordinal);
+        TypeScriptCheck.AssertPassesESLint(files.Select(file => (file.RelativePath, file.Contents)));
+    }
+
     [TypeScriptFact]
     public void Data_Error_Variables_Keys_And_Names_Are_Typed()
         => TypeScriptCheck.AssertTypeChecks(

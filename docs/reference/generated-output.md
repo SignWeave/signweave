@@ -47,6 +47,32 @@ With [`tanstackQuery: true`](configuration.md#vue-and-react), both also write **
 - **A file without content is not generated.** A backend without hubs has no `hub-client.ts`, and a controller or hub without anything a client can call gets no client. A target without a REST client (a backend with hubs only, or every controller excluded) has no `rest-client.ts` and no `runtime/` folder, and no `Rest/RestClients.cs` in .NET. The .NET client keeps `Hubs/HubClients.cs` and the façade's `Rest` and `Hubs` groups in any case ([ADR 0024](../adr/0024-generated-output-lifecycle.md)).
 - **Do not edit generated files.** The next run overwrites them. Hand-written files can live in the same folder.
 
+**Linting and formatting.** Leave the output folder out of your lint run, as for any generated code. In the flat config that is a global ignore:
+
+<!-- illustration: an ESLint flat config that leaves the generated folder out -->
+```js
+import { defineConfig, globalIgnores } from "eslint/config";
+export default defineConfig([globalIgnores(["src/api/generated/"]), /* your configs */]);
+```
+
+If you lint it all the same: the generated TypeScript passes [typescript-eslint](https://typescript-eslint.io/)'s `strict` preset (`tseslint.configs.strict`) without an error or a warning, with three exceptions, shapes the output keeps on purpose. No file turns a rule off for itself (#336).
+
+- **A type of the backend without members** is an empty `interface` (`export interface CashPayment {}`), which `no-empty-object-type` reports.
+- **A generic type of the backend that does not use its type parameter** keeps the parameter, with a `_` in front (`export interface Page<_T>`), so that `Page<number>` still compiles (#301). `no-unused-vars` reports it.
+- **A REST composable or hook** (`use<Controller>Client`) has two overloads, so that a call with an adapter or options that may be `undefined` does not compile ([ADR 0037](../adr/0037-typescript-client-entry-point.md), decision 8). `unified-signatures` reports them.
+
+These rule options allow the three; other presets, such as the type-checked or stylistic ones, or rules of other plugins may report more:
+
+<!-- illustration: the rule options that allow the three exceptions -->
+```js
+{ rules: {
+    "@typescript-eslint/no-empty-object-type": ["error", { allowInterfaces: "always" }],
+    "@typescript-eslint/no-unused-vars": ["error", { varsIgnorePattern: "^_" }],
+    "@typescript-eslint/unified-signatures": ["error", { ignoreOverloadsWithDifferentJSDoc: true }],
+} },
+```
+A formatter is told the same way, for example with the folder in `.prettierignore`: otherwise it rewrites the files, and [`generate --check`](cli-and-msbuild.md#is-the-committed-client-up-to-date---check) reports them as changed.
+
 ## Stale files and `.signweave-manifest.json`
 
 Every run writes `.signweave-manifest.json` into the output folder. It lists the files the run generated. The next run deletes the files that the previous manifest lists but that it no longer generates, for example the composable of a controller you excluded, or `hub-client.ts` after the last hub is gone. It also deletes directories that such a deletion leaves empty. The CLI prints `deleted <path>`; MSBuild logs it.

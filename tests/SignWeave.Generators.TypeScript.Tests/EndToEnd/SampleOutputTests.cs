@@ -29,6 +29,25 @@ public sealed class SampleOutputTests
     public void The_Output_Type_Checks(string backend)
         => TypeScriptCheck.AssertTypeChecks(Generate(Sample.Named(backend)).Select(file => (file.RelativePath, file.Contents)));
 
+    [ESLintTheory]
+    [InlineData("SampleBackend")]
+    [InlineData("SampleAuthBackend")]
+    public void The_Output_Passes_ESLint_Strict(string backend)
+        => TypeScriptCheck.AssertPassesESLint(Generate(Sample.Named(backend)).Select(file => (file.RelativePath, file.Contents)));
+
+    [ESLintFact]
+    public void The_ESLint_Exception_Covers_Only_The_Empty_Interface()
+    {
+        // #336: the check allows empty interfaces (no-empty-object-type, allowInterfaces: "always").
+        // The unmodified preset reports nothing else, so the exception hides nothing else.
+        var files = Generate(Sample.Backend);
+        var finding = Assert.Single(TypeScriptCheck.ESLintFindings(files.Select(file => (file.RelativePath, file.Contents))));
+
+        Assert.Equal(("schema.ts", "@typescript-eslint/no-empty-object-type"), (finding.File, finding.Rule));
+        var lines = files.Single(file => file.RelativePath == "schema.ts").Contents.Split('\n');
+        Assert.Equal(["export interface CashPayment {", "}"], lines[(finding.Line - 1)..(finding.Line + 1)]);
+    }
+
     [TypeScriptFact]
     public void A_Consumer_Of_The_Adapter_Contract_The_Options_And_FileResponse_Type_Checks()
         => TypeScriptCheck.AssertTypeChecks(

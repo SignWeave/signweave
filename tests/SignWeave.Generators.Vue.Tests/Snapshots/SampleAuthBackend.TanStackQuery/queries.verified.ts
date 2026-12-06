@@ -33,8 +33,11 @@ function query$<TData, TKey extends QueryKey>(queryKey: TKey, call: (signal: Abo
     });
 }
 
-/** The options of a mutation: its key, and a function that calls the client with the variables. */
-function mutation$<TData, TVariables, TKey extends QueryKey>(mutationKey: TKey, mutationFn: (variables: TVariables) => Promise<TData>) {
+/**
+ * The options of a mutation: its key, and a function that calls the client with the variables.
+ * A function without parameters gives void variables, so mutate() takes no argument.
+ */
+function mutation$<TData, TKey extends QueryKey, TVariables = void>(mutationKey: TKey, mutationFn: (variables: TVariables) => Promise<TData>) {
     return mutationOptions$<TData, ApiError, TVariables>({ mutationKey, mutationFn });
 }
 
@@ -64,7 +67,7 @@ export function createSampleAuthBackendQueries(client: SampleAuthBackendClient) 
             keys: keys$auth,
             queries: {},
             mutations: {
-                expire: () => mutation$(["sampleAuthBackend", "auth", "expire"] as const, (_variables: void) => ok$(rest$.auth.expire())),
+                expire: () => mutation$(["sampleAuthBackend", "auth", "expire"] as const, () => ok$(rest$.auth.expire())),
                 login: () => mutation$(["sampleAuthBackend", "auth", "login"] as const, (variables: AuthLoginVariables) => ok$(rest$.auth.login(variables.body))),
             },
         },

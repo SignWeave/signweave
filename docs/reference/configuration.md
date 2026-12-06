@@ -190,7 +190,7 @@ This is the way to move to a generated client step by step: exclude the controll
 
 ## Queries and mutations: `operations`
 
-Every operation of the model is a **query** (it only reads) or a **mutation** (it changes something) ([ADR 0039](../adr/0039-queries-and-mutations.md)). Outputs that treat the two differently, such as a client-side cache that sends a query again by itself and keeps its result, read it from there. No generated output uses it yet, and the .NET client never does: it calls every operation the same way.
+Every operation of the model is a **query** (it only reads) or a **mutation** (it changes something) ([ADR 0039](../adr/0039-queries-and-mutations.md)). Outputs that treat the two differently, such as a client-side cache that sends a query again by itself and keeps its result, read it from there. `queries.ts` of the `vue` and `react` targets with `tanstackQuery: true` does: a query gets query options with its query key there, a mutation mutation options with its mutation key, so a `POST` classified as a query is one there ([Use TanStack Query](../guides/tanstack-query.md)). The other files of those targets, the `typescript` target and the .NET client call every operation the same way.
 
 - **The HTTP method is the default.** The safe methods `GET`, `HEAD` and `OPTIONS` are queries; `POST`, `PUT`, `PATCH`, `DELETE` and any other method are mutations. An action with several HTTP methods is one operation, for its first route (warning `SW2014`), and that route's method counts.
 - **`[ClientQuery]` on an action makes it a query** whatever its method: a search with a body in a `POST`, a preview, a calculation. **`[ClientMutation]` makes it a mutation**: a `GET` with a side effect, such as a link that accepts an invitation.

@@ -179,7 +179,8 @@ function restAdapter(options: SampleAuthBackendClientOptions): HttpAdapter {
             },
         };
         // The URL of an operation is the adapter's own: the token is never part of it.
-        if (own.url !== undefined) withToken.url = (path, query) => own.url!(path, query);
+        // Read when it is called, and called on the adapter, as an adapter's own url is.
+        if (own.url !== undefined) withToken.url = (path, query) => (own.url as NonNullable<HttpAdapter["url"]>)(path, query);
         return withToken;
     }
 
@@ -188,12 +189,12 @@ function restAdapter(options: SampleAuthBackendClientOptions): HttpAdapter {
     if (headers !== undefined || token !== undefined) {
         // A header of the request itself (a header parameter) wins over these, in the shipped adapter.
         shipped.headers = async () => {
-            const all: Record<string, string | undefined> = { ...(await headers?.()) };
+            const given: Record<string, string | undefined> = { ...(await headers?.()) };
             const value = await token?.();
-            if (value) {
-                for (const name of Object.keys(all)) if (name.toLowerCase() === "authorization") delete all[name];
-                all["Authorization"] = `Bearer ${value}`;
-            }
+            if (!value) return given;
+            // The token's header replaces one of headers, in any casing of the name.
+            const all = Object.fromEntries(Object.entries(given).filter(([name]) => name.toLowerCase() !== "authorization"));
+            all["Authorization"] = `Bearer ${value}`;
             return all;
         };
     }

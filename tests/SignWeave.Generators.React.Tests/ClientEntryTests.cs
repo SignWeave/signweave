@@ -130,6 +130,8 @@ public sealed class ClientEntryTests
         import { createHttpAdapter } from "./runtime/http-client";
         import { useSecureHub } from "./hooks/useSecureHub";
         import { useMeClient } from "./hooks/useMeClient";
+        import type { HttpAdapter } from "./runtime/http-adapter";
+        import type { MeClientWithUrls } from "./rest-client";
 
         declare const maybeUrl: string | undefined;
         declare const maybeAdapter: ReturnType<typeof createHttpAdapter> | undefined;
@@ -159,6 +161,14 @@ public sealed class ClientEntryTests
             useSecureHub({ url: maybeUrl });
             // @ts-expect-error an adapter that may be undefined
             useMeClient(maybeAdapter);
+
+            // #336: why the two overloads stay although unified-signatures reports them. One
+            // signature with a rest tuple took the same calls, but broke these, which compile here.
+            const optional: (adapter?: HttpAdapter) => MeClientWithUrls = useMeClient;
+            const maybe: (adapter: HttpAdapter | undefined) => unknown = useMeClient;
+            const mapped = [adapter].map(useMeClient);
+            const mock: (...args: Parameters<typeof useMeClient>) => unknown = (given: HttpAdapter) => given;
+            void [optional, maybe, mapped, mock];
             return null;
         }
         """;
