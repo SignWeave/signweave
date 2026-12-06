@@ -407,7 +407,7 @@ The authentication/authorization middleware answers before your action runs, so 
 - **401 (no body):** added when the endpoint requires authentication.
 - **403 (no body):** added as well when there is an authorization requirement: a `Policy`, `Roles`, a custom `AuthorizeAttribute` subclass or `IAuthorizeData` attribute, or an attribute with `IAuthorizationRequirementData`. `[Authorize]` alone, or with only `AuthenticationSchemes`, can't produce a 403.
 - **`[AllowAnonymous]`:** anywhere, it removes both.
-- **Merging:** derived arms merge with your own arms of the same status. A `ForbidHttpResult` in the handler and a derived 403 become one arm.
+- **Merging:** derived arms merge with your own arms of the same status. A `ForbidHttpResult` in the handler and a derived 403 become one arm. With [status code pages that write ProblemDetails](#empty-errors-filled-by-status-code-pages), a derived arm next to a body of your own for its status has their `ProblemDetails` as well.
 - **The 401 is an arm:** callers handle it like any other status. In .NET it is an arm of the result, and `EnsureSuccess()` throws an `ApiException` for it.
 - **Anonymous operations:** an operation that gets no derived 401 is anonymous, and its TypeScript requests say so (`operation.anonymous`). The shipped adapter's `onUnauthorized` is not called for it: a 401 the action answers itself, a wrong password on a sign-in, reaches the caller as that action's 401 arm ([Anonymous operations](http-adapter.md#anonymous-operations)). The model has this decision as `RestOperation.Authorization`; the arms are derived from it.
 
@@ -519,13 +519,19 @@ With `AddProblemDetails()` and `UseStatusCodePages()` the server writes a `Probl
 
 - **Optional,** because the middleware only fills what passes it. Registered behind `UseAuthorization()`, it never sees that middleware's 401.
 - **An arm with a body stays as it is,** and so does an arm from a global declaration (below). An empty arm of the action for a status a global declaration names gets the `ProblemDetails` and the global body (below).
-- **An action that answers a status both empty and with a body** gets the `ProblemDetails` next to that body (#334): the pages fill the empty answer, and the body arrives as it is. The body may be typed by an annotation on the action or on its controller, an [API convention](#api-conventions), a [result type of your own](#a-result-type-of-your-own), a [global declaration](#one-error-body-for-the-whole-api) or another member of `Results<…>` (`Results<Ok<Lantern>, NotFound, NotFound<DenialProblem>>`):
+- **An action that answers a status both empty and with a body** gets the `ProblemDetails` next to that body (#334): the pages fill the empty answer, and the body arrives as it is. The body may be typed by an annotation on the action or on its controller, an [API convention](#api-conventions), a [result type of your own](#a-result-type-of-your-own), a [global declaration](#one-error-body-for-the-whole-api) or another member of `Results<…>` (`Results<Ok<Lantern>, NotFound, NotFound<DenialProblem>>`). **The same holds for the empty 401 or 403 of the authorization middleware** (#344) under [`[Authorize]`](#401-and-403-from-authorize) or [authorization without an attribute](#authorization-without-an-attribute), next to a body of the action for that status, typed the same ways: the pages fill the middleware's answer, the action's own arrives as it is:
 
   <!-- illustration: an action that answers 401 in two ways -->
   ```csharp
   [HttpPost("{id:int}/unlock")]
   [ProducesResponseType<DenialProblem>(401)]
   public Results<Ok<Lantern>, UnauthorizedHttpResult, JsonHttpResult<DenialProblem>> Unlock(int id) => …;
+
+  // The middleware's 401 instead of the action's own empty one: the same arm.
+  [Authorize]
+  [HttpGet("vault")]
+  [ProducesResponseType<DenialProblem>(401)]
+  public Results<Ok<Lantern>, JsonHttpResult<DenialProblem>> Vault() => …;
   ```
 
   | The typed body | With status code pages and `AddProblemDetails()` | TypeScript | .NET |
@@ -538,6 +544,11 @@ With `AddProblemDetails()` and `UseStatusCodePages()` the server writes a `Probl
   | any, without the two calls | the typed body, optional: the empty answer has no body or plain text | `body?: DenialProblem` | `Unauthorized(DenialProblem? Value)` |
 
   Without both bodies, the filled answer arrived under the typed one: in TypeScript a `DenialProblem` whose `flavor` was missing, in .NET a `DenialProblem` with `Flavor` null. The same arm as for a [global body](#one-error-body-for-the-whole-api) of the status. The 400 of [model validation](#400-from-model-validation) is no body of the action: an empty `BadRequest` next to it alone keeps the arm `ValidationProblemDetails`, optional.
+
+  For the middleware's 401 or 403:
+  - **Only where the action declares a body for that status.** An operation under `[Authorize]` without one keeps the derived arm, `ProblemDetails` optional, as above; an `[AllowAnonymous]` operation has no derived arm, and its annotated body stays as it is.
+  - **A 401 or 403 that `responses.global` or a global filter declares stays as declared,** with a body or without one (`typeof(void)`), with the pages or without: the declaration is taken at its word, that the middleware's answer has that body ([One error body for the whole API](#one-error-body-for-the-whole-api)). Where the authentication handler writes nothing (JWT bearer without an event that writes the body) and the pages fill its answer, that `ProblemDetails` arrives under the declared type, mistyped as before, and nothing warns.
+  - **Whether the pages run before the authorization middleware** is not read, as for every arm here: registered behind `UseAuthorization()`, they leave its answer empty, and the `ProblemDetails` form never arrives. A cookie scheme's 401 or 403 with a `Location` ([Navigation results](#navigation-results)) is filled the same way.
 - **Status code pages with a handler or a format of their own,** `UseStatusCodePagesWithReExecute` and `UseStatusCodePagesWithRedirects` change nothing. Next to `AddProblemDetails()` they are warning `SW2009`: say what they write with `responses.emptyErrorBody: problemDetails` or `none` in `signweave.yaml`. The key replaces the detection.
 
 ### A status the operation does not declare

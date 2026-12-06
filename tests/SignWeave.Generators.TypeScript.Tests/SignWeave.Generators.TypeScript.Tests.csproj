@@ -66,6 +66,7 @@
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\SessionBackend.cs" Link="Integration\Backends\SessionBackend.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\OwnResultMetadataBackends.cs" Link="Integration\Backends\OwnResultMetadataBackends.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\EmptyErrorArmBackends.cs" Link="Integration\Backends\EmptyErrorArmBackends.cs" />
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\AuthorizeEmptyArmBackends.cs" Link="Integration\Backends\AuthorizeEmptyArmBackends.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\NavigationBackends.cs" Link="Integration\Backends\NavigationBackends.cs" />
     <!-- The requests both clients are held to; not part of the backend, so not embedded. -->
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectCases.cs" Link="Integration\Backends\QueryObjectCases.cs" />

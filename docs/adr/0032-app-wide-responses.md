@@ -299,4 +299,42 @@ Consequences:
 
 - **Breaking** for a backend with status code pages and such an action: the arm is split by `kind` (one member per form in .NET) or becomes a union with `SW2004`. Every other backend generates byte-identical output; the sample backends and the documentation's backends have no such action.
 - **No IR change.** The arm is an ordinary `RestResponse` with several bodies.
-- **Not covered:** an annotated body next to the middleware's own empty 401 or 403 under `[Authorize]`, without an empty answer of the action. Section 7 fills that answer too where the pages run before the authorization middleware, so the same mistyping is possible there; whether the middleware or an authorization result handler writes the annotated body cannot be told from the source.
+- **Not covered:** an annotated body next to the middleware's own empty 401 or 403 under `[Authorize]`, without an empty answer of the action. Section 7 fills that answer too where the pages run before the authorization middleware, so the same mistyping is possible there; whether the middleware or an authorization result handler writes the annotated body cannot be told from the source. *(Covered since #344: see the next addendum.)*
+
+## Addendum (2026-12-06): the middleware's empty 401 or 403 next to a body of the action (#344)
+
+The addendum above left out the derived arm: an operation under `[Authorize]`, or under authorization without an attribute (section 8, a global `AuthorizeFilter`), whose action declares a body for 401 or 403 without answering that status empty itself.
+
+```csharp
+[Authorize]
+[HttpGet("vault")]
+[ProducesResponseType<DenialProblem>(401)]
+public Results<Ok<Lantern>, JsonHttpResult<DenialProblem>> Vault() => …;
+```
+
+The derived arm has no body, the action's arm has the `DenialProblem`; merged by status (ADR 0017, ADR 0018 decision 3) the arm was `DenialProblem`, optional, and status code pages were applied to the merged arm, which had a body. `AuthorizeEmptyArmRoundTripTests` asks a hosted backend (.NET 10) whose authentication handler answers its challenge and its forbid empty, as JWT bearer does, with the action writing its `DenialProblem` as `application/json` once the caller passes:
+
+| Set-up | The middleware's 401 | The middleware's 403 (a policy the caller fails) | The action's 401 and 403 |
+|---|---|---|---|
+| `AddProblemDetails()`, `UseStatusCodePages()` before `UseAuthentication()`/`UseAuthorization()` | `application/problem+json`, a `ProblemDetails` | the same | as written: `application/json` |
+| the same, the pages after `UseAuthorization()` | no body, no content type | the same | the same |
+| `UseStatusCodePages()` alone, before | `text/plain`, `Status Code: 401; Unauthorized` | `Status Code: 403; Forbidden` | the same |
+| `AddProblemDetails()` alone | no body, no content type | the same | the same |
+| neither | no body, no content type | the same | the same |
+
+A cookie scheme, under `[ApiController]`, answers the challenge 401 and the forbid 403 with a `Location` (#335): with the pages before authorization both arrive as `application/problem+json` with the `Location`, after it empty. A redirect of that status is filled like any other empty answer, so it needs no rule of its own.
+
+The clients before this change, with both calls and the pages before authorization: TypeScript typed the filled answer as a `DenialProblem` (`ApiResponseOptionalBody<401, DenialProblem>`, `flavor` undefined); .NET deserialized it into `Unauthorized(DenialProblem? Value)` without an error, `Flavor` null.
+
+**Decision:** the addendum above applies to the derived arm. Where status code pages write ProblemDetails (the condition of section 7) and authorization derives a 401 or 403 for an operation whose action declares a body for that status, the arm has both: the pages' `ProblemDetails` and that body.
+
+- **A body of the action** is one it declares in the ways of the addendum above: its return type (a result type of the backend's own in `Results<…>`), an annotation on the action or its controller chain, an API convention. The rules of ADR 0038 and the problem-JSON rule of the addendum above apply unchanged: a body written as `application/json` is told apart by the content type (`kind`, one member per form in .NET); one derived from `ProblemDetails`, or one the source declares or writes as `application/problem+json`, is a union with `SW2004` (`JsonElement?` in .NET); what the source does not show keeps the content-type evidence. A body of the any-type gets nothing.
+- **A derived arm whose status a global declaration names stays as declared** (sections 4, 5 and 7, unchanged), with a body or without one (`typeof(void)`): the declaration says what the middleware's answer has, also with an empty 401 of the action next to it. Measured is only the plain handler, which writes nothing; a declaration whose body the middleware does not write (no challenge or forbid event that writes it) is mistyped there as before, and is not detected.
+- **The order of the pipeline is not read,** as for every arm of section 7: registered after the authorization middleware, the pages leave its answer empty, and the `ProblemDetails` form never arrives; the arm is wider than needed, not wrong.
+- **What does not change:** an operation under `[Authorize]` without a body of its own for the status keeps the derived arm (`ProblemDetails`, optional); `[AllowAnonymous]` derives nothing, so its annotated body stays alone; an empty 401 of the action next to its body is the case of the addendum above already; the operation's `Authorization`, and with it `anonymous` and `onUnauthorized` in TypeScript, are untouched.
+- **Without the two calls nothing changes:** the arm is the typed body, optional, as before.
+
+Consequences:
+
+- **Breaking** for a backend with status code pages and such an operation: the arm is split by `kind` (one member per form in .NET) or becomes a union with `SW2004`. Every other backend generates byte-identical output; the sample backends and the documentation's backends have no such operation.
+- **No IR change.** The arm is an ordinary `RestResponse` with several bodies.

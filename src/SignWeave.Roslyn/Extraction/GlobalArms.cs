@@ -39,10 +39,11 @@ internal static class GlobalArms
     /// joined with the global arm of their status, the derived arms, typed where a global
     /// declaration says so, and the other global arms.
     /// <c>Declared</c>: the statuses among them that a global declaration describes.
-    /// <c>OwnEmpty</c>: the error statuses whose arm of the action has no body of its own, which
-    /// status code pages fill (<see cref="WithProblemDetails"/>), where the merged arm has a body
-    /// all the same: a global body joined with it (#261), or another arm of the action for the
-    /// status with a body (#334).
+    /// <c>OwnEmpty</c>: the error statuses with an empty answer, which status code pages fill
+    /// (<see cref="WithProblemDetails"/>), where the merged arm has a body all the same: an empty
+    /// arm of the action next to a global body joined with it (#261) or next to another arm of the
+    /// action for the status with a body (#334), and the middleware's empty 401 or 403 whose status
+    /// no global declaration names, next to a body of the action (#344).
     /// </returns>
     public static (IReadOnlyList<RestResponse> Arms, IReadOnlySet<int> Declared, IReadOnlySet<int> OwnEmpty) Apply(
         IReadOnlyList<RestResponse> own,
@@ -115,6 +116,18 @@ internal static class GlobalArms
         {
             if (ownArms.Any(arm => arm.StatusCode == status && arm.BodyTypes.Count > 0))
                 ownEmpty.Add(status);
+        }
+
+        // The middleware's empty 401 or 403 next to a body the action declares for that status
+        // (#344): status code pages fill the middleware's answer as they fill the action's own
+        // empty one, so the merged arm needs both, as above. A status a global declaration names,
+        // with a body or without one (typeof(void)), stays as declared: the declaration says what
+        // the middleware writes (ADR 0032, sections 5 and 7).
+        foreach (var arm in derived)
+        {
+            if (arm.BodyTypes.Count == 0 && !global.Any(g => g.StatusCode == arm.StatusCode)
+                && ownArms.Any(other => other.StatusCode == arm.StatusCode && other.BodyTypes.Count > 0))
+                ownEmpty.Add(arm.StatusCode);
         }
         return ([.. ownArms, .. others], applied, ownEmpty);
     }
