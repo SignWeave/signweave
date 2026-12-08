@@ -1095,6 +1095,17 @@ internal static class RestExtractor
             {
                 registry.ValidationErrorsMayBeOmitted = true;
             }
+            // A BadRequest() or a Problem(statusCode: 400) of MVC in the action's own return
+            // statements is written without errors in every set-up (#351). It arrives in the arm
+            // of the framework's validation problem: the derived one, or one an annotation, a
+            // convention or a global declaration types so. Another body of the status has forms,
+            // told apart by errors, and the problem arrives in none of them.
+            if (!arms.Any(a => a.StatusCode == 400 && a.BodyTypes.Any(b => !IsFrameworkValidationProblem(b)))
+                && models is not null
+                && AnsweredStatuses.BadRequestWithoutErrorsWritten(method, models))
+            {
+                registry.ValidationErrorsMayBeOmitted = true;
+            }
             arms = ValidationArms.Add(arms, registry);
         }
         var responses = ResponseMerger.MergeByStatus(arms);
@@ -1574,6 +1585,11 @@ internal static class RestExtractor
     private static bool MayBeNull(ITypeSymbol type)
         => type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
             || (type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.NotAnnotated);
+
+    /// <summary>The framework's <c>HttpValidationProblemDetails</c> or <c>ValidationProblemDetails</c> itself, whose <c>errors</c> the flag of #343 makes optional.</summary>
+    private static bool IsFrameworkValidationProblem(TypeRef body)
+        => body is NamedTypeRef { TypeArguments.Count: 0 } named
+            && (named.Target == WellKnownTypes.HttpValidationProblemDetailsId || named.Target == WellKnownTypes.ValidationProblemDetailsId);
 
     // Returns true when named is Microsoft.AspNetCore.Http.HttpResults.Results<T1,...,Tn>
     private static bool IsResultsUnion(INamedTypeSymbol named) =>

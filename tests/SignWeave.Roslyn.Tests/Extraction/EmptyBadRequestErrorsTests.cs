@@ -148,19 +148,36 @@ public sealed class EmptyBadRequestErrorsTests
         Assert.Equal("optional", Errors(result, "ValidationProblemDetails"));
     }
 
-    [Theory]
-    // MVC's client error mapping writes BadRequestResult as a ProblemDetails in every set-up
-    // (measured). A BadRequest() in the code of an untyped result is not read.
-    [InlineData("public BadRequestResult Add(Lantern lantern) => default!;", "ProblemDetails?")]
-    [InlineData("public ActionResult<Lantern> Add(Lantern lantern) => BadRequest();", "ValidationProblemDetails")]
-    [InlineData("public IActionResult Add(Lantern lantern) => BadRequest();", "ValidationProblemDetails")]
-    public void An_Empty_400_The_Return_Type_Does_Not_Show_As_An_HttpResults_Member_Changes_Nothing(string action, string arm)
+    [Fact]
+    public void BadRequestResult_As_The_Return_Type_Has_The_ProblemDetails_Arm_Already()
     {
-        var result = Extract(Pages, "[HttpPost(\"add\")] " + action);
+        // MVC's client error mapping writes BadRequestResult as a ProblemDetails in every set-up
+        // (measured), and its arm describes the validation problem too. A BadRequest() in the
+        // code of an untyped result is #351's (MvcBadRequestErrorsTests).
+        var result = Extract(Pages, "[HttpPost(\"add\")] public BadRequestResult Add(Lantern lantern) => default!;");
 
-        Assert.Equal(arm, Arm(result, "Add", 400));
-        // Not in the model at all where the ProblemDetails arm describes the validation problem too.
-        Assert.Equal(arm == "ValidationProblemDetails" ? "required" : null, Errors(result, "ValidationProblemDetails"));
+        Assert.Equal("ProblemDetails?", Arm(result, "Add", 400));
+        // Not in the model at all.
+        Assert.Null(Errors(result, "ValidationProblemDetails"));
+    }
+
+    [Theory]
+    [InlineData("ValidationProblemDetails")]
+    [InlineData("HttpValidationProblemDetails")]
+    public void An_Annotation_Of_The_Validation_Problem_Next_To_The_Empty_400_Keeps_The_Union_Of_Issue_334(string problem)
+    {
+        // The annotation is a body of the action next to its empty BadRequest: the filled answer
+        // has the pages' ProblemDetails as a form of its own, which the validation problem cannot
+        // be told apart from (a union with SW2004, as before). Nothing arrives under a required
+        // errors, so this rule leaves the member as it is.
+        var result = Extract(Pages, $$"""
+            [HttpPost("add"), ProducesResponseType<{{problem}}>(400)]
+            public Results<Ok<Lantern>, BadRequest> Add(Lantern lantern) => default!;
+            """);
+
+        Assert.Equal("ProblemDetails|" + problem + "?", Arm(result, "Add", 400));
+        Assert.Equal("required", Errors(result, problem));
+        Assert.Contains(result.Diagnostics, d => d.Code == "SW2004");
     }
 
     [Fact]

@@ -6,12 +6,15 @@ using SignWeave.Roslyn.Analysis;
 namespace SignWeave.Roslyn.Extraction;
 
 /// <summary>
-/// The success statuses an action answers with, as far as its own return statements show them
-/// for certain (#298). Only a framework call or a framework result written directly in a return
-/// statement of the action counts: <c>return Created(…)</c>, <c>return TypedResults.NoContent()</c>,
+/// What an action answers, as far as its own return statements show it for certain. Only a
+/// framework call or a framework result written directly in a return statement of the action
+/// counts: <c>return Created(…)</c>, <c>return TypedResults.NoContent()</c>,
 /// <c>return new AcceptedResult()</c>, <c>return StatusCode(202)</c>. What a helper method, a base
 /// class, a filter, a local function or a lambda returns is not read, and neither is a status that
-/// is no constant. The model gains nothing from this: it only feeds a warning.
+/// is no constant. The success statuses (#298) only feed a warning (<c>SW2024</c>). The arms never
+/// come from here: the content type a body is written with (#334) and a 400 written without
+/// <c>errors</c> (#351) only say how a client reads the arms the return type and the annotations
+/// declare.
 /// </summary>
 internal static class AnsweredStatuses
 {
@@ -106,6 +109,50 @@ internal static class AnsweredStatuses
         }
         return (statuses, anyStatus);
     }
+
+    /// <summary>
+    /// Whether a return statement of <paramref name="method"/> answers a 400 that MVC writes as a
+    /// <c>ProblemDetails</c> without <c>errors</c> (#351): <c>BadRequest()</c> or
+    /// <c>StatusCode(400)</c> of <c>ControllerBase</c> without a value, <c>new BadRequestResult()</c>
+    /// or <c>new StatusCodeResult(400)</c>, which the client error mapping of
+    /// <c>[ApiController]</c> writes, and <c>Problem(…)</c> of <c>ControllerBase</c> with the
+    /// constant status 400. As for <see cref="Of"/>, what a helper, a filter, a local function or
+    /// a lambda returns is not read, and neither is a status that is no constant.
+    /// </summary>
+    public static bool BadRequestWithoutErrorsWritten(IMethodSymbol method, SemanticModels models)
+    {
+        foreach (var reference in (method.PartialImplementationPart ?? method).DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is not MethodDeclarationSyntax declaration || models.Of(declaration.SyntaxTree) is not { } model)
+                continue;
+
+            foreach (var operand in Returned(declaration).SelectMany(Operands))
+            {
+                var empty = model.GetOperation(operand) switch
+                {
+                    IInvocationOperation { TargetMethod: var called } invocation
+                        when called.ContainingType?.OriginalDefinition.ToDisplayString() == ControllerBase
+                        => called.Name switch
+                        {
+                            "BadRequest" => called.Parameters.IsEmpty,
+                            "StatusCode" => called.Parameters.Length == 1 && IsBadRequest(invocation.Arguments),
+                            // Without a status it answers 500.
+                            "Problem" => IsBadRequest(invocation.Arguments),
+                            _ => false,
+                        },
+                    IObjectCreationOperation { Type: INamedTypeSymbol type } creation when type.ContainingNamespace?.ToDisplayString() == MvcNamespace
+                        => type.Name == "BadRequestResult" || (type.Name == "StatusCodeResult" && IsBadRequest(creation.Arguments)),
+                    _ => false,
+                };
+                if (empty)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsBadRequest(IEnumerable<IArgumentOperation> arguments)
+        => Argument(arguments, "statusCode") is { ConstantValue: { HasValue: true, Value: 400 } };
 
     /// <summary><c>TypedResults.Json(value, contentType: "application/problem+json", statusCode: n)</c>.</summary>
     private static (bool IsProblemJson, int? Status) JsonCall(IInvocationOperation invocation)
