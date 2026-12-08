@@ -132,11 +132,17 @@ public sealed class ClientEntryTests
         import { useMeClient } from "./hooks/useMeClient";
         import type { HttpAdapter } from "./runtime/http-adapter";
         import type { MeClientWithUrls } from "./rest-client";
+        import { createBackendClient } from "./client";
 
         declare const maybeUrl: string | undefined;
         declare const maybeAdapter: ReturnType<typeof createHttpAdapter> | undefined;
         const adapter = createHttpAdapter({ baseUrl: "" });
         const token = () => "t";
+
+        // #357: headers gets the request, at the entry point and in an adapter of a client of its own; one without the parameter still compiles.
+        export const csrf = createBackendClient({ baseUrl: "", headers: (request) => (request.method === "GET" ? {} : { "X-CSRF-Protection": "1" }) });
+        export const plain = createBackendClient({ baseUrl: "", accessTokenFactory: token, headers: () => ({ "X-Tenant": "a" }) });
+        export const ownCsrf = () => useMeClient(createHttpAdapter({ baseUrl: "", headers: async ({ method, operation }) => (method === "GET" || operation.anonymous ? {} : { "X-CSRF-Protection": "1" }) }));
 
         export function Shapes() {
             // What the CLI before the entry point took, as it was.

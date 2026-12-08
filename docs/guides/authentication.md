@@ -226,8 +226,132 @@ A hub with `[Authorize]` refuses a connection without a valid token: `StartAsync
 
 ## Cookies and API keys
 
-- **TypeScript:** `credentials: "include"` in `createHttpAdapter` sends cookies to another origin; an API key is a header in `headers`.
+- **TypeScript:** `credentials: "include"` in `createHttpAdapter` sends cookies to another origin; an API key is a header in `headers`. For a header that only the writing requests carry, see [Cookie session with a CSRF header](#cookie-session-with-a-csrf-header).
 - **.NET:** `ConfigureHttpClient` in the options sets default headers on the `HttpClient`; a hub's `Configure` changes its connection builder. A `DelegatingHandler` of yours, for a scheme of its own, goes into `HttpMessageHandler` of the options, and serves the REST clients and the hubs' HTTP alike ([The .NET client](../reference/dotnet-client.md#the-façade-and-its-options)).
+
+## Cookie session with a CSRF header
+
+A backend that keeps its session in a cookie often protects it against cross-site request forgery with a rule on the writing requests: a `POST`, `PUT`, `PATCH` or `DELETE` has to carry a header that a form of another site cannot set, while a `GET`, `HEAD` or `OPTIONS` goes without it. Such a rule, as the examples of this section run against it:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Csrf.cs#csrf-rule -->
+```csharp
+/// <summary>A writing request (POST, PUT, PATCH, DELETE) without the header is refused with 403.</summary>
+public static void UseCsrfHeaderRule(IApplicationBuilder app)
+    => app.Use(async (context, next) =>
+    {
+        var method = context.Request.Method;
+        var reading = HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
+        if (!reading && context.Request.Headers["X-CSRF-Protection"] != "1")
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+        await next(context);
+    });
+```
+
+In TypeScript, Vue and React, `headers` gets the request it is asked for, so it decides on the method:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#csrf-header -->
+```ts
+export function createCookieSessionClient(baseUrl: string): NotebookClient {
+    return createNotebookClient({
+        baseUrl,
+        credentials: "include",             // the session cookie, also to another origin
+        // Asked for every request, with that request: the header goes with the writing methods only.
+        headers: (request) => (["GET", "HEAD", "OPTIONS"].includes(request.method) ? {} : { "X-CSRF-Protection": "1" }),
+    });
+}
+```
+
+- **The method is upper-case,** as the generated clients write it: `"GET"`, `"HEAD"`, `"OPTIONS"`, `"POST"`, `"PUT"`, `"PATCH"`, `"DELETE"`.
+- **The request is the one the client built:** its `operation` (`controller`, `action`, `anonymous`), `method`, `path`, `query`, `body` and the headers the client sets itself, without those of `headers`. It is a copy: changing its headers or its query changes nothing that is sent. Its body is the one that is sent, a `FormData` too: read it, do not change it. What `headers` returns is added to the request, and a header the client sets itself still wins over one of the same name.
+- **Asked for every request,** also for the one that is sent once more after `onUnauthorized` resolved to `true`, a form upload and a download included. A function you pass in without the parameter, `headers: () => …`, works as before. Code that calls the option itself, such as a wrapper around the options, passes the request on: `headers: async (request) => ({ ...(await options.headers?.(request)), "X-Tenant": tenant })`.
+
+### The hubs under the rule
+
+A hub connection does not use `headers`: its requests are SignalR's own, and its negotiation is a `POST`, so the rule above refuses it with 403 and `start()` rejects. Either leave the hubs' paths out of the rule on the server:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Csrf.cs#csrf-rule-without-hubs -->
+```csharp
+/// <summary>The rule for every path but the hubs': their negotiation is a POST of SignalR's own.</summary>
+public static void UseCsrfHeaderRuleWithoutHubs(IApplicationBuilder app)
+    => app.UseWhen(context => !context.Request.Path.StartsWithSegments("/hubs"), UseCsrfHeaderRule);
+```
+
+Or give the hub's connection the header, with `configure` of the hub's options:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#csrf-hub -->
+```ts
+export function createCookieSessionClientWithHub(baseUrl: string, store: SessionStore): NotebookClient {
+    const csrf = (request: HttpRequest) => (["GET", "HEAD", "OPTIONS"].includes(request.method) ? {} : { "X-CSRF-Protection": "1" });
+    return createNotebookClient({
+        baseUrl,
+        credentials: "include",
+        accessTokenFactory: () => store.current?.accessToken,
+        headers: csrf,
+        hubs: {
+            // The hub's negotiation is a POST of SignalR's own, which headers does not reach. withUrl
+            // takes the hub's URL again; its options are added to the entry point's (the token stays).
+            notes: { configure: (builder) => builder.withUrl(`${baseUrl}/hubs/notes`, { headers: { "X-CSRF-Protection": "1" } }) },
+        },
+    });
+}
+```
+
+- **`withUrl` takes the URL again** and sets it in place of the one the entry point built, so pass the hub's whole URL (here the path of `MapHub`).
+- **Its options are merged into the entry point's,** key by key (`{ ...before, ...given }` in SignalR's `HubConnectionBuilder`), so `accessTokenFactory` of the entry point stays, as the example shows by connecting to a hub under `[Authorize]`. A key you pass replaces the entry point's: `accessTokenFactory` here would be the token of this hub only.
+- **The header goes with every HTTP request of the connection,** the negotiation, and the `POST`s and the `DELETE` of long polling. A browser sends no header of its own on a WebSocket; its handshake is a `GET`, which the rule lets through.
+
+ASP.NET Core's antiforgery hands out a token instead of a fixed value. A backend that writes the request token into a cookie the page can read (`XSRF-TOKEN`, from `IAntiforgery.GetAndStoreTokens`) and validates the header of `AntiforgeryOptions.HeaderName` (here `X-XSRF-TOKEN`) gets it back the same way:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#csrf-antiforgery -->
+```ts
+export function createAntiforgeryClient(baseUrl: string, cookies: () => string): NotebookClient {
+    return createNotebookClient({
+        baseUrl,
+        credentials: "include",
+        // The token of the cookie the backend sets, read when a writing request is sent, in the
+        // header the backend validates. cookies is () => document.cookie in a browser.
+        headers: (request) => {
+            if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return {};
+            const cookie = cookies().split("; ").find((pair) => pair.startsWith("XSRF-TOKEN="));
+            return { "X-XSRF-TOKEN": cookie && decodeURIComponent(cookie.slice("XSRF-TOKEN=".length)) };
+        },
+    });
+}
+```
+
+A header whose value is `undefined` is not sent, so a page without the cookie sends the request without the header, and the backend refuses it. `createHttpAdapter` takes the same `headers` for a client without the entry point.
+
+**.NET:** the façade has no `headers` option. A `DelegatingHandler` sees every request with its method, and goes into `HttpMessageHandler` of the options:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/AuthAndHubs.cs#csrf-handler -->
+```csharp
+/// <summary>Adds the header against CSRF to the writing requests: POST, PUT, PATCH, DELETE.</summary>
+public sealed class CsrfHeaderHandler : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Method != HttpMethod.Get && request.Method != HttpMethod.Head && request.Method != HttpMethod.Options)
+            request.Headers.Add("X-CSRF-Protection", "1");
+        return base.SendAsync(request, cancellationToken);
+    }
+}
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/AuthAndHubs.cs#csrf-client -->
+```csharp
+public static NotebookClient CreateCookieSessionClient(Uri backend)
+    => new(new NotebookClientOptions
+    {
+        BaseAddress = backend,
+        // A new chain for each user of it; the HttpClientHandler keeps the session cookie.
+        HttpMessageHandler = () => new CsrfHeaderHandler { InnerHandler = new HttpClientHandler() },
+    });
+```
+
+The handler serves the hub connections as well: `HttpMessageHandler` is asked for whenever a hub connects, for the negotiation (a `POST`, which gets the header) and the HTTP transports, so a hub connects under the rule without more. A WebSocket does not go through the handler; its handshake is a `GET`.
 
 ## See also
 

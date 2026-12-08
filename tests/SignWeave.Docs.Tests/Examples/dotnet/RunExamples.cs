@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Notebook.Client;
 using Notebook.Client.Contracts;
 using Notebook.Client.Rest;
+using Notebook.Client.Options;
 using Reporting.Client;
 using Reporting.Client.Options;
 
@@ -13,7 +14,7 @@ namespace DocsExamples;
 /// </summary>
 public static class RunExamples
 {
-    public static async Task<string> RunAsync(Uri backend)
+    public static async Task<string> RunAsync(Uri backend, Uri csrfBackend)
     {
         // Getting started: with dependency injection, and without.
         await using var services = Setup.AddNotebook(new ServiceCollection(), backend).BuildServiceProvider();
@@ -69,6 +70,27 @@ public static class RunExamples
         finally
         {
             Directory.Delete(folder, recursive: true);
+        }
+
+        // A header against CSRF with the writing requests only, against the backend behind the rule.
+        await using (var cookieSession = AuthAndHubs.CreateCookieSessionClient(csrfBackend))
+        {
+            Expect(await cookieSession.Rest.Status.GetAsync() is StatusGetResult.Ok, "the CSRF header: a reading request");
+            Expect(await cookieSession.Rest.Session.OpenAsync(new Credentials("ann", "wrong")) is SessionOpenResult.Unauthorized, "the CSRF header: a writing request");
+        }
+        await using (var withoutHandler = new NotebookClient(new NotebookClientOptions { BaseAddress = csrfBackend }))
+            Expect(await withoutHandler.Rest.Session.OpenAsync(new Credentials("ann", "wrong")) is SessionOpenResult.Unexpected { Status: 403 }, "the rule refuses a writing request without the header");
+        // The handler serves the hub's negotiation as well.
+        var csrfStore = new SessionStore();
+        await using (var withHub = new NotebookClient(new NotebookClientOptions
+        {
+            BaseAddress = csrfBackend,
+            AccessTokenProvider = _ => Task.FromResult(csrfStore.Current?.AccessToken),
+            HttpMessageHandler = () => new CsrfHeaderHandler { InnerHandler = new HttpClientHandler() },
+        }))
+        {
+            Expect(await AuthAndHubs.SignInAsync(withHub, csrfStore, "ann", "secret"), "the CSRF header: sign in");
+            Expect(await withHub.Hubs.Notes.CountNotesAsync() >= 0, "the hub through the handler");
         }
 
         // A global arm.

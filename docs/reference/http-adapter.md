@@ -36,9 +36,25 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
 | Option | What it does |
 |---|---|
 | `baseUrl` | Stands in front of every path: `https://api.example.com`, `/backend`, or `""` for the page's own origin. A trailing `/` is ignored. A base URL with a query or a fragment is refused with a `TypeError` when the adapter is created. |
-| `headers` | A function that returns the headers for a request, or a promise of them. It is called for **every** request, and again for a repeated one, so it reads the token that is current. A header whose value is `undefined` is not sent, so `token ? { Authorization: … } : {}` and `{ Authorization: token && … }` both work. A header the client sets itself (`Content-Type` of a JSON body, the header of a `[FromHeader]` parameter) wins over one of the same name, whatever the case of the two names. |
+| `headers` | A function that returns the headers for a request, or a promise of them. It is called for **every** request, and again for a repeated one, so it reads the token that is current. A header whose value is `undefined` is not sent, so `token ? { Authorization: … } : {}` and `{ Authorization: token && … }` both work. A header the client sets itself (`Content-Type` of a JSON body, the header of a `[FromHeader]` parameter) wins over one of the same name, whatever the case of the two names. It gets [the request it is called for](#the-request-headers-gets) as its argument; a function without the parameter works as well. |
 | `credentials` | Passed to `fetch`: `"include"` sends cookies to another origin. |
 | `onUnauthorized` | Called when a response is 401, except for an [anonymous operation](#anonymous-operations). It gets [the context of the 401](#the-context-of-a-401). Resolve to `true` to send the request once more, to `false` to hand the 401 to the caller. A function without parameters works as well. |
+
+## The request `headers` gets
+
+`headers` is called with an `HttpRequest` of `runtime/http-adapter.ts`: the request as the client built it, before the headers of `headers` are added. A header that goes with some requests only, such as one against CSRF on the writing methods, decides on it ([Cookie session with a CSRF header](../guides/authentication.md#cookie-session-with-a-csrf-header)):
+
+| Member | What it is |
+|---|---|
+| `operation` | The operation the request belongs to, an [`HttpOperation`](#the-context-of-a-401): `controller`, `action`, `anonymous`. |
+| `method` | Upper-case, as the generated clients write it: `"GET"`, `"HEAD"`, `"OPTIONS"`, `"POST"`, `"PUT"`, `"PATCH"`, `"DELETE"`. |
+| `path`, `query` | The path behind `baseUrl` and the query, as the client builds them. |
+| `headers` | The headers the client sets itself (`Content-Type` of a JSON body, the header of a `[FromHeader]` parameter), or `undefined` for none. |
+| `body`, `signal` | The JSON string or the `FormData` of a form upload, and the request's `AbortSignal`. |
+
+It is a copy, with headers and a query of its own, the query's collections included: changing them changes nothing that is sent. The body is not copied: it is the one that is sent, a `FormData` too, and is there to be read; a value appended to it would be sent, and appended again for a repetition. The function is called again with the request for the repetition after `onUnauthorized` resolved to `true`. A download and a form upload go through the same call. A hub connection does not use the adapter, nor `headers` ([The hubs under the rule](../guides/authentication.md#the-hubs-under-the-rule)).
+
+Code that calls the option itself, such as a wrapper that adds a header to the options it is given, passes the request on: `headers: async (request) => ({ ...(await options.headers?.(request)), "X-Tenant": tenant })`. Without it, the call does not compile (TS2554) since #357.
 
 ## The context of a 401
 

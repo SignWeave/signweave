@@ -440,6 +440,67 @@ public sealed class HttpAdapterRuntimeTests
                 out["sentToken"] = tokens;
             }
 
+            // #357: headers gets the request it is called for, also for the repeat after onUnauthorized.
+            {
+                let refused = false;
+                scenario((call) => {
+                    if (!call.url.startsWith("/renew") || refused) return new Response("ok");
+                    refused = true;
+                    return denied();
+                });
+                const seen: unknown[] = [];
+                const reading = new Set(["GET", "HEAD", "OPTIONS"]);
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: async (request) => {
+                        await tick();
+                        // As it is now, before the function changes it below.
+                        seen.push(JSON.parse(JSON.stringify({ method: request.method, path: request.path, operation: request.operation, own: request.headers ?? null, query: request.query ?? null })));
+                        // A copy: changing its headers and query, a collection of the query included, changes nothing that is sent.
+                        if (request.headers !== undefined) request.headers["X-Own"] = "changed";
+                        if (request.query !== undefined) {
+                            request.query["page"] = "9";
+                            (request.query["tags"] as string[] | undefined)?.push("x");
+                        }
+                        return reading.has(request.method) ? {} : { "X-CSRF-Protection": "1" };
+                    },
+                    onUnauthorized: () => true,
+                });
+                for (const method of ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"])
+                    await adapter.request({ operation: op, method, path: "/m", query: { page: "1" }, headers: { "X-Own": "yes" } });
+                // One request object, sent, refused with 401, repeated, and then sent once more: each copy starts from it as it was.
+                const renew = { controller: "notes", action: "renew", anonymous: false };
+                const same: HttpRequest = { operation: renew, method: "POST", path: "/renew", query: { page: "1", tags: ["a"] }, headers: { "X-Own": "yes" } };
+                const repeated = await adapter.request(same);
+                const again = await adapter.request(same);
+                await createFilesClient(adapter).report("2026");
+                out["byMethod"] = {
+                    seen,
+                    repeated: repeated.status,
+                    again: again.status,
+                    unchanged: JSON.stringify({ query: same.query, headers: same.headers }),
+                    sent: calls.map((call) => `${call.method} ${call.url} ${call.headers["X-CSRF-Protection"] ?? "-"} ${call.headers["X-Own"] ?? "-"}`),
+                };
+            }
+
+            // #357: the body is the request's own: a FormData the function changes is sent changed.
+            {
+                scenario();
+                const form = new FormData();
+                form.append("file", "x");
+                let sameBody = false;
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: (request) => {
+                        sameBody = request.body === form;
+                        if (request.body instanceof FormData) request.body.append("added", "y");
+                        return {};
+                    },
+                });
+                await adapter.request({ operation: op, method: "POST", path: "/form", body: form });
+                out["sharedBody"] = { sameBody, sent: calls[0]?.body };
+            }
+
             console.log(JSON.stringify(out));
         }
 
@@ -775,6 +836,68 @@ public sealed class HttpAdapterRuntimeTests
     public void The_Context_Has_The_Token_That_Was_Sent_Not_The_Current_One()
         => Assert.Equal(["Bearer sent"], Strings(Result("sentToken")));
 
+    [TypeScriptFact]
+    public void Headers_Get_The_Request_So_A_Header_Can_Go_With_The_Writing_Methods_Only()
+        => Assert.Equal(
+            [
+                "GET /m?page=1 - yes",
+                "HEAD /m?page=1 - yes",
+                "OPTIONS /m?page=1 - yes",
+                "POST /m?page=1 1 yes",
+                "PUT /m?page=1 1 yes",
+                "PATCH /m?page=1 1 yes",
+                "DELETE /m?page=1 1 yes",
+                // The 401 and the repeat after onUnauthorized, then the same request object once more:
+                // asked again each time, and what the function changed in a copy is not sent.
+                "POST /renew?page=1&tags=a 1 yes",
+                "POST /renew?page=1&tags=a 1 yes",
+                "POST /renew?page=1&tags=a 1 yes",
+                "GET /files/report?year=2026 - -",
+            ],
+            Strings(Result("byMethod").GetProperty("sent")));
+
+    [TypeScriptFact]
+    public void Headers_Get_A_Copy_Of_The_Request_As_The_Client_Built_It_With_Its_Operation()
+    {
+        var result = Result("byMethod");
+        var seen = result.GetProperty("seen").EnumerateArray().ToArray();
+
+        Assert.Equal(200, result.GetProperty("repeated").GetInt32());
+        Assert.Equal(200, result.GetProperty("again").GetInt32());
+        Assert.Equal(
+            ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "POST", "POST", "POST", "GET"],
+            seen.Select(s => s.GetProperty("method").GetString()));
+        Assert.All(seen[..7], s =>
+        {
+            Assert.Equal("""{"X-Own":"yes"}""", s.GetProperty("own").GetRawText());
+            Assert.Equal("""{"page":"1"}""", s.GetProperty("query").GetRawText());
+            Assert.Equal("""{"controller":"notes","action":"list","anonymous":false}""", s.GetProperty("operation").GetRawText());
+        });
+        // One request object: the first copy was changed, the copy for the repeat and the one for
+        // the next send are the request as it was, and so is the request object itself.
+        Assert.All(seen[7..10], s =>
+        {
+            Assert.Equal("/renew", s.GetProperty("path").GetString());
+            Assert.Equal("""{"X-Own":"yes"}""", s.GetProperty("own").GetRawText());
+            Assert.Equal("""{"page":"1","tags":["a"]}""", s.GetProperty("query").GetRawText());
+            Assert.Equal("""{"controller":"notes","action":"renew","anonymous":false}""", s.GetProperty("operation").GetRawText());
+        });
+        Assert.Equal("""{"query":{"page":"1","tags":["a"]},"headers":{"X-Own":"yes"}}""", result.GetProperty("unchanged").GetString());
+        // A generated method's call: its operation and its query.
+        Assert.Equal("""{"controller":"files","action":"report","anonymous":true}""", seen[10].GetProperty("operation").GetRawText());
+        Assert.Equal("""{"year":"2026"}""", seen[10].GetProperty("query").GetRawText());
+    }
+
+    [TypeScriptFact]
+    public void The_Body_Headers_Gets_Is_The_One_That_Is_Sent()
+    {
+        var result = Result("sharedBody");
+
+        Assert.True(result.GetProperty("sameBody").GetBoolean());
+        // What the documentation warns of: a FormData changed by the function is sent changed.
+        Assert.Equal("form:file,added", result.GetProperty("sent").GetString());
+    }
+
     /// <summary>
     /// #266: a callback without parameters, one that destructures the context and one that
     /// names it compile, with and without <c>exactOptionalPropertyTypes</c>.
@@ -840,7 +963,8 @@ public sealed class HttpAdapterRuntimeTests
     public void The_Obvious_Ways_To_Write_Headers_Type_Check(bool exactOptionalPropertyTypes)
     {
         const string Patterns = """
-            import { createHttpAdapter } from "./runtime/http-client";
+            import type { HttpRequest } from "./runtime/http-adapter";
+            import { createHttpAdapter, type HttpAdapterOptions } from "./runtime/http-client";
 
             declare const token: string | undefined;
             declare function freshToken(): Promise<string | null>;
@@ -864,7 +988,29 @@ public sealed class HttpAdapterRuntimeTests
                         return headers;
                     },
                 }),
+                // #357: with the request it is called for.
+                createHttpAdapter({ baseUrl: "", headers: (request) => (request.method === "GET" ? {} : { "X-CSRF-Protection": "1" }) }),
+                createHttpAdapter({ baseUrl: "", headers: ({ method, operation }) => ({ "X-CSRF-Protection": method !== "GET" && !operation.anonymous ? "1" : undefined }) }),
+                createHttpAdapter({
+                    baseUrl: "",
+                    headers: async (request: HttpRequest) => {
+                        const value = await freshToken();
+                        return ["GET", "HEAD", "OPTIONS"].includes(request.method) || !value ? {} : { "X-XSRF-TOKEN": value };
+                    },
+                }),
             ];
+
+            // The option's type, as the entry point forwards it; a function without the parameter is one.
+            export const withoutRequest: HttpAdapterOptions["headers"] = () => ({ "X-Tenant": "a" });
+            export const withRequest: HttpAdapterOptions["headers"] = (request) => ({ "X-Path": request.path });
+            // @ts-expect-error The request is the only argument.
+            export const twoArguments: HttpAdapterOptions["headers"] = (request: HttpRequest, extra: string) => ({ [request.path]: extra });
+
+            // A caller of the option passes the request on: the call without it compiled before #357 and fails now (TS2554).
+            declare const given: HttpAdapterOptions;
+            // @ts-expect-error Expected 1 argument.
+            export const callerBefore = createHttpAdapter({ ...given, headers: async () => ({ ...(await given.headers?.()), "X-Tenant": "a" }) });
+            export const callerAdapted = createHttpAdapter({ ...given, headers: async (request) => ({ ...(await given.headers?.(request)), "X-Tenant": "a" }) });
             """;
         var runtime = Runtime().Select(file => (file.RelativePath, file.Contents));
 

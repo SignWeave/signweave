@@ -35,7 +35,11 @@ export interface SampleBackendClientOptions {
      * whenever it connects (a start, a restart, a reconnect).
      */
     accessTokenFactory?: () => string | null | undefined | Promise<string | null | undefined>;
-    /** Headers for every REST request, as createHttpAdapter takes them; asked for each request. */
+    /**
+     * Headers for every REST request, as createHttpAdapter takes them: asked for each request,
+     * with that request (its method, its operation), so that e.g. a CSRF header goes with the
+     * writing methods only.
+     */
     headers?: HttpAdapterOptions["headers"];
     /** Whether the REST requests send cookies, as fetch has it. */
     credentials?: HttpAdapterOptions["credentials"];
@@ -194,8 +198,8 @@ function restAdapter(options: SampleBackendClientOptions): HttpAdapter {
     const headers = options.headers;
     if (headers !== undefined || token !== undefined) {
         // A header of the request itself (a header parameter) wins over these, in the shipped adapter.
-        shipped.headers = async () => {
-            const given: Record<string, string | undefined> = { ...(await headers?.()) };
+        shipped.headers = async (request) => {
+            const given: Record<string, string | undefined> = { ...(await headers?.(request)) };
             const value = await token?.();
             if (!value) return given;
             // The token's header replaces one of headers, in any casing of the name.

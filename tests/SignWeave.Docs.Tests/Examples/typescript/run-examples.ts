@@ -1,7 +1,8 @@
 // Runs every example of this folder against the example backends (DocsExamplesTests). Not shown
 // in the documentation.
-import { backendUrl } from "./backend-url";
-import { createAuthenticatedClients, createNotebookClients, signIn } from "./auth";
+import { backendUrl, csrfBackendUrl, csrfWithoutHubsBackendUrl } from "./backend-url";
+import { createAntiforgeryClient, createAuthenticatedClients, createCookieSessionClient, createCookieSessionClientWithHub, createNotebookClients, signIn } from "./auth";
+import { createNotebookClient } from "./generated/client";
 import { afterSignIn, createClient, showStatusOnce, watchNotesShared, type SessionStore } from "./entry";
 import { attach, describeBody, describeExport, downloadTo, readExport } from "./files";
 import { showStatus } from "./first-call";
@@ -171,6 +172,42 @@ async function main(): Promise<void> {
         token = (await signIn(createSessionClient(wrapped), "ann", "secret"))?.accessToken;
         expect((await createNotesClient(wrapped).list({})).status === 200, "the wrapper sends the token");
         expect(sent.join() === "session.open without token,notes.list with token", `the wrapper decides on the operation: ${sent.join()}`);
+    }
+
+    // A header against CSRF with the writing requests only, against the backend behind the rule.
+    {
+        const fixed = createCookieSessionClient(csrfBackendUrl);
+        expect((await fixed.rest.status.get()).status === 200, "the CSRF header: a reading request");
+        expect((await fixed.rest.session.open({ user: "ann", password: "wrong" })).status === 401, "the CSRF header: a writing request");
+        const refusedWithout = await createNotebookClient({ baseUrl: csrfBackendUrl }).rest.session.open({ user: "ann", password: "wrong" });
+        expect(refusedWithout.status === 403, `the rule refuses a writing request without the header: ${refusedWithout.status}`);
+
+        // The hub: its negotiation is refused without the header, and connects with the builder's.
+        const csrfSession: SessionStore = { current: await signIn(fixed.rest.session, "ann", "secret") };
+        expect(csrfSession.current, "the CSRF header: sign in");
+        const withoutHubHeader = createNotebookClient({ baseUrl: csrfBackendUrl, accessTokenFactory: () => csrfSession.current?.accessToken, headers: () => ({ "X-CSRF-Protection": "1" }) });
+        const refusedHub: unknown = await withoutHubHeader.hubs.notes.start().then(() => undefined, (e: unknown) => e);
+        expect(refusedHub instanceof Error && refusedHub.message.includes("403"), `the hub without the header: ${String(refusedHub)}`);
+        await withoutHubHeader.stop();
+        const withHub = createCookieSessionClientWithHub(csrfBackendUrl, csrfSession);
+        await withHub.hubs.notes.start();
+        expect(withHub.hubs.notes.state === "Connected" && typeof (await withHub.hubs.notes.client.countNotes()) === "number", "the hub with the header of withUrl, and the token of the entry point");
+        await withHub.stop();
+
+        // The rule without the hubs' paths: the hub connects without the header, a writing request still needs it.
+        const exempt = createNotebookClient({ baseUrl: csrfWithoutHubsBackendUrl, accessTokenFactory: () => csrfSession.current?.accessToken });
+        expect((await exempt.rest.session.open({ user: "ann", password: "wrong" })).status === 403, "the rule without the hubs: a writing request");
+        const exemptSession = await signIn(createCookieSessionClient(csrfWithoutHubsBackendUrl).rest.session, "ann", "secret");
+        expect(exemptSession, "the rule without the hubs: sign in");
+        const exemptHub = createNotebookClient({ baseUrl: csrfWithoutHubsBackendUrl, accessTokenFactory: () => exemptSession.accessToken });
+        await exemptHub.hubs.notes.start();
+        expect(exemptHub.hubs.notes.state === "Connected", "the rule without the hubs: the hub connects without the header");
+        await exemptHub.stop();
+        await exempt.stop();
+
+        const antiforgery = createAntiforgeryClient(backendUrl, () => "theme=dark; XSRF-TOKEN=token%2B1");
+        expect((await antiforgery.rest.status.get()).status === 200, "the antiforgery token: a reading request");
+        expect((await antiforgery.rest.session.open({ user: "ann", password: "wrong" })).status === 401, "the antiforgery token: a writing request");
     }
 
     // A global arm.

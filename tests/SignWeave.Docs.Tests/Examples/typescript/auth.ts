@@ -1,8 +1,9 @@
 import { createHttpAdapter } from "./generated/runtime/http-client";
 import { createNotesClient, createSessionClient, type SessionClient } from "./generated/rest-client";
-import type { HttpOperation } from "./generated/runtime/http-adapter";
+import type { HttpOperation, HttpRequest } from "./generated/runtime/http-adapter";
 import type { Session } from "./generated/schema";
 import type { SessionStore } from "./entry";
+import { createNotebookClient, type NotebookClient } from "./generated/client";
 
 // docs:begin sign-in
 export async function signIn(session: SessionClient, user: string, password: string): Promise<Session | undefined> {
@@ -55,3 +56,47 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
     return { notes: createNotesClient(adapter), session };
 }
 // docs:end bearer
+
+// docs:begin csrf-header
+export function createCookieSessionClient(baseUrl: string): NotebookClient {
+    return createNotebookClient({
+        baseUrl,
+        credentials: "include",             // the session cookie, also to another origin
+        // Asked for every request, with that request: the header goes with the writing methods only.
+        headers: (request) => (["GET", "HEAD", "OPTIONS"].includes(request.method) ? {} : { "X-CSRF-Protection": "1" }),
+    });
+}
+// docs:end csrf-header
+
+// docs:begin csrf-hub
+export function createCookieSessionClientWithHub(baseUrl: string, store: SessionStore): NotebookClient {
+    const csrf = (request: HttpRequest) => (["GET", "HEAD", "OPTIONS"].includes(request.method) ? {} : { "X-CSRF-Protection": "1" });
+    return createNotebookClient({
+        baseUrl,
+        credentials: "include",
+        accessTokenFactory: () => store.current?.accessToken,
+        headers: csrf,
+        hubs: {
+            // The hub's negotiation is a POST of SignalR's own, which headers does not reach. withUrl
+            // takes the hub's URL again; its options are added to the entry point's (the token stays).
+            notes: { configure: (builder) => builder.withUrl(`${baseUrl}/hubs/notes`, { headers: { "X-CSRF-Protection": "1" } }) },
+        },
+    });
+}
+// docs:end csrf-hub
+
+// docs:begin csrf-antiforgery
+export function createAntiforgeryClient(baseUrl: string, cookies: () => string): NotebookClient {
+    return createNotebookClient({
+        baseUrl,
+        credentials: "include",
+        // The token of the cookie the backend sets, read when a writing request is sent, in the
+        // header the backend validates. cookies is () => document.cookie in a browser.
+        headers: (request) => {
+            if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return {};
+            const cookie = cookies().split("; ").find((pair) => pair.startsWith("XSRF-TOKEN="));
+            return { "X-XSRF-TOKEN": cookie && decodeURIComponent(cookie.slice("XSRF-TOKEN=".length)) };
+        },
+    });
+}
+// docs:end csrf-antiforgery

@@ -15,8 +15,18 @@ export interface HttpAdapterOptions {
      * Headers for every request, e.g. the bearer token. Called for each request, and again for
      * a repeated one. A header whose value is undefined is not sent. A header of the request
      * itself wins over one of the same name from here, whatever the case of the two names.
+     *
+     * The function gets the request it is called for, as the client built it: its operation,
+     * its method, upper-case as the generated clients write it ("GET", "HEAD", "OPTIONS",
+     * "POST", "PUT", "PATCH", "DELETE"), its path and query, and its own headers, without the
+     * ones from here. It is a copy whose headers and query are its own: changing them changes
+     * nothing that is sent. Its body is the one that is sent, a FormData too: read it, do not
+     * change it. A header for the writing methods only, e.g. against CSRF on a
+     * cookie session: headers: (request) => (["GET", "HEAD", "OPTIONS"].includes(request.method)
+     * ? {} : { "X-CSRF-Protection": "1" }). A function without the parameter works as before;
+     * code that calls this option itself passes the request on.
      */
-    headers?: () => Record<string, string | undefined> | Promise<Record<string, string | undefined>>;
+    headers?: (request: HttpRequest) => Record<string, string | undefined> | Promise<Record<string, string | undefined>>;
     /** Whether cookies are sent, as fetch has it. */
     credentials?: RequestCredentials;
     /**
@@ -75,7 +85,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
         // By lower-cased name, so "content-type" from the options and "Content-Type" of the
         // request are one header and not two that fetch would join.
         const merged = new Map<string, [string, string]>();
-        for (const source of [await options.headers?.(), input.headers]) {
+        for (const source of [await options.headers?.(copy(input)), input.headers]) {
             for (const [name, value] of Object.entries(source ?? {})) {
                 if (value !== undefined) merged.set(name.toLowerCase(), [name, value]);
             }
@@ -124,6 +134,18 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
             return (await send(input)).response;
         },
     };
+}
+
+/**
+ * A copy of a request for the headers option, with headers and a query of its own, the query's
+ * collections included. The body is the request's: a FormData is the one that is sent.
+ */
+function copy(request: HttpRequest): HttpRequest {
+    const result: HttpRequest = { ...request };
+    if (request.headers !== undefined) result.headers = { ...request.headers };
+    if (request.query !== undefined)
+        result.query = Object.fromEntries(Object.entries(request.query).map(([key, value]) => [key, typeof value === "string" || value === undefined ? value : [...value]]));
+    return result;
 }
 
 /** The promise's outcome, or the signal's abort reason if that comes first. */

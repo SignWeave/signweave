@@ -15,8 +15,31 @@ public sealed class SessionStore
 }
 // docs:end session-store
 
+// docs:begin csrf-handler
+/// <summary>Adds the header against CSRF to the writing requests: POST, PUT, PATCH, DELETE.</summary>
+public sealed class CsrfHeaderHandler : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Method != HttpMethod.Get && request.Method != HttpMethod.Head && request.Method != HttpMethod.Options)
+            request.Headers.Add("X-CSRF-Protection", "1");
+        return base.SendAsync(request, cancellationToken);
+    }
+}
+// docs:end csrf-handler
+
 public static class AuthAndHubs
 {
+    // docs:begin csrf-client
+    public static NotebookClient CreateCookieSessionClient(Uri backend)
+        => new(new NotebookClientOptions
+        {
+            BaseAddress = backend,
+            // A new chain for each user of it; the HttpClientHandler keeps the session cookie.
+            HttpMessageHandler = () => new CsrfHeaderHandler { InnerHandler = new HttpClientHandler() },
+        });
+    // docs:end csrf-client
+
     // docs:begin bearer
     public static NotebookClient CreateClient(Uri backend, SessionStore store)
         => new(new NotebookClientOptions
