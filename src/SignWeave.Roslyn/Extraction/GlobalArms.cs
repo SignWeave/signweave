@@ -26,6 +26,35 @@ internal static class GlobalArms
     private static readonly TypeId ProblemDetailsId = new("Microsoft.AspNetCore.Mvc.ProblemDetails");
     private static readonly TypeId HttpValidationProblemDetailsId = new("Microsoft.AspNetCore.Http.HttpValidationProblemDetails");
 
+    /// <summary>
+    /// The global declarations that may apply to an operation. An entry of <c>responses.global</c>
+    /// with <c>scope: answered</c> (#358) is passed on, status by status, only where the operation
+    /// answers the status without any global declaration: an arm the action declares (its return
+    /// type, an annotation, a convention, a result type of the backend's own, with a body or
+    /// without one), one authorization derives, model validation's 400, or a status a return
+    /// statement of the action visibly writes (<see cref="AnsweredStatuses.ErrorStatusesWritten"/>).
+    /// Every other declaration is passed on as before. <see cref="Apply"/> decides the rest as for
+    /// an entry without the key; where a scoped entry is not passed on, the operation is what it
+    /// would be without the entry.
+    /// </summary>
+    /// <param name="global">The app-wide declarations.</param>
+    /// <param name="own">The arms the action declares.</param>
+    /// <param name="derived">The arms authorization derives.</param>
+    /// <param name="validates">Whether the operation gets the arm of model validation (ADR 0035).</param>
+    /// <param name="written">Gives the error statuses the action's return statements write; asked only where an entry has the key.</param>
+    public static IReadOnlyList<GlobalResponse> InScope(
+        IReadOnlyList<GlobalResponse> global, IReadOnlyList<RestResponse> own, IReadOnlyList<RestResponse> derived, bool validates,
+        Func<IReadOnlySet<int>> written)
+    {
+        if (!global.Any(g => g.OnlyWhereAnswered))
+            return global;
+        var answered = own.Concat(derived).Select(a => a.StatusCode).ToHashSet();
+        if (validates)
+            answered.Add(400);
+        answered.UnionWith(written());
+        return global.Where(g => !g.OnlyWhereAnswered || answered.Contains(g.StatusCode)).ToList();
+    }
+
     /// <param name="own">The arms the action declares: its return type's, with annotations applied.</param>
     /// <param name="emptyInReturnType">
     /// The error statuses the return type answers both empty and with a body

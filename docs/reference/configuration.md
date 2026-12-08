@@ -34,6 +34,7 @@ responses:
   global:                         # error bodies the backend declares for the whole API
     - type: MyCompany.Api.ErrorInfo
       statuses: [400, 500]
+      scope: all                  # all | answered: only operations that answer the status already
   emptyErrorBody: problemDetails  # problemDetails | none
   fallbackAuthorization: authenticated     # none | authenticated | policy
   controllerAuthorization: policy          # none | authenticated | policy
@@ -61,6 +62,7 @@ operations:                       # queries and mutations where the HTTP method 
 | `serialization.rest.*` | Pins the REST serializer's naming policies and ignore condition where detection cannot see them. | [Serialization](serialization.md#forcing-the-rest-json-options-escape-hatch) |
 | `serialization.signalR.*` | The same for the hubs' serializer (`AddJsonProtocol`). | [Serialization](serialization.md#hubs-addjsonprotocol) |
 | `responses.global` | Global arms: a body type and the error statuses it is written for. | [Responses](responses.md#one-error-body-for-the-whole-api) |
+| `responses.global[].scope` | Which operations get the entry's arms: `all` (the default) or `answered`, only those that have an arm for the status without `responses.global`. | [Responses](responses.md#only-where-the-status-is-answered-scope) |
 | `responses.emptyErrorBody` | Whether status code pages fill an empty error with `ProblemDetails`. | [Responses](responses.md#empty-errors-filled-by-status-code-pages) |
 | `responses.fallbackAuthorization`, `controllerAuthorization` | What app-wide authorization requires, for the 401 and 403 arms and whether an operation is anonymous; `controllerAuthorization` covers `MapControllers().RequireAuthorization(…)` and a global `AuthorizeFilter`. | [Responses](responses.md#authorization-without-an-attribute) |
 | `responses.invalidModelState` | Which operations of an `[ApiController]` get the 400 arm of automatic model validation: `validation` (those whose request is validated, the default), `all` or `none`. | [Responses](responses.md#400-from-model-validation) |
@@ -70,7 +72,7 @@ operations:                       # queries and mutations where the HTTP method 
 - **Keys are case-sensitive camelCase.** An unknown key is warning `SW5001`, with a suggestion for a near miss; it has no effect.
 - **A key in `serialization.rest` or `responses` replaces what SignWeave detects** in the backend's source for that setting. Leave it out to keep the detection.
 - **Two keys are read and ignored** (warning `SW5002`): `sourceProject` and `targets[].extends`. Delete them.
-- **An invalid value fails the run:** a target without a `name`, a duplicate name, an adapter that does not exist, an unknown value of a `serialization` or `responses` key, a `responses.problemDiscriminator` without a `property`, a `problem` or a `validation` value, with an empty value, or with a value listed twice or as both `problem` and `validation`, a wrong target option, a `renames` entry that is a pattern or has no name, an `operations` list that is no list of patterns, an empty pattern, a pattern in both `queries` and `mutations`.
+- **An invalid value fails the run:** a target without a `name`, a duplicate name, an adapter that does not exist, an unknown value of a `serialization` or `responses` key (`responses.global[].scope` included, also a list or a mapping there), a `responses.problemDiscriminator` without a `property`, a `problem` or a `validation` value, with an empty value, or with a value listed twice or as both `problem` and `validation`, a wrong target option, a `renames` entry that is a pattern or has no name, an `operations` list that is no list of patterns, an empty pattern, a pattern in both `queries` and `mutations`.
 - **Renames** are `[ClientRename]` in the source or a target's `renames` ([what a rename renames](#what-clientrename-renames), [renames in the config](#renames-in-the-config-renames)).
 
 ## Targets: `name`, `adapter`, `output`

@@ -191,4 +191,64 @@ public sealed class ResponsesConfigTests
         Assert.Equal("SW5001", warning.Code);
         Assert.Equal("responses.problemDiscriminator.member", warning.Subject);
     }
+
+    [Theory]
+    [InlineData("", GlobalResponseScope.All)]
+    [InlineData("\n      scope: all", GlobalResponseScope.All)]
+    [InlineData("\n      scope: answered", GlobalResponseScope.Answered)]
+    [InlineData("\n      scope: Answered", GlobalResponseScope.Answered)]
+    [InlineData("\n      scope:", GlobalResponseScope.All)]
+    public void The_Scope_Of_A_Global_Entry_Is_All_Unless_It_Says_Answered(string scope, GlobalResponseScope expected)
+    {
+        var config = ConfigLoader.Parse("responses:\n  global:\n    - type: MyApp.ErrorInfo\n      statuses: [400]" + scope);
+
+        Assert.Equal(expected, config.Responses!.Global![0].ResolveScope(0));
+        Assert.Empty(config.Diagnostics);
+    }
+
+    [Theory]
+    [InlineData("scope: some", "Unrecognised responses.global[1].scope 'some'. Expected one of: all, answered.")]
+    [InlineData("scope: 1", "Unrecognised responses.global[1].scope '1'")]
+    [InlineData("scope: [answered]", "responses.global[1].scope is a single value: all or answered.")]
+    [InlineData("scope:\n        answered: true", "responses.global[1].scope is a single value: all or answered.")]
+    public void A_Scope_That_Is_No_Value_Of_The_Key_Fails_The_Load_With_The_Key(string scope, string expected)
+    {
+        var yaml = "responses:\n  global:\n    - type: MyApp.ErrorInfo\n      statuses: [500]\n    - type: MyApp.Problem\n      statuses: [400]\n      " + scope;
+
+        var error = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
+
+        Assert.Contains(expected, error.Message);
+    }
+
+    [Theory]
+    // Enum.TryParse would take a signed number or a list of names; only a name is a value.
+    [InlineData("scope: \"-1\"", "Unrecognised responses.global[1].scope '-1'")]
+    [InlineData("scope: \"+1\"", "Unrecognised responses.global[1].scope '+1'")]
+    [InlineData("scope: \"all,answered\"", "Unrecognised responses.global[1].scope 'all,answered'")]
+    [InlineData("scope: \"answered, all\"", "Unrecognised responses.global[1].scope 'answered, all'")]
+    public void A_Scope_That_Is_A_Number_Or_A_List_Of_Names_Fails_The_Load(string scope, string expected)
+        => A_Scope_That_Is_No_Value_Of_The_Key_Fails_The_Load_With_The_Key(scope, expected);
+
+    [Theory]
+    [InlineData("emptyErrorBody", "-1")]
+    [InlineData("emptyErrorBody", "+1")]
+    [InlineData("emptyErrorBody", "1")]
+    [InlineData("emptyErrorBody", "none, problemDetails")]
+    [InlineData("invalidModelState", "-2")]
+    [InlineData("invalidModelState", "all,none")]
+    [InlineData("fallbackAuthorization", "+0")]
+    [InlineData("controllerAuthorization", "policy, authenticated")]
+    public void A_Responses_Value_That_Is_A_Number_Or_A_List_Of_Names_Fails_The_Load(string key, string value)
+    {
+        var error = Assert.Throws<ConfigException>(() => ConfigLoader.Parse($"responses:\n  {key}: \"{value}\"\n"));
+
+        Assert.Contains($"Unrecognised responses.{key} '{value}'", error.Message);
+    }
+
+    [Theory]
+    [InlineData("emptyErrorBody: ProblemDetails")]
+    [InlineData("emptyErrorBody: \" none \"")]
+    [InlineData("invalidModelState: ALL")]
+    public void A_Responses_Value_Is_Its_Name_Whatever_Its_Case(string entry)
+        => Assert.NotNull(ConfigLoader.Parse("responses:\n  " + entry + "\n").Responses);
 }

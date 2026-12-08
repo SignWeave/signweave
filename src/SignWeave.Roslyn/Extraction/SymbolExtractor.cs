@@ -238,11 +238,12 @@ public static class SymbolExtractor
         // Queries and mutations (ADR 0039): over every action, whatever the target leaves out.
         var classifier = OperationClassifier.Classify(
             discovery.Controllers, ownedAssemblies ?? (IEnumerable<IAssemblySymbol>)[compilation.Assembly], options.Config?.Operations, warnings, semanticModels);
+        var reachedGlobals = new HashSet<Analysis.GlobalResponse>();
         var restBySource = discovery.Controllers
             .Select(c => (SourceName: c.ToDisplayString(), Resource: RestExtractor.Extract(
                 c, registry, filter, lowercaseUrls, warnings, httpJsonOperations, appResponses,
                 suppressAsyncSuffix: options.Config?.RouteOptions?.SuppressAsyncSuffixInActionNames ?? true,
-                services: services, classifier: classifier, models: semanticModels)))
+                services: services, classifier: classifier, models: semanticModels, reachedGlobals: reachedGlobals)))
             .Where(r => r.Resource is not null)
             .Select(r => (r.SourceName, Resource: r.Resource!))
             // A controller left without operations for this target emits no client at all (#118).
@@ -251,6 +252,13 @@ public static class SymbolExtractor
             .ToList();
 
         HttpJsonOptions.Check(serialization.Rest, json.HttpResults, httpJsonOperations, warnings, json.RestEnumNaming, json.HttpEnumNaming);
+        ReportGlobalsReachingNothing(appResponses.Global, reachedGlobals, warnings);
+        // A body of an entry with scope: answered is one of a global arm where the entry reached an
+        // operation (#358); elsewhere the client is what it is without the entry.
+        var appliedGlobalArmTypes = appResponses.Global
+            .Where(g => g.Type is not null && (!g.OnlyWhereAnswered || reachedGlobals.Contains(g)))
+            .SelectMany(g => CollectNamedTypes(g.Type!))
+            .ToList();
 
         // A controller of a referenced project that the target generates, although the backend
         // changes its application parts in code that is not read (#259).
@@ -288,7 +296,7 @@ public static class SymbolExtractor
         var surfaces = JsonSurfaceAnalysis.Prepare(
             registry, filter, serialization, json.RestEnumNaming, json.SignalREnumNaming, hubsBySource.Select(h => h.Hub), compilation, ownedAssemblies);
         hubsBySource = surfaces.LeaveOutDiffering(
-                restBySource.Select(r => r.Resource), globalArmTypes.Select(registry.GetOrCreateId), hubsBySource, json.BothKnown,
+                restBySource.Select(r => r.Resource), appliedGlobalArmTypes.Select(registry.GetOrCreateId), hubsBySource, json.BothKnown,
                 mirrorsWire: !filter.RenamesProperties, warnings)
             .Where(h => h.Hub.ServerMethods.Count + h.Hub.ReceiverMethods.Count > 0)
             .ToList();
@@ -301,7 +309,7 @@ public static class SymbolExtractor
         // A member model binding reads from one text is a string the client sends, where the
         // client's type can hold it; that too is only known once every payload is (#315).
         var textChecked = TypeDirectionAnalysis.ApplyTextMembers(
-            registry, restBySource.Select(r => r.Resource).ToList(), hubsBySource.Select(h => h.Hub), globalArmTypes.Select(registry.GetOrCreateId),
+            registry, restBySource.Select(r => r.Resource).ToList(), hubsBySource.Select(h => h.Hub), appliedGlobalArmTypes.Select(registry.GetOrCreateId),
             dotNet: filter.Adapter == SignWeave.Config.Adapters.DotNet, warnings);
         restBySource = restBySource.Zip(textChecked, (r, resource) => (r.SourceName, Resource: resource)).ToList();
 
@@ -329,13 +337,13 @@ public static class SymbolExtractor
         // which are both about what is emitted for this target.
         UnreferencedTypes.Remove(
             registry, filter.TargetName, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub),
-            globalArmTypes.Select(registry.GetOrCreateId), warnings);
+            appliedGlobalArmTypes.Select(registry.GetOrCreateId), warnings);
 
         // Well-known framework types (ProblemDetails, …) enter the model only once referenced (ADR 0016).
         WellKnownTypes.RegisterReferenced(registry, filter, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub), serialization.Rest.NumberFormat);
 
         // A type only hubs use follows the hubs' JSON options (#62, ADR 0036).
-        surfaces.Apply(restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub), globalArmTypes.Select(registry.GetOrCreateId), warnings);
+        surfaces.Apply(restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub), appliedGlobalArmTypes.Select(registry.GetOrCreateId), warnings);
 
         // A ProblemDetails subclass that the problem writer writes without its own members has
         // them optional (#352). After the hubs' surfaces are compared: what the problem writer
@@ -346,7 +354,7 @@ public static class SymbolExtractor
         // wire in none of them goes (ADR 0033).
         TypeDirectionAnalysis.Apply(
             registry, filter.TargetName, restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub),
-            globalArmTypes.Select(registry.GetOrCreateId), warnings);
+            appliedGlobalArmTypes.Select(registry.GetOrCreateId), warnings);
 
         // A renamed member of a hub payload has one explicit wire name, which is wrong for one
         // surface where the two serializers name it differently (#56).
@@ -402,6 +410,29 @@ public static class SymbolExtractor
             Explanation = filter.Recorder?.Explain(
                 filter.TargetName, filter.Adapter, options.Config?.FindTarget(options.Target), model, restBySource, hubsBySource, discovery, warnings, compilation.Assembly, classifier),
         };
+    }
+
+    /// <summary>
+    /// <c>SW5002</c> for an entry of <c>responses.global</c> with <c>scope: answered</c> (#358)
+    /// whose statuses, some or all, reach no operation of the target: none answers them without a
+    /// global declaration in a way the entry's arm is applied to, so the entry changes nothing there. Once per entry, naming them.
+    /// </summary>
+    private static void ReportGlobalsReachingNothing(
+        IReadOnlyList<Analysis.GlobalResponse> global, IReadOnlySet<Analysis.GlobalResponse> reached, List<SignWeaveDiagnostic> warnings)
+    {
+        foreach (var entry in global.Where(g => g.OnlyWhereAnswered && g.Entry is not null && !reached.Contains(g)).GroupBy(g => g.Entry!.Value).OrderBy(g => g.Key))
+        {
+            var statuses = entry.Select(g => g.StatusCode).Order().ToList();
+            var named = statuses.Count == 1
+                ? $"status {statuses[0]}"
+                : $"statuses {string.Join(", ", statuses.Take(statuses.Count - 1))} and {statuses[^1]}";
+            warnings.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.IneffectiveConfigKey,
+                $"responses.global[{entry.Key}]",
+                $"has no effect for {named}: with scope: answered the entry reaches only an operation that answers the status without it "
+                + "(an arm of the action, model validation's 400, a 401 or 403 that authorization derives, a status its return statements write), "
+                + "and no operation of the client does. Delete the status, or the scope where every operation can be answered with it."));
+        }
     }
 
     private static SignWeaveDiagnostic NothingToGenerate(ExtractionOptions options, DiscoveryResult discovery)

@@ -11,9 +11,12 @@ namespace SignWeave.Roslyn.Analysis;
 /// the body written for it. <see cref="Type"/> is null for a declaration without a type;
 /// <see cref="HasNoBody"/> is set for an explicit <c>typeof(void)</c>. <see cref="ContentTypes"/>
 /// are the constant content types a global filter names (#334); none for a declaration of the
-/// configuration, which names none.
+/// configuration, which names none. <see cref="OnlyWhereAnswered"/> is set for an entry of the
+/// configuration with <c>scope: answered</c> (#358), whose index in <c>responses.global</c> is
+/// <see cref="Entry"/>: its arm goes only to an operation that has an arm for the status already.
 /// </summary>
-internal sealed record GlobalResponse(int StatusCode, ITypeSymbol? Type, bool HasNoBody, IReadOnlyList<string>? ContentTypes = null);
+internal sealed record GlobalResponse(
+    int StatusCode, ITypeSymbol? Type, bool HasNoBody, IReadOnlyList<string>? ContentTypes = null, bool OnlyWhereAnswered = false, int? Entry = null);
 
 /// <summary>What the backend answers app-wide, outside its actions (ADR 0032).</summary>
 /// <param name="Global">The responses declared once for the whole API.</param>
@@ -143,9 +146,11 @@ internal static class AppResponsesDetector
             }
 
             // A status that is no error status was reported when the file was loaded (SW5002).
+            var onlyWhereAnswered = declared[i].ResolveScope(i) == GlobalResponseScope.Answered;
+            var entry = i;
             responses.AddRange(declared[i].Statuses
                 .Where(GlobalResponseConfig.IsErrorStatus)
-                .Select(status => new GlobalResponse(status, type, HasNoBody: false)));
+                .Select(status => new GlobalResponse(status, type, HasNoBody: false, OnlyWhereAnswered: onlyWhereAnswered, Entry: entry)));
         }
         return responses;
     }

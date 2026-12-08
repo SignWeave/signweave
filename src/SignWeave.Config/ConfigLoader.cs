@@ -73,6 +73,7 @@ public static class ConfigLoader
         {
             OperationsConfig.CheckShape(root);
             ProblemDiscriminatorConfig.CheckShape(root);
+            GlobalResponseConfig.CheckShape(root);
         }
     }
 
@@ -188,6 +189,7 @@ public static class ConfigLoader
                 throw new ConfigException($"{path} needs a 'type': the full name of the body type, e.g. MyApp.ApiError.");
             if (entry.Statuses is not { Count: > 0 })
                 throw new ConfigException($"{path} needs at least one status in 'statuses', e.g. [400, 500].");
+            entry.ResolveScope(i);
 
             foreach (var status in entry.Statuses)
             {

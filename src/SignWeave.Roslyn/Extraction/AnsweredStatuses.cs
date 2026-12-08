@@ -14,7 +14,8 @@ namespace SignWeave.Roslyn.Extraction;
 /// is no constant. The success statuses (#298) only feed a warning (<c>SW2024</c>). The arms never
 /// come from here: the content type a body is written with (#334), a 400 written without
 /// <c>errors</c> (#351) and a problem handed to the problem writer (#352) only say how a client
-/// reads the arms the return type and the annotations declare.
+/// reads the arms the return type and the annotations declare, and the error statuses written
+/// (#358) only say where an entry of <c>responses.global</c> with <c>scope: answered</c> applies.
 /// </summary>
 internal static class AnsweredStatuses
 {
@@ -73,6 +74,90 @@ internal static class AnsweredStatuses
         }
         return answers;
     }
+
+    /// <summary>The calls of <c>TypedResults</c> and <c>Results</c> that answer a fixed error status, by name.</summary>
+    private static readonly Dictionary<string, int> ErrorCalls = new(StringComparer.Ordinal)
+    {
+        ["BadRequest"] = 400,
+        ["ValidationProblem"] = 400,
+        ["Unauthorized"] = 401,
+        ["NotFound"] = 404,
+        ["Conflict"] = 409,
+        ["UnprocessableEntity"] = 422,
+        ["InternalServerError"] = 500,
+    };
+
+    /// <summary>
+    /// The error statuses (400 to 599) a return statement of <paramref name="method"/> visibly
+    /// answers with (#358), for <c>responses.global</c> with <c>scope: answered</c>:
+    /// <list type="bullet">
+    ///   <item>a call of <c>ControllerBase</c> or a <c>new</c> MVC result whose class fixes the
+    ///   status (<c>BadRequest()</c>, <c>BadRequest(value)</c>, <c>Unauthorized()</c>,
+    ///   <c>NotFound()</c>, <c>Conflict()</c>, <c>UnprocessableEntity()</c>, also with a value;
+    ///   <c>new BadRequestResult()</c>, <c>new NotFoundObjectResult(value)</c>, …);</item>
+    ///   <item><c>StatusCode(n)</c>, <c>StatusCode(n, value)</c>, <c>new StatusCodeResult(n)</c>,
+    ///   <c>Problem(statusCode: n)</c> and <c>ValidationProblem</c>'s 400 of <c>TypedResults</c>
+    ///   and <c>Results</c>, with a constant status;</item>
+    ///   <item>the calls of <c>TypedResults</c> and <c>Results</c> of a fixed error status
+    ///   (<c>BadRequest</c>, <c>Unauthorized</c>, <c>NotFound</c>, <c>Conflict</c>,
+    ///   <c>UnprocessableEntity</c>, <c>InternalServerError</c>).</item>
+    /// </list>
+    /// As for <see cref="Of"/>, what a helper method, a base class, a filter, a local function or a
+    /// lambda returns is not read, and neither is a status that is no constant, a
+    /// <c>Problem()</c> without a status, <c>ValidationProblem()</c> of <c>ControllerBase</c> (its
+    /// factory says the status) or <c>Forbid()</c> and <c>Challenge()</c> (the authentication
+    /// handler says it).
+    /// </summary>
+    public static IReadOnlySet<int> ErrorStatusesWritten(IMethodSymbol method, SemanticModels models)
+    {
+        var statuses = new HashSet<int>();
+        foreach (var reference in (method.PartialImplementationPart ?? method).DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is not MethodDeclarationSyntax declaration || models.Of(declaration.SyntaxTree) is not { } model)
+                continue;
+
+            foreach (var operand in Returned(declaration).SelectMany(Operands))
+            {
+                if (ErrorStatus(model.GetOperation(operand)) is { } status and >= 400 and <= 599)
+                    statuses.Add(status);
+            }
+        }
+        return statuses;
+    }
+
+    private static int? ErrorStatus(IOperation? operation)
+    {
+        switch (operation)
+        {
+            case IInvocationOperation { TargetMethod: var called } invocation:
+                var owner = called.ContainingType?.OriginalDefinition.ToDisplayString();
+                if (owner == ControllerBase)
+                {
+                    if (called.Name is "StatusCode" or "Problem")
+                        return ConstantStatus(invocation.Arguments);
+                    if (called.Name is "ValidationProblem" or "Forbid" or "Challenge")
+                        return null;
+                    return invocation.Type is { } type && MvcResultClasses.Describe(type) is { Status: { } fixedStatus } ? fixedStatus : null;
+                }
+                if (owner is TypedResults or Results)
+                {
+                    if (called.Name is "StatusCode" or "Problem")
+                        return ConstantStatus(invocation.Arguments);
+                    return ErrorCalls.TryGetValue(called.Name, out var known) ? known : null;
+                }
+                return null;
+            case IObjectCreationOperation { Type: INamedTypeSymbol type } creation when type.ContainingNamespace?.ToDisplayString() == MvcNamespace:
+                if (type.Name == "StatusCodeResult")
+                    return ConstantStatus(creation.Arguments);
+                return MvcResultClasses.Describe(type) is { Status: { } classStatus } ? classStatus : null;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>The status argument where it is a constant; null otherwise.</summary>
+    private static int? ConstantStatus(IEnumerable<IArgumentOperation> arguments)
+        => Argument(arguments, "statusCode") is { ConstantValue: { HasValue: true, Value: int status } } ? status : null;
 
     /// <summary>
     /// The error statuses for which a return statement of <paramref name="method"/> visibly writes

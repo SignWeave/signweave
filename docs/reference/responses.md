@@ -953,7 +953,7 @@ public static class Startup
 }
 ```
 
-- **Every operation gets these arms** (global arms), typed with the declared body. The example declares one status; for a 400 the arm is `{ status: 400; body?: ErrorInfo }` and `BadRequest(ErrorInfo? Value)`. Both forms of the attribute are read: `new ProducesResponseTypeAttribute(typeof(ErrorInfo), 400)` and `new ProducesResponseTypeAttribute<ErrorInfo>(400)`.
+- **Every operation gets these arms** (global arms), typed with the declared body; an entry of `responses.global` can limit its arm to the operations that answer its status already ([below](#only-where-the-status-is-answered-scope)). The example declares one status; for a 400 the arm is `{ status: 400; body?: ErrorInfo }` and `BadRequest(ErrorInfo? Value)`. Both forms of the attribute are read: `new ProducesResponseTypeAttribute(typeof(ErrorInfo), 400)` and `new ProducesResponseTypeAttribute<ErrorInfo>(400)`.
 - **401 and 403 are different:** they never add an arm. They give their body to the arm that `[Authorize]` derives (see above), so an anonymous operation has no 401 or 403 arm, and an operation under a plain `[Authorize]` has a typed 401 and no 403.
 - **Error statuses only:** a global arm is declared for 400 to 599. A response type added globally for another status is not applied (warning `SW2009`).
 - **An arm the action declares itself joins the global arm of its status:** for a status in its return type (`BadRequest<OwnError>`) or in an annotation on the action or its controller, the action writes its body and the middleware writes the global one, for the same operation. The arm has both:
@@ -971,7 +971,7 @@ public static class Startup
   - **Which form arrived** is said where a client can tell: see [An arm with several bodies](#an-arm-with-several-bodies). A `ProblemDetails` the action returns in a typed result is written as `application/json`, like the global body, and an open type with extension data may have any member, so nothing tells those two apart.
   - **A text among the bodies** is read by the response's content type: JSON is parsed, so a JSON string is the string without its quotes, and any other content type is the text as it is. `BadRequest("…")` behind `ActionResult<T>` is `text/plain` unless the request accepts JSON only ([above](#a-string-response)).
   - An action under `[Authorize]` that answers 401 or 403 itself without a body (`UnauthorizedHttpResult`, `ForbidHttpResult`) shares the arm of the middleware's 401 or 403, which has the global body. An anonymous operation's own 401 or 403 stays as declared: the middleware never answers it with one.
-- **A global 400 next to the 400 of model validation is one arm with either body:** an operation whose request `[ApiController]` validates ([above](#400-from-model-validation)) answers 400 with the global type or with a `ValidationProblemDetails`. A client tells them apart where it can ([below](#an-arm-with-several-bodies)): by the `errors` the validation problem always has, where the global type is closed, or by its content type. **Where the global type is `ProblemDetails`** (a middleware that answers with the framework's problem), nothing tells the two apart: the arm has both, untold, with `SW2038`, and the backend can write a member that tells them apart ([A plain problem or a validation problem](#a-plain-problem-or-a-validation-problem)). Where the action declares a 400 of its own as well, the arm has all three bodies. Every other operation, and every operation of a backend that turns the validation response off or replaces it, has the global type alone.
+- **A global 400 next to the 400 of model validation is one arm with either body:** an operation whose request `[ApiController]` validates ([above](#400-from-model-validation)) answers 400 with the global type or with a `ValidationProblemDetails`. A client tells them apart where it can ([below](#an-arm-with-several-bodies)): by the `errors` the validation problem always has, where the global type is closed, or by its content type. **Where the global type is `ProblemDetails`** (a middleware that answers with the framework's problem), nothing tells the two apart: the arm has both, untold, with `SW2038`, and the backend can write a member that tells them apart ([A plain problem or a validation problem](#a-plain-problem-or-a-validation-problem)). Where the action declares a 400 of its own as well, the arm has all three bodies. Every other operation, and every operation of a backend that turns the validation response off or replaces it, has the global type alone, unless the entry says `scope: answered` ([below](#only-where-the-status-is-answered-scope)): then an operation without a 400 of its own gets none.
 - **In .NET every operation then returns a result, never a bare value.** An operation that returned `Task<Order>` and threw on an error status returns a result with a 200 arm and the global arms. A global 401 or 403 alone does not have this effect. In TypeScript the global arms join the result, and `ok()` still gives the same body.
 - **Detected where it is written:** in the options lambda of `AddControllers`, `AddControllersWithViews`, `AddMvc`, `AddMvcOptions` or `Configure<MvcOptions>`, also in a helper method the lambda calls, with a constant status; `Filters.Insert` is read like `Filters.Add`. A filter SignWeave finds but cannot read is warning `SW2009`, for example one built elsewhere, or a subclass of the attribute that takes anything but a type and a status. Not followed, without a warning: a method group (`AddControllers(Configure)`) and a helper of a helper. A condition around the call is not evaluated: the filter counts as added.
 
@@ -985,6 +985,39 @@ responses:
 ```
 
 A type name the backend does not have is warning `SW5004`, and so is a generic type, which cannot be named. A status that is no error status has no effect (warning `SW5002`).
+
+### Only where the status is answered (`scope`)
+
+A middleware that answers some requests with an error does not answer every operation with it in practice, but a global arm gives every operation the status: a 400 for a `GET` and a `DELETE` without input as well, which a caller then has to handle. Where the body only matters for the operations that answer the status anyway, say so with `scope` (#358):
+
+```yaml
+responses:
+  global:
+    - type: Microsoft.AspNetCore.Mvc.ProblemDetails   # a middleware's 400 without errors
+      statuses: [400]
+      scope: answered      # all (the default) | answered
+```
+
+- **`scope: answered`** gives the entry's arm to an operation, status by status, only where the operation answers that status without any entry of `responses.global`:
+  - an arm it has: one the action declares (its return type, also a status without a body such as `BadRequest` in `Results<…>`, an annotation on the action or its controller, an API convention, a result type of your own), one authorization derives (401, 403), or model validation's 400 ([above](#400-from-model-validation));
+  - or a status a return statement of the action visibly writes, with a constant status: `BadRequest()`, `Unauthorized()`, `NotFound()`, `Conflict()`, `UnprocessableEntity()` of `ControllerBase`, also with a value; `StatusCode(400)`, `StatusCode(400, value)` and `Problem(…, statusCode: 400)`; `new BadRequestResult()`, `new NotFoundObjectResult(value)` and the other MVC result classes of a fixed status, `new StatusCodeResult(400)`; `BadRequest`, `ValidationProblem`, `Unauthorized`, `NotFound`, `Conflict`, `UnprocessableEntity`, `InternalServerError`, `StatusCode(n)` and `Problem(statusCode: n)` of `TypedResults` and `Results`. Read are the action's own return statements, also in an `if`, a conditional, a `switch` expression or an `async` action.
+  - **Not read, so it does not count:** a status that is no constant (`StatusCode(status)`), `Problem()` without a status, `ValidationProblem()` of `ControllerBase` (its factory says the status), `Forbid()` and `Challenge()` (the authentication handler says it), a result built in a helper method, a local function, a lambda or a variable, and whatever a filter, a middleware or an exception handler answers. Declare such a status on the action with an annotation (`[ProducesResponseType(400)]`), and the entry applies.
+  - **A 401 or 403** takes the entry's body only where authorization derives the arm, as for an entry without the key (section [401 and 403](#401-and-403-from-authorize)): an anonymous action's own `UnauthorizedHttpResult` stays as declared.
+- **Where it applies, the arm is the one of an entry without the key:** joined with the operation's own arm, and next to model validation the pair of the plain problem and the validation problem, untold with `SW2038` or told apart by `responses.problemDiscriminator` ([A plain problem or a validation problem](#a-plain-problem-or-a-validation-problem)). **Elsewhere the operation is what it is without the entry.** A `GET` and a `DELETE` without input keep their result without a 400, while an action that returns `BadRequest()` in its code gets the arm:
+
+<!-- illustration: an excerpt of generated types, with the entry above and model validation -->
+```ts
+rename(id: number, body: BeaconDraft): Promise<ApiResponse<200, Beacon> | ApiResponseOptionalBody<400, ProblemDetails | ValidationProblemDetails> | UnexpectedResponse>;
+get(id: number): Promise<ApiResponse<200, Beacon> | UnexpectedResponse>;
+remove(id: number): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;
+legacy(id: number): Promise<ApiResponse<200, Beacon> | ApiResponseOptionalBody<400, ProblemDetails> | UnexpectedResponse>;
+```
+
+- **The middleware can still answer any operation.** Its 400 to an operation without the arm is a status the operation does not declare: it arrives in the catch-all arm, with its status, its text and its JSON (`unexpected: true` in TypeScript, `Unexpected(Status, Body)` in .NET, which `EnsureSuccess()` throws as `ApiException`). Nothing is lost, but it is not typed. Use `scope: answered` where that answer to such an operation is a rare failure, and leave the key out where every operation has to handle it.
+- **Judged before any entry is applied:** the order of the entries changes nothing, and one entry with the key does not give another a status to apply to. An entry without the key adds its arm to every operation, as before, also next to entries with the key.
+- **Per target:** an operation the target leaves out (`exclude`, `[ClientExclude]`) does not count. A status of the entry that reaches no operation of the target has no effect, which is warning `SW5002` with the entry as subject (`responses.global[i]`, for example `responses.global[0]`) and the statuses named; the entry's type is then not generated for that target, unless something else uses it.
+- **Only in `signweave.yaml`:** a response type among MVC's global filters has no such setting, so a filter in the source gives every operation its arm. To limit it, declare the arms in `responses.global`, which replaces the detection of the filters.
+- **The key is checked:** a value other than `all` or `answered` (in any case), also a number or several names (`answered, all`), or a list or a mapping, stops the run with the key named ([Configuration](configuration.md)).
 
 A note for backends that also publish OpenAPI: with a global response type, ApiExplorer no longer reports the 200 of an action that returns `ActionResult<T>` without an annotation of its own. SignWeave's clients keep that arm.
 

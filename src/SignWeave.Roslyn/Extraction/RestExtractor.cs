@@ -29,7 +29,8 @@ internal static class RestExtractor
         bool suppressAsyncSuffix = true,
         ServiceRegistrations? services = null,
         OperationClassifier? classifier = null,
-        SemanticModels? models = null)
+        SemanticModels? models = null,
+        ICollection<GlobalResponse>? reachedGlobals = null)
     {
         classifier ??= OperationClassifier.None;
         appResponses ??= AppResponses.None;
@@ -63,8 +64,10 @@ internal static class RestExtractor
             // other actions are reports nothing.
             var reported = new List<SignWeaveDiagnostic>();
             var operationLabel = $"{name}.{member.Name}";
+            // The global arms of scope: answered the operation gets, counted only for an action that stays.
+            var reached = new List<GlobalResponse>();
             var built = TryBuildOperation(member, controller, registry, routes, routePrefix, filter, decision, appResponses, services, classifier, models,
-                report: (descriptor, message) => reported.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)));
+                report: (descriptor, message) => reported.Add(new SignWeaveDiagnostic(descriptor, operationLabel, message)), reached);
             // What the action's classification says, under the label of this target's run (ADR 0039).
             foreach (var diagnostic in classifier.About(controller, member, operationLabel))
                 diagnostics?.Add(diagnostic);
@@ -86,7 +89,7 @@ internal static class RestExtractor
                 }
                 // Whether the bodies of an arm can be told apart is known once the model is (#269).
                 registry.OperationLabels[operation.Responses] = operationLabel;
-                actions.Add(new BuiltAction(member, operation, writesBody, isRenamed, operationLabel, reported));
+                actions.Add(new BuiltAction(member, operation, writesBody, isRenamed, operationLabel, reported, reached));
             }
             else
             {
@@ -123,6 +126,8 @@ internal static class RestExtractor
             operations.Add(action.Operation with { Name = names[i] });
             foreach (var diagnostic in action.Reported)
                 diagnostics?.Add(diagnostic);
+            foreach (var global in action.ReachedGlobals)
+                reachedGlobals?.Add(global);
             // An IResult writes its body with the HTTP JSON options, not AddJsonOptions (#138, ADR 0025).
             // Only the bodies the action writes itself count: a global arm's body is not its own.
             if (ReturnsHttpResult(action.Method.ReturnType) && action.WritesBody)
@@ -220,7 +225,8 @@ internal static class RestExtractor
 
     /// <summary>An action that became an operation, with what the extraction of its controller still needs of it.</summary>
     private sealed record BuiltAction(
-        IMethodSymbol Method, RestOperation Operation, bool WritesBody, bool IsRenamed, string Label, IReadOnlyList<SignWeaveDiagnostic> Reported);
+        IMethodSymbol Method, RestOperation Operation, bool WritesBody, bool IsRenamed, string Label, IReadOnlyList<SignWeaveDiagnostic> Reported,
+        IReadOnlyList<GlobalResponse> ReachedGlobals);
 
     /// <summary>
     /// Settles the actions of one HTTP method whose routes match the same paths (#58): a client
@@ -406,7 +412,8 @@ internal static class RestExtractor
         ServiceRegistrations services,
         OperationClassifier classifier,
         SemanticModels? models,
-        Action<SignWeaveDescriptor, string>? report)
+        Action<SignWeaveDescriptor, string>? report,
+        ICollection<GlobalResponse>? reachedGlobals = null)
     {
         // The action's routes: what its [Route] and HTTP method attributes make together (#227).
         // An override without a route attribute of its own has those of the method it overrides (#47).
@@ -1076,13 +1083,25 @@ internal static class RestExtractor
         // 401/403 arms, joins the action's own arms of its statuses (#261) and adds the others.
         // One decision gives the operation its authorization and its derived arms (#266).
         var authorization = AuthorizationArms.Of(method, controller, appResponses.Fallback, appResponses.Controllers, appResponses.Filters, appResponses.UnreadableAuthorization);
+        var derivedArms = AuthorizationArms.Arms(authorization);
+        // An entry with scope: answered applies to the statuses the operation answers without any
+        // global entry (#358): its own arms, the derived ones, model validation's 400, what its
+        // return statements visibly write. Judged before any is applied, so their order changes
+        // nothing.
+        var globals = GlobalArms.InScope(
+            appResponses.Global, ownArms, derivedArms, validates,
+            () => models is null ? new HashSet<int>() : AnsweredStatuses.ErrorStatusesWritten(method, models));
         var (arms, globallyDeclared, ownEmptyFilled) = GlobalArms.Apply(
             ownArms,
             isPlaceholder ? new HashSet<int>() : EmptyNextToBody(method.ReturnType, registry, binaryContentType),
-            AuthorizationArms.Arms(authorization),
-            appResponses.Global,
+            derivedArms,
+            globals,
             () => ResponseAnnotations.DefaultErrorBody(method, controller, registry),
             registry);
+        // A scoped entry reached the operation where its arm was applied: not a global 401 or 403
+        // that no derived arm takes (ADR 0032, section 3), nor a file.
+        foreach (var global in globals.Where(g => g.OnlyWhereAnswered && globallyDeclared.Contains(g.StatusCode)))
+            reachedGlobals?.Add(global);
         // The automatic 400 of [ApiController] for a request model binding refuses (ADR 0035).
         if (validates)
         {
@@ -1121,7 +1140,7 @@ internal static class RestExtractor
             // backend or a convention that names it, a [Produces] that names it, a global
             // declaration that names it, or a return statement that writes it.
             var problemJsonDeclared = ResponseAnnotations.ProblemJsonStatuses(method, controller, ofReturnType, convention?.Statuses).ToHashSet();
-            problemJsonDeclared.UnionWith(appResponses.Global
+            problemJsonDeclared.UnionWith(globals
                 .Where(g => g.Type is { } type && !ResponseAnnotations.IsFrameworkProblem(type) && (g.ContentTypes ?? []).Any(ResponseAnnotations.IsProblemJson))
                 .Select(g => g.StatusCode));
             var (written, anyStatus) = models is null ? (new HashSet<int>(), false) : AnsweredStatuses.ProblemJsonWritten(method, models);

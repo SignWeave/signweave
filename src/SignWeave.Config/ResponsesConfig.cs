@@ -75,11 +75,20 @@ public sealed record ResponsesConfig
     {
         if (string.IsNullOrWhiteSpace(value))
             return null;
-        // A number would parse as an enum value; only the names are values of the key.
-        if (!char.IsDigit(value.Trim()[0]) && Enum.TryParse<T>(value.Trim(), ignoreCase: true, out var parsed))
-            return parsed;
-        throw new ConfigException($"Unrecognised responses.{key} '{value}'. Expected one of: {expected}.");
+        return ByName<T>(value) ?? throw new ConfigException($"Unrecognised responses.{key} '{value}'. Expected one of: {expected}.");
     }
+
+    /// <summary>
+    /// The member of <typeparamref name="T"/> whose name is <paramref name="value"/>, whatever its
+    /// case; null for anything else. Only a name is a value of a key: not a number (<c>1</c>,
+    /// <c>-1</c>, <c>+1</c>) and not a list of names (<c>all, answered</c>), which
+    /// <c>Enum.TryParse</c> would accept.
+    /// </summary>
+    internal static T? ByName<T>(string value)
+        where T : struct, Enum
+        => Enum.GetNames<T>().FirstOrDefault(name => string.Equals(name, value.Trim(), StringComparison.OrdinalIgnoreCase)) is { } name
+            ? Enum.Parse<T>(name)
+            : null;
 }
 
 /// <summary>One entry of <c>responses.global</c>: a type and the statuses it is the body of.</summary>
@@ -90,6 +99,40 @@ public sealed record GlobalResponseConfig
 
     /// <summary>The status codes the type is written for. Only error statuses (4xx, 5xx) are global arms.</summary>
     public List<int> Statuses { get; init; } = [];
+
+    /// <summary>
+    /// Which operations get the arm (#358): <c>all</c> (the default) or <c>answered</c>, only
+    /// those that have an arm for the status already, from anything but <c>responses.global</c>.
+    /// </summary>
+    public string? Scope { get; init; }
+
+    /// <summary><see cref="Scope"/> as a value, <see cref="GlobalResponseScope.All"/> when unset. Throws <see cref="ConfigException"/> for an unknown value.</summary>
+    /// <param name="index">The entry's index in <c>responses.global</c>, for the message.</param>
+    public GlobalResponseScope ResolveScope(int index)
+    {
+        if (string.IsNullOrWhiteSpace(Scope))
+            return GlobalResponseScope.All;
+        return ResponsesConfig.ByName<GlobalResponseScope>(Scope)
+            ?? throw new ConfigException($"Unrecognised responses.global[{index}].scope '{Scope}'. Expected one of: all, answered.");
+    }
+
+    /// <summary>
+    /// Refuses a <c>scope</c> that is no single value, which the deserializer would refuse
+    /// without naming the key.
+    /// </summary>
+    internal static void CheckShape(YamlMappingNode root)
+    {
+        if (Child(root, "responses") is not YamlMappingNode responses || Child(responses, "global") is not YamlSequenceNode global)
+            return;
+        for (var i = 0; i < global.Children.Count; i++)
+        {
+            if (global.Children[i] is YamlMappingNode entry && Child(entry, "scope") is { } scope and not YamlScalarNode)
+                throw new ConfigException($"responses.global[{i}].scope is a single value: all or answered.");
+        }
+
+        static YamlNode? Child(YamlMappingNode mapping, string key)
+            => mapping.Children.FirstOrDefault(c => c.Key is YamlScalarNode { Value: { } k } && k == key).Value;
+    }
 
     /// <summary>Whether a status can be a global arm: an error status, 400 to 599.</summary>
     public static bool IsErrorStatus(int status) => status is >= 400 and <= 599;
@@ -160,6 +203,20 @@ public sealed record ProblemDiscriminatorConfig
         if (Validation.GroupBy(v => v, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is { } twice)
             throw new ConfigException($"{Path}.validation lists '{twice.Key}' twice.");
     }
+}
+
+/// <summary>Which operations an entry of <c>responses.global</c> gives its arm (<c>responses.global[].scope</c>, #358).</summary>
+public enum GlobalResponseScope
+{
+    /// <summary>Every operation, for each declared status: the default.</summary>
+    All,
+
+    /// <summary>
+    /// Only an operation that has an arm for the status already, from anything but an entry of
+    /// <c>responses.global</c>: its return type, an annotation, a convention, model validation,
+    /// authorization. Judged per status, before any global entry is applied.
+    /// </summary>
+    Answered,
 }
 
 /// <summary>What the server writes into an error response without a body (<c>responses.emptyErrorBody</c>).</summary>

@@ -68,7 +68,7 @@ responses:
 
 ### 3. Which operations get the arms
 
-- **Every operation gets a global arm** for each declared status.
+- **Every operation gets a global arm** for each declared status. *(An entry of the config can limit its arms to the operations that answer the status already: see the addendum of 2026-12-08 on the scope of a global entry, #358.)*
 - **A global 401 or 403 never adds an arm.** It only gives its body to the derived arm (ADR 0018) that the operation has anyway. An anonymous operation gets no 401 or 403 arm: the middleware never answers it with one.
 - **`[Authorize]` alone derives 401 only,** so a global 403 has no arm to type there.
 
@@ -351,3 +351,34 @@ Section 5a merges a global 400 with the validation arm, and ADR 0035 (section 4)
 - **No IR change.** The arm has two bodies, as every merged arm; with the key it has forms (ADR 0038).
 
 **Consequences:** breaking for a backend with a global `ProblemDetails` for 400 (or a global filter with that type) and operations with the validation arm: the arm is a union in TypeScript and `ProblemDetails` in .NET, where it was `ProblemDetails` alone, with `SW2038`. Backends without such a declaration generate byte-identical output.
+
+## Addendum (2026-12-08): the scope of a global entry (#358)
+
+The addendum above makes a declared `ProblemDetails` for 400 and model validation's 400 one arm with both problems. It left the second half of #358 open: a middleware that answers some failures as a 400 `ProblemDetails` without `errors` can only be declared with `responses.global`, and section 3 then gives every operation the arm, also a `GET` and a `DELETE` without input that never had a 400. Users want to say that the body can come where the status is answered already, without a 400 on every operation.
+
+**Decision:** an entry of `responses.global` takes an optional key `scope`.
+
+```yaml
+responses:
+  global:
+    - type: Microsoft.AspNetCore.Mvc.ProblemDetails
+      statuses: [400]
+      scope: answered      # all (the default) | answered
+```
+
+- **`all`** (the default, and the key absent): section 3 as before. Configs without the key generate byte-identical output.
+- **`answered`**: the entry applies to an operation, status by status, only where the operation answers that status without any entry of `responses.global`: an arm from the return type (a status without a body included, `BadRequest` in `Results<…>`), an annotation on the action or its controller, an API convention, a result type of the backend's own, the arms authorization derives (ADR 0018), the arm of model validation (ADR 0035); or a status a return statement of the action visibly writes.
+- **A status written in the action's code counts where SignWeave reads it.** It gives no arm of its own (ADR 0019), but an entry without the key gave such an operation its arm, and the 400 that does happen arrived typed; a scope that dropped it would lose exactly those answers when moving to the key, without a warning. Read are the action's own return statements (also in an `if`, a conditional, a `switch` expression, an `async` action; `AnsweredStatuses.ErrorStatusesWritten`): the calls of `ControllerBase` and the MVC result classes whose class fixes the status (`BadRequest()`, `NotFound(value)`, `new ConflictResult()`, …), `StatusCode(n)` and `Problem(statusCode: n)` with a constant status, `new StatusCodeResult(n)`, and the calls of `TypedResults` and `Results` of a fixed error status (`BadRequest`, `ValidationProblem`, `Unauthorized`, `NotFound`, `Conflict`, `UnprocessableEntity`, `InternalServerError`, `StatusCode(n)`, `Problem(statusCode: n)`). Not read: a status that is no constant, `Problem()` without a status, `ValidationProblem()` of `ControllerBase`, `Forbid()` and `Challenge()`, a helper method, a local function, a lambda, a variable, a filter, a middleware. Such a status is declared with an annotation; the responses reference says so.
+- **Judged before any global entry is applied,** on the operation's own arms, the derived ones, whether it gets model validation's arm and what its return statements write: the order of the entries changes nothing, and two entries with the key do not open a status for each other. A status is declared once in `responses.global` (section 2), so the decision is one per status.
+- **Where the entry applies, the operation is what the entry without the key gives;** where it does not, what it is without the entry. The applied entries go through `GlobalArms.Apply` unchanged, so the joins of the addendum of 2026-11-30, status code pages (section 7, the addenda of 2026-12-06) and the pair of the addendum above, untold with `SW2038` or told apart by `responses.problemDiscriminator`, are the same rules. The entry's type is kept for the target only where the entry reached an operation (#176): elsewhere it is not generated unless something else uses it.
+- **The middleware can still answer any operation.** Its answer to an operation without the arm is a status the operation does not declare and arrives in the catch-all arm, with its status, its text and its JSON: nothing is lost, it is untyped. That is the trade the key makes, stated in the responses reference: use it where such an answer is a rare failure.
+- **Reached is what `GlobalArms.Apply` applies.** A global 401 or 403 types only the arm authorization derives (section 3): an anonymous action's own `UnauthorizedHttpResult` answers 401 and still takes no global body, as without the key. Such a status does not count as reached, so the warning below says that the entry changes nothing, and its type is not kept.
+- **An entry that reaches no operation of a target for a status** has no effect there. As for the neighbouring keys that are declared and change nothing (a `renames` entry that is not applied, an `operations` entry an attribute overrules), that is warning `SW5002`, once per entry, naming the statuses, with the entry as subject (`responses.global[i]`); not a new code, since nothing needs to tell it from them. It is per target: an operation the target leaves out does not count, and targets with the same result share the line.
+- **Only for the config.** A response type among MVC's global filters (section 1) has no such setting, and SignWeave adds no attribute of its own: a backend that wants the scope declares its arms in `responses.global`, which replaces the detection.
+- **Validated at load:** a value other than `all` or `answered` (in any case; a number, a signed number or a list of names such as `answered, all` is no value), a list or a mapping is a `ConfigException` that names `responses.global[i].scope`. The other values of `responses` (`emptyErrorBody`, `invalidModelState`, `fallbackAuthorization`, `controllerAuthorization`) are compared by name the same way; before, `Enum.TryParse` took `-1`, `+1` or `none, problemDetails` without a word.
+- **The name:** `scope`, with `answered` as in the responses reference's own wording ("the operations that answer 400"). A key for the optionality of `errors` alone (the other option of #358) was not taken: it would describe one type for one status, where the entry describes any body, and the problem pair of the addendum above already gives the plain problem its own form.
+
+Consequences:
+
+- **Not breaking:** a new optional key; without it every config generates the same output with the same warnings.
+- **No IR change.** The arms are ordinary `RestResponse`s, decided in the extractor.
