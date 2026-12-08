@@ -84,10 +84,15 @@ internal static class ValidationArms
     ///   <item>No other arm for 400: the arm is added.</item>
     ///   <item>An arm of the action for 400 without a body shares the status: the merge gives
     ///   one arm whose <c>ValidationProblemDetails</c> body is optional (ADR 0017).</item>
-    ///   <item>An arm of the action for 400 whose body is of the ProblemDetails family
-    ///   (<c>ValidationProblem</c>, <c>BadRequest&lt;ProblemDetails&gt;</c>, an annotation without a
-    ///   type) describes the framework's response as well, as its type or a base of it: it
-    ///   stays as declared.</item>
+    ///   <item>An arm for 400 with a validation problem (<c>ValidationProblem</c>,
+    ///   <c>BadRequest&lt;ValidationProblemDetails&gt;</c>), or with nothing but the framework's
+    ///   <c>ProblemDetails</c> of an annotation without a type or of the client error mapping
+    ///   (<c>BadRequestResult</c>), describes the framework's response as well: it stays as
+    ///   declared.</item>
+    ///   <item>A plain <c>ProblemDetails</c> that is declared (a global arm, an annotation with the
+    ///   type, <c>BadRequest&lt;ProblemDetails&gt;</c>) is another answer: the arm has it and the
+    ///   <c>ValidationProblemDetails</c>, a pair a client tells apart only by a discriminator the
+    ///   backend writes (<see cref="BodyForms"/>, #358).</item>
     ///   <item>Any other arm for 400, the action's own with another body
     ///   (<c>BadRequest&lt;string&gt;</c>), a global one (ADR 0032), or the two joined (#261): the
     ///   server answers 400 with those bodies or with the <c>ValidationProblemDetails</c>, so the
@@ -106,13 +111,25 @@ internal static class ValidationArms
             ContentType = "application/problem+json",
         };
 
-        // Arms of one status were merged per source, and the action's own arm was joined with a
-        // global one (GlobalArms), so at most one arm here has a body.
-        if (arms.FirstOrDefault(a => a.StatusCode == 400 && a.BodyTypes.Count > 0) is not { } declared)
+        // The action's own arm was joined with a global one (GlobalArms), but several annotations
+        // of one status are still arms of their own (#273), merged later: the decision is taken on
+        // the bodies of every arm for 400, so that their order changes nothing (#358).
+        var declaredArms = arms.Where(a => a.StatusCode == 400 && a.BodyTypes.Count > 0).ToList();
+        if (declaredArms.Count == 0)
             return [.. arms, validation];
+        var declared = declaredArms[0];
+        var bodies = declaredArms.SelectMany(a => a.BodyTypes).ToList();
 
-        if (declared.BodyTypes.All(IsProblemDetails))
+        // A validation problem, or the framework's own problem of an error status declared without
+        // a type or of the client error mapping, describes the framework's response as well. A
+        // plain ProblemDetails somebody declares (a global arm, an annotation, a result type) is
+        // the other answer of the pair (#358): the arm has both.
+        if (bodies.All(IsProblemDetails)
+            && (bodies.Any(IsValidationProblem)
+                || bodies.All(b => registry.UntypedErrorBodies.Contains(b) || registry.ProblemJson.Contains(b))))
+        {
             return arms;
+        }
 
         return arms
             .Select(arm => !ReferenceEquals(arm, declared)
@@ -133,6 +150,11 @@ internal static class ValidationArms
             && (named.Target == WellKnownTypes.ProblemDetailsId
                 || named.Target == WellKnownTypes.HttpValidationProblemDetailsId
                 || named.Target == WellKnownTypes.ValidationProblemDetailsId);
+
+    /// <summary><c>HttpValidationProblemDetails</c> or <c>ValidationProblemDetails</c> itself.</summary>
+    private static bool IsValidationProblem(TypeRef body)
+        => body is NamedTypeRef { TypeArguments.Count: 0 } named
+            && (named.Target == WellKnownTypes.HttpValidationProblemDetailsId || named.Target == WellKnownTypes.ValidationProblemDetailsId);
 
     /// <summary>The type a route constraint lets through and nothing else of; null for any other constraint.</summary>
     private static SpecialType? ConstraintType(string constraint) => constraint.ToLowerInvariant() switch

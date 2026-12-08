@@ -156,7 +156,7 @@ public sealed class OwnResultMetadataRoundTripTests
     public async Task The_400_Of_The_Type_And_The_400_Of_Model_Validation_Are_Both_The_ProblemDetails_Arm()
     {
         // The server answers the type's 400 with a ProblemDetails, and a request model validation
-        // refuses with a ValidationProblemDetails; the arm's ProblemDetails reads both (ADR 0035).
+        // refuses with a ValidationProblemDetails; the arm's ProblemDetails, the base of both, reads both (#358).
         var client = Client.Value;
         await using var backend = await InlineBackend.HostAsync(OwnResultMetadataBackends.Kiosk);
 

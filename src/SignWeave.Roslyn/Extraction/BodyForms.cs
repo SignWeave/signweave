@@ -1,3 +1,4 @@
+using SignWeave.Config;
 using SignWeave.Core.Diagnostics;
 using SignWeave.Core.IR;
 using SignWeave.WireNaming;
@@ -22,6 +23,16 @@ namespace SignWeave.Roslyn.Extraction;
 ///   or without it.</item>
 /// </list>
 /// Forms that no test separates leave the arm an untagged union, reported with <c>SW2004</c>.
+/// <para>
+/// One pair is decided apart from that evidence (#358): the framework's plain
+/// <c>ProblemDetails</c> next to a validation problem (<c>HttpValidationProblemDetails</c> or
+/// <c>ValidationProblemDetails</c>). Nothing the framework writes tells them apart:
+/// <c>ProblemDetails</c> keeps any member as extension data, so <c>errors</c> is no evidence, and
+/// both are written as <c>application/problem+json</c>. Where <c>responses.problemDiscriminator</c>
+/// declares a member the backend writes into both, the arm is split by its values; otherwise it
+/// stays an untagged union, and the operations with such an arm are named once per target with
+/// <c>SW2038</c> instead of <c>SW2004</c> for each: the cause is the backend's, not an operation's.
+/// </para>
 /// </summary>
 internal static class BodyForms
 {
@@ -35,11 +46,13 @@ internal static class BodyForms
     /// <param name="model">The model, with every type known.</param>
     /// <param name="registry">The symbols of the model's types.</param>
     /// <param name="derived">Which types of the source have derived types, computed once per run.</param>
-    /// <param name="warnings">Receives <c>SW2004</c>.</param>
-    public static Model Apply(Model model, TypeRegistry registry, DerivedTypes derived, List<SignWeaveDiagnostic> warnings)
+    /// <param name="warnings">Receives <c>SW2004</c>, and <c>SW2038</c> once.</param>
+    /// <param name="discriminator">The member the backend writes into its problems (<c>responses.problemDiscriminator</c>); null where none is declared.</param>
+    public static Model Apply(Model model, TypeRegistry registry, DerivedTypes derived, List<SignWeaveDiagnostic> warnings, ProblemDiscriminatorConfig? discriminator = null)
     {
         // A type without a symbol is not known well enough to be closed.
         var analysis = new Analysis(model, registry.ProblemJson, registry.ValidationErrorsMissing, registry.ProblemMembersMissing, id => registry.SymbolFor(new TypeId(id)) is { } symbol ? derived.WhyOpen(symbol) : $"{id} is not known");
+        var untold = new List<(string Label, int Status)>();
         var rest = new List<RestResource>();
         foreach (var resource in model.Rest)
         {
@@ -48,13 +61,80 @@ internal static class BodyForms
             {
                 var label = registry.OperationLabels.GetValueOrDefault(operation.Responses) ?? $"{resource.Name}.{operation.Name}";
                 var responses = operation.Responses
-                    .Select(arm => Decide(arm, analysis, message => warnings.Add(new SignWeaveDiagnostic(DiagnosticCatalog.ResponseBodiesMerged, label, message))))
+                    .Select(arm => ProblemPair(arm) is { } pair
+                        ? Split(arm, pair, discriminator, () => untold.Add((label, arm.StatusCode)))
+                        : Decide(arm, analysis, message => warnings.Add(new SignWeaveDiagnostic(DiagnosticCatalog.ResponseBodiesMerged, label, message))))
                     .ToList();
                 operations.Add(responses.SequenceEqual(operation.Responses, ReferenceEqualityComparer.Instance) ? operation : operation with { Responses = responses });
             }
             rest.Add(operations.SequenceEqual(resource.Operations, ReferenceEqualityComparer.Instance) ? resource : resource with { Operations = operations });
         }
+        if (untold.Count > 0)
+            warnings.Add(PairWarning(untold));
         return model with { Rest = rest };
+    }
+
+    /// <summary>
+    /// The arm's plain <c>ProblemDetails</c> and its validation problem, where its bodies are these
+    /// two and nothing else, for an error status; null for every other arm.
+    /// </summary>
+    internal static (TypeRef Problem, TypeRef Validation)? ProblemPair(RestResponse arm)
+    {
+        if (arm.StatusCode is < 400 or > 599 || arm.BodyTypes is not [NamedTypeRef { TypeArguments.Count: 0 } first, NamedTypeRef { TypeArguments.Count: 0 } second])
+            return null;
+        if (first.Target == WellKnownTypes.ProblemDetailsId && IsValidationProblem(second))
+            return (first, second);
+        if (second.Target == WellKnownTypes.ProblemDetailsId && IsValidationProblem(first))
+            return (second, first);
+        return null;
+
+        static bool IsValidationProblem(NamedTypeRef type)
+            => type.Target == WellKnownTypes.HttpValidationProblemDetailsId || type.Target == WellKnownTypes.ValidationProblemDetailsId;
+    }
+
+    /// <summary>
+    /// The pair's arm split by the declared member's values: the validation problem where it holds
+    /// one of <c>validation</c>, the plain problem where it holds <c>problem</c>. A body with
+    /// neither value, or without the member, is neither form and arrives in the catch-all arm
+    /// (ADR 0038, section 3). Without a declaration the arm stays the untagged union.
+    /// </summary>
+    private static RestResponse Split(RestResponse arm, (TypeRef Problem, TypeRef Validation) pair, ProblemDiscriminatorConfig? discriminator, Action untold)
+    {
+        if (discriminator is not { Property: { } property, Problem: { } problem, Validation: { } validation })
+        {
+            untold();
+            return arm;
+        }
+        return arm with
+        {
+            Forms =
+            [
+                new BodyForm { Type = pair.Validation, Test = new MemberValuesTest(property, [.. validation], []) },
+                new BodyForm { Type = pair.Problem, Test = new MemberValuesTest(property, [problem], []) },
+            ],
+        };
+    }
+
+    /// <summary><c>SW2038</c>: the operations whose arm has the pair untold, once per target, under the key that would tell it.</summary>
+    private static SignWeaveDiagnostic PairWarning(List<(string Label, int Status)> untold)
+    {
+        const int Named = 5;
+        var operations = untold.GroupBy(u => u.Label, StringComparer.Ordinal)
+            .Select(g => $"{g.Key} ({string.Join(", ", g.Select(u => u.Status).Distinct().Order())})")
+            .ToList();
+        var count = operations.Count;
+        var names = string.Join(", ", operations.Take(Named)) + (count > Named ? $" and {count - Named} more" : "");
+        return new SignWeaveDiagnostic(
+            DiagnosticCatalog.ProblemPairUntold,
+            "responses.problemDiscriminator",
+            $"{count} {(count == 1 ? "operation answers" : "operations answer")} a status with the framework's plain ProblemDetails or a validation problem "
+            + $"(HttpValidationProblemDetails, ValidationProblemDetails) in one arm: {names}. "
+            + "Nothing on the wire tells the two apart: both are written as application/problem+json, and ProblemDetails keeps any member as extension data, "
+            + "so errors is no evidence. The client hands out both untold: TypeScript types the body as their union, .NET as ProblemDetails, "
+            + "whose Extensions hold the errors of a validation problem. "
+            + "To have the client tell them apart, make the backend write a member into both that says which one it is, and declare it under "
+            + "responses.problemDiscriminator in signweave.yaml (property, problem, validation); "
+            + "see \"A plain problem or a validation problem\" in the responses reference.");
     }
 
     /// <remarks>

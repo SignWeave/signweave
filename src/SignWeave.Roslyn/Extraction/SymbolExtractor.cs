@@ -389,7 +389,7 @@ public static class SymbolExtractor
         };
 
         // Which bodies of an arm a client can tell apart, now that every type is known (#269).
-        model = BodyForms.Apply(model, registry, DerivedTypes.Of(compilation, ownedAssemblies), warnings);
+        model = BodyForms.Apply(model, registry, DerivedTypes.Of(compilation, ownedAssemblies), warnings, options.Config?.Responses?.ProblemDiscriminator);
 
         // Last pass: no reference may point at a type without a definition (#45, ADR 0021).
         model = DanglingReferences.Repair(

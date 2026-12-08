@@ -72,6 +72,7 @@
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\EmptyBadRequestBackends.cs" Link="Integration\Backends\EmptyBadRequestBackends.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\MvcBadRequestBackends.cs" Link="Integration\Backends\MvcBadRequestBackends.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\ProblemSubclassBackends.cs" Link="Integration\Backends\ProblemSubclassBackends.cs" />
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\ProblemPairBackends.cs" Link="Integration\Backends\ProblemPairBackends.cs" />
     <!-- The requests both clients are held to; not part of the backend, so not embedded. -->
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectCases.cs" Link="Integration\Backends\QueryObjectCases.cs" />
   </ItemGroup>

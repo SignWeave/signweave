@@ -37,6 +37,29 @@ internal static class FrameworkProblems
         };
     }
 
+    /// <summary>
+    /// The framework's <c>ProblemDetails</c> of an error arm whose bodies are it and a validation
+    /// problem, which no client tells apart (no forms, <c>SW2038</c>, #358); null for any other arm.
+    /// The validation problem derives from it, and its <c>errors</c> arrive in the extension data
+    /// of <c>ProblemDetails</c>, so the arm is read as that type and not as a <c>JsonElement</c>.
+    /// </summary>
+    public static NamedTypeRef? UntoldPairBase(RestResponse response)
+    {
+        if (response.Forms is not null || response.StatusCode is < 400 or > 599
+            || response.BodyTypes is not [NamedTypeRef { TypeArguments.Count: 0 } first, NamedTypeRef { TypeArguments.Count: 0 } second])
+        {
+            return null;
+        }
+        return first.Target.Value == ProblemDetails && IsValidationProblem(second) ? first
+            : second.Target.Value == ProblemDetails && IsValidationProblem(first) ? second
+            : null;
+
+        static bool IsValidationProblem(NamedTypeRef type)
+            => Ids.Contains(type.Target.Value) && type.Target.Value != ProblemDetails;
+    }
+
+    private const string ProblemDetails = "Microsoft.AspNetCore.Mvc.ProblemDetails";
+
     private static bool IsOmittedReference(FieldShape field, Model model)
         => field.MayBeOmittedByServer && !field.IsRequired && !field.IsNullable && !UrlValue.IsValueType(field.Type, model);
 }

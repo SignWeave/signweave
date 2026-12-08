@@ -1,3 +1,5 @@
+using YamlDotNet.RepresentationModel;
+
 namespace SignWeave.Config;
 
 /// <summary>
@@ -44,6 +46,14 @@ public sealed record ResponsesConfig
     /// </summary>
     public string? InvalidModelState { get; init; }
 
+    /// <summary>
+    /// A member the backend writes into the framework's problems, whose value says whether a
+    /// problem is a validation problem (#358). Null (the key is absent): an arm that has the
+    /// framework's plain <c>ProblemDetails</c> next to a validation problem cannot be told apart,
+    /// and warning <c>SW2038</c> says so. SignWeave cannot read such a member from the source.
+    /// </summary>
+    public ProblemDiscriminatorConfig? ProblemDiscriminator { get; init; }
+
     /// <summary><see cref="InvalidModelState"/> as a value, or null when unset. Throws <see cref="ConfigException"/> for an unknown value.</summary>
     public InvalidModelStateResponse? ResolveInvalidModelState()
         => Resolve<InvalidModelStateResponse>(InvalidModelState, "invalidModelState", "validation, all, none");
@@ -83,6 +93,73 @@ public sealed record GlobalResponseConfig
 
     /// <summary>Whether a status can be a global arm: an error status, 400 to 599.</summary>
     public static bool IsErrorStatus(int status) => status is >= 400 and <= 599;
+}
+
+/// <summary>
+/// <c>responses.problemDiscriminator</c> (#358): the member the backend writes into the framework's
+/// <c>ProblemDetails</c>, <c>HttpValidationProblemDetails</c> and <c>ValidationProblemDetails</c>,
+/// and its values, by which a client tells a plain problem from a validation problem in one arm.
+/// </summary>
+public sealed record ProblemDiscriminatorConfig
+{
+    /// <summary>The member's wire name, e.g. <c>$type</c>. Compared whatever its case, as System.Text.Json reads it.</summary>
+    public string? Property { get; init; }
+
+    /// <summary>The value the backend writes into a plain <c>ProblemDetails</c>.</summary>
+    public string? Problem { get; init; }
+
+    /// <summary>The values the backend writes into a validation problem, one of them per answer.</summary>
+    public List<string>? Validation { get; init; }
+
+    /// <summary>
+    /// Refuses the shapes the deserializer would refuse without naming the key: the key itself
+    /// not a mapping, <c>property</c> or <c>problem</c> not a single value, <c>validation</c> not
+    /// a list of single values. An empty key (<c>problemDiscriminator:</c>) reads as absent.
+    /// </summary>
+    internal static void CheckShape(YamlMappingNode root)
+    {
+        const string Path = "responses.problemDiscriminator";
+        if (Child(root, "responses") is not YamlMappingNode responses || Child(responses, "problemDiscriminator") is not { } node)
+            return;
+        if (node is YamlScalarNode { Value: null or "" or "~" or "null" })
+            return;
+        if (node is not YamlMappingNode entry)
+            throw new ConfigException($"{Path} is a mapping with 'property', 'problem' and 'validation', e.g. property: $type, problem: problem, validation: [validation].");
+        foreach (var name in (string[])["property", "problem"])
+        {
+            if (Child(entry, name) is { } value and not YamlScalarNode)
+                throw new ConfigException($"{Path}.{name} is a single value, not a list or a mapping.");
+        }
+        if (Child(entry, "validation") is { } values
+            && (values is not YamlSequenceNode sequence || sequence.Children.Any(v => v is not YamlScalarNode)))
+        {
+            throw new ConfigException($"{Path}.validation is a list of values, e.g. [validation]; write a single value as a list of one.");
+        }
+
+        static YamlNode? Child(YamlMappingNode mapping, string key)
+            => mapping.Children.FirstOrDefault(c => c.Key is YamlScalarNode { Value: { } k } && k == key).Value;
+    }
+
+    /// <summary>
+    /// Checks the entry: a member name, a value for the plain problem, at least one for the
+    /// validation problems, none empty, and no value for both. Throws <see cref="ConfigException"/>.
+    /// </summary>
+    internal void Validate()
+    {
+        const string Path = "responses.problemDiscriminator";
+        if (string.IsNullOrWhiteSpace(Property))
+            throw new ConfigException($"{Path} needs a 'property': the name of the member the backend writes into its problems, e.g. $type.");
+        if (string.IsNullOrWhiteSpace(Problem))
+            throw new ConfigException($"{Path} needs a 'problem': the value of '{Property}' in a plain ProblemDetails, e.g. problem.");
+        if (Validation is not { Count: > 0 })
+            throw new ConfigException($"{Path} needs at least one value in 'validation': the value of '{Property}' in a validation problem, e.g. [validation].");
+        if (Validation.Any(string.IsNullOrWhiteSpace))
+            throw new ConfigException($"{Path}.validation has an empty value; every value is one the backend writes.");
+        if (Validation.Contains(Problem, StringComparer.Ordinal))
+            throw new ConfigException($"{Path}: '{Problem}' is the value of 'problem' and of 'validation'; a value says one kind of problem.");
+        if (Validation.GroupBy(v => v, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is { } twice)
+            throw new ConfigException($"{Path}.validation lists '{twice.Key}' twice.");
+    }
 }
 
 /// <summary>What the server writes into an error response without a body (<c>responses.emptyErrorBody</c>).</summary>

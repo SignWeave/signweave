@@ -127,4 +127,68 @@ public sealed class ResponsesConfigTests
         Assert.Contains(key, error.Message);
         Assert.Contains(expected, error.Message);
     }
+
+    [Fact]
+    public void The_Problem_Discriminator_Names_A_Member_And_Its_Values()
+    {
+        var config = ConfigLoader.Parse("""
+            responses:
+              problemDiscriminator:
+                property: "$type"
+                problem: problem
+                validation: [validation, httpValidation]
+            """);
+
+        var discriminator = config.Responses!.ProblemDiscriminator!;
+        Assert.Equal("$type", discriminator.Property);
+        Assert.Equal("problem", discriminator.Problem);
+        Assert.Equal(["validation", "httpValidation"], discriminator.Validation);
+        Assert.Empty(config.Diagnostics);
+        Assert.Null(ConfigLoader.Parse("responses: {}").Responses!.ProblemDiscriminator);
+    }
+
+    [Theory]
+    [InlineData("problem: problem\n    validation: [validation]", "needs a 'property'")]
+    [InlineData("property: \"  \"\n    problem: problem\n    validation: [validation]", "needs a 'property'")]
+    [InlineData("property: $type\n    validation: [validation]", "needs a 'problem'")]
+    [InlineData("property: $type\n    problem: problem", "needs at least one value in 'validation'")]
+    [InlineData("property: $type\n    problem: problem\n    validation: []", "needs at least one value in 'validation'")]
+    [InlineData("property: $type\n    problem: problem\n    validation: [validation, \"\"]", "has an empty value")]
+    [InlineData("property: $type\n    problem: problem\n    validation: [problem]", "'problem' is the value of 'problem' and of 'validation'")]
+    [InlineData("property: $type\n    problem: problem\n    validation: [validation, validation]", "lists 'validation' twice")]
+    public void A_Problem_Discriminator_That_Cannot_Tell_The_Problems_Apart_Fails_The_Load(string entry, string expected)
+    {
+        var error = Assert.Throws<ConfigException>(() => ConfigLoader.Parse("responses:\n  problemDiscriminator:\n    " + entry));
+
+        Assert.Contains("responses.problemDiscriminator", error.Message);
+        Assert.Contains(expected, error.Message);
+    }
+
+    [Theory]
+    // Shapes the deserializer refuses without naming the key.
+    [InlineData("  problemDiscriminator: $type", "responses.problemDiscriminator is a mapping")]
+    [InlineData("  problemDiscriminator:\n    property: $type\n    problem: problem\n    validation: v", "responses.problemDiscriminator.validation is a list")]
+    [InlineData("  problemDiscriminator:\n    property: $type\n    problem: [p, q]\n    validation: [v]", "responses.problemDiscriminator.problem is a single value")]
+    [InlineData("  problemDiscriminator:\n    property: [a]\n    problem: p\n    validation: [v]", "responses.problemDiscriminator.property is a single value")]
+    [InlineData("  problemDiscriminator:\n    property: $type\n    problem: p\n    validation: [[v]]", "responses.problemDiscriminator.validation is a list")]
+    public void A_Problem_Discriminator_Of_Another_Shape_Fails_The_Load_With_The_Key(string entry, string expected)
+    {
+        var error = Assert.Throws<ConfigException>(() => ConfigLoader.Parse("responses:\n" + entry));
+
+        Assert.Contains(expected, error.Message);
+    }
+
+    [Fact]
+    public void An_Empty_Problem_Discriminator_Is_Absent()
+        => Assert.Null(ConfigLoader.Parse("responses:\n  problemDiscriminator:\n").Responses?.ProblemDiscriminator);
+
+    [Fact]
+    public void An_Unknown_Key_Of_The_Problem_Discriminator_Is_Reported_With_Its_Path()
+    {
+        var config = ConfigLoader.Parse("responses:\n  problemDiscriminator:\n    property: $type\n    problem: problem\n    validation: [validation]\n    member: kind");
+
+        var warning = Assert.Single(config.Diagnostics);
+        Assert.Equal("SW5001", warning.Code);
+        Assert.Equal("responses.problemDiscriminator.member", warning.Subject);
+    }
 }

@@ -70,7 +70,10 @@ public static class ConfigLoader
         var stream = new YamlStream();
         stream.Load(new StringReader(yaml));
         if (stream.Documents.Count > 0 && stream.Documents[0].RootNode is YamlMappingNode root)
+        {
             OperationsConfig.CheckShape(root);
+            ProblemDiscriminatorConfig.CheckShape(root);
+        }
     }
 
     private static void ValidateTargets(SignWeaveConfig config)
@@ -172,6 +175,8 @@ public static class ConfigLoader
         config.Responses?.ResolveInvalidModelState();
         config.Responses?.ResolveFallbackAuthorization();
         config.Responses?.ResolveControllerAuthorization();
+        // A key without entries (problemDiscriminator:) reads as null, as if absent.
+        config.Responses?.ProblemDiscriminator?.Validate();
 
         var seen = new HashSet<int>();
         var entries = config.Responses?.Global ?? [];

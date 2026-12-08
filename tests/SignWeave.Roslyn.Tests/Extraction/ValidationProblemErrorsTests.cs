@@ -333,7 +333,9 @@ public sealed class ValidationProblemErrorsTests
         var result = Extract("", Marked, config: "responses:\n  emptyErrorBody: problemDetails\n");
 
         Assert.Equal("ProblemDetails|HttpValidationProblemDetails?", Arm(result, "Mark", 400));
-        Assert.Equal(["Lanterns.Mark"], Warned(result, "SW2004"));
+        // The pair is named once for the run (#358), not with SW2004 for the operation.
+        Assert.Empty(Warned(result, "SW2004"));
+        Assert.Equal(["responses.problemDiscriminator"], Warned(result, "SW2038"));
         Assert.Equal("required", Errors(result, "HttpValidationProblemDetails"));
     }
 

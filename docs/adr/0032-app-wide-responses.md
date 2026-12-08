@@ -338,3 +338,16 @@ Consequences:
 
 - **Breaking** for a backend with status code pages and such an operation: the arm is split by `kind` (one member per form in .NET) or becomes a union with `SW2004`. Every other backend generates byte-identical output; the sample backends and the documentation's backends have no such operation.
 - **No IR change.** The arm is an ordinary `RestResponse` with several bodies.
+
+## Addendum (2026-12-08): a global `ProblemDetails` next to the validation arm (#358)
+
+Section 5a merges a global 400 with the validation arm, and ADR 0035 (section 4) kept an arm whose body is of the `ProblemDetails` family as declared. The two met in a backend that declares the framework's `ProblemDetails` for 400 for the whole API, because a middleware answers some requests with one: the global arm came first, ADR 0035 found a `ProblemDetails` and kept it, and model validation's `ValidationProblemDetails` was never generated. The client read its `errors` as an extension member, and nothing said so. Where an annotation of the validation problem stood next to the global `ProblemDetails` (an upload with `[ProducesResponseType<HttpValidationProblemDetails>(400, "application/problem+json")]`), the two were joined (addendum of 2026-11-30) and reported as `SW2004`, which no change of the backend's types could end.
+
+**Decision:** a `ProblemDetails` that is declared as such for 400 (by section 1 or 2, an annotation, a convention or a result type that names it) no longer stands for model validation's answer. The arm has both, the plain problem and the validation problem: the pair of ADR 0038, addendum of 2026-12-08, which a client cannot tell apart by the evidence of ADR 0038, and which it reads untold unless `responses.problemDiscriminator` declares a member that tells them apart.
+
+- **What still stands for both** is a `ProblemDetails` nobody typed: `[ProducesResponseType(400)]` and a global filter without a type, `DefaultApiConventions`, MVC's `BadRequestResult`. That is the framework's own reading of such a declaration (ADR 0019), and ApiExplorer lists it so.
+- **A validation problem the action declares** (`ValidationProblem`, `[ProducesResponseType<ValidationProblemDetails>(400)]`) still stays as declared: it is the framework's answer.
+- **`SW2004` is not reported for the pair alone.** One warning per target, `SW2038`, says how many operations have it, under the key that ends it. The upload above loses its `SW2004` and counts toward `SW2038`.
+- **No IR change.** The arm has two bodies, as every merged arm; with the key it has forms (ADR 0038).
+
+**Consequences:** breaking for a backend with a global `ProblemDetails` for 400 (or a global filter with that type) and operations with the validation arm: the arm is a union in TypeScript and `ProblemDetails` in .NET, where it was `ProblemDetails` alone, with `SW2038`. Backends without such a declaration generate byte-identical output.

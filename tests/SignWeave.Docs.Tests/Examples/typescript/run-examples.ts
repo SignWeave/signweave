@@ -1,6 +1,6 @@
 // Runs every example of this folder against the example backends (DocsExamplesTests). Not shown
 // in the documentation.
-import { backendUrl, csrfBackendUrl, csrfWithoutHubsBackendUrl } from "./backend-url";
+import { backendUrl, csrfBackendUrl, csrfWithoutHubsBackendUrl, lighthouseBackendUrl } from "./backend-url";
 import { createAntiforgeryClient, createAuthenticatedClients, createCookieSessionClient, createCookieSessionClientWithHub, createNotebookClients, signIn } from "./auth";
 import { createNotebookClient } from "./generated/client";
 import { afterSignIn, createClient, showStatusOnce, watchNotesShared, type SessionStore } from "./entry";
@@ -12,6 +12,7 @@ import type { Note, Session } from "./generated/schema";
 import { watchNotes } from "./hub";
 import { ApiError, ok, type HttpAdapter } from "./generated/runtime/http-adapter";
 import { createLibraryAdapter, reportingRefusals, sendingTheToken, type HttpLibrary } from "./own-adapter";
+import { renameLantern } from "./problems";
 import { yellowNotes } from "./query";
 import { addNote, describeUnexpected, findNote, listWithTimeout, noteOrNothing, noteTitle, reportTitle, titleOrReason } from "./responses";
 
@@ -213,6 +214,13 @@ async function main(): Promise<void> {
     // A global arm.
     expect((await reportTitle(backendUrl, 1)) === "Report 1", "the 200 arm next to a global arm");
     expect((await reportTitle(backendUrl, 13)) === "Failed: Report 13 cannot be built.", "the global arm");
+
+    // A plain problem or a validation problem, told apart by the member the backend writes.
+    expect((await renameLantern(lighthouseBackendUrl, 1, "Harbour")) === "Harbour", "the 200 arm next to the pair");
+    const validation = await renameLantern(lighthouseBackendUrl, 1, null as unknown as string);
+    expect(validation.includes("required"), `the validation problem: ${validation}`);
+    const plain = await renameLantern(lighthouseBackendUrl, 0, "Harbour");
+    expect(plain === "Lantern 0 cannot be renamed.", `the plain problem: ${plain}`);
 
     // A hub.
     const hubSession = await signIn(sessions, "ann", "secret");

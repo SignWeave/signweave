@@ -236,11 +236,13 @@ public sealed class ValidationArmTests
     // ── What the action declares itself ──
 
     [Theory]
-    // A body of the ProblemDetails family describes the framework's response as well: it wins.
+    // A validation problem, or the framework's problem of an annotation without a type,
+    // describes the framework's response as well: it wins.
     [InlineData("[HttpPost] public Results<Ok<Item>, ValidationProblem> Run(Item item) => default!;", "400:HttpValidationProblemDetails")]
-    [InlineData("[HttpPost] public Results<Ok<Item>, BadRequest<ProblemDetails>> Run(Item item) => default!;", "400:ProblemDetails")]
     [InlineData("[HttpPost] public Results<Ok<Item>, BadRequest<ValidationProblemDetails>> Run(Item item) => default!;", "400:ValidationProblemDetails")]
     [InlineData("[HttpPost, ProducesResponseType(400)] public ActionResult<Item> Run(Item item) => default!;", "400:ProblemDetails")]
+    // A plain ProblemDetails the action declares is the other answer (#358): both, untold (SW2038, not SW2004).
+    [InlineData("[HttpPost] public Results<Ok<Item>, BadRequest<ProblemDetails>> Run(Item item) => default!;", "400:ProblemDetails|ValidationProblemDetails")]
     // No body: the status is shared with the framework's response.
     [InlineData("[HttpPost] public Results<Ok<Item>, BadRequest> Run(Item item) => default!;", "400:ValidationProblemDetails?")]
     // Another body: the server answers 400 with either, so the arm has both.

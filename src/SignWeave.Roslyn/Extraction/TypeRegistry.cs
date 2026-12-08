@@ -54,6 +54,14 @@ internal sealed class TypeRegistry
     /// </summary>
     public HashSet<TypeRef> ProblemMembersMissing { get; } = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>
+    /// The references to the default error body of an error status declared without a type
+    /// (<c>[ProducesResponseType(400)]</c>, a global filter or a convention without one; ADR 0019):
+    /// the framework's problem, which covers the validation problem of model validation as well, so
+    /// <see cref="ValidationArms"/> keeps such an arm as declared (#358). By reference, as <see cref="ProblemJson"/>.
+    /// </summary>
+    public HashSet<TypeRef> UntypedErrorBodies { get; } = new(ReferenceEqualityComparer.Instance);
+
     private readonly Dictionary<string, TypeId> _idsByDisplayName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TypeDefinition> _definitionsById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, INamedTypeSymbol> _symbolsById = new(StringComparer.Ordinal);

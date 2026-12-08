@@ -323,9 +323,9 @@ public sealed class OwnResultMetadataTests
             Target = "typescript",
         }).Model.Rest.Single().Operations;
 
-        // The ProblemDetails of the action describes the framework's ValidationProblemDetails as
-        // well (ADR 0035); another type gets the validation body next to it.
-        Assert.Equal("200:Lantern 400:ProblemDetails", Arms(operations.Single(o => o.Name == "Retitle")));
+        // The ProblemDetails the action declares is one answer and model validation's
+        // ValidationProblemDetails the other (#358); another type gets the validation body next to it as well.
+        Assert.Equal("200:Lantern 400:ProblemDetails|ValidationProblemDetails", Arms(operations.Single(o => o.Name == "Retitle")));
         Assert.Equal("200:Lantern 400:ShortageProblem|ValidationProblemDetails", Arms(operations.Single(o => o.Name == "Reshape")));
     }
 

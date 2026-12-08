@@ -32,6 +32,7 @@
          embedded so the clients are generated from the same source. -->
     <EmbeddedResource Include="Backend\Notebook.cs" LogicalName="Notebook.cs" />
     <EmbeddedResource Include="Backend\Reporting.cs" LogicalName="Reporting.cs" />
+    <EmbeddedResource Include="Backend\Lighthouse.cs" LogicalName="Lighthouse.cs" />
     <!-- The examples themselves are written against the generated clients, so they are not part
          of this project: DocsExamplesTests compiles and runs them with those clients. -->
     <Compile Remove="Examples\**" />

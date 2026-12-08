@@ -3,6 +3,8 @@ using Notebook.Client;
 using Notebook.Client.Contracts;
 using Notebook.Client.Rest;
 using Notebook.Client.Options;
+using Lighthouse.Client;
+using Lighthouse.Client.Options;
 using Reporting.Client;
 using Reporting.Client.Options;
 
@@ -14,7 +16,7 @@ namespace DocsExamples;
 /// </summary>
 public static class RunExamples
 {
-    public static async Task<string> RunAsync(Uri backend, Uri csrfBackend)
+    public static async Task<string> RunAsync(Uri backend, Uri csrfBackend, Uri lighthouseBackend)
     {
         // Getting started: with dependency injection, and without.
         await using var services = Setup.AddNotebook(new ServiceCollection(), backend).BuildServiceProvider();
@@ -97,6 +99,19 @@ public static class RunExamples
         await using var reporting = new ReportingClient(new ReportingClientOptions { BaseAddress = backend });
         Expect(await Responses.ReportTitleAsync(reporting, 1) == "Report 1", "the 200 arm next to a global arm");
         Expect(await Responses.ReportTitleAsync(reporting, 13) == "Failed: Report 13 cannot be built.", "the global arm");
+
+        // A plain problem or a validation problem, told apart by the member the backend writes.
+        await using var lighthouse = new LighthouseClient(new LighthouseClientOptions { BaseAddress = lighthouseBackend });
+        Expect(await Problems.RenameLanternAsync(lighthouse, 1, "Harbour") == "Harbour", "the 200 arm next to the pair");
+        var validation = await Problems.RenameLanternAsync(lighthouse, 1, null!);
+        Expect(validation.Contains("required", StringComparison.Ordinal), $"the validation problem: {validation}");
+        var plain = await Problems.RenameLanternAsync(lighthouse, 0, "Harbour");
+        Expect(plain == "Lantern 0 cannot be renamed.", $"the plain problem: {plain}");
+        // Without the key: the errors of a validation problem read from the extension data.
+        var untold = System.Text.Json.JsonSerializer.Deserialize<Lighthouse.Client.Contracts.ProblemDetails>("""{"title":"Invalid","errors":{"name":["The Name field is required."]}}""");
+        Expect(Problems.ErrorsOf(untold) is { } untoldErrors && untoldErrors["name"] is ["The Name field is required."], "the errors of an untold validation problem");
+        Expect(Problems.ErrorsOf(new Lighthouse.Client.Contracts.ProblemDetails(null, "Refused", 400, null, null)) is null, "a plain problem without extensions");
+        Expect(Problems.ErrorsOf(null) is null, "no body");
 
         // A hub.
         var changed = new TaskCompletionSource<Note>(TaskCreationOptions.RunContinuationsAsynchronously);

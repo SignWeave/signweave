@@ -29,7 +29,7 @@ public sealed class OwnResultMetadataRoundTripTests
             else console.log("RESULT " + JSON.stringify(short));
             console.log("RESULT " + JSON.stringify(await lanterns.allot(1, { units: 1 })));
             console.log("RESULT " + JSON.stringify(await lanterns.allotOk(1, { units: 1 })));
-            // The type's 400 and the 400 of model validation: both are the ProblemDetails arm.
+            // The type's 400 and the 400 of model validation: both arrive in the 400 arm, ProblemDetails | ValidationProblemDetails (#358).
             const own = await lanterns.retitle(1, { name: "" });
             if (!own.unexpected && own.status === 400) console.log("RESULT " + JSON.stringify({ status: own.status, detail: own.body?.detail }));
             else console.log("RESULT " + JSON.stringify(own));
@@ -88,7 +88,7 @@ public sealed class OwnResultMetadataRoundTripTests
         Assert.Contains("    allotPartial" + Allot, restClient, StringComparison.Ordinal);
         Assert.Contains("    allotNested(id: number, body: AllotRequest, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<400, ValidationProblemDetails> | ApiResponseOptionalBody<404, ProblemDetails> | ApiResponseOptionalBody<422, ShortageProblem> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
         Assert.Contains("    allot(id: number, body: AllotRequest, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<400, ValidationProblemDetails> | ApiResponseWithKind<422, \"ShortageProblem\", ShortageProblem> | ApiResponseWithKind<422, \"Refusal\", Refusal> | ApiResponseWithoutKind<422> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
-        Assert.Contains("    retitle(id: number, body: LanternDraft, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<400, ProblemDetails> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
+        Assert.Contains("    retitle(id: number, body: LanternDraft, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<400, ProblemDetails | ValidationProblemDetails> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
         Assert.Contains("export interface ShortageProblem {", schema, StringComparison.Ordinal);
         Assert.Contains("export type ShortageKind = \"Gone\" | \"Discontinued\";", schema, StringComparison.Ordinal);
     }

@@ -357,14 +357,21 @@ internal static class ResponseAnnotations
             if (attribute.AttributeClass?.ToDisplayString() == ProducesErrorResponseType
                 && attribute.ConstructorArguments is [{ Value: ITypeSymbol errorType }])
             {
-                return TypeRefBuilder.BuildJson(errorType, registry);
+                return Untyped(TypeRefBuilder.BuildJson(errorType, registry));
             }
         }
 
         var isApiController = ClassChain(controller).Cast<ISymbol>().Append(controller.ContainingAssembly)
             .SelectMany(s => s.GetAttributes())
             .Any(a => a.AttributeClass?.ToDisplayString() == ApiController);
-        return isApiController ? registry.Problem(new NamedTypeRef { Target = ProblemDetailsId }) : null;
+        return isApiController ? Untyped(registry.Problem(new NamedTypeRef { Target = ProblemDetailsId })) : null;
+
+        // Noted, so that the validation arm does not join it (#358).
+        TypeRef Untyped(TypeRef body)
+        {
+            registry.UntypedErrorBodies.Add(body);
+            return body;
+        }
     }
 
     private static IEnumerable<INamedTypeSymbol> ClassChain(INamedTypeSymbol controller)

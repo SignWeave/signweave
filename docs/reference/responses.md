@@ -461,8 +461,9 @@ In .NET the result has the case `BadRequest(ValidationProblemDetails? Value)`. `
 - **The arm adds a `BadRequest` case to the result.** `EnsureSuccess()` throws an `ApiException` for it, like for any arm that is not the success.
 - **Another arm for 400 shares the status:**
   - an arm of the action without a body (`BadRequest`): one arm, whose `ValidationProblemDetails` body is optional. With [status code pages that write ProblemDetails](#empty-errors-filled-by-status-code-pages) the empty answer arrives in it as a problem without `errors`, so `errors` of `ValidationProblemDetails` (and of its base) is optional in such a backend ([below](#an-empty-400-next-to-it));
-  - an arm of the action with a `ProblemDetails` body (`ValidationProblem`, `BadRequest<ProblemDetails>`, `[ProducesResponseType(400)]`): it stays as declared, since it describes the framework's response as well;
-  - an arm of the action with another body (`BadRequest<string>`, `[ProducesResponseType(typeof(ErrorInfo), 400)]`), a [global arm](#one-error-body-for-the-whole-api) for 400, or the two joined: the server answers with any of them, so the arm has each as a form, which a client tells apart where it can ([An arm with several bodies](#an-arm-with-several-bodies)).
+  - an arm of the action with a validation problem (`ValidationProblem`, `[ProducesResponseType<ValidationProblemDetails>(400)]`), or with a `ProblemDetails` the framework stands for (`[ProducesResponseType(400)]` without a type, `DefaultApiConventions`, MVC's `BadRequestResult`): it stays as declared, since it describes the framework's response as well;
+  - an arm with a `ProblemDetails` that is declared as such (`BadRequest<ProblemDetails>`, `[ProducesResponseType<ProblemDetails>(400)]`, a global `ProblemDetails` for 400): the server answers with that or with model validation's problem, which nothing tells apart, so the arm has both, untold, with `SW2038` ([A plain problem or a validation problem](#a-plain-problem-or-a-validation-problem));
+  - an arm of the action with another body (`BadRequest<string>`, `[ProducesResponseType(typeof(ErrorInfo), 400)]`), a [global arm](#one-error-body-for-the-whole-api) for 400 of another type, or the two joined: the server answers with any of them, so the arm has each as a form, which a client tells apart where it can ([An arm with several bodies](#an-arm-with-several-bodies)).
 - **A `BadRequest()` or a `Problem(statusCode: 400)` in the action's code** gives no arm of its own: its answer, a problem without `errors`, arrives in this arm. Where the action's return statements show it, `errors` is optional ([below](#badrequest-and-problem-of-mvc)).
 - **`SuppressModelStateInvalidFilter = true`** is detected wherever `ApiBehaviorOptions` is configured (`ConfigureApiBehaviorOptions`, `Configure<ApiBehaviorOptions>`, `AddOptions<ApiBehaviorOptions>().Configure`, an `IConfigureOptions<ApiBehaviorOptions>` class; with a lambda or a method group): no arm.
 - **`InvalidModelStateResponseFactory`** replaces the response with one SignWeave cannot read: no arm is derived, and warning `SW2009` asks for the key below. Declare what the factory writes as a [global arm](#one-error-body-for-the-whole-api). The same warning is reported when the options are configured by code that cannot be read.
@@ -495,7 +496,7 @@ Both arrive in the one 400 arm, typed `ValidationProblemDetails`, optional. Wher
 - **`SuppressModelStateInvalidFilter`, a factory of the backend's own, no `[ApiController]`:** no validation arm, so nothing changes.
 - **One member for both types,** as [below](#validation-problems-under-addproblemdetails): the hierarchy of the framework stays, and code that treats a `ValidationProblemDetails` as an `HttpValidationProblemDetails` keeps working.
 - **`BadRequestResult` as the return type** has the arm `ProblemDetails`, which covers both answers.
-- **An annotation of `ValidationProblemDetails` or `HttpValidationProblemDetails`** for 400 next to the empty `BadRequest` is a body of the action: the pages' problem is a form of its own next to it, which cannot be told apart from it, so the arm is a union with `SW2004` ([Empty errors filled by status code pages](#empty-errors-filled-by-status-code-pages)). Nothing arrives under a required `errors` there, and this rule leaves the member as it is.
+- **An annotation of `ValidationProblemDetails` or `HttpValidationProblemDetails`** for 400 next to the empty `BadRequest` is a body of the action: the pages' problem is a form of its own next to it, which cannot be told apart from it, so the arm has both, untold, with `SW2038` ([A plain problem or a validation problem](#a-plain-problem-or-a-validation-problem)). Nothing arrives under a required `errors` there, and this rule leaves the member as it is.
 
 #### `BadRequest()` and `Problem()` of MVC
 
@@ -583,7 +584,7 @@ In .NET it is `HttpValidationProblemDetails(…, IReadOnlyDictionary<string, str
 - **Optional, also where it arrives:** a hub or another operation that uses either type gets it optional as well, and so does MVC's `ValidationProblemDetails`, which the automatic 400 and `ValidationProblem(ModelState)` send with it. Minimal API endpoints are not read ([features](../features.md)); one that answers with the type would keep its `errors`, but the type is shared.
 - **The order of the calls is not read:** where `AddProblemDetails()` is registered before `AddControllers()` the errors arrive, the member is optional all the same, and `SW2029` is reported there too; accept it in a baseline.
 - **Next to an empty `BadRequest`** with status code pages (`Results<Ok<Lantern>, BadRequest, ValidationProblem>`): both answers arrive without `errors`, so the arm is `HttpValidationProblemDetails` alone, optional, without `SW2004` ([below](#empty-errors-filled-by-status-code-pages)).
-- **Next to another body of the status** (`responses.global`, an annotation), the forms stay: where the answer is written with `errors`, the member tells it apart, although the type has it optional. That is a validation problem the action writes as its value (`BadRequest<HttpValidationProblemDetails>`, a subclass of your own) and the one of model validation. The typed `ValidationProblem` is told apart by its content type. Not told apart: the typed `ValidationProblem` with `[ProducesResponseType<HttpValidationProblemDetails>(400)]` as well; the annotation's declaration says nothing about the content type, the answer may lack `errors`, and the arm is a union with `SW2004`. Drop the annotation, which the return type already says.
+- **Next to another body of the status** (`responses.global`, an annotation), the forms stay: where the answer is written with `errors`, the member tells it apart, although the type has it optional. That is a validation problem the action writes as its value (`BadRequest<HttpValidationProblemDetails>`, a subclass of your own) and the one of model validation. The typed `ValidationProblem` is told apart by its content type. Not told apart: the typed `ValidationProblem` with `[ProducesResponseType<HttpValidationProblemDetails>(400)]` as well; the annotation's declaration says nothing about the content type, the answer may lack `errors`, and the arm is a union with `SW2004`. Drop the annotation, which the return type already says. Where the other body is the framework's plain `ProblemDetails`, nothing tells the two apart either: they are [a plain problem or a validation problem](#a-plain-problem-or-a-validation-problem), with `SW2038`.
 - **Each client by its own operations:** an action [excluded](configuration.md#filters-include-and-exclude) for one target makes the member optional only in the clients that have it.
 - **Backends without `AddProblemDetails()`,** and those whose actions do not return the typed `ValidationProblem`, keep `errors` required, unless an empty 400 next to model validation's makes it optional ([above](#an-empty-400-next-to-it)), or a `BadRequest()` of MVC ([above](#badrequest-and-problem-of-mvc)).
 - **To have the errors on the wire,** an action can return `ValidationProblem(ModelState)` of `ControllerBase` after `ModelState.AddModelError(…)`. The client works either way, also with the 400 without a body.
@@ -669,7 +670,7 @@ With `AddProblemDetails()` and `UseStatusCodePages()` the server writes a `Probl
   | the same, which the source says is written as `application/problem+json` (see [evidence 4](#an-arm-with-several-bodies)) | both, which the content type does not tell apart: warning `SW2004` | `body?: ProblemDetails \| DenialProblem` | `Unauthorized(JsonElement? Value)` |
   | `RefusalProblem : ProblemDetails` | both, which nothing tells apart: warning `SW2004` | `body?: ProblemDetails \| RefusalProblem` | `Unauthorized(JsonElement? Value)` |
   | `ValidationProblem` next to an empty `BadRequest` | both without `errors`, which are optional there ([above](#validation-problems-under-addproblemdetails)) | `body?: HttpValidationProblemDetails` | `BadRequest(HttpValidationProblemDetails? Value)` |
-  | the same where only the key `responses.emptyErrorBody: problemDetails` declares the pages, without `AddProblemDetails()` | both problem JSON, the validation problem with its `errors`, which nothing tells apart: warning `SW2004` | `body?: ProblemDetails \| HttpValidationProblemDetails` | `BadRequest(JsonElement? Value)` |
+  | the same where only the key `responses.emptyErrorBody: problemDetails` declares the pages, without `AddProblemDetails()` | both problem JSON, the validation problem with its `errors`, which nothing tells apart: warning `SW2038` ([A plain problem or a validation problem](#a-plain-problem-or-a-validation-problem)) | `body?: ProblemDetails \| HttpValidationProblemDetails` | `BadRequest(ProblemDetails? Value)` |
   | `object` | nothing to add: the body is read as it arrives | `body?: unknown` | `NotFound(object? Value)` |
   | any, without the two calls | the typed body, optional: the empty answer has no body or plain text | `body?: DenialProblem` | `Unauthorized(DenialProblem? Value)` |
 
@@ -768,6 +769,156 @@ public sealed record NotFound(ProblemDetails? ProblemDetails = null, ErrorInfo? 
 - **A success body that may be `null`** is split as well. The JSON `null`, an empty body and the 204 MVC answers for a null value are none of the forms: they arrive as the arm without a kind, `ApiResponseNullWithoutKind<200>` in TypeScript, the case with every member null in .NET. `ok()` gives the union of the forms' bodies and `null`, without the kind.
 - **A .NET result with several forms in its success arm has no `EnsureSuccess()`:** there is no one type it could return. Match on the arm and its members ([Taking a result apart](#taking-a-result-apart-net)).
 - **Not split, with `SW2004` and its reason:** an arm with a file among its bodies, which is read as a file.
+- **The framework's plain `ProblemDetails` next to a validation problem** is no union with `SW2004`: see [below](#a-plain-problem-or-a-validation-problem).
+
+## A plain problem or a validation problem
+
+An arm can have two of the framework's problems for one status: the plain `ProblemDetails` and a validation problem, `ValidationProblemDetails` or `HttpValidationProblemDetails` (#358). They meet where:
+
+- **model validation's 400** ([above](#400-from-model-validation)) stands next to a `ProblemDetails` that is declared for 400: by `responses.global` or a global filter (`ProducesResponseTypeAttribute<ProblemDetails>(400)`, [One error body for the whole API](#one-error-body-for-the-whole-api)), an annotation on the action or its controller, an API convention, or a result type that names it (`BadRequest<ProblemDetails>`, [a result type of your own](#a-result-type-of-your-own));
+- **an annotation of a validation problem** stands next to a global `ProblemDetails` of its status, or the action's results have both (`Results<Ok<Lantern>, BadRequest<ProblemDetails>, ValidationProblem>`);
+- **status code pages fill an empty answer** next to a validation problem, where `responses.emptyErrorBody: problemDetails` declares the pages without `AddProblemDetails()` ([Empty errors filled by status code pages](#empty-errors-filled-by-status-code-pages)).
+
+Nothing on the wire tells the two apart: the framework writes both as `application/problem+json`, and `ProblemDetails` keeps any member as extension data, so a validation problem is also a `ProblemDetails`, and `errors` is no evidence. The client hands out both in one arm, untold:
+
+<!-- illustration: an excerpt of generated types -->
+```ts
+create(body: SignalDraft): Promise<ApiResponse<201, Signal> | ApiResponseOptionalBody<400, ProblemDetails | ValidationProblemDetails> | UnexpectedResponse>;
+```
+
+In .NET the case is `BadRequest(ProblemDetails? Value)`: `ProblemDetails`, the base of both, which reads either. The `errors` of a validation problem are an entry of `Value.Extensions`, a `JsonElement`, where they arrived; a plain problem has no such entry, and `Extensions` is null where it has no extension member at all:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Problems.cs#untold-errors -->
+```csharp
+// Without the key the arm is BadRequest(ProblemDetails? Value): the errors of a validation
+// problem are an extension member. A plain problem has none, and may have no Extensions at all.
+public static IReadOnlyDictionary<string, string[]>? ErrorsOf(ProblemDetails? problem)
+    => problem?.Extensions?.TryGetValue("errors", out var errors) == true
+        && errors.ValueKind == System.Text.Json.JsonValueKind.Object
+            ? System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string[]>>(errors)
+            : null;
+```
+
+Warning `SW2038` says it, with the number of such operations and the first five: one line per target, not per operation, and one entry `SW2038 responses.problemDiscriminator` in a baseline accepts it for every target. `SW2004` is not reported for the pair alone.
+
+- **Not where the status is declared without a type** (`[ProducesResponseType(400)]`, a global filter without a type, `DefaultApiConventions`, MVC's `BadRequest()` behind `BadRequestResult`): the framework's `ProblemDetails` then stands for both, as before, without a warning.
+- **The rules for `errors` come first.** Where an empty answer next to model validation's 400 makes the arm `ValidationProblemDetails` alone ([An empty 400 next to it](#an-empty-400-next-to-it), #345), or `AddProblemDetails()` makes the typed `ValidationProblem` arrive without `errors` ([above](#validation-problems-under-addproblemdetails), #343), the arm has one body, and no pair. `SW2037` (#352) leaves model validation's 400 out, and an empty answer of MVC's (#351) is not flagged where the arm has a plain `ProblemDetails`, as before.
+- **A body of your own in the same arm** (`[ProducesResponseType<Denial>(400)]` next to a global `ProblemDetails` and model validation) makes it an arm with several bodies as before: the forms are told apart by the evidence where they can be, with `SW2004` where not, and `responses.problemDiscriminator` does not apply to it.
+
+### Telling them apart
+
+The backend can write a member into the framework's problems that says which one a problem is, and `signweave.yaml` declare it. Measured with ASP.NET Core 10 (`ProblemPairRoundTripTests`), a contract modifier does it for model validation's 400, a result of `HttpResults` (`TypedResults.BadRequest(problem)`, `TypedResults.Problem(…)`) and a middleware's problem (`IProblemDetailsService`, `WriteAsJsonAsync`), without `AddProblemDetails()` and with it registered before `AddControllers()` and status code pages:
+
+In a project of the Web SDK, whose implicit usings have `Microsoft.AspNetCore.Http` and `Microsoft.Extensions.DependencyInjection`, the class needs these `using` lines:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Lighthouse.cs#problem-kinds-usings -->
+```csharp
+using System.Text.Json.Serialization.Metadata;
+using Microsoft.AspNetCore.Mvc;
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Lighthouse.cs#problem-kinds -->
+```csharp
+public static class ProblemKinds
+{
+    public static void AddProblemKinds(IServiceCollection services)
+    {
+        // Both options: MVC writes model validation's problem with the first, a result of
+        // HttpResults and the problem writer of AddProblemDetails() with the second.
+        // PostConfigure runs after every Configure, so the modifier wraps the resolvers that
+        // AddProblemDetails() adds as well.
+        services.PostConfigure<Microsoft.AspNetCore.Mvc.JsonOptions>(options =>
+            options.JsonSerializerOptions.TypeInfoResolver = options.JsonSerializerOptions.TypeInfoResolver!.WithAddedModifier(Write));
+        services.PostConfigure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options =>
+            options.SerializerOptions.TypeInfoResolver = options.SerializerOptions.TypeInfoResolver!.WithAddedModifier(Write));
+    }
+
+    // "$type": "validation" for a validation problem, "problem" for the framework's other problems.
+    private static void Write(JsonTypeInfo type)
+    {
+        if (type.Type != typeof(ProblemDetails) && type.Type != typeof(HttpValidationProblemDetails) && type.Type != typeof(ValidationProblemDetails))
+            return;
+        var kind = type.CreateJsonPropertyInfo(typeof(string), "$type");
+        kind.Get = problem => problem is HttpValidationProblemDetails ? "validation" : "problem";
+        kind.Order = -100;   // first, as a discriminator is written
+        type.Properties.Add(kind);
+    }
+}
+```
+
+```yaml
+responses:
+  problemDiscriminator:
+    property: $type            # the member's wire name, compared whatever its case
+    problem: problem           # its value in a plain ProblemDetails
+    validation: [validation]   # its values in a validation problem
+```
+
+- **Both options:** MVC writes model validation's 400 with `Microsoft.AspNetCore.Mvc.JsonOptions`, a result of `HttpResults`, `WriteAsJsonAsync` and the problem writer of `AddProblemDetails()` with `Microsoft.AspNetCore.Http.Json.JsonOptions`. A modifier on one of them leaves the member out of the other's problems.
+- **`PostConfigure`:** `AddProblemDetails()` adds a resolver of its own for the problem types. A modifier added in `Configure` (or `AddJsonOptions`) before that call is not reached for those types; `PostConfigure` wraps the whole chain, whatever the order of the calls.
+- **Where `AddProblemDetails()` comes after `AddControllers()`,** a validation problem a controller action hands to the problem writer arrives as a plain problem without `errors` ([above](#validation-problems-under-addproblemdetails)), and so with `"$type": "problem"`: the member says what arrives.
+- **Not with polymorphism attributes:** `[JsonPolymorphic]` and `[JsonDerivedType]` cannot be put on the framework's types, and polymorphism options set for `ProblemDetails` in a resolver are not applied to model validation's 400, and made a problem of a subclass of your own answer 500. A member the contract adds is written by every serializer that uses the options.
+- **Warning `SW1004`:** SignWeave does not read contract modifiers, so it warns once for each of the two options (subject `serialization.rest`) that what the modifier changes is not in the client. It changes no member the client has. Both have the same subject, so one baseline entry, `SW1004 serialization.rest`, accepts them ([baseline](cli-and-msbuild.md)); it also accepts any other `SW1004` of the REST options.
+
+With the key, the arm is split by the member's values, as any arm with several bodies ([above](#an-arm-with-several-bodies)), and `SW2038` ends:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Lighthouse.cs#lanterns-controller -->
+```csharp
+[ApiController, Route("lanterns")]
+public sealed class LanternsController : ControllerBase
+{
+    // 400: model validation's problem for a draft without a name, or the action's own.
+    [HttpPut("{id:int}")]
+    public Results<Ok<Lantern>, BadRequest<ProblemDetails>> Rename(int id, LanternDraft draft)
+        => id == 0
+            ? TypedResults.BadRequest(new ProblemDetails { Title = "Lantern 0 cannot be renamed." })
+            : TypedResults.Ok(new Lantern(id, draft.Name));
+}
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/problems.ts#problem-kinds -->
+```ts
+export async function renameLantern(baseUrl: string, id: number, name: string): Promise<string> {
+    const lanterns = createLanternsClient(createHttpAdapter({ baseUrl }));
+    const result = await lanterns.rename(id, { name });
+
+    // Also a problem without "$type", or with a value the key does not list.
+    if (result.unexpected) return `HTTP ${result.status}`;
+    if (result.status === 200) return result.body.name;               // Lantern
+    if (result.kind === "ValidationProblemDetails") {
+        // "$type": "validation": the messages per field.
+        return Object.values(result.body.errors).flat().join(" ");
+    }
+    if (result.kind === "ProblemDetails") return result.body.title ?? "Refused";   // "$type": "problem"
+    return "Refused";                                                    // a 400 without a body
+}
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Problems.cs#problem-kinds -->
+```csharp
+public static async Task<string> RenameLanternAsync(ILighthouseClient client, int id, string name)
+    => await client.Rest.Lanterns.RenameAsync(id, new LanternDraft(name)) switch
+    {
+        LanternsRenameResult.Ok ok => ok.Value.Name,                                   // Lantern
+        // "$type": "validation": the messages per field.
+        LanternsRenameResult.BadRequest { ValidationProblemDetails: { } validation }
+            => string.Join(" ", validation.Errors.Values.SelectMany(messages => messages)),
+        // "$type": "problem".
+        LanternsRenameResult.BadRequest { ProblemDetails: { } problem } => problem.Title ?? "Refused",
+        LanternsRenameResult.BadRequest => "Refused",                                  // a 400 without a body
+        // Also a problem without "$type", or with a value the key does not list.
+        LanternsRenameResult.Unexpected unexpected => $"HTTP {unexpected.Status}",
+        _ => throw new InvalidOperationException(),
+    };
+```
+
+- **Each form has its test:** the validation problem takes a body whose member has one of the `validation` values, the plain problem one with the `problem` value. The values are compared exactly, the member's name whatever its case.
+- **A problem without the member,** or with a value the key does not list (a problem some other code writes, a proxy's answer), passes neither test and arrives in the catch-all arm, with its text and its JSON (`unexpected: true`, `Unexpected` in .NET). An empty answer is the arm without a body, as before.
+- **The key has to match the deployed backend.** Where the backend does not write the member, an older deployment or one with the modifier on only one of the two JSON options, every such 400 (or those of the other options) arrives in the catch-all arm: a `switch` on `BadRequest` no longer matches them, and nothing warns. Deploy the backend before the client that has the key.
+- **The values are JSON strings:** the backend writes them as strings, and a value that YAML reads as a number (`problem: 1`) is compared as the string `"1"`, which a JSON number never matches. Quote such a value in YAML and write it as a string.
+- **`errors` keeps what the other rules give it:** required, or optional where [`SW2029`](#validation-problems-under-addproblemdetails) or [an empty 400](#an-empty-400-next-to-it) make it so.
+- **Every arm with the pair** is split by the key, nothing else: an arm without the pair, and a backend without it, generate the same with the key as without it.
+- **The key is checked:** it is a mapping, `property` and `problem` are single values and may not be empty, `validation` is a list with at least one value, and no value may be empty, listed twice, or both the `problem` value and a `validation` one; the run stops with the key named ([Configuration](configuration.md)).
 
 ## One error body for the whole API
 
@@ -820,7 +971,7 @@ public static class Startup
   - **Which form arrived** is said where a client can tell: see [An arm with several bodies](#an-arm-with-several-bodies). A `ProblemDetails` the action returns in a typed result is written as `application/json`, like the global body, and an open type with extension data may have any member, so nothing tells those two apart.
   - **A text among the bodies** is read by the response's content type: JSON is parsed, so a JSON string is the string without its quotes, and any other content type is the text as it is. `BadRequest("…")` behind `ActionResult<T>` is `text/plain` unless the request accepts JSON only ([above](#a-string-response)).
   - An action under `[Authorize]` that answers 401 or 403 itself without a body (`UnauthorizedHttpResult`, `ForbidHttpResult`) shares the arm of the middleware's 401 or 403, which has the global body. An anonymous operation's own 401 or 403 stays as declared: the middleware never answers it with one.
-- **A global 400 next to the 400 of model validation is one arm with either body:** an operation whose request `[ApiController]` validates ([above](#400-from-model-validation)) answers 400 with the global type or with a `ValidationProblemDetails`. A client tells them apart where it can ([below](#an-arm-with-several-bodies)): by the `errors` the validation problem always has, where the global type is closed, or by its content type. Where the action declares a 400 of its own as well, the arm has all three bodies. Every other operation, and every operation of a backend that turns the validation response off or replaces it, has the global type alone.
+- **A global 400 next to the 400 of model validation is one arm with either body:** an operation whose request `[ApiController]` validates ([above](#400-from-model-validation)) answers 400 with the global type or with a `ValidationProblemDetails`. A client tells them apart where it can ([below](#an-arm-with-several-bodies)): by the `errors` the validation problem always has, where the global type is closed, or by its content type. **Where the global type is `ProblemDetails`** (a middleware that answers with the framework's problem), nothing tells the two apart: the arm has both, untold, with `SW2038`, and the backend can write a member that tells them apart ([A plain problem or a validation problem](#a-plain-problem-or-a-validation-problem)). Where the action declares a 400 of its own as well, the arm has all three bodies. Every other operation, and every operation of a backend that turns the validation response off or replaces it, has the global type alone.
 - **In .NET every operation then returns a result, never a bare value.** An operation that returned `Task<Order>` and threw on an error status returns a result with a 200 arm and the global arms. A global 401 or 403 alone does not have this effect. In TypeScript the global arms join the result, and `ok()` still gives the same body.
 - **Detected where it is written:** in the options lambda of `AddControllers`, `AddControllersWithViews`, `AddMvc`, `AddMvcOptions` or `Configure<MvcOptions>`, also in a helper method the lambda calls, with a constant status; `Filters.Insert` is read like `Filters.Add`. A filter SignWeave finds but cannot read is warning `SW2009`, for example one built elsewhere, or a subclass of the attribute that takes anything but a type and a status. Not followed, without a warning: a method group (`AddControllers(Configure)`) and a helper of a helper. A condition around the call is not evaluated: the filter counts as added.
 

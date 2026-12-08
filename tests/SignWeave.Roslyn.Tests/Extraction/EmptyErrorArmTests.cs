@@ -339,12 +339,14 @@ public sealed class EmptyErrorArmTests
     {
         // Pages declared by the config key, without AddProblemDetails(): the validation problem
         // arrives with its errors, the pages' problem without. Both are problem JSON, and a
-        // ProblemDetails may have any member (ADR 0038).
+        // ProblemDetails may have any member (ADR 0038). The pair is named once for the run
+        // (SW2038, #358), not per operation.
         var result = Extract("", "responses:\n  emptyErrorBody: problemDetails\n");
 
         Assert.Equal("ProblemDetails|HttpValidationProblemDetails?", Arm(result, "Ledger", "Check", 400));
         Assert.Null(Forms(result, "Ledger", "Check", 400));
-        Assert.Contains("Ledger.Check", Merged(result));
+        Assert.DoesNotContain("Ledger.Check", Merged(result));
+        Assert.Contains("Ledger.Check (400)", Assert.Single(result.Diagnostics, d => d.Code == "SW2038").Message);
     }
 
     [Fact]

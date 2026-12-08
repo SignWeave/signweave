@@ -1788,6 +1788,14 @@ internal static class RestClientEmitter
                         + "(the JSON null included), a <c>string</c> for text, a <c>FileResponse</c> for anything else, which the caller disposes; "
                         + "null where the response has none.</param>");
                 }
+                else if (FrameworkProblems.UntoldPairBase(resp) is not null)
+                {
+                    // The plain problem or a validation problem, which nothing tells apart (#358).
+                    var validation = resp.BodyTypes.OfType<NamedTypeRef>().Single(b => !b.Target.Value.EndsWith(".Mvc.ProblemDetails", StringComparison.Ordinal)).Target.Value;
+                    sb.AppendLine("    /// <param name=\"Value\">A <c>ProblemDetails</c> or a <c>" + validation[(validation.LastIndexOf('.') + 1)..] + "</c>, which nothing in the response tells apart "
+                        + "(SW2038): read as <c>ProblemDetails</c>, the base of both. The <c>errors</c> of a validation problem are in <c>Extensions[\"errors\"]</c>, "
+                        + "where it has them; responses.problemDiscriminator in signweave.yaml tells the two apart. Null where the response has no body.</param>");
+                }
                 sb.Append("    public sealed record ").Append(caseName).Append('(')
                   .Append(ArmValueType(resp, typeNames))
                   .Append(" Value) : ").Append(unionName).Append('(').Append(status).AppendLine(");");
@@ -1994,14 +2002,17 @@ internal static class RestClientEmitter
 
     /// <summary>
     /// The body's type. Several merged bodies (ADR 0017) have no common C# type, so they fall
-    /// back to <c>JsonElement</c>; the extractor has already warned about them.
+    /// back to <c>JsonElement</c>; the extractor has already warned about them. The framework's
+    /// <c>ProblemDetails</c> next to a validation problem is the base of both (#358).
     /// </summary>
     private static string BodyTypeExpression(RestResponse response, TypeNameResolver typeNames)
         => IsBinary(response) ? "FileResponse"
             : ReadsUntyped(response) ? "object"
             : response.BodyTypes.Count == 1
                 ? CSharpTypeRenderer.Render(response.BodyTypes[0], typeNames)
-                : "global::System.Text.Json.JsonElement";
+                : FrameworkProblems.UntoldPairBase(response) is { } problem
+                    ? CSharpTypeRenderer.Render(problem, typeNames)
+                    : "global::System.Text.Json.JsonElement";
 
     /// <summary>A file arm (ADR 0026); a status that merged a file with other bodies is read as a file too.</summary>
     private static bool IsBinary(RestResponse response) => response.BodyTypes.Any(t => t is BinaryRef);
@@ -2073,7 +2084,7 @@ internal static class RestClientEmitter
     /// bodies. Records are always emitted as (reference-type) records.
     /// </summary>
     private static bool IsValueTypeBody(RestResponse response, Model model)
-        => response.BodyTypes.Count != 1 || response.BodyTypes[0] switch
+        => (response.BodyTypes.Count != 1 && FrameworkProblems.UntoldPairBase(response) is null) || response.BodyTypes[0] switch
         {
             PrimitiveRef primitive => primitive.Kind is not (PrimitiveKind.String or PrimitiveKind.Uri or PrimitiveKind.Bytes or PrimitiveKind.Object),
             NamedTypeRef named => IsEnumType(named, model),

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -46,15 +47,18 @@ public sealed class DocsExamplesTests
         // The same backends behind a rule against CSRF (#357): for every path, and for every path but the hubs'.
         await using var csrf = await StartBackendsAsync(Notebook.CsrfRule.UseCsrfHeaderRule);
         await using var csrfWithoutHubs = await StartBackendsAsync(Notebook.CsrfRule.UseCsrfHeaderRuleWithoutHubs);
+        await using var lighthouse = await StartLighthouseAsync();
 
         var files = new List<(string RelativePath, string Contents)>();
         files.AddRange(GenerateTypeScript("Notebook").Select(file => ("generated/" + file.RelativePath, file.Contents)));
         files.AddRange(GenerateTypeScript("Reporting").Select(file => ("generated-reporting/" + file.RelativePath, file.Contents)));
+        files.AddRange(GenerateTypeScript("Lighthouse").Select(file => ("generated-lighthouse/" + file.RelativePath, file.Contents)));
         files.AddRange(Examples("typescript/"));
         files.Add(("backend-url.ts", $"""
             export const backendUrl = "{app.Urls.First()}";
             export const csrfBackendUrl = "{csrf.Urls.First()}";
             export const csrfWithoutHubsBackendUrl = "{csrfWithoutHubs.Urls.First()}";
+            export const lighthouseBackendUrl = "{lighthouse.Urls.First()}";
 
             """));
 
@@ -72,9 +76,10 @@ public sealed class DocsExamplesTests
         await using var app = await StartBackendsAsync();
         // The same backends behind a rule against CSRF (#357), the hubs' paths included.
         await using var csrf = await StartBackendsAsync(Notebook.CsrfRule.UseCsrfHeaderRule);
+        await using var lighthouse = await StartLighthouseAsync();
 
-        // Both clients in one assembly. Each brings the same file of global usings; one is enough.
-        var trees = GenerateDotNet("Notebook").Concat(GenerateDotNet("Reporting"))
+        // The clients in one assembly. Each brings the same file of global usings; one is enough.
+        var trees = GenerateDotNet("Notebook").Concat(GenerateDotNet("Reporting")).Concat(GenerateDotNet("Lighthouse"))
             .Where(file => file.RelativePath.EndsWith(".cs", StringComparison.Ordinal))
             .Select(file => (file.RelativePath, file.Contents))
             .DistinctBy(file => file.RelativePath == "Internal/GlobalUsings.cs" ? file.RelativePath : file.Contents)
@@ -85,7 +90,7 @@ public sealed class DocsExamplesTests
         var examples = Compile(trees, [.. PlatformReferences(), MetadataReference.CreateFromFile(typeof(HubConnection).Assembly.Location)]);
 
         var run = examples.GetType("DocsExamples.RunExamples", throwOnError: true)!.GetMethod("RunAsync")!;
-        var ran = await (Task<string>)run.Invoke(null, [new Uri(app.Urls.First()), new Uri(csrf.Urls.First())])!;
+        var ran = await (Task<string>)run.Invoke(null, [new Uri(app.Urls.First()), new Uri(csrf.Urls.First()), new Uri(lighthouse.Urls.First())])!;
 
         Assert.Equal("ALL EXAMPLES RAN", ran);
         // The query the guide shows for the query object.
@@ -137,6 +142,48 @@ public sealed class DocsExamplesTests
         return app;
     }
 
+    /// <summary>
+    /// The backend that marks the framework's problems (#358), in a host of its own: the member
+    /// goes into every problem the host writes, and its controller alone.
+    /// </summary>
+    private static async Task<WebApplication> StartLighthouseAsync()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        Lighthouse.Startup.AddBackend(builder.Services).ConfigureApplicationPartManager(parts =>
+        {
+            parts.ApplicationParts.Clear();
+            parts.ApplicationParts.Add(new AssemblyPart(typeof(Lighthouse.Startup).Assembly));
+            parts.FeatureProviders.Remove(parts.FeatureProviders.OfType<ControllerFeatureProvider>().Single());
+            parts.FeatureProviders.Add(new OnlyLighthouse());
+        });
+
+        var app = builder.Build();
+        app.MapControllers();
+        await app.StartAsync();
+        return app;
+    }
+
+    private sealed class OnlyLighthouse : ControllerFeatureProvider
+    {
+        protected override bool IsController(System.Reflection.TypeInfo typeInfo) => typeInfo.AsType() == typeof(Lighthouse.LanternsController);
+    }
+
+    /// <summary>The <c>signweave.yaml</c> of an example backend, where it has one.</summary>
+    private static Config.SignWeaveConfig? ConfigOf(string backend) => backend switch
+    {
+        // The member ProblemKinds writes (Backend/Lighthouse.cs), as responses.md shows it.
+        "Lighthouse" => Config.ConfigLoader.Parse("""
+            responses:
+              problemDiscriminator:
+                property: $type
+                problem: problem
+                validation: [validation]
+            """),
+        _ => null,
+    };
+
     private static IReadOnlyList<Generators.TypeScript.EmittedFile> GenerateTypeScript(string backend)
         => TypeScriptGenerator.Generate(
             Extract(backend, "typescript"),
@@ -164,9 +211,20 @@ public sealed class DocsExamplesTests
             GeneratorVersion = Version,
             SourceProjectName = backend,
             Target = target,
+            Config = ConfigOf(backend),
         });
-        // The examples show a backend SignWeave has nothing to warn about.
-        Assert.Empty(extraction.Diagnostics);
+        if (backend == "Lighthouse")
+        {
+            // The contract modifier is not read: SW1004 for each of the two options, as
+            // responses.md says. Nothing else.
+            Assert.Equal(2, extraction.Diagnostics.Count);
+            Assert.All(extraction.Diagnostics, d => Assert.Equal(("SW1004", "serialization.rest"), (d.Code, d.Subject)));
+        }
+        else
+        {
+            // The examples show a backend SignWeave has nothing to warn about.
+            Assert.Empty(extraction.Diagnostics);
+        }
         return extraction.Model;
     }
 

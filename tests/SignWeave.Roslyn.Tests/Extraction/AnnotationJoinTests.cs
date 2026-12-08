@@ -129,12 +129,15 @@ public sealed class AnnotationJoinTests
     public void The_ProblemDetails_Of_An_Annotation_And_The_Frameworks_Are_One_Form()
     {
         // An untyped error annotation names the framework's ProblemDetails (decision 2), the same
-        // body NotFound<ProblemDetails> has; a typed one next to the validation arm of the same status.
+        // body NotFound<ProblemDetails> has; so does an untyped one next to the validation arm of
+        // the same status. A typed one there is the other answer of a pair (#358).
         var notFound = Extract("[HttpGet, ProducesResponseType(404)] public Microsoft.AspNetCore.Http.HttpResults.Results<Microsoft.AspNetCore.Http.HttpResults.Ok<Item>, Microsoft.AspNetCore.Http.HttpResults.NotFound<ProblemDetails>> Get() => default!;");
+        var untyped = Extract("[HttpPost, ProducesResponseType(400)] public ActionResult<Item> Post(Item item) => item;");
         var validated = Extract("[HttpPost, ProducesResponseType(typeof(ProblemDetails), 400)] public ActionResult<Item> Post(Item item) => item;");
 
         Assert.Equal("Microsoft.AspNetCore.Mvc.ProblemDetails", Bodies(notFound, 404));
-        Assert.Equal("Microsoft.AspNetCore.Mvc.ProblemDetails", Bodies(validated, 400));
+        Assert.Equal("Microsoft.AspNetCore.Mvc.ProblemDetails", Bodies(untyped, 400));
+        Assert.Equal("Microsoft.AspNetCore.Mvc.ProblemDetails | Microsoft.AspNetCore.Mvc.ValidationProblemDetails", Bodies(validated, 400));
     }
 
     [Fact]

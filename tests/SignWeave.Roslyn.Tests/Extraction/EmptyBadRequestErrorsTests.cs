@@ -168,8 +168,8 @@ public sealed class EmptyBadRequestErrorsTests
     {
         // The annotation is a body of the action next to its empty BadRequest: the filled answer
         // has the pages' ProblemDetails as a form of its own, which the validation problem cannot
-        // be told apart from (a union with SW2004, as before). Nothing arrives under a required
-        // errors, so this rule leaves the member as it is.
+        // be told apart from (a union, as before, named once for the run with SW2038 since #358).
+        // Nothing arrives under a required errors, so this rule leaves the member as it is.
         var result = Extract(Pages, $$"""
             [HttpPost("add"), ProducesResponseType<{{problem}}>(400)]
             public Results<Ok<Lantern>, BadRequest> Add(Lantern lantern) => default!;
@@ -177,7 +177,8 @@ public sealed class EmptyBadRequestErrorsTests
 
         Assert.Equal("ProblemDetails|" + problem + "?", Arm(result, "Add", 400));
         Assert.Equal("required", Errors(result, problem));
-        Assert.Contains(result.Diagnostics, d => d.Code == "SW2004");
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2004");
+        Assert.Contains(result.Diagnostics, d => d.Code == "SW2038");
     }
 
     [Fact]
