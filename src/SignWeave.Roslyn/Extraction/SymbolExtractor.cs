@@ -337,6 +337,11 @@ public static class SymbolExtractor
         // A type only hubs use follows the hubs' JSON options (#62, ADR 0036).
         surfaces.Apply(restBySource.Select(r => r.Resource), hubsBySource.Select(h => h.Hub), globalArmTypes.Select(registry.GetOrCreateId), warnings);
 
+        // A ProblemDetails subclass that the problem writer writes without its own members has
+        // them optional (#352). After the hubs' surfaces are compared: what the problem writer
+        // drops is no difference of the JSON options, and the type is one for both.
+        ProblemSubclassMembers.Apply(registry);
+
         // Every type that is left says in which directions it is used, and what crosses the
         // wire in none of them goes (ADR 0033).
         TypeDirectionAnalysis.Apply(

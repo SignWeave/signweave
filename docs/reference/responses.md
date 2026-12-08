@@ -544,7 +544,7 @@ public async Task<Results<Created<Note>, ValidationProblem>> Create(NoteDraft dr
 - **Standard members:** `type`, `title`, `status`, `detail` and `instance` are optional. Their wire names are fixed lowercase, independent of your naming policy.
 - **Extension members:** these (e.g. `traceId`) are written next to the standard members. TypeScript exposes them through an index signature (`[key: string]: unknown`). In .NET they land in `Extensions` (a `[JsonExtensionData]` dictionary of `JsonElement`).
 - **`ValidationProblem`:** maps to a 400 whose body is `HttpValidationProblemDetails`, adding a required `errors: { [field]: string[] }`; optional in a backend that calls `AddProblemDetails()` ([below](#validation-problems-under-addproblemdetails)). MVC's `ValidationProblemDetails` is available under that name too.
-- **Your own subclasses:** a type like `class OutOfStockProblem : ProblemDetails` inherits the standard members in the client.
+- **Your own subclasses:** a type like `class OutOfStockProblem : ProblemDetails` inherits the standard members in the client. Its own members are optional where the action may hand it to the problem writer in a backend that calls `AddProblemDetails()` ([below](#problem-subclasses-through-the-problem-writer)).
 - **`ProblemHttpResult`** (`TypedResults.Problem(...)`): its status code is only known at runtime, so it can't be part of the typed result. Prefer status-typed results such as `NotFound<ProblemDetails>` whenever the status is fixed. Otherwise declare the statuses with `[ProducesResponseType<ProblemDetails>(404)]` (see below). Without either, generation warns, and those responses arrive in the catch-all arm.
 - **`JsonHttpResult<T>`** (`TypedResults.Json(value, statusCode: …)`): the same holds. It is not read as a 200 response. Name the type in an annotation, `[ProducesResponseType<LoginProblem>(401)]`, and it is the body of that status; without one, generation warns (`SW2001`). For a plain 200 return `Ok<T>`.
 
@@ -588,7 +588,59 @@ In .NET it is `HttpValidationProblemDetails(…, IReadOnlyDictionary<string, str
 - **Backends without `AddProblemDetails()`,** and those whose actions do not return the typed `ValidationProblem`, keep `errors` required, unless an empty 400 next to model validation's makes it optional ([above](#an-empty-400-next-to-it)), or a `BadRequest()` of MVC ([above](#badrequest-and-problem-of-mvc)).
 - **To have the errors on the wire,** an action can return `ValidationProblem(ModelState)` of `ControllerBase` after `ModelState.AddModelError(…)`. The client works either way, also with the 400 without a body.
 - `Results.ValidationProblem(…)` returned as `IResult` loses its `errors` too, but the return type does not say what the action answers: it is typed by an annotation, if at all, and not part of this rule.
-- A problem of the backend's own type returned through `TypedResults.Problem(…)` loses the members of its own type the same way; `ProblemHttpResult` has no arm of its own ([above](#error-bodies-problemdetails)).
+- A problem of the backend's own type returned through `TypedResults.Problem(…)` loses the members of its own type the same way, and a validation problem handed to it (`TypedResults.Problem(new HttpValidationProblemDetails(errors))`) its `errors` ([below](#problem-subclasses-through-the-problem-writer)).
+
+### Problem subclasses through the problem writer
+
+The same writer drops the members of a `ProblemDetails` subclass of your own: where the backend calls `AddProblemDetails()` after `AddControllers()`, a problem a controller action hands to the problem writer (`TypedResults.Problem(problem)`, `Results.Problem(problem)`) arrives as a plain `ProblemDetails`. `type`, `title`, `status`, `detail`, `instance`, `traceId` and the extensions arrive, the members of the subclass do not, nor the discriminator of a polymorphic one, nor the `errors` of a validation problem. Measured with ASP.NET Core 10 for `class FlavorProblem : ProblemDetails { required string Flavor; int? Heat }` (`ProblemSubclassMembersTests`):
+
+| What answers | Without `AddProblemDetails()` | With it |
+|---|---|---|
+| `TypedResults.Problem(problem)` of an action under `[ApiController]`, returning `ProblemHttpResult`, `Results<…, ProblemHttpResult>` or `IResult`; `Results.Problem(problem)` | `flavor`, `heat` | **no `flavor`, no `heat`** |
+| the same of a controller without `[ApiController]` | `flavor`, `heat` | **no body** |
+| the same with a subclass of `HttpValidationProblemDetails` | its members and `errors` | **neither** |
+| the same with the framework's `HttpValidationProblemDetails` or `ValidationProblemDetails` | `errors` | **no `errors`** |
+| the same with a polymorphic subclass (`[JsonDerivedType]`), an object of a derived type | `$type` and the derived type's members | **no `$type`, none of the members**; registered before `AddControllers()`, the members but no `$type` |
+| `Conflict(problem)`, `StatusCode(409, problem)`, an `ObjectResult` of MVC | `flavor`, `heat` | `flavor`, `heat` |
+| `TypedResults.Conflict(problem)`, `TypedResults.Json(problem, statusCode: 409)` (written as `application/json`) | `flavor`, `heat` | `flavor`, `heat` |
+| entries of `problem.Extensions`, and `TypedResults.Problem(…)` or `Problem(…)` of `ControllerBase` with `extensions` | the extensions | the extensions (none without `[ApiController]`: no body arrives there) |
+
+The problem writer writes `application/problem+json` in every set-up. Status code pages and a call in a helper of the backend's own change nothing of it. Registered before `AddControllers()`, `AddProblemDetails()` puts MVC's writer second, and the members arrive, unless a request's `Accept` header is one the service's own writer declines (`text/plain`); neither client sends such a header. The service's own writer writes the object as its own type, so a polymorphic problem arrives with the derived type's members but without its discriminator there as well.
+
+SignWeave finds the call anywhere in the source. Where an arm of an operation has a subclass of your own, or the framework's `HttpValidationProblemDetails` or `ValidationProblemDetails`, and the operation can answer through the problem writer, warning `SW2037` names the operation, and the client has as optional, for every use of the type in that client:
+
+- the members the subclass and its bases declare beyond the framework's problem types, and for a polymorphic subclass those of every type it lists;
+- `errors` of the validation problems, `HttpValidationProblemDetails` and `ValidationProblemDetails`, which derives from it, where the arm is one of them or a subclass of `HttpValidationProblemDetails` ([above](#validation-problems-under-addproblemdetails)).
+
+The arm of model validation (ADR 0035), a `ValidationProblemDetails` for status 400, and the arm of the typed `ValidationProblem`, for which `SW2029` speaks, do not count: MVC writes the former with its `errors`. The operation can answer through the problem writer where:
+
+- **its return type has `ProblemHttpResult`** (itself, a member of `Results<…>` at any depth, also in a `Task` or a `ValueTask`). The return type says nothing of the problem or its status, so every such arm counts: one an annotation declares (`[ProducesResponseType<FlavorProblem>(409)]`), a convention, a global declaration, or another member of `Results<…>` (`Conflict<FlavorProblem>` next to `ProblemHttpResult`).
+- **a return statement of the action calls `TypedResults.Problem(problem)` or `Results.Problem(problem)`** (an action returning `IResult`): the arms whose type is the problem's static type, a base of it or derived from it. A `ProblemDetails` may be any subclass. The status of such a call is the problem's `Status`, which the call does not show (it is mostly built elsewhere), so it is not matched to the arm's. As for the other rules that read return statements, a helper, a local function or a lambda is not read: for an action that returns `Answer()`, which calls the problem writer, the client keeps the members required, although they do not arrive, and gets no `SW2037`. Declare `ProblemHttpResult` in the return type, or call the problem writer in the action itself.
+
+The arm keeps its type; nothing else changes:
+
+<!-- illustration: an excerpt of generated types -->
+```ts
+export interface FlavorProblem {
+    // type, title, status, detail, instance, as in ProblemDetails
+    flavor?: string;
+    heat?: number | null;
+    [key: string]: unknown;
+}
+```
+
+In .NET it is `FlavorProblem(…, string? Flavor, int? Heat) : ProblemDetails(…)`; a value type is nullable as well (`int? Scoville`), so a missing member is told from a `0`. Read it with a check: `result.body?.flavor ?? "unknown"`, `problem.Flavor ?? "unknown"`. A missing member is absent, never `null`: TypeScript has no `| null` for a member that is not nullable.
+
+- **Optional, also where it arrives:** a hub method, or another operation that writes the problem as it is, gets the type with the optional members, and so does a type derived from it that is used elsewhere only, a success body `Receipt : FlavorProblem` among them: it has the members it inherits optional, its own as they are.
+- **Told apart by the content type:** the problem writer writes `application/problem+json`, so where the arm of the problem writer has the problem next to a body the action writes as JSON (`[ProducesResponseType<FlavorProblem>(409), ProducesResponseType<Lamp>(409)]` with `Results<Ok<Lantern>, ProblemHttpResult, Conflict<Lamp>>`), the content type tells them apart ([an arm with several bodies](#an-arm-with-several-bodies)), and both stay typed, in every set-up. That needs the return type to have `ProblemHttpResult` and no other result that writes the problem's type, a base of it or a type derived from it (`Conflict<FlavorProblem>`). Where the content type does not separate them, two problems in one arm, the problem also in another result of the return type, or an action returning `IResult`, whose code may write the problem as JSON as well, the arm is a union with `SW2004`. Where another operation writes the problem with its members next to another body of the status, the members still tell the bodies apart there.
+- **A polymorphic subclass** keeps its union, and the members of every variant are optional. Without a discriminator no branch of the union matches in TypeScript: narrow on a member instead, or read the shared members. The .NET client reads such an answer as the base type, with the members it has.
+- **A request keeps what the server demands:** where the type is also a request body, the TypeScript client sends its own request shape (`FlavorProblemInput`), in which a `required` member stays required. The .NET client has one record for both: the parameter is `string? Flavor` there as well, and a `null` there is not sent (`[JsonIgnore(Condition = WhenWritingNull)]`, wherever the parameter is), so the server applies its default to a member it does not demand, and refuses a request without one it demands, as before.
+- **A member an ignore condition leaves out** (`[JsonIgnore(Condition = …)]`, `DefaultIgnoreCondition`) is optional already, and keeps its type: a value type left out when it is the default stays one in .NET. A member the serializer never writes (`[JsonIgnore]`) is none.
+- **A subclass of `HttpValidationProblemDetails`** loses its `errors` as well: `errors` of the client's validation problems, `HttpValidationProblemDetails` and `ValidationProblemDetails`, is optional, as for `SW2029` ([above](#validation-problems-under-addproblemdetails)).
+- **The order of the calls is not read:** where `AddProblemDetails()` is registered before `AddControllers()` the members arrive, they are optional all the same, and `SW2037` is reported there too; accept it in a baseline.
+- **Each client by its own operations:** an action [excluded](configuration.md#filters-include-and-exclude) for one target makes the members optional only in the clients that have it.
+- **Backends without `AddProblemDetails()`** keep the members as they are, and so do operations that write the problem as it is or answer with `Problem(…)` of `ControllerBase` or a `TypedResults.Problem` overload without an object (a plain `ProblemDetails`), where no operation has the type in an arm of the problem writer: the type is one for the whole client.
+- **To have the members on the wire,** return the problem with a result that writes it as it is (`TypedResults.Conflict(problem)`, `Conflict(problem)` of `ControllerBase`, an `ObjectResult`). Under `[ApiController]` the values can also go into `Extensions`, which arrive in every set-up; without it the problem writer writes no body at all. The client works either way, also with the answer without a body.
 
 ### Empty errors filled by status code pages
 

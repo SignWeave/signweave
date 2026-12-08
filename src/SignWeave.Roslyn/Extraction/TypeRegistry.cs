@@ -37,6 +37,23 @@ internal sealed class TypeRegistry
     /// </summary>
     public HashSet<TypeRef> ValidationErrorsMissing { get; } = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>
+    /// The <c>ProblemDetails</c> subclasses of the backend whose own members the server may leave
+    /// out (#352): the body of an arm of an operation that can answer through the problem writer
+    /// (<c>ProblemHttpResult</c>, <c>TypedResults.Problem</c>, <c>Results.Problem</c>) in a backend
+    /// that calls <c>AddProblemDetails()</c>. <see cref="ProblemSubclassMembers"/> makes the members
+    /// they and their bases declare beyond the framework's types optional.
+    /// </summary>
+    public HashSet<TypeId> ProblemMembersDropped { get; } = [];
+
+    /// <summary>
+    /// The references to a subclass of <see cref="ProblemMembersDropped"/> in a response arm whose
+    /// answer may arrive without its own members (#352). Everywhere else the members are on the
+    /// wire, also where the type has them optional, and <see cref="BodyForms"/> takes them as
+    /// evidence that tells the forms of an arm apart. By reference, as <see cref="ProblemJson"/>.
+    /// </summary>
+    public HashSet<TypeRef> ProblemMembersMissing { get; } = new(ReferenceEqualityComparer.Instance);
+
     private readonly Dictionary<string, TypeId> _idsByDisplayName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TypeDefinition> _definitionsById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, INamedTypeSymbol> _symbolsById = new(StringComparer.Ordinal);

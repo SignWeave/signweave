@@ -17,6 +17,8 @@ public static class DotNetGenerator
     {
         // A member of the framework's problem types that the server may leave out is null here (#343).
         model = FrameworkProblems.WithOmittedMembersNullable(model);
+        // So is a member of a problem of the backend's own that the problem writer drops (#352).
+        model = DroppedMembers.WithDroppedMembersNullable(model);
         EmittedFile[] files =
         [
             CsprojEmitter.Emit(model, options),

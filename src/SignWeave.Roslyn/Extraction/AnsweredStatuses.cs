@@ -12,9 +12,9 @@ namespace SignWeave.Roslyn.Extraction;
 /// <c>return new AcceptedResult()</c>, <c>return StatusCode(202)</c>. What a helper method, a base
 /// class, a filter, a local function or a lambda returns is not read, and neither is a status that
 /// is no constant. The success statuses (#298) only feed a warning (<c>SW2024</c>). The arms never
-/// come from here: the content type a body is written with (#334) and a 400 written without
-/// <c>errors</c> (#351) only say how a client reads the arms the return type and the annotations
-/// declare.
+/// come from here: the content type a body is written with (#334), a 400 written without
+/// <c>errors</c> (#351) and a problem handed to the problem writer (#352) only say how a client
+/// reads the arms the return type and the annotations declare.
 /// </summary>
 internal static class AnsweredStatuses
 {
@@ -149,6 +149,36 @@ internal static class AnsweredStatuses
             }
         }
         return false;
+    }
+
+    /// <summary>
+    /// The static types of the problems that a return statement of <paramref name="method"/>
+    /// hands to the problem writer (#352): the argument of <c>TypedResults.Problem(problemDetails)</c>
+    /// or <c>Results.Problem(problemDetails)</c>, the overload that takes the object. The other
+    /// overloads build a plain <c>ProblemDetails</c>, which has no members of a subclass to lose.
+    /// The status is the object's own <c>Status</c>, not an argument of the call, so it is not
+    /// read. As for <see cref="Of"/>, what a helper, a filter, a local function or a lambda
+    /// returns is not read.
+    /// </summary>
+    public static IReadOnlyList<ITypeSymbol> ProblemsWritten(IMethodSymbol method, SemanticModels models)
+    {
+        var problems = new List<ITypeSymbol>();
+        foreach (var reference in (method.PartialImplementationPart ?? method).DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is not MethodDeclarationSyntax declaration || models.Of(declaration.SyntaxTree) is not { } model)
+                continue;
+
+            foreach (var operand in Returned(declaration).SelectMany(Operands))
+            {
+                if (model.GetOperation(operand) is IInvocationOperation { TargetMethod: { Name: "Problem", Parameters: [{ Name: "problemDetails" }] } called } invocation
+                    && called.ContainingType?.OriginalDefinition.ToDisplayString() is TypedResults or Results
+                    && Argument(invocation.Arguments, "problemDetails")?.Type is { } type)
+                {
+                    problems.Add(type);
+                }
+            }
+        }
+        return problems;
     }
 
     private static bool IsBadRequest(IEnumerable<IArgumentOperation> arguments)

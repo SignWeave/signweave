@@ -386,7 +386,11 @@ internal static class ContractsEmitter
         // A member of a type parameter never gets the attribute (#301): where the type argument
         // is a value type, System.Text.Json refuses WhenWritingNull at run time. Only an init
         // property of one reaches here; it is sent as it is, its default included.
-        var leftOutWhenNull = @default is { IsLeftOutWhenNull: true } && !forwarded && field.Type is not TypeParameterRef
+        // A member of a problem the problem writer may write without it (#352) is nullable only
+        // for what the client reads: a null the caller gives is not written, wherever the
+        // parameter is, so the server applies its default or refuses a member it demands.
+        var leftOutWhenNull = (@default is { IsLeftOutWhenNull: true } || (field.MayBeDroppedByServer && field.IsNullable))
+            && !forwarded && field.Type is not TypeParameterRef
             ? $"[{target}global::System.Text.Json.Serialization.JsonIgnore(Condition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] "
             : "";
 

@@ -96,6 +96,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor ValidationErrorsNotWritten =
         new("SW2029", "An action returns TypedResults.ValidationProblem in a backend that calls AddProblemDetails(), which writes it without its errors; the client has errors as optional");
 
+    public static readonly DiagnosticDescriptor ProblemMembersNotWritten =
+        new("SW2037", "An action answers a ProblemDetails subclass or a validation problem through the problem writer in a backend that calls AddProblemDetails(), which writes it without the subclass's own members, its discriminator or errors; the client has them as optional");
+
     public static readonly DiagnosticDescriptor UndeclaredStatusAnswered =
         new("SW2024", "An action answers a success status it does not declare; the TypeScript client takes it as the catch-all arm");
 
@@ -280,6 +283,7 @@ public static class DiagnosticCatalog
         OwnResultUnread,
         NavigationResult,
         ValidationErrorsNotWritten,
+        ProblemMembersNotWritten,
         UndeclaredStatusAnswered,
         FormKeyIsParameterName,
         ParameterWithoutSourceOmitted,

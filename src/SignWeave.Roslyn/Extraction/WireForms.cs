@@ -113,7 +113,8 @@ internal static class WireForms
         // - Type: compared (Same). A PrimitiveRef compares its kind, so byte[] (Bytes, one Base64
         //   text) is no sequence of bytes (an array of numbers). A sequence's shape (array, list,
         //   set) is not compared: each is a JSON array.
-        // - IsNullable, MayBeOmittedByServer: compared; they say whether null or no key arrives.
+        // - IsNullable, MayBeOmittedByServer, MayBeDroppedByServer: compared; they say whether null
+        //   or no key arrives.
         // - EnumWireFormat: compared (EnumFormat); a converter on the member writes names or numbers.
         // - IsWrittenByServer: decides whether the member is part of the body at all (Written).
         // - IsRequired, IsExplicitlyRequired, IsReadByServer, DefaultValue: what the server reads
@@ -126,6 +127,7 @@ internal static class WireForms
             var other = fb[name];
             if (field.IsNullable != other.IsNullable
                 || field.MayBeOmittedByServer != other.MayBeOmittedByServer
+                || field.MayBeDroppedByServer != other.MayBeDroppedByServer
                 || EnumFormat(field, definitionFor) != EnumFormat(other, definitionFor)
                 || !Same(field.Type, other.Type, definitionFor, naming, assumed))
             {

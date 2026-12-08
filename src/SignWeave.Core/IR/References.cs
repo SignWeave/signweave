@@ -140,6 +140,17 @@ public sealed record FieldShape
     public bool MayBeOmittedByServer { get; init; }
 
     /// <summary>
+    /// True if the server may leave the key out of a payload it sends whatever the value is
+    /// (#352): a writer of the framework drops the member, as MVC's problem writer drops the
+    /// members of a <c>ProblemDetails</c> subclass under <c>AddProblemDetails()</c>. Set together
+    /// with <see cref="MayBeOmittedByServer"/>, which makes the key optional in the response shape.
+    /// Where an ignore condition leaves a key out, the missing key stands for the default; here it
+    /// stands for nothing, so a target that has no absent value (.NET) types the member nullable.
+    /// Independent of <see cref="IsNullable"/>: the wire value is never null.
+    /// </summary>
+    public bool MayBeDroppedByServer { get; init; }
+
+    /// <summary>
     /// True if only the serializer reads and writes the field, and model binding never sets it:
     /// a field of the class, or a property that is not public, put on the wire by
     /// <c>[JsonInclude]</c> or <c>IncludeFields</c> (ADR 0042). A query object or a form object

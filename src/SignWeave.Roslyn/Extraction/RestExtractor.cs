@@ -1198,6 +1198,38 @@ internal static class RestExtractor
             report?.Invoke(DiagnosticCatalog.ValidationErrorsNotWritten, ValidationErrorsMessage(isApiController));
         }
 
+        // Under AddProblemDetails() MVC writes a problem the action hands to the problem writer as
+        // a plain ProblemDetails: a subclass of the backend's own loses its members, a
+        // polymorphic one its discriminator, a validation problem its errors (#352,
+        // ProblemSubclassMembersTests). Its arm keeps the type, whose members are optional.
+        if (appResponses.ProblemDetailsService
+            && ProblemWriterArms(responses, method, models, registry, validates ? 400 : null) is [_, ..] dropped)
+        {
+            foreach (var problem in dropped)
+            {
+                var named = (NamedTypeRef)problem;
+                if (!IsFrameworkValidationProblem(problem))
+                {
+                    registry.ProblemMembersDropped.Add(named.Target);
+                    registry.ProblemMembersMissing.Add(problem);
+                }
+                // The errors of a validation problem, the framework's or one it derives from, are
+                // lost the same way (#343).
+                if (IsFrameworkValidationProblem(problem)
+                    || (registry.SymbolFor(named.Target) is { } symbol && DerivesFrom(symbol, WellKnownTypes.HttpValidationProblemDetailsId.Value)))
+                {
+                    registry.ValidationErrorsMayBeOmitted = true;
+                    registry.ValidationErrorsMissing.Add(problem);
+                }
+                // The problem writer writes it as application/problem+json in every set-up, so
+                // the content type tells it from a body the action writes as JSON (ADR 0038),
+                // where no other result of the return type writes the type.
+                if (OnlyTheProblemWriterWrites(method.ReturnType, problem, registry))
+                    registry.Problem(problem);
+            }
+            report?.Invoke(DiagnosticCatalog.ProblemMembersNotWritten, ProblemMembersMessage(dropped, registry, isApiController));
+        }
+
         // A redirect, a challenge, a sign-in or a sign-out (#335): what arrives is the target's.
         if (NavigationResults.Of(method.ReturnType) is [_, ..] navigations)
         {
@@ -1716,6 +1748,158 @@ internal static class RestExtractor
             : "takes a file";
         return $"The action is classified as a query, but it {reason}, so queries.ts has no query and no key for it. "
             + "Call its client method (client.rest) directly: a file is not kept in a query cache.";
+    }
+
+    /// <summary>
+    /// The bodies of <paramref name="responses"/> that lose members when the action hands them to
+    /// the problem writer (#352), each instance once: a <c>ProblemDetails</c> subclass of the
+    /// backend's own, and the framework's validation problem, but not the one of the status of
+    /// model validation (<paramref name="modelValidationStatus"/>), which is that arm's (ADR 0035),
+    /// nor one the typed validation problem already made optional (#343). Every such body where
+    /// the return type has <c>ProblemHttpResult</c> (itself, a member of <c>Results&lt;…&gt;</c>,
+    /// in a <c>Task</c>), whose status and object only the action's code knows; otherwise those
+    /// whose type is the type of a problem a return statement hands to <c>TypedResults.Problem</c>
+    /// or <c>Results.Problem</c>, a base of it or derived from it. The status of such a call is
+    /// the object's, which the call does not show, so it is not matched to the arm's.
+    /// </summary>
+    private static List<TypeRef> ProblemWriterArms(
+        IReadOnlyList<RestResponse> responses, IMethodSymbol method, SemanticModels? models, TypeRegistry registry, int? modelValidationStatus)
+    {
+        var candidates = responses
+            .SelectMany(r => r.BodyTypes
+                .Where(b => IsFrameworkValidationProblem(b)
+                    ? r.StatusCode != modelValidationStatus && !registry.ValidationErrorsMissing.Contains(b)
+                    : b is NamedTypeRef named && registry.SymbolFor(named.Target) is { } symbol && IsProblemSubclass(symbol)))
+            .Distinct<TypeRef>(ReferenceEqualityComparer.Instance)
+            .ToList();
+        if (candidates.Count == 0)
+            return [];
+        if (ReturnsProblemHttpResult(method.ReturnType))
+            return candidates;
+        if (models is null || AnsweredStatuses.ProblemsWritten(method, models) is not [_, ..] written)
+            return [];
+        return candidates
+            .Where(b => written.Any(w => IsRelated(b, w, registry)))
+            .ToList();
+    }
+
+    /// <summary>Whether the type of <paramref name="body"/> is <paramref name="other"/>, a base of it, or derived from it.</summary>
+    private static bool IsRelated(TypeRef body, ITypeSymbol other, TypeRegistry registry)
+    {
+        var target = ((NamedTypeRef)body).Target;
+        if (registry.SymbolFor(target) is { } symbol)
+            return DerivesFrom(symbol, other) || DerivesFrom(other, symbol);
+        // A framework type without a symbol of the run: by its name.
+        return DerivesFrom(other, target.Value);
+    }
+
+    /// <summary>
+    /// Whether the problem writer is the only result of the return type that may write
+    /// <paramref name="problem"/> (#352): the return type has <c>ProblemHttpResult</c>, and no
+    /// other member of it has the type, a base of it or a type derived from it as its value
+    /// (<c>Conflict&lt;FlavorProblem&gt;</c> writes it as <c>application/json</c>). A result of
+    /// the backend's own may write anything, and a return type that the action's code fills
+    /// (<c>IResult</c>) shows nothing.
+    /// </summary>
+    private static bool OnlyTheProblemWriterWrites(ITypeSymbol returnType, TypeRef problem, TypeRegistry registry)
+    {
+        if (!ReturnsProblemHttpResult(returnType) || UnwrapTaskLike(returnType) is not INamedTypeSymbol named)
+            return false;
+        var members = IsResultsUnion(named) ? OwnResultMetadata.Members(named) : [named];
+        return members.All(m => m.ContainingNamespace?.ToDisplayString() == "Microsoft.AspNetCore.Http.HttpResults"
+            && m.TypeArguments.All(t => !IsRelated(problem, t, registry)));
+    }
+
+    /// <summary>A class derived from the framework's <c>ProblemDetails</c> that is none of the framework's problem types.</summary>
+    private static bool IsProblemSubclass(INamedTypeSymbol symbol)
+        => !WellKnownTypes.Contains(symbol) && DerivesFrom(symbol, WellKnownTypes.ProblemDetailsId.Value);
+
+    /// <summary>Whether <paramref name="type"/> is the type of <paramref name="fullName"/> or derives from it.</summary>
+    private static bool DerivesFrom(ITypeSymbol type, string fullName)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.OriginalDefinition.ToDisplayString() == fullName)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="type"/> is <paramref name="other"/> or derives from it.</summary>
+    private static bool DerivesFrom(ITypeSymbol type, ITypeSymbol other)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, other.OriginalDefinition))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The message of <c>SW2037</c> (#352): what arrives under <c>AddProblemDetails()</c> for a
+    /// problem the problem writer writes, a subclass of the backend's own (a polymorphic one) or
+    /// a validation problem, with <c>[ApiController]</c> and without it
+    /// (<c>ProblemSubclassMembersTests</c> of the .NET adapter), what the client has for it, that
+    /// the order of the calls is not read, and the ways out that need no generator: the
+    /// extensions only where an answer has a body.
+    /// </summary>
+    private static string ProblemMembersMessage(IReadOnlyList<TypeRef> problems, TypeRegistry registry, bool isApiController)
+    {
+        // The types as the arms have them: a generic one constructed (GenericProblem<Lamp>).
+        static string Names(IEnumerable<TypeRef> types)
+        {
+            var names = types.Select(BodyForms.ClientName).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+            return names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
+        }
+        INamedTypeSymbol? SymbolOf(TypeRef problem) => registry.SymbolFor(((NamedTypeRef)problem).Target);
+
+        var subclasses = problems.Where(p => !IsFrameworkValidationProblem(p)).ToList();
+        var polymorphic = subclasses.Where(p => SymbolOf(p) is { } symbol && PolymorphismAnalyzer.IsPolymorphic(symbol)).ToList();
+        var losesErrors = problems.Any(p => IsFrameworkValidationProblem(p)
+            || (SymbolOf(p) is { } symbol && DerivesFrom(symbol, WellKnownTypes.HttpValidationProblemDetailsId.Value)));
+
+        var lost = new List<string>();
+        if (subclasses.Count > 0)
+            lost.Add(subclasses.Count == 1 ? "the members of the subclass" : "the members of the subclasses");
+        if (polymorphic.Count > 0)
+            lost.Add("the discriminator");
+        if (losesErrors)
+            lost.Add("errors");
+        static string Joined(List<string> parts) => parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
+        var lostText = Joined(lost);
+        var arrivesText = Joined(lost.Where(l => l != "the discriminator").ToList());
+
+        var optional = new List<string>();
+        if (subclasses.Count > 0)
+        {
+            optional.Add($"the members {Names(subclasses)} {(subclasses.Select(BodyForms.ClientName).Distinct().Count() == 1 ? "declares" : "declare")} beyond ProblemDetails"
+                + (polymorphic.Count > 0 ? $", and those of every type {Names(polymorphic)} lists" : ""));
+        }
+        if (losesErrors)
+            optional.Add("errors of the validation problems, HttpValidationProblemDetails and ValidationProblemDetails, which derives from it");
+        var optionalText = string.Join(", and ", optional);
+
+        return $"The action may answer {Names(problems)} through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), and the backend calls AddProblemDetails(). "
+            + "Registered after AddControllers(), that makes ASP.NET Core write such a problem of a controller action "
+            + (isApiController
+                ? $"as a plain ProblemDetails: type, title, status, detail, instance and the extensions arrive, {lostText} do not. "
+                : "without a body: outside [ApiController] the answer arrives empty. ")
+            + $"So the client has {optionalText} as optional, for every use of the type: undefined in TypeScript, null in .NET. "
+            // The service's own writer, first where AddProblemDetails() comes first, writes the
+            // variant's members but no discriminator either (ProblemSubclassMembersTests).
+            + (polymorphic.Count > 0
+                ? $"{Names(polymorphic)} arrives without its discriminator in either order of the calls: a TypeScript client that narrows on it finds no branch, "
+                  + "and the .NET client reads the answer as the base type. "
+                : "")
+            + "The client works either way. "
+            + "The order of the calls is not read: where AddProblemDetails() is registered before AddControllers(), "
+            + (isApiController ? $"{arrivesText} arrive" : "the problem arrives") + ", and the warning can be accepted in a baseline. "
+            + "To have " + (isApiController ? "them" : "it") + " on the wire, return the problem with a result that writes it as it is "
+            + "(TypedResults.Conflict(problem), an ObjectResult, Conflict(problem) of ControllerBase)"
+            + (isApiController && subclasses.Count > 0
+                ? ", or put the values into its Extensions, which arrive in every set-up."
+                : ".");
     }
 
     /// <summary>
