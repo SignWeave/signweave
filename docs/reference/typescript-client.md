@@ -66,7 +66,7 @@ Every REST method returns a result: the response arms of its operation and the c
 - **`isHandled`**, whether an arm, an `ApiError` or a response was [marked as handled](http-adapter.md#handled-responses); **`handled`**, what a hook returns to mark it; and the type **`ResponseContext`**, what a hook gets, for a hook written on its own.
 - The types of the arms (`ApiResponse`, `UnexpectedResponse`, …) and `ResponseOf`.
 
-The Vue and React entry files (`composables/use<Backend>Client.ts`, `hooks/use<Backend>Client.ts`) export the same. [Taking a result apart](responses.md#taking-a-result-apart-typescript) describes each, and [ADR 0040](../adr/0040-results-and-helpers-typescript.md) the decision.
+The Vue and React entry files (`composables/use<Backend>Client.ts`, `hooks/use<Backend>Client.ts`) export the same. None of them exports the backend's own types: import those from `schema.ts` ([Generated output](generated-output.md#the-files)). [Taking a result apart](responses.md#taking-a-result-apart-typescript) describes each, and [ADR 0040](../adr/0040-results-and-helpers-typescript.md) the decision.
 
 ## The URL of an operation
 
