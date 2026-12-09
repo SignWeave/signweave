@@ -56,7 +56,7 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0018 — Derive 401/403 response arms from authorization metadata](0018-authorization-derived-response-arms.md) (the authorization of hubs, and of an operation in the model and the TypeScript adapter, in its addenda)
 - [ADR 0019 — Read response annotations with MVC ApiExplorer semantics](0019-response-annotations.md)
 - [ADR 0020 — The TypeScript catch-all arm carries an `unexpected` flag](0020-ts-catch-all-unexpected-flag.md)
-- [ADR 0021 — Diagnostics with stable codes, warnings as errors, and a warnings baseline](0021-diagnostics-with-stable-codes.md) (the exit codes, with 3 for a backend that cannot be read, in its addendum)
+- [ADR 0021 — Diagnostics with stable codes, warnings as errors, and a warnings baseline](0021-diagnostics-with-stable-codes.md) (the exit codes, with 3 for a backend that cannot be read, and the short line of an accepted warning, in its addenda)
 - [ADR 0022 — Config targets are consumers of an adapter, and every key is checked](0022-config-consumers-and-key-validation.md)
 - [ADR 0023 — Enum wire formats follow System.Text.Json's converter precedence](0023-enum-wire-formats.md)
 - [ADR 0024 — Generated output contains only what has content, and stale files are removed](0024-generated-output-lifecycle.md)

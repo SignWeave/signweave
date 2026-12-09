@@ -65,3 +65,14 @@ It has an exit code of its own, so that a pipeline can tell "the backend is brok
 | `3` | The backend cannot be read (`SW9xxx` errors). |
 
 The MSBuild task is not affected: it logs each error as a build error with its code.
+
+## Addendum (2026-12-09): an accepted warning is one short line (#359)
+
+Decision 4 printed every warning in full, and with a baseline the accepted ones too, on every run, `--check` included. A backend with six accepted warnings printed six paragraphs before `up to date`, without saying that they were accepted, and a new warning was lost among them.
+
+- **With a baseline, an accepted warning is one line:** `accepted SW2004 Kiosk.Upload (baseline)`, its code and subject as the baseline names it, once per entry. Its text was read when it was accepted.
+- **The order puts a new warning last:** infos, accepted warnings, stale entries, then the rejected warnings in full, so that a new warning stands right before the line that fails the run.
+- **`--update-warnings-baseline`** prints in full, as `warning …`, the warnings the file did not list before: the update is where they are accepted. Those it listed already are short lines.
+- **No new flag.** A `--verbose` would change the CLI surface; the full text is a run without the baseline away, and every code is in `docs/diagnostics.md`.
+- **What the short line hides:** a warning is accepted by code and subject (decision 6), never by its text. For a subject that is fixed while the content can grow (a config key, `MinimalApis`, `services`), the full text used to show that it grew, for example from two operations to five; the short line does not. That is accepted: the baseline never promised more, and a run without it shows the current text. No count or hash of the text is printed.
+- **Unchanged:** runs without a baseline, `--warnings-as-errors`, the summary lines, the stale-entry infos and the exit codes. The MSBuild task logs every warning in full: it has no baseline (decision 7), and `MSBuildWarningsAsMessages` downgrades a code for every subject, which is not the same as accepting one warning.

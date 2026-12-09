@@ -279,8 +279,12 @@ internal static class GenerateCommand
     private static bool ApplyWarningPolicy(
         CliOptions options, IReadOnlyList<SignWeaveDiagnostic> diagnostics, TextWriter stdout, TextWriter stderr)
     {
+        // Under --update-warnings-baseline, what the file listed before tells the warnings accepted
+        // only now, which are printed in full (#359).
+        IReadOnlyList<BaselineEntry>? listedBefore = null;
         if (options.UpdateWarningsBaseline && options.WarningsBaseline is { } target)
         {
+            listedBefore = File.Exists(target) ? WarningsBaseline.Parse(File.ReadAllLines(target)) : [];
             File.WriteAllText(target, WarningsBaseline.Format(diagnostics));
             stdout.WriteLine($"wrote warnings baseline {target} ({diagnostics.Where(d => !d.IsInfo).Select(d => (d.Code, d.Subject)).Distinct().Count()} entries)");
         }
@@ -299,24 +303,8 @@ internal static class GenerateCommand
         }
 
         var gate = DiagnosticGate.Evaluate(diagnostics, options.WarningsAsErrors, baseline);
-        foreach (var info in gate.Infos)
-            stderr.WriteLine($"info {info}");
-        foreach (var accepted in gate.Accepted)
-            stderr.WriteLine($"warning {accepted}");
-        foreach (var rejected in gate.Rejected)
-            stderr.WriteLine($"error {rejected}");
-        foreach (var stale in gate.Stale)
-        {
-            // An info is not checked against the baseline, so its entry is no stale warning (ADR 0039);
-            // an error fails the run before the baseline is read (#260).
-            var severity = DiagnosticCatalog.All.FirstOrDefault(d => d.Code == stale.Code)?.Severity;
-            stderr.WriteLine(severity switch
-            {
-                DiagnosticSeverity.Info => $"info: warnings baseline entry '{stale.Code} {stale.Subject}' is for an info, which needs no baseline entry; remove it.",
-                DiagnosticSeverity.Error => $"info: warnings baseline entry '{stale.Code} {stale.Subject}' is for an error, which no baseline accepts; remove it.",
-                _ => $"info: warnings baseline entry '{stale.Code} {stale.Subject}' no longer occurs; remove it or run with --update-warnings-baseline.",
-            });
-        }
+        foreach (var line in WarningReport.Lines(gate, baseline, listedBefore))
+            stderr.WriteLine(line);
 
         if (!gate.Failed)
             return true;

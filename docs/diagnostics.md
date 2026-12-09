@@ -150,6 +150,22 @@ signweave generate … --warnings-baseline signweave.warnings-baseline
 - `--update-warnings-baseline` (together with `--warnings-baseline <file>`): writes the current warnings into the file instead of checking them, then generates as usual.
 - An info (`info SW5006: …`) is printed in every mode and fails none; it is never written into a baseline, and an entry for it would be reported as stale.
 
+With a baseline, a warning it accepts is printed as one short line, its code and subject, not with its text (#359). Its text was read when it was accepted; repeated in full on every run, a few accepted warnings would bury a new one. The warnings the baseline does not accept come last, in full, right before the line that fails the run:
+
+```
+accepted SW2004 Kiosk.Upload (baseline)
+accepted SW2006 Reports.Export (baseline)
+info: warnings baseline entry 'SW2001 Kiosk.Gone' no longer occurs; remove it or run with --update-warnings-baseline.
+error SW2001: Lantern.Get: ProblemHttpResult (TypedResults.Problem) has a status code that is only known at runtime, …
+error: 1 warning(s) not in the warnings baseline signweave.warnings-baseline; nothing was written.
+```
+
+- Infos come first, in full; stale entries come after the accepted warnings.
+- `--update-warnings-baseline` prints in full, as `warning …`, the warnings the file did not list before, since the update is where they are accepted; those it listed already are short lines.
+- There is no flag for the full text of an accepted warning. Run the same command without `--warnings-baseline` to see every warning in full, or look up its code in this page.
+- The baseline accepts a warning by its code and subject, not by its text. Where the subject is fixed while the content may grow, the short line does not show that it changed: `SW2038 responses.problemDiscriminator` names the operations that answer the pair, `SW2021 MinimalApis` the minimal API endpoints, and `SW2052 services` the registrations that are not read. When two operations become five, the line stays the same; a run without the baseline shows the current text.
+- Without a baseline, every warning is printed in full, as before.
+
 ### Warnings baseline
 
 A text file with one accepted warning per line, `CODE subject`. Blank lines and lines starting with `#` are ignored.
@@ -173,4 +189,4 @@ The MSBuild task logs the same warnings with their code, so MSBuild's own switch
 </PropertyGroup>
 ```
 
-The warnings baseline file is a CLI feature. An info is logged as a message (high importance) with its code, so it never fails a build. An error (`SW9001`, `SW9003` to `SW9006`) is a build error with its code; the build writes no stamp, so the next build tries again.
+The warnings baseline file is a CLI feature, and so is the short line for a warning it accepts (#359): the build logs every warning in full with its code, because it has no baseline that says which warning is accepted; `MSBuildWarningsAsMessages` downgrades a code for every subject, and MSBuild prints the message in full. An info is logged as a message (high importance) with its code, so it never fails a build. An error (`SW9001`, `SW9003` to `SW9006`) is a build error with its code; the build writes no stamp, so the next build tries again.

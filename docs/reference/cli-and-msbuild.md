@@ -268,6 +268,7 @@ Every warning has a stable code and names what it is about, for example `warning
   - This is how to accept a warning in one place and keep it an error everywhere else: the subject is the operation, the type or the config key, so `SW2004 Orders.Cancel` accepts the two bodies of that one operation.
   - A baseline is strict by itself. `--warnings-as-errors` adds nothing to it.
   - An entry that no longer occurs is reported and does not fail the run.
+  - A warning the baseline accepts is one short line, `accepted SW2004 Kiosk.Upload (baseline)`; a warning it does not accept is printed in full, after them ([the output](../diagnostics.md#failing-ci-on-warnings)). For the full text of an accepted one, run without `--warnings-baseline`. The baseline accepts by code and subject, so a warning whose subject stays while its content grows (`SW2038 responses.problemDiscriminator`, `SW2052 services`) shows no change in its short line.
 
 ## Is the committed client up to date? (`--check`)
 

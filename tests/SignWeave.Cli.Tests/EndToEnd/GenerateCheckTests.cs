@@ -207,6 +207,20 @@ public sealed class GenerateCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Warning_The_Baseline_Accepts_Is_One_Short_Line()
+    {
+        // #359: every check printed the full text of each accepted warning.
+        var baseline = Path.Combine(_root, "signweave.warnings-baseline");
+        Directory.CreateDirectory(_root);
+        File.WriteAllLines(baseline, ["SW2001 T.Get"]);
+
+        var (_, _, stderr) = await RunAsync(new CliOptions { Out = OutDir(), Target = "typescript", Check = true, WarningsBaseline = baseline });
+
+        Assert.Contains("accepted SW2001 T.Get (baseline)", Lines(stderr));
+        Assert.DoesNotContain("SW2001 T.Get:", stderr);
+    }
+
+    [Fact]
     public async Task Check_Refuses_To_Update_The_Warnings_Baseline()
     {
         var baseline = Path.Combine(_root, "signweave.warnings-baseline");

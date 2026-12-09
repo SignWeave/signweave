@@ -54,9 +54,28 @@ public sealed class GenerateWarningsTests : IDisposable
         var (exit, _, stderr) = await GenerateAsync(new CliOptions { Out = OutDir(), WarningsBaseline = baseline, WarningsAsErrors = true });
 
         Assert.Equal(0, exit);
-        Assert.Contains("warning SW2001: T.Get: ", stderr);
+        // #359: an accepted warning is one short line; its text is not repeated on every run.
+        Assert.Contains("accepted SW2001 T.Get (baseline)", stderr);
+        Assert.DoesNotContain("warning SW2001", stderr);
         Assert.Contains("SW2002 T.Gone", stderr);
         Assert.Contains("no longer occurs", stderr);
+    }
+
+    [Fact]
+    public async Task Updating_The_Baseline_Prints_In_Full_Only_What_It_Accepts_Now()
+    {
+        // #359: the first update accepts SW2001 T.Get, so its text is printed; a second update
+        // finds it listed already and prints the short line.
+        var baseline = Path.Combine(_root, "signweave.warnings-baseline");
+
+        var (_, _, first) = await GenerateAsync(new CliOptions { Out = OutDir(), WarningsBaseline = baseline, UpdateWarningsBaseline = true });
+        Assert.Contains("warning SW2001: T.Get: ", first);
+        Assert.DoesNotContain("accepted SW2001", first);
+
+        var (exit, _, second) = await GenerateAsync(new CliOptions { Out = OutDir(), WarningsBaseline = baseline, UpdateWarningsBaseline = true });
+        Assert.Equal(0, exit);
+        Assert.Contains("accepted SW2001 T.Get (baseline)", second);
+        Assert.DoesNotContain("warning SW2001", second);
     }
 
     [Fact]

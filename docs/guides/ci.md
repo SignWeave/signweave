@@ -28,7 +28,7 @@ Write the file from the current warnings once, and commit it:
 signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline --update-warnings-baseline
 ```
 
-From then on, run with the baseline. A warning it lists is printed and accepted; any other warning fails the run:
+From then on, run with the baseline. A warning it lists is accepted and printed as one short line (`accepted SW2006 Reports.Export (baseline)`); any other warning is printed in full and fails the run:
 
 ```bash
 signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline
