@@ -59,7 +59,7 @@ If you lint it all the same: the generated TypeScript passes [typescript-eslint]
 
 - **A type of the backend without members** is an empty `interface` (`export interface CashPayment {}`), which `no-empty-object-type` reports.
 - **A generic type of the backend that does not use its type parameter** keeps the parameter, with a `_` in front (`export interface Page<_T>`), so that `Page<number>` still compiles (#301). `no-unused-vars` reports it.
-- **A REST composable or hook** (`use<Controller>Client`) has two overloads, so that a call with an adapter or options that may be `undefined` does not compile ([ADR 0037](../adr/0037-typescript-client-entry-point.md), decision 8). `unified-signatures` reports them.
+- **A REST composable or hook** (`use<Controller>Client`) has two overloads, so that a call with an adapter or options that may be `undefined` does not compile ([ADR 0037](../adr/0037-typescript-client-entry-point.md), decision 8). **The entry point** (`create<Backend>Client`) of a backend with REST controllers has two as well, so that `baseUrl` may be left out next to an adapter of yours while the options type keeps it required (#360). `unified-signatures` reports them.
 
 These rule options allow the three; other presets, such as the type-checked or stylistic ones, or rules of other plugins may report more:
 

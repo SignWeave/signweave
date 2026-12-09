@@ -115,9 +115,10 @@ public sealed class TanStackQueryTests
     [ESLintFact]
     public void The_Unmodified_Preset_Reports_Only_The_Documented_Exceptions()
     {
-        // #336: without the exceptions, the preset reports schema.ts's CashPayment {} and the two
-        // overloads of each REST wrapper (ADR 0037, decision 8), once each, and nothing else. The
-        // hub wrappers' overloads have different return types, which unified-signatures never reports.
+        // #336: without the exceptions, the preset reports schema.ts's CashPayment {}, the two
+        // overloads of each REST wrapper (ADR 0037, decision 8) and those of the entry point
+        // (#360), once each, and nothing else. The hub wrappers' overloads have different return
+        // types, which unified-signatures never reports.
         var files = Generate(Sample.Backend, tanstackQuery: true);
         var restWrappers = files.Select(file => file.RelativePath)
             .Where(path => path.StartsWith("hooks/use", StringComparison.Ordinal) && path.EndsWith("Client.ts", StringComparison.Ordinal) && path != "hooks/useSampleBackendClient.ts")
@@ -127,7 +128,7 @@ public sealed class TanStackQueryTests
         var findings = TypeScriptCheck.ESLintFindings(files.Select(file => (file.RelativePath, file.Contents)));
 
         Assert.Equal(
-            restWrappers.Select(path => (path, "@typescript-eslint/unified-signatures")).Append(("schema.ts", "@typescript-eslint/no-empty-object-type")).Order(),
+            restWrappers.Append("client.ts").Select(path => (path, "@typescript-eslint/unified-signatures")).Append(("schema.ts", "@typescript-eslint/no-empty-object-type")).Order(),
             findings.Select(finding => (finding.File, finding.Rule!)).Order());
     }
     [ESLintFact]

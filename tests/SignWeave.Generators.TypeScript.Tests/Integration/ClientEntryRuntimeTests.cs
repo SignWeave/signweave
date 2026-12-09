@@ -97,6 +97,49 @@ public sealed class ClientEntryRuntimeTests
             lines);
     }
 
+    /// <summary>
+    /// #360: next to an adapter of one's own, baseUrl may be left out. The REST requests go through
+    /// the adapter and its url; a hub without baseUrl needs its url, and its start says so where it
+    /// has none. A caller without types that leaves out both gets a message that names them.
+    /// </summary>
+    [TypeScriptFact]
+    public async Task BaseUrl_May_Be_Left_Out_Next_To_An_Adapter_Of_Ones_Own()
+    {
+        var lines = await RunAsync("""
+            const shipped = createHttpAdapter({ baseUrl: url });
+            const own: HttpAdapter = {
+                request: input => shipped.request(input),
+                url: (path, query) => "https://own.example" + path + (query === undefined ? "" : "?q"),
+            };
+            const client = createBackendClient({ adapter: own, accessTokenFactory: () => "ann", configureHubs: quiet });
+            print("rest", await client.rest.me.get(), client.rest.me.get.url());
+
+            const hub = client.hubs.secure;
+            try {
+                await hub.start();
+                print("started");
+            } catch (e) {
+                print("refused", e instanceof Error ? `${e.name}: ${e.message}` : String(e), hub.state, hub.error === e);
+            }
+
+            const withUrl = createBackendClient({ adapter: own, accessTokenFactory: () => "bob", configureHubs: quiet, hubs: { secure: { url: url + "/live/secure" } } });
+            await withUrl.hubs.secure.start();
+            print("hub url", await withUrl.hubs.secure.client.who());
+            await withUrl.stop();
+
+            print("no types", message(() => createBackendClient({} as never)));
+            """);
+
+        Assert.Equal(
+            [
+                """rest {"status":200,"body":"ann"} https://own.example/me""",
+                "refused TypeError: The hub secure has no URL: set baseUrl, or hubs.secure.url. Disconnected true",
+                "hub url bob",
+                "no types TypeError: baseUrl is required unless an adapter of yours is given (adapter).",
+            ],
+            lines);
+    }
+
     [TypeScriptFact]
     public async Task A_Hub_Is_One_Connection_For_Every_Consumer_Started_Once_And_Restarted_With_The_Current_Token()
     {

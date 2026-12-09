@@ -46,3 +46,30 @@ What is read from the backend already covers what such an entry point needs: the
 - **Ignoring the shipped adapter's options next to an adapter of the caller's:** a setting without effect, without a word.
 - **One options type with an optional `url` and `adapter`:** `useHub({ accessTokenFactory })` compiled, dropped the token and took the shared connection, and threw without a provider.
 - **A client of the shared hub that is `null` until it is connected:** a handler attached in a `watch` without `immediate` registered nothing on a connection that was up already, and then did after a restart.
+
+## Addendum (2026-12-09): `baseUrl` next to an adapter of one's own (#360)
+
+Amends decision 3, "`baseUrl` (required, for REST and the hubs)".
+
+**Context.** With an adapter of the caller's, `baseUrl` was only checked for `?` and `#` and not used for REST: the adapter brings its own base URL. A caller passed a placeholder (`baseUrl: "http://unused.invalid"`).
+
+**Decision.** Where the backend has REST controllers (where `adapter` exists), `create<Root>Client` gets one more overload, placed **first**:
+
+```ts
+export function create<Root>Client(
+    options: Omit<<Root>ClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "onUnauthorized">
+        & { baseUrl?: string; adapter: HttpAdapter; headers?: never; credentials?: never; onUnauthorized?: never },
+): <Root>Client;
+export function create<Root>Client(options: <Root>ClientOptions): <Root>Client;
+```
+
+- **`<Root>ClientOptions` is unchanged**, `baseUrl: string` included: code that reads `options.baseUrl`, extends the interface or passes a variable typed with it compiles as before.
+- **The adapter overload is first,** so `Parameters<typeof create<Root>Client>`, which reads the last overload, is still `[<Root>ClientOptions]`.
+- `{ adapter }` compiles; `{}` does not (no overload matches, and the message names both); an adapter that may be `undefined` takes the second overload, as before; `{ baseUrl, adapter, headers }` takes the second overload and throws the `TypeError` it threw before.
+- **Hubs without `baseUrl`:** a hub without its `url` is in `hubs` all the same, as one whose path could not be read is (decision 5); its `start()` rejects with `TypeError: The hub <name> has no URL: set baseUrl, or hubs.<name>.url.`, and `error` holds it. An absolute `url` works; a relative one is left to the browser, as with a relative `baseUrl`.
+- **A caller without types** that leaves out `baseUrl` and `adapter` gets `TypeError: baseUrl is required unless an adapter of yours is given (adapter).` where it got an unrelated one from `createHttpAdapter` before.
+- A backend with hubs only has no adapter, and `baseUrl` stays required.
+
+**Consequences.** Nothing changes for a call that passes `baseUrl`. `typescript-eslint`'s `unified-signatures` reports the two overloads, as it reports those of a REST wrapper (decision 8); the documented exception (`ignoreOverloadsWithDifferentJSDoc`) allows both.
+
+**Rejected.** *A discriminated union of the options:* `<Root>ClientOptions` would change, and code that reads `options.baseUrl`, extends the interface or builds a variable of it would break.

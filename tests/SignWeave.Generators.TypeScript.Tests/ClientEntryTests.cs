@@ -54,7 +54,7 @@ public sealed class ClientEntryTests
         // createOrdersClient is the controller's, and composables/useOrdersClient.ts its composable.
         var entry = Entry(Model("Orders", [Resource("Orders")], [Hub("Orders", "/hubs/orders")]));
 
-        Assert.Contains("export function createOrdersApiClient(options: OrdersApiClientOptions): OrdersApiClient {", entry, StringComparison.Ordinal);
+        Assert.Contains("export function createOrdersApiClient(options: OrdersApiClientOptions): OrdersApiClient;", entry, StringComparison.Ordinal);
         Assert.Contains("orders: restClients.createOrdersClient(adapter),", entry, StringComparison.Ordinal);
 
         // createChatHubClient is the hub's.
@@ -102,4 +102,69 @@ public sealed class ClientEntryTests
                 .Select(f => (variant.Item1 + "/" + f.RelativePath, f.Contents))),
             // A resource without operations and a hub without methods leave their factory's parameter unused.
             """{ "noUnusedParameters": false }""");
+
+    /// <summary>
+    /// #360: next to an adapter of one's own, baseUrl may be left out, by an overload placed
+    /// first; the options type and the last overload, which Parameters reads, stay as they were.
+    /// A model without REST has no adapter, and keeps baseUrl required.
+    /// </summary>
+    [TypeScriptFact]
+    public void BaseUrl_May_Be_Left_Out_Next_To_An_Adapter_Of_Ones_Own()
+    {
+        const string Common = """
+            import { createShopClient, type ShopClientOptions } from "./client";
+            import type { HttpAdapter } from "./runtime/http-adapter";
+
+            type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+            function assert<T extends true>(): T | void {}
+
+            declare const adapter: HttpAdapter;
+            declare const maybe: HttpAdapter | undefined;
+
+            export function overloads(): void {
+                void createShopClient({ adapter });
+                void createShopClient({ adapter, accessTokenFactory: () => "t" });
+                void createShopClient({ baseUrl: "", adapter });
+                // @ts-expect-error an adapter that may be undefined is no adapter of one's own: baseUrl is required
+                void createShopClient({ adapter: maybe });
+                // @ts-expect-error baseUrl or an adapter
+                void createShopClient({});
+                // @ts-expect-error headers are the shipped adapter's, which needs baseUrl
+                void createShopClient({ adapter, headers: () => ({}) });
+                // @ts-expect-error so is onUnauthorized
+                void createShopClient({ adapter, onUnauthorized: () => false });
+                const options: ShopClientOptions = { baseUrl: "" };
+                void createShopClient(options);
+                assert<Equal<Parameters<typeof createShopClient>[0], ShopClientOptions>>();
+                assert<Equal<ShopClientOptions["baseUrl"], string>>();
+            }
+
+            """;
+        const string Hubs = """
+            export function hubs(): void {
+                void createShopClient({ adapter, hubs: { live: { url: "https://hubs.example/live" } } });
+            }
+
+            """;
+        const string HubsOnly = """
+            import { createShopClient } from "./client";
+
+            export function hubsOnly(): void {
+                void createShopClient({ baseUrl: "" });
+                // @ts-expect-error a model without REST has no adapter: baseUrl stays required
+                void createShopClient({});
+            }
+
+            """;
+        TypeScriptCheck.AssertTypeChecks(
+            new[]
+            {
+                ("both", Model("Shop", [Resource("Orders")], [Hub("Live", "/hubs/live")]), Common + Hubs),
+                ("rest", Model("Shop", [Resource("Orders")], []), Common),
+                ("hubs", Model("Shop", [], [Hub("Live", "/hubs/live")]), HubsOnly),
+            }.SelectMany(variant => TypeScriptGenerator.Generate(variant.Item2, new GeneratorOptions { GeneratorVersion = "0.1.0-test" })
+                .Select(f => (variant.Item1 + "/" + f.RelativePath, f.Contents))
+                .Append((variant.Item1 + "/types.ts", variant.Item3))),
+            """{ "noUnusedParameters": false }""");
+    }
 }

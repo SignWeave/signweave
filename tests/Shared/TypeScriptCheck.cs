@@ -102,8 +102,9 @@ internal static class TypeScriptCheck
     /// <item>a REST wrapper (<c>use&lt;Controller&gt;Client</c>) has two overloads, so that a call with
     /// an adapter or options that may be undefined does not compile (ADR 0037, decision 8), which
     /// <c>unified-signatures</c> reports unless <c>ignoreOverloadsWithDifferentJSDoc: true</c>: the
-    /// two overloads have different JSDoc. A hub wrapper's two overloads have different return
-    /// types, which the rule never reports.</item>
+    /// two overloads have different JSDoc. So has the entry point of a backend with REST
+    /// controllers, whose first overload lets baseUrl be left out next to an adapter (#360). A hub
+    /// wrapper's two overloads have different return types, which the rule never reports.</item>
     /// </list>
     /// <see cref="ESLintFindings"/> pins that nothing else needs them.
     /// </param>

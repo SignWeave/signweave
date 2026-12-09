@@ -27,6 +27,8 @@ export interface SampleBackendClientOptions {
     /**
      * What stands in front of every path, for the REST requests and the hubs alike:
      * "https://api.example.com", "/backend", or "" for the page's own origin. It has no query and no fragment.
+     * Next to an adapter of yours (adapter), which brings its own, it may be left out: it is then
+     * only for the hubs, and a hub without it needs its url.
      */
     baseUrl: string;
     /**
@@ -50,8 +52,9 @@ export interface SampleBackendClientOptions {
     onUnauthorized?: HttpAdapterOptions["onUnauthorized"];
     /**
      * An HTTP adapter of yours, in place of the one SignWeave ships. It brings its own base URL,
-     * headers, credentials and 401 handling, so those options are refused next to it; the token of
-     * accessTokenFactory is still added to every request without an Authorization header.
+     * headers, credentials and 401 handling, so those options are refused next to it, and baseUrl
+     * may be left out; the token of accessTokenFactory is still added to every request without an
+     * Authorization header.
      */
     adapter?: HttpAdapter;
     /** The settings of each hub's connection, by the hub's name in hubs. */
@@ -134,11 +137,21 @@ export interface SampleBackendClient {
 }
 
 /**
+ * Creates the backend's clients with an HTTP adapter of yours, which brings its own base URL:
+ * baseUrl is then only for the hubs, and may be left out where every hub has its url. Create one
+ * per application (and on a server one per request): nothing is shared between two clients.
+ */
+export function createSampleBackendClient(
+    options: Omit<SampleBackendClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "onUnauthorized">
+        & { baseUrl?: string; adapter: HttpAdapter; headers?: never; credentials?: never; onUnauthorized?: never },
+): SampleBackendClient;
+/**
  * Creates the backend's clients from one set of options. Create one per application (and on a
  * server one per request): nothing is shared between two clients.
  */
-export function createSampleBackendClient(options: SampleBackendClientOptions): SampleBackendClient {
-    if (/[?#]/.test(options.baseUrl))
+export function createSampleBackendClient(options: SampleBackendClientOptions): SampleBackendClient;
+export function createSampleBackendClient(options: Omit<SampleBackendClientOptions, "baseUrl"> & { baseUrl?: string }): SampleBackendClient {
+    if (options.baseUrl !== undefined && /[?#]/.test(options.baseUrl))
         throw new TypeError(`The baseUrl "${options.baseUrl}" has a query or a fragment; a request's path and query are appended to it.`);
     const adapter = restAdapter(options);
     const shared = new Map<string, SharedHub<unknown>>();
@@ -172,7 +185,7 @@ export function createSampleBackendClient(options: SampleBackendClientOptions): 
 }
 
 /** The adapter of the REST clients: the shipped one, or the caller's, with the token. */
-function restAdapter(options: SampleBackendClientOptions): HttpAdapter {
+function restAdapter(options: Omit<SampleBackendClientOptions, "baseUrl"> & { baseUrl?: string }): HttpAdapter {
     const token = options.accessTokenFactory;
     if (options.adapter !== undefined) {
         for (const key of ["headers", "credentials", "onUnauthorized"] as const) {
@@ -194,6 +207,8 @@ function restAdapter(options: SampleBackendClientOptions): HttpAdapter {
         return withToken;
     }
 
+    // Only a caller without types gets here without it: the types ask for it.
+    if (options.baseUrl === undefined) throw new TypeError("baseUrl is required unless an adapter of yours is given (adapter).");
     const shipped: HttpAdapterOptions = { baseUrl: options.baseUrl };
     const headers = options.headers;
     if (headers !== undefined || token !== undefined) {
@@ -220,9 +235,9 @@ const absolute = /^[a-z][a-z0-9+.-]*:\/\//i;
  * The hub's URL, as the .NET client finds it: the options' url, a relative one resolved against
  * baseUrl; else baseUrl and the options' path, or the path read from the backend, joined with one "/".
  */
-function hubUrl(baseUrl: string, settings: HubOptions | undefined, name: string, detectedPath: string | undefined): string | TypeError {
+function hubUrl(baseUrl: string | undefined, settings: HubOptions | undefined, name: string, detectedPath: string | undefined): string | TypeError {
     if (settings?.url !== undefined)
-        return /^[a-z][a-z0-9+.-]*:/i.test(settings.url) || !absolute.test(baseUrl) ? settings.url : new URL(settings.url, baseUrl).href;
+        return /^[a-z][a-z0-9+.-]*:/i.test(settings.url) || baseUrl === undefined || !absolute.test(baseUrl) ? settings.url : new URL(settings.url, baseUrl).href;
     const given = settings?.path;
     if (given !== undefined) {
         const why = given.trim() === "" ? `is empty: leave hubs.${name}.path out for the path read from the backend.`
@@ -231,6 +246,9 @@ function hubUrl(baseUrl: string, settings: HubOptions | undefined, name: string,
             : undefined;
         if (why !== undefined) throw new TypeError(`hubs.${name}.path is a path behind baseUrl, and '${given}' ${why}`);
     }
+    // No baseUrl next to an adapter of yours: the hub is there, and its start says what to set.
+    if (baseUrl === undefined)
+        return new TypeError(`The hub ${name} has no URL: set baseUrl, or hubs.${name}.url.`);
     const path = given ?? detectedPath;
     // Nothing the URL could be built from (SW3007): the hub is there, and its start says what to set.
     if (path === undefined)

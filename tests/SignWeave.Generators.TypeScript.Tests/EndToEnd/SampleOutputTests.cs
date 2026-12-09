@@ -39,9 +39,14 @@ public sealed class SampleOutputTests
     public void The_ESLint_Exception_Covers_Only_The_Empty_Interface()
     {
         // #336: the check allows empty interfaces (no-empty-object-type, allowInterfaces: "always").
-        // The unmodified preset reports nothing else, so the exception hides nothing else.
+        // The unmodified preset reports nothing else but the entry point's two overloads (#360),
+        // the documented exception for overloads, so the exception hides nothing else.
         var files = Generate(Sample.Backend);
-        var finding = Assert.Single(TypeScriptCheck.ESLintFindings(files.Select(file => (file.RelativePath, file.Contents))));
+        var findings = TypeScriptCheck.ESLintFindings(files.Select(file => (file.RelativePath, file.Contents)));
+        Assert.Equal(
+            [("client.ts", "@typescript-eslint/unified-signatures"), ("schema.ts", "@typescript-eslint/no-empty-object-type")],
+            findings.Select(f => (f.File, f.Rule!)).Order());
+        var finding = findings.Single(f => f.File == "schema.ts");
 
         Assert.Equal(("schema.ts", "@typescript-eslint/no-empty-object-type"), (finding.File, finding.Rule));
         var lines = files.Single(file => file.RelativePath == "schema.ts").Contents.Split('\n');

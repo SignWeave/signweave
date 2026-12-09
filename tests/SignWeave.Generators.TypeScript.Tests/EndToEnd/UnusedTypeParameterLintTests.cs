@@ -44,8 +44,12 @@ public sealed class UnusedTypeParameterLintTests
     {
         var files = Generate();
 
-        var finding = Assert.Single(TypeScriptCheck.ESLintFindings(files));
-        Assert.Equal(("schema.ts", "@typescript-eslint/no-unused-vars"), (finding.File, finding.Rule));
+        // The other finding is the entry point's two overloads (#360), a documented exception of its own.
+        var findings = TypeScriptCheck.ESLintFindings(files);
+        Assert.Equal(
+            [("client.ts", "@typescript-eslint/unified-signatures"), ("schema.ts", "@typescript-eslint/no-unused-vars")],
+            findings.Select(f => (f.File, f.Rule!)).Order());
+        var finding = findings.Single(f => f.File == "schema.ts");
         var line = files.Single(file => file.RelativePath == "schema.ts").Contents.Split('\n')[finding.Line - 1];
         Assert.Equal("export interface Page<_T> {", line);
 
