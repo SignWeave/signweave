@@ -210,14 +210,35 @@ A parameter with `[FromHeader]` is a parameter of the client method, and the cli
 
 ## Lower-case paths (`routeOptions.lowercaseUrls`)
 
-A [route token](#route-tokens) is replaced by a name as it is written, so `[Route("api/[controller]")]` on `OrdersController` gives `/api/Orders`. ASP.NET Core matches paths without regard to case, so that works. If the backend sets `RouteOptions.LowercaseUrls` and you want the client to send the paths the backend generates itself (the ones in its OpenAPI document, its logs and its redirects), mirror the setting:
+A [route token](#route-tokens) is replaced by a name as it is written, so `[Route("api/[controller]")]` on `OrdersController` gives `/api/Orders`. ASP.NET Core matches paths without regard to case, so that works. A backend that sets `RouteOptions.LowercaseUrls` writes its own links in lower case (`Url.Action`, `LinkGenerator`, the `Location` of `CreatedAtAction`), and ApiExplorer, which OpenAPI documents are built from, describes its paths in lower case too. The client then sends the paths in lower case as well, so that they are the ones the backend writes, in its logs and wherever a path is compared (#361).
+
+SignWeave reads the switch from the backend's source where it is certain: a wrong `true` would change paths that are right as written, so wherever the source leaves a doubt, the paths stay as written and warning `SW2039` names the key.
+
+<!-- illustration: the two literal forms of the switch in a backend's startup code -->
+```csharp
+builder.Services.AddRouting(o => o.LowercaseUrls = true);
+builder.Services.Configure<RouteOptions>(o => o.LowercaseUrls = true);
+```
+
+**The rule.** The paths are lower-cased when every place that configures the default `RouteOptions` in code that is read assigns `LowercaseUrls` the constant `true`, unconditionally, and nothing that configures them is unread. In detail:
+
+- **Places that configure them:** `AddRouting(…)`; `Configure`, `PostConfigure`, `ConfigureAll`, `PostConfigureAll` with `<RouteOptions>`; `AddOptions<RouteOptions>().Configure(…)` and `.PostConfigure(…)`; each with a lambda (expression or block body), a method group of the source, and the helpers of the source the lambda calls, one level deep. And a class of the source that implements `IConfigureOptions<RouteOptions>`, `IConfigureNamedOptions<RouteOptions>` or `IPostConfigureOptions<RouteOptions>`, where a registration of it is seen (`AddSingleton<IConfigureOptions<RouteOptions>, Setup>()`, `ConfigureOptions<Setup>()`, an instance `new Setup()` as the argument); a class nobody registers is not read.
+- **Code that is read:** the top-level statements, a method or local function the source names somewhere (whether that code runs is not followed), and a method ASP.NET Core calls by convention, `ConfigureServices` or `Configure{Environment}Services` with an `IServiceCollection`. A method nobody calls is not read.
+- **Named options:** routing reads the default instance. A call for another name (`Configure<RouteOptions>("other", …)`) is not read; the name `""`, `Options.DefaultName`, no name, and `ConfigureAll` count.
+- **Doubtful, so `SW2039` and the paths as written:** an assignment, or a call that configures the options, under a condition (`if`, `?:`, `switch`, a loop, `try`, `?.`, `&&`, `||`, `??`, a nested lambda) or inside `#if`; a value that is no constant; constants that contradict each other, in any order or phase (a `PostConfigure` runs after every `Configure`, so the order of the calls says nothing); a delegate from elsewhere; the options bound from configuration (`Configure<RouteOptions>(builder.Configuration.GetSection("Routing"))`, `Bind`, `BindConfiguration`); the options handed to a method without source that is not ASP.NET Core's own; a registration of `IConfigureOptions<RouteOptions>` whose implementation is no class of the source (`new ConfigureNamedOptions<RouteOptions>(…)`, a factory); a name of the options that is no constant.
+- **Not seen, and so neither read nor warned about:** a call in a referenced project's code (`AddServiceDefaults()` of a shared project), a helper two calls deep, a method nobody in the source calls, a class nobody registers in the source. For these, say it with the key.
+
+The key says it, and wins over what is read, in either direction:
 
 ```yaml
 routeOptions:
   lowercaseUrls: true
 ```
 
-It is not detected from `Program.cs`. As in ASP.NET Core, it lower-cases the whole path, the written parts of a template as well as what replaces a token: `[Route("Api/V1/[controller]")]` gives `/api/v1/orders`. The names of route placeholders stay as they are, and so do the values a caller passes for them.
+As in ASP.NET Core, it lower-cases the whole path, the written parts of a template as well as what replaces a token: `[Route("Api/V1/[controller]")]` gives `/api/v1/orders`. The names of route placeholders stay as they are, and so do the values a caller passes for them. The server's own links lower-case the values too (`/signals/abc` for an id `AbC`), so a `Location` header or a logged link may differ from the client's path in the values. To keep the paths as written in a backend that sets the switch, set `lowercaseUrls: false`.
+
+- **`LowercaseQueryStrings` and `AppendTrailingSlash` are not modelled.** They change only the links the backend writes (measured with .NET 10: `LowercaseQueryStrings` lower-cases the query of a link, its values included, also without `LowercaseUrls`; `AppendTrailingSlash` adds a `/` before the query), and the server matches a query key without regard to case and a path with or without a trailing slash. The client sends the query keys as the parameters are named, its values as the caller passes them, and no trailing slash.
+- **Hubs** connect at the path of their `MapHub` call as written; the switch does not change it.
 
 ## Query objects (`[FromQuery]` on an object)
 

@@ -233,7 +233,10 @@ public static class SymbolExtractor
         // but TypeGraphWalker has already visited them. Run extraction last to keep the
         // registry stable.
         // Each resource/hub keeps its source class's full name alongside, for the collision report.
-        var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls ?? false;
+        // The key wins over the source, and with it goes the warning about what could not be read
+        // there; without a controller no path exists that the switch could change (#361).
+        var lowercaseUrls = options.Config?.RouteOptions?.LowercaseUrls
+            ?? (discovery.Controllers.Count > 0 && Analysis.RouteOptionsDetector.LowercaseUrls(compilation, warnings));
         var httpJsonOperations = new List<string>();
         // Queries and mutations (ADR 0039): over every action, whatever the target leaves out.
         var classifier = OperationClassifier.Classify(

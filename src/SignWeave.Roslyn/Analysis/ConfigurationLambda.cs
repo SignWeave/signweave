@@ -56,9 +56,17 @@ internal static class ConfigurationLambda
     /// the source, and the helpers that body calls.
     /// </summary>
     public static IEnumerable<SyntaxNode> BodiesOf(ExpressionSyntax configure, SemanticModel semanticModel)
+        => BodiesWithCallsOf(configure, semanticModel).Select(body => body.Node);
+
+    /// <summary>
+    /// <see cref="BodiesOf(ExpressionSyntax, SemanticModel)"/>, each with the call that runs it,
+    /// as <see cref="BodiesWithCalls"/> gives them. A body that starts a new group (the lambda's
+    /// own, or that of the method a method group names) has no call site.
+    /// </summary>
+    public static IEnumerable<Body> BodiesWithCallsOf(ExpressionSyntax configure, SemanticModel semanticModel)
     {
         if (LambdaBody(configure) is { } lambdaBody)
-            return WithHelpers(lambdaBody, semanticModel).Select(body => body.Node);
+            return WithHelpers(lambdaBody, semanticModel);
 
         if (configure is not (IdentifierNameSyntax or MemberAccessExpressionSyntax)
             || semanticModel.GetSymbolInfo(configure).Symbol is not IMethodSymbol method)
@@ -66,18 +74,19 @@ internal static class ConfigurationLambda
             return [];
         }
 
-        return method.DeclaringSyntaxReferences
-            .Select(declaration => CallableBody(declaration.GetSyntax()))
-            .OfType<SyntaxNode>()
-            .SelectMany(body => ModelFor(body, semanticModel.Compilation) is { } model ? WithHelpers(body, model).Select(b => b.Node) : [body]);
+        return BodiesWithCallsOf(method, semanticModel.Compilation);
     }
 
     /// <summary>The body of a method, as <see cref="Bodies"/> gives the body of a lambda; null for a method without source.</summary>
     public static IEnumerable<SyntaxNode> BodiesOf(IMethodSymbol method, Compilation compilation)
+        => BodiesWithCallsOf(method, compilation).Select(body => body.Node);
+
+    /// <summary><see cref="BodiesOf(IMethodSymbol, Compilation)"/>, each with the call that runs it.</summary>
+    public static IEnumerable<Body> BodiesWithCallsOf(IMethodSymbol method, Compilation compilation)
         => method.DeclaringSyntaxReferences
             .Select(declaration => CallableBody(declaration.GetSyntax()))
             .OfType<SyntaxNode>()
-            .SelectMany(body => ModelFor(body, compilation) is { } model ? WithHelpers(body, model).Select(b => b.Node) : [body]);
+            .SelectMany(body => ModelFor(body, compilation) is { } model ? WithHelpers(body, model) : [new Body(body, null, null)]);
 
     /// <summary>
     /// The semantic model for a body <see cref="Bodies"/> returned. A helper of a referenced

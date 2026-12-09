@@ -335,6 +335,14 @@ public sealed class ConfigLoaderTests
 
         Assert.NotNull(cfg.RouteOptions);
         Assert.True(cfg.RouteOptions!.LowercaseUrls);
+        Assert.False(ConfigLoader.Parse("routeOptions:\n  lowercaseUrls: false\n").RouteOptions!.LowercaseUrls);
+    }
+
+    [Fact]
+    public void Parse_RouteOptions_Without_LowercaseUrls_Leaves_It_To_The_Source()
+    {
+        // #361: null, so that the switch is read from the backend's source.
+        Assert.Null(ConfigLoader.Parse("routeOptions:\n  suppressAsyncSuffixInActionNames: true\n").RouteOptions!.LowercaseUrls);
     }
 
     [Fact]

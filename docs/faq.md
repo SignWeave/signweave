@@ -89,7 +89,7 @@ Every operation is a query or a mutation, and the HTTP method decides by default
 
 ### Why are my paths capitalised?
 
-`[Route("api/[controller]")]` on `OrdersController` gives `/api/Orders`: the token is replaced by the class name as it is written. ASP.NET Core matches paths without regard to case, so the request arrives. If the backend sets `RouteOptions.LowercaseUrls` and you want the same paths in the client, set `routeOptions.lowercaseUrls: true` in `signweave.yaml`; the setting is not detected from `Program.cs`. See [Lower-case paths](reference/routes-and-url-values.md#lower-case-paths-routeoptionslowercaseurls).
+`[Route("api/[controller]")]` on `OrdersController` gives `/api/Orders`: the token is replaced by the class name as it is written. ASP.NET Core matches paths without regard to case, so the request arrives. If the backend sets `RouteOptions.LowercaseUrls = true` with a constant and without a condition (`AddRouting(o => o.LowercaseUrls = true)`), the client has lower-case paths too; where the source leaves it in doubt, the paths stay as written and warning `SW2039` asks for `routeOptions.lowercaseUrls` in `signweave.yaml`, which also wins over what is read. See [Lower-case paths](reference/routes-and-url-values.md#lower-case-paths-routeoptionslowercaseurls).
 
 ### How do I abort a request?
 

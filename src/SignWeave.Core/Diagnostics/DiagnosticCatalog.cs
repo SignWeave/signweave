@@ -102,6 +102,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor ProblemPairUntold =
         new("SW2038", "Operations answer a status with the framework's plain ProblemDetails or a validation problem, which nothing on the wire tells apart; the client hands out both untold");
 
+    public static readonly DiagnosticDescriptor RouteOptionsUnread =
+        new("SW2039", "RouteOptions are configured in a way that leaves LowercaseUrls in doubt; the paths stay as written and may differ in case from the links the backend writes");
+
     public static readonly DiagnosticDescriptor UndeclaredStatusAnswered =
         new("SW2024", "An action answers a success status it does not declare; the TypeScript client takes it as the catch-all arm");
 
@@ -288,6 +291,7 @@ public static class DiagnosticCatalog
         ValidationErrorsNotWritten,
         ProblemMembersNotWritten,
         ProblemPairUntold,
+        RouteOptionsUnread,
         UndeclaredStatusAnswered,
         FormKeyIsParameterName,
         ParameterWithoutSourceOmitted,

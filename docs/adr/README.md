@@ -36,7 +36,7 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 ## Index
 
 - [ADR 0001 — IR in C#, templates in Scriban](0001-ir-csharp-templates-scriban.md)
-- [ADR 0001 — Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) (the second record with this number, see below)
+- [ADR 0001 — Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) (the second record with this number, see below; `LowercaseUrls` read from the source in its addendum)
 - [ADR 0002 — Nullability and optionality are two orthogonal flags](0002-nullability-optionality-orthogonal.md)
 - [ADR 0003 — C# source is the only input format for v1](0003-csharp-source-only-input.md)
 - [ADR 0004 — Filter precedence is Attribute > Config > Default](0004-filter-precedence.md)

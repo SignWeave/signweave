@@ -2681,4 +2681,48 @@ internal static class InlineBackends
             [HttpPost("mixed")] public string[] SaveMixed([FromBody] Mixed m) => [m.ToString()];
         }
         """;
+
+    /// <summary>
+    /// #361: what <c>RouteOptions</c> changes. <c>Links</c> answers the link the framework writes
+    /// to <c>Beacons</c>, with a value for its query. The options are set by the test's host.
+    /// </summary>
+    public const string RouteOptionLinks = """
+        using Microsoft.AspNetCore.Mvc;
+
+        namespace Backend;
+
+        [ApiController, Route("Api/[controller]")]
+        public class SignalsController : ControllerBase
+        {
+            [HttpGet("{Id}/Beacons")] public string[] Beacons(int id, [FromQuery] string? filter) => [$"Beacons {id} {filter}"];
+            [HttpGet("Links")] public string[] Links() => [Url.Action("Beacons", "Signals", new { id = 5, filter = "Red" })!];
+        }
+        """;
+
+    /// <summary>
+    /// #361: <see cref="RouteOptionLinks"/> with <c>LowercaseUrls</c> set in its own startup code,
+    /// the literal form the extractor reads.
+    /// </summary>
+    public const string LowercaseUrlsInStartup = """
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.AspNetCore.Routing;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Backend;
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services) => ConfigureServices(services);
+
+            // A method ASP.NET Core calls by convention is code that runs.
+            private static void ConfigureServices(IServiceCollection services) => services.Configure<RouteOptions>(o => o.LowercaseUrls = true);
+        }
+
+        [ApiController, Route("Api/[controller]")]
+        public class SignalsController : ControllerBase
+        {
+            [HttpGet("{Id}/Beacons")] public string[] Beacons(int id, [FromQuery] string? filter) => [$"Beacons {id} {filter}"];
+            [HttpGet("Links")] public string[] Links() => [Url.Action("Beacons", "Signals", new { id = 5, filter = "Red" })!];
+        }
+        """;
 }

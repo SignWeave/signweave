@@ -7,12 +7,13 @@ namespace SignWeave.Config;
 public sealed record RouteOptions
 {
     /// <summary>
-    /// When <see langword="true"/>, the controller segment substituted for the
-    /// <c>[controller]</c> route token is lowercased, matching ASP.NET's
-    /// <c>RouteOptions.LowercaseUrls = true</c> behaviour.
-    /// Defaults to <see langword="false"/> (ASP.NET's default).
+    /// Mirrors ASP.NET Core's <c>RouteOptions.LowercaseUrls</c>: when <see langword="true"/>, the
+    /// literal text of every path is lower-cased, a route token's value included; the names of
+    /// placeholders stay as written. <see langword="null"/> when the key is not set: the value
+    /// is then read from the backend's source where it is set literally, and is
+    /// <see langword="false"/> (ASP.NET Core's default) otherwise (#361).
     /// </summary>
-    public bool LowercaseUrls { get; init; }
+    public bool? LowercaseUrls { get; init; }
 
     /// <summary>
     /// Mirrors <c>MvcOptions.SuppressAsyncSuffixInActionNames</c>: when <see langword="true"/>,
