@@ -384,11 +384,13 @@ internal static class SchemaEmitter
                 if (enumType.IsFlags && enumType.Members.Any(m => !EnumType.IsSafeInteger(enumType.NumberOf(m))))
                     sb.AppendLine("    // A combination of flags beyond 2^53 loses precision in JavaScript (SW4006).");
                 sb.AppendLine("} as const;");
-                DocComments.Append(sb, enumType.XmlDoc, enumType.Obsolete);
+                DocComments.Append(sb, enumType.Members.Count == 0 ? WithNote(enumType.XmlDoc, NoMembersNote) : enumType.XmlDoc, enumType.Obsolete);
                 // A combination of flags is the number of no member, so a flags enum is any number;
                 // and so is an enum with a member that was left out, whose rounded number arrives.
+                // An enum without members has no number of its own, and its values are numbers all
+                // the same (#378): `keyof` of the empty object would be `never`.
                 sb.Append("export type ").Append(name).Append(" = ")
-                  .Append(enumType.IsFlags || !exact ? "number" : $"(typeof {name})[keyof typeof {name}]").AppendLine(";").AppendLine();
+                  .Append(enumType.IsFlags || !exact || enumType.Members.Count == 0 ? "number" : $"(typeof {name})[keyof typeof {name}]").AppendLine(";").AppendLine();
                 break;
         }
     }
@@ -427,6 +429,15 @@ internal static class SchemaEmitter
             return;
         }
 
+        if (enumType.Members.Count == 0)
+        {
+            // No member, no name: a union of none is no type (`export type Empty = ;`, #378), and
+            // the server writes a value no name stands for as its number.
+            DocComments.Append(sb, WithNote(enumType.XmlDoc, NoMembersNote), enumType.Obsolete);
+            sb.Append("export type ").Append(name).AppendLine(" = number;").AppendLine();
+            return;
+        }
+
         if (enumType.Members.Any(m => !string.IsNullOrWhiteSpace(m.XmlDoc)))
         {
             // A union of strings has no place for a member's doc: the type's lists them (#165).
@@ -443,6 +454,9 @@ internal static class SchemaEmitter
         sb.Append(string.Join(" | ", enumType.Members.Select(m => TsSyntax.Quoted(m.WireName))));
         sb.AppendLine(";").AppendLine();
     }
+
+    /// <summary>What an enum without members holds (#378).</summary>
+    private const string NoMembersNote = "The enum has no members: a value is a number.";
 
     /// <summary>What the object of a <c>[Flags]</c> enum written as names holds (#236, #370).</summary>
     private const string FlagsMembersNote
