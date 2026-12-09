@@ -196,10 +196,45 @@ public sealed class TanStackQueryTests
         TypeScriptCheck.AssertPassesESLint(files.Select(file => (file.RelativePath, file.Contents)));
     }
 
+    /// <summary>
+    /// #371: TanStack's DefaultError is imported under an alias no C# name has, so a schema type
+    /// named DefaultError is imported under its own name, as before.
+    /// </summary>
+    [TypeScriptFact]
+    public void A_Schema_Type_Named_DefaultError_Keeps_Its_Name()
+    {
+        var model = SymbolExtractor.ExtractFromCompilation(InlineBackend.Compile("""
+            using Microsoft.AspNetCore.Mvc;
+
+            namespace Harbor;
+
+            public sealed record DefaultError(string Code);
+
+            [ApiController, Route("beacons")]
+            public sealed class BeaconsController : ControllerBase
+            {
+                [HttpGet("{id:int}")] public DefaultError Get(int id) => default!;
+                [HttpPost] public DefaultError Create(DefaultError body) => body;
+            }
+            """), new ExtractionOptions { GeneratorVersion = Sample.GeneratorVersion, SourceProjectName = "Harbor", Target = "vue", Config = TestConfig.WithoutValidationArm() }).Model;
+        var files = VueGenerator.Generate(model, new GeneratorOptions { GeneratorVersion = Sample.GeneratorVersion, TanStackQuery = true });
+        var queries = files.Single(file => file.RelativePath == "queries.ts").Contents;
+
+        Assert.Contains("import type { DefaultError } from \"./schema\";", queries, StringComparison.Ordinal);
+        Assert.Contains("type DefaultError as DefaultError$", queries, StringComparison.Ordinal);
+        Assert.Contains("body: DefaultError;", queries, StringComparison.Ordinal);
+        TypeScriptCheck.AssertTypeChecks(files.Select(file => (file.RelativePath, file.Contents)));
+    }
+
     [TypeScriptFact]
     public void Data_Error_Variables_Keys_And_Names_Are_Typed()
         => TypeScriptCheck.AssertTypeChecks(
             [.. GenerateCases().Select(file => (file.RelativePath, file.Contents)), ("types.ts", TanStackQueryCases.TypeTests(TanStackQueryCases.Framework.Vue)), ("component.ts", VueComponent)]);
+
+    [TypeScriptFact]
+    public void The_Error_Type_Follows_A_Registered_Default_Error()
+        => TypeScriptCheck.AssertTypeChecks(
+            [.. GenerateCases().Select(file => (file.RelativePath, file.Contents)), ("registered.ts", TanStackQueryCases.RegisteredErrorTypeTests(TanStackQueryCases.Framework.Vue))]);
 
     [TypeScriptFact]
     public void A_Real_Query_Client_Runs_The_Queries_And_Mutations()
@@ -218,7 +253,7 @@ public sealed class TanStackQueryTests
     private const string VueComponent = """
         import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
         import { computed, ref } from "vue";
-        import { useBackendQueries, type ApiError } from "./client";
+        import { useBackendQueries } from "./client";
         import type { Item } from "./schema";
 
         type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -228,7 +263,7 @@ public sealed class TanStackQueryTests
             const q = useBackendQueries();
             const item = useQuery(() => q.items.queries.get(props.id, null));
             assert<Equal<typeof item.data.value, Item | undefined>>();
-            assert<Equal<typeof item.error.value, ApiError | null>>();
+            assert<Equal<typeof item.error.value, Error | null>>();
             const name = useQuery(() => ({ ...q.items.queries.get(props.id, null), select: (value: Item) => value.name }));
             assert<Equal<typeof name.data.value, string | undefined>>();
             const page = ref(1);
@@ -242,7 +277,7 @@ public sealed class TanStackQueryTests
                 onSuccess: () => queryClient.invalidateQueries({ queryKey: q.items.keys.all() }),
             });
             create.mutate({ body: { note: "n" } });
-            assert<Equal<typeof create.error.value, ApiError | null>>();
+            assert<Equal<typeof create.error.value, Error | null>>();
         }
         """;
 }

@@ -43,7 +43,7 @@ internal static class QueriesEmitter
         // A schema type named like what the file declares or imports is imported under an alias.
         var ownNames = new[]
         {
-            "ApiError", "QueryKey", "AbortSignal", "Exclude", "ReturnType", "useMemo",
+            "QueryKey", "AbortSignal", "Exclude", "ReturnType", "useMemo",
             root + "Client", root + "Queries", "create" + root + "Queries", "use" + root + "Queries", "use" + root + "Client",
         }.Concat(variables.Values);
         var typeNames = TypeNameResolver.For(model).ImportingInto(ownNames);
@@ -70,13 +70,17 @@ internal static class QueriesEmitter
         if (hasQueries)
             tanstack.Add("queryOptions as queryOptions$");
         if (hasQueries || hasMutations)
+        {
+            // Under an alias no C# name has: a schema type named DefaultError keeps its name (#371).
+            tanstack.Add("type DefaultError as DefaultError$");
             tanstack.Add("type QueryKey");
+        }
         if (tanstack.Count > 0)
             sb.Append("import { ").Append(string.Join(", ", tanstack)).Append(" } from \"").Append(package).AppendLine("\";");
         sb.Append("import type { ").Append(root).AppendLine("Client } from \"./client\";");
         sb.Append("import { use").Append(root).Append("Client } from \"").Append(entry).AppendLine("\";");
         if (hasQueries || hasMutations)
-            sb.AppendLine("import { ok as ok$, type ApiError } from \"./runtime/http-adapter\";");
+            sb.AppendLine("import { ok as ok$ } from \"./runtime/http-adapter\";");
         var schema = SchemaImport(controllers, typeNames);
         if (schema.Count > 0)
             sb.Append("import type { ").Append(string.Join(", ", schema.Select(TypeNameResolver.ImportOf))).AppendLine(" } from \"./schema\";");
@@ -206,7 +210,10 @@ internal static class QueriesEmitter
              * - keys: all() is [root, controller], the prefix of every key of the controller, for
              *   invalidateQueries; one function per query gives [root, controller, action, parameters].
              * - queries: one function per query, with the client method's parameters, that returns
-             *   queryOptions(...). data is what ok() resolves to (null where it is undefined), error is ApiError.
+             *   queryOptions(...). data is what ok() resolves to (null where it is undefined), error is
+             *   TanStack's DefaultError (Error, or what the application registers): ApiError where the
+             *   status is not a success, any other error (network, abort, a hook) as it was thrown.
+             *   Narrow with instanceof ApiError.
              * - mutations: one function per mutation, without parameters, that returns mutationOptions(...);
              *   mutate() takes one object with the method's parameters by name. A mutation invalidates nothing.
              * {{use}}
@@ -226,7 +233,7 @@ internal static class QueriesEmitter
 
         /** The options of a query: its key, and a function that calls the client with TanStack's signal. */
         function query$<TData, TKey extends QueryKey>(queryKey: TKey, call: (signal: AbortSignal) => Promise<TData>) {
-            return queryOptions$<QueryData$<TData>, ApiError, QueryData$<TData>, TKey>({
+            return queryOptions$<QueryData$<TData>, DefaultError$, QueryData$<TData>, TKey>({
                 queryKey,
                 queryFn: async (context) => {
                     const data = await call(context.signal);
@@ -245,7 +252,7 @@ internal static class QueriesEmitter
          * A function without parameters gives void variables, so mutate() takes no argument.
          */
         function mutation$<TData, TKey extends QueryKey, TVariables = void>(mutationKey: TKey, mutationFn: (variables: TVariables) => Promise<TData>) {
-            return mutationOptions$<TData, ApiError, TVariables>({ mutationKey, mutationFn });
+            return mutationOptions$<TData, DefaultError$, TVariables>({ mutationKey, mutationFn });
         }
 
 

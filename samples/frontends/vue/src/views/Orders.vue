@@ -39,7 +39,7 @@ const openCount = useQuery(() => ({
 }));
 // docs:end vue-query-select
 
-// data is the body of the 200; error is an ApiError, or a network error.
+// data is the body of the 200; error is an Error: an ApiError for a status that is no success, or what was thrown (a network error).
 watch(orders.error, err => {
     if (err) lastError.value = `Failed to load orders: ${String(err)}`;
 });

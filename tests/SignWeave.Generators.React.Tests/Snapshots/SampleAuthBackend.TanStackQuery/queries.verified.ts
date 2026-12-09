@@ -2,10 +2,10 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import { useMemo } from "react";
-import { mutationOptions as mutationOptions$, queryOptions as queryOptions$, type QueryKey } from "@tanstack/react-query";
+import { mutationOptions as mutationOptions$, queryOptions as queryOptions$, type DefaultError as DefaultError$, type QueryKey } from "@tanstack/react-query";
 import type { SampleAuthBackendClient } from "./client";
 import { useSampleAuthBackendClient } from "./hooks/useSampleAuthBackendClient";
-import { ok as ok$, type ApiError } from "./runtime/http-adapter";
+import { ok as ok$ } from "./runtime/http-adapter";
 import type { LoginRequest } from "./schema";
 
 /*
@@ -14,7 +14,10 @@ import type { LoginRequest } from "./schema";
  * - keys: all() is [root, controller], the prefix of every key of the controller, for
  *   invalidateQueries; one function per query gives [root, controller, action, parameters].
  * - queries: one function per query, with the client method's parameters, that returns
- *   queryOptions(...). data is what ok() resolves to (null where it is undefined), error is ApiError.
+ *   queryOptions(...). data is what ok() resolves to (null where it is undefined), error is
+ *   TanStack's DefaultError (Error, or what the application registers): ApiError where the
+ *   status is not a success, any other error (network, abort, a hook) as it was thrown.
+ *   Narrow with instanceof ApiError.
  * - mutations: one function per mutation, without parameters, that returns mutationOptions(...);
  *   mutate() takes one object with the method's parameters by name. A mutation invalidates nothing.
  * useSampleAuthBackendQueries() takes the client of the nearest SampleAuthBackendClientProvider, memoised on it.
@@ -25,7 +28,7 @@ type QueryData$<T> = undefined extends T ? Exclude<T, undefined> | null : T;
 
 /** The options of a query: its key, and a function that calls the client with TanStack's signal. */
 function query$<TData, TKey extends QueryKey>(queryKey: TKey, call: (signal: AbortSignal) => Promise<TData>) {
-    return queryOptions$<QueryData$<TData>, ApiError, QueryData$<TData>, TKey>({
+    return queryOptions$<QueryData$<TData>, DefaultError$, QueryData$<TData>, TKey>({
         queryKey,
         queryFn: async (context) => {
             const data = await call(context.signal);
@@ -39,7 +42,7 @@ function query$<TData, TKey extends QueryKey>(queryKey: TKey, call: (signal: Abo
  * A function without parameters gives void variables, so mutate() takes no argument.
  */
 function mutation$<TData, TKey extends QueryKey, TVariables = void>(mutationKey: TKey, mutationFn: (variables: TVariables) => Promise<TData>) {
-    return mutationOptions$<TData, ApiError, TVariables>({ mutationKey, mutationFn });
+    return mutationOptions$<TData, DefaultError$, TVariables>({ mutationKey, mutationFn });
 }
 
 /** The query keys of client.rest.auth. */

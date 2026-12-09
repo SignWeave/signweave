@@ -147,6 +147,11 @@ public sealed class TanStackQueryTests
             [.. GenerateCases().Select(file => (file.RelativePath, file.Contents)), ("types.ts", TanStackQueryCases.TypeTests(TanStackQueryCases.Framework.React)), ("component.ts", ReactComponent)]);
 
     [TypeScriptFact]
+    public void The_Error_Type_Follows_A_Registered_Default_Error()
+        => TypeScriptCheck.AssertTypeChecks(
+            [.. GenerateCases().Select(file => (file.RelativePath, file.Contents)), ("registered.ts", TanStackQueryCases.RegisteredErrorTypeTests(TanStackQueryCases.Framework.React))]);
+
+    [TypeScriptFact]
     public void A_Real_Query_Client_Runs_The_Queries_And_Mutations()
     {
         var output = TypeScriptCheck.Run(
@@ -159,7 +164,7 @@ public sealed class TanStackQueryTests
     /// <summary>The hook and the forms a component uses (ADR 0041).</summary>
     private const string ReactComponent = """
         import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-        import { useBackendQueries, type ApiError } from "./client";
+        import { useBackendQueries } from "./client";
         import type { Item } from "./schema";
 
         type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -169,7 +174,7 @@ public sealed class TanStackQueryTests
             const q = useBackendQueries();
             const item = useQuery(q.items.queries.get(props.id, null));
             assert<Equal<typeof item.data, Item | undefined>>();
-            assert<Equal<typeof item.error, ApiError | null>>();
+            assert<Equal<typeof item.error, Error | null>>();
             const name = useQuery({ ...q.items.queries.get(props.id, null), select: (value) => value.name });
             assert<Equal<typeof name.data, string | undefined>>();
             const queryClient = useQueryClient();
@@ -177,7 +182,7 @@ public sealed class TanStackQueryTests
                 ...q.items.mutations.create(),
                 onSuccess: () => queryClient.invalidateQueries({ queryKey: q.items.keys.all() }),
             });
-            assert<Equal<typeof create.error, ApiError | null>>();
+            assert<Equal<typeof create.error, Error | null>>();
             return () => create.mutate({ body: { note: "n" } });
         }
         """;

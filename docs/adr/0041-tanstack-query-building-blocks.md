@@ -62,7 +62,7 @@ Every controller has all three groups; a group may be empty (a controller withou
 - **`queryFn`** calls the client method with the parameters and `{ signal }` from TanStack's query function context, the per-call option every generated method takes (ADR 0034). TanStack aborts the request when the query is cancelled or no longer used.
 - **`data` is what `ok()` returns** for the operation: the body of the success arm, the union of the bodies of several, `unknown` for an action that says nothing about its success (ADR 0040, 7).
 - **Decided: `undefined` becomes `null` in a query.** TanStack refuses a query whose function resolves to `undefined` (the query fails with "data is undefined"). `ok()` gives `undefined` for a success without a body (204) and for an optional body that is missing. The query function gives `null` instead, and the type says so: where `ok()` is typed `T | undefined`, `data` is `T | null`. A mutation keeps `undefined`, which TanStack allows there.
-- **`error` is `ApiError`.** The options are made with the type arguments `queryOptions<TData, ApiError, TData, TKey>`, so `error` is `ApiError | null` in `useQuery` and the key's data tag carries it. Generated code does not augment TanStack's global `Register` interface: that would change the error type of every query of the application, also of those that do not call this backend.
+- **`error` is `ApiError`** (superseded by the addendum below: it is TanStack's `DefaultError`). The options are made with the type arguments `queryOptions<TData, ApiError, TData, TKey>`, so `error` is `ApiError | null` in `useQuery` and the key's data tag carries it. Generated code does not augment TanStack's global `Register` interface: that would change the error type of every query of the application, also of those that do not call this backend.
 - **What `ApiError` does not cover:** a network failure (`TypeError`), a refused value (`RangeError`, ADR 0030) or a body that breaks its declared shape still reject the query with what they are. The type says `ApiError` because a status is what a caller handles; the guide says to check `instanceof ApiError` where the difference matters.
 
 ### 6. Mutations
@@ -72,7 +72,7 @@ Every controller has all three groups; a group may be empty (a controller withou
 - **`mutationFn` takes one object**, of a generated type **`<Controller><Action>Variables`** (`ItemsCreateVariables`), with a member per parameter of the client method, named as the method names them, also for a single parameter. It calls the method with the members in the method's order. An optional parameter is an optional member that also takes `undefined` (`cursor?: string | null | undefined`), so it can be passed on under `exactOptionalPropertyTypes`.
 - **Decided: an operation without parameters has no Variables type;** its `mutationFn` takes `void`, so `mutate()` is called without an argument.
 - **Decided: a `mutationKey`.** It costs nothing and lets `useIsMutating` and `useMutationState` find the mutations of a controller or an action by the same prefix as the queries' keys.
-- **`data` is what `ok()` returns, `error` is `ApiError`,** as for a query.
+- **`data` is what `ok()` returns, `error` is `ApiError`,** as for a query (superseded by the addendum below: `DefaultError`).
 - **Mutations invalidate nothing.** The generated code never touches a `QueryClient`. Which queries a mutation makes stale is the application's knowledge; the guide shows `onSuccess` with `invalidateQueries({ queryKey: q.items.keys.all() })`.
 
 ### 7. Names
@@ -128,3 +128,42 @@ const item = useQuery(() => q.items.queries.get(props.id));
 - **Keeping `undefined` as a query's data:** TanStack fails such a query at run time.
 - **Queries for file downloads:** a cache of `Blob`s by default, and a `File` parameter cannot be part of a key.
 - **Module-level keys exported on their own:** they are reachable as `q.<controller>.keys`, and one place to find them is enough.
+
+## Addendum (2026-12-09): `error` is TanStack's `DefaultError` (#371)
+
+Supersedes "`error` is `ApiError`" in sections 5 and 6. The rejection of augmenting `Register` stands.
+
+**Context.** With `ApiError` as the error type, the advice of the guide, `if (error instanceof ApiError) … else …`, left `never` in the other branch, so the type did not help where a general message is shown, and did not report a mistake there. But much more than `ApiError` reaches a query's `error`, because the query function is `ok(client.rest.….…(…))`:
+
+| Thrown | Where |
+|---|---|
+| `ApiError` | `ok()`, for every arm that is not a declared success (the catch-all arm included) |
+| `TypeError` | `fetch` (a network failure, CORS, an invalid URL); a base URL with a user name or a password; a body already read or a connection broken while it is read |
+| an `AbortError` `DOMException`, or any abort reason | the request's signal; TanStack's own cancel reverts the query, so its abort does not normally land in `error` |
+| anything | a function of the application: `headers`, `accessTokenFactory`, `onUnauthorized` |
+| `RangeError` | a refused path value (ADR 0030), a refused header value, an empty collection where one is required, a refused dictionary key |
+| `SyntaxError` | a success without its declared body, or JSON that does not parse |
+| `TypeError` | JSON `null` or the wrong kind of JSON where the body is not nullable |
+
+The tests of `queries.ts` measure five of these with a real `QueryClient`, in Vue and React: `ApiError` (404), `TypeError` (a closed port), `RangeError` (an empty path value), `SyntaxError` (a 200 without the body) and the `Error` a `headers` function throws.
+
+**Decision.** The options are made with TanStack's own default error type:
+
+```ts
+queryOptions$<QueryData$<TData>, DefaultError, QueryData$<TData>, TKey>(…)
+mutationOptions$<TData, DefaultError, TVariables>(…)
+```
+
+- `DefaultError` is `Error`, unless the application registers another type (`Register { defaultError: unknown }`, TanStack's strict choice), and then that type. So the generated queries have the same error type as every other query of the application, as `QueryCache.onError`, `defaultOptions.retry`, hand-written infinite queries and `useQueries` have it.
+- `error instanceof ApiError` narrows to `ApiError` (through `ApiError`'s `Symbol.hasInstance` predicate, ADR 0040); the other branch is `Error`. `isErrorOf<F>(error)` narrows with the arms of one method.
+- Generated code still does not augment `Register`: it reads the application's declaration, it does not make one.
+- `DefaultError` is exported by `@tanstack/query-core` and re-exported by both packages in every version from 5.0, so the minimum versions of section 9 stand.
+
+**Rejected.**
+
+- *`ApiError | Error`:* it is `Error` with a longer hover, and it ignores a registered `unknown`.
+- *Keeping `ApiError` and showing `Register` in the guide:* the type would keep saying something false, and changing it after `1.0.0` would break callers.
+
+**Consequences.** A break at compile time for the `vue` and `react` targets with `tanstackQuery: true`, nothing at run time: code that reads `error.status` or `error.response` without narrowing, `retry` or `throwOnError` typed `(error: ApiError) => …` next to the options of a query, and assignments of `query.error` to `ApiError | null` no longer compile. Narrow with `instanceof ApiError` or `isErrorOf`. A mutation's `onError` typed `(error: ApiError) => …` still compiles: TanStack infers the mutation's error type from that handler again, so `mutation.error` is `ApiError | null` there, the old type and as untrue as before. The guide says not to annotate; a test pins both behaviours.
+
+`DefaultError` is imported into `queries.ts` as `DefaultError$`, so a schema type named `DefaultError` is imported under its own name.

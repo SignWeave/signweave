@@ -35,7 +35,19 @@ targets:
 | `q.orders.mutations.cancel()` | The options of one mutation, made with `mutationOptions`. Pass them to `useMutation`. It takes no arguments; `mutate` takes one object with the method's parameters (`{ id, body }`), typed as `OrdersCancelVariables`. |
 
 - **`data`** is what `ok()` returns: the body of the success answer ([The value or an error](responses.md#the-value-or-an-error)). A query that gets no body has `null` as its `data`, because TanStack does not accept `undefined` there.
-- **`error`** is typed `ApiError`: the answer had a status that is not a success. A network failure still arrives there as what it is (a `TypeError`), so check `error instanceof ApiError` where the difference matters.
+- **`error`** has TanStack's default error type: `Error`, or what your application registers (`Register { defaultError: unknown }`, TanStack's strict choice, gives `unknown` for these queries too). It is an **`ApiError`** where the answer had a status that is not a success, and what was thrown otherwise: a `TypeError` for a network failure, a `RangeError` for a value the client refuses, a `SyntaxError` for a success without its declared body, or what a function of yours (`headers`, `accessTokenFactory`) threw. Narrow with `error instanceof ApiError` before you read `error.status` or `error.response`; the other branch is `Error`:
+
+  <!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/TanStackQueryCases.cs#tanstack-error-narrow -->
+  ```ts
+  onError: (error) => {
+      if (error instanceof ApiError) showProblem(error.response); // ApiError
+      else showOffline(error);                                    // Error
+  },
+  ```
+
+  `isErrorOf<typeof client.rest.orders.list>(error)` narrows too, and types `error.response` with the arms of that method.
+
+  Do not annotate the parameter instead. Next to a query's options, `retry: (count, error: ApiError) => …` or `throwOnError: (error: ApiError) => …` does not compile. Next to a mutation's options, `onError: (error: ApiError) => …` does: TanStack infers the mutation's error type from that handler, and `mutation.error` is `ApiError | null` again, which is not true.
 - **The request is aborted** when TanStack cancels the query: the query passes TanStack's abort signal to the client method.
 - **No query for files and streams.** An operation that downloads a file, uploads one or streams its answer has no query and no key. Call a file operation's method in `client.rest` directly. A stream has no method to call: open an `EventSource` on the URL its `url` gives. If `[ClientQuery]` or `operations.queries` makes such an operation a query although its HTTP method would make it a mutation (a `POST`, for example), you get the warning [`SW2036`](../diagnostics.md#codes).
 - **No query for a `GET` that only navigates.** A `GET` whose only answer on success is a redirect, a challenge, a sign-in or a sign-out ([Navigation results](../reference/responses.md#navigation-results), warning `SW2028`) is a mutation by default: as a query it would be sent again on every mount, focus and retry. It is under `mutations` (`useMutation(q.kiosk.mutations.handoff())`, not `useQuery(q.kiosk.queries.handoff(destination))`); open its `url` to navigate. A success beside the navigation (`Results<Ok<Item>, RedirectHttpResult>`, a success annotation) keeps the query. A `GET` that redirects to a resource was a query whose data was what the target answered; to keep that, list it in `operations.queries` of `signweave.yaml`, or put `[ClientQuery]` on it. A sign-in by `POST` is a mutation, as every `POST` is.

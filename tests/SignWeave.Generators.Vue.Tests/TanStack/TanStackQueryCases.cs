@@ -313,6 +313,32 @@ internal static class TanStackQueryCases
             answer = () => Promise.resolve(json(200, { id: 1, name: "second server" }));
             const fromOther = await shared.fetchQuery(otherServer.items.queries.get(1, null));
             console.log("shared " + requests.length + " " + fromOther.name);
+
+            // What error can hold (#371): ApiError for a status that is no success, and what the
+            // platform, the runtime or a function of the application throws, each as it was thrown.
+            const kinds: string[] = [];
+            const kind = async (run: () => Promise<unknown>): Promise<void> => {
+                try {
+                    await run();
+                    kinds.push("none");
+                } catch (error) {
+                    kinds.push(error instanceof Error ? error.constructor.name : typeof error);
+                }
+            };
+            answer = () => Promise.resolve(json(404, { title: "missing" }));
+            await kind(() => queryClient.fetchQuery(q.items.queries.get(10, null)));
+            // A port nothing listens on: fetch fails.
+            const closed = createBackendQueries(createBackendClient({ baseUrl: "http://127.0.0.1:9" }));
+            await kind(() => queryClient.fetchQuery(closed.items.queries.get(11, null)));
+            // A path value the runtime refuses.
+            await kind(() => queryClient.fetchQuery(q.queries.queries.get("", null, null, null, null)));
+            // 200 without the declared body.
+            answer = () => Promise.resolve(new Response(null, { status: 200 }));
+            await kind(() => queryClient.fetchQuery(q.items.queries.get(12, null)));
+            // A headers function that throws.
+            const failing = createBackendQueries(createBackendClient({ baseUrl: "http://127.0.0.1:9", headers: () => { throw new Error("no token"); } }));
+            await kind(() => queryClient.fetchQuery(failing.items.queries.get(13, null)));
+            console.log("error kinds " + kinds.join(","));
         }
 
         main().catch((error) => { console.log("failed " + String(error)); throw error; });
@@ -338,7 +364,37 @@ internal static class TanStackQueryCases
         "retry 500 4",
         "infinite 2 {\"page\":\"1\",\"search\":\"x\"},{\"page\":\"2\",\"search\":\"x\"}",
         "shared 1 first server",
+        "error kinds ApiError,TypeError,RangeError,SyntaxError,Error",
     ];
+
+    /// <summary>
+    /// A program of its own (#371): an application that registers <c>defaultError: unknown</c>,
+    /// TanStack's strict choice, gets <c>unknown</c> for the generated queries and mutations too.
+    /// </summary>
+    public static string RegisteredErrorTypeTests(Framework framework) => $$"""
+        import { createBackendQueries, type BackendClient } from "./client";
+
+        declare module "{{framework.Package}}" {
+            interface Register {
+                defaultError: unknown;
+            }
+        }
+
+        type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+        function assert<T extends true>(): T | void {}
+
+        declare const client: BackendClient;
+        const q = createBackendQueries(client);
+
+        export function errors(): void {
+            const options = q.items.queries.get(1, null);
+            type QueryError = Parameters<NonNullable<Exclude<typeof options.retry, boolean | number>>>[1];
+            assert<Equal<QueryError, unknown>>();
+            const mutation = q.items.mutations.create();
+            type MutationError = Parameters<NonNullable<typeof mutation.onError>>[0];
+            assert<Equal<MutationError, unknown>>();
+        }
+        """;
 
     /// <summary>
     /// Compile-time checks of the generated file: the type of <c>data</c> per shape of the answer,
@@ -347,7 +403,7 @@ internal static class TanStackQueryCases
     /// </summary>
     public static string TypeTests(Framework framework) => $$"""
         import { mutationOptions, queryOptions, QueryClient } from "{{framework.Package}}";
-        import { createBackendQueries, type ApiError, type BackendClient } from "./client";
+        import { ApiError, createBackendQueries, type BackendClient } from "./client";
         import type { ItemsCreateVariables, ItemsUpdateVariables, QueriesPostVariables, KeysAllOfVariables, ItemSetPriceVariables, ItemSetPriceVariables_ } from "./client";
         import type { Item, ItemsCreateVariables as ItemsCreateVariablesDto } from "./schema";
 
@@ -355,6 +411,8 @@ internal static class TanStackQueryCases
         function assert<T extends true>(): T | void {}
 
         declare const client: BackendClient;
+        declare function showProblem(response: ApiError["response"]): void;
+        declare function showOffline(error: Error): void;
         const q = createBackendQueries(client);
         const queryClient = new QueryClient();
         type DataOf<O> = O extends { queryFn?: infer F } ? (F extends (...args: never[]) => infer R ? Awaited<R> : never) : never;
@@ -385,12 +443,57 @@ internal static class TanStackQueryCases
         }
 
         export function errors(): void {
+            // TanStack's DefaultError, Error where the application registers none (#371).
             const options = q.items.queries.get(1, null);
             type QueryError = Parameters<NonNullable<Exclude<typeof options.retry, boolean | number>>>[1];
-            assert<Equal<QueryError, ApiError>>();
+            assert<Equal<QueryError, Error>>();
             const mutation = q.items.mutations.create();
             type MutationError = Parameters<NonNullable<typeof mutation.onError>>[0];
-            assert<Equal<MutationError, ApiError>>();
+            assert<Equal<MutationError, Error>>();
+            // instanceof ApiError narrows; the other branch is Error, not never.
+            void mutationOptions({
+                ...q.items.mutations.create(),
+                onError: (error) => {
+                    if (error instanceof ApiError) assert<Equal<typeof error, ApiError>>();
+                    else assert<Equal<typeof error, Error>>();
+                },
+            });
+            void mutationOptions({
+                ...q.items.mutations.create(),
+                // docs:begin tanstack-error-narrow
+                onError: (error) => {
+                    if (error instanceof ApiError) showProblem(error.response); // ApiError
+                    else showOffline(error);                                    // Error
+                },
+                // docs:end tanstack-error-narrow
+            });
+            void queryOptions({
+                ...q.items.queries.get(1, null),
+                retry: (count, error) => {
+                    // @ts-expect-error an Error has no response: narrow first
+                    void error.response;
+                    return !(error instanceof ApiError && error.response.status < 500) && count < 3;
+                },
+            });
+            // What no longer compiles next to the options of a query: a handler typed with ApiError.
+            void queryOptions({
+                ...q.items.queries.get(1, null),
+                // @ts-expect-error the error is Error: ApiError is not all that arrives
+                retry: (count: number, error: ApiError) => error.response.status >= 500 && count < 3,
+            });
+            void queryOptions({
+                ...q.items.queries.get(1, null),
+                // @ts-expect-error so is throwOnError
+                throwOnError: (error: ApiError) => error.response.status >= 500,
+            });
+            // Next to the options of a mutation, TanStack infers the error type from such a handler
+            // again: it compiles, and the mutation's error is ApiError once more, which is not true.
+            const annotated = mutationOptions({
+                ...q.items.mutations.create(),
+                onError: (error: ApiError) => void error.response.status,
+            });
+            type AnnotatedError = Parameters<NonNullable<typeof annotated.onError>>[0];
+            assert<Equal<AnnotatedError, ApiError>>();
         }
 
         export function variables(): void {
