@@ -74,6 +74,7 @@
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\ProblemSubclassBackends.cs" Link="Integration\Backends\ProblemSubclassBackends.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\ProblemPairBackends.cs" Link="Integration\Backends\ProblemPairBackends.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\ValidationProblemWriterBackends.cs" Link="Integration\Backends\ValidationProblemWriterBackends.cs" />
+    <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\ProblemWriterOrderBackends.cs" Link="Integration\Backends\ProblemWriterOrderBackends.cs" />
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\GlobalScopeBackends.cs" Link="Integration\Backends\GlobalScopeBackends.cs" />
     <!-- The requests both clients are held to; not part of the backend, so not embedded. -->
     <Compile Include="..\SignWeave.Generators.DotNet.Tests\Integration\QueryObjectCases.cs" Link="Integration\Backends\QueryObjectCases.cs" />

@@ -27,6 +27,25 @@ public sealed class ValidationProblemErrorsTests
         }
         """;
 
+    /// <summary>Where the order of the calls is read (#368), as the messages say it.</summary>
+    private const string OrderRule =
+        "the order is read where AddProblemDetails() and AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) "
+        + "are literal calls in one method on Services of a builder that the method creates with WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()), "
+        + "and only calls of the shared framework come before AddProblemDetails()";
+
+    /// <summary>
+    /// The calls of <c>Startup.Configure</c>: <paramref name="before"/> and <paramref name="setup"/>
+    /// around <c>AddControllers()</c>. Where something comes before it, the calls are made on
+    /// <c>Services</c> of a builder the method creates, where "AddProblemDetails() first" can be
+    /// read (#368); otherwise on the parameter, where MVC is read to come first.
+    /// </summary>
+    private static string Registrations(string before, string setup)
+        => before.Length == 0
+            ? $"services.AddControllers();\n{setup}"
+            : $"var builder = WebApplication.CreateBuilder();\n{OnTheBuilder(before)}\nbuilder.Services.AddControllers();\n{OnTheBuilder(setup)}";
+
+    private static string OnTheBuilder(string calls) => System.Text.RegularExpressions.Regex.Replace(calls, @"\bservices\b", "builder.Services");
+
     private static ExtractionResult Extract(
         string setup, string actions, string target = "typescript", string before = "", string attribute = "[ApiController]", string other = "", string? config = null)
     {
@@ -45,15 +64,13 @@ public sealed class ValidationProblemErrorsTests
 
             public sealed record Lantern(int Id, string Title);
 
-            {{(setup.Contains("AddLanternProblems", StringComparison.Ordinal) ? Helper : "")}}
+            {{((setup + before).Contains("AddLanternProblems", StringComparison.Ordinal) ? Helper : "")}}
 
             public static class Startup
             {
                 public static void Configure(IServiceCollection services, WebApplication app)
                 {
-                    {{before}}
-                    services.AddControllers();
-                    {{setup}}
+                    {{Registrations(before, setup)}}
                 }
             }
 
@@ -142,7 +159,8 @@ public sealed class ValidationProblemErrorsTests
         Assert.Contains("as a plain ProblemDetails, without errors", warning, StringComparison.Ordinal);
         Assert.Contains("ValidationProblem(ModelState)", warning, StringComparison.Ordinal);
         Assert.Contains("the automatic 400 of [ApiController]", warning, StringComparison.Ordinal);
-        Assert.Contains("The order of the calls is not read", warning, StringComparison.Ordinal);
+        Assert.Contains("and the backend calls AddProblemDetails() after AddControllers(). ", warning, StringComparison.Ordinal);
+        Assert.Contains("Where AddProblemDetails() comes first, the errors arrive, and the client keeps the types as declared where SignWeave reads that order: " + OrderRule + ". ", warning, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -172,14 +190,30 @@ public sealed class ValidationProblemErrorsTests
     }
 
     [Fact]
-    public void AddProblemDetails_Before_AddControllers_Counts_As_Well_The_Order_Is_Not_Read()
+    public void AddProblemDetails_Before_AddControllers_In_That_Method_Keeps_The_Errors_Required()
     {
-        // There the errors arrive (measured); the warning says so, and can be accepted.
+        // There the errors arrive (measured, ProblemDetailsOrderTests), and the order is read (#368).
         var result = Extract("", Typed, before: "services.AddProblemDetails();");
+
+        Assert.Equal("required", Errors(result, "HttpValidationProblemDetails"));
+        Assert.Empty(Warned(result));
+    }
+
+    [Fact]
+    public void Where_The_Order_Is_Not_Read_The_Errors_Stay_Optional_And_The_Warning_Says_When_It_Is()
+    {
+        // In a helper of the backend's own, which is not followed.
+        var result = Extract("", Typed, before: "services.AddLanternProblems();");
 
         Assert.Equal("optional", Errors(result, "HttpValidationProblemDetails"));
         Assert.Equal(["Lanterns.Check"], Warned(result));
-        Assert.Contains("where AddProblemDetails() is registered before AddControllers(), the errors arrive", result.Diagnostics.Single(d => d.Code == "SW2029").Message, StringComparison.Ordinal);
+        var warning = result.Diagnostics.Single(d => d.Code == "SW2029").Message;
+        Assert.Contains("and the backend calls AddProblemDetails(). Registered after AddControllers(), that makes ", warning, StringComparison.Ordinal);
+        Assert.Contains(
+            "The order is read where AddProblemDetails() and AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) are literal calls in one method on Services of a builder that the method creates with WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()), and only calls of the shared framework come before AddProblemDetails(); here it is not: AddProblemDetails() and AddControllers() are not all called in one method. "
+            + "Where AddProblemDetails() comes first, the errors arrive, and the warning stays; accept it in a baseline. ",
+            warning,
+            StringComparison.Ordinal);
     }
 
     [Theory]
@@ -337,6 +371,20 @@ public sealed class ValidationProblemErrorsTests
         Assert.Empty(Warned(result, "SW2004"));
         Assert.Equal(["responses.problemDiscriminator"], Warned(result, "SW2038"));
         Assert.Equal("required", Errors(result, "HttpValidationProblemDetails"));
+    }
+
+    [Fact]
+    public void Next_To_An_Empty_BadRequest_With_AddProblemDetails_Before_AddControllers_The_Union_Of_Issue_334_Stays()
+    {
+        // The service's own writer writes the typed validation problem with its errors (#368),
+        // the pages' problem has none: the two forms, as without AddProblemDetails().
+        var result = Extract("app.UseStatusCodePages();", Marked, before: "services.AddProblemDetails();");
+
+        Assert.Equal("ProblemDetails|HttpValidationProblemDetails?", Arm(result, "Mark", 400));
+        Assert.Empty(Warned(result, "SW2004"));
+        Assert.Equal(["responses.problemDiscriminator"], Warned(result, "SW2038"));
+        Assert.Equal("required", Errors(result, "HttpValidationProblemDetails"));
+        Assert.Empty(Warned(result));
     }
 
     private const string Lamp = """

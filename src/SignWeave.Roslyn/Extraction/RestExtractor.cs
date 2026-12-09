@@ -1139,7 +1139,8 @@ internal static class RestExtractor
         var responses = ResponseMerger.MergeByStatus(arms);
         // The typed validation problem in a backend with the ProblemDetails service (#343): its
         // errors are optional, so it covers a problem without them (below, and further down).
-        var returnsValidationProblemUnderService = appResponses.ProblemDetailsService
+        // Not where AddProblemDetails() is read to come before MVC: the errors arrive (#368).
+        var returnsValidationProblemUnderService = appResponses.MvcMayWriteProblems
             && HttpResultVariants(method.ReturnType).Any(t => t.Name == "ValidationProblem");
         // Last, what status code pages write into an error response that is still empty.
         if (appResponses.EmptyErrorsAreProblemDetails)
@@ -1211,7 +1212,8 @@ internal static class RestExtractor
 
         // Under AddProblemDetails() MVC writes the typed validation problem of a controller action
         // without its errors (#343, ValidationProblemErrorsTests): the member is optional in the
-        // validation problems, and the operation is named. The order of the calls is not read.
+        // validation problems, and the operation is named. Where AddProblemDetails() is read to come
+        // first, the service's own writer writes them (#368).
         if (returnsValidationProblemUnderService
             && responses.Any(r => r.BodyTypes.Any(b => b is NamedTypeRef named && named.Target == WellKnownTypes.HttpValidationProblemDetailsId)))
         {
@@ -1223,15 +1225,19 @@ internal static class RestExtractor
                 if (problem is NamedTypeRef named && named.Target == WellKnownTypes.HttpValidationProblemDetailsId)
                     registry.ValidationErrorsMissing.Add(problem);
             }
-            report?.Invoke(DiagnosticCatalog.ValidationErrorsNotWritten, ValidationErrorsMessage(isApiController));
+            report?.Invoke(DiagnosticCatalog.ValidationErrorsNotWritten, ValidationErrorsMessage(isApiController, appResponses.ProblemWriter, appResponses.ProblemWriterUnread));
         }
 
         // Under AddProblemDetails() MVC writes a problem the action hands to the problem writer as
         // a plain ProblemDetails: a subclass of the backend's own loses its members, a
         // polymorphic one its discriminator, a validation problem its errors (#352,
         // ProblemSubclassMembersTests). Its arm keeps the type, whose members are optional.
-        if (appResponses.ProblemDetailsService
-            && ProblemWriterArms(responses, method, models, registry, validates ? 400 : null, declaresValidationProblem) is [_, ..] dropped)
+        // Where AddProblemDetails() is read to come first (#368), the service's own writer
+        // writes the members and errors, but not the discriminator of a polymorphic problem:
+        // that one stays as it is, warning included (#363 is about its discriminator).
+        if (appResponses.ProblemWriter != ProblemWriterOrder.None
+            && ProblemWriterArms(responses, method, models, registry, validates ? 400 : null, declaresValidationProblem) is [_, ..] candidates
+            && (appResponses.MvcMayWriteProblems ? candidates : candidates.Where(p => IsPolymorphicProblem(p, registry)).ToList()) is [_, ..] dropped)
         {
             foreach (var problem in dropped)
             {
@@ -1255,7 +1261,8 @@ internal static class RestExtractor
                 if (OnlyTheProblemWriterWrites(method.ReturnType, problem, registry))
                     registry.Problem(problem);
             }
-            report?.Invoke(DiagnosticCatalog.ProblemMembersNotWritten, ProblemMembersMessage(dropped, registry, isApiController));
+            report?.Invoke(DiagnosticCatalog.ProblemMembersNotWritten, ProblemMembersMessage(
+                dropped, responses.Where(r => r.BodyTypes.Any(b => dropped.Contains(b))).Select(r => r.StatusCode).Distinct().ToList(), registry, isApiController, appResponses.ProblemWriter, appResponses.ProblemWriterUnread));
         }
 
         // A redirect, a challenge, a sign-in or a sign-out (#335): what arrives is the target's.
@@ -1890,11 +1897,13 @@ internal static class RestExtractor
     /// The message of <c>SW2037</c> (#352): what arrives under <c>AddProblemDetails()</c> for a
     /// problem the problem writer writes, a subclass of the backend's own (a polymorphic one) or
     /// a validation problem, with <c>[ApiController]</c> and without it
-    /// (<c>ProblemSubclassMembersTests</c> of the .NET adapter), what the client has for it, that
-    /// the order of the calls is not read, and the ways out that need no generator: the
-    /// extensions only where an answer has a body.
+    /// (<c>ProblemSubclassMembersTests</c> of the .NET adapter), what the client has for it, what
+    /// the order of the calls says (#368), and the ways out that need no generator: the
+    /// extensions only where an answer has a body. Where <c>AddProblemDetails()</c> is read to come
+    /// first, only a polymorphic problem is reported, for its discriminator.
     /// </summary>
-    private static string ProblemMembersMessage(IReadOnlyList<TypeRef> problems, TypeRegistry registry, bool isApiController)
+    private static string ProblemMembersMessage(
+        IReadOnlyList<TypeRef> problems, IReadOnlyCollection<int> statuses, TypeRegistry registry, bool isApiController, ProblemWriterOrder order, string? unread)
     {
         // The types as the arms have them: a generic one constructed (GenericProblem<Lamp>).
         static string Names(IEnumerable<TypeRef> types)
@@ -1905,7 +1914,7 @@ internal static class RestExtractor
         INamedTypeSymbol? SymbolOf(TypeRef problem) => registry.SymbolFor(((NamedTypeRef)problem).Target);
 
         var subclasses = problems.Where(p => !IsFrameworkValidationProblem(p)).ToList();
-        var polymorphic = subclasses.Where(p => SymbolOf(p) is { } symbol && PolymorphismAnalyzer.IsPolymorphic(symbol)).ToList();
+        var polymorphic = subclasses.Where(p => IsPolymorphicProblem(p, registry)).ToList();
         var losesErrors = problems.Any(p => IsFrameworkValidationProblem(p)
             || (SymbolOf(p) is { } symbol && DerivesFrom(symbol, WellKnownTypes.HttpValidationProblemDetailsId.Value)));
 
@@ -1929,45 +1938,106 @@ internal static class RestExtractor
         if (losesErrors)
             optional.Add("errors of the validation problems, HttpValidationProblemDetails and ValidationProblemDetails, which derives from it");
         var optionalText = string.Join(", and ", optional);
+        var asItIs = AsItIs(statuses);
 
-        return $"The action may answer {Names(problems)} through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), and the backend calls AddProblemDetails(). "
-            + "Registered after AddControllers(), that makes ASP.NET Core write such a problem of a controller action "
+        // The service's own writer, first where AddProblemDetails() comes first, writes the
+        // variant's members but no discriminator (ProblemDetailsOrderTests): only a polymorphic
+        // problem is reported there, and its members stay as they were.
+        if (order == ProblemWriterOrder.ServiceFirst)
+        {
+            return $"The action may answer {Names(problems)} through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), "
+                + "and the backend calls AddProblemDetails() before AddControllers(). "
+                + "That makes ASP.NET Core write such a problem of a controller action as its own type: the members of the variant arrive, the discriminator does not. "
+                + $"{Names(polymorphic)} arrives without its discriminator: a TypeScript client that narrows on it finds no branch, and the .NET client reads the answer as the base type. "
+                + $"The client has {optionalText} as optional, for every use of the type: undefined in TypeScript, null in .NET, as in the other order of the calls. "
+                + $"The client works either way. To have the discriminator on the wire, {asItIs}.";
+        }
+
+        return $"The action may answer {Names(problems)} through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), "
+            + (order == ProblemWriterOrder.MvcFirst
+                ? "and the backend calls AddProblemDetails() after AddControllers(). That makes "
+                : "and the backend calls AddProblemDetails(). Registered after AddControllers(), that makes ")
+            + "ASP.NET Core write such a problem of a controller action "
             + (isApiController
                 ? $"as a plain ProblemDetails: type, title, status, detail, instance and the extensions arrive, {lostText} do not. "
                 : "without a body: outside [ApiController] the answer arrives empty. ")
             + $"So the client has {optionalText} as optional, for every use of the type: undefined in TypeScript, null in .NET. "
-            // The service's own writer, first where AddProblemDetails() comes first, writes the
-            // variant's members but no discriminator either (ProblemSubclassMembersTests).
             + (polymorphic.Count > 0
                 ? $"{Names(polymorphic)} arrives without its discriminator in either order of the calls: a TypeScript client that narrows on it finds no branch, "
                   + "and the .NET client reads the answer as the base type. "
                 : "")
             + "The client works either way. "
-            + "The order of the calls is not read: where AddProblemDetails() is registered before AddControllers(), "
-            + (isApiController ? $"{arrivesText} arrive" : "the problem arrives") + ", and the warning can be accepted in a baseline. "
-            + "To have " + (isApiController ? "them" : "it") + " on the wire, return the problem with a result that writes it as it is "
-            + "(TypedResults.Conflict(problem), an ObjectResult, Conflict(problem) of ControllerBase)"
+            + OrderMessage(order, unread, isApiController ? $"{arrivesText} arrive" : "the problem arrives")
+            + "To have " + (isApiController ? "them" : "it") + $" on the wire, {asItIs}"
             + (isApiController && subclasses.Count > 0
-                ? ", or put the values into its Extensions, which arrive in every set-up."
+                ? ", or put the values into its Extensions, which arrive in every set-up; "
+                  + "where an arm still declares the type next to the problem writer, as for a helper that writes the values into the Extensions of a plain ProblemDetails, "
+                  + "the warning stays: accept it in a baseline."
                 : ".");
     }
 
     /// <summary>
+    /// What <c>SW2029</c> and <c>SW2037</c> say about the order of <c>AddProblemDetails()</c> and
+    /// <c>AddControllers()</c> (#368): where it is read, what the other order gives; where it is
+    /// not, when it is read, and that the warning stays where the members arrive.
+    /// </summary>
+    private static string OrderMessage(ProblemWriterOrder order, string? unread, string arrives)
+        => order == ProblemWriterOrder.MvcFirst
+            ? $"Where AddProblemDetails() comes first, {arrives}, and the client keeps the types as declared where SignWeave reads that order: {OrderRule}. "
+            : $"{char.ToUpperInvariant(OrderRule[0])}{OrderRule[1..]}; here it is not: {unread ?? "it could not be read"}. "
+              + $"Where AddProblemDetails() comes first, {arrives}, and the warning stays; accept it in a baseline. ";
+
+    /// <summary>Where SignWeave reads that <c>AddProblemDetails()</c> comes first (#368, <c>ProblemWriterOrderDetector</c>).</summary>
+    private const string OrderRule =
+        "the order is read where AddProblemDetails() and AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) "
+        + "are literal calls in one method on Services of a builder that the method creates with WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()), "
+        + "and only calls of the shared framework come before AddProblemDetails()";
+
+    /// <summary>
+    /// The results that write a problem as it is, for the statuses of its arms: the result of the
+    /// status where there is one, otherwise one that takes the status (#368, L4).
+    /// </summary>
+    private static string AsItIs(IReadOnlyCollection<int> statuses)
+    {
+        var named = statuses.Count == 1 ? statuses.Single() switch
+        {
+            400 => "BadRequest",
+            404 => "NotFound",
+            409 => "Conflict",
+            422 => "UnprocessableEntity",
+            _ => null,
+        } : null;
+        return named is not null
+            ? $"return the problem with a result that writes it as it is (TypedResults.{named}(problem), an ObjectResult, {named}(problem) of ControllerBase)"
+            : statuses.Count == 1
+                ? $"return the problem with a result that writes it as it is (TypedResults.Json(problem, statusCode: {statuses.Single()}), an ObjectResult, StatusCode({statuses.Single()}, problem) of ControllerBase)"
+                : "return the problem with a result that writes it as it is (an ObjectResult, StatusCode(status, problem) of ControllerBase, TypedResults.Json(problem, statusCode: status))";
+    }
+
+    /// <summary>Whether <paramref name="problem"/> is a polymorphic subclass of the backend's own.</summary>
+    private static bool IsPolymorphicProblem(TypeRef problem, TypeRegistry registry)
+        => !IsFrameworkValidationProblem(problem)
+            && registry.SymbolFor(((NamedTypeRef)problem).Target) is { } symbol
+            && PolymorphismAnalyzer.IsPolymorphic(symbol);
+
+    /// <summary>
     /// The message of <c>SW2029</c> (#343): what arrives under <c>AddProblemDetails()</c> for the
     /// typed validation problem, with <c>[ApiController]</c> and without it
-    /// (<c>ValidationProblemErrorsTests</c> of the .NET adapter), what the client has for it, that
-    /// the order of the calls is not read, and how to have the errors on the wire.
+    /// (<c>ValidationProblemErrorsTests</c> of the .NET adapter), what the client has for it, what
+    /// the order of the calls says (#368), and how to have the errors on the wire.
     /// </summary>
-    private static string ValidationErrorsMessage(bool isApiController)
-        => "The action returns TypedResults.ValidationProblem, and the backend calls AddProblemDetails(). "
-            + "Registered after AddControllers(), that makes ASP.NET Core write this result of a controller action "
+    private static string ValidationErrorsMessage(bool isApiController, ProblemWriterOrder order, string? unread)
+        => "The action returns TypedResults.ValidationProblem, "
+            + (order == ProblemWriterOrder.MvcFirst
+                ? "and the backend calls AddProblemDetails() after AddControllers(). That makes "
+                : "and the backend calls AddProblemDetails(). Registered after AddControllers(), that makes ")
+            + "ASP.NET Core write this result of a controller action "
             + (isApiController
                 ? "as a plain ProblemDetails, without errors (its other members and its extensions arrive). "
                 : "without a body: outside [ApiController] the 400 arrives empty. ")
             + "So the client has errors as optional on HttpValidationProblemDetails and on ValidationProblemDetails, which derives from it: "
             + "undefined in TypeScript, null in .NET. The client works either way. "
-            + "The order of the calls is not read: where AddProblemDetails() is registered before AddControllers(), the errors arrive, "
-            + "and the warning can be accepted in a baseline. "
+            + OrderMessage(order, unread, "the errors arrive")
             + (isApiController
                 ? "An action that returns ValidationProblem(ModelState) of ControllerBase, or the automatic 400 of [ApiController], has its errors on the wire."
                 : "An action that returns ValidationProblem(ModelState) of ControllerBase has its errors on the wire.");

@@ -50,11 +50,15 @@ internal sealed record GlobalResponse(
 /// ApiExplorer then applies no API convention to any action. Read from the source also where
 /// <c>responses.global</c> replaces the detection of the global arms.
 /// </param>
-/// <param name="ProblemDetailsService">
-/// The backend calls <c>AddProblemDetails()</c> (#343), with or without status code pages. MVC
-/// then writes a <c>TypedResults.ValidationProblem</c> of a controller action without its
-/// <c>errors</c>. Read from the source, whatever <c>responses.emptyErrorBody</c> says.
+/// <param name="ProblemWriter">
+/// Whether the backend calls <c>AddProblemDetails()</c> (#343), with or without status code pages,
+/// and which problem writer comes first (#368). Where MVC's does, or the order is not read, MVC
+/// writes a <c>TypedResults.ValidationProblem</c> of a controller action without its
+/// <c>errors</c>, and a problem handed to the problem writer as a plain <c>ProblemDetails</c>
+/// (<see cref="MvcMayWriteProblems"/>). Read from the source, whatever
+/// <c>responses.emptyErrorBody</c> says.
 /// </param>
+/// <param name="ProblemWriterUnread">Why the order of the calls is not read, for the messages (#368).</param>
 internal sealed record AppResponses(
     IReadOnlyList<GlobalResponse> Global,
     bool EmptyErrorsAreProblemDetails = false,
@@ -64,9 +68,16 @@ internal sealed record AppResponses(
     RequiredAuthorization Filters = RequiredAuthorization.None,
     UnreadableAuthorization UnreadableAuthorization = UnreadableAuthorization.None,
     bool ResponseMetadataFilters = false,
-    bool ProblemDetailsService = false)
+    ProblemWriterOrder ProblemWriter = ProblemWriterOrder.None,
+    string? ProblemWriterUnread = null)
 {
     public static AppResponses None { get; } = new([]);
+
+    /// <summary>
+    /// The backend calls <c>AddProblemDetails()</c>, and MVC's problem writer may come first: it
+    /// does, or the order of the calls is not read (#368).
+    /// </summary>
+    public bool MvcMayWriteProblems => ProblemWriter is ProblemWriterOrder.MvcFirst or ProblemWriterOrder.Unread;
 }
 
 /// <summary>
@@ -104,9 +115,10 @@ internal static class AppResponsesDetector
         var invalidRequests = config?.ResolveInvalidModelState()
             ?? (ApiBehaviorDetector.AnswersWithValidationProblem(compilation, diagnostics) ? InvalidModelStateResponse.Validation : InvalidModelStateResponse.None);
 
+        var problemWriter = ProblemWriterOrderDetector.Read(compilation, StatusCodePagesDetector.AddsProblemDetails(compilation));
         return new AppResponses(
             global, emptyErrors, authorization.Fallback, authorization.Controllers, invalidRequests, authorization.Filters, authorization.Unreadable,
-            HasResponseMetadataFilter(compilation), StatusCodePagesDetector.AddsProblemDetails(compilation));
+            HasResponseMetadataFilter(compilation), problemWriter.Order, problemWriter.Why);
     }
 
     // ── responses.global ──

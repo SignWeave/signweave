@@ -177,7 +177,14 @@ internal sealed class InlineBackend : IAsyncDisposable
     /// that sends its requests itself, such as a script in Node. Otherwise it is hosted in memory.
     /// </param>
     /// <param name="library">The source of a project the backend references; it is loaded with the backend (#254).</param>
-    public static async Task<InlineBackend> HostAsync(string source, Action<IServiceCollection>? configure = null, bool listen = false, string? library = null)
+    /// <param name="ownRegistration">
+    /// Whether <c>Startup.Configure</c> registers MVC itself, in an order of its own with other
+    /// calls (#368): the host then calls nothing before it, and only hands MVC the backend's
+    /// controllers afterwards (<c>AddMvcCore</c>, which adds nothing that is registered already).
+    /// So it is for a backend with a static <c>Startup.CreateBuilder(string[] args)</c>, whose
+    /// builder is hosted instead of one of the host's own.
+    /// </param>
+    public static async Task<InlineBackend> HostAsync(string source, Action<IServiceCollection>? configure = null, bool listen = false, string? library = null, bool ownRegistration = false)
     {
         CSharpCompilation? referenced = null;
         if (library is not null)
@@ -201,18 +208,26 @@ internal sealed class InlineBackend : IAsyncDisposable
         var assembly = Assembly.Load(bytes);
         Loaded[assembly.FullName!] = assembly;
 
-        var builder = WebApplication.CreateBuilder();
+        // A backend that creates its builder itself registers MVC itself (#368).
+        var startup = assembly.GetTypes().SingleOrDefault(t => t.Name == "Startup");
+        var builder = startup?.GetMethod("CreateBuilder")?.Invoke(null, [Array.Empty<string>()]) as WebApplicationBuilder;
+        ownRegistration |= builder is not null;
+        builder ??= WebApplication.CreateBuilder();
         if (listen)
             Microsoft.AspNetCore.Hosting.HostingAbstractionsWebHostBuilderExtensions.UseUrls(builder.WebHost, "http://127.0.0.1:0");
         else
             builder.WebHost.UseTestServer();
-        builder.Services.AddControllers().ConfigureApplicationPartManager(parts =>
+        void Parts(ApplicationPartManager parts)
         {
             parts.ApplicationParts.Clear();
             parts.ApplicationParts.Add(new AssemblyPart(assembly));
-        });
+        }
+        if (!ownRegistration)
+            builder.Services.AddControllers().ConfigureApplicationPartManager(Parts);
         // A backend registers its own services in a static Startup.Configure(IServiceCollection).
-        assembly.GetTypes().SingleOrDefault(t => t.Name == "Startup")?.GetMethod("Configure")?.Invoke(null, [builder.Services]);
+        startup?.GetMethod("Configure")?.Invoke(null, [builder.Services]);
+        if (ownRegistration)
+            builder.Services.AddMvcCore().ConfigureApplicationPartManager(Parts);
         configure?.Invoke(builder.Services);
 
         var app = builder.Build();

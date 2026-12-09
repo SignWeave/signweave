@@ -17,7 +17,26 @@ public sealed class ProblemSubclassMembersTests
 {
     private const string AddProblemDetails = "services.AddProblemDetails();";
 
-    private static ExtractionResult Extract(string setup, string actions, string attribute = "[ApiController]", string more = "", string target = "typescript")
+    /// <summary>Where the order of the calls is read (#368), as the messages say it.</summary>
+    private const string OrderRule =
+        "the order is read where AddProblemDetails() and AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) "
+        + "are literal calls in one method on Services of a builder that the method creates with WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()), "
+        + "and only calls of the shared framework come before AddProblemDetails()";
+
+    /// <summary>
+    /// The calls of <c>Startup.Configure</c>: <paramref name="before"/> and <paramref name="setup"/>
+    /// around <c>AddControllers()</c>. Where something comes before it, the calls are made on
+    /// <c>Services</c> of a builder the method creates, where "AddProblemDetails() first" can be
+    /// read (#368); otherwise on the parameter, where MVC is read to come first.
+    /// </summary>
+    private static string Registrations(string before, string setup)
+        => before.Length == 0
+            ? $"services.AddControllers();\n{setup}"
+            : $"var builder = WebApplication.CreateBuilder();\n{OnTheBuilder(before)}\nbuilder.Services.AddControllers();\n{OnTheBuilder(setup)}";
+
+    private static string OnTheBuilder(string calls) => System.Text.RegularExpressions.Regex.Replace(calls, @"\bservices\b", "builder.Services");
+
+    private static ExtractionResult Extract(string setup, string actions, string attribute = "[ApiController]", string more = "", string target = "typescript", string before = "")
     {
         var compilation = CompilationFixture.Build($$"""
             using System.Collections.Generic;
@@ -74,8 +93,7 @@ public sealed class ProblemSubclassMembersTests
             {
                 public static void Configure(IServiceCollection services, WebApplication app)
                 {
-                    services.AddControllers();
-                    {{setup}}
+                    {{Registrations(before, setup)}}
                 }
             }
 
@@ -206,42 +224,115 @@ public sealed class ProblemSubclassMembersTests
         Assert.Empty(Subjects(result));
     }
 
+    private const string FlavorThroughTheWriter = "[HttpGet(\"get\"), ProducesResponseType<FlavorProblem>(409)] public ProblemHttpResult Get() => TypedResults.Problem(Make.Flavor());";
+
     [Fact]
     public void The_Message_Says_What_Arrives_And_The_Ways_Out()
     {
-        var result = Extract(AddProblemDetails, "[HttpGet(\"get\"), ProducesResponseType<FlavorProblem>(409)] public ProblemHttpResult Get() => TypedResults.Problem(Make.Flavor());");
+        // AddProblemDetails() after AddControllers() in one method: the order is read (#368).
+        var result = Extract(AddProblemDetails, FlavorThroughTheWriter);
 
         var message = Assert.Single(result.Diagnostics, d => d.Code == "SW2037").Message;
         Assert.Equal(
-            "The action may answer FlavorProblem through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), and the backend calls AddProblemDetails(). "
-            + "Registered after AddControllers(), that makes ASP.NET Core write such a problem of a controller action "
+            "The action may answer FlavorProblem through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), and the backend calls AddProblemDetails() after AddControllers(). "
+            + "That makes ASP.NET Core write such a problem of a controller action "
             + "as a plain ProblemDetails: type, title, status, detail, instance and the extensions arrive, the members of the subclass do not. "
             + "So the client has the members FlavorProblem declares beyond ProblemDetails as optional, for every use of the type: undefined in TypeScript, null in .NET. "
             + "The client works either way. "
-            + "The order of the calls is not read: where AddProblemDetails() is registered before AddControllers(), the members of the subclass arrive, and the warning can be accepted in a baseline. "
+            + "Where AddProblemDetails() comes first, the members of the subclass arrive, and the client keeps the types as declared where SignWeave reads that order: " + OrderRule + ". "
             + "To have them on the wire, return the problem with a result that writes it as it is (TypedResults.Conflict(problem), an ObjectResult, Conflict(problem) of ControllerBase), "
-            + "or put the values into its Extensions, which arrive in every set-up.",
+            + "or put the values into its Extensions, which arrive in every set-up; "
+            + "where an arm still declares the type next to the problem writer, as for a helper that writes the values into the Extensions of a plain ProblemDetails, the warning stays: accept it in a baseline.",
             message);
         Assert.Equal("optional dropped", Member(result, "FlavorProblem", "flavor").Replace("required ", "", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Where_The_Order_Is_Not_Read_The_Message_Says_When_It_Is()
+    {
+        // In a helper of the backend's own, which is not followed (#368).
+        var result = Extract("Problems.Add(services);", FlavorThroughTheWriter, more: "public static class Problems { public static void Add(IServiceCollection services) => services.AddProblemDetails(); }");
+
+        var message = Assert.Single(result.Diagnostics, d => d.Code == "SW2037").Message;
+        Assert.StartsWith(
+            "The action may answer FlavorProblem through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), and the backend calls AddProblemDetails(). "
+            + "Registered after AddControllers(), that makes ASP.NET Core write such a problem of a controller action as a plain ProblemDetails",
+            message,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "The client works either way. "
+            + "The order is read where AddProblemDetails() and AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) are literal calls in one method on Services of a builder that the method creates with WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()), and only calls of the shared framework come before AddProblemDetails(); here it is not: AddProblemDetails() and AddControllers() are not all called in one method. "
+            + "Where AddProblemDetails() comes first, the members of the subclass arrive, and the warning stays; accept it in a baseline. "
+            + "To have them on the wire, ",
+            message,
+            StringComparison.Ordinal);
     }
 
     [Fact]
     public void Outside_ApiController_The_Message_Says_That_No_Body_Arrives()
     {
         // No body arrives there, so the extensions are no way out.
-        var result = Extract(AddProblemDetails, "[HttpGet(\"get\"), ProducesResponseType<FlavorProblem>(409)] public ProblemHttpResult Get() => TypedResults.Problem(Make.Flavor());", attribute: "");
+        var result = Extract(AddProblemDetails, FlavorThroughTheWriter, attribute: "");
 
         var message = Assert.Single(result.Diagnostics, d => d.Code == "SW2037").Message;
         Assert.Equal(
-            "The action may answer FlavorProblem through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), and the backend calls AddProblemDetails(). "
-            + "Registered after AddControllers(), that makes ASP.NET Core write such a problem of a controller action "
+            "The action may answer FlavorProblem through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), and the backend calls AddProblemDetails() after AddControllers(). "
+            + "That makes ASP.NET Core write such a problem of a controller action "
             + "without a body: outside [ApiController] the answer arrives empty. "
             + "So the client has the members FlavorProblem declares beyond ProblemDetails as optional, for every use of the type: undefined in TypeScript, null in .NET. "
             + "The client works either way. "
-            + "The order of the calls is not read: where AddProblemDetails() is registered before AddControllers(), the problem arrives, and the warning can be accepted in a baseline. "
+            + "Where AddProblemDetails() comes first, the problem arrives, and the client keeps the types as declared where SignWeave reads that order: " + OrderRule + ". "
             + "To have it on the wire, return the problem with a result that writes it as it is (TypedResults.Conflict(problem), an ObjectResult, Conflict(problem) of ControllerBase).",
             message);
     }
+
+    public static TheoryData<string> BeforeAddControllers => new()
+    {
+        // The service's own writer writes the members and errors (#368, ProblemDetailsOrderTests).
+        FlavorThroughTheWriter,
+        "[HttpGet(\"get\"), ProducesResponseType<FlavorProblem>(409)] public IResult Get() => Results.Problem(Make.Flavor());",
+        "[HttpGet(\"get\"), ProducesResponseType<HttpValidationProblemDetails>(422)] public Results<Ok<Lantern>, ProblemHttpResult> Get() => TypedResults.Problem(new HttpValidationProblemDetails { Status = 422 });",
+        "[HttpGet(\"get\"), ProducesResponseType<DimProblem>(409)] public ProblemHttpResult Get() => TypedResults.Problem(new DimProblem());",
+        // #367 in this order.
+        "[HttpPost(\"upload\"), ProducesResponseType<HttpValidationProblemDetails>(400)] public Results<Created<Lantern>, ProblemHttpResult> Upload(IFormFile file) => TypedResults.Problem(new HttpValidationProblemDetails { Status = 400 });",
+    };
+
+    [Theory]
+    [MemberData(nameof(BeforeAddControllers))]
+    public void Registered_Before_AddControllers_In_That_Method_The_Members_Stay_As_Declared(string action)
+    {
+        var result = Extract("", action, before: AddProblemDetails);
+        var without = Extract("", action);
+
+        Assert.Empty(Subjects(result));
+        Assert.DoesNotContain(result.Model.Types.OfType<RecordType>().SelectMany(t => t.Fields), f => f.MayBeDroppedByServer);
+        Assert.Equal(
+            without.Model.Types.OfType<RecordType>().SelectMany(t => t.Fields.Select(f => (t.Name, f.Name, f.IsRequired, f.MayBeOmittedByServer, f.IsNullable))),
+            result.Model.Types.OfType<RecordType>().SelectMany(t => t.Fields.Select(f => (t.Name, f.Name, f.IsRequired, f.MayBeOmittedByServer, f.IsNullable))));
+    }
+
+    [Fact]
+    public void Registered_Before_AddControllers_A_Polymorphic_Problem_Is_Still_Said_To_Lack_Its_Discriminator()
+    {
+        // The service's own writer writes the variant's members, but no discriminator either
+        // (#363 is about that): the problem stays as in the other order, and the message says why.
+        const string Action = "[HttpGet(\"get\"), ProducesResponseType<PolyProblem>(409), ProducesResponseType<FlavorProblem>(422)] public ProblemHttpResult Get() => TypedResults.Problem(new HotProblem { Taste = \"x\", Glow = 2 });";
+        var result = Extract("", Action, more: PolyTypes, before: AddProblemDetails);
+
+        Assert.Equal("required optional dropped", Member(result, "PolyProblem", "taste"));
+        Assert.Equal("optional dropped", Member(result, "HotProblem", "glow"));
+        // The subclass that is not polymorphic has its members.
+        Assert.Equal("required", Member(result, "FlavorProblem", "flavor"));
+        var message = Assert.Single(result.Diagnostics, d => d.Code == "SW2037").Message;
+        Assert.Equal(
+            "The action may answer PolyProblem through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), and the backend calls AddProblemDetails() before AddControllers(). "
+            + "That makes ASP.NET Core write such a problem of a controller action as its own type: the members of the variant arrive, the discriminator does not. "
+            + "PolyProblem arrives without its discriminator: a TypeScript client that narrows on it finds no branch, and the .NET client reads the answer as the base type. "
+            + "The client has the members PolyProblem declares beyond ProblemDetails, and those of every type PolyProblem lists as optional, for every use of the type: undefined in TypeScript, null in .NET, as in the other order of the calls. "
+            + "The client works either way. To have the discriminator on the wire, return the problem with a result that writes it as it is (TypedResults.Conflict(problem), an ObjectResult, Conflict(problem) of ControllerBase).",
+            message);
+    }
+
 
     [Fact]
     public void A_Generic_Subclass_Is_Named_As_The_Arm_Has_It()
@@ -283,7 +374,7 @@ public sealed class ProblemSubclassMembersTests
         Assert.Contains("the extensions arrive, the members of the subclass and the discriminator do not. ", message, StringComparison.Ordinal);
         Assert.Contains("So the client has the members PolyProblem declares beyond ProblemDetails, and those of every type PolyProblem lists as optional", message, StringComparison.Ordinal);
         Assert.Contains("PolyProblem arrives without its discriminator in either order of the calls: a TypeScript client that narrows on it finds no branch, and the .NET client reads the answer as the base type. ", message, StringComparison.Ordinal);
-        Assert.Contains("registered before AddControllers(), the members of the subclass arrive, ", message, StringComparison.Ordinal);
+        Assert.Contains("Where AddProblemDetails() comes first, the members of the subclass arrive, ", message, StringComparison.Ordinal);
     }
 
     public static TheoryData<string, string> ValidationProblemsThroughTheProblemWriter => new()
@@ -378,6 +469,8 @@ public sealed class ProblemSubclassMembersTests
         Assert.Equal($"Kiosk.{operation}", Assert.Single(Subjects(result)));
         Assert.StartsWith($"The action may answer {type} through the problem writer", message, StringComparison.Ordinal);
         Assert.Contains("the extensions arrive, errors do not. ", message, StringComparison.Ordinal);
+        // The result of that status writes it as it is.
+        Assert.Contains("(TypedResults.BadRequest(problem), an ObjectResult, BadRequest(problem) of ControllerBase)", message, StringComparison.Ordinal);
         Assert.Empty(Subjects(without));
     }
 
