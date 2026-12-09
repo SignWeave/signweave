@@ -16,7 +16,11 @@ internal static class TypeScriptNames
         /// <summary>An interface: a record.</summary>
         None = 0,
 
-        /// <summary>A <c>const</c> of the member names: an integer enum.</summary>
+        /// <summary>
+        /// A <c>const</c> of the member names: an integer enum. A string enum has one as well
+        /// (#370), but not under a name strict mode gives no const: it keeps the type alone
+        /// there, as before, so such a name stays valid for it.
+        /// </summary>
         Const = 1,
 
         /// <summary>A type alias: an enum, a union, an alias.</summary>

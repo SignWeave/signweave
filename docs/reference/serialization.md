@@ -35,6 +35,39 @@ The JSON a backend writes depends on how its serializers are configured, so Sign
   - **In .NET** the enum has `[JsonStringEnumMemberName]` on the members whose name the client's own converter would write differently. A property of that enum with a `[JsonConverter(typeof(JsonStringEnumConverter))]` of its own writes the names as written on the server, so the client's property names a generated converter for exactly that (`PriorityNamesAsWrittenConverter`). TypeScript types such a property with the names as written.
   - **Found and not read is warning `SW1004`:** an `Insert` at an index that is no constant (the converter is taken as the first), and a source-generation context with `UseStringEnumConverter = true` among the options' resolvers (`TypeInfoResolver`, `TypeInfoResolverChain`), which writes the enums it serves as names; which enums those are is not read. Put `[JsonConverter(typeof(JsonStringEnumConverter<T>))]` on the enum for those.
   - **Not read:** `JsonNumberEnumConverter<T>` in the options.
+- **An enum the server writes by name** is, in TypeScript, the union of its wire names and a const object of the same name with them under the member names, in the order of the members (#370, [ADR 0023](../adr/0023-enum-wire-formats.md), addendum of 2026-12-09):
+
+  <!-- illustration: the generated form of an enum that is a string on the wire -->
+  ```ts
+  export const Tide = {
+      Low: "low",
+      MidWater: "mid_water",
+      High: "high",
+  } as const;
+  export type Tide = "low" | "mid_water" | "high";
+  ```
+
+  The object has the values at run time, for the options of a select or a check of a value; `Tide.Low` is the wire name `"low"`. It is the form an integer enum has (below), so a caller imports the name with `import { Tide }` to use the object. The type is the union it was, and an import of the type only leaves nothing of the object in a bundle. With the example backend, whose `NoteColor` is camelCase:
+
+  <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/enums.ts#enum-values -->
+  ```ts
+  // The values of a string enum at run time: its wire names, typed NoteColor.
+  export const colorOptions: NoteColor[] = Object.values(NoteColor);   // ["plain", "yellow", "red"]
+
+  export function isNoteColor(value: string): value is NoteColor {
+      return (Object.values(NoteColor) as string[]).includes(value);
+  }
+
+  export const highlight: NoteColor = NoteColor.Yellow;                // "yellow"
+  ```
+
+  A schema library takes the object as it is: zod 4's `z.enum(NoteColor)` and zod 3's `z.nativeEnum(NoteColor)` check a value against the wire names and infer `NoteColor`; not for a `[Flags]` enum, whose combinations and numbers they refuse.
+  - **A `[Flags]` enum's object** has the names of its members, which a combination is made of (`[Access.Read, Access.Write].join(", ")`), not every value of its type, which stays `string | number`.
+  - **Members that share a number** (`enum Dup { Alpha = 1, Beta = 1 }`): the server writes the first name and reads each, so the object and the type list every name; a value the server sent is never `Dup.Beta`.
+  - **Values kept by hand under the enum's name** next to an import of its type (`import type { Tide } from "./schema"; const Tide = [...]`) no longer compile since #370: the import conflicts with the generated value, TS2440. Delete them and import the generated object (`import { Tide } from "./schema"`), or import the type under another name (`import type { Tide as TideType }`).
+  - **Two members with one wire name** (`Calm` and `calm` under a policy) are two keys of it; `Object.values` has it twice.
+  - **An enum called `eval` or `arguments`** has the type alone: strict mode gives no const that name.
+  - **A property whose own converter writes the enum otherwise** has the values at that property as its type; the object has the enum's own wire names.
 - **A `[Flags]` enum the server writes as names** is written as the names of the members that are set, joined by `", "` (`"read, may-write"`), and a value no names stand for (a bit no member has, or 0 without a member for it) as its number. In TypeScript it is `string | number`, with a doc comment that lists the names; a path, query or form value is written by the C# names, which model binding reads, each name looked up. A converter with `allowIntegerValues: false` refuses the number, which SignWeave does not read, so the type keeps it. The .NET client has the enum with `[Flags]`, which its serializer writes and reads the same way (#236, ADR 0023).
 - **An enum the server writes as a number** is, in TypeScript, a const object with the member names and a type of the same name with their numbers:
 

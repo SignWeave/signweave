@@ -53,6 +53,11 @@ export interface UploadReceipt {
     tags: string[];
 }
 
+export const ItemCategory = {
+    Electronics: "electronics",
+    Books: "books",
+    Clothing: "clothing",
+} as const;
 export type ItemCategory = "electronics" | "books" | "clothing";
 
 export interface ItemDto {
@@ -103,6 +108,14 @@ export interface OrderItemDraft {
     quantity: number;
 }
 
+export const OrderStatus = {
+    Placed: "placed",
+    Accepted: "accepted",
+    Preparing: "preparing",
+    OutForDelivery: "outForDelivery",
+    Delivered: "delivered",
+    Cancelled: "cancelled",
+} as const;
 export type OrderStatus = "placed" | "accepted" | "preparing" | "outForDelivery" | "delivered" | "cancelled";
 
 export type PaymentMethod =
@@ -129,6 +142,12 @@ export interface EnumWire {
     named: Shipping;
 }
 
+/** A delivery option. PickUp carries an explicit wire name. */
+export const Shipping = {
+    Standard: "standard",
+    NextDay: "nextDay",
+    PickUp: "pick-up",
+} as const;
 /** A delivery option. PickUp carries an explicit wire name. */
 export type Shipping = "standard" | "nextDay" | "pick-up";
 

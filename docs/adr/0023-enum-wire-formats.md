@@ -121,3 +121,33 @@ Decisions:
 1. **TypeScript types such an enum as `string | number`,** in every position, with a doc comment that says the format and lists the names. Code that took a value as one of the single names has to accept a combination now. A property whose own converter writes such an enum as names is `string | number`, one that writes it as a number `number`. The IR is unchanged: `allowIntegerValues` is not read, so `number` stays in the type where the converter refuses it.
 2. **TypeScript writes a path, a query and a form value by the C# names:** the value is split at `,`, each name looked up in the lookup of ADR 0029, and the names joined by `", "`. A number is written as it is.
 3. **.NET** keeps its `[Flags]` enum (addendum #233), which the serializer writes and reads as the server does, by the server's names, and a URL value by `ToString()`, the C# names. Tests now check it for combinations, explicit names, a value without names, a path, a query and a hub.
+
+## Addendum (2026-12-09): a string enum has its values at run time (#370)
+
+A string enum was a type only in TypeScript, `export type Tide = "low" | "mid_water" | "high"`, while an integer enum has had an object with its members since #211. A form that offers the values in a select, or validates against them, kept them by hand next to the generated type.
+
+**A string enum is emitted as a const object of its wire names under the member names, next to the type it was:**
+
+```ts
+export const Tide = {
+    Low: "low",
+    MidWater: "mid_water",
+    High: "high",
+} as const;
+export type Tide = "low" | "mid_water" | "high";
+```
+
+- **The form of the integer enum's object** (addendum #211): the enum's own name, the C# member names as keys, in declaration order, each member's doc comment on its key. The values are the wire names (decision 2 and the naming policy): what the server writes and reads, and what the type holds. `Tide.Low` is a `Tide` either way.
+- **The type is unchanged,** the literal union, not `(typeof Tide)[keyof typeof Tide]`. Every place that names it, every import, and every generated file stays as it was: they import the schema with `import type`, and the entry point does not re-export it. A caller imports the name as a value (`import { Tide }`) where it uses the object, as for an integer enum. A type and a const of one name are legal and erasable (`erasableSyntaxOnly`, `isolatedModules`, `verbatimModuleSyntax`), as #211 measured. typescript-eslint's `strict` preset has nothing against them; the rule `@typescript-eslint/no-redeclare` (measured with 8.74.0) reports them, as it does an integer enum's, and no preset turns it on.
+- **Always, without an option.** The object is a module-level `const` with an object literal, which a bundler drops where nothing uses it. Measured with esbuild 0.28.2: a caller that imports the type only (`import type`, or `import { Tide }` used as a type) has nothing of the object in its bundle, and one that uses `Tide.Low` has that object and none of the other enums'.
+- **Measured with the tools a caller uses** (TypeScript 6.0.3, zod 3.25.76 and 4.6.7): `Object.values(Tide)` is a `Tide[]`, for the options of a select; zod 4's `z.enum(Tide)` and zod 3's `z.nativeEnum(Tide)` infer `Tide` and refuse a C# name such as `"Low"`. Not for a `[Flags]` enum: they refuse the combinations (`"read, may_write"`) and the numbers its server writes. zod 3's `z.enum` takes a tuple, `z.enum([Tide.Low, Tide.MidWater, Tide.High])` or `Object.values(Tide)` cast to `[Tide, ...Tide[]]`.
+- **What each case emits:**
+  - **A `[Flags]` enum** keeps its type, `string | number` (addendum #236), and has the object with the names of its members, as an integer `[Flags]` enum has the numbers: the names a combination is made of (`[Access.Read, Access.MayWrite].join(", ")`), not every value of the type. Its doc comment says so.
+  - **Members that share a number** (`enum Dup { Alpha = 1, Beta = 1 }`): the server writes the first name for it (`"alpha"`) and reads each. The object and the type list every name, because the server accepts them; a value the server sent is never `Dup.Beta`.
+  - **Two members with one wire name** (`Calm` and `calm` under a policy) are two keys of one value; `Object.values` has it twice. The type, the union, has it twice as well, as before.
+  - **A member called `__proto__`** is a computed key (`["__proto__"]`), as in the entry point (#270): written plainly it would set the object's prototype and be no property.
+  - **An enum only hubs use** has the hubs' names (ADR 0036), as its type has.
+  - **An enum called `eval` or `arguments`** keeps the type alone. A const cannot be called so in strict mode, and such a string enum was valid before (#243); an integer enum of that name fails extraction, as it did.
+  - **An enum excluded by a filter** is not in the model, so it has neither.
+  - **A property whose converter writes the enum otherwise** keeps its literal union of the values at that property (decision 4); the object holds the enum's own wire names.
+- **Breaking where a caller kept the values by hand under the enum's name** next to an import of the type from `schema.ts` (`import type { Tide } from "./schema"; const Tide = ["low", "mid_water", "high"] as const;`): the module now exports a value of that name, and the import conflicts with the local const, TS2440, which `import type` does not prevent. The same holds for `import { Tide }` used as a type only, without `verbatimModuleSyntax`. It is a compile error, nothing changes at run time. The way out is to delete the hand-written values and import the generated ones (`import { Tide } from "./schema"`), or to import the type under another name (`import type { Tide as TideType }`). The form stays one for all enums, the integer enum's; a name of its own for the values of a string enum (`TideValues`) would have avoided the conflict, at the price of two forms. Everything else is unchanged: the type, every generated file (they import the schema with `import type` and declare no value of an enum's name), and the .NET client.

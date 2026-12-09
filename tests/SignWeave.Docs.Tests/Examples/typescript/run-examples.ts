@@ -4,11 +4,12 @@ import { backendUrl, csrfBackendUrl, csrfWithoutHubsBackendUrl, lighthouseBacken
 import { createAntiforgeryClient, createAuthenticatedClients, createCookieSessionClient, createCookieSessionClientWithHub, createNotebookClients, createReloadingClient, signIn } from "./auth";
 import { createNotebookClient } from "./generated/client";
 import { afterSignIn, createClient, showStatusOnce, watchNotesShared, type SessionStore } from "./entry";
+import { colorOptions, highlight, isNoteColor } from "./enums";
 import { attach, describeBody, describeExport, downloadTo, readExport } from "./files";
 import { showStatus } from "./first-call";
 import { createAttachmentsClient, createNotesClient, createSessionClient, createStatusClient } from "./generated/rest-client";
 import { createHttpAdapter } from "./generated/runtime/http-client";
-import type { Note, Session } from "./generated/schema";
+import { NoteColor, type Note, type Session } from "./generated/schema";
 import { watchNotes } from "./hub";
 import { ApiError, isHandled, ok, type HttpAdapter } from "./generated/runtime/http-adapter";
 import { createLibraryAdapter, reportingRefusals, sendingTheToken, type HttpLibrary } from "./own-adapter";
@@ -101,6 +102,11 @@ async function main(): Promise<void> {
     expect((await titleOrReason(withoutToken, added.id)) === "Sign in first.", "isErrorOf: the 401 arm");
     expect(describeUnexpected({ status: 502, body: "Bad Gateway" }) === "HTTP 502: Bad Gateway", "the catch-all arm, text");
     expect(describeUnexpected({ status: 500, body: "{}", json: { message: "down" } }) === "down", "the catch-all arm, JSON");
+
+    // The values of a string enum.
+    expect(colorOptions.join() === "plain,yellow,red", `the values of a string enum: ${colorOptions.join()}`);
+    expect(isNoteColor("red") && !isNoteColor("Red"), "a value is a wire name, not a C# name");
+    expect(highlight === "yellow" && added.color === NoteColor.Yellow, "a member is its wire name");
 
     // A query object.
     const yellow = await yellowNotes(notes, "mil");

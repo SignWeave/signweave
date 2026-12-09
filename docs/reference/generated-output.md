@@ -19,7 +19,7 @@ What a run writes, per adapter, and how files that are no longer generated are r
 
 | File | Contents |
 |---|---|
-| `schema.ts` | The types: interfaces, unions, enums. |
+| `schema.ts` | The types: interfaces, unions, enums. An enum is a type and a const object of the same name with its values, the wire names of a string enum or the numbers of an integer one ([Serialization](serialization.md)). |
 | `rest-client.ts` | Per controller an interface `<Controller>Client` and a factory `create<Controller>Client(adapter)`. |
 | `hub-client.ts` | Per hub an interface `<Hub>HubClient` and a factory `create<Hub>HubClient(connection)`. Only when the backend has hubs. |
 | `runtime/http-adapter.ts` | The `HttpAdapter` contract, `RequestOptions`, `FileResponse`, the arm types of a result (`ApiResponse`, `UnexpectedResponse`, …), `ok`, `expectStatus`, `isErrorOf`, `ApiError`, `handled`, `markHandled`, `isHandled`, and the helpers the client uses ([Taking a result apart](responses.md#taking-a-result-apart-typescript)). |
@@ -71,6 +71,9 @@ These rule options allow the three; other presets, such as the type-checked or s
     "@typescript-eslint/unified-signatures": ["error", { ignoreOverloadsWithDifferentJSDoc: true }],
 } },
 ```
+
+One rule outside the presets, `@typescript-eslint/no-redeclare`, reports an enum: its const object and its type share their name on purpose ([Serialization](serialization.md)).
+
 A formatter is told the same way, for example with the folder in `.prettierignore`: otherwise it rewrites the files, and [`generate --check`](cli-and-msbuild.md#is-the-committed-client-up-to-date---check) reports them as changed.
 
 ## Stale files and `.signweave-manifest.json`

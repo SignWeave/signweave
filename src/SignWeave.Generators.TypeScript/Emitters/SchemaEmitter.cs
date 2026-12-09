@@ -7,7 +7,7 @@ namespace SignWeave.Generators.TypeScript.Emitters;
 
 /// <summary>
 /// Renders schema.ts from <see cref="Model.Types"/>: records → interfaces,
-/// enums → string-literal unions, unions → discriminated unions, generics
+/// enums → const objects and types of their values, unions → discriminated unions, generics
 /// preserved.
 /// <para>
 /// A type is emitted in the shape of the direction it is used in (ADR 0033): the request shape
@@ -339,38 +339,25 @@ internal static class SchemaEmitter
         };
     }
 
+    /// <summary>
+    /// The names a binding of strict mode cannot have. An enum may be called so (#243): a string
+    /// enum is a type alias, which can; an integer enum, whose names are a const, fails extraction.
+    /// </summary>
+    private static readonly HashSet<string> StrictModeBindings = new(StringComparer.Ordinal) { "arguments", "eval" };
+
     private static void AppendEnum(StringBuilder sb, EnumType enumType, TypeNameResolver typeNames)
     {
         var name = typeNames.Resolve(enumType.Id);
-        if (enumType is { IsFlags: true, WireFormat: StringEnumWireFormat })
+        if (enumType.WireFormat is StringEnumWireFormat)
         {
-            // A combination of flags is the names of its members joined by ", ", in any order and
-            // case when it is read; a value no names stand for is its number (#236).
-            DocComments.Append(sb, WithNote(enumType.XmlDoc, FlagsNote(enumType.Members.Select(m => m.WireName))), enumType.Obsolete);
-            sb.Append("export type ").Append(name).AppendLine(" = string | number;").AppendLine();
+            AppendStringEnum(sb, enumType, name);
             return;
         }
 
-        if (enumType.WireFormat is StringEnumWireFormat && enumType.Members.Any(m => !string.IsNullOrWhiteSpace(m.XmlDoc)))
-        {
-            // A union of strings has no place for a member's doc: the type's lists them (#165).
-            DocComments.AppendLines(sb, enumType.XmlDoc, enumType.Members
-                .Where(m => !string.IsNullOrWhiteSpace(m.XmlDoc))
-                .Select(m => $"- `{TsSyntax.Quoted(m.WireName)}`: {m.XmlDoc}"), enumType.Obsolete);
-        }
-        else
-        {
-            DocComments.Append(sb, enumType.XmlDoc, enumType.Obsolete);
-        }
+        DocComments.Append(sb, enumType.XmlDoc, enumType.Obsolete);
 
         switch (enumType.WireFormat)
         {
-            case StringEnumWireFormat:
-                sb.Append("export type ").Append(name).Append(" = ");
-                sb.Append(string.Join(" | ", enumType.Members.Select(m => TsSyntax.Quoted(m.WireName))));
-                sb.AppendLine(";").AppendLine();
-                break;
-
             case IntegerEnumWireFormat:
                 // A const object for the names and a type for the numbers (#211, ADR 0023): callers
                 // write `Priority.Low` as with an enum, and nothing in it needs more than erasing
@@ -405,6 +392,61 @@ internal static class SchemaEmitter
                 break;
         }
     }
+
+    /// <summary>
+    /// An enum the server writes by name: a const object with its wire names under the member
+    /// names, and the union of the wire names as a type of the same name (#370). The object is
+    /// what an integer enum has (#211), so a caller lists the values at run time
+    /// (<c>Object.values(Tide)</c>) and writes <c>Tide.Low</c> either way. The type stays the union
+    /// it was, so nothing that names it changes, and an import that only names the type keeps
+    /// nothing of the object in a bundle.
+    /// </summary>
+    private static void AppendStringEnum(StringBuilder sb, EnumType enumType, string name)
+    {
+        // An enum called so keeps the type alone: a const cannot be (#243).
+        if (!StrictModeBindings.Contains(name))
+        {
+            // A combination of flags is no member: the object has the names a combination is made of (#236).
+            DocComments.Append(sb, enumType.IsFlags ? WithNote(enumType.XmlDoc, FlagsMembersNote) : enumType.XmlDoc, enumType.Obsolete);
+            sb.Append("export const ").Append(name).AppendLine(" = {");
+            foreach (var member in enumType.Members)
+            {
+                DocComments.Append(sb, member.XmlDoc, obsolete: null, indent: "    ");
+                // A C# name is an identifier; `__proto__` is computed, or it would set the prototype.
+                sb.Append("    ").Append(TsSyntax.LiteralPropertyKey(member.Name)).Append(": ").Append(TsSyntax.Quoted(member.WireName)).AppendLine(",");
+            }
+            sb.AppendLine("} as const;");
+        }
+
+        if (enumType.IsFlags)
+        {
+            // A combination of flags is the names of its members joined by ", ", in any order and
+            // case when it is read; a value no names stand for is its number (#236).
+            DocComments.Append(sb, WithNote(enumType.XmlDoc, FlagsNote(enumType.Members.Select(m => m.WireName))), enumType.Obsolete);
+            sb.Append("export type ").Append(name).AppendLine(" = string | number;").AppendLine();
+            return;
+        }
+
+        if (enumType.Members.Any(m => !string.IsNullOrWhiteSpace(m.XmlDoc)))
+        {
+            // A union of strings has no place for a member's doc: the type's lists them (#165).
+            DocComments.AppendLines(sb, enumType.XmlDoc, enumType.Members
+                .Where(m => !string.IsNullOrWhiteSpace(m.XmlDoc))
+                .Select(m => $"- `{TsSyntax.Quoted(m.WireName)}`: {m.XmlDoc}"), enumType.Obsolete);
+        }
+        else
+        {
+            DocComments.Append(sb, enumType.XmlDoc, enumType.Obsolete);
+        }
+
+        sb.Append("export type ").Append(name).Append(" = ");
+        sb.Append(string.Join(" | ", enumType.Members.Select(m => TsSyntax.Quoted(m.WireName))));
+        sb.AppendLine(";").AppendLine();
+    }
+
+    /// <summary>What the object of a <c>[Flags]</c> enum written as names holds (#236, #370).</summary>
+    private const string FlagsMembersNote
+        = "The names of the members. A value is the names of the members that are set, joined by \", \", or a number.";
 
     /// <summary>What a <c>[Flags]</c> enum written as names holds (#236), with the names of its members.</summary>
     private static string FlagsNote(IEnumerable<string> names)
