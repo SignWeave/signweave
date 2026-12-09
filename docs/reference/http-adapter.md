@@ -38,7 +38,7 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
 | `baseUrl` | Stands in front of every path: `https://api.example.com`, `/backend`, or `""` for the page's own origin. A trailing `/` is ignored. A base URL with a query or a fragment is refused with a `TypeError` when the adapter is created. |
 | `headers` | A function that returns the headers for a request, or a promise of them. It is called for **every** request, and again for a repeated one, so it reads the token that is current. A header whose value is `undefined` is not sent, so `token ? { Authorization: … } : {}` and `{ Authorization: token && … }` both work. A header the client sets itself (`Content-Type` of a JSON body, the header of a `[FromHeader]` parameter) wins over one of the same name, whatever the case of the two names. It gets [the request it is called for](#the-request-headers-gets) as its argument; a function without the parameter works as well. |
 | `credentials` | Passed to `fetch`: `"include"` sends cookies to another origin. |
-| `onUnauthorized` | Called when a response is 401, except for an [anonymous operation](#anonymous-operations). It gets [the context of the 401](#the-context-of-a-401). Resolve to `true` to send the request once more, to `false` to hand the 401 to the caller. A function without parameters works as well. |
+| `onUnauthorized` | Called when a response is 401, except for an [anonymous operation](#anonymous-operations). It gets [the context of the 401](#the-context-of-a-401). Resolve to `true` to send the request once more, to `false` to hand the 401 to the caller, to `handled` to hand it on [marked as handled](#handled-responses). A function without parameters works as well. |
 
 ## The request `headers` gets
 
@@ -58,13 +58,13 @@ Code that calls the option itself, such as a wrapper that adds a header to the o
 
 ## The context of a 401
 
-`onUnauthorized` gets one object, `{ request, response, operation }`:
+`onUnauthorized` gets one object, `{ request, response, operation }`, a `ResponseContext` of `runtime/http-client.ts`, which the entry point exports too:
 
 | Member | What it is |
 |---|---|
 | `operation` | The operation the request belongs to, an `HttpOperation`: the same object as `request.operation`. |
 | `request` | The request as it was sent: the client's `HttpRequest`, with the headers of `headers` merged in. `request.headers?.["Authorization"]` is the token that went out; compare it with the current one to notice that the token was replaced meanwhile, as the example above does. |
-| `response` | The 401. Read its body from `response.clone()`: the response itself is the caller's when the call resolves to `false`, and the client reads its body then, as the 401 arm. |
+| `response` | The 401. Read its body from `response.clone()`: the response itself is the caller's when the call resolves to `false` or `handled`, and the client reads its body then, as the 401 arm. |
 
 **The operation** is an `HttpOperation` of `runtime/http-adapter.ts`, `{ readonly controller: string; readonly action: string; readonly anonymous: boolean }`. It names the request by the names of the generated client, so it can be compared with what the code calls:
 
@@ -89,11 +89,21 @@ An operation is anonymous when nothing requires authorization for it: no `[Autho
 - **A call's outcome is that of every request that was sent before it finished,** also of one whose 401 arrives later. Only a request that was sent after the call finished can start a new one.
   - **`true`:** the request is sent once more. `headers` is asked again, so it has the new token.
   - **`false`:** the caller gets the 401 as it is, as the `{ status: 401 }` arm of the result. Three requests on their way when the session ends are one call, not three.
+  - **`handled`:** as `false`, and the 401 is [marked as handled](#handled-responses): the caller gets `{ status: 401, handled: true }`. Every request the outcome is shared with is marked, so the late 401s of a page that ended its session are silent too. `handled` is a constant of the entry point and of `runtime/http-adapter.ts`: the string `"handled"`, which works as well, except as the only result of an `async` function, where TypeScript reads it as a `string`.
   - **A throw:** the request fails with that error, and nothing is repeated. Return `false` for "the session is over", and throw only for what the caller should see as a failure.
 - **Each request is repeated at most once.** If the answer is 401 again, the caller gets it, and `onUnauthorized` is not called for it.
 - **A request that starts while a call runs is not held back.** It goes out with the headers of that moment, is answered with 401, and is repeated after the call: one round trip that a queue would have saved, and no request that hangs because a renewal does.
 - **An abort ends the wait.** A request whose signal is aborted while `onUnauthorized` runs fails with the abort at once and is not repeated; the call goes on for the others.
 - **Without `onUnauthorized`** a 401 is a response like any other.
+
+## Handled responses
+
+A hook, or an adapter of yours, can mark a response as **handled**: something has dealt with it already (ended the session, gone to another page), so the caller need not show it. The mark changes nothing else: the caller still gets its arm, typed body included, and `ok()` and `expectStatus()` still throw an `ApiError` for an arm they do not take.
+
+- **Where it comes from:** `onUnauthorized` resolving to `handled`, or `markHandled(response)` of `runtime/http-adapter.ts` in an adapter of yours. `markHandled` returns the response it is given; it throws a `TypeError` for a response that cannot be extended (a frozen object). The mark is on that response object only: a `clone()` does not carry it.
+- **What the caller sees:** the arm with `handled: true`, which every arm type has as an optional member (`if (result.handled) return;`). `isHandled(value)` of the entry point says it for an arm, for an `ApiError` whose arm has it, and for a marked `HttpResponse`; for anything else, a network error included, it is `false`.
+- **With `ok()` and TanStack Query:** the thrown `ApiError` has `error.response.handled === true`. An error display skips it with `if (!isHandled(error)) …`, a TanStack `QueryCache.onError` as well ([Use TanStack Query](../guides/tanstack-query.md#handled-errors)).
+- **Without a hook that marks,** no arm has the member, and every method returns what it returned before.
 
 A status that is not 2xx is not an error for the adapter. The generated client puts it into an arm of the result. The adapter throws only what `fetch` throws, a network failure or an abort.
 
@@ -126,7 +136,7 @@ export function createNotebookClients(baseUrl: string, store: SessionStore, sess
         onUnauthorized: ({ operation }) => {
             store.current = undefined;
             sessionEnded(operation);        // e.g. "notes.list": go to the sign-in page
-            return false;                   // the caller gets the 401 arm
+            return handled;                 // the caller gets the 401 arm, with handled: true
         },
     });
 
@@ -214,6 +224,8 @@ export function sendingTheToken(inner: HttpAdapter, token: () => string | undefi
 ```
 
   A request that a test of an adapter builds by hand has an `operation` too: `{ controller: "notes", action: "list", anonymous: false }`.
+
+- **A response your adapter has dealt with itself** (it has shown a message, or gone to another page) is marked with `markHandled(response)` before it is returned; the caller gets its arm with `handled: true` ([Handled responses](#handled-responses)).
 
 To add to the shipped adapter instead of replacing it, wrap it: an `HttpAdapter` that calls `inner.request(…)` is one too. Pass on `inner.url` as well (see below), or the wrapped adapter's URLs lose their base URL.
 

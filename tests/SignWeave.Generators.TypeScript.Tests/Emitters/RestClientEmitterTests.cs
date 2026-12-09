@@ -286,8 +286,8 @@ public sealed class RestClientEmitterTests
         Assert.Contains("default: return readUnexpected(response);", client);
         Assert.DoesNotContain("void response;", client);
         // Nothing throws for a status, so nothing imports ApiError; a body it does not read is let go of (#267).
-        Assert.Contains("import { discardBody, pathSegment, queryString, readUnexpected } from \"./runtime/http-adapter\";", client);
-        Assert.Contains("import type { ApiResponseNoBody, HttpAdapter, RequestOptions, UnexpectedResponse } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { discardBody, handledArm as handledArm$, pathSegment, queryString, readUnexpected } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import type { ApiResponseNoBody, HttpAdapter, HttpResponse as HttpResponse$, RequestOptions, UnexpectedResponse } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]
@@ -363,7 +363,7 @@ public sealed class RestClientEmitterTests
 
         var client = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions).First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("import type { ApiResponse, ApiResponseNoBody, HttpAdapter, RequestOptions, UnexpectedResponse } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import type { ApiResponse, ApiResponseNoBody, HttpAdapter, HttpResponse as HttpResponse$, RequestOptions, UnexpectedResponse } from \"./runtime/http-adapter\";", client);
         // In the interface and in the factory alike, after the optional parameters.
         Assert.Contains("    list(limit?: number, options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse>;", client);
         Assert.Contains("    clear(options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
@@ -380,7 +380,7 @@ public sealed class RestClientEmitterTests
         var adapter = files.First(f => f.RelativePath == "runtime/http-adapter.ts").Contents;
         var shipped = files.First(f => f.RelativePath == "runtime/http-client.ts").Contents;
 
-        Assert.Contains("import { queryString, type HttpAdapter, type HttpOperation, type HttpRequest, type HttpResponse } from \"./http-adapter\";", shipped);
+        Assert.Contains("import { markHandled, queryString, type HttpAdapter, type HttpOperation, type HttpRequest, type HttpResponse } from \"./http-adapter\";", shipped);
         Assert.Contains("export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {", shipped);
         // The contract knows nothing of fetch: an adapter for another library never loads it.
         Assert.DoesNotContain("fetch(", adapter);
@@ -676,7 +676,7 @@ public sealed class RestClientEmitterTests
         Assert.Contains(
             "case 404: { const __body = await tryReadJson<ProblemDetails>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }",
             client);
-        Assert.Contains("import { jsonBody, queryString, readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { handledArm as handledArm$, jsonBody, queryString, readUnexpected, tryReadJson } from \"./runtime/http-adapter\";", client);
     }
 
     [Fact]
@@ -783,7 +783,7 @@ public sealed class RestClientEmitterTests
         // The status is looked at before the parse.
         Assert.Contains("case 200: return { status: 200, body: jsonBody<Verification[]>(response, await response.text()) };", client);
         Assert.Contains("default: return readUnexpected(response);", client);
-        Assert.Contains("import { jsonBody, queryString, readUnexpected } from \"./runtime/http-adapter\";", client);
+        Assert.Contains("import { handledArm as handledArm$, jsonBody, queryString, readUnexpected } from \"./runtime/http-adapter\";", client);
         Assert.DoesNotContain("ApiError", client);
     }
 

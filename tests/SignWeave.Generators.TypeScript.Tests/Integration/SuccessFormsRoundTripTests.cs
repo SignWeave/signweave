@@ -50,7 +50,7 @@ public sealed class SuccessFormsRoundTripTests
         // arm is in a result, like every arm.
         Assert.Contains("download(options?: RequestOptions): Promise<ApiResponse<200, FileResponse> | UnexpectedResponse>;", Client.Value, StringComparison.Ordinal);
         Assert.Contains(
-            "                case 200: return { status: 200, body: fileResponse(response) };\n                default: return readUnexpected(response);\n",
+            "        case 200: return { status: 200, body: fileResponse(response) };\n        default: return readUnexpected(response);\n",
             Client.Value, StringComparison.Ordinal);
     }
 

@@ -41,7 +41,7 @@ internal static class HooksEmitter
         var template = TemplateLoader.Load("hook_entry");
         var (ctx, so) = BuildContext(options, root);
         // The helpers and types of a result (#292), as client.ts exports them.
-        so["runtime_exports"] = hasRest ? RuntimeNames.Exports("../runtime/http-adapter") : "";
+        so["runtime_exports"] = hasRest ? RuntimeNames.Exports("../runtime/http-adapter", "../runtime/http-client") : "";
         return new TsFile($"hooks/use{root}Client.ts", template.Render(ctx));
     }
 

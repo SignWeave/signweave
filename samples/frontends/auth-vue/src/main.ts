@@ -1,7 +1,7 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import { createSampleAuthBackendClient } from "./generated/client";
-import { SampleAuthBackendClientPlugin } from "./generated/composables/useSampleAuthBackendClient";
+import { SampleAuthBackendClientPlugin, handled } from "./generated/composables/useSampleAuthBackendClient";
 import App from "./App.vue";
 import router from "./router";
 import { useAuthStore } from "./stores/auth";
@@ -22,7 +22,7 @@ app.use(SampleAuthBackendClientPlugin, createSampleAuthBackendClient({
     onUnauthorized: () => {
         useAuthStore(pinia).clear();
         void router.push("/login");
-        return false;                       // the caller gets the 401 arm
+        return handled;                     // the caller gets the 401 arm with handled: true, and shows nothing
     },
 }));
 // docs:end auth-vue-entry

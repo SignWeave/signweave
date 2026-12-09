@@ -2,8 +2,8 @@
     <div class="inbox">
         <h1>Inbox</h1>
         <p v-if="loading">Loading…</p>
-        <p v-else-if="error" class="error" data-testid="inbox-error">Error: {{ error }}</p>
-        <ul v-else data-testid="notifications">
+        <!-- An error is shown by App.vue, which stays when this page is left (stores/notices.ts). -->
+        <ul v-else-if="!notices.error" data-testid="notifications">
             <li v-for="n in notifications" :key="n.id" data-testid="notification-item">
                 <strong>{{ n.title }}</strong> — {{ n.body }}
                 <span class="timestamp">({{ n.createdAt }})</span>
@@ -16,15 +16,17 @@
 import { ref, onMounted, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "../stores/auth";
+import { useNoticesStore } from "../stores/notices";
 import { useNotificationsClient } from "../generated/composables/useNotificationsClient";
 import { useNotificationsHub } from "../generated/composables/useNotificationsHub";
 import type { Notification } from "../generated/schema";
 
 const auth = useAuthStore();
+const notices = useNoticesStore();
 const router = useRouter();
 const notifications = ref<Notification[]>([]);
 const loading = ref(true);
-const error = ref<string | null>(null);
+let error: string | null = null;
 
 // Both take the client of main.ts, with its token.
 const { client: restClient } = useNotificationsClient();
@@ -37,15 +39,17 @@ hubClient.value.onNotificationReceived((n: Notification) => {
 });
 
 onMounted(async () => {
+    notices.loadStarted();
     try {
         // The generated client types the 401 the auth middleware returns for [Authorize]
         // endpoints, so an expired/missing token is a regular result, not an exception. The
-        // client's onUnauthorized (main.ts) has ended the session and gone to the login already.
+        // client's onUnauthorized (main.ts) has ended the session, gone to the login already and
+        // marked the 401 as handled: nothing to show here.
         const result = await restClient.value.list();
-        if (result.status === 401) return;
+        if (result.handled) return;
         // `unexpected` marks the catch-all arm; once it's ruled out, `status` narrows the result.
         if (result.unexpected || result.status !== 200) {
-            error.value = `HTTP ${result.status}`;
+            error = `HTTP ${result.status}`;
             return;
         }
         notifications.value = result.body;
@@ -59,9 +63,11 @@ onMounted(async () => {
             router.push("/login");
             return;
         }
-        error.value = msg;
+        error = msg;
     } finally {
         loading.value = false;
+        // Also when the page has been left meanwhile: the error is the app's to show.
+        notices.loadFinished(error);
     }
 });
 
@@ -73,9 +79,6 @@ onBeforeUnmount(async () => {
 <style scoped>
 .inbox {
     padding: 24px;
-}
-.error {
-    color: red;
 }
 .timestamp {
     color: #888;

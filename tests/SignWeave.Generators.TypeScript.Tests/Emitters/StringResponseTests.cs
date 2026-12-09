@@ -58,7 +58,7 @@ public sealed class StringResponseTests
     [Fact]
     public void A_String_Body_Of_A_Success_Arm_Is_Read_With_StringBody()
     {
-        Assert.Contains("import { discardBody, jsonBody, pathSegment, queryString, readUnexpected, responseText, stringBody, tryReadString } from \"./runtime/http-adapter\";", Client);
+        Assert.Contains("import { discardBody, handledArm as handledArm$, jsonBody, pathSegment, queryString, readUnexpected, responseText, stringBody, tryReadString } from \"./runtime/http-adapter\";", Client);
         // A single response.
         Assert.Contains("one(options?: RequestOptions): Promise<ApiResponse<200, string> | UnexpectedResponse>;", Client);
         // Every success arm: of the three single responses, and of the result with several.

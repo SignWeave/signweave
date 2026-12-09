@@ -182,17 +182,39 @@ In a browser, TanStack tries a failed query **3 more times** by default, with wa
 const queryClient = new QueryClient({
     defaultOptions: {
         queries: {
-            // An answer below 500 (404, 403, 400) will not change on the next try:
-            // retry only the others, up to 3 times.
-            retry: (count, error) => !(error instanceof ApiError && error.response.status < 500) && count < 3,
+            // An answer below 500 (404, 403, 400) will not change on the next try, and one
+            // marked as handled has been dealt with: retry only the others, up to 3 times.
+            retry: (count, error) => !(isHandled(error) || (error instanceof ApiError && error.response.status < 500)) && count < 3,
         },
     },
 });
 ```
 
-- `ApiError` comes from `generated/client`. `error.response.status` is there for every answer, also for one the operation does not declare.
+- `ApiError` and `isHandled` come from `generated/client`. `error.response.status` is there for every answer, also for one the operation does not declare.
+- An error whose response was [marked as handled](#handled-errors) is not tried again: the hook that marked it has dealt with it, and would deal with it on every try.
 - A network error is no `ApiError`, so it is still tried again, as is a 5xx answer.
 - In Vue, pass the same options to the plugin: `app.use(VueQueryPlugin, { queryClientConfig: { defaultOptions: { … } } })`.
+
+## Handled errors
+
+A hook of the client, `onUnauthorized` or an adapter of yours, can mark a response as handled: it has ended the session or loads the page again, so no page should show an error for it ([Handled responses](../reference/http-adapter.md#handled-responses)). The query still fails, with the `ApiError` of that response, and `isHandled(error)` is `true` for it. Generated options set no `retry` and no `throwOnError` of their own, so your defaults apply. Skip such errors in one place, the `QueryCache` of your `QueryClient`:
+
+<!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/TanStackQueryCases.cs#tanstack-handled -->
+```ts
+const queryClient = new QueryClient({
+    queryCache: new QueryCache({
+        // An error whose response a hook marked as handled (the session has ended, the
+        // page loads again) is shown by nobody.
+        onError: (error) => {
+            if (!isHandled(error)) showError(error);
+        },
+    }),
+});
+```
+
+- A component that shows `error` itself asks the same: `v-if="query.error && !isHandled(query.error)"`, `{query.error && !isHandled(query.error) && …}`.
+- `throwOnError: (error) => !isHandled(error)` keeps a handled error away from an error boundary.
+- A mutation's `onError` gets the same error; a `MutationCache` takes the same `onError`.
 
 ## Infinite queries
 

@@ -13,8 +13,11 @@ internal static class RuntimeNames
     /// <summary>The helper that resolves to the arms of the statuses named and throws an ApiError for every other arm.</summary>
     public const string ExpectStatus = "expectStatus";
 
-    /// <summary>The values an entry point exports: the error and the helpers.</summary>
-    private static readonly string[] Values = ["ApiError", ExpectStatus, "isErrorOf", "ok"];
+    /// <summary>
+    /// The values an entry point exports: the error and the helpers, and what a hook returns for a
+    /// response it has dealt with and what asks for it (handled, isHandled, #362).
+    /// </summary>
+    private static readonly string[] Values = ["ApiError", ExpectStatus, "handled", "isErrorOf", "isHandled", "ok"];
 
     /// <summary>
     /// The types an entry point exports: the arms of a result, SuccessStatus (every 2xx status, the
@@ -30,10 +33,17 @@ internal static class RuntimeNames
     ];
 
     /// <summary>
-    /// The export of the result's helpers and types from <paramref name="module"/>, each line ending
-    /// in a line break: the entry point's re-export of what a caller of the REST clients needs.
+    /// The types of the shipped adapter an entry point exports: what its hooks get, so that a hook
+    /// written on its own is typed without an import from the runtime (#362).
     /// </summary>
-    public static string Exports(string module)
+    private static readonly string[] HttpClientTypes = ["ResponseContext"];
+
+    /// <summary>
+    /// The export of the result's helpers and types from <paramref name="module"/>, and of the
+    /// hooks' types from <paramref name="httpClientModule"/>, each line ending in a line break: the
+    /// entry point's re-export of what a caller of the REST clients needs.
+    /// </summary>
+    public static string Exports(string module, string httpClientModule)
     {
         var sb = new StringBuilder();
         sb.Append("export { ").Append(string.Join(", ", Values.Order(StringComparer.Ordinal))).Append(" } from \"").Append(module).AppendLine("\";");
@@ -41,6 +51,7 @@ internal static class RuntimeNames
         foreach (var type in Types.Order(StringComparer.Ordinal))
             sb.Append("    ").Append(type).AppendLine(",");
         sb.Append("} from \"").Append(module).AppendLine("\";");
+        sb.Append("export type { ").Append(string.Join(", ", HttpClientTypes)).Append(" } from \"").Append(httpClientModule).AppendLine("\";");
         // EmittedFile makes the line endings LF.
         return sb.ToString();
     }

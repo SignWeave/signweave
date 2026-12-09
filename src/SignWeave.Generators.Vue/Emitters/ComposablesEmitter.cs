@@ -44,7 +44,7 @@ internal static class ComposablesEmitter
         so["no_client"] = NoClient(root, $"use{root}Client");
         so["has_hubs"] = hasHubs;
         // The helpers and types of a result (#292), as client.ts exports them.
-        so["runtime_exports"] = hasRest ? RuntimeNames.Exports("../runtime/http-adapter") : "";
+        so["runtime_exports"] = hasRest ? RuntimeNames.Exports("../runtime/http-adapter", "../runtime/http-client") : "";
         return new TsFile($"composables/use{root}Client.ts", template.Render(ctx));
     }
 

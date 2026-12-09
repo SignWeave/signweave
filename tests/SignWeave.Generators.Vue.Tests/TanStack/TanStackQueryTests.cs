@@ -81,7 +81,8 @@ public sealed class TanStackQueryTests
         var restClient = GenerateNavigation().Single(f => f.RelativePath == "rest-client.ts").Contents;
         var signatures = restClient.Split('\n')
             .Select(line => line.Trim())
-            .Where(line => line.StartsWith("async ", StringComparison.Ordinal) && line.Contains("): Promise<", StringComparison.Ordinal))
+            // The methods, not the functions that read their arms (#362).
+            .Where(line => line.StartsWith("async ", StringComparison.Ordinal) && !line.StartsWith("async function ", StringComparison.Ordinal) && line.Contains("): Promise<", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal);
 
         // As without #335: the classification changes queries.ts only.

@@ -586,6 +586,8 @@ export type ApiResponse<S extends number, B> = {
     status: S;
     body: B;
     unexpected?: false;
+    /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
+    handled?: true;
 };
 
 /**
@@ -596,12 +598,16 @@ export type ApiResponseOptionalBody<S extends number, B> = {
     status: S;
     body?: B;
     unexpected?: false;
+    /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
+    handled?: true;
 };
 
 /** A declared arm without a body. */
 export type ApiResponseNoBody<S extends number> = {
     status: S;
     unexpected?: false;
+    /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
+    handled?: true;
 };
 
 /** One form of a status that has several bodies: kind says which one arrived. */
@@ -610,6 +616,8 @@ export type ApiResponseWithKind<S extends number, K extends string, B> = {
     kind: K;
     body: B;
     unexpected?: false;
+    /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
+    handled?: true;
 };
 
 /** A status that has several bodies, answered without one. */
@@ -618,6 +626,8 @@ export type ApiResponseWithoutKind<S extends number> = {
     kind?: undefined;
     body?: undefined;
     unexpected?: false;
+    /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
+    handled?: true;
 };
 
 /** A success status that has several bodies, answered with null: no body, or the JSON null. */
@@ -626,6 +636,8 @@ export type ApiResponseNullWithoutKind<S extends number> = {
     kind?: undefined;
     body: null;
     unexpected?: false;
+    /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
+    handled?: true;
 };
 
 /**
@@ -638,6 +650,8 @@ export type UnexpectedResponse = {
     body: string;
     json?: unknown;
     unexpected: true;
+    /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
+    handled?: true;
 };
 
 /**
@@ -659,7 +673,7 @@ export function isSuccessStatus(status: number): status is SuccessStatus {
 }
 
 /** Any declared arm. */
-export type DeclaredResponse = { status: number; kind?: string | undefined; body?: unknown; unexpected?: false };
+export type DeclaredResponse = { status: number; kind?: string | undefined; body?: unknown; unexpected?: false; handled?: true };
 
 /** Any arm: a declared one or the catch-all arm. */
 export type AnyApiResponse = DeclaredResponse | UnexpectedResponse;
@@ -786,4 +800,47 @@ export async function expectStatus<R extends AnyApiResponse, S extends DeclaredS
  */
 export function isErrorOf<F>(error: unknown): error is ApiError<Extract<ResponseOf<F>, AnyApiResponse>> {
     return error instanceof ApiError;
+}
+
+/**
+ * Marks a response as handled, in every copy of this runtime, as apiErrorBrand marks an ApiError.
+ * Not enumerable, so JSON leaves it out; a clone of the response does not carry it.
+ */
+const handledMark: symbol = Symbol.for("SignWeave.handled");
+
+/**
+ * What a hook (onUnauthorized) returns for a response it has dealt with: return handled. It is
+ * the string "handled", which works as well; as a constant of the type "handled" it stays "handled"
+ * where TypeScript reads the string as a string, as the only result of an async function.
+ */
+export const handled = "handled" as const;
+
+/**
+ * Marks a response as handled: a hook (onUnauthorized, onResponse) or an adapter of yours has
+ * dealt with it, so the caller need not show it. The generated client copies the mark into the
+ * arm as handled: true; nothing else changes: the caller gets its arm, and ok() still throws an
+ * ApiError for an arm that is no success. Returns the response itself. Throws a TypeError for a
+ * response that cannot be extended (a frozen object).
+ */
+export function markHandled<T extends HttpResponse>(response: T): T {
+    if (!Object.isExtensible(response))
+        throw new TypeError("The response cannot be marked as handled: it cannot be extended (a frozen object).");
+    Object.defineProperty(response, handledMark, { value: true, configurable: true });
+    return response;
+}
+
+/**
+ * Whether something was marked as handled: an HttpResponse marked with markHandled, an arm with
+ * handled: true, or an ApiError whose arm has it. Anything else, a network error included, is
+ * not: if (!isHandled(error)) showError(error).
+ */
+export function isHandled(value: unknown): boolean {
+    if (typeof value !== "object" || value === null) return false;
+    if (value instanceof ApiError) return value.response.handled === true;
+    return handledMark in value || (value as { handled?: unknown }).handled === true;
+}
+
+/** The arm with handled: true where the response is marked, the arm itself otherwise. The generated client returns every arm through it. */
+export function handledArm<R extends AnyApiResponse>(response: HttpResponse, arm: R): R {
+    return handledMark in response ? { ...arm, handled: true } : arm;
 }

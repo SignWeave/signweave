@@ -124,7 +124,9 @@ public sealed class RestClientNameTests
     public void A_Parameter_Named_Like_The_File_Helper_Steps_Aside()
     {
         Assert.Contains("async download(fileResponse_: string, response: string, options?: RequestOptions): Promise<ApiResponse<200, FileResponse> | UnexpectedResponse> {", Client);
-        Assert.Contains("case 200: return { status: 200, body: fileResponse(__response) };", Client);
+        // The arm is read in a function of its own (#362), whose response hides no parameter.
+        Assert.Contains("return handledArm$(__response, await read$things$download(__response));", Client);
+        Assert.Contains("case 200: return { status: 200, body: fileResponse(response) };", Client);
     }
 
     /// <summary>The text of one method of the factory.</summary>

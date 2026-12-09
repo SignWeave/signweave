@@ -98,7 +98,12 @@ internal static class RestClientEmitter
         if (Callable(model).Any(op => op.Responses.Any(IsBinary)))
             names.Add("FileResponse");
         if (Callable(model).Any())
+        {
             names.Add("RequestOptions");
+            // What the function that reads the arms takes (#362), under an alias no C# name has:
+            // a schema type named HttpResponse keeps its name.
+            names.Add("HttpResponse as HttpResponse$");
+        }
         // The types the methods' results name (#292). A schema type of the same name is
         // imported under an alias (TypeNameResolver.ClientGlobals).
         var typeNames = TypeNameResolver.For(model).ImportingInto();
@@ -248,7 +253,11 @@ internal static class RestClientEmitter
     {
         AppendOperations(sb, resource);
         foreach (var op in resource.Operations)
+        {
             AppendTarget(sb, resource, op, typeNames, lookups, fields);
+            if (!op.IsStreaming)
+                AppendReader(sb, resource, op, typeNames, numbers);
+        }
 
         var name = resource.Name + "Client";
         sb.Append("export function create").Append(name).Append("(adapter: HttpAdapter): ").Append(name).AppendLine("WithUrls {");
@@ -335,6 +344,28 @@ internal static class RestClientEmitter
 
     /// <summary>The factory's object of methods; no C# name has a <c>$</c>.</summary>
     private const string Methods = "methods$";
+
+    /// <summary>
+    /// The name of the function that reads an operation's arm from its response (#362):
+    /// <c>read$&lt;controller&gt;$&lt;method&gt;</c>, which no C# name can have.
+    /// </summary>
+    private static string ReaderFunction(RestResource resource, RestOperation op)
+        => "read$" + ClientEntry.MemberName(resource.Name) + "$" + ClientMethodName(resource, op);
+
+    /// <summary>
+    /// The function that reads an operation's arm from its response (#362): the switch over the
+    /// statuses, outside the method, so the method returns every arm through one exit, handledArm$,
+    /// which copies the handled mark of the response into the arm. It has no parameter but the
+    /// response, so its own names never step aside for one of the method's.
+    /// </summary>
+    private static void AppendReader(StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, NumberWireFormat numbers)
+    {
+        var names = new RestMethodNames(op with { Parameters = [] });
+        sb.Append("async function ").Append(ReaderFunction(resource, op)).Append('(').Append(names.Response).Append(": HttpResponse$): Promise<")
+          .Append(BuildReturnType(op, typeNames, numbers)).AppendLine("> {");
+        AppendMultiStatusSwitch(sb, op, typeNames, names, numbers, "    ");
+        sb.AppendLine("}").AppendLine();
+    }
 
     /// <summary>
     /// The name of the function that builds an operation's path and query (#272):
@@ -493,8 +524,9 @@ internal static class RestClientEmitter
 
         sb.AppendLine("            });");
 
-        // Every method returns a result (#292): the arms its operation declares and the catch-all arm.
-        AppendMultiStatusSwitch(sb, op, typeNames, names, numbers);
+        // Every method returns a result (#292): the arms its operation declares and the catch-all arm,
+        // with the handled mark of the response (#362).
+        sb.Append("            return handledArm$(").Append(response).Append(", await ").Append(ReaderFunction(resource, op)).Append('(').Append(response).AppendLine("));");
     }
 
     /// <summary>
@@ -511,6 +543,10 @@ internal static class RestClientEmitter
             names.Add("discardBody");
         if (Callable(model).Any(op => op.Responses.Any(IsBinary)))
             names.Add("fileResponse");
+        // Every method returns its arm through it (#362), under an alias no C# name has: a
+        // parameter named handledArm keeps its name.
+        if (Callable(model).Any())
+            names.Add("handledArm as handledArm$");
         if (Callable(model).Any(TakesAnySuccessStatus))
             names.Add("isSuccessStatus");
         if (Callable(model).Any(op => op.Responses.Any(NeedsJsonBody)))
@@ -687,21 +723,22 @@ internal static class RestClientEmitter
     private static bool AnswersNullWith204(RestResponse resp, RestOperation op)
         => resp.IsBodyNullable && resp.StatusCode == 200 && resp.BodyTypes.Count > 0 && !IsBinary(resp) && op.Responses.All(r => r.StatusCode != 204);
 
-    private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, NumberWireFormat numbers)
+    private static void AppendMultiStatusSwitch(StringBuilder sb, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, NumberWireFormat numbers, string indent)
     {
         var response = names.Response;
+        var inner = indent + "    ";
         // Each arm reads the body at most once, with the reader it needs (ADR 0026).
-        sb.AppendLine($"            switch ({response}.status) {{");
+        sb.AppendLine($"{indent}switch ({response}.status) {{");
         foreach (var resp in op.Responses.Where(r => !r.TakesAnySuccessStatus))
         {
-            sb.Append("                case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, op, typeNames, names, numbers, resp.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture))).AppendLine();
+            sb.Append(inner).Append("case ").Append(resp.StatusCode).Append(": ").Append(ArmStatement(resp, op, typeNames, names, numbers, resp.StatusCode.ToString(System.Globalization.CultureInfo.InvariantCulture))).AppendLine();
             // A null the server answers with 204 is the null of the arm that may be null (#246).
             if (AnswersNullWith204(resp, op))
-                sb.Append($"                case 204: discardBody({response}); return {{ status: ").Append(resp.StatusCode).AppendLine(", body: null };");
+                sb.Append($"{inner}case 204: discardBody({response}); return {{ status: ").Append(resp.StatusCode).AppendLine(", body: null };");
         }
         // The success of an action that says nothing about it (ADR 0040): every 2xx status the
         // other arms leave, with the status that arrived.
-        sb.Append("                default:");
+        sb.Append(inner).Append("default:");
         if (op.Responses.FirstOrDefault(r => r.TakesAnySuccessStatus) is { } anySuccess)
         {
             // The statement may be several, which the if has to hold as one block.
@@ -710,7 +747,7 @@ internal static class RestClientEmitter
         }
         // The catch-all arm (ADR 0020): the text, and the parsed JSON when the response is JSON (#195).
         sb.AppendLine($" return readUnexpected({response});");
-        sb.AppendLine("            }");
+        sb.Append(indent).AppendLine("}");
     }
 
     // The statement of one arm. status is the arm's status as the statement writes it: a number,

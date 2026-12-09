@@ -13,10 +13,11 @@ internal static class TanStackQueryCases
     /// What makes the package's <c>QueryClient</c> one that query-core's <c>MutationObserver</c>
     /// takes: vue-query's client is a class of its own with another type.
     /// </param>
-    public sealed record Framework(string Package, string AsCore)
+    /// <param name="Entry">The framework's entry point of the client, which exports the runtime's helpers too.</param>
+    public sealed record Framework(string Package, string AsCore, string Entry)
     {
-        public static readonly Framework Vue = new("@tanstack/vue-query", " as never");
-        public static readonly Framework React = new("@tanstack/react-query", "");
+        public static readonly Framework Vue = new("@tanstack/vue-query", " as never", "./composables/useBackendClient");
+        public static readonly Framework React = new("@tanstack/react-query", "", "./hooks/useBackendClient");
     }
 
     /// <summary>
@@ -177,9 +178,9 @@ internal static class TanStackQueryCases
     /// adapter that records the requests. It prints one line per check; the test compares them.
     /// </summary>
     public static string RuntimeScript(Framework framework) => $$"""
-        import { QueryClient, MutationObserver, infiniteQueryOptions } from "{{framework.Package}}";
-        import { ApiError, createBackendClient, createBackendQueries, ok } from "./client";
-        import type { HttpAdapter, HttpRequest } from "./runtime/http-adapter";
+        import { QueryCache, QueryClient, MutationObserver, infiniteQueryOptions } from "{{framework.Package}}";
+        import { ApiError, createBackendClient, createBackendQueries, isHandled, ok } from "./client";
+        import { markHandled, type HttpAdapter, type HttpRequest } from "./runtime/http-adapter";
 
         const requests: HttpRequest[] = [];
         let answer: (request: HttpRequest) => Promise<Response> = () => Promise.resolve(json(200, { id: 1, name: "a" }));
@@ -196,13 +197,28 @@ internal static class TanStackQueryCases
             const queryClient = new QueryClient({
                 defaultOptions: {
                     queries: {
-                        // An answer below 500 (404, 403, 400) will not change on the next try:
-                        // retry only the others, up to 3 times.
-                        retry: (count, error) => !(error instanceof ApiError && error.response.status < 500) && count < 3,
+                        // An answer below 500 (404, 403, 400) will not change on the next try, and one
+                        // marked as handled has been dealt with: retry only the others, up to 3 times.
+                        retry: (count, error) => !(isHandled(error) || (error instanceof ApiError && error.response.status < 500)) && count < 3,
                     },
                 },
             });
             // docs:end tanstack-retry
+            return queryClient;
+        }
+
+        function silentQueryClient(showError: (error: Error) => void): QueryClient {
+            // docs:begin tanstack-handled
+            const queryClient = new QueryClient({
+                queryCache: new QueryCache({
+                    // An error whose response a hook marked as handled (the session has ended, the
+                    // page loads again) is shown by nobody.
+                    onError: (error) => {
+                        if (!isHandled(error)) showError(error);
+                    },
+                }),
+            });
+            // docs:end tanstack-handled
             return queryClient;
         }
 
@@ -339,6 +355,19 @@ internal static class TanStackQueryCases
             const failing = createBackendQueries(createBackendClient({ baseUrl: "http://127.0.0.1:9", headers: () => { throw new Error("no token"); } }));
             await kind(() => queryClient.fetchQuery(failing.items.queries.get(13, null)));
             console.log("error kinds " + kinds.join(","));
+
+            // #362: a response marked as handled fails the query with its ApiError, which says so;
+            // a QueryCache.onError that skips handled errors shows only the other one.
+            const shown: string[] = [];
+            const silent = silentQueryClient((error) => shown.push(String(error)));
+            requests.length = 0;
+            answer = () => Promise.resolve(markHandled(json(503, { title: "maintenance" })));
+            // The retry recipe does not try a handled error again, a 503 included.
+            const handled = await silent.fetchQuery({ ...q.items.queries.get(14, null), retry: appQueryClient().getDefaultOptions().queries?.retry ?? false, retryDelay: 0 }).then(() => undefined, (error: unknown) => error);
+            const asked = requests.length;
+            answer = () => Promise.resolve(json(404, { title: "missing" }));
+            await silent.fetchQuery({ ...q.items.queries.get(15, null), retry: false }).catch(() => undefined);
+            console.log("handled " + (handled instanceof ApiError) + " " + isHandled(handled) + " " + asked + " " + shown.join(","));
         }
 
         main().catch((error) => { console.log("failed " + String(error)); throw error; });
@@ -365,6 +394,7 @@ internal static class TanStackQueryCases
         "infinite 2 {\"page\":\"1\",\"search\":\"x\"},{\"page\":\"2\",\"search\":\"x\"}",
         "shared 1 first server",
         "error kinds ApiError,TypeError,RangeError,SyntaxError,Error",
+        "handled true true 1 ApiError: HTTP 404",
     ];
 
     /// <summary>
@@ -404,6 +434,7 @@ internal static class TanStackQueryCases
     public static string TypeTests(Framework framework) => $$"""
         import { mutationOptions, queryOptions, QueryClient } from "{{framework.Package}}";
         import { ApiError, createBackendQueries, type BackendClient } from "./client";
+        import { isHandled } from "{{framework.Entry}}";
         import type { ItemsCreateVariables, ItemsUpdateVariables, QueriesPostVariables, KeysAllOfVariables, ItemSetPriceVariables, ItemSetPriceVariables_ } from "./client";
         import type { Item, ItemsCreateVariables as ItemsCreateVariablesDto } from "./schema";
 
@@ -443,6 +474,8 @@ internal static class TanStackQueryCases
         }
 
         export function errors(): void {
+            // #362: the framework's entry point exports isHandled, as client.ts does.
+            void new QueryClient({ defaultOptions: { queries: { retry: (count, error) => !isHandled(error) && count < 3 } } });
             // TanStack's DefaultError, Error where the application registers none (#371).
             const options = q.items.queries.get(1, null);
             type QueryError = Parameters<NonNullable<Exclude<typeof options.retry, boolean | number>>>[1];

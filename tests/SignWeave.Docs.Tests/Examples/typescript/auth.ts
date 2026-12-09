@@ -1,6 +1,6 @@
 import { createHttpAdapter } from "./generated/runtime/http-client";
 import { createNotesClient, createSessionClient, type SessionClient } from "./generated/rest-client";
-import type { HttpOperation, HttpRequest } from "./generated/runtime/http-adapter";
+import { handled, type HttpOperation, type HttpRequest } from "./generated/runtime/http-adapter";
 import type { Session } from "./generated/schema";
 import type { SessionStore } from "./entry";
 import { createNotebookClient, type NotebookClient } from "./generated/client";
@@ -22,7 +22,7 @@ export function createNotebookClients(baseUrl: string, store: SessionStore, sess
         onUnauthorized: ({ operation }) => {
             store.current = undefined;
             sessionEnded(operation);        // e.g. "notes.list": go to the sign-in page
-            return false;                   // the caller gets the 401 arm
+            return handled;                 // the caller gets the 401 arm, with handled: true
         },
     });
 

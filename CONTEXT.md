@@ -128,6 +128,10 @@ _Avoid_: redirect result (for all four), auth result
 The error the TypeScript runtime's `ok()` and `expectStatus()` throw for an arm the caller does not take. It carries the status and that arm as `response`. A generated method never throws it itself.
 _Avoid_: HTTP error, failed response
 
+**Handled response**:
+A response that a hook (`onUnauthorized` resolving to `handled`, the string `"handled"`) or an HTTP adapter of one's own marked with `markHandled`: something has dealt with it already, so the caller need not show it. The client copies the mark into the arm as `handled: true`; `isHandled` says it for an arm, an `ApiError` and a response. Nothing else changes: the caller gets its arm, and `ok()` still throws.
+_Avoid_: suppressed response, silent error
+
 **Optional body**:
 A response arm's body that may be absent on the wire, because one of the results merged into the arm has none. It is independent of whether the body may be `null`.
 _Avoid_: nullable body

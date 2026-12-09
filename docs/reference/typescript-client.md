@@ -22,7 +22,7 @@ A method gets a trailing underscore where its plain name would break the client 
 |---|---|
 | `baseUrl` | What stands in front of every path, for REST and the hubs: `"https://api.example.com"`, `"/backend"`, or `""` for the page's own origin. No query, no fragment. Required, except next to `adapter`, which brings its own: it is then only for the hubs, and a hub without it needs its `url` (its `start()` rejects otherwise). |
 | `accessTokenFactory` | The bearer token, or `null`, `undefined` or `""` for none. Asked for every REST request without an `Authorization` header of its own (a header parameter), where it wins over one of `headers`, and by a hub connection whenever it connects. |
-| `headers`, `credentials`, `onUnauthorized` | As in [`createHttpAdapter`](http-adapter.md), for the REST requests. `headers` gets the request it is asked for, with its method and operation ([The request `headers` gets](http-adapter.md#the-request-headers-gets)); its result is added before the token of `accessTokenFactory`, which wins over an `Authorization` of it. The `request` that `onUnauthorized` gets has the token of `accessTokenFactory` that went out. |
+| `headers`, `credentials`, `onUnauthorized` | As in [`createHttpAdapter`](http-adapter.md), for the REST requests. `headers` gets the request it is asked for, with its method and operation ([The request `headers` gets](http-adapter.md#the-request-headers-gets)); its result is added before the token of `accessTokenFactory`, which wins over an `Authorization` of it. The `request` that `onUnauthorized` gets has the token of `accessTokenFactory` that went out; it may resolve to `handled` ([Handled responses](http-adapter.md#handled-responses)). |
 | `adapter` | An [HTTP adapter of yours](http-adapter.md#writing-your-own-adapter) in place of the shipped one. The token is added to its requests; `headers`, `credentials` and `onUnauthorized` are refused next to it with a `TypeError`, since they are the adapter's business. With it, `baseUrl` may be left out: `create<Backend>Client({ adapter })`. |
 | `hubs` | Per hub, by its name in `hubs`: `path`, `url`, `autoReconnect`, `configure`; see below. Only when the backend has hubs. |
 | `configureHubs` | Changes the builder of every hub's connection, after the hub's own `configure`: logging, the protocol, the transport. |
@@ -63,6 +63,7 @@ Every REST method returns a result: the response arms of its operation and the c
 - **`ok(call)`** gives the body of a success, or throws an `ApiError`.
 - **`expectStatus(call, ...statuses)`** gives the arms of the statuses named, or throws an `ApiError`.
 - **`ApiError`** and **`isErrorOf`**, the error and its guard.
+- **`isHandled`**, whether an arm, an `ApiError` or a response was [marked as handled](http-adapter.md#handled-responses); **`handled`**, what a hook returns to mark it; and the type **`ResponseContext`**, what a hook gets, for a hook written on its own.
 - The types of the arms (`ApiResponse`, `UnexpectedResponse`, …) and `ResponseOf`.
 
 The Vue and React entry files (`composables/use<Backend>Client.ts`, `hooks/use<Backend>Client.ts`) export the same. [Taking a result apart](responses.md#taking-a-result-apart-typescript) describes each, and [ADR 0040](../adr/0040-results-and-helpers-typescript.md) the decision.

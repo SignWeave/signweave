@@ -7,9 +7,9 @@ import { createHttpAdapter, type HttpAdapterOptions } from "./runtime/http-clien
 import * as restClients from "./rest-client";
 import * as hubClients from "./hub-client";
 
-// What a caller of the REST clients needs from the runtime: the arms of a result, and the
-// helpers that take a call's result apart or throw an ApiError.
-export { ApiError, expectStatus, isErrorOf, ok } from "./runtime/http-adapter";
+// What a caller of the REST clients needs from the runtime: the arms of a result, the helpers
+// that take a call's result apart or throw an ApiError, and what the hooks get and return.
+export { ApiError, expectStatus, handled, isErrorOf, isHandled, ok } from "./runtime/http-adapter";
 export type {
     ApiResponse,
     ApiResponseNoBody,
@@ -21,6 +21,7 @@ export type {
     SuccessStatus,
     UnexpectedResponse,
 } from "./runtime/http-adapter";
+export type { ResponseContext } from "./runtime/http-client";
 
 /** What createSampleAuthBackendClient is given: the backend's address, the token, and the settings of the REST requests and the hubs. */
 export interface SampleAuthBackendClientOptions {
@@ -47,7 +48,8 @@ export interface SampleAuthBackendClientOptions {
     credentials?: HttpAdapterOptions["credentials"];
     /**
      * Called when a REST response is 401, as createHttpAdapter has it: true sends the request once
-     * more. Not called for an anonymous operation; its context's request has the token that went out.
+     * more, handled ("handled") hands the 401 on marked as handled (isHandled). Not called for an anonymous
+     * operation; its context's request has the token that went out.
      */
     onUnauthorized?: HttpAdapterOptions["onUnauthorized"];
     /**
@@ -134,13 +136,27 @@ export interface SampleAuthBackendClient {
 }
 
 /**
+ * What a hook of the shipped adapter (onUnauthorized) is refused with next to an adapter of yours,
+ * which sets it itself: a member no function has. Not never: TypeScript takes the return type of
+ * a hook such as () => "handled" from the first overload it tries, and keeps "handled" for the
+ * other overload only where this one asks for the hook's own type too.
+ */
+export type SetByYourAdapter = { readonly "set by an adapter of yours": never };
+
+/**
  * Creates the backend's clients with an HTTP adapter of yours, which brings its own base URL:
  * baseUrl is then only for the hubs, and may be left out where every hub has its url. Create one
  * per application (and on a server one per request): nothing is shared between two clients.
  */
 export function createSampleAuthBackendClient(
     options: Omit<SampleAuthBackendClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "onUnauthorized">
-        & { baseUrl?: string; adapter: HttpAdapter; headers?: never; credentials?: never; onUnauthorized?: never },
+        & {
+            baseUrl?: string;
+            adapter: HttpAdapter;
+            headers?: never;
+            credentials?: never;
+            onUnauthorized?: HttpAdapterOptions["onUnauthorized"] & SetByYourAdapter;
+        },
 ): SampleAuthBackendClient;
 /**
  * Creates the backend's clients from one set of options. Create one per application (and on a

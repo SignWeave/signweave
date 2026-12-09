@@ -16,8 +16,8 @@ public sealed class HttpAdapterRuntimeTests
 {
     private const string Script = """
         import { createHttpAdapter } from "./runtime/http-client";
-        import { createFilesClient } from "./rest-client";
-        import { ok, type HttpRequest } from "./runtime/http-adapter";
+        import { createFilesClient, createNotesClient } from "./rest-client";
+        import { ApiError, handled, isHandled, markHandled, ok, type HttpRequest } from "./runtime/http-adapter";
 
         interface Call { url: string; method: string; headers: Record<string, string>; body: string | null; signal: boolean; credentials: string | null }
 
@@ -501,6 +501,84 @@ public sealed class HttpAdapterRuntimeTests
                 out["sharedBody"] = { sameBody, sent: calls[0]?.body };
             }
 
+            // #362: "handled" hands the 401 on marked, without a repeat; the outcome is shared as false's is.
+            {
+                let renewed = 0;
+                const held = [deferred<Response>(), deferred<Response>(), deferred<Response>()];
+                scenario((_call, index) => held[index]?.promise ?? denied());
+                const adapter = createHttpAdapter({ baseUrl: "", onUnauthorized: () => { renewed++; return "handled"; } });
+                const requests = ["/a", "/b", "/c"].map((path) => adapter.request({ operation: op, method: "GET", path }));
+                await tick();
+                for (const one of held) {
+                    one.resolve(denied());
+                    await tick();
+                }
+                const responses = await Promise.all(requests);
+                const renewedForTheThree = renewed;
+                const afterwards = await adapter.request({ operation: op, method: "GET", path: "/d" });
+                out["handled"] = {
+                    renewedForTheThree,
+                    statuses: responses.map((response) => response.status),
+                    marked: responses.map((response) => isHandled(response)),
+                    text: await responses[0]!.text(),
+                    afterwards: isHandled(afterwards),
+                    renewed,
+                    calls: calls.length,
+                };
+            }
+
+            // #362: the generated client copies the mark into the arm; ok() throws an ApiError that says so.
+            {
+                scenario(() => denied());
+                // The constant handled, the string "handled" above: the same value.
+                const notes = createNotesClient(createHttpAdapter({ baseUrl: "", onUnauthorized: async () => handled }));
+                const arm = await notes.list();
+                const error = await ok(notes.list()).then(() => undefined, (e: unknown) => e);
+                const plain = await createNotesClient(createHttpAdapter({ baseUrl: "" })).list();
+                // true still repeats once, and the repetition is not marked.
+                const repeated = await createNotesClient(createHttpAdapter({ baseUrl: "", onUnauthorized: () => true })).list();
+                out["handledArm"] = {
+                    arm,
+                    isHandled: isHandled(arm),
+                    error: error instanceof ApiError ? { status: error.status, handled: error.response.handled ?? null, isHandled: isHandled(error) } : String(error),
+                    plain,
+                    plainHasMember: "handled" in plain,
+                    repeated: { status: repeated.status, handled: isHandled(repeated) },
+                };
+            }
+
+            // #362: an adapter of one's own marks a download; the arm has its FileResponse, still readable.
+            {
+                scenario(() => new Response("id,name", { headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=\"report.csv\"" } }));
+                const inner = createHttpAdapter({ baseUrl: "" });
+                const own = { request: async (input: HttpRequest) => markHandled(await inner.request(input)) };
+                const arm = await createFilesClient(own).report("2026");
+                out["handledFile"] = {
+                    status: arm.status,
+                    handled: arm.handled ?? null,
+                    fileName: arm.status === 200 && !arm.unexpected ? arm.body.fileName : null,
+                    text: arm.status === 200 && !arm.unexpected ? await new Response(arm.body.stream()).text() : null,
+                };
+            }
+
+            // #362: what isHandled says, and markHandled on a response that cannot be extended.
+            {
+                const marked = markHandled(new Response("x", { status: 409 }));
+                out["isHandled"] = {
+                    marked: isHandled(marked),
+                    clone: isHandled(marked.clone()),
+                    unmarked: isHandled(new Response("x")),
+                    arm: isHandled({ status: 409, handled: true }),
+                    plainArm: isHandled({ status: 409 }),
+                    error: isHandled(new ApiError({ status: 409, handled: true })),
+                    plainError: isHandled(new ApiError({ status: 409 })),
+                    typeError: isHandled(new TypeError("offline")),
+                    nothing: isHandled(undefined),
+                    json: JSON.stringify(marked) === JSON.stringify(new Response("x", { status: 409 })),
+                    frozen: attempt(() => markHandled(Object.freeze(new Response("x")))),
+                };
+            }
+
             console.log(JSON.stringify(out));
         }
 
@@ -515,6 +593,7 @@ public sealed class HttpAdapterRuntimeTests
     private static JsonElement Run()
     {
         var compilation = SourceCompilation.Build("""
+            using Microsoft.AspNetCore.Authorization;
             using Microsoft.AspNetCore.Http.HttpResults;
             using Microsoft.AspNetCore.Mvc;
 
@@ -524,6 +603,13 @@ public sealed class HttpAdapterRuntimeTests
             public sealed class FilesController : ControllerBase
             {
                 [HttpGet("report")] public FileContentHttpResult Report([FromQuery] string year) => default!;
+            }
+
+            // #362: an operation that requires authorization, whose 401 onUnauthorized sees.
+            [ApiController, Route("notes"), Authorize]
+            public sealed class NotesController : ControllerBase
+            {
+                [HttpGet] public ActionResult<string[]> List() => default!;
             }
             """);
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
@@ -1048,5 +1134,65 @@ public sealed class HttpAdapterRuntimeTests
         Assert.Equal("text/csv", result.GetProperty("contentType").GetString());
         Assert.Equal("id,name\n", result.GetProperty("text").GetString());
         Assert.StartsWith("AbortError", result.GetProperty("aborted").GetString());
+    }
+
+    [TypeScriptFact]
+    public void Handled_Hands_The_401_On_Marked_Without_A_Repeat_And_Is_Shared_As_False_Is()
+    {
+        // #362: one call for the three 401s sent before it finished, each marked; the next one calls again.
+        var result = Result("handled");
+
+        Assert.Equal(1, result.GetProperty("renewedForTheThree").GetInt32());
+        Assert.Equal([401, 401, 401], result.GetProperty("statuses").EnumerateArray().Select(e => e.GetInt32()));
+        Assert.Equal([true, true, true], result.GetProperty("marked").EnumerateArray().Select(e => e.GetBoolean()));
+        Assert.Equal("denied", result.GetProperty("text").GetString());
+        Assert.True(result.GetProperty("afterwards").GetBoolean());
+        Assert.Equal(2, result.GetProperty("renewed").GetInt32());
+        Assert.Equal(4, result.GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void The_Generated_Client_Copies_The_Mark_Into_The_Arm_And_Nothing_Else_Changes()
+    {
+        var result = Result("handledArm");
+
+        Assert.Equal("""{"status":401,"handled":true}""", result.GetProperty("arm").GetRawText());
+        Assert.True(result.GetProperty("isHandled").GetBoolean());
+        Assert.Equal("""{"status":401,"handled":true,"isHandled":true}""", result.GetProperty("error").GetRawText());
+        // Without a hook the arm is what it was, without the member.
+        Assert.Equal("""{"status":401}""", result.GetProperty("plain").GetRawText());
+        Assert.False(result.GetProperty("plainHasMember").GetBoolean());
+        // true repeats once; the repetition is not marked.
+        Assert.Equal("""{"status":401,"handled":false}""", result.GetProperty("repeated").GetRawText());
+    }
+
+    [TypeScriptFact]
+    public void A_Marked_Download_Keeps_Its_FileResponse_Readable()
+    {
+        var result = Result("handledFile");
+
+        Assert.Equal(200, result.GetProperty("status").GetInt32());
+        Assert.True(result.GetProperty("handled").GetBoolean());
+        Assert.Equal("report.csv", result.GetProperty("fileName").GetString());
+        Assert.Equal("id,name", result.GetProperty("text").GetString());
+    }
+
+    [TypeScriptFact]
+    public void IsHandled_Knows_A_Marked_Response_An_Arm_And_An_ApiError_And_Nothing_Else()
+    {
+        var result = Result("isHandled");
+
+        Assert.True(result.GetProperty("marked").GetBoolean());
+        // A clone is the hook's; the mark stays on the response the client reads.
+        Assert.False(result.GetProperty("clone").GetBoolean());
+        Assert.False(result.GetProperty("unmarked").GetBoolean());
+        Assert.True(result.GetProperty("arm").GetBoolean());
+        Assert.False(result.GetProperty("plainArm").GetBoolean());
+        Assert.True(result.GetProperty("error").GetBoolean());
+        Assert.False(result.GetProperty("plainError").GetBoolean());
+        Assert.False(result.GetProperty("typeError").GetBoolean());
+        Assert.False(result.GetProperty("nothing").GetBoolean());
+        Assert.True(result.GetProperty("json").GetBoolean());
+        Assert.Equal("TypeError: The response cannot be marked as handled: it cannot be extended (a frozen object).", result.GetProperty("frozen").GetString());
     }
 }

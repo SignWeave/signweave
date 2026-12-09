@@ -7,8 +7,8 @@ import { createContext, createElement, useContext, type ReactNode } from "react"
 import type { {{ root }}Client } from "../client";
 {{- if runtime_exports != "" }}
 
-// What a caller of the REST clients needs from the runtime: the arms of a result, and the
-// helpers that take a call's result apart or throw an ApiError.
+// What a caller of the REST clients needs from the runtime: the arms of a result, the helpers
+// that take a call's result apart or throw an ApiError, and what the hooks get and return.
 {{ runtime_exports | string.rstrip -}}
 {{ end }}
 

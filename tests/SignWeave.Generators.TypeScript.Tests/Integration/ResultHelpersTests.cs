@@ -42,7 +42,8 @@ public sealed class ResultHelpersTests
     {
         var entry = Files.Value.Single(f => f.RelativePath == "client.ts").Contents;
 
-        Assert.Contains("export { ApiError, expectStatus, isErrorOf, ok } from \"./runtime/http-adapter\";", entry, StringComparison.Ordinal);
+        Assert.Contains("export { ApiError, expectStatus, handled, isErrorOf, isHandled, ok } from \"./runtime/http-adapter\";", entry, StringComparison.Ordinal);
+        Assert.Contains("export type { ResponseContext } from \"./runtime/http-client\";", entry, StringComparison.Ordinal);
         Assert.Contains("    ApiResponseWithKind,\n", entry, StringComparison.Ordinal);
         Assert.Contains("    SuccessStatus,\n", entry, StringComparison.Ordinal);
         Assert.Contains("    UnexpectedResponse,\n} from \"./runtime/http-adapter\";", entry, StringComparison.Ordinal);
@@ -54,8 +55,8 @@ public sealed class ResultHelpersTests
         // ADR 0040: the declared 404 keeps its case; every 2xx is the success, with the status that
         // arrived; any other status is the catch-all arm.
         Assert.Contains(
-            "                case 404: { const __body = await tryReadJson<Missing>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }\n"
-            + "                default: if (isSuccessStatus(response.status)) { const __body = await untypedBody(response, false); return __body === undefined ? { status: response.status } : { status: response.status, body: __body }; } return readUnexpected(response);\n",
+            "        case 404: { const __body = await tryReadJson<Missing>(response); return __body === undefined ? { status: 404 } : { status: 404, body: __body }; }\n"
+            + "        default: if (isSuccessStatus(response.status)) { const __body = await untypedBody(response, false); return __body === undefined ? { status: response.status } : { status: response.status, body: __body }; } return readUnexpected(response);\n",
             Client,
             StringComparison.Ordinal);
     }

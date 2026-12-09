@@ -22,9 +22,9 @@ What a run writes, per adapter, and how files that are no longer generated are r
 | `schema.ts` | The types: interfaces, unions, enums. |
 | `rest-client.ts` | Per controller an interface `<Controller>Client` and a factory `create<Controller>Client(adapter)`. |
 | `hub-client.ts` | Per hub an interface `<Hub>HubClient` and a factory `create<Hub>HubClient(connection)`. Only when the backend has hubs. |
-| `runtime/http-adapter.ts` | The `HttpAdapter` contract, `RequestOptions`, `FileResponse`, the arm types of a result (`ApiResponse`, `UnexpectedResponse`, …), `ok`, `expectStatus`, `isErrorOf`, `ApiError`, and the helpers the client uses ([Taking a result apart](responses.md#taking-a-result-apart-typescript)). |
+| `runtime/http-adapter.ts` | The `HttpAdapter` contract, `RequestOptions`, `FileResponse`, the arm types of a result (`ApiResponse`, `UnexpectedResponse`, …), `ok`, `expectStatus`, `isErrorOf`, `ApiError`, `handled`, `markHandled`, `isHandled`, and the helpers the client uses ([Taking a result apart](responses.md#taking-a-result-apart-typescript)). |
 | `runtime/http-client.ts` | `createHttpAdapter`, the [adapter SignWeave ships](http-adapter.md). |
-| `client.ts` | The [entry point](typescript-client.md): `create<Backend>Client(options)`, its options, and `SharedHub`. Where the backend has REST it also exports `ok`, `expectStatus`, `isErrorOf`, `ApiError` and the arm types. It imports `@microsoft/signalr` only when the backend has hubs. |
+| `client.ts` | The [entry point](typescript-client.md): `create<Backend>Client(options)`, its options, and `SharedHub`. Where the backend has REST it also exports `ok`, `expectStatus`, `isErrorOf`, `isHandled`, `handled`, `ApiError`, the arm types and `ResponseContext`. It imports `@microsoft/signalr` only when the backend has hubs. |
 
 **`vue`** and **`react`** add the entry point's provide/inject (`composables/use<Backend>Client.ts`: the plugin, `provide<Backend>Client`, `use<Backend>Client`) or context (`hooks/use<Backend>Client.ts`: `<Backend>ClientProvider`, `use<Backend>Client`), and one wrapper per controller and per hub: `composables/use<Controller>Client.ts` and `composables/use<Hub>Hub.ts` for Vue, `hooks/…` with the same names for React. The REST wrappers can be switched off ([`restWrappers`](configuration.md#vue-and-react)).
 

@@ -69,9 +69,10 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
 - **The context of the 401.** `onUnauthorized` gets the request as it was sent, the 401 and the operation. The example compares the token that went out with the current one: when another tab or another call has renewed the session meanwhile, it sends the request once more without renewing again.
 - **One renewal, however many requests failed.** Requests that are answered with 401 while `onUnauthorized` runs wait for that call. When it resolves to `true`, each of them is sent once more, with the headers asked again.
 - **`false` hands the 401 to the caller,** as the 401 arm of the result. Return it when the session is over. Throw only for what the caller should see as a failure.
+- **`handled` hands it on marked as handled:** `handled` is a constant of the entry point (and of `runtime/http-adapter.ts`), the string `"handled"`. The caller gets the same 401 arm, with `handled: true`, and `ok()` throws an `ApiError` for which `isHandled(error)` is `true`. Return it where the hook has ended the session and gone to the sign-in page itself, so that the pages show no error for it, also not for the late 401s of requests that were on their way: the outcome is theirs as well ([Handled responses](../reference/http-adapter.md#handled-responses)).
 - **A request is repeated at most once.**
 
-Where nothing can be renewed, `onUnauthorized` ends the session, and the code that signed in still sees a wrong password as its 401 arm:
+Where nothing can be renewed, `onUnauthorized` ends the session and marks the 401 as handled, and the code that signed in still sees a wrong password as its 401 arm:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#one-client -->
 ```ts
@@ -84,7 +85,7 @@ export function createNotebookClients(baseUrl: string, store: SessionStore, sess
         onUnauthorized: ({ operation }) => {
             store.current = undefined;
             sessionEnded(operation);        // e.g. "notes.list": go to the sign-in page
-            return false;                   // the caller gets the 401 arm
+            return handled;                 // the caller gets the 401 arm, with handled: true
         },
     });
 
@@ -141,7 +142,7 @@ app.use(SampleAuthBackendClientPlugin, createSampleAuthBackendClient({
     onUnauthorized: () => {
         useAuthStore(pinia).clear();
         void router.push("/login");
-        return false;                       // the caller gets the 401 arm
+        return handled;                     // the caller gets the 401 arm with handled: true, and shows nothing
     },
 }));
 ```

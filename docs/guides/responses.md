@@ -151,7 +151,8 @@ export async function titleOrReason(notes: NotesClient, id: number): Promise<str
 
 - **`isErrorOf` cannot see which call threw.** It only checks the error's class. Use it where one call can have thrown.
 - **`ApiError<ResponseOf<typeof notes.get>>`** is the same type, written out.
-- The client entry point (`client.ts`, `use<Root>Client.ts`) exports `ok`, `expectStatus`, `isErrorOf` and `ApiError` as well. The decision is [ADR 0040](../adr/0040-results-and-helpers-typescript.md).
+- **A response a hook marked as handled** (`onUnauthorized` resolving to `handled`) is thrown all the same; its arm has `handled: true`, and `isHandled(e)` says so, for an error display that skips it ([Handled responses](../reference/http-adapter.md#handled-responses)).
+- The client entry point (`client.ts`, `use<Root>Client.ts`) exports `ok`, `expectStatus`, `isErrorOf`, `isHandled` and `ApiError` as well. The decision is [ADR 0040](../adr/0040-results-and-helpers-typescript.md).
 
 ### Vue and React
 

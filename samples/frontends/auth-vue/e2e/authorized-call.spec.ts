@@ -35,7 +35,7 @@ test("auth-vue: after signing in, the generated client calls the authorized endp
     // The 200 arm is what the page shows: the list, and no error.
     await expect(page).toHaveURL(/#\/inbox/);
     await expect(page.locator('[data-testid="notifications"]')).toBeVisible();
-    await expect(page.locator('[data-testid="inbox-error"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="app-error"]')).toHaveCount(0);
 });
 
 test("auth-vue: a wrong password is the sign-in's 401 arm: the page says so and stays", async ({ page }) => {
@@ -70,4 +70,8 @@ test("auth-vue: a token the backend refuses is a 401 arm, and the page goes back
     // onUnauthorized of the client (src/main.ts) ended the session and went to the login.
     await expect(page).toHaveURL(/#\/login/);
     expect(await page.evaluate(() => localStorage.getItem("auth-demo-token"))).toBeNull();
+    // It marked the 401 as handled, so the inbox, once its load has finished, reported no error for
+    // it to App.vue, which stays on the login page: with false instead of handled, it says HTTP 401.
+    await expect(page.locator('[data-testid="app"]')).toHaveAttribute("data-loads-finished", "1");
+    await expect(page.locator('[data-testid="app-error"]')).toHaveCount(0);
 });

@@ -167,4 +167,84 @@ public sealed class ClientEntryTests
                 .Append((variant.Item1 + "/types.ts", variant.Item3))),
             """{ "noUnusedParameters": false }""");
     }
+
+    /// <summary>
+    /// #362: the arms take the handled mark (true or absent), onUnauthorized may return
+    /// "handled", and the entry point exports isHandled, handled and ResponseContext. handled works
+    /// in every form of a hook, async ones whose only result it is included.
+    /// </summary>
+    [TypeScriptFact]
+    public void Arms_And_Hooks_Take_The_Handled_Mark()
+    {
+        const string Types = """
+            import { createShopClient, handled, isHandled, type ApiResponse, type ApiResponseNoBody, type ResponseContext, type UnexpectedResponse } from "./client";
+            import { createHttpAdapter, type ResponseContext as RuntimeResponseContext } from "./runtime/http-client";
+            import { handled as runtimeHandled, handledArm, markHandled, type HttpAdapter, type HttpResponse } from "./runtime/http-adapter";
+
+            type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+            function assert<T extends true>(): T | void {}
+
+            export function arms(response: HttpResponse): void {
+                const ok: ApiResponse<200, string> = { status: 200, body: "x", handled: true };
+                const denied: ApiResponseNoBody<401> = { status: 401, handled: true };
+                const unexpected: UnexpectedResponse = { status: 500, body: "", unexpected: true, handled: true };
+                // @ts-expect-error the mark is true or absent
+                const wrong: ApiResponseNoBody<401> = { status: 401, handled: false };
+                assert<Equal<ApiResponseNoBody<401>["handled"], true | undefined>>();
+                // handledArm keeps the arm's type.
+                assert<Equal<ReturnType<typeof handledArm<ApiResponseNoBody<401>>>, ApiResponseNoBody<401>>>();
+                const marked: HttpResponse = markHandled(response);
+                void [ok, denied, unexpected, wrong, marked, isHandled(denied), isHandled(undefined)];
+            }
+
+            declare const adapter: HttpAdapter;
+            declare function signOut(): Promise<void>;
+
+            export function exports(): void {
+                assert<Equal<ResponseContext, RuntimeResponseContext>>();
+                assert<Equal<typeof handled, "handled">>();
+                void (handled === runtimeHandled);
+            }
+
+            // return handled, in every form of the hook: sync, async, its only result or one of several.
+            export function handledInEveryForm(): void {
+                void createHttpAdapter({ baseUrl: "", onUnauthorized: () => handled });
+                void createHttpAdapter({ baseUrl: "", onUnauthorized: async () => handled });
+                void createHttpAdapter({ baseUrl: "", onUnauthorized: async () => { await signOut(); return handled; } });
+                void createHttpAdapter({ baseUrl: "", onUnauthorized: ({ operation }) => (operation.anonymous ? false : handled) });
+                // Through the overloads of the entry point.
+                void createShopClient({ baseUrl: "", onUnauthorized: () => handled });
+                void createShopClient({ baseUrl: "", onUnauthorized: async () => handled });
+                void createShopClient({ baseUrl: "", onUnauthorized: async () => { await signOut(); return handled; } });
+                void createShopClient({ baseUrl: "", onUnauthorized: async ({ operation }) => (operation.anonymous ? false : handled) });
+                // A hook typed on its own, with the entry point's ResponseContext.
+                const own = async (context: ResponseContext) => (context.operation.anonymous ? false : handled);
+                void createShopClient({ baseUrl: "", onUnauthorized: own });
+                // Next to an adapter of one's own (#360) it is refused, handled or not.
+                // @ts-expect-error onUnauthorized is the shipped adapter's
+                void createShopClient({ adapter, onUnauthorized: async () => handled });
+            }
+
+            export function hooks(): void {
+                void createHttpAdapter({ baseUrl: "", onUnauthorized: () => "handled" });
+                void createHttpAdapter({ baseUrl: "", onUnauthorized: async () => true });
+                void createShopClient({ baseUrl: "", onUnauthorized: (context: ResponseContext) => (context.operation.anonymous ? false : "handled") });
+                // Through the overloads of the entry point too, also without a parameter.
+                void createShopClient({ baseUrl: "", onUnauthorized: () => "handled" });
+                void createShopClient({ baseUrl: "", onUnauthorized: () => { return "handled"; } });
+                void createShopClient({ baseUrl: "", onUnauthorized: async ({ operation }) => (operation.anonymous ? false : "handled") });
+                // An async function whose only result is "handled" says it as const: TypeScript
+                // reads Promise<string> otherwise.
+                void createShopClient({ baseUrl: "", onUnauthorized: async () => "handled" as const });
+                // @ts-expect-error true, false or "handled"
+                void createHttpAdapter({ baseUrl: "", onUnauthorized: () => "done" });
+            }
+
+            """;
+        TypeScriptCheck.AssertTypeChecks(
+            TypeScriptGenerator.Generate(Model("Shop", [Resource("Orders")], []), new GeneratorOptions { GeneratorVersion = "0.1.0-test" })
+                .Select(f => (f.RelativePath, f.Contents))
+                .Append(("types.ts", Types)),
+            """{ "noUnusedParameters": false }""");
+    }
 }

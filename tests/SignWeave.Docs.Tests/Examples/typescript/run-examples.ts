@@ -10,7 +10,7 @@ import { createAttachmentsClient, createNotesClient, createSessionClient, create
 import { createHttpAdapter } from "./generated/runtime/http-client";
 import type { Note, Session } from "./generated/schema";
 import { watchNotes } from "./hub";
-import { ApiError, ok, type HttpAdapter } from "./generated/runtime/http-adapter";
+import { ApiError, isHandled, ok, type HttpAdapter } from "./generated/runtime/http-adapter";
 import { createLibraryAdapter, reportingRefusals, sendingTheToken, type HttpLibrary } from "./own-adapter";
 import { renameLantern } from "./problems";
 import { yellowNotes } from "./query";
@@ -53,6 +53,7 @@ async function main(): Promise<void> {
         await send(`${backendUrl}/test/expire-tokens`, { method: "POST" });
         const afterExpiry = await app.notes.list({});
         expect(!afterExpiry.unexpected && afterExpiry.status === 401, "one client: the 401 arm after the session ended");
+        expect(afterExpiry.handled === true && isHandled(afterExpiry), "one client: the 401 arm is marked as handled");
         expect(ended.join() === "notes.list" && store.current === undefined, `one client: the session ended once: ${ended.join()}`);
     }
 

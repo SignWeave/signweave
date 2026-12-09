@@ -56,12 +56,22 @@ Amends decision 3, "`baseUrl` (required, for REST and the hubs)".
 **Decision.** Where the backend has REST controllers (where `adapter` exists), `create<Root>Client` gets one more overload, placed **first**:
 
 ```ts
+export type SetByYourAdapter = { readonly "set by an adapter of yours": never };
+
 export function create<Root>Client(
     options: Omit<<Root>ClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "onUnauthorized">
-        & { baseUrl?: string; adapter: HttpAdapter; headers?: never; credentials?: never; onUnauthorized?: never },
+        & {
+            baseUrl?: string;
+            adapter: HttpAdapter;
+            headers?: never;
+            credentials?: never;
+            onUnauthorized?: HttpAdapterOptions["onUnauthorized"] & SetByYourAdapter;
+        },
 ): <Root>Client;
 export function create<Root>Client(options: <Root>ClientOptions): <Root>Client;
 ```
+
+As emitted since ADR 0043: `onUnauthorized` is refused with its own function type and a member no function has, not with `never`, so that a hook such as `() => handled` keeps its literal result type for the second overload. #360 wrote `onUnauthorized?: never`.
 
 - **`<Root>ClientOptions` is unchanged**, `baseUrl: string` included: code that reads `options.baseUrl`, extends the interface or passes a variable typed with it compiles as before.
 - **The adapter overload is first,** so `Parameters<typeof create<Root>Client>`, which reads the last overload, is still `[<Root>ClientOptions]`.
