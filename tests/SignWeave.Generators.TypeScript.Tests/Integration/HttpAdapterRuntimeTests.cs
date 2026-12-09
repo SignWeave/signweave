@@ -579,6 +579,84 @@ public sealed class HttpAdapterRuntimeTests
                 };
             }
 
+            // #369: onResponse runs after onUnauthorized and its repetition, for every response, once each.
+            {
+                const order: string[] = [];
+                let token = "old";
+                scenario((call) => {
+                    if (call.url === "/conflict") return new Response(JSON.stringify({ code: "session-context-changed" }), { status: 409, headers: { "Content-Type": "application/problem+json" } });
+                    if (call.url === "/open") return denied();
+                    return unauthorizedUnless("new")(call);
+                });
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => ({ Authorization: `Bearer ${token}` }),
+                    onUnauthorized: () => { order.push("unauthorized"); token = "new"; return true; },
+                    onResponse: async ({ request, response, operation }) => {
+                        const code = response.status === 409 ? (JSON.parse(await response.clone().text()) as { code?: string }).code : undefined;
+                        order.push(`response ${operation.action} ${response.status} ${request.headers?.["Authorization"]}${code === undefined ? "" : " " + code}`);
+                        return code === "session-context-changed" ? "handled" : undefined;
+                    },
+                });
+                const repeated = await adapter.request({ operation: op, method: "GET", path: "/a" });
+                const conflict = await adapter.request({ operation: op, method: "GET", path: "/conflict" });
+                const anonymous = await adapter.request({ operation: { controller: "auth", action: "login", anonymous: true }, method: "POST", path: "/open" });
+                out["onResponse"] = {
+                    order,
+                    repeated: { status: repeated.status, handled: isHandled(repeated) },
+                    conflict: { status: conflict.status, handled: isHandled(conflict), body: await conflict.text() },
+                    anonymous: { status: anonymous.status, handled: isHandled(anonymous) },
+                    calls: calls.map((call) => `${call.url} ${call.headers["Authorization"]}`),
+                };
+            }
+
+            // #369: a 401 onUnauthorized marked reaches onResponse marked; only "handled" marks.
+            {
+                scenario(() => denied());
+                const seen: boolean[] = [];
+                const marked = await createHttpAdapter({
+                    baseUrl: "",
+                    onUnauthorized: () => "handled",
+                    onResponse: ({ response }) => { seen.push(isHandled(response)); },
+                }).request({ operation: op, method: "GET", path: "/a" });
+                scenario();
+                const others: boolean[] = [];
+                for (const value of [true, false, "yes", null, 0]) {
+                    const response = await createHttpAdapter({ baseUrl: "", onResponse: (() => value) as never }).request({ operation: op, method: "GET", path: "/a" });
+                    others.push(isHandled(response));
+                }
+                out["onResponseMarks"] = { seen, marked: isHandled(marked), others };
+            }
+
+            // #369: a hook that throws fails the request with its error; an abort ends the wait at once.
+            {
+                scenario();
+                const thrown = await createHttpAdapter({ baseUrl: "", onResponse: () => { throw new RangeError("hook"); } })
+                    .request({ operation: op, method: "GET", path: "/a" }).then(() => "resolved", failure);
+                const rejected = await createHttpAdapter({ baseUrl: "", onResponse: () => Promise.reject(new SyntaxError("later")) })
+                    .request({ operation: op, method: "GET", path: "/a" }).then(() => "resolved", failure);
+                const controller = new AbortController();
+                const gate = deferred<void>();
+                let finished = false;
+                const waiting = createHttpAdapter({ baseUrl: "", onResponse: async () => { await gate.promise; finished = true; return "handled" as const; } })
+                    .request({ operation: op, method: "GET", path: "/a", signal: controller.signal }).then(() => "resolved", failure);
+                await tick();
+                controller.abort(new Error("left the page"));
+                const aborted = await waiting;
+                gate.resolve();
+                await tick();
+                out["onResponseFails"] = { thrown, rejected, aborted, finished };
+            }
+
+            // #369: through the generated client: the 409's typed body is in the arm, marked; ok() throws it.
+            {
+                scenario(() => new Response(JSON.stringify(["a"]), { status: 200, headers: { "Content-Type": "application/json" } }));
+                const notes = createNotesClient(createHttpAdapter({ baseUrl: "", onResponse: () => "handled" }));
+                const arm = await notes.list();
+                const plain = await createNotesClient(createHttpAdapter({ baseUrl: "", onResponse: () => undefined })).list();
+                out["onResponseArm"] = { arm, plain, okBody: await ok(notes.list()) };
+            }
+
             console.log(JSON.stringify(out));
         }
 
@@ -1194,5 +1272,60 @@ public sealed class HttpAdapterRuntimeTests
         Assert.False(result.GetProperty("nothing").GetBoolean());
         Assert.True(result.GetProperty("json").GetBoolean());
         Assert.Equal("TypeError: The response cannot be marked as handled: it cannot be extended (a frozen object).", result.GetProperty("frozen").GetString());
+    }
+
+    [TypeScriptFact]
+    public void OnResponse_Sees_Every_Response_After_OnUnauthorized_And_Marks_What_It_Handles()
+    {
+        var result = Result("onResponse");
+
+        Assert.Equal(
+            [
+                "unauthorized",
+                // The repetition's response, with the headers the repetition went out with.
+                "response list 200 Bearer new",
+                "response list 409 Bearer new session-context-changed",
+                // An anonymous operation's 401 is not onUnauthorized's, but onResponse sees it.
+                "response login 401 Bearer new",
+            ],
+            Strings(result.GetProperty("order")));
+        Assert.Equal("""{"status":200,"handled":false}""", result.GetProperty("repeated").GetRawText());
+        // The hook read a clone: the response itself is unread, and marked.
+        Assert.Equal("""{"status":409,"handled":true,"body":"{\"code\":\"session-context-changed\"}"}""", result.GetProperty("conflict").GetRawText());
+        Assert.Equal("""{"status":401,"handled":false}""", result.GetProperty("anonymous").GetRawText());
+        Assert.Equal(["/a Bearer old", "/a Bearer new", "/conflict Bearer new", "/open Bearer new"], Strings(result.GetProperty("calls")));
+    }
+
+    [TypeScriptFact]
+    public void OnResponse_Sees_The_Mark_Of_OnUnauthorized_And_Only_Handled_Marks()
+    {
+        var result = Result("onResponseMarks");
+
+        Assert.Equal("[true]", result.GetProperty("seen").GetRawText());
+        Assert.True(result.GetProperty("marked").GetBoolean());
+        // true, false, another string, null, 0: none of them marks.
+        Assert.Equal("[false,false,false,false,false]", result.GetProperty("others").GetRawText());
+    }
+
+    [TypeScriptFact]
+    public void An_OnResponse_That_Fails_Fails_The_Request_And_An_Abort_Ends_The_Wait()
+    {
+        var result = Result("onResponseFails");
+
+        Assert.Equal("RangeError: hook", result.GetProperty("thrown").GetString());
+        Assert.Equal("SyntaxError: later", result.GetProperty("rejected").GetString());
+        Assert.Equal("Error: left the page", result.GetProperty("aborted").GetString());
+        // The hook itself is not cancelled; it runs to its end.
+        Assert.True(result.GetProperty("finished").GetBoolean());
+    }
+
+    [TypeScriptFact]
+    public void A_Success_OnResponse_Marks_Keeps_Its_Body_And_Ok_Still_Returns_It()
+    {
+        var result = Result("onResponseArm");
+
+        Assert.Equal("""{"status":200,"body":["a"],"handled":true}""", result.GetProperty("arm").GetRawText());
+        Assert.Equal("""{"status":200,"body":["a"]}""", result.GetProperty("plain").GetRawText());
+        Assert.Equal("""["a"]""", result.GetProperty("okBody").GetRawText());
     }
 }

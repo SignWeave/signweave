@@ -53,8 +53,15 @@ export interface SampleBackendClientOptions {
      */
     onUnauthorized?: HttpAdapterOptions["onUnauthorized"];
     /**
+     * Called for every REST response, after onUnauthorized, as createHttpAdapter has it:
+     * handled ("handled") hands the response on marked as handled (isHandled), e.g. a 409 the hook answers
+     * by loading the page again. Its context's request has the token that went out.
+     */
+    onResponse?: HttpAdapterOptions["onResponse"];
+    /**
      * An HTTP adapter of yours, in place of the one SignWeave ships. It brings its own base URL,
-     * headers, credentials and 401 handling, so those options are refused next to it, and baseUrl
+     * headers, credentials and handling of responses (onUnauthorized, onResponse; it marks a
+     * response with markHandled itself), so those options are refused next to it, and baseUrl
      * may be left out; the token of accessTokenFactory is still added to every request without an
      * Authorization header.
      */
@@ -139,7 +146,7 @@ export interface SampleBackendClient {
 }
 
 /**
- * What a hook of the shipped adapter (onUnauthorized) is refused with next to an adapter of yours,
+ * What a hook of the shipped adapter (onUnauthorized, onResponse) is refused with next to an adapter of yours,
  * which sets it itself: a member no function has. Not never: TypeScript takes the return type of
  * a hook such as () => "handled" from the first overload it tries, and keeps "handled" for the
  * other overload only where this one asks for the hook's own type too.
@@ -152,13 +159,14 @@ export type SetByYourAdapter = { readonly "set by an adapter of yours": never };
  * per application (and on a server one per request): nothing is shared between two clients.
  */
 export function createSampleBackendClient(
-    options: Omit<SampleBackendClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "onUnauthorized">
+    options: Omit<SampleBackendClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "onUnauthorized" | "onResponse">
         & {
             baseUrl?: string;
             adapter: HttpAdapter;
             headers?: never;
             credentials?: never;
             onUnauthorized?: HttpAdapterOptions["onUnauthorized"] & SetByYourAdapter;
+            onResponse?: HttpAdapterOptions["onResponse"] & SetByYourAdapter;
         },
 ): SampleBackendClient;
 /**
@@ -204,7 +212,7 @@ export function createSampleBackendClient(options: Omit<SampleBackendClientOptio
 function restAdapter(options: Omit<SampleBackendClientOptions, "baseUrl"> & { baseUrl?: string }): HttpAdapter {
     const token = options.accessTokenFactory;
     if (options.adapter !== undefined) {
-        for (const key of ["headers", "credentials", "onUnauthorized"] as const) {
+        for (const key of ["headers", "credentials", "onUnauthorized", "onResponse"] as const) {
             if (options[key] !== undefined)
                 throw new TypeError(`${key} applies to the HTTP adapter SignWeave ships; an adapter of yours (adapter) sets it itself.`);
         }
@@ -241,6 +249,7 @@ function restAdapter(options: Omit<SampleBackendClientOptions, "baseUrl"> & { ba
     }
     if (options.credentials !== undefined) shipped.credentials = options.credentials;
     if (options.onUnauthorized !== undefined) shipped.onUnauthorized = options.onUnauthorized;
+    if (options.onResponse !== undefined) shipped.onResponse = options.onResponse;
     return createHttpAdapter(shipped);
 }
 

@@ -100,3 +100,25 @@ export function createAntiforgeryClient(baseUrl: string, cookies: () => string):
     });
 }
 // docs:end csrf-antiforgery
+
+// docs:begin on-response
+export function createReloadingClient(baseUrl: string, store: SessionStore, reload: () => void): NotebookClient {
+    let reloading = false;
+    return createNotebookClient({
+        baseUrl,
+        accessTokenFactory: () => store.current?.accessToken,
+        // Called for every REST response, after onUnauthorized. A 409 with this code says that the
+        // context of the session has changed in another tab: load the page again, once.
+        onResponse: async ({ response }) => {
+            if (response.status !== 409) return;
+            const problem = (await response.clone().text().then(JSON.parse).catch(() => undefined)) as { code?: unknown } | undefined;
+            if (problem?.code !== "session-context-changed") return;     // another 409: the caller's
+            if (!reloading) {
+                reloading = true;
+                reload();
+            }
+            return handled;                 // the caller gets its arm, with handled: true
+        },
+    });
+}
+// docs:end on-response

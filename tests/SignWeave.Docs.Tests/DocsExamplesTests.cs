@@ -129,6 +129,28 @@ public sealed class DocsExamplesTests
             }
             return next(context);
         });
+        // For the example of onResponse (#369): after /test/change-context the next request is a 409
+        // with a code of the backend's own, as a backend answers when the context of the session
+        // has changed elsewhere (another tab chose another notebook).
+        var contextChanged = new[] { false };
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path == "/test/change-context")
+            {
+                contextChanged[0] = true;
+                context.Response.StatusCode = StatusCodes.Status204NoContent;
+                return;
+            }
+            if (contextChanged[0])
+            {
+                contextChanged[0] = false;
+                context.Response.StatusCode = StatusCodes.Status409Conflict;
+                await context.Response.WriteAsJsonAsync(
+                    new { title = "The notebook has changed.", status = 409, code = "session-context-changed" }, options: null, contentType: "application/problem+json");
+                return;
+            }
+            await next(context);
+        });
         rule?.Invoke(app);
         Reporting.Startup.UseErrors(app);
         Notebook.Startup.UseBackend(app);

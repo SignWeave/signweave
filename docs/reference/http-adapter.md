@@ -39,6 +39,7 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
 | `headers` | A function that returns the headers for a request, or a promise of them. It is called for **every** request, and again for a repeated one, so it reads the token that is current. A header whose value is `undefined` is not sent, so `token ? { Authorization: … } : {}` and `{ Authorization: token && … }` both work. A header the client sets itself (`Content-Type` of a JSON body, the header of a `[FromHeader]` parameter) wins over one of the same name, whatever the case of the two names. It gets [the request it is called for](#the-request-headers-gets) as its argument; a function without the parameter works as well. |
 | `credentials` | Passed to `fetch`: `"include"` sends cookies to another origin. |
 | `onUnauthorized` | Called when a response is 401, except for an [anonymous operation](#anonymous-operations). It gets [the context of the 401](#the-context-of-a-401). Resolve to `true` to send the request once more, to `false` to hand the 401 to the caller, to `handled` to hand it on [marked as handled](#handled-responses). A function without parameters works as well. |
+| `onResponse` | Called for every response, after `onUnauthorized` and its repetition ([Every response](#every-response)). Resolve to `handled` to hand it on [marked as handled](#handled-responses), to nothing to hand it on as it is. |
 
 ## The request `headers` gets
 
@@ -100,12 +101,47 @@ An operation is anonymous when nothing requires authorization for it: no `[Autho
 
 A hook, or an adapter of yours, can mark a response as **handled**: something has dealt with it already (ended the session, gone to another page), so the caller need not show it. The mark changes nothing else: the caller still gets its arm, typed body included, and `ok()` and `expectStatus()` still throw an `ApiError` for an arm they do not take.
 
-- **Where it comes from:** `onUnauthorized` resolving to `handled`, or `markHandled(response)` of `runtime/http-adapter.ts` in an adapter of yours. `markHandled` returns the response it is given; it throws a `TypeError` for a response that cannot be extended (a frozen object). The mark is on that response object only: a `clone()` does not carry it.
+- **Where it comes from:** `onUnauthorized` or `onResponse` resolving to `handled`, or `markHandled(response)` of `runtime/http-adapter.ts` in an adapter of yours. `markHandled` returns the response it is given; it throws a `TypeError` for a response that cannot be extended (a frozen object). The mark is on that response object only: a `clone()` does not carry it.
 - **What the caller sees:** the arm with `handled: true`, which every arm type has as an optional member (`if (result.handled) return;`). `isHandled(value)` of the entry point says it for an arm, for an `ApiError` whose arm has it, and for a marked `HttpResponse`; for anything else, a network error included, it is `false`.
 - **With `ok()` and TanStack Query:** the thrown `ApiError` has `error.response.handled === true`. An error display skips it with `if (!isHandled(error)) …`, a TanStack `QueryCache.onError` as well ([Use TanStack Query](../guides/tanstack-query.md#handled-errors)).
 - **Without a hook that marks,** no arm has the member, and every method returns what it returned before.
 
 A status that is not 2xx is not an error for the adapter. The generated client puts it into an arm of the result. The adapter throws only what `fetch` throws, a network failure or an abort.
+
+## Every response
+
+`onResponse` is for an answer the whole application reacts to the same way, whichever call gets it: a 409 whose problem has a code of the backend's own ("the context of this session has changed"), a 403 that sends the user elsewhere. It gets the same context as `onUnauthorized`, a `ResponseContext` (`{ request, response, operation }`):
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#on-response -->
+```ts
+export function createReloadingClient(baseUrl: string, store: SessionStore, reload: () => void): NotebookClient {
+    let reloading = false;
+    return createNotebookClient({
+        baseUrl,
+        accessTokenFactory: () => store.current?.accessToken,
+        // Called for every REST response, after onUnauthorized. A 409 with this code says that the
+        // context of the session has changed in another tab: load the page again, once.
+        onResponse: async ({ response }) => {
+            if (response.status !== 409) return;
+            const problem = (await response.clone().text().then(JSON.parse).catch(() => undefined)) as { code?: unknown } | undefined;
+            if (problem?.code !== "session-context-changed") return;     // another 409: the caller's
+            if (!reloading) {
+                reloading = true;
+                reload();
+            }
+            return handled;                 // the caller gets its arm, with handled: true
+        },
+    });
+}
+```
+
+- **It is called for every response the adapter hands to the client:** a 2xx, any error status, the 401 of an [anonymous operation](#anonymous-operations). After `onUnauthorized`: for a repeated request it gets the response of the repetition, with the headers that went out with it; a 401 that `onUnauthorized` marked arrives marked, and `isHandled(response)` says so.
+- **Once per response.** Its calls are not shared, as those of `onUnauthorized` are: a 409 is no session event that ends once. A reaction that must happen once (loading the page again) guards itself, as `reloading` does above.
+- **`handled`** marks the response: the caller gets its arm with `handled: true`, its typed body included, and `ok()` throws an `ApiError` for which `isHandled` is `true`. A marked 2xx is still a success: `ok()` gives its body. Anything else hands the response on as it is. An `async` function whose only result is `"handled"` writes it `"handled" as const`.
+- **A throw fails the request** with that error, and the response is let go. An abort of the request's signal ends the wait with the abort's reason; the function itself runs on.
+- **Read the body from `response.clone()`,** and only where the decision needs it. The response itself is the caller's. A clone of a download buffers the file, so decide on the status and the headers there; never read a `text/event-stream` to its end.
+- **Not for the hubs:** SignalR's negotiation does not go through the adapter. A refused connection is the rejection of `start()`.
+- **Next to an adapter of yours** it is refused, like `onUnauthorized`: such an adapter marks a response with `markHandled` itself.
 
 ## Aborting a request
 

@@ -809,7 +809,7 @@ export function isErrorOf<F>(error: unknown): error is ApiError<Extract<Response
 const handledMark: symbol = Symbol.for("SignWeave.handled");
 
 /**
- * What a hook (onUnauthorized) returns for a response it has dealt with: return handled. It is
+ * What a hook (onUnauthorized, onResponse) returns for a response it has dealt with: return handled. It is
  * the string "handled", which works as well; as a constant of the type "handled" it stays "handled"
  * where TypeScript reads the string as a string, as the only result of an async function.
  */

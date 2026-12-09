@@ -156,6 +156,37 @@ SignalR asks the factory when it connects. A browser cannot set a header on a We
 
 A hub with `[Authorize]` refuses a connection without a valid token before it exists: `start()` rejects (in Vue and React the error is in `error`), and `refusedStatus(error)` from the generated `hub-client.ts` is 401, or 403 for a user who lacks a role or a policy, where a network error gives `undefined`. In a browser that holds only where the browser lets the page see the response: for a hub on another origin than the page's, the backend's CORS policy has to answer the refused negotiation, the 401 or 403 itself, with `Access-Control-Allow-Origin` for the page's origin (and `Access-Control-Allow-Credentials` where the request sends credentials). A refusal without those headers is hidden by the browser and reported as a network error, and `refusedStatus` is `undefined`; so is every refusal while CORS is not set up for the hub's path at all. A call of a method the user may not call rejects, and the connection stays open ([Hub clients](../reference/hub-clients.md#what-is-read-from-a-hub)).
 
+### Answers the whole application handles
+
+A backend can answer any call with something the page reacts to the same way, whichever call it was: a 409 whose problem says that the context of the session has changed in another tab, a 403 that sends the user elsewhere. `onResponse` of the entry point sees every REST response, after `onUnauthorized`, and marks what it has dealt with, so that the caller shows nothing for it:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#on-response -->
+```ts
+export function createReloadingClient(baseUrl: string, store: SessionStore, reload: () => void): NotebookClient {
+    let reloading = false;
+    return createNotebookClient({
+        baseUrl,
+        accessTokenFactory: () => store.current?.accessToken,
+        // Called for every REST response, after onUnauthorized. A 409 with this code says that the
+        // context of the session has changed in another tab: load the page again, once.
+        onResponse: async ({ response }) => {
+            if (response.status !== 409) return;
+            const problem = (await response.clone().text().then(JSON.parse).catch(() => undefined)) as { code?: unknown } | undefined;
+            if (problem?.code !== "session-context-changed") return;     // another 409: the caller's
+            if (!reloading) {
+                reloading = true;
+                reload();
+            }
+            return handled;                 // the caller gets its arm, with handled: true
+        },
+    });
+}
+```
+
+- **The caller still gets its arm,** with `handled: true`: `if (result.handled) return;`. `ok()` throws an `ApiError` for which `isHandled(error)` is `true`; TanStack Query skips it with the [`QueryCache` of your `QueryClient`](tanstack-query.md#handled-errors).
+- **It is called once per response,** so three calls that get the 409 at once are three calls of the function: guard a reaction that must happen once, as `reloading` does.
+- **The body is read from a clone,** and only for the status it is about; the response itself is the caller's. The details are in [Every response](../reference/http-adapter.md#every-response).
+
 ## .NET
 
 The façade takes a function that returns the current token. It is asked for every REST request and by a hub connection when it connects:

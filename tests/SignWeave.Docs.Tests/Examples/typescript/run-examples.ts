@@ -1,7 +1,7 @@
 // Runs every example of this folder against the example backends (DocsExamplesTests). Not shown
 // in the documentation.
 import { backendUrl, csrfBackendUrl, csrfWithoutHubsBackendUrl, lighthouseBackendUrl } from "./backend-url";
-import { createAntiforgeryClient, createAuthenticatedClients, createCookieSessionClient, createCookieSessionClientWithHub, createNotebookClients, signIn } from "./auth";
+import { createAntiforgeryClient, createAuthenticatedClients, createCookieSessionClient, createCookieSessionClientWithHub, createNotebookClients, createReloadingClient, signIn } from "./auth";
 import { createNotebookClient } from "./generated/client";
 import { afterSignIn, createClient, showStatusOnce, watchNotesShared, type SessionStore } from "./entry";
 import { attach, describeBody, describeExport, downloadTo, readExport } from "./files";
@@ -55,6 +55,24 @@ async function main(): Promise<void> {
         expect(!afterExpiry.unexpected && afterExpiry.status === 401, "one client: the 401 arm after the session ended");
         expect(afterExpiry.handled === true && isHandled(afterExpiry), "one client: the 401 arm is marked as handled");
         expect(ended.join() === "notes.list" && store.current === undefined, `one client: the session ended once: ${ended.join()}`);
+    }
+
+    // onResponse: the 409 the hook handles reaches the caller marked; the page loads again once.
+    {
+        let reloads = 0;
+        // A session of its own: the one above has ended.
+        const client = createReloadingClient(backendUrl, { current: await signIn(sessions, "ann", "secret") }, () => reloads++);
+        const before = await client.rest.notes.list({});
+        expect(before.status === 200 && !isHandled(before), "on response: a 200 as it is");
+        await send(`${backendUrl}/test/change-context`, { method: "POST" });
+        const changed = await client.rest.notes.list({});
+        expect(changed.status === 409 && changed.handled === true, "on response: the 409 is marked as handled");
+        const failed: unknown = await (async () => {
+            await send(`${backendUrl}/test/change-context`, { method: "POST" });
+            return ok(client.rest.notes.list({})).then(() => undefined, (e: unknown) => e);
+        })();
+        expect(failed instanceof ApiError && isHandled(failed), "on response: ok() throws an ApiError that is handled");
+        expect(reloads === 1, `on response: the page loads again once: ${reloads}`);
     }
 
     // Response arms.

@@ -98,6 +98,38 @@ public sealed class ClientEntryRuntimeTests
     }
 
     /// <summary>
+    /// #369: onResponse goes to the shipped adapter, and its context's request has the token that
+    /// went out; what it marks reaches the caller as handled: true. Next to an adapter of one's
+    /// own it is refused, as the other options of the shipped adapter are.
+    /// </summary>
+    [TypeScriptFact]
+    public async Task OnResponse_Reaches_The_Shipped_Adapter_And_Is_Refused_Next_To_An_Own_One()
+    {
+        var lines = await RunAsync("""
+            const seen: string[] = [];
+            const client = createBackendClient({
+                baseUrl: url,
+                accessTokenFactory: () => "ann",
+                onResponse: ({ request, response, operation }) => {
+                    seen.push(`${operation.action} ${response.status} ${request.headers?.["Authorization"] ?? "none"}`);
+                    return "handled";
+                },
+            });
+            print("me", await client.rest.me.get(), seen.join(","));
+
+            const own: HttpAdapter = createHttpAdapter({ baseUrl: url });
+            print("refused", message(() => createBackendClient({ baseUrl: url, adapter: own, onResponse: () => undefined } as never)));
+            """);
+
+        Assert.Equal(
+            [
+                """me {"status":200,"body":"ann","handled":true} get 200 Bearer ann""",
+                "refused TypeError: onResponse applies to the HTTP adapter SignWeave ships; an adapter of yours (adapter) sets it itself.",
+            ],
+            lines);
+    }
+
+    /// <summary>
     /// #360: next to an adapter of one's own, baseUrl may be left out. The REST requests go through
     /// the adapter and its url; a hub without baseUrl needs its url, and its start says so where it
     /// has none. A caller without types that leaves out both gets a message that names them.

@@ -197,7 +197,7 @@ const queryClient = new QueryClient({
 
 ## Handled errors
 
-A hook of the client, `onUnauthorized` or an adapter of yours, can mark a response as handled: it has ended the session or loads the page again, so no page should show an error for it ([Handled responses](../reference/http-adapter.md#handled-responses)). The query still fails, with the `ApiError` of that response, and `isHandled(error)` is `true` for it. Generated options set no `retry` and no `throwOnError` of their own, so your defaults apply. Skip such errors in one place, the `QueryCache` of your `QueryClient`:
+A hook of the client (`onUnauthorized`, `onResponse`) or an adapter of yours can mark a response as handled: it has ended the session or loads the page again, so no page should show an error for it ([Handled responses](../reference/http-adapter.md#handled-responses)). The query still fails, with the `ApiError` of that response, and `isHandled(error)` is `true` for it. Generated options set no `retry` and no `throwOnError` of their own, so your defaults apply. Skip such errors in one place, the `QueryCache` of your `QueryClient`:
 
 <!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/TanStackQueryCases.cs#tanstack-handled -->
 ```ts

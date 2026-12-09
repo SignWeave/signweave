@@ -133,6 +133,8 @@ public sealed class ClientEntryTests
                 void createShopClient({ adapter, headers: () => ({}) });
                 // @ts-expect-error so is onUnauthorized
                 void createShopClient({ adapter, onUnauthorized: () => false });
+                // @ts-expect-error so is onResponse
+                void createShopClient({ adapter, onResponse: () => undefined });
                 const options: ShopClientOptions = { baseUrl: "" };
                 void createShopClient(options);
                 assert<Equal<Parameters<typeof createShopClient>[0], ShopClientOptions>>();
@@ -171,7 +173,7 @@ public sealed class ClientEntryTests
     /// <summary>
     /// #362: the arms take the handled mark (true or absent), onUnauthorized may return
     /// "handled", and the entry point exports isHandled, handled and ResponseContext. handled works
-    /// in every form of a hook, async ones whose only result it is included.
+    /// in every form of a hook, async ones whose only result it is included. #369: so may onResponse.
     /// </summary>
     [TypeScriptFact]
     public void Arms_And_Hooks_Take_The_Handled_Mark()
@@ -238,6 +240,37 @@ public sealed class ClientEntryTests
                 void createShopClient({ baseUrl: "", onUnauthorized: async () => "handled" as const });
                 // @ts-expect-error true, false or "handled"
                 void createHttpAdapter({ baseUrl: "", onUnauthorized: () => "done" });
+            }
+
+            // #369: onResponse returns nothing or "handled", also as a promise.
+            export function onResponse(): void {
+                void createHttpAdapter({ baseUrl: "", onResponse: async () => {} });
+                void createHttpAdapter({ baseUrl: "", onResponse: () => {} });
+                void createHttpAdapter({ baseUrl: "", onResponse: ({ response }) => (response.status === 409 ? "handled" : undefined) });
+                void createShopClient({ baseUrl: "", onResponse: async (context: ResponseContext) => (isHandled(context.response) ? undefined : "handled") });
+                // Through the overloads of the entry point, also without a parameter.
+                void createShopClient({ baseUrl: "", onResponse: () => "handled" });
+                void createShopClient({ baseUrl: "", onResponse: async () => "handled" as const });
+                // @ts-expect-error nothing or "handled": there is no repetition here
+                void createHttpAdapter({ baseUrl: "", onResponse: () => true });
+            }
+
+            // #369: return handled, in every form of onResponse.
+            export function onResponseHandled(): void {
+                void createHttpAdapter({ baseUrl: "", onResponse: () => handled });
+                void createHttpAdapter({ baseUrl: "", onResponse: async () => handled });
+                void createHttpAdapter({ baseUrl: "", onResponse: async () => { await signOut(); return handled; } });
+                void createHttpAdapter({ baseUrl: "", onResponse: async ({ response }) => { if (response.status !== 409) return; return handled; } });
+                void createHttpAdapter({ baseUrl: "", onResponse: ({ response }) => (response.status === 409 ? handled : undefined) });
+                // Through the overloads of the entry point.
+                void createShopClient({ baseUrl: "", onResponse: () => handled });
+                void createShopClient({ baseUrl: "", onResponse: async () => handled });
+                void createShopClient({ baseUrl: "", onResponse: async () => { await signOut(); return handled; } });
+                void createShopClient({ baseUrl: "", onResponse: async ({ response }) => { if (response.status !== 409) return; return handled; } });
+                void createShopClient({ baseUrl: "", onUnauthorized: async () => handled, onResponse: async () => handled });
+                // Next to an adapter of one's own (#360) it is refused, handled or not.
+                // @ts-expect-error onResponse is the shipped adapter's
+                void createShopClient({ adapter, onResponse: async () => handled });
             }
 
             """;

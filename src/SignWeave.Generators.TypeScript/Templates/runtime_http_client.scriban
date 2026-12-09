@@ -6,14 +6,20 @@
 import { markHandled, queryString, type HttpAdapter, type HttpOperation, type HttpRequest, type HttpResponse } from "./http-adapter";
 
 /**
- * What onUnauthorized gets: the request as it was sent, with the headers from headers (the token
- * that went out), the response, and the request's operation.
+ * What onUnauthorized and onResponse get: the request as it was sent, with the headers from
+ * headers (the token that went out), the response, and the request's operation.
  */
 export interface ResponseContext {
     request: HttpRequest;
     response: HttpResponse;
     operation: HttpOperation;
 }
+
+/**
+ * What onResponse resolves to: "handled", or nothing (HandledOr<void>). void is a type argument
+ * here because ESLint's no-invalid-void-type allows it there and not in a union.
+ */
+export type HandledOr<Nothing> = Nothing | "handled";
 
 export interface HttpAdapterOptions {
     /**
@@ -58,6 +64,22 @@ export interface HttpAdapterOptions {
      * TypeScript reads as a string.
      */
     onUnauthorized?: (context: ResponseContext) => boolean | "handled" | Promise<boolean | "handled">;
+    /**
+     * Called for every response the adapter hands to the client, after onUnauthorized and its
+     * repetition: a 2xx, a 409, a 403, the 401 of an anonymous operation too. Resolve to
+     * handled ("handled") to hand the response on marked as handled (markHandled): the caller gets its arm
+     * with handled: true, and isHandled says so, e.g. where the hook shows the message itself or
+     * loads the page again. Anything else hands it on as it is. When it throws, the request fails
+     * with that error. It is called once per response; a reaction that must happen once guards
+     * itself.
+     *
+     * The context: request as the response's request was sent, with the headers from here,
+     * response, and the request's operation. Read the body from response.clone(), and only where
+     * you need it: the response itself is the caller's, and a clone of a download buffers it.
+     * isHandled(response) says that onUnauthorized marked it already. Return handled, as for
+     * onUnauthorized.
+     */
+    onResponse?: (context: ResponseContext) => HandledOr<void> | Promise<HandledOr<void>>;
 }
 
 /**
@@ -70,6 +92,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
         throw new TypeError(`The baseUrl "${options.baseUrl}" has a query or a fragment; a request's path and query are appended to it.`);
     const baseUrl = options.baseUrl.replace(/\/+$/, "");
     const onUnauthorized = options.onUnauthorized;
+    const onResponse = options.onResponse;
 
     // The calls of onUnauthorized, one at a time. A call's outcome (true, false, "handled" or an error) is
     // that of every request sent before it finished: such a request waits for the call that is
@@ -126,30 +149,47 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
         return baseUrl + (path.startsWith("/") ? path : `/${path}`) + queryString(query);
     }
 
+    /** The step of onUnauthorized: the response the caller gets, and the headers it went out with. */
+    async function unauthorizedStep(input: HttpRequest, sent: { response: Response; sentAfter: number; headers: Record<string, string> }): Promise<{ response: Response; headers: Record<string, string> }> {
+        const { response, sentAfter, headers } = sent;
+        // The 401 of an anonymous operation is no ended session: it is the operation's own
+        // answer (a wrong password), and the caller's as it is.
+        if (response.status !== 401 || onUnauthorized === undefined || input.operation?.anonymous === true) return sent;
+
+        let again: boolean | "handled";
+        try {
+            const context: ResponseContext = { request: { ...input, headers }, response, operation: input.operation };
+            again = await orAborted(unauthorized(() => onUnauthorized(context), sentAfter), input.signal);
+        } catch (error) {
+            discard(response);
+            throw error;
+        }
+        // Before the test below, which "handled" would pass: handed on, marked, not repeated.
+        if (again === "handled") return { response: markHandled(response), headers };
+        if (!again) return sent;
+
+        // Once more, and only once: the answer to this request is the caller's, also a second
+        // 401. A string and a FormData can both be sent again.
+        discard(response);
+        return await send(input);
+    }
+
     return {
         url,
         async request(input) {
-            const { response, sentAfter, headers } = await send(input);
-            // The 401 of an anonymous operation is no ended session: it is the operation's own
-            // answer (a wrong password), and the caller's as it is.
-            if (response.status !== 401 || onUnauthorized === undefined || input.operation?.anonymous === true) return response;
+            const sent = await send(input);
+            const { response, headers } = await unauthorizedStep(input, sent);
+            if (onResponse === undefined) return response;
 
-            let again: boolean | "handled";
+            let outcome: HandledOr<void>;
             try {
                 const context: ResponseContext = { request: { ...input, headers }, response, operation: input.operation };
-                again = await orAborted(unauthorized(() => onUnauthorized(context), sentAfter), input.signal);
+                outcome = await orAborted(Promise.resolve().then(() => onResponse(context)), input.signal);
             } catch (error) {
                 discard(response);
                 throw error;
             }
-            // Before the test below, which "handled" would pass: handed on, marked, not repeated.
-            if (again === "handled") return markHandled(response);
-            if (!again) return response;
-
-            // Once more, and only once: the answer to this request is the caller's, also a second
-            // 401. A string and a FormData can both be sent again.
-            discard(response);
-            return (await send(input)).response;
+            return outcome === "handled" ? markHandled(response) : response;
         },
     };
 }
