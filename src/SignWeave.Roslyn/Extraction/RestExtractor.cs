@@ -988,6 +988,9 @@ internal static class RestExtractor
         var validates = isApiController && canBeRefused && appResponses.InvalidModelState != SignWeave.Config.InvalidModelStateResponse.None;
         var convention = isPlaceholder ? null : ApiConventions.Of(method, controller, isApiController, appResponses.ResponseMetadataFilters);
         IReadOnlyList<RestResponse> annotatedArms;
+        // What the action declares itself: its annotations and those of its controller, and what
+        // its result types declare; not an API convention, whose 400 is model validation's (#367).
+        IReadOnlyList<RestResponse> declaredArms;
         if (convention is not null)
         {
             var defaultError = ResponseAnnotations.DefaultErrorBody(method, controller, registry);
@@ -1004,7 +1007,8 @@ internal static class RestExtractor
             // The framework lists what the return type's own results declare next to the
             // convention's statuses (#333): endpoint metadata does not switch a convention off.
             var declaredSuccess = handlerArms.FirstOrDefault(a => a.StatusCode is >= 200 and < 300);
-            annotatedArms = [.. annotatedArms, .. ofReturnType.Select(a => ResponseAnnotations.ToArm(a, declaredSuccess, defaultError, registry, binaryContentType))];
+            declaredArms = [.. ofReturnType.Select(a => ResponseAnnotations.ToArm(a, declaredSuccess, defaultError, registry, binaryContentType))];
+            annotatedArms = [.. annotatedArms, .. declaredArms];
         }
         else
         {
@@ -1016,6 +1020,7 @@ internal static class RestExtractor
                 binaryContentType,
                 isPlaceholder ? handlerArms[0] : null,
                 ofReturnType);
+            declaredArms = annotatedArms;
         }
         var annotatedStatuses = annotatedArms.Select(a => a.StatusCode).ToHashSet();
         // The 200 arm of a return type that names no status is a placeholder: an untyped result,
@@ -1102,6 +1107,10 @@ internal static class RestExtractor
         // that no derived arm takes (ADR 0032, section 3), nor a file.
         foreach (var global in globals.Where(g => g.OnlyWhereAnswered && globallyDeclared.Contains(g.StatusCode)))
             reachedGlobals?.Add(global);
+        // A framework validation problem the action declares for the status of model validation
+        // itself, by an annotation or its return type (#367): the action may answer it as well.
+        var declaresValidationProblem = validates
+            && handlerArms.Concat(declaredArms).Any(a => a.StatusCode == 400 && a.BodyTypes.Any(IsFrameworkValidationProblem));
         // The automatic 400 of [ApiController] for a request model binding refuses (ADR 0035).
         if (validates)
         {
@@ -1222,7 +1231,7 @@ internal static class RestExtractor
         // polymorphic one its discriminator, a validation problem its errors (#352,
         // ProblemSubclassMembersTests). Its arm keeps the type, whose members are optional.
         if (appResponses.ProblemDetailsService
-            && ProblemWriterArms(responses, method, models, registry, validates ? 400 : null) is [_, ..] dropped)
+            && ProblemWriterArms(responses, method, models, registry, validates ? 400 : null, declaresValidationProblem) is [_, ..] dropped)
         {
             foreach (var problem in dropped)
             {
@@ -1772,22 +1781,33 @@ internal static class RestExtractor
     /// <summary>
     /// The bodies of <paramref name="responses"/> that lose members when the action hands them to
     /// the problem writer (#352), each instance once: a <c>ProblemDetails</c> subclass of the
-    /// backend's own, and the framework's validation problem, but not the one of the status of
-    /// model validation (<paramref name="modelValidationStatus"/>), which is that arm's (ADR 0035),
-    /// nor one the typed validation problem already made optional (#343). Every such body where
-    /// the return type has <c>ProblemHttpResult</c> (itself, a member of <c>Results&lt;…&gt;</c>,
-    /// in a <c>Task</c>), whose status and object only the action's code knows; otherwise those
-    /// whose type is the type of a problem a return statement hands to <c>TypedResults.Problem</c>
-    /// or <c>Results.Problem</c>, a base of it or derived from it. The status of such a call is
-    /// the object's, which the call does not show, so it is not matched to the arm's.
+    /// backend's own, and the framework's validation problem, but not one the typed validation
+    /// problem already made optional (#343). Every such body where the return type has
+    /// <c>ProblemHttpResult</c> (itself, a member of <c>Results&lt;…&gt;</c>, in a <c>Task</c>),
+    /// whose status and object only the action's code knows; otherwise those whose type is the
+    /// type of a problem a return statement hands to <c>TypedResults.Problem</c> or
+    /// <c>Results.Problem</c>, a base of it or derived from it. The status of such a call is the
+    /// object's, which the call does not show, so it is not matched to the arm's.
+    /// <para>
+    /// The framework's validation problem of the status of model validation
+    /// (<paramref name="modelValidationStatus"/>) is that arm's (ADR 0035), which MVC writes with
+    /// its <c>errors</c>. It counts only where the action may hand one to the problem writer
+    /// itself (#367): it declares one for that status (<paramref name="declaresValidationProblem"/>),
+    /// or a return statement hands the problem writer a validation problem, the framework's or
+    /// one derived from it. A problem of a base type (<c>ProblemDetails</c>) does not make it
+    /// count there: an arm that only model validation answers stays as it is.
+    /// </para>
     /// </summary>
     private static List<TypeRef> ProblemWriterArms(
-        IReadOnlyList<RestResponse> responses, IMethodSymbol method, SemanticModels? models, TypeRegistry registry, int? modelValidationStatus)
+        IReadOnlyList<RestResponse> responses, IMethodSymbol method, SemanticModels? models, TypeRegistry registry, int? modelValidationStatus, bool declaresValidationProblem)
     {
+        IReadOnlyList<ITypeSymbol> written = models is null ? [] : AnsweredStatuses.ProblemsWritten(method, models);
+        var ownValidationProblem = declaresValidationProblem
+            || written.Any(w => DerivesFrom(w, WellKnownTypes.HttpValidationProblemDetailsId.Value));
         var candidates = responses
             .SelectMany(r => r.BodyTypes
                 .Where(b => IsFrameworkValidationProblem(b)
-                    ? r.StatusCode != modelValidationStatus && !registry.ValidationErrorsMissing.Contains(b)
+                    ? (r.StatusCode != modelValidationStatus || ownValidationProblem) && !registry.ValidationErrorsMissing.Contains(b)
                     : b is NamedTypeRef named && registry.SymbolFor(named.Target) is { } symbol && IsProblemSubclass(symbol)))
             .Distinct<TypeRef>(ReferenceEqualityComparer.Instance)
             .ToList();
@@ -1795,7 +1815,7 @@ internal static class RestExtractor
             return [];
         if (ReturnsProblemHttpResult(method.ReturnType))
             return candidates;
-        if (models is null || AnsweredStatuses.ProblemsWritten(method, models) is not [_, ..] written)
+        if (written is not [_, ..])
             return [];
         return candidates
             .Where(b => written.Any(w => IsRelated(b, w, registry)))
@@ -1808,8 +1828,19 @@ internal static class RestExtractor
         var target = ((NamedTypeRef)body).Target;
         if (registry.SymbolFor(target) is { } symbol)
             return DerivesFrom(symbol, other) || DerivesFrom(other, symbol);
-        // A framework type without a symbol of the run: by its name.
-        return DerivesFrom(other, target.Value);
+        // A framework type without a symbol of the run: by its name, either way; its own bases are
+        // the framework's (ValidationProblemDetails derives from HttpValidationProblemDetails, #367).
+        return DerivesFrom(other, target.Value)
+            || FrameworkProblemBases(target.Value).Any(b => other.OriginalDefinition.ToDisplayString() == b);
+    }
+
+    /// <summary>The bases of a problem type of the framework, by name.</summary>
+    private static IEnumerable<string> FrameworkProblemBases(string fullName)
+    {
+        if (fullName == WellKnownTypes.ValidationProblemDetailsId.Value)
+            yield return WellKnownTypes.HttpValidationProblemDetailsId.Value;
+        if (fullName == WellKnownTypes.ValidationProblemDetailsId.Value || fullName == WellKnownTypes.HttpValidationProblemDetailsId.Value)
+            yield return WellKnownTypes.ProblemDetailsId.Value;
     }
 
     /// <summary>

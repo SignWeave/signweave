@@ -314,8 +314,14 @@ public sealed class ProblemSubclassMembersTests
     public static TheoryData<string, string> ValidationProblemsElsewhere => new()
     {
         // Model validation's own arm, next to the problem writer: MVC writes it with its errors.
+        // Nothing of the action's own says it answers a validation problem there (#367).
         { AddProblemDetails, "[HttpPost(\"post\")] public Results<Ok<Lantern>, ProblemHttpResult> Post(Lantern lantern) => TypedResults.Ok(lantern);" },
-        { AddProblemDetails, "[HttpPost(\"post\"), ProducesResponseType<ValidationProblemDetails>(400)] public Results<Ok<Lantern>, ProblemHttpResult> Post(Lantern lantern) => TypedResults.Ok(lantern);" },
+        { AddProblemDetails, "[HttpPost(\"post\")] public ProblemHttpResult Post(Lantern lantern) => Problems.Invalid();" },
+        // A problem of a base type may be anything, but does not make model validation's arm the action's.
+        { AddProblemDetails, "[HttpPost(\"post\")] public IResult Post(Lantern lantern) => Results.Problem(new ProblemDetails { Status = 400 });" },
+        { AddProblemDetails, "[HttpPost(\"post\"), ProducesResponseType<ProblemDetails>(400)] public IResult Post(Lantern lantern) => Results.Problem(new ProblemDetails { Status = 400 });" },
+        // A validation problem the action writes as it is.
+        { AddProblemDetails, "[HttpPost(\"post\")] public Results<Ok<Lantern>, BadRequest<HttpValidationProblemDetails>> Post(Lantern lantern) => TypedResults.BadRequest(new HttpValidationProblemDetails());" },
         // Without the problem writer.
         { AddProblemDetails, "[HttpGet(\"get\"), ProducesResponseType<HttpValidationProblemDetails>(422)] public IResult Get() => Results.Json(new HttpValidationProblemDetails(), statusCode: 422);" },
         { AddProblemDetails, "[HttpPost(\"post\")] public IActionResult Post(Lantern lantern) => ValidationProblem(ModelState);" },
@@ -327,11 +333,52 @@ public sealed class ProblemSubclassMembersTests
     [MemberData(nameof(ValidationProblemsElsewhere))]
     public void A_Validation_Problem_Elsewhere_Keeps_Its_Errors(string setup, string action)
     {
-        var result = Extract(setup, action);
+        var result = Extract(setup, action, more: InvalidHelper);
 
         if (result.Model.Types.OfType<RecordType>().Any(t => t.Name == "HttpValidationProblemDetails"))
             Assert.Equal("", Member(result, "HttpValidationProblemDetails", "errors"));
         Assert.Empty(Subjects(result));
+    }
+
+    /// <summary>A helper of the backend's own that hands a validation problem to the problem writer.</summary>
+    private const string InvalidHelper = "public static class Problems { public static ProblemHttpResult Invalid() => TypedResults.Problem(new HttpValidationProblemDetails { Status = 400 }); }";
+
+    public static TheoryData<string, string> ValidationProblemsAtModelValidationsStatus => new()
+    {
+        // #367: the action declares the validation problem for 400 itself and may answer it
+        // through the problem writer, next to model validation.
+        { "HttpValidationProblemDetails", "[HttpPost(\"upload\"), ProducesResponseType<HttpValidationProblemDetails>(400, \"application/problem+json\")] public Results<Created<Lantern>, ProblemHttpResult> Upload(IFormFile file) => file.Length == 0 ? TypedResults.Problem(new HttpValidationProblemDetails(new Dictionary<string, string[]> { [\"file\"] = [\"Empty.\"] }) { Status = 400 }) : TypedResults.Created(\"/kiosk/2\", new Lantern(2, file.FileName));" },
+        { "ValidationProblemDetails", "[HttpPost(\"post\"), ProducesResponseType<ValidationProblemDetails>(400)] public Results<Ok<Lantern>, ProblemHttpResult> Post(Lantern lantern) => TypedResults.Ok(lantern);" },
+        // The same through a helper that returns ProblemHttpResult: the return type says it.
+        { "HttpValidationProblemDetails", "[HttpPost(\"post\"), ProducesResponseType<HttpValidationProblemDetails>(400)] public ProblemHttpResult Post(Lantern lantern) => Problems.Invalid();" },
+        // A return statement that hands the problem writer a validation problem: its 400 is model validation's arm.
+        { "ValidationProblemDetails", "[HttpPost(\"post\")] public Results<Ok<Lantern>, ProblemHttpResult> Post(Lantern lantern) => TypedResults.Problem(new HttpValidationProblemDetails { Status = 400 });" },
+        { "ValidationProblemDetails", "[HttpPost(\"post\")] public IResult Post(Lantern lantern) => Results.Problem(new ValidationProblemDetails { Status = 400 });" },
+        // An action returning IResult that hands it HttpValidationProblemDetails, a base of model
+        // validation's ValidationProblemDetails: in a block, as an expression body, both calls.
+        { "ValidationProblemDetails", "[HttpPost(\"upload\")] public IResult Upload(IFormFile file) { if (file.Length == 0) return Results.Problem(new HttpValidationProblemDetails(new Dictionary<string, string[]> { [\"file\"] = [\"Empty.\"] }) { Status = 400 }); return Results.Ok(new Lantern(2, file.FileName)); }" },
+        { "ValidationProblemDetails", "[HttpPost(\"upload\")] public IResult Upload(IFormFile file) { if (file.Length == 0) return TypedResults.Problem(new HttpValidationProblemDetails { Status = 400 }); return TypedResults.Ok(new Lantern(2, file.FileName)); }" },
+        { "ValidationProblemDetails", "[HttpPost(\"upload\")] public IResult Upload(IFormFile file) => file.Length == 0 ? Results.Problem(new HttpValidationProblemDetails { Status = 400 }) : Results.Ok(new Lantern(2, file.FileName));" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ValidationProblemsAtModelValidationsStatus))]
+    public void A_Validation_Problem_The_Action_Answers_Through_The_Problem_Writer_Has_Its_Errors_Optional_Also_At_Model_Validations_Status(string type, string action)
+    {
+        var result = Extract(AddProblemDetails, action, more: InvalidHelper);
+        var without = Extract("", action, more: InvalidHelper);
+
+        Assert.Equal("optional", Member(result, "HttpValidationProblemDetails", "errors"));
+        Assert.Equal("", Member(without, "HttpValidationProblemDetails", "errors"));
+        // The arm stays as it is.
+        var operation = result.Model.Rest.Single().Operations.Single().Name;
+        Assert.Equal(type, Arm(result, operation, 400));
+        Assert.Equal(Arm(without, operation, 400), Arm(result, operation, 400));
+        var message = Assert.Single(result.Diagnostics, d => d.Code == "SW2037").Message;
+        Assert.Equal($"Kiosk.{operation}", Assert.Single(Subjects(result)));
+        Assert.StartsWith($"The action may answer {type} through the problem writer", message, StringComparison.Ordinal);
+        Assert.Contains("the extensions arrive, errors do not. ", message, StringComparison.Ordinal);
+        Assert.Empty(Subjects(without));
     }
 
     [Fact]
