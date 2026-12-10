@@ -89,7 +89,7 @@ An operation is anonymous when nothing requires authorization for it: no `[Autho
 - **One call at a time.** Requests that are answered with 401 while a call of `onUnauthorized` runs wait for that call; it is not started a second time. A token is renewed once, however many requests were on their way. The call gets the context of the request whose 401 started it.
 - **A call's outcome is that of every request that was sent before it finished,** also of one whose 401 arrives later. Only a request that was sent after the call finished can start a new one.
   - **`true`:** the request is sent once more. `headers` is asked again, so it has the new token.
-  - **`false`:** the caller gets the 401 as it is, as the `{ status: 401 }` arm of the result. Three requests on their way when the session ends are one call, not three.
+  - **`false`:** the caller gets the 401 as it is, as the `{ status: 401 }` arm of the result. Three requests on their way when the session ends are one call, not three. Return it also where no session is known yet: with a cookie session, the 401 of a "who am I" operation that requires authorization reaches `onUnauthorized` too, and means "not signed in" ([Who is signed in](../guides/authentication.md#who-is-signed-in)).
   - **`handled`:** as `false`, and the 401 is [marked as handled](#handled-responses): the caller gets `{ status: 401, handled: true }`. Every request the outcome is shared with is marked, so the late 401s of a page that ended its session are silent too. `handled` is a constant of the entry point and of `runtime/http-adapter.ts`: the string `"handled"`, which works as well, except as the only result of an `async` function, where TypeScript reads it as a `string`.
   - **A throw:** the request fails with that error, and nothing is repeated. Return `false` for "the session is over", and throw only for what the caller should see as a failure.
 - **Each request is repeated at most once.** If the answer is 401 again, the caller gets it, and `onUnauthorized` is not called for it.
@@ -137,6 +137,30 @@ export function createReloadingClient(baseUrl: string, store: SessionStore, relo
 
 - **It is called for every response the adapter hands to the client:** a 2xx, any error status, the 401 of an [anonymous operation](#anonymous-operations). After `onUnauthorized`: for a repeated request it gets the response of the repetition, with the headers that went out with it; a 401 that `onUnauthorized` marked arrives marked, and `isHandled(response)` says so.
 - **Once per response.** Its calls are not shared, as those of `onUnauthorized` are: a 409 is no session event that ends once. A reaction that must happen once (loading the page again) guards itself, as `reloading` does above.
+- **A request started from `onResponse` runs through `onResponse` as well,** as every request of the adapter does, also one started by a reaction of the hook. Its context has that request's own `operation`. A reaction that sends a request which can get the same answer starts itself again: a 403 that triggers a status check, which is answered with 403 itself, triggers another check, and so on while the 403s last. Skip the request of the reaction by its `operation`, or guard the reaction with a flag:
+
+  <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#on-response-nested -->
+  ```ts
+  export function createForbiddenClient(baseUrl: string, store: SessionStore, showForbidden: (status: ServiceStatus | undefined) => void): NotebookClient {
+      const client: NotebookClient = createNotebookClient({
+          baseUrl,
+          accessTokenFactory: () => store.current?.accessToken,
+          onResponse: async ({ response, operation }) => {
+              if (response.status !== 403) return;
+              // The status check below runs through this function too, and can be answered with 403
+              // itself: that one is its caller's, or every check would start another.
+              if (operation.controller === "status" && operation.action === "get") return;
+              // A throw here (a network error) would fail the request that got the 403.
+              const status = await client.rest.status.get().catch(() => undefined);
+              showForbidden(status && !status.unexpected && status.status === 200 ? status.body : undefined);
+              return handled;
+          },
+      });
+      return client;
+  }
+  ```
+
+  Awaited as here, the first response waits for the check, and the check's own 403 reaches the code that started it as its arm. An error the hook throws fails the request it was called for, so a check that fails with a network error would fail the first request too: the example catches it.
 - **`handled`** marks the response: the caller gets its arm with `handled: true`, its typed body included, and `ok()` throws an `ApiError` for which `isHandled` is `true`. A marked 2xx is still a success: `ok()` gives its body. Anything else hands the response on as it is. An `async` function whose only result is `"handled"` writes it `"handled" as const`.
 - **A throw fails the request** with that error, and the response is let go. An abort of the request's signal ends the wait with the abort's reason; the function itself runs on.
 - **Read the body from `response.clone()`,** and only where the decision needs it. The response itself is the caller's. A clone of a download buffers the file, so decide on the status and the headers there; never read a `text/event-stream` to its end.

@@ -186,6 +186,7 @@ export function createReloadingClient(baseUrl: string, store: SessionStore, relo
 - **The caller still gets its arm,** with `handled: true`: `if (result.handled) return;`. `ok()` throws an `ApiError` for which `isHandled(error)` is `true`; TanStack Query skips it with the [`QueryCache` of your `QueryClient`](tanstack-query.md#handled-errors).
 - **It is called once per response,** so three calls that get the 409 at once are three calls of the function: guard a reaction that must happen once, as `reloading` does.
 - **The body is read from a clone,** and only for the status it is about; the response itself is the caller's. The details are in [Every response](../reference/http-adapter.md#every-response).
+- **A request the hook starts runs through it as well,** and can start the same reaction again; skip it by its `operation` ([Every response](../reference/http-adapter.md#every-response)).
 
 ## .NET
 
@@ -286,12 +287,19 @@ In TypeScript, Vue and React, `headers` gets the request it is asked for, so it 
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#csrf-header -->
 ```ts
-export function createCookieSessionClient(baseUrl: string): NotebookClient {
+export function createCookieSessionClient(baseUrl: string, page: PageSession, sessionEnded: () => void): NotebookClient {
     return createNotebookClient({
         baseUrl,
         credentials: "include",             // the session cookie, also to another origin
         // Asked for every request, with that request: the header goes with the writing methods only.
         headers: (request) => (["GET", "HEAD", "OPTIONS"].includes(request.method) ? {} : { "X-CSRF-Protection": "1" }),
+        // The page cannot read the cookie: what it knows of a session is its own flag.
+        onUnauthorized: () => {
+            if (!page.signedIn) return false;   // no session known: the caller gets the 401 arm
+            page.signedIn = false;
+            sessionEnded();                     // e.g. go to the sign-in page
+            return handled;
+        },
     });
 }
 ```
@@ -299,6 +307,36 @@ export function createCookieSessionClient(baseUrl: string): NotebookClient {
 - **The method is upper-case,** as the generated clients write it: `"GET"`, `"HEAD"`, `"OPTIONS"`, `"POST"`, `"PUT"`, `"PATCH"`, `"DELETE"`.
 - **The request is the one the client built:** its `operation` (`controller`, `action`, `anonymous`), `method`, `path`, `query`, `body` and the headers the client sets itself, without those of `headers`. It is a copy: changing its headers or its query changes nothing that is sent. Its body is the one that is sent, a `FormData` too: read it, do not change it. What `headers` returns is added to the request, and a header the client sets itself still wins over one of the same name.
 - **Asked for every request,** also for the one that is sent once more after `onUnauthorized` resolved to `true`, a form upload and a download included. A function you pass in without the parameter, `headers: () => …`, works as before. Code that calls the option itself, such as a wrapper around the options, passes the request on: `headers: async (request) => ({ ...(await options.headers?.(request)), "X-Tenant": tenant })`.
+
+### Who is signed in
+
+With a cookie session the page has no token to look at. It learns whether a session exists from the first answer of an operation such as "who am I", here `account.get`. That operation requires authorization, so its 401, "not signed in", reaches `onUnauthorized` like the 401 of an ended session. Decide there by what the page knows: the example above returns `false` while no session is known, and the 401 reaches the caller as its arm:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#cookie-who-am-i -->
+```ts
+/** What the page knows of its session. */
+export interface PageSession {
+    signedIn: boolean;
+}
+
+/** Asked when the page starts: account.get requires authorization, so its 401 means "not signed in". */
+export async function whoAmI(client: NotebookClient, page: PageSession): Promise<Account | undefined> {
+    const account = await client.rest.account.get();
+    if (!account.unexpected && account.status === 401) {
+        page.signedIn = false;              // not signed in: onUnauthorized returned false, so it is this arm
+        return undefined;
+    }
+    // Another answer (a 500) says nothing about the session: the flag stays as it is.
+    if (account.unexpected || account.status !== 200) throw new Error(`Who am I: HTTP ${account.status}`);
+    page.signedIn = true;
+    return account.body;
+}
+```
+
+- **`false` while no session is known.** The caller gets the `{ status: 401 }` arm as it is, without `handled`, and decides what to show. A hook that sent every 401 to the sign-in page would do so on every start of the page, the sign-in page included.
+- **Once a session is known,** a 401 means that it has ended: the hook clears the flag, goes to the sign-in page, and marks the 401 as [handled](../reference/http-adapter.md#handled-responses), as with a token.
+- **The flag is the page's own.** Set it from the answer of "who am I", and after a sign-in. A page cannot read an `HttpOnly` cookie.
+- **Only a 401 means "not signed in".** Another answer, a 500 or a network error, says nothing about the session: leave the flag as it is, and show the error.
 
 ### The hubs under the rule
 

@@ -151,6 +151,24 @@ public sealed class DocsExamplesTests
             }
             await next(context);
         });
+        // For the example of a request started from onResponse (#391): between /test/forbid and
+        // /test/allow every request is answered with 403, the status check too.
+        var forbidden = new[] { false };
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path == "/test/forbid" || context.Request.Path == "/test/allow")
+            {
+                forbidden[0] = context.Request.Path == "/test/forbid";
+                context.Response.StatusCode = StatusCodes.Status204NoContent;
+                return;
+            }
+            if (forbidden[0])
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            await next(context);
+        });
         rule?.Invoke(app);
         Reporting.Startup.UseErrors(app);
         Notebook.Startup.UseBackend(app);

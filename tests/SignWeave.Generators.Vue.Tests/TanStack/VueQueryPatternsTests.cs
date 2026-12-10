@@ -11,7 +11,8 @@ namespace SignWeave.Generators.Vue.Tests.TanStack;
 /// run in Node with Vue's reactivity, the generated plugin and composables, vue-query's plugin and a
 /// stubbed <c>fetch</c>: showing a query's error, a form filled from a query, and a save that loads
 /// the data again before it navigates. #384: the error of a reload after the form is filled, and a
-/// list with parameters before a navigation.
+/// list with parameters before a navigation. #391: what a mutation keeps, and writing a mutation's
+/// answer into a query.
 /// </summary>
 public sealed class VueQueryPatternsTests
 {
@@ -47,6 +48,17 @@ public sealed class VueQueryPatternsTests
             [HttpGet] public ActionResult<Kiosk[]> List(int page = 1, int pageSize = 20, string? search = null) => new Kiosk[0];
             [HttpGet("filtered")] public ActionResult<Kiosk[]> Filtered([FromQuery] KioskFilter filter, int page = 1) => new Kiosk[0];
             [HttpPut("{id}")] public ActionResult<Kiosk> Update(int id, Kiosk body) => body;
+        }
+
+        public record VaultUnlock(string passphrase);
+
+        public record VaultKey(string key);
+
+        // #391: a mutation that sends a secret.
+        [ApiController, Route("vaults")]
+        public class VaultsController : ControllerBase
+        {
+            [HttpPost("{id}/unlock")] public ActionResult<VaultKey> Unlock(int id, VaultUnlock body) => new VaultKey("");
         }
         """;
 
@@ -128,6 +140,57 @@ public sealed class VueQueryPatternsTests
                 "fewer members of the object: navigate after PUT /kiosks/1,GET /kiosks/filtered?name=Tide&open=true&page=1",
                 // Reloading every cached page: one that fails holds the mutation through its retries.
                 "everything: navigate after 4 requests of the failing page, 7 in all",
+                // #391: a mutation keeps variables and data in its result and in the mutation cache
+                // while a component observes it, past its gcTime; the gcTime counts from the unmount.
+                "kept while observed: result {\"id\":1,\"body\":{\"passphrase\":\"Beacon\"}} {\"key\":\"K-Beacon\"}; cache {\"id\":1,\"body\":{\"passphrase\":\"Beacon\"}} {\"key\":\"K-Beacon\"} gcTime 20",
+                "unmounted: cache at once 1, after its gcTime 0",
+                // The default gcTime is 5 minutes.
+                "default: cache {\"id\":1,\"body\":{\"passphrase\":\"Signal\"}} {\"key\":\"K-Signal\"} gcTime 300000",
+                // reset() alone empties the result; the cache keeps both for the gcTime.
+                "reset only: result undefined; cache {\"id\":1,\"body\":{\"passphrase\":\"Signal\"}} {\"key\":\"K-Signal\"} gcTime 300000",
+                // gcTime 0 and reset() in mutate's onSettled: nothing is kept.
+                // gcTime 0 without reset(): kept while observed, until the next mutate starts.
+                "gcTime 0 only: observed {\"id\":1,\"body\":{\"passphrase\":\"Crate\"}} {\"key\":\"K-Crate\"} gcTime 0; after the next mutate {\"id\":1,\"body\":{\"passphrase\":\"Jetty\"}} {\"key\":\"K-Jetty\"} gcTime 0",
+                "forget: shown K-Tide; result idle undefined undefined; cache nothing",
+                // Left before the answer, mutate's callbacks do not run; gcTime 0 drops it all the same.
+                "forget, left before the answer: shown K-Tide; cache nothing",
+                "mutateAsync, reset in finally: K-Dock; result undefined; cache nothing",
+                // useMutation's callbacks run before mutate's.
+                "reset in useMutation none: useMutation onSuccess > useMutation onSettled > mutate onSuccess > mutate onSettled; status success",
+                // A reset() in useMutation's callbacks detaches the observer: mutate's callbacks do not
+                // run. mutateAsync still resolves.
+                "reset in useMutation onSuccess: useMutation onSuccess > useMutation onSettled; status idle",
+                "mutateAsync resolves K-Pier",
+                "reset in useMutation onSettled: useMutation onSuccess > useMutation onSettled; status idle",
+                "mutateAsync resolves K-Pier",
+                // #391: writing an answer into a query. useMutation's onSuccess runs after the page is
+                // left, mutate's does not; a plain setQueryData creates a query with the default gcTime.
+                "left, plain setQueryData: mutate onSuccess false; {\"id\":1,\"name\":\"Signal\",\"brightness\":3} gcTime 300000 invalidated false",
+                // Writing only into a query that exists creates none.
+                "left, written into an existing query only: no query",
+                // A reload under way that read the lantern before the mutation overwrites the answer.
+                "order A, plain write: {\"id\":1,\"name\":\"Beacon\",\"brightness\":5} invalidated false; GETs sent after the answer 0",
+                "order A, cancel and write: {\"id\":1,\"name\":\"Tide\",\"brightness\":5} invalidated false; GETs sent after the answer 0",
+                // cancelQueries puts the query back to its state before the reload, still invalidated;
+                // setQueryData then clears the mark, and nothing loads.
+                "after cancelQueries: {\"id\":1,\"name\":\"Beacon\",\"brightness\":3} idle invalidated true",
+                // Where the reload has read another write after the mutation, the answer lacks it: cancel
+                // and write, or waiting for the reload and writing, keep the answer, and nothing loads.
+                "order B, cancel and write: {\"id\":1,\"name\":\"Tide\",\"brightness\":3} invalidated false; GETs sent after the answer 0",
+                "order B, wait for the reload and write: {\"id\":1,\"name\":\"Tide\",\"brightness\":3} invalidated false; GETs sent after the answer 0",
+                // Cancel, write and invalidate: right in both orders, with one GET where the query is
+                // observed; one that is not stays marked stale.
+                "order A, the example: {\"id\":1,\"name\":\"Tide\",\"brightness\":5} invalidated false; GETs sent after the answer 1",
+                "order B, the example: {\"id\":1,\"name\":\"Tide\",\"brightness\":5} invalidated false; GETs sent after the answer 1",
+                "order A, not observed, the example: {\"id\":1,\"name\":\"Tide\",\"brightness\":5} invalidated true; GETs sent after the answer 0",
+                "order B, not observed, the example: {\"id\":1,\"name\":\"Tide\",\"brightness\":3} invalidated true; GETs sent after the answer 0",
+                // cancelQueries ends the reload for whoever waits on it: fetchQuery, ensureQueryData and
+                // refetchQueries resolve with the old data, before the new reload.
+                "waiting on the reload: {\"id\":1,\"name\":\"Beacon\",\"brightness\":3}, {\"id\":1,\"name\":\"Beacon\",\"brightness\":3}, {\"id\":1,\"name\":\"Beacon\",\"brightness\":3}; then {\"id\":1,\"name\":\"Tide\",\"brightness\":5} gcTime 300000 invalidated false",
+                // invalidateQueries does not load a query with enabled false or staleTime "static": it
+                // keeps the answer, marked invalidated.
+                "enabled false: {\"id\":1,\"name\":\"Tide\",\"brightness\":3} gcTime 300000 invalidated true; GETs 0",
+                "static: {\"id\":1,\"name\":\"Tide\",\"brightness\":3} gcTime 300000 invalidated true; GETs 0",
             ];
         Assert.Equal(string.Join("\n", expected), string.Join("\n", output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)));
     }
@@ -137,7 +200,7 @@ public sealed class VueQueryPatternsTests
         import { createApp, effectScope, reactive, ref, watch, type App } from "vue";
         import { createHarborClient, handled, isHandled, useHarborQueries } from "./client";
         import { HarborClientPlugin } from "./composables/useHarborClient";
-        import type { Lantern } from "./schema";
+        import type { Lantern, VaultKey } from "./schema";
 
         // The server: lanterns a test changes, and the requests it has answered.
         const lanterns = new Map<number, Lantern>([[1, { id: 1, name: "Beacon", brightness: 3 }]]);
@@ -147,10 +210,26 @@ public sealed class VueQueryPatternsTests
         let failingSearch: string | null = "none";
         // Requests sent, counted when they start.
         let started = 0;
+        // #391: a test holds the answer of the next GET or PUT of one lantern. It is the lantern as
+        // it was when the request arrived (a PUT writes it then), and is sent when the hold ends.
+        const holds: { GET?: Promise<void>; PUT?: Promise<void> } = {};
+        // GETs sent, counted when they start.
+        let gets = 0;
         globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
             const url = new URL(String(input));
             const method = init?.method ?? "GET";
             started++;
+            if (method === "GET") gets++;
+            const hold = holds[method as "GET" | "PUT"];
+            if (hold !== undefined && /^\/lanterns\/\d+$/.test(url.pathname)) {
+                delete holds[method as "GET" | "PUT"];
+                const id = Number(url.pathname.split("/")[2]);
+                if (method === "PUT") lanterns.set(id, { id, ...(JSON.parse(String(init?.body)) as { name: string; brightness: number }) });
+                const answer = { ...lanterns.get(id)! };
+                await hold;
+                requests.push(method + " " + url.pathname);
+                return new Response(JSON.stringify(answer), { status: 200, headers: { "Content-Type": "application/json" } });
+            }
             await new Promise((resolve) => setTimeout(resolve, 5));
             // Logged when it is answered.
             requests.push(method + " " + url.pathname + url.search);
@@ -160,6 +239,7 @@ public sealed class VueQueryPatternsTests
                 if (url.searchParams.get("search") === failingSearch) return json(500, { title: "down" });
                 return json(200, [{ id: 1, name: "Kiosk" + url.search }]);
             }
+            if (url.pathname.startsWith("/vaults")) return json(200, { key: "K-" + (JSON.parse(String(init?.body)) as { passphrase: string }).passphrase });
             if (status !== 200) return json(status, { title: "no" });
             const id = Number(url.pathname.split("/")[2]);
             if (method === "PUT") {
@@ -332,6 +412,98 @@ public sealed class VueQueryPatternsTests
                 onSuccess: () => { void queryClient.invalidateQueries({ queryKey: q.lanterns.keys.all() }); },
             });
             return { submit: () => save.mutate({ id: props.id, body: { ...form } }, { onSuccess: () => router.push("/lanterns") }) };
+        }
+
+        // #391: a form that sends a secret, and forgets it once the answer is handled.
+        function vaultForm(showKey: (key: VaultKey) => void) {
+            const q = useHarborQueries();
+            // docs:begin tanstack-vue-forget
+            const unlock = useMutation({
+                ...q.vaults.mutations.unlock(),
+                // Out of the mutation cache as soon as no component observes the mutation.
+                gcTime: 0,
+            });
+
+            function submit(passphrase: string): void {
+                unlock.mutate({ id: 1, body: { passphrase } }, {
+                    onSuccess: (key) => showKey(key),
+                    // The answer is handled: the result of useMutation forgets variables and data,
+                    // and the mutation leaves the cache.
+                    onSettled: () => unlock.reset(),
+                });
+            }
+            // docs:end tanstack-vue-forget
+            return { unlock, submit };
+        }
+
+        // The same with mutateAsync.
+        function vaultFormAsync() {
+            const q = useHarborQueries();
+            const unlock = useMutation({ ...q.vaults.mutations.unlock(), gcTime: 0 });
+            async function submit(passphrase: string): Promise<VaultKey> {
+                try {
+                    return await unlock.mutateAsync({ id: 1, body: { passphrase } });
+                } finally {
+                    unlock.reset();
+                }
+            }
+            return { unlock, submit };
+        }
+
+        // The order of the callbacks, and a reset() in those of useMutation.
+        function vaultCallbacks(log: string[], resetIn: "none" | "onSuccess" | "onSettled") {
+            const q = useHarborQueries();
+            const unlock = useMutation({
+                ...q.vaults.mutations.unlock(),
+                gcTime: 0,
+                onSuccess: () => { log.push("useMutation onSuccess"); if (resetIn === "onSuccess") unlock.reset(); },
+                onSettled: () => { log.push("useMutation onSettled"); if (resetIn === "onSettled") unlock.reset(); },
+            });
+            const submit = () => unlock.mutate({ id: 1, body: { passphrase: "Tide" } }, {
+                onSuccess: () => log.push("mutate onSuccess"),
+                onSettled: () => log.push("mutate onSettled"),
+            });
+            return { unlock, submit };
+        }
+
+        // #391: a page that shows a lantern, with a query that does not outlive it.
+        function lanternView(props: { id: number }) {
+            const q = useHarborQueries();
+            return useQuery(() => ({ ...q.lanterns.queries.get(props.id), gcTime: 0 }));
+        }
+
+        // A mutation that returns the new version of the lantern, written into its query.
+        function lanternWriter() {
+            const q = useHarborQueries();
+            const queryClient = useQueryClient();
+            // docs:begin tanstack-vue-write-answer
+            const save = useMutation({
+                ...q.lanterns.mutations.update(),
+                // Here and not in mutate's options: this runs also when the page has been left.
+                onSuccess: async (lantern) => {
+                    const { queryKey } = q.lanterns.queries.get(lantern.id);
+                    // A reload of the lantern under way would overwrite the answer when it arrives.
+                    await queryClient.cancelQueries({ queryKey });
+                    // Only into a query that exists: undefined writes nothing and creates no query.
+                    queryClient.setQueryData(queryKey, (current) => (current === undefined ? undefined : lantern));
+                    // The cancelled reload was due, and the answer may lack another write: load it
+                    // again where a component shows it, mark it stale elsewhere.
+                    await queryClient.invalidateQueries({ queryKey });
+                },
+            });
+            // docs:end tanstack-vue-write-answer
+            return save;
+        }
+
+        // The same with a write of its own: a plain setQueryData, cancel and write, or wait for a
+        // reload under way and write.
+        function lanternWriterWith(write: (queryClient: QueryClient, queryKey: readonly unknown[], lantern: Lantern) => Promise<void>) {
+            const q = useHarborQueries();
+            const queryClient = useQueryClient();
+            return useMutation({
+                ...q.lanterns.mutations.update(),
+                onSuccess: (lantern) => write(queryClient, q.lanterns.queries.get(lantern.id).queryKey, lantern),
+            });
         }
 
         // Type checks only: a query has no onError in TanStack Query 5.
@@ -591,6 +763,212 @@ public sealed class VueQueryPatternsTests
             await idle();
             everything.unmount();
             failingSearch = "none";
+
+            // #391: what a mutation keeps. Its key, to find it in the mutation cache.
+            const vq = app.runWithContext(() => useHarborQueries()).vaults;
+            const kept = () => queryClient.getMutationCache().findAll({ mutationKey: vq.mutations.unlock().mutationKey });
+            const describeKept = () => kept().map((mutation) => JSON.stringify(mutation.state.variables) + " " + JSON.stringify(mutation.state.data) + " gcTime " + mutation.gcTime).join(", ") || "nothing";
+            // Without gcTime and reset(): while the component observes the mutation, it keeps both in
+            // its result and in the cache, longer than its gcTime; that counts from the unmount.
+            const plain = mount(app, () => useMutation({ ...vq.mutations.unlock(), gcTime: 20 }));
+            await plain.result.mutateAsync({ id: 1, body: { passphrase: "Beacon" } });
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            console.log("kept while observed: result " + JSON.stringify(plain.result.variables.value) + " " + JSON.stringify(plain.result.data.value) + "; cache " + describeKept());
+            plain.unmount();
+            const atUnmount = kept().length;
+            await new Promise((resolve) => setTimeout(resolve, 40));
+            console.log("unmounted: cache at once " + atUnmount + ", after its gcTime " + kept().length);
+            const defaults = mount(app, () => useMutation(vq.mutations.unlock()));
+            await defaults.result.mutateAsync({ id: 1, body: { passphrase: "Signal" } });
+            console.log("default: cache " + describeKept());
+            // reset() without gcTime 0: the result forgets, the cache keeps them for the gcTime.
+            defaults.result.reset();
+            console.log("reset only: result " + JSON.stringify(defaults.result.variables.value) + "; cache " + describeKept());
+            defaults.unmount();
+            queryClient.getMutationCache().clear();
+            // gcTime 0 without reset(): kept while observed, until the next mutate starts.
+            const zero = mount(app, () => useMutation({ ...vq.mutations.unlock(), gcTime: 0 }));
+            await zero.result.mutateAsync({ id: 1, body: { passphrase: "Crate" } });
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            const zeroBefore = describeKept();
+            await zero.result.mutateAsync({ id: 1, body: { passphrase: "Jetty" } });
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            console.log("gcTime 0 only: observed " + zeroBefore + "; after the next mutate " + describeKept());
+            zero.unmount();
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            queryClient.getMutationCache().clear();
+            // gcTime 0 and reset() in mutate's onSettled.
+            const shownKeys: string[] = [];
+            const vault = mount(app, () => vaultForm((key) => shownKeys.push(key.key)));
+            vault.result.submit("Tide");
+            await until(() => shownKeys.length === 1 && vault.result.unlock.status.value === "idle");
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            console.log("forget: shown " + shownKeys.join() + "; result " + vault.result.unlock.status.value + " " + JSON.stringify(vault.result.unlock.variables.value) + " " + JSON.stringify(vault.result.unlock.data.value) + "; cache " + describeKept());
+            // Left before the answer: mutate's onSettled does not run, and gcTime 0 drops it all the same.
+            vault.result.submit("Quay");
+            vault.unmount();
+            await idle();
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            console.log("forget, left before the answer: shown " + shownKeys.join() + "; cache " + describeKept());
+            const vaultAsync = mount(app, () => vaultFormAsync());
+            const key = await vaultAsync.result.submit("Dock");
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            console.log("mutateAsync, reset in finally: " + key.key + "; result " + JSON.stringify(vaultAsync.result.unlock.variables.value) + "; cache " + describeKept());
+            vaultAsync.unmount();
+            // The order of the callbacks, and reset() in those of useMutation.
+            for (const resetIn of ["none", "onSuccess", "onSettled"] as const) {
+                const log: string[] = [];
+                const callbacks = mount(app, () => vaultCallbacks(log, resetIn));
+                callbacks.result.submit();
+                await idle();
+                await new Promise((resolve) => setTimeout(resolve, 5));
+                console.log("reset in useMutation " + resetIn + ": " + log.join(" > ") + "; status " + callbacks.result.unlock.status.value);
+                if (resetIn !== "none") {
+                    const answer = await callbacks.result.unlock.mutateAsync({ id: 1, body: { passphrase: "Pier" } });
+                    console.log("  mutateAsync resolves " + answer.key);
+                }
+                callbacks.unmount();
+            }
+            queryClient.getMutationCache().clear();
+
+            // #391: writing an answer into a query. A page with a query that does not outlive it.
+            lanterns.set(1, { id: 1, name: "Beacon", brightness: 3 });
+            const lq = app.runWithContext(() => useHarborQueries()).lanterns;
+            const lanternKey = lq.queries.get(1).queryKey;
+            const cached = () => {
+                const query = queryClient.getQueryCache().find({ queryKey: lanternKey, exact: true });
+                return query === undefined ? "no query" : JSON.stringify(query.state.data) + " gcTime " + query.gcTime + " invalidated " + query.state.isInvalidated;
+            };
+            queryClient.removeQueries({ queryKey: lq.keys.all() });
+            // The page is left before the answer: useMutation's onSuccess runs, mutate's does not.
+            let wroteBy = "";
+            const plainWriter = mount(app, () => lanternWriterWith(async (client, queryKey, lantern) => { client.setQueryData(queryKey, lantern); }));
+            const view = mount(app, () => lanternView({ id: 1 }));
+            await until(() => view.result.data.value !== undefined);
+            plainWriter.result.mutate({ id: 1, body: { name: "Signal", brightness: 3 } }, { onSuccess: () => { wroteBy = "mutate"; } });
+            view.unmount();
+            plainWriter.unmount();
+            await idle();
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            console.log("left, plain setQueryData: mutate onSuccess " + (wroteBy !== "") + "; " + cached());
+            queryClient.removeQueries({ queryKey: lq.keys.all() });
+            const writer = mount(app, () => lanternWriter());
+            const view2 = mount(app, () => lanternView({ id: 1 }));
+            await until(() => view2.result.data.value !== undefined);
+            writer.result.mutate({ id: 1, body: { name: "Tide", brightness: 3 } });
+            view2.unmount();
+            await idle();
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            console.log("left, written into an existing query only: " + cached());
+            writer.unmount();
+
+            // A reload under way. Order A: it reads the lantern before the mutation writes it.
+            // Order B: the mutation writes first, another write follows, and the reload reads both.
+            const race = async (name: string, order: "A" | "B", observed: boolean, save: () => { mutate: (variables: { id: number; body: { name: string; brightness: number } }) => void }) => {
+                queryClient.removeQueries({ queryKey: lq.keys.all() });
+                lanterns.set(1, { id: 1, name: "Beacon", brightness: 3 });
+                const page = mount(app, () => useQuery(() => lq.queries.get(1)));
+                await until(() => page.result.data.value !== undefined && !page.result.isFetching.value);
+                if (!observed) page.unmount();
+                const editor = mount(app, save);
+                let releaseGet = () => {};
+                let releasePut = () => {};
+                if (order === "A") {
+                    holds.GET = new Promise<void>((resolve) => { releaseGet = resolve; });
+                    lanterns.set(1, { id: 1, name: "Beacon", brightness: 5 });
+                    void queryClient.invalidateQueries({ queryKey: lq.keys.all(), refetchType: "all" });
+                    await until(() => holds.GET === undefined);
+                    requests.length = 0;
+                    gets = 0;
+                    editor.result.mutate({ id: 1, body: { name: "Tide", brightness: 5 } });
+                    await until(() => requests.length > 0);
+                } else {
+                    holds.PUT = new Promise<void>((resolve) => { releasePut = resolve; });
+                    editor.result.mutate({ id: 1, body: { name: "Tide", brightness: 3 } });
+                    await until(() => holds.PUT === undefined);
+                    lanterns.set(1, { id: 1, name: "Tide", brightness: 5 });
+                    holds.GET = new Promise<void>((resolve) => { releaseGet = resolve; });
+                    void queryClient.invalidateQueries({ queryKey: lq.keys.all(), refetchType: "all" });
+                    await until(() => holds.GET === undefined);
+                    requests.length = 0;
+                    gets = 0;
+                    releasePut();
+                    await until(() => requests.length > 0);
+                }
+                // The answer has arrived; the reload under way is answered a moment later.
+                await new Promise((resolve) => setTimeout(resolve, 20));
+                releaseGet();
+                await idle();
+                await new Promise((resolve) => setTimeout(resolve, 20));
+                const query = queryClient.getQueryCache().find({ queryKey: lanternKey, exact: true })!;
+                console.log("order " + order + (observed ? "" : ", not observed") + ", " + name + ": " + JSON.stringify(query.state.data) + " invalidated " + query.state.isInvalidated + "; GETs sent after the answer " + gets);
+                editor.unmount();
+                if (observed) page.unmount();
+            };
+            const writing = (write: (client: QueryClient, queryKey: readonly unknown[], lantern: Lantern) => Promise<void>) => () => lanternWriterWith(write);
+            const plainWrite = writing(async (client, queryKey, lantern) => { client.setQueryData(queryKey, (current: Lantern | undefined) => (current === undefined ? undefined : lantern)); });
+            let afterCancel = "";
+            const cancelWrite = writing(async (client, queryKey, lantern) => {
+                await client.cancelQueries({ queryKey });
+                const state = client.getQueryState(queryKey)!;
+                afterCancel = JSON.stringify(state.data) + " " + state.fetchStatus + " invalidated " + state.isInvalidated;
+                client.setQueryData(queryKey, (current: Lantern | undefined) => (current === undefined ? undefined : lantern));
+            });
+            const waitWrite = writing(async (client, queryKey, lantern) => {
+                await client.refetchQueries({ queryKey, fetchStatus: "fetching" }, { cancelRefetch: false });
+                client.setQueryData(queryKey, (current: Lantern | undefined) => (current === undefined ? undefined : lantern));
+            });
+            await race("plain write", "A", true, plainWrite);
+            await race("cancel and write", "A", true, cancelWrite);
+            console.log("  after cancelQueries: " + afterCancel);
+            await race("cancel and write", "B", true, cancelWrite);
+            await race("wait for the reload and write", "B", true, waitWrite);
+            await race("the example", "A", true, () => lanternWriter());
+            await race("the example", "B", true, () => lanternWriter());
+            await race("the example", "A", false, () => lanternWriter());
+            await race("the example", "B", false, () => lanternWriter());
+
+            // Who waits on the cancelled reload gets the old data, before the new reload.
+            queryClient.removeQueries({ queryKey: lq.keys.all() });
+            lanterns.set(1, { id: 1, name: "Beacon", brightness: 3 });
+            const showing = mount(app, () => useQuery(() => lq.queries.get(1)));
+            await until(() => showing.result.data.value !== undefined && !showing.result.isFetching.value);
+            const waiter = mount(app, () => lanternWriter());
+            let releaseWaited = () => {};
+            holds.GET = new Promise<void>((resolve) => { releaseWaited = resolve; });
+            lanterns.set(1, { id: 1, name: "Beacon", brightness: 5 });
+            void queryClient.invalidateQueries({ queryKey: lq.keys.all() });
+            await until(() => holds.GET === undefined);
+            const waiting = [
+                queryClient.fetchQuery(lq.queries.get(1)),
+                queryClient.ensureQueryData(lq.queries.get(1)),
+                queryClient.refetchQueries({ queryKey: lanternKey }, { cancelRefetch: false }).then(() => queryClient.getQueryData(lanternKey)),
+            ].map((promise) => promise.then((data) => JSON.stringify(data), (error: unknown) => "failed " + String(error)));
+            waiter.result.mutate({ id: 1, body: { name: "Tide", brightness: 5 } });
+            const waited = await Promise.all(waiting);
+            releaseWaited();
+            await idle();
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            console.log("waiting on the reload: " + waited.join(", ") + "; then " + cached());
+            waiter.unmount();
+            showing.unmount();
+
+            // A query that invalidateQueries does not load: enabled false, or staleTime "static".
+            for (const [name, extra] of [["enabled false", { enabled: false }], ["static", { staleTime: "static" as const }]] as const) {
+                queryClient.removeQueries({ queryKey: lq.keys.all() });
+                lanterns.set(1, { id: 1, name: "Beacon", brightness: 3 });
+                await queryClient.prefetchQuery(lq.queries.get(1));
+                const keptView = mount(app, () => useQuery(() => ({ ...lq.queries.get(1), ...extra })));
+                const keptWriter = mount(app, () => lanternWriter());
+                lanterns.set(1, { id: 1, name: "Beacon", brightness: 5 });
+                gets = 0;
+                keptWriter.result.mutate({ id: 1, body: { name: "Tide", brightness: 3 } });
+                await idle();
+                await new Promise((resolve) => setTimeout(resolve, 20));
+                console.log(name + ": " + cached() + "; GETs " + gets);
+                keptWriter.unmount();
+                keptView.unmount();
+            }
 
             queryClient.clear();
         }

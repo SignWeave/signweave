@@ -237,6 +237,7 @@ function submit(): void {
 - **`refetchQueries` reloads every query in the cache under the key,** observed or not, except one with `enabled: false`, one with `staleTime: "static"` and one that has never been fetched. A list that is no longer in the cache (TanStack drops a query 5 minutes after its last observer, `gcTime`) loads when its page mounts. `invalidateQueries({ queryKey: q.lanterns.keys.all(), refetchType: "all" })` also reloads every cached query of the controller, each lantern included; `refetchQueries` with the list's key reloads only the list.
 - **`mutate`'s `onSuccess` runs only while the component is mounted,** and only for the last call of `mutate`. For a step that must run in any case, use the `onSuccess` of `useMutation`, or `await save.mutateAsync(…)`.
 - `save.isPending` is `true` until the reload is done: disable the submit button with it.
+- **A `cancelQueries` on the same query ends the reload early.** Another mutation that [writes its answer into the query](#writing-an-answer-into-a-query) cancels it: the returned `refetchQueries` or `invalidateQueries` resolves with the old data, and the page navigates to it before the new reload is done.
 
 ### A list with parameters
 
@@ -262,6 +263,66 @@ const save = useMutation({
 - **The other pages are marked stale and not loaded** (`refetchType: "none"`). Each loads when the user opens it. With the default `staleTime` of 0 they are stale anyway; the invalidation matters where you set a `staleTime`.
 - **The invalidation comes first.** The reload clears the stale mark of the page it loads. The other way round, page 1 stays marked, and with a `staleTime` it loads again when the list page mounts.
 - **Reloading every cached page costs a request for each,** and the mutation stays pending until the last one has settled. A page that fails holds it through its retries: with the default `retry` of 3, four requests and about 7 seconds before the navigation.
+
+### What a mutation keeps
+
+A mutation keeps its `variables` and its answer (`data`), in the result of `useMutation` and in TanStack's mutation cache. While a component observes the mutation, both stay, also past its `gcTime`. The `gcTime` counts from the moment no component observes it any more, and is 5 minutes by default in a browser. A form that sends a password or personal data and stays on screen keeps them all that time. Here `Harbor` has a `VaultsController` as well, whose `unlock(id, body)` sends a passphrase. Drop the mutation from the cache with `gcTime: 0`, and call `reset()` once the answer is handled:
+
+<!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/VueQueryPatternsTests.cs#tanstack-vue-forget -->
+```ts
+const unlock = useMutation({
+    ...q.vaults.mutations.unlock(),
+    // Out of the mutation cache as soon as no component observes the mutation.
+    gcTime: 0,
+});
+
+function submit(passphrase: string): void {
+    unlock.mutate({ id: 1, body: { passphrase } }, {
+        onSuccess: (key) => showKey(key),
+        // The answer is handled: the result of useMutation forgets variables and data,
+        // and the mutation leaves the cache.
+        onSettled: () => unlock.reset(),
+    });
+}
+```
+
+- **Both are needed.** `reset()` alone empties the result of `useMutation`, but the mutation stays in the cache for its `gcTime`, with `variables` and `data`. `gcTime: 0` alone removes it only when the component is gone or the next `mutate` starts.
+- **With `mutateAsync`,** call `reset()` in `finally`: `try { return await unlock.mutateAsync(…); } finally { unlock.reset(); }`.
+- **Not in the callbacks of `useMutation`.** They run first: `onSuccess` and `onSettled` of `useMutation`, then `onSuccess` and `onSettled` of `mutate`. A `reset()` in the `onSuccess` or `onSettled` of `useMutation` detaches the component from the mutation, and the callbacks of `mutate` do not run at all. `mutateAsync` still resolves with the answer.
+- **When the page is left before the answer,** the callbacks of `mutate` do not run, so neither does `reset()`. With `gcTime: 0` the mutation leaves the cache all the same once it has settled.
+
+### Writing an answer into a query
+
+A mutation that returns the new version of an object can write it into the object's query, so that the page shows it without loading it again. Two things get in the way:
+
+- **A query that is not there.** The `onSuccess` of `useMutation` runs also after the page has been left; the one of `mutate` does not. `setQueryData` on a key that has no query creates one, with the `gcTime` of the `QueryClient`'s defaults (5 minutes in a browser unless you set another), not with that of the page. Data that the page kept no longer than itself (`gcTime: 0`) is in the cache again. Write with an updater that returns `undefined` where there is no data, `setQueryData(queryKey, (current) => (current === undefined ? undefined : lantern))`: it writes nothing then, and creates no query. Test for `undefined` itself: `current && lantern` would also write nothing where the cached data is `null`, `0`, `""` or `false`.
+- **A reload under way.** A reload of the same query that started before the answer arrived (an invalidation, a window focus) overwrites what was written when it resolves. If it read the object before the mutation wrote it, the page shows the old version.
+
+`cancelQueries` before the write stops that reload, but it is not enough on its own. The query goes back to its state before the reload: the old data, still marked invalidated, and `setQueryData` then clears the mark. The reload that was due does not happen. Where it had read another write that came after the mutation, the answer lacks that write, and the page keeps showing it without it. Waiting for the reload and writing afterwards (`refetchQueries` with `cancelRefetch: false`) leaves the same gap. Cancel, write, and invalidate again:
+
+<!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/VueQueryPatternsTests.cs#tanstack-vue-write-answer -->
+```ts
+const save = useMutation({
+    ...q.lanterns.mutations.update(),
+    // Here and not in mutate's options: this runs also when the page has been left.
+    onSuccess: async (lantern) => {
+        const { queryKey } = q.lanterns.queries.get(lantern.id);
+        // A reload of the lantern under way would overwrite the answer when it arrives.
+        await queryClient.cancelQueries({ queryKey });
+        // Only into a query that exists: undefined writes nothing and creates no query.
+        queryClient.setQueryData(queryKey, (current) => (current === undefined ? undefined : lantern));
+        // The cancelled reload was due, and the answer may lack another write: load it
+        // again where a component shows it, mark it stale elsewhere.
+        await queryClient.invalidateQueries({ queryKey });
+    },
+});
+```
+
+- **Right whichever came first.** The new reload starts after the answer, so it has the mutation and any write before it. Until it is done, the page shows the answer.
+- **Where a component shows the lantern, this costs one request** after every save. Where none does, the query is only marked stale, and loads when a page uses it next. A query with `enabled: false` or `staleTime: "static"` is not loaded by `invalidateQueries` either: it stays marked, sends no request, and a static one keeps the written answer without a later reload.
+- **Whoever waits on the cancelled reload gets the old data.** `cancelQueries` ends that reload for every caller: a `fetchQuery`, `ensureQueryData` or `refetchQueries` that waits on it resolves with the data from before the reload, not with the answer and not with the new reload. The cache has the right data after the new reload. A page that [reloads first, then navigates](#reload-first-then-navigate) with such a call while this mutation runs navigates to the old data.
+- **The typed key** comes from the query options, `q.lanterns.queries.get(id).queryKey`, so `current` and `lantern` are a `Lantern` ([Reading and writing the cache](#reading-and-writing-the-cache)).
+- Awaited, the reload keeps the mutation pending until it is done, as in [Reload first, then navigate](#reload-first-then-navigate).
 
 ## React
 
@@ -294,7 +355,7 @@ const cancelOrder = (id: string) => cancel.mutate({ id, body: { reason: "Custome
 - React has no getter: a component renders again when its props change, and the new key loads the new data.
 - `select` and other options can be spread next to the generated ones, `useQuery({ ...q.orders.queries.list(20), select })`. The type of `data` follows `select`.
 - `useSampleBackendQueries()` keeps the same object as long as the provided client stays the same, so it is safe in the dependencies of `useEffect` or `useMemo`.
-- What the Vue section says about [a query's error](#showing-a-querys-error) and about [reloading before navigating](#reload-first-then-navigate) is TanStack's behaviour, not Vue's, and holds in React as well: no `onError` on a query, `QueryCache.onError` or the rendered `error` with `!isHandled(error)`, and a returned reload (`invalidateQueries` for a list on the page, `refetchQueries` for one on another route) before the `onSuccess` of `mutate`. So does what it says about [a list with parameters](#a-list-with-parameters) and about the error of a reload after [a form is filled](#a-form-filled-from-a-query); in React the options are spread without a getter, `useQuery({ ...q.lanterns.queries.get(id), refetchOnWindowFocus: false })`.
+- What the Vue section says about [a query's error](#showing-a-querys-error) and about [reloading before navigating](#reload-first-then-navigate) is TanStack's behaviour, not Vue's, and holds in React as well: no `onError` on a query, `QueryCache.onError` or the rendered `error` with `!isHandled(error)`, and a returned reload (`invalidateQueries` for a list on the page, `refetchQueries` for one on another route) before the `onSuccess` of `mutate`. So does what it says about [a list with parameters](#a-list-with-parameters), about the error of a reload after [a form is filled](#a-form-filled-from-a-query), about [what a mutation keeps](#what-a-mutation-keeps) and about [writing an answer into a query](#writing-an-answer-into-a-query); in React the options are spread without a getter, `useQuery({ ...q.lanterns.queries.get(id), refetchOnWindowFocus: false })`.
 
 ## Keys in detail
 
@@ -323,7 +384,7 @@ const typed = queryClient.getQueryData(q.items.queries.get(1, null).queryKey); /
 const untyped = queryClient.getQueryData(q.items.keys.get(1, null));          // unknown
 ```
 
-Both name the same cache entry. Use `keys` for filters (`invalidateQueries`, `cancelQueries`), and `queries.….queryKey` where you read or write data.
+Both name the same cache entry. Use `keys` for filters (`invalidateQueries`, `cancelQueries`), and `queries.….queryKey` where you read or write data. For the answer of a mutation, see [Writing an answer into a query](#writing-an-answer-into-a-query).
 
 ## Retries
 
@@ -398,4 +459,4 @@ A key holds the backend's name, not its address and not the signed-in user. So T
 
 ## Where these examples come from
 
-The Vue and React snippets are from the sample frontends, [`samples/frontends/vue`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vue/README.md) and [`samples/frontends/react`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/react/README.md). Their end-to-end tests cancel an order on the orders page. The examples for keys, the cache, retries and infinite queries come from the tests of `queries.ts`. Those tests type-check the examples against `@tanstack/vue-query` and `@tanstack/react-query`, and run them with a real `QueryClient`. The examples for a query's error, the form, the save and the list with parameters come from a test of the Vue target that runs them with Vue, `VueQueryPlugin`, the generated plugin and a stand-in for `fetch`. The test treats the runtime as a browser, so TanStack's default `retry` of 3 applies; it sets the retry delay to 0.
+The Vue and React snippets are from the sample frontends, [`samples/frontends/vue`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vue/README.md) and [`samples/frontends/react`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/react/README.md). Their end-to-end tests cancel an order on the orders page. The examples for keys, the cache, retries and infinite queries come from the tests of `queries.ts`. Those tests type-check the examples against `@tanstack/vue-query` and `@tanstack/react-query`, and run them with a real `QueryClient`. The examples for a query's error, the form, the save, the list with parameters, what a mutation keeps and writing an answer into a query come from a test of the Vue target that runs them with Vue, `VueQueryPlugin`, the generated plugin and a stand-in for `fetch`. The test treats the runtime as a browser, so TanStack's default `retry` of 3 applies; it sets the retry delay to 0. For a reload under way, its stand-in holds the answer of a request until the test lets it go, and checks both orders: the reload reads the object before the mutation writes it, or after another write that follows the mutation. The tests run with `@tanstack/vue-query` and `@tanstack/react-query` 5.108.4.

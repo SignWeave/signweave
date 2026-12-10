@@ -1,8 +1,8 @@
 // Runs every example of this folder against the example backends (DocsExamplesTests). Not shown
 // in the documentation.
 import { backendUrl, csrfBackendUrl, csrfWithoutHubsBackendUrl, lighthouseBackendUrl } from "./backend-url";
-import { createAntiforgeryClient, createAuthenticatedClients, createCookieSessionClient, createCookieSessionClientWithHub, createNotebookClients, createReloadingClient, signIn } from "./auth";
-import { createNotebookClient } from "./generated/client";
+import { createAntiforgeryClient, createAuthenticatedClients, createCookieSessionClient, createCookieSessionClientWithHub, createForbiddenClient, createNotebookClients, createReloadingClient, signIn, whoAmI, type PageSession } from "./auth";
+import { createNotebookClient, type NotebookClient } from "./generated/client";
 import { afterSignIn, createClient, showStatusOnce, watchNotesShared, type SessionStore } from "./entry";
 import { colorOptions, highlight, isNoteColor } from "./enums";
 import { attach, describeBody, describeExport, downloadTo, readExport } from "./files";
@@ -11,7 +11,7 @@ import { createAttachmentsClient, createNotesClient, createSessionClient, create
 import { createHttpAdapter } from "./generated/runtime/http-client";
 import { NoteColor, type Note, type Session } from "./generated/schema";
 import { watchNotes } from "./hub";
-import { ApiError, isHandled, ok, type HttpAdapter } from "./generated/runtime/http-adapter";
+import { ApiError, handled, isHandled, ok, type HttpAdapter } from "./generated/runtime/http-adapter";
 import { createLibraryAdapter, reportingRefusals, sendingTheToken, type HttpLibrary } from "./own-adapter";
 import { renameLantern } from "./problems";
 import { yellowNotes } from "./query";
@@ -25,8 +25,11 @@ async function main(): Promise<void> {
     // Every URL the examples request, to check what the documentation says is sent.
     const urls: string[] = [];
     const send = globalThis.fetch;
+    // #391: while set, a request of the status check fails as a network error would.
+    let statusUnreachable = false;
     globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
         urls.push(input instanceof Request ? input.url : String(input));
+        if (statusUnreachable && String(input).endsWith("/status")) return Promise.reject(new TypeError("fetch failed"));
         return send(input, init);
     }) as typeof fetch;
 
@@ -202,7 +205,9 @@ async function main(): Promise<void> {
 
     // A header against CSRF with the writing requests only, against the backend behind the rule.
     {
-        const fixed = createCookieSessionClient(csrfBackendUrl);
+        const ended: string[] = [];
+        const page: PageSession = { signedIn: false };
+        const fixed = createCookieSessionClient(csrfBackendUrl, page, () => ended.push("ended"));
         expect((await fixed.rest.status.get()).status === 200, "the CSRF header: a reading request");
         expect((await fixed.rest.session.open({ user: "ann", password: "wrong" })).status === 401, "the CSRF header: a writing request");
         const refusedWithout = await createNotebookClient({ baseUrl: csrfBackendUrl }).rest.session.open({ user: "ann", password: "wrong" });
@@ -223,7 +228,7 @@ async function main(): Promise<void> {
         // The rule without the hubs' paths: the hub connects without the header, a writing request still needs it.
         const exempt = createNotebookClient({ baseUrl: csrfWithoutHubsBackendUrl, accessTokenFactory: () => csrfSession.current?.accessToken });
         expect((await exempt.rest.session.open({ user: "ann", password: "wrong" })).status === 403, "the rule without the hubs: a writing request");
-        const exemptSession = await signIn(createCookieSessionClient(csrfWithoutHubsBackendUrl).rest.session, "ann", "secret");
+        const exemptSession = await signIn(createCookieSessionClient(csrfWithoutHubsBackendUrl, { signedIn: false }, () => undefined).rest.session, "ann", "secret");
         expect(exemptSession, "the rule without the hubs: sign in");
         const exemptHub = createNotebookClient({ baseUrl: csrfWithoutHubsBackendUrl, accessTokenFactory: () => exemptSession.accessToken });
         await exemptHub.hubs.notes.start();
@@ -231,9 +236,81 @@ async function main(): Promise<void> {
         await exemptHub.stop();
         await exempt.stop();
 
+        // #391: who is signed in. No session known: the 401 of account.get reaches onUnauthorized,
+        // which returns false, and whoAmI gets the 401 arm, unmarked; nothing ends a session.
+        const unauthorized: string[] = [];
+        expect((await whoAmI(fixed, page)) === undefined && !page.signedIn && ended.length === 0, `who am I, no session: ${ended.join()}`);
+        const asIs = await fixed.rest.account.get();
+        expect(!asIs.unexpected && asIs.status === 401 && asIs.handled === undefined && !isHandled(asIs), "who am I, no session: the 401 arm as it is");
+        // onUnauthorized is called for it: the operation requires authorization.
+        const probe = createNotebookClient({ baseUrl: csrfBackendUrl, credentials: "include", onUnauthorized: ({ operation }) => { unauthorized.push(`${operation.controller}.${operation.action} ${operation.anonymous}`); return false; } });
+        await probe.rest.account.get();
+        expect(unauthorized.join() === "account.get false", `who am I: onUnauthorized is called: ${unauthorized.join()}`);
+        // A session the page knows of has ended: the 401 ends it once, marked as handled.
+        page.signedIn = true;
+        const endedArm = await fixed.rest.notes.list({});
+        expect(!endedArm.unexpected && endedArm.status === 401 && endedArm.handled === true, "who am I: a known session ends with a handled 401");
+        expect(ended.join() === "ended" && !page.signedIn, `who am I: the session ended once: ${ended.join()}`);
+        // A session (here a token, as the example backend has no cookie): whoAmI says so.
+        const withToken = createNotebookClient({ baseUrl: csrfBackendUrl, accessTokenFactory: () => csrfSession.current?.accessToken });
+        expect((await whoAmI(withToken, page))?.user === "ann" && page.signedIn, "who am I: signed in");
+        // Another answer than 401 leaves the flag alone: here a 403.
+        await send(`${csrfBackendUrl}/test/forbid`, { method: "POST" });
+        const failedWho: unknown = await whoAmI(withToken, page).then(() => undefined, (e: unknown) => e);
+        await send(`${csrfBackendUrl}/test/allow`, { method: "POST" });
+        expect(failedWho instanceof Error && failedWho.message === "Who am I: HTTP 403" && page.signedIn, `who am I: a 403 leaves the flag: ${String(failedWho)}`);
+        page.signedIn = false;
+
         const antiforgery = createAntiforgeryClient(backendUrl, () => "theme=dark; XSRF-TOKEN=token%2B1");
         expect((await antiforgery.rest.status.get()).status === 200, "the antiforgery token: a reading request");
         expect((await antiforgery.rest.session.open({ user: "ann", password: "wrong" })).status === 401, "the antiforgery token: a writing request");
+    }
+
+    // #391: a request started from onResponse runs through onResponse too. While every request is
+    // answered with 403, the status check is one as well; the example skips its operation.
+    {
+        const shown: string[] = [];
+        const client = createForbiddenClient(backendUrl, {}, (status) => shown.push(status === undefined ? "no status" : status.version));
+        const allowed = await client.rest.status.get();
+        expect(allowed.status === 200 && shown.length === 0, "onResponse, nested: a 200");
+        await send(`${backendUrl}/test/forbid`, { method: "POST" });
+        const refused = await client.rest.notes.list({});
+        await send(`${backendUrl}/test/allow`, { method: "POST" });
+        expect(refused.status === 403 && refused.handled === true && shown.join() === "no status", `onResponse, nested: one status check: ${shown.join()}`);
+        // The status check fails as a network error: the example catches it, and the 403 is handed on.
+        await send(`${backendUrl}/test/forbid`, { method: "POST" });
+        statusUnreachable = true;
+        const caught = await client.rest.notes.list({});
+        // Without the catch, the request that got the 403 fails with the check's error.
+        const throwing: NotebookClient = createNotebookClient({
+            baseUrl: backendUrl,
+            onResponse: async ({ response, operation }) => {
+                if (response.status !== 403 || operation.controller === "status") return;
+                await throwing.rest.status.get();
+                return handled;
+            },
+        });
+        const failedOriginal: unknown = await throwing.rest.notes.list({}).then(() => undefined, (e: unknown) => e);
+        statusUnreachable = false;
+        await send(`${backendUrl}/test/allow`, { method: "POST" });
+        expect(caught.status === 403 && caught.handled === true && shown.join() === "no status,no status", `onResponse, nested: the check's error is caught: ${shown.join()}`);
+        expect(failedOriginal instanceof TypeError && failedOriginal.message === "fetch failed", `onResponse, nested: without a catch the first request fails: ${String(failedOriginal)}`);
+        // What the hook gets for the nested request, without a guard: it is called again, with the
+        // operation of the status check, and each 403 starts another check (stopped after 3 here).
+        const seen: string[] = [];
+        const unguarded: NotebookClient = createNotebookClient({
+            baseUrl: backendUrl,
+            onResponse: async ({ response, operation }) => {
+                seen.push(`${operation.controller}.${operation.action} ${response.status}`);
+                if (response.status !== 403 || seen.length >= 4) return;
+                await unguarded.rest.status.get();
+                return handled;
+            },
+        });
+        await send(`${backendUrl}/test/forbid`, { method: "POST" });
+        await unguarded.rest.notes.list({});
+        await send(`${backendUrl}/test/allow`, { method: "POST" });
+        expect(seen.join() === "notes.list 403,status.get 403,status.get 403,status.get 403", `onResponse, nested, without a guard: ${seen.join()}`);
     }
 
     // A global arm.

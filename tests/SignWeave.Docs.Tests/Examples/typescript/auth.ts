@@ -1,7 +1,7 @@
 import { createHttpAdapter } from "./generated/runtime/http-client";
 import { createNotesClient, createSessionClient, type SessionClient } from "./generated/rest-client";
 import { handled, type HttpOperation, type HttpRequest } from "./generated/runtime/http-adapter";
-import type { Session } from "./generated/schema";
+import type { Account, ServiceStatus, Session } from "./generated/schema";
 import type { SessionStore } from "./entry";
 import { createNotebookClient, type NotebookClient } from "./generated/client";
 
@@ -58,15 +58,62 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
 // docs:end bearer
 
 // docs:begin csrf-header
-export function createCookieSessionClient(baseUrl: string): NotebookClient {
+export function createCookieSessionClient(baseUrl: string, page: PageSession, sessionEnded: () => void): NotebookClient {
     return createNotebookClient({
         baseUrl,
         credentials: "include",             // the session cookie, also to another origin
         // Asked for every request, with that request: the header goes with the writing methods only.
         headers: (request) => (["GET", "HEAD", "OPTIONS"].includes(request.method) ? {} : { "X-CSRF-Protection": "1" }),
+        // The page cannot read the cookie: what it knows of a session is its own flag.
+        onUnauthorized: () => {
+            if (!page.signedIn) return false;   // no session known: the caller gets the 401 arm
+            page.signedIn = false;
+            sessionEnded();                     // e.g. go to the sign-in page
+            return handled;
+        },
     });
 }
 // docs:end csrf-header
+
+// docs:begin cookie-who-am-i
+/** What the page knows of its session. */
+export interface PageSession {
+    signedIn: boolean;
+}
+
+/** Asked when the page starts: account.get requires authorization, so its 401 means "not signed in". */
+export async function whoAmI(client: NotebookClient, page: PageSession): Promise<Account | undefined> {
+    const account = await client.rest.account.get();
+    if (!account.unexpected && account.status === 401) {
+        page.signedIn = false;              // not signed in: onUnauthorized returned false, so it is this arm
+        return undefined;
+    }
+    // Another answer (a 500) says nothing about the session: the flag stays as it is.
+    if (account.unexpected || account.status !== 200) throw new Error(`Who am I: HTTP ${account.status}`);
+    page.signedIn = true;
+    return account.body;
+}
+// docs:end cookie-who-am-i
+
+// docs:begin on-response-nested
+export function createForbiddenClient(baseUrl: string, store: SessionStore, showForbidden: (status: ServiceStatus | undefined) => void): NotebookClient {
+    const client: NotebookClient = createNotebookClient({
+        baseUrl,
+        accessTokenFactory: () => store.current?.accessToken,
+        onResponse: async ({ response, operation }) => {
+            if (response.status !== 403) return;
+            // The status check below runs through this function too, and can be answered with 403
+            // itself: that one is its caller's, or every check would start another.
+            if (operation.controller === "status" && operation.action === "get") return;
+            // A throw here (a network error) would fail the request that got the 403.
+            const status = await client.rest.status.get().catch(() => undefined);
+            showForbidden(status && !status.unexpected && status.status === 200 ? status.body : undefined);
+            return handled;
+        },
+    });
+    return client;
+}
+// docs:end on-response-nested
 
 // docs:begin csrf-hub
 export function createCookieSessionClientWithHub(baseUrl: string, store: SessionStore): NotebookClient {

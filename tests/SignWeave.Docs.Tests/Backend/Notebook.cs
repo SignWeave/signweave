@@ -135,6 +135,16 @@ public sealed class SessionController(TokenStore tokens) : ControllerBase
 }
 // docs:end session-controller
 
+public sealed record Account(string User);
+
+// Who is signed in (#391): a page with a cookie session learns from it whether a session exists.
+[ApiController, Route("account"), Authorize]
+public sealed class AccountController : ControllerBase
+{
+    [HttpGet]
+    public ActionResult<Account> Get() => new Account(User.Identity?.Name ?? "");
+}
+
 // docs:begin hub
 public interface INotesReceiver
 {
