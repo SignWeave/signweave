@@ -56,9 +56,11 @@ internal sealed record GlobalResponse(
 /// writes a <c>TypedResults.ValidationProblem</c> of a controller action without its
 /// <c>errors</c>, and a problem handed to the problem writer as a plain <c>ProblemDetails</c>
 /// (<see cref="MvcMayWriteProblems"/>). Read from the source, whatever
-/// <c>responses.emptyErrorBody</c> says.
+/// <c>responses.emptyErrorBody</c> says; <c>responses.problemDetailsOrder</c> replaces it (#383),
+/// also where the source calls no <c>AddProblemDetails()</c>.
 /// </param>
 /// <param name="ProblemWriterUnread">Why the order of the calls is not read, for the messages (#368).</param>
+/// <param name="ProblemWriterDeclared">The order is the one <c>responses.problemDetailsOrder</c> says (#383), not read from the source.</param>
 internal sealed record AppResponses(
     IReadOnlyList<GlobalResponse> Global,
     bool EmptyErrorsAreProblemDetails = false,
@@ -69,7 +71,8 @@ internal sealed record AppResponses(
     UnreadableAuthorization UnreadableAuthorization = UnreadableAuthorization.None,
     bool ResponseMetadataFilters = false,
     ProblemWriterOrder ProblemWriter = ProblemWriterOrder.None,
-    string? ProblemWriterUnread = null)
+    string? ProblemWriterUnread = null,
+    bool ProblemWriterDeclared = false)
 {
     public static AppResponses None { get; } = new([]);
 
@@ -115,10 +118,12 @@ internal static class AppResponsesDetector
         var invalidRequests = config?.ResolveInvalidModelState()
             ?? (ApiBehaviorDetector.AnswersWithValidationProblem(compilation, diagnostics) ? InvalidModelStateResponse.Validation : InvalidModelStateResponse.None);
 
-        var problemWriter = ProblemWriterOrderDetector.Read(compilation, StatusCodePagesDetector.AddsProblemDetails(compilation));
+        // The key says the order, also where AddProblemDetails() is called in a package (#383).
+        var (problemWriter, orderDeclared) = ProblemWriterOrderDetector.WithKey(
+            ProblemWriterOrderDetector.Read(compilation, StatusCodePagesDetector.AddsProblemDetails(compilation)), config?.ResolveProblemDetailsOrder(), diagnostics);
         return new AppResponses(
             global, emptyErrors, authorization.Fallback, authorization.Controllers, invalidRequests, authorization.Filters, authorization.Unreadable,
-            HasResponseMetadataFilter(compilation), problemWriter.Order, problemWriter.Why);
+            HasResponseMetadataFilter(compilation), problemWriter.Order, problemWriter.Why, orderDeclared);
     }
 
     // ── responses.global ──

@@ -54,6 +54,17 @@ public sealed record ResponsesConfig
     /// </summary>
     public ProblemDiscriminatorConfig? ProblemDiscriminator { get; init; }
 
+    /// <summary>
+    /// Where the backend registers <c>AddProblemDetails()</c> relative to MVC (#383):
+    /// <c>beforeControllers</c> (before <c>AddControllers()</c> and its siblings, so the service's
+    /// own problem writer writes a problem of a controller action, with the members of a subclass)
+    /// or <c>afterControllers</c> (MVC's writer writes it, without them). Null (the key is absent):
+    /// SignWeave reads the order from the source where it is certain (#368), and keeps to "after"
+    /// where it is not. The key is believed: a wrong <c>beforeControllers</c> makes the client
+    /// require members the server leaves out.
+    /// </summary>
+    public string? ProblemDetailsOrder { get; init; }
+
     /// <summary><see cref="InvalidModelState"/> as a value, or null when unset. Throws <see cref="ConfigException"/> for an unknown value.</summary>
     public InvalidModelStateResponse? ResolveInvalidModelState()
         => Resolve<InvalidModelStateResponse>(InvalidModelState, "invalidModelState", "validation, all, none");
@@ -61,6 +72,10 @@ public sealed record ResponsesConfig
     /// <summary><see cref="EmptyErrorBody"/> as a value, or null when unset. Throws <see cref="ConfigException"/> for an unknown value.</summary>
     public EmptyErrorBody? ResolveEmptyErrorBody()
         => Resolve<EmptyErrorBody>(EmptyErrorBody, "emptyErrorBody", "problemDetails, none");
+
+    /// <summary><see cref="ProblemDetailsOrder"/> as a value, or null when unset. Throws <see cref="ConfigException"/> for an unknown value.</summary>
+    public ProblemDetailsOrder? ResolveProblemDetailsOrder()
+        => Resolve<ProblemDetailsOrder>(ProblemDetailsOrder, "problemDetailsOrder", "beforeControllers, afterControllers");
 
     /// <summary><see cref="FallbackAuthorization"/> as a value, or null when unset. Throws <see cref="ConfigException"/> for an unknown value.</summary>
     public RequiredAuthorization? ResolveFallbackAuthorization()
@@ -217,6 +232,16 @@ public enum GlobalResponseScope
     /// authorization. Judged per status, before any global entry is applied.
     /// </summary>
     Answered,
+}
+
+/// <summary>Where the backend registers <c>AddProblemDetails()</c> relative to MVC (<c>responses.problemDetailsOrder</c>, #383).</summary>
+public enum ProblemDetailsOrder
+{
+    /// <summary>Before <c>AddControllers()</c> and its siblings: the service's own problem writer comes first.</summary>
+    BeforeControllers,
+
+    /// <summary>After MVC: MVC's problem writer comes first.</summary>
+    AfterControllers,
 }
 
 /// <summary>What the server writes into an error response without a body (<c>responses.emptyErrorBody</c>).</summary>

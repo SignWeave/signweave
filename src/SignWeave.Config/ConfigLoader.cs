@@ -176,6 +176,7 @@ public static class ConfigLoader
         config.Responses?.ResolveInvalidModelState();
         config.Responses?.ResolveFallbackAuthorization();
         config.Responses?.ResolveControllerAuthorization();
+        config.Responses?.ResolveProblemDetailsOrder();
         // A key without entries (problemDiscriminator:) reads as null, as if absent.
         config.Responses?.ProblemDiscriminator?.Validate();
 

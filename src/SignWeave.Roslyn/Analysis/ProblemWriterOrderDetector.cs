@@ -2,6 +2,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using SignWeave.Config;
+using SignWeave.Core.Diagnostics;
 
 namespace SignWeave.Roslyn.Analysis;
 
@@ -38,28 +40,32 @@ internal sealed record ProblemWriterReading(ProblemWriterOrder Order, string? Wh
 }
 
 /// <summary>
-/// Reads the order in which the backend registers <c>AddProblemDetails()</c> and MVC (#368, ADR
-/// 0035, addendum of 2026-12-09). Each call registers its problem writer once
-/// (<c>TryAddEnumerable</c>), and the first registered writes (measured with ASP.NET Core 10,
+/// Reads the order in which the backend registers <c>AddProblemDetails()</c> and MVC (#368, #382,
+/// #383, ADR 0035, addenda of 2026-12-09 and 2026-12-10). Each call registers its problem writer
+/// once (<c>TryAddEnumerable</c>), and the first registered writes (measured with ASP.NET Core 10,
 /// <c>ProblemDetailsOrderTests</c>). A wrong "service first" would make the client require members
 /// the server drops, so it is read only where everything that comes before is seen and understood;
-/// a wrong "MVC first" keeps what the client did before #368.
-/// <list type="bullet">
-/// <item>Every call of <c>AddProblemDetails()</c> and of the calls that register MVC
-/// (<c>AddControllers</c>, <c>AddControllersWithViews</c>, <c>AddMvc</c>, <c>AddMvcCore</c>,
-/// <c>AddRazorPages</c>, the framework's own) in the source is a statement of one method body, or of
-/// the top-level statements, itself or in a chain of calls; all are made on one service collection;
-/// the source registers and implements no <c>IProblemDetailsWriter</c> and no
-/// <c>IProblemDetailsService</c> (<see cref="WhatChangesTheWriter"/>; using them is fine); no
-/// <c>#if</c>, <c>#elif</c>, <c>#else</c> or <c>#endif</c> is among the calls. Then a call that
-/// registers MVC before the first <c>AddProblemDetails()</c> is "MVC first".</item>
-/// <item>"Service first" needs in addition that the collection is <c>Services</c> of a builder that
-/// a local of the same body gets from <c>WebApplication.CreateBuilder</c>,
-/// <c>CreateSlimBuilder</c> or <c>CreateEmptyBuilder</c> and that is never assigned again, and that
-/// every statement between that and the first <c>AddProblemDetails()</c> is understood: see
-/// <see cref="Understood"/>.</item>
+/// a wrong "MVC first" keeps what the client did before #368. In order:
+/// <list type="number">
+/// <item>The source registers and implements no <c>IProblemDetailsWriter</c> and no
+/// <c>IProblemDetailsService</c> (<see cref="WhatChangesTheWriter"/>; using them is fine), every
+/// call of <c>AddProblemDetails()</c> or of MVC (<c>AddControllers</c>,
+/// <c>AddControllersWithViews</c>, <c>AddMvc</c>, <c>AddMvcCore</c>, <c>AddRazorPages</c>) is the
+/// framework's, and the source declares no hosting startup where it creates a builder that runs it
+/// (<c>CreateBuilder()</c>).</item>
+/// <item>From the birth (#383): where the source creates one host, a builder of
+/// <c>WebApplication.CreateBuilder</c>, <c>CreateSlimBuilder</c> or <c>CreateEmptyBuilder</c> in a
+/// local never assigned again, the statements after it decide at the first call of either on its
+/// <c>Services</c>, where each statement before is of a kind that is read (<see cref="Shape"/>),
+/// hands the builder on to nothing (<see cref="Escapes"/>) and is understood
+/// (<see cref="Understood"/>); an extension method of the source called on that collection, with
+/// no delegate, is read one level deep as if it stood there.</item>
+/// <item>In one body (#368): every call is a statement of one method body, or of the top-level
+/// statements, on one collection, with no directive among them; MVC first there is "MVC first",
+/// and "service first" needs the birth in the same body and only understood code before.</item>
 /// </list>
-/// Otherwise <see cref="ProblemWriterOrder.Unread"/>, with the reason.
+/// Otherwise <see cref="ProblemWriterOrder.Unread"/>, with the reason. <c>responses.problemDetailsOrder</c>
+/// replaces what is read (<see cref="WithKey"/>).
 /// </summary>
 internal static class ProblemWriterOrderDetector
 {
@@ -116,36 +122,71 @@ internal static class ProblemWriterOrderDetector
 
         if (!calls.Any(c => c.IsProblemDetails))
             return Unread("AddProblemDetails() is no call the order could be read of");
-        if (!calls.Any(c => !c.IsProblemDetails))
-            return Unread("the source calls none of AddControllers(), AddControllersWithViews(), AddMvc(), AddMvcCore() and AddRazorPages()");
 
-        // One body, one service collection, the framework's own methods.
-        SyntaxNode? body = null;
-        (ISymbol Symbol, ISymbol? Instance)? collection = null;
-        foreach (var (call, _, model) in calls)
+        // The framework's own methods.
+        var read = new List<Registration>();
+        foreach (var (call, isProblemDetails, model) in calls)
         {
-            var text = Describe(call);
             if (model.GetOperation(call) is not IInvocationOperation operation
                 || operation.TargetMethod.ContainingType?.ToDisplayString() is not (ProblemDetailsExtensions or MvcExtensions or MvcCoreExtensions)
                 || operation.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 0) is not { } first)
             {
-                return Unread($"{text} is not the framework's method");
+                return Unread($"{Describe(call)} is not the framework's method");
             }
+            read.Add(new Registration(call, isProblemDetails, model, operation, Key(first.Value)));
+        }
+
+        // A hosting startup of the application runs inside WebApplication.CreateBuilder(), before
+        // the first statement after it; CreateSlimBuilder() and CreateEmptyBuilder() do not run it
+        // (measured with ASP.NET Core 10). Where every host the source creates is one of those two,
+        // it does not run.
+        if (compilation.Assembly.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "Microsoft.AspNetCore.Hosting.HostingStartupAttribute") is { } startup
+            && Hosts(compilation) is var hosts
+            && (hosts.Count == 0 || hosts.Any(h => h.Birth is not ("CreateSlimBuilder" or "CreateEmptyBuilder"))))
+        {
+            return Unread($"the source declares a hosting startup ([assembly: HostingStartup({startup.ConstructorArguments.FirstOrDefault().Value})]), which WebApplication.CreateBuilder() runs before the statements after it");
+        }
+
+        // From the creation of the builder on, through a helper one level deep (#383).
+        var walked = new BirthWalk(compilation, read).Read();
+        if (walked.Order is { } order)
+            return new ProblemWriterReading(order);
+
+        // All calls in one method (#368).
+        var inOneBody = ReadOneBody(read, compilation);
+        return inOneBody.Order != ProblemWriterOrder.Unread || walked.Why is null ? inOneBody : Unread(walked.Why);
+    }
+
+    /// <summary>
+    /// The order where every call of <c>AddProblemDetails()</c> and MVC is a statement of one
+    /// method body on one service collection (#368).
+    /// </summary>
+    private static ProblemWriterReading ReadOneBody(IReadOnlyList<Registration> calls, Compilation compilation)
+    {
+        if (!calls.Any(c => !c.IsProblemDetails))
+            return Unread("the source calls none of AddControllers(), AddControllersWithViews(), AddMvc(), AddMvcCore() and AddRazorPages()");
+
+        // One body, one service collection.
+        SyntaxNode? body = null;
+        (ISymbol Symbol, ISymbol? Instance)? collection = null;
+        foreach (var (call, _, _, _, key) in calls)
+        {
+            var text = Describe(call);
             if (BodyOf(call) is not { } callBody)
                 return Unread($"{text} is not a statement of a method body (it is in a branch, a loop, a lambda, a local function or a helper's expression)");
             if (body is not null && body != callBody)
                 return Unread("AddProblemDetails() and AddControllers() are not all called in one method");
-            if (Key(first.Value) is not { } key)
+            if (key is null)
                 return Unread($"{text} is not made on a parameter, a local, or Services of one");
-            if (collection is { } known && (!SymbolEqualityComparer.Default.Equals(known.Symbol, key.Symbol) || !SymbolEqualityComparer.Default.Equals(known.Instance, key.Instance)))
+            if (collection is { } known && !Same(known, key.Value))
                 return Unread("the calls are made on more than one service collection");
             body = callBody;
             collection = key;
         }
 
         // A chain is evaluated from its receiver on, so a call that ends earlier came first.
-        var problemDetails = calls.Where(c => c.IsProblemDetails).MinBy(c => c.Call.Span.End);
-        var mvc = calls.Where(c => !c.IsProblemDetails).MinBy(c => c.Call.Span.End);
+        var problemDetails = calls.Where(c => c.IsProblemDetails).MinBy(c => c.Call.Span.End)!;
+        var mvc = calls.Where(c => !c.IsProblemDetails).MinBy(c => c.Call.Span.End)!;
         var last = calls.Max(c => c.Call.Span.End);
         var start = calls.Min(c => c.Call.SpanStart);
         if (HasConditionalDirective(body!, TextSpan(start, last)))
@@ -163,11 +204,372 @@ internal static class ProblemWriterOrderDetector
         if (HasConditionalDirective(body!, TextSpan(birth.SpanStart, last)))
             return Unread("a preprocessor directive (#if, #elif, #else, #endif) is among the calls");
 
-        var why = WhatIsNotUnderstood(birth, problemDetails.Call, body!, model0, compilation);
+        var why = WhatIsNotUnderstood(birth, collection.Value.Instance!, problemDetails.Call, body!, model0, compilation);
         return why is null ? new ProblemWriterReading(ProblemWriterOrder.ServiceFirst) : Unread(why);
     }
 
     private static ProblemWriterReading Unread(string why) => new(ProblemWriterOrder.Unread, why);
+
+    /// <summary>The key of <c>signweave.yaml</c> that says the order (#383).</summary>
+    public const string OrderKey = "responses.problemDetailsOrder";
+
+    /// <summary>
+    /// The order <c>responses.problemDetailsOrder</c> says, where it is set (#383): the key is
+    /// believed, as the project's own assertion, also where the source shows no
+    /// <c>AddProblemDetails()</c>, which a package or a referenced project may call. Where the
+    /// source shows the other order with certainty, <c>SW5008</c> says so.
+    /// </summary>
+    /// <returns>The reading, and whether the key says it.</returns>
+    public static (ProblemWriterReading Reading, bool Declared) WithKey(ProblemWriterReading read, ProblemDetailsOrder? key, ICollection<SignWeaveDiagnostic> diagnostics)
+    {
+        if (key is not { } declared)
+            return (read, false);
+        var order = declared == ProblemDetailsOrder.BeforeControllers ? ProblemWriterOrder.ServiceFirst : ProblemWriterOrder.MvcFirst;
+        if (read.Order is ProblemWriterOrder.ServiceFirst or ProblemWriterOrder.MvcFirst && read.Order != order)
+        {
+            diagnostics.Add(new SignWeaveDiagnostic(
+                DiagnosticCatalog.ConfigContradictsSource,
+                OrderKey,
+                order == ProblemWriterOrder.ServiceFirst
+                    ? $"{OrderKey} is beforeControllers, but the backend's source calls AddControllers() (or a sibling) before AddProblemDetails(), in a form SignWeave reads with certainty: "
+                      + "MVC's problem writer comes first, and a problem a controller action hands to the problem writer arrives without the members of a subclass, its discriminator and errors. "
+                      + "The key is applied: the client requires those members, and reads undefined in TypeScript or null in a member .NET has as non-nullable where they do not arrive. "
+                      + "Correct the key to afterControllers, or remove it to follow the source."
+                    : $"{OrderKey} is afterControllers, but the backend's source calls AddProblemDetails() before AddControllers() (and its siblings), in a form SignWeave reads with certainty: "
+                      + "the service's own problem writer comes first, and the members of a subclass and errors arrive. "
+                      + "The key is applied: the client has them as optional, and SW2037 and SW2029 name the operations. "
+                      + "Remove the key to follow the source, which makes them required."));
+        }
+        return (new ProblemWriterReading(order), true);
+    }
+
+    /// <summary>A call of <c>AddProblemDetails()</c> or of one that registers MVC, and the collection it is made on (<see cref="Key"/>).</summary>
+    private sealed record Registration(
+        InvocationExpressionSyntax Call, bool IsProblemDetails, SemanticModel Model, IInvocationOperation Operation, (ISymbol Symbol, ISymbol? Instance)? Collection);
+
+    private static bool Same((ISymbol Symbol, ISymbol? Instance) one, (ISymbol Symbol, ISymbol? Instance) other)
+        => SymbolEqualityComparer.Default.Equals(one.Symbol, other.Symbol) && SymbolEqualityComparer.Default.Equals(one.Instance, other.Instance);
+
+    /// <summary>
+    /// The creations of a host or a service collection in the source: the builders of
+    /// <c>WebApplication</c> that are read (<see cref="Births"/>), and every other one, which is
+    /// another host whose order is not known (<c>WebApplication.Create</c>, <c>Host.…</c>,
+    /// <c>WebHost.…</c>, <c>new HostBuilder()</c>, <c>new WebHostBuilder()</c>,
+    /// <c>new HostApplicationBuilder()</c>, <c>new ServiceCollection()</c>).
+    /// </summary>
+    private static List<(SyntaxNode Node, string? Birth, SemanticModel Model)> Hosts(Compilation compilation)
+    {
+        var hosts = new List<(SyntaxNode, string?, SemanticModel)>();
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            SemanticModel? model = null;
+            foreach (var node in tree.GetRoot().DescendantNodes())
+            {
+                switch (node)
+                {
+                    case InvocationExpressionSyntax invocation when Name(invocation) is { } name && (name.StartsWith("Create", StringComparison.Ordinal) || name.StartsWith("Start", StringComparison.Ordinal)):
+                        model ??= compilation.GetSemanticModel(tree);
+                        if (model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { IsStatic: true } method
+                            && method.ContainingType?.ToDisplayString() is "Microsoft.AspNetCore.Builder.WebApplication" or "Microsoft.Extensions.Hosting.Host" or "Microsoft.AspNetCore.WebHost")
+                        {
+                            hosts.Add((invocation, method.ContainingType.Name == "WebApplication" && Births.Contains(method.Name) ? method.Name : null, model));
+                        }
+                        break;
+                    case BaseObjectCreationExpressionSyntax creation:
+                        if (creation is ObjectCreationExpressionSyntax { Type: var type } && Rightmost(type) is not ("HostBuilder" or "WebHostBuilder" or "HostApplicationBuilder" or "ServiceCollection"))
+                            break;
+                        model ??= compilation.GetSemanticModel(tree);
+                        if (model.GetTypeInfo(creation).Type?.ToDisplayString() is "Microsoft.Extensions.Hosting.HostBuilder" or "Microsoft.AspNetCore.Hosting.WebHostBuilder"
+                            or "Microsoft.Extensions.Hosting.HostApplicationBuilder" or "Microsoft.Extensions.DependencyInjection.ServiceCollection")
+                        {
+                            hosts.Add((creation, null, model));
+                        }
+                        break;
+                }
+            }
+        }
+        return hosts;
+    }
+
+    /// <summary>What a walk of statements came to: an order, a reason to stop, or neither (it went on).</summary>
+    private readonly record struct Walked(ProblemWriterOrder? Order, string? Why)
+    {
+        public static Walked On => default;
+
+        public static Walked Stop(string why) => new(null, why);
+
+        public bool Ended => Order is not null || Why is not null;
+    }
+
+    /// <summary>
+    /// The order read from the creation of the builder on, statement by statement (#383): where
+    /// the source creates one host, with <c>WebApplication.CreateBuilder</c>,
+    /// <c>CreateSlimBuilder</c> or <c>CreateEmptyBuilder</c> as a local of a method body that is
+    /// never assigned again, every statement after it is read in order until a call of
+    /// <c>AddProblemDetails()</c> or of MVC on <c>Services</c> of that builder decides the order:
+    /// that call registers its writer first. Each statement before it must be understood
+    /// (<see cref="Understood"/>), so it registers nothing that writes problems. An extension
+    /// method of the source on that collection (<c>builder.Services.AddApi()</c>,
+    /// <c>ApiSetup.AddApi(builder.Services)</c>) is read one level deep, its statements as if they
+    /// stood at the call, on its parameter. What comes after the deciding call does not matter:
+    /// a later registration of MVC, in whatever method, comes second.
+    /// </summary>
+    private sealed class BirthWalk(Compilation compilation, IReadOnlyList<Registration> calls)
+    {
+        private const string Builder = "Microsoft.AspNetCore.Builder.WebApplicationBuilder";
+
+        private readonly Dictionary<IAssemblySymbol, bool> _shared = new(SymbolEqualityComparer.Default);
+
+        private readonly Dictionary<SyntaxNode, List<Registration>> _byStep = calls
+            .Where(c => StepOf(c.Call) is not null)
+            .GroupBy(c => StepOf(c.Call)!)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        /// <summary>The order, or why the walk stopped; neither where there is no walk (no builder, or more than one host).</summary>
+        public Walked Read()
+        {
+            var hosts = Hosts(compilation);
+            var births = hosts.Where(h => h.Birth is not null).ToList();
+            // Another host or collection may be the one whose controllers answer.
+            if (births.Count != 1 || hosts.Count != 1)
+                return Walked.On;
+            var (creation, _, model) = births[0];
+            if (creation.Parent is not EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }
+                || declarator.Parent?.Parent is not LocalDeclarationStatementSyntax birth
+                || model.GetDeclaredSymbol(declarator) is not ILocalSymbol local
+                || BodyOfStatement(birth) is not { } body
+                || AssignedAgain(local, body, model)
+                || compilation.GetTypeByMetadataName(Builder)?.GetMembers("Services").FirstOrDefault() is not IPropertySymbol services)
+            {
+                return Walked.On;
+            }
+            if (HasConditionalDirective(birth))
+                return Walked.Stop("a preprocessor directive (#if, #elif, #else, #endif) is among the statements before AddProblemDetails()");
+            if (model.GetOperation(birth) is not { } created)
+                return Walked.Stop($"{Describe(birth)} is not understood");
+            if (Understood(created, compilation, _shared, inLambda: false) is { } why)
+                return Walked.Stop(why);
+            if (BeforeBirth(birth, model, compilation, _shared) is { } early)
+                return Walked.Stop(early);
+            var statements = Statements(body);
+            var walked = Walk(statements.Skip(statements.IndexOf(birth) + 1).Cast<SyntaxNode>().ToList(), model, (services, local), helper: null);
+            // What stopped it comes after the builder: AddProblemDetails() before it is read.
+            return walked.Why is { } stopped ? Walked.Stop(stopped + Movable) : walked;
+        }
+
+        /// <summary>
+        /// Reads <paramref name="steps"/> in order on <paramref name="collection"/>; in a helper
+        /// (<paramref name="helper"/>, its name) a call of another helper of the source is not
+        /// followed.
+        /// </summary>
+        private Walked Walk(IReadOnlyList<SyntaxNode> steps, SemanticModel model, (ISymbol Symbol, ISymbol? Instance) collection, string? helper)
+        {
+            var where = helper is null ? "" : $" (in {helper}())";
+            foreach (var step in steps)
+            {
+                if (HasConditionalDirective(step))
+                    return Walked.Stop($"a preprocessor directive (#if, #elif, #else, #endif) is among the statements before AddProblemDetails(){where}");
+                // A return or a goto can leave out what follows; the last return of a helper ends it.
+                if (Outside(step).Any(n => n is GotoStatementSyntax || (n is ReturnStatementSyntax && n != step)))
+                    return Walked.Stop($"{Describe(step)} can leave out the statements after it before AddProblemDetails(){where}");
+                if (step is LocalFunctionStatementSyntax)
+                    continue;
+
+                // A call on the collection decides: a chain is evaluated from its receiver on.
+                if (_byStep.TryGetValue(step, out var here)
+                    && here.Where(c => c.Collection is { } key && Same(key, collection)).MinBy(c => c.Call.Span.End) is { } decides)
+                {
+                    // The other variables of the declaration are initialized in it as well, before it or after.
+                    if (step is LocalDeclarationStatementSyntax { Declaration.Variables.Count: > 1 })
+                        return Walked.Stop($"{Describe(step)} declares more than one variable, which SignWeave does not read around {Name((InvocationExpressionSyntax)decides.Call)}(){where}");
+                    // A helper of the source in the chain before it runs first: builder.Services.AddApi().AddControllers().
+                    if (Receivers(decides.Operation).Select(r => HelperCall(r, collection)).FirstOrDefault(h => h is not null) is { } first)
+                    {
+                        if (helper is not null)
+                            return Walked.Stop($"{Describe(first.Syntax)} before AddProblemDetails(){where} is a method of the backend's own; a helper is followed one level deep only");
+                        var inChain = Follow(first);
+                        if (inChain.Ended)
+                            return inChain;
+                    }
+                    foreach (var argument in decides.Operation.Arguments)
+                    {
+                        // Its receiver runs first, and an argument that is no delegate.
+                        if (argument.Parameter?.Ordinal != 0 && Unwrapped(argument.Value) is IAnonymousFunctionOperation or IDelegateCreationOperation)
+                            continue;
+                        if (Understood(argument.Value, compilation, _shared, inLambda: false) is { } why)
+                            return Walked.Stop(why + where);
+                    }
+                    return new Walked(decides.IsProblemDetails ? ProblemWriterOrder.ServiceFirst : ProblemWriterOrder.MvcFirst, null);
+                }
+
+                if (HelperCall(step, model, collection) is { } call)
+                {
+                    if (helper is not null)
+                        return Walked.Stop($"{Describe(call.Syntax)} before AddProblemDetails(){where} is a method of the backend's own; a helper is followed one level deep only");
+                    var followed = Follow(call);
+                    if (followed.Ended)
+                        return followed;
+                    continue;
+                }
+
+                var operation = model.GetOperation(step is ArrowExpressionClauseSyntax arrow ? arrow.Expression : step is ReturnStatementSyntax { Expression: { } returned } ? returned : step);
+                if (operation is null)
+                {
+                    if (step is ReturnStatementSyntax { Expression: null })
+                        continue;
+                    return Walked.Stop($"{Describe(step)} before AddProblemDetails(){where} is not understood");
+                }
+                if (Understood(operation, compilation, _shared, inLambda: false) is { } notUnderstood)
+                    return Walked.Stop(notUnderstood + where);
+                var root = collection.Instance ?? collection.Symbol;
+                if ((Escapes(operation, root) ?? Shape(operation, root)) is { } shape)
+                    return Walked.Stop(shape + where);
+                // A return ends the helper: what follows it does not run. Where the builder is created, it ends the program.
+                if (step is ReturnStatementSyntax)
+                    return helper is null ? Walked.Stop($"{Describe(step)} returns before AddProblemDetails()") : Walked.On;
+            }
+            return Walked.On;
+        }
+
+        /// <summary>The calls a call is made on, its receiver first: the chain before it.</summary>
+        private static IEnumerable<IInvocationOperation> Receivers(IInvocationOperation call)
+        {
+            var chain = new List<IInvocationOperation>();
+            var current = Unwrapped(call.Instance ?? call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 0 && call.TargetMethod.IsExtensionMethod)?.Value ?? call);
+            while (current is IInvocationOperation invocation && invocation != call)
+            {
+                chain.Add(invocation);
+                current = Unwrapped(invocation.Instance ?? invocation.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 0 && invocation.TargetMethod.IsExtensionMethod)?.Value ?? invocation);
+                if (current == invocation)
+                    break;
+            }
+            chain.Reverse();
+            return chain;
+        }
+
+        /// <summary>
+        /// The call of an extension method of the source on <paramref name="collection"/> that
+        /// the statement is, itself or at the end of a chain (<c>builder.Services.AddCors().AddApi()</c>).
+        /// </summary>
+        private (InvocationExpressionSyntax Syntax, IInvocationOperation Operation)? HelperCall(SyntaxNode step, SemanticModel model, (ISymbol Symbol, ISymbol? Instance) collection)
+        {
+            var expression = step switch
+            {
+                ExpressionStatementSyntax statement => statement.Expression,
+                LocalDeclarationStatementSyntax { Declaration.Variables: [{ Initializer.Value: var value }] } => value,
+                ReturnStatementSyntax { Expression: { } returned } => returned,
+                ArrowExpressionClauseSyntax arrow => arrow.Expression,
+                _ => null,
+            };
+            return expression is InvocationExpressionSyntax invocation && model.GetOperation(invocation) is IInvocationOperation operation
+                ? HelperCall(operation, collection)
+                : null;
+        }
+
+        /// <summary>The call of an extension method of the source on <paramref name="collection"/> that the operation is.</summary>
+        private (InvocationExpressionSyntax Syntax, IInvocationOperation Operation)? HelperCall(IInvocationOperation operation, (ISymbol Symbol, ISymbol? Instance) collection)
+        {
+            if (operation.Syntax is not InvocationExpressionSyntax invocation
+                || operation.TargetMethod is not { IsExtensionMethod: true } method
+                || method.Parameters.FirstOrDefault()?.Type.ToDisplayString() != "Microsoft.Extensions.DependencyInjection.IServiceCollection"
+                || !method.OriginalDefinition.DeclaringSyntaxReferences.Any(r => compilation.ContainsSyntaxTree(r.SyntaxTree))
+                || operation.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 0) is not { } receiver
+                || Key(receiver.Value) is not { } key
+                || !Same(key, collection))
+            {
+                return null;
+            }
+            return (invocation, operation);
+        }
+
+        /// <summary>
+        /// Reads the body of the helper a statement calls, on its parameter: where it has one, and
+        /// never assigns the parameter again.
+        /// </summary>
+        private Walked Follow((InvocationExpressionSyntax Syntax, IInvocationOperation Operation) call)
+        {
+            var method = call.Operation.TargetMethod.OriginalDefinition;
+            var name = method.Name;
+            var declaration = (method.PartialImplementationPart ?? method).DeclaringSyntaxReferences
+                .Select(r => r.GetSyntax()).OfType<MethodDeclarationSyntax>()
+                .FirstOrDefault(d => d.Body is not null || d.ExpressionBody is not null);
+            if (declaration is null)
+                return Walked.Stop($"{name}() has no body in the source");
+
+            // A delegate it is handed can run in it before AddProblemDetails(), through a method of
+            // the framework as well (List<T>.ForEach): such a call is not followed.
+            if (call.Operation.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal != 0 && a.ArgumentKind != ArgumentKind.DefaultValue
+                    && (a.Parameter?.Type.TypeKind == TypeKind.Delegate || IsExpressionTree(a.Parameter?.Type)
+                        || Unwrapped(a.Value) is IAnonymousFunctionOperation or IDelegateCreationOperation or IMethodReferenceOperation)) is { } handed)
+            {
+                return Walked.Stop($"{Describe(call.Syntax)} hands {name}() a delegate ({handed.Parameter?.Name}), which it can run before AddProblemDetails(); a helper called with a delegate is not followed");
+            }
+            // What the call evaluates before the body runs: its receiver and its arguments.
+            foreach (var argument in call.Operation.Arguments)
+            {
+                if (Understood(argument.Value, compilation, _shared, inLambda: false) is { } why)
+                    return Walked.Stop(why);
+                if (argument.Parameter?.Ordinal != 0 && Escapes(argument.Value, null) is { } escapes)
+                    return Walked.Stop(escapes);
+            }
+
+            var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+            if (model.GetDeclaredSymbol(declaration) is not { Parameters: [var parameter, ..] })
+                return Walked.Stop($"{name}() has no body in the source");
+            if (AssignedAgain(parameter, declaration, model))
+                return Walked.Stop($"{name}() assigns its parameter {parameter.Name} again");
+            IReadOnlyList<SyntaxNode> steps = declaration.Body is { } block ? [.. block.Statements] : [declaration.ExpressionBody!];
+            return Walk(steps, model, (parameter, null), name);
+        }
+
+        /// <summary>The nodes of a step outside its lambdas and local functions, which run elsewhere.</summary>
+        private static IEnumerable<SyntaxNode> Outside(SyntaxNode step)
+            => step.DescendantNodesAndSelf(n => n == step || n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax));
+
+        private static IOperation Unwrapped(IOperation operation)
+        {
+            while (operation is IConversionOperation conversion)
+                operation = conversion.Operand;
+            return operation;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="symbol"/>, a local or a parameter, is assigned in
+        /// <paramref name="body"/> after its declaration, or handed out by reference.
+        /// </summary>
+        private static bool AssignedAgain(ISymbol symbol, SyntaxNode body, SemanticModel model)
+        {
+            foreach (var node in body.DescendantNodes())
+            {
+                var target = node switch
+                {
+                    AssignmentExpressionSyntax assignment => assignment.Left,
+                    ArgumentSyntax { RefKindKeyword.RawKind: not 0 } argument => argument.Expression,
+                    RefExpressionSyntax reference => reference.Expression,
+                    _ => null,
+                };
+                if (target is not null && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(target).Symbol, symbol))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool HasConditionalDirective(SyntaxNode node)
+            => node.DescendantTrivia(descendIntoTrivia: true).Any(t => t.Kind() is SyntaxKind.IfDirectiveTrivia or SyntaxKind.ElifDirectiveTrivia or SyntaxKind.ElseDirectiveTrivia or SyntaxKind.EndIfDirectiveTrivia);
+    }
+
+    /// <summary>
+    /// The step of a walk the call's chain is: an expression statement, a local declaration, a
+    /// return statement, or the expression body of a method; null for anything else.
+    /// </summary>
+    private static SyntaxNode? StepOf(SyntaxNode call) => ChainTop(call).Parent switch
+    {
+        ExpressionStatementSyntax expression => expression,
+        EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: LocalDeclarationStatementSyntax local } } } => local,
+        ReturnStatementSyntax @return => @return,
+        ArrowExpressionClauseSyntax { Parent: BaseMethodDeclarationSyntax } arrow => arrow,
+        _ => null,
+    };
 
     /// <summary>
     /// The resolutions of a service, which use one and register none: a parameter, a field or a
@@ -436,12 +838,66 @@ internal static class ProblemWriterOrderDetector
         var statement = StatementOf(call);
         if (statement is null)
             return ChainTop(call).Parent is ArrowExpressionClauseSyntax { Parent: BaseMethodDeclarationSyntax } arrow ? arrow : null;
-        return statement.Parent switch
+        return BodyOfStatement(statement);
+    }
+
+    /// <summary>
+    /// The body a statement is a statement of: the block of a method or a constructor, the
+    /// compilation unit of the top-level statements, or the block of a <c>try</c> that is a
+    /// statement of one, without a filter on its catches; null for anything else. The statements
+    /// of a try block run in order, as those of the body.
+    /// </summary>
+    private static SyntaxNode? BodyOfStatement(StatementSyntax statement) => statement.Parent switch
+    {
+        BlockSyntax { Parent: BaseMethodDeclarationSyntax } block => block,
+        GlobalStatementSyntax { Parent: CompilationUnitSyntax unit } => unit,
+        BlockSyntax { Parent: TryStatementSyntax @try } block when @try.Block == block && @try.Catches.All(c => c.Filter is null) && BodyOfStatement(@try) is not null => block,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The statements that run before <paramref name="statement"/> in its body, and before the
+    /// try whose block that is.
+    /// </summary>
+    private static IEnumerable<StatementSyntax> StatementsBefore(StatementSyntax statement)
+    {
+        if (BodyOfStatement(statement) is not { } body)
+            return [];
+        var statements = Statements(body);
+        var here = statements.Take(statements.IndexOf(statement));
+        return body.Parent is TryStatementSyntax @try ? StatementsBefore(@try).Concat(here) : here;
+    }
+
+    /// <summary>
+    /// The suffix of a reason found after the builder is created, where AddProblemDetails() called
+    /// directly after it, before what kept the order from being read, is read (#383).
+    /// </summary>
+    private const string Movable = "; AddProblemDetails() called directly after the builder is created, before that, is read";
+
+    /// <summary>
+    /// What, before the builder is created, is not read, as said in a message (#383): there, only
+    /// declarations of simple values (a constant, a string, a number, a bool, an enum) are read,
+    /// since a statement before it can set what the creation reads, such as a hosting startup in
+    /// the environment; null where nothing is.
+    /// </summary>
+    private static string? BeforeBirth(StatementSyntax birth, SemanticModel model, Compilation compilation, Dictionary<IAssemblySymbol, bool> shared)
+    {
+        const string Before = "before the builder is created";
+        foreach (var statement in StatementsBefore(birth))
         {
-            BlockSyntax { Parent: BaseMethodDeclarationSyntax } block => block,
-            GlobalStatementSyntax { Parent: CompilationUnitSyntax unit } => unit,
-            _ => null,
-        };
+            if (statement is LocalFunctionStatementSyntax)
+                continue;
+            if (model.GetOperation(statement) is not IVariableDeclarationGroupOperation declaration)
+                return $"{Describe(statement)} {Before} is not read there, where only declarations of simple values are: it can set what WebApplication.CreateBuilder() reads, such as a hosting startup";
+            if (Understood(declaration, compilation, shared, inLambda: false, Before) is { } why)
+                return why;
+            foreach (var declarator in declaration.Declarations.SelectMany(d => d.Declarators))
+            {
+                if (declarator.GetVariableInitializer()?.Value is { } value && !IsSimpleValue(value))
+                    return $"{Describe(statement)} {Before} declares {declarator.Symbol.Name}, which is no simple value";
+            }
+        }
+        return null;
     }
 
     /// <summary>The top of the chain the call is the receiver of: a call (<c>.AddJsonOptions(…)</c>) or a property (<c>.Services</c>) of it.</summary>
@@ -553,7 +1009,7 @@ internal static class ProblemWriterOrderDetector
     /// What, from the creation of the builder to <paramref name="problemDetails"/>, is not
     /// understood (<see cref="Understood"/>), as said in a message; null where everything is.
     /// </summary>
-    private static string? WhatIsNotUnderstood(StatementSyntax birth, InvocationExpressionSyntax problemDetails, SyntaxNode body, SemanticModel model, Compilation compilation)
+    private static string? WhatIsNotUnderstood(StatementSyntax birth, ISymbol builder, InvocationExpressionSyntax problemDetails, SyntaxNode body, SemanticModel model, Compilation compilation)
     {
         var shared = new Dictionary<IAssemblySymbol, bool>(SymbolEqualityComparer.Default);
         var statements = Statements(body);
@@ -565,16 +1021,25 @@ internal static class ProblemWriterOrderDetector
             return $"{Describe(birth)} is not understood";
         if (Understood(created, compilation, shared, inLambda: false) is { } whyBirth)
             return whyBirth;
+        if (BeforeBirth(birth, model, compilation, shared) is { } early)
+            return early;
         for (var i = from + 1; i < to; i++)
         {
+            if (statements[i] is LocalFunctionStatementSyntax)
+                continue;
             if (model.GetOperation(statements[i]) is not { } operation)
-                return $"{Describe(statements[i])} before AddProblemDetails() is not understood";
-            if (Understood(operation, compilation, shared, inLambda: false) is { } why)
-                return why;
+                return $"{Describe(statements[i])} before AddProblemDetails() is not understood" + Movable;
+            if ((Understood(operation, compilation, shared, inLambda: false) ?? Escapes(operation, builder) ?? Shape(operation, builder)) is { } why)
+                return why + Movable;
+            if (statements[i] is ReturnStatementSyntax)
+                return $"{Describe(statements[i])} returns before AddProblemDetails()" + Movable;
         }
+        // The other variables of its declaration are initialized in it as well.
+        if (statements[to] is LocalDeclarationStatementSyntax { Declaration.Variables.Count: > 1 })
+            return $"{Describe(statements[to])} declares more than one variable, which SignWeave does not read around AddProblemDetails()" + Movable;
         // In the statement of AddProblemDetails(), its receiver (builder.Services.AddCors().AddProblemDetails()).
         if (model.GetOperation(problemDetails) is IInvocationOperation call && call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 0) is { } receiver)
-            return Understood(receiver.Value, compilation, shared, inLambda: false);
+            return Understood(receiver.Value, compilation, shared, inLambda: false) is { } inChain ? inChain + Movable : null;
         return "AddProblemDetails() is not understood";
     }
 
@@ -587,12 +1052,13 @@ internal static class ProblemWriterOrderDetector
     /// collection, <c>ServiceCollectionDescriptorExtensions</c>, the overloads of
     /// <c>AddSingleton</c>, <c>AddScoped</c> and <c>AddTransient</c> that take a <c>Type</c>, and
     /// their generic forms for <c>IProblemDetailsWriter</c> and <c>IProblemDetailsService</c>). A
-    /// delegate, a local function, <c>dynamic</c> and code that does not compile are not understood.
+    /// delegate, a local function, <c>dynamic</c>, code that does not compile and anything that runs
+    /// code the source does not show (<see cref="RunsArbitraryCode"/>, in a lambda as well) are not understood.
     /// In a lambda (options of a framework call, a factory), creating an object and reading a
     /// member of any assembly is understood, since it registers nothing; a call must still be
     /// understood.
     /// </summary>
-    private static string? Understood(IOperation root, Compilation compilation, Dictionary<IAssemblySymbol, bool> shared, bool inLambda)
+    private static string? Understood(IOperation root, Compilation compilation, Dictionary<IAssemblySymbol, bool> shared, bool inLambda, string before = "before AddProblemDetails()")
     {
         foreach (var operation in root.DescendantsAndSelf())
         {
@@ -600,12 +1066,12 @@ internal static class ProblemWriterOrderDetector
             string? why = operation switch
             {
                 IInvalidOperation or IDynamicInvocationOperation or IDynamicMemberReferenceOperation or IDynamicObjectCreationOperation or IDynamicIndexerAccessOperation
-                    => $"{Describe(operation.Syntax)} before AddProblemDetails() is not understood",
+                    => $"{Describe(operation.Syntax)} {before} is not understood",
                 IInvocationOperation invocation => Call(invocation.TargetMethod, invocation),
-                IObjectCreationOperation { Constructor: { } constructor } when !lambda => Member(constructor),
+                IObjectCreationOperation { Constructor: { } constructor } => lambda ? Arbitrary(constructor) : Member(constructor),
                 IMethodReferenceOperation reference => Call(reference.Method, null),
-                IPropertyReferenceOperation property when !lambda => Member(property.Property),
-                IFieldReferenceOperation field when !lambda && !field.Field.IsConst => Member(field.Field),
+                IPropertyReferenceOperation property => lambda ? Arbitrary(property.Property) : Member(property.Property),
+                IFieldReferenceOperation field when !field.Field.IsConst => lambda ? Arbitrary(field.Field) : Member(field.Field),
                 IEventReferenceOperation @event when !lambda => Member(@event.Event),
                 IConversionOperation { OperatorMethod: { } conversion } => Call(conversion, null),
                 IBinaryOperation { OperatorMethod: { } binary } => Call(binary, null),
@@ -616,21 +1082,205 @@ internal static class ProblemWriterOrderDetector
                 return why;
 
             string? Member(ISymbol symbol)
-                => IsSharedFramework(symbol.ContainingAssembly, compilation, shared)
-                    ? null
-                    : $"{Describe(operation.Syntax)} before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework";
+                => !IsSharedFramework(symbol.ContainingAssembly, compilation, shared)
+                    ? $"{Describe(operation.Syntax)} {before} is code of the backend's own or of a package, not of the shared framework"
+                    : Arbitrary(symbol);
+
+            // Reflection and its relatives run code the source does not show, of any assembly.
+            string? Arbitrary(ISymbol symbol)
+                => RunsArbitraryCode(symbol)
+                    ? $"{Describe(operation.Syntax)} {before} can run code the source does not show (reflection, Activator, System.Type, expression trees)"
+                    : null;
 
             string? Call(IMethodSymbol method, IInvocationOperation? invocation)
             {
                 if (method.MethodKind is MethodKind.DelegateInvoke or MethodKind.LocalFunction or MethodKind.AnonymousFunction)
-                    return $"{Describe(operation.Syntax)} before AddProblemDetails() calls a delegate or a local function";
+                    return $"{Describe(operation.Syntax)} {before} calls a delegate or a local function";
                 if (!IsSharedFramework(method.ContainingAssembly, compilation, shared))
-                    return $"{Describe(operation.Syntax)} before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework";
-                return RegistersAnyService(method) ? $"{Describe(operation.Syntax)} before AddProblemDetails() can register any service" : null;
+                    return $"{Describe(operation.Syntax)} {before} is code of the backend's own or of a package, not of the shared framework";
+                if (Arbitrary(method) is { } arbitrary)
+                    return arbitrary;
+                return RegistersAnyService(method) ? $"{Describe(operation.Syntax)} {before} can register any service" : null;
             }
         }
         return null;
     }
+
+    /// <summary>
+    /// Whether a member of the shared framework runs code the source does not show, of any
+    /// assembly, which can register anything: reflection (<c>System.Reflection</c>,
+    /// <c>MethodBase.Invoke</c>, <c>Assembly.GetTypes</c>, <c>Assembly.Load…</c>), every method
+    /// of <c>System.Type</c> (<c>GetMethod</c>, <c>InvokeMember</c>, <c>GetType(string)</c>),
+    /// <c>Activator</c>, <c>AppDomain</c>, <c>AssemblyLoadContext</c>, <c>Delegate</c>
+    /// (<c>DynamicInvoke</c>), <c>RuntimeHelpers</c> (<c>RunClassConstructor</c>) and expression
+    /// trees (<c>System.Linq.Expressions</c>, <c>Compile</c>).
+    /// </summary>
+    private static bool RunsArbitraryCode(ISymbol symbol)
+    {
+        if (symbol.ContainingType is not { } type)
+            return false;
+        var name = type.OriginalDefinition.ToDisplayString();
+        var ns = type.ContainingNamespace?.ToDisplayString() ?? "";
+        return ns == "System.Reflection" || ns.StartsWith("System.Reflection.", StringComparison.Ordinal)
+            || ns == "System.Runtime.Loader"
+            || ns == "System.Linq.Expressions" || ns.StartsWith("System.Linq.Expressions.", StringComparison.Ordinal)
+            || name is "System.Activator" or "System.AppDomain" or "System.Delegate" or "System.MulticastDelegate" or "System.Runtime.CompilerServices.RuntimeHelpers"
+            || (name == "System.Type" && symbol is IMethodSymbol);
+    }
+
+    /// <summary>
+    /// The types through which services can be registered: the builder, its host builders, the
+    /// service collection and MVC's builders.
+    /// </summary>
+    private static bool IsSurface(ITypeSymbol? type)
+    {
+        if (type is null)
+            return false;
+        static bool Is(ITypeSymbol t) => t.OriginalDefinition.ToDisplayString() is "Microsoft.AspNetCore.Builder.WebApplicationBuilder"
+            or "Microsoft.Extensions.Hosting.IHostApplicationBuilder" or "Microsoft.Extensions.Hosting.IHostBuilder" or "Microsoft.AspNetCore.Hosting.IWebHostBuilder"
+            or "Microsoft.Extensions.DependencyInjection.IServiceCollection" or "Microsoft.Extensions.DependencyInjection.IMvcBuilder" or "Microsoft.Extensions.DependencyInjection.IMvcCoreBuilder";
+        return Is(type) || type.AllInterfaces.Any(Is);
+    }
+
+    /// <summary>The end of the chain an operation is the receiver of: <c>builder</c> in <c>builder.Services.AddCors()</c> ends at <c>AddCors()</c>.</summary>
+    private static IOperation ChainEnd(IOperation operation)
+    {
+        var current = operation;
+        while (current.Parent is { } parent)
+        {
+            if (parent is IConversionOperation
+                || (parent is IPropertyReferenceOperation property && property.Instance == current)
+                || (parent is IInvocationOperation invocation && invocation.Instance == current))
+            {
+                current = parent;
+            }
+            else if (parent is IArgumentOperation { Parameter.Ordinal: 0, Parent: IInvocationOperation { TargetMethod.IsExtensionMethod: true } extension })
+            {
+                current = extension;
+            }
+            else
+            {
+                break;
+            }
+        }
+        return current;
+    }
+
+    /// <summary>
+    /// Where an operation hands the builder, its services or another surface of registration
+    /// (<see cref="IsSurface"/>) to anything but the chain of calls it is the receiver of, as said
+    /// in a message: as an argument, an element, or into a variable; null where it does not. With
+    /// <paramref name="root"/>, the references of that local or parameter are followed; without,
+    /// every value of such a type.
+    /// </summary>
+    private static string? Escapes(IOperation operation, ISymbol? root)
+    {
+        foreach (var node in operation.DescendantsAndSelf())
+        {
+            var anchor = root is null
+                ? IsSurface(node.Type) && node is ILocalReferenceOperation or IParameterReferenceOperation or IPropertyReferenceOperation or IFieldReferenceOperation or IInvocationOperation
+                : (node is ILocalReferenceOperation local && SymbolEqualityComparer.Default.Equals(local.Local, root))
+                  || (node is IParameterReferenceOperation parameter && SymbolEqualityComparer.Default.Equals(parameter.Parameter, root));
+            if (!anchor)
+                continue;
+            var end = ChainEnd(node);
+            if (!IsSurface(end.Type) || (root is not null && end == operation) || end.Parent is null or IExpressionStatementOperation or IReturnOperation or IBlockOperation)
+                continue;
+            return $"{Describe(end.Syntax)} before AddProblemDetails() is handed on, where code can register anything on it";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Whether a statement before the deciding call is of a kind that is read, as said in a
+    /// message where it is not (#383): a call on the builder or its services
+    /// (<paramref name="root"/>: the builder, or the collection a helper is handed), itself or in
+    /// a chain, or an assignment to a member of it; a declaration of a simple value (a constant, a
+    /// string, a number, a <c>bool</c>, an enum, or a delegate that is not called); an
+    /// <c>if</c> of such statements; and in a helper <c>return</c>. What each does must be
+    /// understood as well (<see cref="Understood"/>, <see cref="Escapes"/>).
+    /// </summary>
+    private static string? Shape(IOperation operation, ISymbol root)
+    {
+        switch (operation)
+        {
+            case IExpressionStatementOperation { Operation: IThrowOperation }:
+                return null;
+            case IExpressionStatementOperation statement:
+                return OnRoot(statement.Operation);
+            case IVariableDeclarationGroupOperation group:
+                foreach (var declarator in group.Declarations.SelectMany(d => d.Declarators))
+                {
+                    if (declarator.GetVariableInitializer()?.Value is { } value && !IsSimpleValue(value))
+                        return $"{Describe(operation.Syntax)} before AddProblemDetails() declares {declarator.Symbol.Name}, which is no simple value";
+                }
+                return null;
+            case IConditionalOperation { WhenTrue: var yes, WhenFalse: var no } when operation.Syntax is IfStatementSyntax:
+                return Shape(yes, root) ?? (no is null ? null : Shape(no, root));
+            case IBlockOperation block:
+                return block.Operations.Select(o => Shape(o, root)).FirstOrDefault(w => w is not null);
+            case IReturnOperation { ReturnedValue: var returned }:
+                return returned is null ? null : OnRoot(returned);
+            case IThrowOperation:
+                // Registers nothing: what follows runs only where it does not throw.
+                return null;
+            case { Syntax: not StatementSyntax }:
+                return OnRoot(operation);
+            default:
+                return $"{Describe(operation.Syntax)} before AddProblemDetails() is a statement of a kind that is not read there (a call on the builder or its services, a declaration of a simple value, an if)";
+        }
+
+        string? OnRoot(IOperation expression)
+        {
+            var value = expression is IAssignmentOperation assignment ? assignment.Target : expression;
+            return Rooted(value) ? null : $"{Describe(expression.Syntax)} before AddProblemDetails() is no call on the builder or its services";
+        }
+
+        bool Rooted(IOperation value)
+        {
+            while (true)
+            {
+                while (value is IConversionOperation conversion)
+                    value = conversion.Operand;
+                switch (value)
+                {
+                    case IInvocationOperation { Instance: { } instance }:
+                        value = instance;
+                        continue;
+                    case IInvocationOperation { TargetMethod.IsExtensionMethod: true } extension when extension.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 0) is { } receiver:
+                        value = receiver.Value;
+                        continue;
+                    case IPropertyReferenceOperation { Instance: { } owner }:
+                        value = owner;
+                        continue;
+                    case ILocalReferenceOperation local:
+                        return SymbolEqualityComparer.Default.Equals(local.Local, root);
+                    case IParameterReferenceOperation parameter:
+                        return SymbolEqualityComparer.Default.Equals(parameter.Parameter, root);
+                    default:
+                        return false;
+                }
+            }
+        }
+
+    }
+
+    /// <summary>A constant, a string, a number, a <c>bool</c>, a <c>char</c>, an enum (or one of them nullable), or a delegate that is not called.</summary>
+    private static bool IsSimpleValue(IOperation value)
+    {
+        while (value is IConversionOperation { Operand: var operand } conversion && conversion.Type?.TypeKind != TypeKind.Delegate)
+            value = operand;
+        if (value.ConstantValue.HasValue || value is IAnonymousFunctionOperation or IDelegateCreationOperation)
+            return true;
+        var type = value.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : value.Type;
+        return type is not null && (type.TypeKind == TypeKind.Enum || type.SpecialType is SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Char
+            or SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32
+            or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal);
+    }
+
+    /// <summary>Whether a type is an expression tree, <c>Expression&lt;TDelegate&gt;</c>.</summary>
+    private static bool IsExpressionTree(ITypeSymbol? type)
+        => type?.OriginalDefinition.ToDisplayString() == "System.Linq.Expressions.Expression<TDelegate>";
 
     /// <summary>Whether <paramref name="operation"/> is in a lambda inside <paramref name="root"/>.</summary>
     private static bool InLambda(IOperation operation, IOperation root)
@@ -654,7 +1304,15 @@ internal static class ProblemWriterOrderDetector
         if (type is ProblemDetailsExtensions or MvcExtensions or MvcCoreExtensions)
             return true;
         if (type == "Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions")
-            return true;
+        {
+            // TryAddSingleton<KioskOptions>(), RemoveAll<IFoo>(): the service type is seen. A
+            // descriptor or a Type as an argument (TryAddEnumerable, Replace, TryAdd(…)) says nothing.
+            return method.Parameters.Any(p => p.Type.ToDisplayString() is "System.Type" or "Microsoft.Extensions.DependencyInjection.ServiceDescriptor"
+                    || p.Type is INamedTypeSymbol { TypeArguments: [{ } item] } && item.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.ServiceDescriptor")
+                || method.TypeArguments is not [var seen, ..]
+                || seen is ITypeParameterSymbol
+                || seen.ToDisplayString() is WriterInterface or ServiceInterface;
+        }
         // ICollection<ServiceDescriptor>.Add, IList<ServiceDescriptor>.Insert, of the collection or its implementation.
         if (method.Name is "Add" or "Insert" or "set_Item"
             && (method.ContainingType is { TypeArguments: [{ } item] } && item.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.ServiceDescriptor"

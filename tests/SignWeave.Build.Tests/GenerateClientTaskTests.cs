@@ -206,6 +206,45 @@ public sealed class GenerateClientTaskTests : IDisposable
     }
 
     [Fact]
+    public void A_Problem_Details_Order_Is_Read_From_The_Config()
+    {
+        // #383: the key is believed; the sample backend has no action whose output it changes, and
+        // it is not reported as unknown or ineffective. A value that is none fails (below).
+        var configPath = WriteConfig("responses:\n  problemDetailsOrder: beforeControllers\n");
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask
+        {
+            BuildEngine = engine,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = "typescript",
+            Config = configPath,
+            OutputDir = Path.Combine(_outputDir, "out"),
+        };
+
+        Assert.True(task.Execute(), string.Join("\n", engine.Errors.Select(e => e.Message)));
+        Assert.DoesNotContain(engine.Warnings, w => w.Code is "SW5001" or "SW5002" or "SW5008");
+    }
+
+    [Fact]
+    public void A_Problem_Details_Order_That_Is_No_Value_Fails_The_Task()
+    {
+        var configPath = WriteConfig("responses:\n  problemDetailsOrder: first\n");
+        var engine = new FakeBuildEngine();
+        var task = new GenerateClientTask
+        {
+            BuildEngine = engine,
+            BackendProject = LocateSampleBackendCsproj(),
+            Target = "typescript",
+            Config = configPath,
+            OutputDir = Path.Combine(_outputDir, "out"),
+        };
+
+        Assert.False(task.Execute());
+        Assert.Contains(engine.Errors, e => e.Message!.Contains("Unrecognised responses.problemDetailsOrder 'first'. Expected one of: beforeControllers, afterControllers.", StringComparison.Ordinal));
+        Assert.False(Directory.Exists(Path.Combine(_outputDir, "out")));
+    }
+
+    [Fact]
     public void A_Target_That_Is_Neither_A_Consumer_Nor_An_Adapter_Logs_An_Error()
     {
         var configPath = WriteConfig("targets:\n  - name: web\n    adapter: vue\n");

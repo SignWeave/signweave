@@ -1225,7 +1225,7 @@ internal static class RestExtractor
                 if (problem is NamedTypeRef named && named.Target == WellKnownTypes.HttpValidationProblemDetailsId)
                     registry.ValidationErrorsMissing.Add(problem);
             }
-            report?.Invoke(DiagnosticCatalog.ValidationErrorsNotWritten, ValidationErrorsMessage(isApiController, appResponses.ProblemWriter, appResponses.ProblemWriterUnread));
+            report?.Invoke(DiagnosticCatalog.ValidationErrorsNotWritten, ValidationErrorsMessage(isApiController, appResponses.ProblemWriter, appResponses.ProblemWriterUnread, appResponses.ProblemWriterDeclared));
         }
 
         // Under AddProblemDetails() MVC writes a problem the action hands to the problem writer as
@@ -1262,7 +1262,7 @@ internal static class RestExtractor
                     registry.Problem(problem);
             }
             report?.Invoke(DiagnosticCatalog.ProblemMembersNotWritten, ProblemMembersMessage(
-                dropped, responses.Where(r => r.BodyTypes.Any(b => dropped.Contains(b))).Select(r => r.StatusCode).Distinct().ToList(), registry, isApiController, appResponses.ProblemWriter, appResponses.ProblemWriterUnread));
+                dropped, responses.Where(r => r.BodyTypes.Any(b => dropped.Contains(b))).Select(r => r.StatusCode).Distinct().ToList(), registry, isApiController, appResponses.ProblemWriter, appResponses.ProblemWriterUnread, appResponses.ProblemWriterDeclared));
         }
 
         // A redirect, a challenge, a sign-in or a sign-out (#335): what arrives is the target's.
@@ -1903,7 +1903,7 @@ internal static class RestExtractor
     /// first, only a polymorphic problem is reported, for its discriminator.
     /// </summary>
     private static string ProblemMembersMessage(
-        IReadOnlyList<TypeRef> problems, IReadOnlyCollection<int> statuses, TypeRegistry registry, bool isApiController, ProblemWriterOrder order, string? unread)
+        IReadOnlyList<TypeRef> problems, IReadOnlyCollection<int> statuses, TypeRegistry registry, bool isApiController, ProblemWriterOrder order, string? unread, bool declared)
     {
         // The types as the arms have them: a generic one constructed (GenericProblem<Lamp>).
         static string Names(IEnumerable<TypeRef> types)
@@ -1946,7 +1946,7 @@ internal static class RestExtractor
         if (order == ProblemWriterOrder.ServiceFirst)
         {
             return $"The action may answer {Names(problems)} through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), "
-                + "and the backend calls AddProblemDetails() before AddControllers(). "
+                + (declared ? "and responses.problemDetailsOrder says the backend calls AddProblemDetails() before AddControllers(). " : "and the backend calls AddProblemDetails() before AddControllers(). ")
                 + "That makes ASP.NET Core write such a problem of a controller action as its own type: the members of the variant arrive, the discriminator does not. "
                 + $"{Names(polymorphic)} arrives without its discriminator: a TypeScript client that narrows on it finds no branch, and the .NET client reads the answer as the base type. "
                 + $"The client has {optionalText} as optional, for every use of the type: undefined in TypeScript, null in .NET, as in the other order of the calls. "
@@ -1954,9 +1954,7 @@ internal static class RestExtractor
         }
 
         return $"The action may answer {Names(problems)} through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), "
-            + (order == ProblemWriterOrder.MvcFirst
-                ? "and the backend calls AddProblemDetails() after AddControllers(). That makes "
-                : "and the backend calls AddProblemDetails(). Registered after AddControllers(), that makes ")
+            + Calls(order, declared)
             + "ASP.NET Core write such a problem of a controller action "
             + (isApiController
                 ? $"as a plain ProblemDetails: type, title, status, detail, instance and the extensions arrive, {lostText} do not. "
@@ -1967,7 +1965,7 @@ internal static class RestExtractor
                   + "and the .NET client reads the answer as the base type. "
                 : "")
             + "The client works either way. "
-            + OrderMessage(order, unread, isApiController ? $"{arrivesText} arrive" : "the problem arrives")
+            + OrderMessage(order, unread, declared, isApiController ? $"{arrivesText} arrive" : "the problem arrives")
             + "To have " + (isApiController ? "them" : "it") + $" on the wire, {asItIs}"
             + (isApiController && subclasses.Count > 0
                 ? ", or put the values into its Extensions, which arrive in every set-up; "
@@ -1981,17 +1979,29 @@ internal static class RestExtractor
     /// <c>AddControllers()</c> (#368): where it is read, what the other order gives; where it is
     /// not, when it is read, and that the warning stays where the members arrive.
     /// </summary>
-    private static string OrderMessage(ProblemWriterOrder order, string? unread, string arrives)
+    private static string OrderMessage(ProblemWriterOrder order, string? unread, bool declared, string arrives)
         => order == ProblemWriterOrder.MvcFirst
-            ? $"Where AddProblemDetails() comes first, {arrives}, and the client keeps the types as declared where SignWeave reads that order: {OrderRule}. "
+            ? declared
+                ? $"Where AddProblemDetails() comes first, {arrives}; then set responses.problemDetailsOrder to beforeControllers, and the client keeps the types as declared. "
+                : $"Where AddProblemDetails() comes first, {arrives}, and the client keeps the types as declared where SignWeave reads that order: {OrderRule}. "
             : $"{char.ToUpperInvariant(OrderRule[0])}{OrderRule[1..]}; here it is not: {unread ?? "it could not be read"}. "
-              + $"Where AddProblemDetails() comes first, {arrives}, and the warning stays; accept it in a baseline. ";
+              + $"Where AddProblemDetails() comes first, {arrives}, and the warning stays: set responses.problemDetailsOrder: beforeControllers in signweave.yaml, which SignWeave then believes, "
+              + "or accept the warning in a baseline. ";
 
-    /// <summary>Where SignWeave reads that <c>AddProblemDetails()</c> comes first (#368, <c>ProblemWriterOrderDetector</c>).</summary>
+    /// <summary>What the messages say of the order (#368, #383): read, declared by the key, or not read.</summary>
+    private static string Calls(ProblemWriterOrder order, bool declared)
+        => order != ProblemWriterOrder.MvcFirst
+            ? "and the backend calls AddProblemDetails(). Registered after AddControllers(), that makes "
+            : declared
+                ? "and responses.problemDetailsOrder says the backend calls AddProblemDetails() after AddControllers(). That makes "
+                : "and the backend calls AddProblemDetails() after AddControllers(). That makes ";
+
+    /// <summary>Where SignWeave reads that <c>AddProblemDetails()</c> comes first (#368, #383, <c>ProblemWriterOrderDetector</c>).</summary>
     private const string OrderRule =
-        "the order is read where AddProblemDetails() and AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) "
-        + "are literal calls in one method on Services of a builder that the method creates with WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()), "
-        + "and only calls of the shared framework come before AddProblemDetails()";
+        "the order is read where the first call of AddProblemDetails() or AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) "
+        + "is made on Services of the builder that WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()) creates, "
+        + "in the method that creates it or in an extension method of the source that this method calls on that collection, "
+        + "with only calls on the builder and its services before it, of the shared framework, and the source registers and implements no problem writer";
 
     /// <summary>
     /// The results that write a problem as it is, for the statuses of its arms: the result of the
@@ -2026,18 +2036,16 @@ internal static class RestExtractor
     /// (<c>ValidationProblemErrorsTests</c> of the .NET adapter), what the client has for it, what
     /// the order of the calls says (#368), and how to have the errors on the wire.
     /// </summary>
-    private static string ValidationErrorsMessage(bool isApiController, ProblemWriterOrder order, string? unread)
+    private static string ValidationErrorsMessage(bool isApiController, ProblemWriterOrder order, string? unread, bool declared)
         => "The action returns TypedResults.ValidationProblem, "
-            + (order == ProblemWriterOrder.MvcFirst
-                ? "and the backend calls AddProblemDetails() after AddControllers(). That makes "
-                : "and the backend calls AddProblemDetails(). Registered after AddControllers(), that makes ")
+            + Calls(order, declared)
             + "ASP.NET Core write this result of a controller action "
             + (isApiController
                 ? "as a plain ProblemDetails, without errors (its other members and its extensions arrive). "
                 : "without a body: outside [ApiController] the 400 arrives empty. ")
             + "So the client has errors as optional on HttpValidationProblemDetails and on ValidationProblemDetails, which derives from it: "
             + "undefined in TypeScript, null in .NET. The client works either way. "
-            + OrderMessage(order, unread, "the errors arrive")
+            + OrderMessage(order, unread, declared, "the errors arrive")
             + (isApiController
                 ? "An action that returns ValidationProblem(ModelState) of ControllerBase, or the automatic 400 of [ApiController], has its errors on the wire."
                 : "An action that returns ValidationProblem(ModelState) of ControllerBase has its errors on the wire.");

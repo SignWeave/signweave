@@ -39,6 +39,7 @@ responses:
   fallbackAuthorization: authenticated     # none | authenticated | policy
   controllerAuthorization: policy          # none | authenticated | policy
   invalidModelState: validation            # validation | all | none
+  problemDetailsOrder: beforeControllers   # beforeControllers | afterControllers: where AddProblemDetails() is registered
   problemDiscriminator:           # the member that tells the framework's plain problem from a validation problem
     property: $type
     problem: problem
@@ -66,11 +67,12 @@ operations:                       # queries and mutations where the HTTP method 
 | `responses.emptyErrorBody` | Whether status code pages fill an empty error with `ProblemDetails`. | [Responses](responses.md#empty-errors-filled-by-status-code-pages) |
 | `responses.fallbackAuthorization`, `controllerAuthorization` | What app-wide authorization requires, for the 401 and 403 arms and whether an operation is anonymous; `controllerAuthorization` covers `MapControllers().RequireAuthorization(…)` and a global `AuthorizeFilter`. | [Responses](responses.md#authorization-without-an-attribute) |
 | `responses.invalidModelState` | Which operations of an `[ApiController]` get the 400 arm of automatic model validation: `validation` (those whose request is validated, the default), `all` or `none`. | [Responses](responses.md#400-from-model-validation) |
+| `responses.problemDetailsOrder` | Where the backend registers `AddProblemDetails()`: `beforeControllers` (before `AddControllers()` and its siblings) or `afterControllers`. Read from the source where it is certain; the key replaces what is read, and is believed, also where the source shows no `AddProblemDetails()` (one in a package or a referenced project): a wrong `beforeControllers` makes the client require members of a `ProblemDetails` subclass that the server leaves out. | [Responses](responses.md#the-order-of-addproblemdetails-and-addcontrollers) |
 | `responses.problemDiscriminator` | A member the backend writes into the framework's problems (`property`), its value in a plain `ProblemDetails` (`problem`) and in a validation problem (`validation`, a list): splits an arm that has both, which nothing else tells apart (`SW2038`). | [Responses](responses.md#a-plain-problem-or-a-validation-problem) |
 | `operations.queries`, `operations.mutations` | Which actions are queries and which are mutations where their HTTP method says otherwise, for every target. | [Queries and mutations](#queries-and-mutations-operations) |
 
 - **Keys are case-sensitive camelCase.** An unknown key is warning `SW5001`, with a suggestion for a near miss; it has no effect.
-- **A key in `serialization.rest`, `responses` or `routeOptions.lowercaseUrls` replaces what SignWeave detects** in the backend's source for that setting. Leave it out to keep the detection.
+- **A key in `serialization.rest`, `responses` or `routeOptions.lowercaseUrls` replaces what SignWeave detects** in the backend's source for that setting. Leave it out to keep the detection. Where `responses.problemDetailsOrder` says the opposite of an order the source shows with certainty, the key is applied and warning `SW5008` says so.
 - **Two keys are read and ignored** (warning `SW5002`): `sourceProject` and `targets[].extends`. Delete them.
 - **An invalid value fails the run:** a target without a `name`, a duplicate name, an adapter that does not exist, an unknown value of a `serialization` or `responses` key (`responses.global[].scope` included, also a list or a mapping there), a `responses.problemDiscriminator` without a `property`, a `problem` or a `validation` value, with an empty value, or with a value listed twice or as both `problem` and `validation`, a wrong target option, a `renames` entry that is a pattern or has no name, an `operations` list that is no list of patterns, an empty pattern, a pattern in both `queries` and `mutations`.
 - **Renames** are `[ClientRename]` in the source or a target's `renames` ([what a rename renames](#what-clientrename-renames), [renames in the config](#renames-in-the-config-renames)).

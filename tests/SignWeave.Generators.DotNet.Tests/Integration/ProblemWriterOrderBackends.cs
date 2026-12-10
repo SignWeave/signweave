@@ -79,6 +79,44 @@ internal static class ProblemWriterOrderBackends
         }
         """;
 
+    /// <summary>
+    /// #383: <c>AddProblemDetails()</c> first on the builder's <c>Services</c>, MVC later in an
+    /// extension method of the backend's own, after a service of its own.
+    /// </summary>
+    public const string FirstThenHelper = "builder.Services.AddProblemDetails(); builder.Services.AddQuay();";
+
+    /// <summary>The extension method of <see cref="FirstThenHelper"/>.</summary>
+    public const string Quay = """
+        public static class QuaySetup
+        {
+            public static IServiceCollection AddQuay(this IServiceCollection services)
+            {
+                services.AddScoped<ISignalStore, SignalStore>();
+                services.AddControllers();
+                return services;
+            }
+        }
+        """;
+
+    /// <summary>
+    /// #383: <c>AddProblemDetails()</c> in an extension method of the backend's own that Program.cs
+    /// calls on the builder's <c>Services</c>, with the configuration, before <c>AddControllers()</c>.
+    /// </summary>
+    public const string HelperFirst = "builder.Services.AddCrate(builder.Configuration); builder.Services.AddControllers();";
+
+    /// <summary>The extension method of <see cref="HelperFirst"/>.</summary>
+    public const string Crate = """
+        public static class CrateSetup
+        {
+            public static IServiceCollection AddCrate(this IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration)
+            {
+                services.Configure<BeaconOptions>(configuration.GetSection("Beacon"));
+                services.AddProblemDetails();
+                return services;
+            }
+        }
+        """;
+
     private const string Source = """
         using System.Text.Json.Serialization;
         using Microsoft.AspNetCore.Http;

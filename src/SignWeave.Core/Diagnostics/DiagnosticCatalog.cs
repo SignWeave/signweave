@@ -228,6 +228,9 @@ public static class DiagnosticCatalog
     public static readonly DiagnosticDescriptor UnmatchedOperationPattern =
         new("SW5007", "An operations pattern matches no action of the backend");
 
+    public static readonly DiagnosticDescriptor ConfigContradictsSource =
+        new("SW5008", "A signweave.yaml key says the opposite of what the backend's source shows; the key is applied");
+
     public static readonly DiagnosticDescriptor ProjectLoadFailure =
         new("SW9001", "The project could not be loaded completely", DiagnosticSeverity.Error);
 
@@ -333,6 +336,7 @@ public static class DiagnosticCatalog
         OperationPatternRepeatsMethod,
         OperationPatternPartlyRepeatsMethod,
         UnmatchedOperationPattern,
+        ConfigContradictsSource,
         ProjectLoadFailure,
         ProjectLoadWarning,
         CompilerErrors,

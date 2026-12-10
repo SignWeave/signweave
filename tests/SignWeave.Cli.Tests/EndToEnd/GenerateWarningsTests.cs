@@ -137,20 +137,55 @@ public sealed class GenerateWarningsTests : IDisposable
         Assert.DoesNotContain(File.ReadAllLines(baseline), line => line.StartsWith("SW5006", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task The_Problem_Details_Order_Of_The_Config_Reaches_The_Extraction()
+    {
+        // #383: the backend calls no AddProblemDetails() that the source shows; the key says MVC's
+        // writer writes, so the typed validation problem's errors are optional and SW2029 names it.
+        Directory.CreateDirectory(_root);
+        var config = Path.Combine(_root, "signweave.yaml");
+        File.WriteAllText(config, "responses:\n  problemDetailsOrder: afterControllers\n");
+        const string Validated = "[HttpPost] public Results<Ok<int>, ValidationProblem> Post() => TypedResults.Ok(1);";
+
+        var (without, _, unread) = await GenerateAsync(new CliOptions { Out = OutDir() }, Validated);
+        var (exit, _, stderr) = await GenerateAsync(new CliOptions { Out = OutDir(), Config = config }, Validated);
+
+        Assert.True(without == 0, unread);
+        Assert.DoesNotContain("SW2029", unread);
+        Assert.True(exit == 0, stderr);
+        Assert.Contains("warning SW2029: T.Post: The action returns TypedResults.ValidationProblem, and responses.problemDetailsOrder says the backend calls AddProblemDetails() after AddControllers().", stderr);
+        Assert.DoesNotContain("SW5002", stderr);
+    }
+
+    [Fact]
+    public async Task A_Problem_Details_Order_That_Is_No_Value_Fails_The_Run()
+    {
+        Directory.CreateDirectory(_root);
+        var config = Path.Combine(_root, "signweave.yaml");
+        File.WriteAllText(config, "responses:\n  problemDetailsOrder: \"1\"\n");
+
+        var (exit, _, stderr) = await GenerateAsync(new CliOptions { Out = OutDir(), Config = config });
+
+        Assert.Equal(1, exit);
+        Assert.Contains("Unrecognised responses.problemDetailsOrder '1'. Expected one of: beforeControllers, afterControllers.", stderr);
+        Assert.False(Directory.Exists(OutDir()));
+    }
+
     private string OutDir() => Path.Combine(_root, "out");
 
-    private async Task<(int Exit, string Stdout, string Stderr)> GenerateAsync(CliOptions options)
+    private async Task<(int Exit, string Stdout, string Stderr)> GenerateAsync(CliOptions options, string more = "")
     {
-        var project = await CreateBackendAsync();
+        var project = await CreateBackendAsync(more);
         var stdout = new StringWriter();
         var stderr = new StringWriter();
         var exit = await GenerateCommand.RunAsync(options with { Project = project, Target = "typescript" }, stdout, stderr);
         return (exit, stdout.ToString(), stderr.ToString());
     }
 
-    private async Task<string> CreateBackendAsync()
+    /// <summary>The backend, with <paramref name="more"/> as more actions of its controller.</summary>
+    private async Task<string> CreateBackendAsync(string more = "")
     {
-        var dir = Path.Combine(_root, "Backend");
+        var dir = Path.Combine(_root, more.Length == 0 ? "Backend" : "Backend" + (uint)more.GetHashCode(StringComparison.Ordinal));
         var csproj = Path.Combine(dir, "Backend.csproj");
         if (File.Exists(csproj))
             return csproj;
@@ -180,8 +215,9 @@ public sealed class GenerateWarningsTests : IDisposable
             public sealed class TController : ControllerBase
             {
                 [HttpGet] public Results<Ok<int>, ProblemHttpResult> Get() => TypedResults.Ok(1);
+                /*MORE*/
             }
-            """);
+            """.Replace("/*MORE*/", more, StringComparison.Ordinal));
 
         var restore = Process.Start(new ProcessStartInfo("dotnet", $"restore \"{csproj}\" --nologo")
         {

@@ -59,6 +59,8 @@ public sealed class ProblemWriterOrderRoundTripTests
         // #382: a middleware that uses IProblemDetailsService; a writer the backend registers.
         "middleware" => (ProblemWriterOrderBackends.Beacon(ProblemWriterOrderBackends.Before, ProblemWriterOrderBackends.UseRefusal, ProblemWriterOrderBackends.Refusal), true),
         "writer" => (ProblemWriterOrderBackends.Beacon("builder.Services.AddSingleton<IProblemDetailsWriter, TideWriter>(); " + ProblemWriterOrderBackends.Before, more: ProblemWriterOrderBackends.OwnWriter), false),
+        "mvc in a helper" => (ProblemWriterOrderBackends.Beacon(ProblemWriterOrderBackends.FirstThenHelper, more: ProblemWriterOrderBackends.Quay), true),
+        "problems in a helper" => (ProblemWriterOrderBackends.Beacon(ProblemWriterOrderBackends.HelperFirst, more: ProblemWriterOrderBackends.Crate), true),
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 
@@ -68,6 +70,8 @@ public sealed class ProblemWriterOrderRoundTripTests
     [InlineData("typical")]
     [InlineData("middleware")]
     [InlineData("writer")]
+    [InlineData("mvc in a helper")]
+    [InlineData("problems in a helper")]
     public async Task The_Members_And_Errors_Arrive_Only_Where_The_Order_Is_Read_As_Before(string name)
     {
         var (source, arrive) = SetUp(name);

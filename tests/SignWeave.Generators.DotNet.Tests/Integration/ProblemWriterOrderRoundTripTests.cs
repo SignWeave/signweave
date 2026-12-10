@@ -4,7 +4,7 @@ using Xunit;
 namespace SignWeave.Generators.DotNet.Tests.Integration;
 
 /// <summary>
-/// #368: where <c>Startup.Configure</c> calls <c>AddProblemDetails()</c> before
+/// #368, #382, #383: where <c>Startup.Configure</c> calls <c>AddProblemDetails()</c> before
 /// <c>AddControllers()</c>, the members and errors that a controller action hands to the problem
 /// writer arrive, and the client has them as declared; after it, as before #368. A polymorphic
 /// problem lacks its discriminator in either order. Each client against its own hosted backend.
@@ -158,6 +158,59 @@ public sealed class ProblemWriterOrderRoundTripTests
         var (_, glare) = await client.ResultAsync(backend, "SignalsClient", "GlareAsync");
         Assert.Equal(409, Member(Member(glare!, "Value")!, "Status"));
         Assert.Null(Member(Member(glare!, "Value")!, "Glare"));
+    }
+
+    [Theory]
+    [InlineData(ProblemWriterOrderBackends.FirstThenHelper, ProblemWriterOrderBackends.Quay)]
+    [InlineData(ProblemWriterOrderBackends.HelperFirst, ProblemWriterOrderBackends.Crate)]
+    public async Task AddProblemDetails_First_Through_An_Extension_Method_Is_Read_And_Its_Members_Arrive(string calls, string helper)
+    {
+        // #383: MVC later in an extension method of the backend's own, or AddProblemDetails() in
+        // one that Program.cs calls first: the first call on the builder's Services decides.
+        var source = ProblemWriterOrderBackends.Beacon(calls, more: helper);
+        var client = InlineDotNetClient.Generate(source);
+
+        Assert.Equal(Contracts(BeforeClient.Value), Contracts(client));
+        Assert.Equal(["Signals.Beam"], Warned(client, "SW2037"));
+        Assert.Empty(Warned(client, "SW2029"));
+
+        await using var backend = await InlineBackend.HostAsync(source);
+        var (_, glare) = await client.ResultAsync(backend, "SignalsClient", "GlareAsync");
+        Assert.Equal("bright", Member(Member(glare!, "Value")!, "Glare"));
+        var (_, check) = await client.ResultAsync(backend, "SignalsClient", "CheckAsync");
+        Assert.Equal(["Too pale."], ((IReadOnlyDictionary<string, string[]>)Member(Member(check!, "Value")!, "Errors")!)["hue"]);
+        var (_, typed) = await client.ResultAsync(backend, "SignalsClient", "TypedAsync");
+        Assert.Equal(["Too pale."], ((IReadOnlyDictionary<string, string[]>)Member(Member(typed!, "Value")!, "Errors")!)["hue"]);
+    }
+
+    [Fact]
+    public async Task Where_The_Order_Is_Not_Read_The_Key_Says_It_And_The_Members_Arrive()
+    {
+        // #383: a static method that is no extension method is not followed; the key says what
+        // the source does not show.
+        var source = ProblemWriterOrderBackends.Beacon("TideStartup.ConfigureServices(builder.Services);", more: """
+            public static class TideStartup
+            {
+                public static void ConfigureServices(IServiceCollection services)
+                {
+                    services.AddProblemDetails();
+                    services.AddControllers();
+                }
+            }
+            """);
+        var unread = InlineDotNetClient.Generate(source);
+        var client = InlineDotNetClient.Generate(source, SignWeave.Config.ConfigLoader.Parse("responses:\n  problemDetailsOrder: beforeControllers\n"));
+
+        Assert.Equal(Contracts(AfterClient.Value), Contracts(unread));
+        Assert.Contains("set responses.problemDetailsOrder: beforeControllers in signweave.yaml", unread.Diagnostics.First(d => d.Code == "SW2037").Message, StringComparison.Ordinal);
+        Assert.Equal(Contracts(BeforeClient.Value), Contracts(client));
+        Assert.Equal(["Signals.Beam"], Warned(client, "SW2037"));
+
+        await using var backend = await InlineBackend.HostAsync(source);
+        var (_, glare) = await client.ResultAsync(backend, "SignalsClient", "GlareAsync");
+        Assert.Equal("bright", Member(Member(glare!, "Value")!, "Glare"));
+        var (_, typed) = await client.ResultAsync(backend, "SignalsClient", "TypedAsync");
+        Assert.Equal(["Too pale."], ((IReadOnlyDictionary<string, string[]>)Member(Member(typed!, "Value")!, "Errors")!)["hue"]);
     }
 
     private static object? Member(object value, string name) => value.GetType().GetProperty(name)!.GetValue(value);

@@ -24,14 +24,24 @@ public sealed class ValidationProblemErrorsTests
         public static class LanternSetup
         {
             public static IServiceCollection AddLanternProblems(this IServiceCollection services) => services.AddProblemDetails();
+
+            public static string Name => "lantern";
+
+            // Reads a member of the backend's own before AddProblemDetails(): not understood (#383).
+            public static IServiceCollection AddLanternChecked(this IServiceCollection services)
+            {
+                var name = Name;
+                return services.AddProblemDetails();
+            }
         }
         """;
 
     /// <summary>Where the order of the calls is read (#368), as the messages say it.</summary>
     private const string OrderRule =
-        "the order is read where AddProblemDetails() and AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) "
-        + "are literal calls in one method on Services of a builder that the method creates with WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()), "
-        + "and only calls of the shared framework come before AddProblemDetails()";
+        "the order is read where the first call of AddProblemDetails() or AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) "
+        + "is made on Services of the builder that WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()) creates, "
+        + "in the method that creates it or in an extension method of the source that this method calls on that collection, "
+        + "with only calls on the builder and its services before it, of the shared framework, and the source registers and implements no problem writer";
 
     /// <summary>
     /// The calls of <c>Startup.Configure</c>: <paramref name="before"/> and <paramref name="setup"/>
@@ -64,7 +74,7 @@ public sealed class ValidationProblemErrorsTests
 
             public sealed record Lantern(int Id, string Title);
 
-            {{((setup + before).Contains("AddLanternProblems", StringComparison.Ordinal) ? Helper : "")}}
+            {{((setup + before).Contains("AddLantern", StringComparison.Ordinal) ? Helper : "")}}
 
             public static class Startup
             {
@@ -202,18 +212,28 @@ public sealed class ValidationProblemErrorsTests
     [Fact]
     public void Where_The_Order_Is_Not_Read_The_Errors_Stay_Optional_And_The_Warning_Says_When_It_Is()
     {
-        // In a helper of the backend's own, which is not followed.
-        var result = Extract("", Typed, before: "services.AddLanternProblems();");
+        // In a helper of the backend's own that reads a member of its own first (#383).
+        var result = Extract("", Typed, before: "services.AddLanternChecked();");
 
         Assert.Equal("optional", Errors(result, "HttpValidationProblemDetails"));
         Assert.Equal(["Lanterns.Check"], Warned(result));
         var warning = result.Diagnostics.Single(d => d.Code == "SW2029").Message;
         Assert.Contains("and the backend calls AddProblemDetails(). Registered after AddControllers(), that makes ", warning, StringComparison.Ordinal);
         Assert.Contains(
-            "The order is read where AddProblemDetails() and AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) are literal calls in one method on Services of a builder that the method creates with WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()), and only calls of the shared framework come before AddProblemDetails(); here it is not: AddProblemDetails() and AddControllers() are not all called in one method. "
-            + "Where AddProblemDetails() comes first, the errors arrive, and the warning stays; accept it in a baseline. ",
+            char.ToUpperInvariant(OrderRule[0]) + OrderRule[1..] + "; here it is not: Name before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework (in AddLanternChecked()); AddProblemDetails() called directly after the builder is created, before that, is read. "
+            + "Where AddProblemDetails() comes first, the errors arrive, and the warning stays: set responses.problemDetailsOrder: beforeControllers in signweave.yaml, which SignWeave then believes, or accept the warning in a baseline. ",
             warning,
             StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_Extension_Method_That_Calls_AddProblemDetails_First_Is_Followed()
+    {
+        // #383: read one level deep, as if it stood in Program.cs before AddControllers().
+        var result = Extract("", Typed, before: "services.AddLanternProblems();");
+
+        Assert.Equal("required", Errors(result, "HttpValidationProblemDetails"));
+        Assert.Empty(Warned(result));
     }
 
     [Theory]

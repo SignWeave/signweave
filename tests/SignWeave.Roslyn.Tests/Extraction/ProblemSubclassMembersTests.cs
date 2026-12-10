@@ -17,11 +17,12 @@ public sealed class ProblemSubclassMembersTests
 {
     private const string AddProblemDetails = "services.AddProblemDetails();";
 
-    /// <summary>Where the order of the calls is read (#368), as the messages say it.</summary>
+    /// <summary>Where the order of the calls is read (#368, #383), as the messages say it.</summary>
     private const string OrderRule =
-        "the order is read where AddProblemDetails() and AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) "
-        + "are literal calls in one method on Services of a builder that the method creates with WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()), "
-        + "and only calls of the shared framework come before AddProblemDetails()";
+        "the order is read where the first call of AddProblemDetails() or AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) "
+        + "is made on Services of the builder that WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()) creates, "
+        + "in the method that creates it or in an extension method of the source that this method calls on that collection, "
+        + "with only calls on the builder and its services before it, of the shared framework, and the source registers and implements no problem writer";
 
     /// <summary>
     /// The calls of <c>Startup.Configure</c>: <paramref name="before"/> and <paramref name="setup"/>
@@ -36,7 +37,7 @@ public sealed class ProblemSubclassMembersTests
 
     private static string OnTheBuilder(string calls) => System.Text.RegularExpressions.Regex.Replace(calls, @"\bservices\b", "builder.Services");
 
-    private static ExtractionResult Extract(string setup, string actions, string attribute = "[ApiController]", string more = "", string target = "typescript", string before = "")
+    private static ExtractionResult Extract(string setup, string actions, string attribute = "[ApiController]", string more = "", string target = "typescript", string before = "", string? yaml = null)
     {
         var compilation = CompilationFixture.Build($$"""
             using System.Collections.Generic;
@@ -114,6 +115,7 @@ public sealed class ProblemSubclassMembersTests
             GeneratorVersion = "0.1.0-test",
             SourceProjectName = "Kiosk",
             Target = target,
+            Config = yaml is null ? null : SignWeave.Config.ConfigLoader.Parse(yaml),
         });
     }
 
@@ -261,11 +263,95 @@ public sealed class ProblemSubclassMembersTests
             StringComparison.Ordinal);
         Assert.Contains(
             "The client works either way. "
-            + "The order is read where AddProblemDetails() and AddControllers() (or AddControllersWithViews(), AddMvc(), AddMvcCore(), AddRazorPages()) are literal calls in one method on Services of a builder that the method creates with WebApplication.CreateBuilder() (or CreateSlimBuilder(), CreateEmptyBuilder()), and only calls of the shared framework come before AddProblemDetails(); here it is not: AddProblemDetails() and AddControllers() are not all called in one method. "
-            + "Where AddProblemDetails() comes first, the members of the subclass arrive, and the warning stays; accept it in a baseline. "
+            + char.ToUpperInvariant(OrderRule[0]) + OrderRule[1..] + "; here it is not: AddProblemDetails() and AddControllers() are not all called in one method. "
+            + "Where AddProblemDetails() comes first, the members of the subclass arrive, and the warning stays: set responses.problemDetailsOrder: beforeControllers in signweave.yaml, which SignWeave then believes, or accept the warning in a baseline. "
             + "To have them on the wire, ",
             message,
             StringComparison.Ordinal);
+    }
+
+    private const string UnreadHelper = "public static class Problems { public static void Add(IServiceCollection services) => services.AddProblemDetails(); }";
+
+    private static IEnumerable<string> Codes(ExtractionResult result) => result.Diagnostics.Select(d => d.Code).Distinct().Order(StringComparer.Ordinal);
+
+    [Fact]
+    public void Where_The_Order_Is_Not_Read_The_Key_Says_It()
+    {
+        // #383: the key is believed, without the reason of an unread order.
+        var before = Extract("Problems.Add(services);", FlavorThroughTheWriter, more: UnreadHelper, yaml: "responses:\n  problemDetailsOrder: beforeControllers\n");
+        var after = Extract("Problems.Add(services);", FlavorThroughTheWriter, more: UnreadHelper, yaml: "responses:\n  problemDetailsOrder: afterControllers\n");
+
+        Assert.DoesNotContain("SW2037", Codes(before));
+        Assert.Equal("required", Member(before, "FlavorProblem", "flavor"));
+        var message = Assert.Single(after.Diagnostics, d => d.Code == "SW2037").Message;
+        Assert.StartsWith(
+            "The action may answer FlavorProblem through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), "
+            + "and responses.problemDetailsOrder says the backend calls AddProblemDetails() after AddControllers(). That makes ASP.NET Core write",
+            message,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "Where AddProblemDetails() comes first, the members of the subclass arrive; then set responses.problemDetailsOrder to beforeControllers, and the client keeps the types as declared. ",
+            message,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("here it is not", message, StringComparison.Ordinal);
+        Assert.Equal("optional dropped", Member(after, "FlavorProblem", "flavor").Replace("required ", "", StringComparison.Ordinal));
+        Assert.DoesNotContain("SW5008", Codes(before).Concat(Codes(after)));
+    }
+
+    [Fact]
+    public void A_Key_That_Contradicts_An_Order_The_Source_Shows_Wins_And_Is_Reported()
+    {
+        // The source shows MVC first; the key says before.
+        var before = Extract(AddProblemDetails, FlavorThroughTheWriter, yaml: "responses:\n  problemDetailsOrder: beforeControllers\n");
+        // The source shows AddProblemDetails() first; the key says after.
+        var after = Extract("", FlavorThroughTheWriter, before: AddProblemDetails, yaml: "responses:\n  problemDetailsOrder: afterControllers\n");
+
+        Assert.Equal("required", Member(before, "FlavorProblem", "flavor"));
+        Assert.DoesNotContain("SW2037", Codes(before));
+        var contradiction = Assert.Single(before.Diagnostics, d => d.Code == "SW5008");
+        Assert.Equal("responses.problemDetailsOrder", contradiction.Subject);
+        Assert.Equal(
+            "responses.problemDetailsOrder is beforeControllers, but the backend's source calls AddControllers() (or a sibling) before AddProblemDetails(), in a form SignWeave reads with certainty: "
+            + "MVC's problem writer comes first, and a problem a controller action hands to the problem writer arrives without the members of a subclass, its discriminator and errors. "
+            + "The key is applied: the client requires those members, and reads undefined in TypeScript or null in a member .NET has as non-nullable where they do not arrive. "
+            + "Correct the key to afterControllers, or remove it to follow the source.",
+            contradiction.Message);
+
+        Assert.Equal("optional dropped", Member(after, "FlavorProblem", "flavor").Replace("required ", "", StringComparison.Ordinal));
+        Assert.Contains("SW2037", Codes(after));
+        Assert.StartsWith("responses.problemDetailsOrder is afterControllers, but the backend's source calls AddProblemDetails() before AddControllers()", Assert.Single(after.Diagnostics, d => d.Code == "SW5008").Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_Key_That_Agrees_With_The_Source_Changes_Nothing()
+    {
+        var agrees = Extract("", FlavorThroughTheWriter, before: AddProblemDetails, yaml: "responses:\n  problemDetailsOrder: beforeControllers\n");
+        var read = Extract("", FlavorThroughTheWriter, before: AddProblemDetails);
+
+        Assert.Equal(Member(read, "FlavorProblem", "flavor"), Member(agrees, "FlavorProblem", "flavor"));
+        Assert.Equal(Codes(read), Codes(agrees));
+    }
+
+    [Fact]
+    public void Where_The_Source_Shows_No_AddProblemDetails_The_Key_Is_Believed()
+    {
+        // #383: AddProblemDetails() in a package or a referenced project is not seen; the key says it.
+        var unseen = Extract("", FlavorThroughTheWriter);
+        var after = Extract("", FlavorThroughTheWriter, yaml: "responses:\n  problemDetailsOrder: afterControllers\n");
+        var before = Extract("", FlavorThroughTheWriter, yaml: "responses:\n  problemDetailsOrder: beforeControllers\n");
+
+        Assert.Equal("required", Member(unseen, "FlavorProblem", "flavor"));
+        Assert.DoesNotContain("SW2037", Codes(unseen));
+        Assert.Equal("optional dropped", Member(after, "FlavorProblem", "flavor").Replace("required ", "", StringComparison.Ordinal));
+        Assert.StartsWith(
+            "The action may answer FlavorProblem through the problem writer (ProblemHttpResult, TypedResults.Problem or Results.Problem), "
+            + "and responses.problemDetailsOrder says the backend calls AddProblemDetails() after AddControllers().",
+            Assert.Single(after.Diagnostics, d => d.Code == "SW2037").Message,
+            StringComparison.Ordinal);
+        Assert.Equal("required", Member(before, "FlavorProblem", "flavor"));
+        Assert.DoesNotContain("SW2037", Codes(before));
+        Assert.DoesNotContain("SW5002", Codes(after).Concat(Codes(before)));
+        Assert.DoesNotContain("SW5008", Codes(after).Concat(Codes(before)));
     }
 
     [Fact]

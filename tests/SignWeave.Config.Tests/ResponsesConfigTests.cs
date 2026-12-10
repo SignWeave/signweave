@@ -94,6 +94,7 @@ public sealed class ResponsesConfigTests
         Assert.Null(unset.ResolveFallbackAuthorization());
         Assert.Null(unset.ResolveControllerAuthorization());
         Assert.Null(unset.ResolveInvalidModelState());
+        Assert.Null(unset.ResolveProblemDetailsOrder());
 
         var set = ConfigLoader.Parse("""
             responses:
@@ -101,11 +102,14 @@ public sealed class ResponsesConfigTests
               fallbackAuthorization: authenticated
               controllerAuthorization: policy
               invalidModelState: validation
+              problemDetailsOrder: beforeControllers
             """);
         Assert.Equal(EmptyErrorBody.ProblemDetails, set.Responses!.ResolveEmptyErrorBody());
         Assert.Equal(RequiredAuthorization.Authenticated, set.Responses.ResolveFallbackAuthorization());
         Assert.Equal(RequiredAuthorization.Policy, set.Responses.ResolveControllerAuthorization());
         Assert.Equal(InvalidModelStateResponse.Validation, set.Responses.ResolveInvalidModelState());
+        Assert.Equal(ProblemDetailsOrder.BeforeControllers, set.Responses.ResolveProblemDetailsOrder());
+        Assert.Equal(ProblemDetailsOrder.AfterControllers, ConfigLoader.Parse("responses:\n  problemDetailsOrder: afterControllers").Responses!.ResolveProblemDetailsOrder());
         Assert.Empty(set.Diagnostics);
 
         var none = ConfigLoader.Parse("responses:\n  emptyErrorBody: none\n  fallbackAuthorization: None\n  invalidModelState: none").Responses!;
@@ -120,6 +124,8 @@ public sealed class ResponsesConfigTests
     [InlineData("fallbackAuthorization: true", "responses.fallbackAuthorization", "none, authenticated, policy")]
     [InlineData("controllerAuthorization: admin", "responses.controllerAuthorization", "none, authenticated, policy")]
     [InlineData("invalidModelState: validationProblemDetails", "responses.invalidModelState", "validation, all, none")]
+    [InlineData("problemDetailsOrder: before", "responses.problemDetailsOrder", "beforeControllers, afterControllers")]
+    [InlineData("problemDetailsOrder: true", "responses.problemDetailsOrder", "beforeControllers, afterControllers")]
     public void An_Unknown_Value_Fails_The_Load(string line, string key, string expected)
     {
         var error = Assert.Throws<ConfigException>(() => ConfigLoader.Parse("responses:\n  " + line));
@@ -238,6 +244,11 @@ public sealed class ResponsesConfigTests
     [InlineData("invalidModelState", "all,none")]
     [InlineData("fallbackAuthorization", "+0")]
     [InlineData("controllerAuthorization", "policy, authenticated")]
+    [InlineData("problemDetailsOrder", "-1")]
+    [InlineData("problemDetailsOrder", "+1")]
+    [InlineData("problemDetailsOrder", "0")]
+    [InlineData("problemDetailsOrder", "1")]
+    [InlineData("problemDetailsOrder", "beforeControllers, afterControllers")]
     public void A_Responses_Value_That_Is_A_Number_Or_A_List_Of_Names_Fails_The_Load(string key, string value)
     {
         var error = Assert.Throws<ConfigException>(() => ConfigLoader.Parse($"responses:\n  {key}: \"{value}\"\n"));
@@ -249,6 +260,28 @@ public sealed class ResponsesConfigTests
     [InlineData("emptyErrorBody: ProblemDetails")]
     [InlineData("emptyErrorBody: \" none \"")]
     [InlineData("invalidModelState: ALL")]
+    [InlineData("problemDetailsOrder: BeforeControllers")]
+    [InlineData("problemDetailsOrder: aftercontrollers")]
     public void A_Responses_Value_Is_Its_Name_Whatever_Its_Case(string entry)
         => Assert.NotNull(ConfigLoader.Parse("responses:\n  " + entry + "\n").Responses);
+
+    [Fact]
+    public void A_List_As_Problem_Details_Order_Fails_The_Load()
+        => Assert.Throws<ConfigException>(() => ConfigLoader.Parse("responses:\n  problemDetailsOrder: [beforeControllers]\n"));
+
+    [Fact]
+    public void The_Exact_Message_Of_A_Wrong_Problem_Details_Order_Names_The_Values()
+    {
+        var error = Assert.Throws<ConfigException>(() => ConfigLoader.Parse("responses:\n  problemDetailsOrder: first\n"));
+
+        Assert.Contains("Unrecognised responses.problemDetailsOrder 'first'. Expected one of: beforeControllers, afterControllers.", error.Message);
+    }
+
+    [Fact]
+    public void A_Misspelt_Problem_Details_Order_Key_Is_Reported_As_Unknown()
+    {
+        var config = ConfigLoader.Parse("responses:\n  problemDetailOrder: beforeControllers\n");
+
+        Assert.Contains(config.Diagnostics, d => d.Code == "SW5001" && d.Subject == "responses.problemDetailOrder");
+    }
 }
