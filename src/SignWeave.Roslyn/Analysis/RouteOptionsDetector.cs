@@ -66,8 +66,8 @@ internal static class RouteOptionsDetector
             var semanticModel = compilation.GetSemanticModel(tree);
             foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                if (!IsReached(invocation, semanticModel, findings))
-                    continue;
+                // Whether the call is reached is asked only of a call that configures the options:
+                // the answer walks every tree, once per method.
                 ReadRegistration(invocation, semanticModel, findings);
                 ReadConfiguration(invocation, semanticModel, findings);
             }
@@ -109,6 +109,8 @@ internal static class RouteOptionsDetector
             _ => null,
         };
         if (name is null || Classify(name, invocation, semanticModel) is not { } call)
+            return;
+        if (!IsReached(invocation, semanticModel, findings))
             return;
 
         var text = name.Identifier.ValueText;
@@ -279,6 +281,8 @@ internal static class RouteOptionsDetector
 
         var named = method.TypeArguments.OfType<INamedTypeSymbol>().Where(ConfiguresRouteOptions).ToList();
         if (named.Count == 0)
+            return;
+        if (!IsReached(invocation, semanticModel, findings))
             return;
 
         var label = $"{method.Name}(…) registers an IConfigureOptions<RouteOptions>";

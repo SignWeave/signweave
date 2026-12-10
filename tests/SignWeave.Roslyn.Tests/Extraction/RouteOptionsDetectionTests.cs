@@ -70,6 +70,24 @@ public sealed class RouteOptionsDetectionTests
         });
     }
 
+    /// <summary>
+    /// #361: whether a call is reached is asked only of a call that configures the options. Asked
+    /// of every call, the answer walked the whole source once per method, and a large backend was
+    /// never done: 16000 methods nobody calls, each with a call, take minutes that way.
+    /// </summary>
+    [Fact]
+    public void A_Large_Backend_Is_Read_In_Time()
+    {
+        var methods = string.Concat(Enumerable.Range(0, 16000).Select(i => $"    public static string M{i}(int value) => value.ToString(); "));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = Extract("services.AddRouting(o => o.LowercaseUrls = true);", types: "public static class Many { " + methods + " }");
+
+        watch.Stop();
+        Assert.Equal(Lower, Path(result));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"took {watch.Elapsed.TotalSeconds:n0} s");
+    }
+
     private static string Path(ExtractionResult result)
     {
         var resource = Assert.Single(result.Model.Rest);
