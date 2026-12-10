@@ -13,6 +13,8 @@
   <ItemGroup>
     <!-- Lent to the backends of InlineBackend that authenticate with JWT bearer tokens (#266). -->
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <!-- Lifts Microsoft.Bcl.Cryptography 10.0.2 (GHSA-jhxf-6qff-p2jg); see Directory.Packages.props. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
