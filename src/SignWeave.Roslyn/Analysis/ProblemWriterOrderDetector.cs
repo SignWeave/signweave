@@ -49,7 +49,8 @@ internal sealed record ProblemWriterReading(ProblemWriterOrder Order, string? Wh
 /// (<c>AddControllers</c>, <c>AddControllersWithViews</c>, <c>AddMvc</c>, <c>AddMvcCore</c>,
 /// <c>AddRazorPages</c>, the framework's own) in the source is a statement of one method body, or of
 /// the top-level statements, itself or in a chain of calls; all are made on one service collection;
-/// the source names no <c>IProblemDetailsWriter</c> and no <c>IProblemDetailsService</c>; no
+/// the source registers and implements no <c>IProblemDetailsWriter</c> and no
+/// <c>IProblemDetailsService</c> (<see cref="WhatChangesTheWriter"/>; using them is fine); no
 /// <c>#if</c>, <c>#elif</c>, <c>#else</c> or <c>#endif</c> is among the calls. Then a call that
 /// registers MVC before the first <c>AddProblemDetails()</c> is "MVC first".</item>
 /// <item>"Service first" needs in addition that the collection is <c>Services</c> of a builder that
@@ -91,6 +92,11 @@ internal static class ProblemWriterOrderDetector
         if (!addsProblemDetails)
             return ProblemWriterReading.None;
 
+        // A writer or a service registered or implemented by the backend decides itself what is
+        // written (#382); one that is only used does not.
+        if (WhatChangesTheWriter(compilation) is { } changes)
+            return Unread(changes);
+
         var calls = new List<(InvocationExpressionSyntax Call, bool IsProblemDetails, SemanticModel Model)>();
         foreach (var tree in compilation.SyntaxTrees)
         {
@@ -98,9 +104,6 @@ internal static class ProblemWriterOrderDetector
             SemanticModel? model = null;
             foreach (var node in root.DescendantNodes())
             {
-                // A writer or a service of the backend's own decides itself what is written.
-                if (node is SimpleNameSyntax { Identifier.ValueText: "IProblemDetailsWriter" or "IProblemDetailsService" } named)
-                    return Unread($"the source names {named.Identifier.ValueText}");
                 if (node is not InvocationExpressionSyntax invocation || Name(invocation) is not { } name)
                     continue;
                 var isProblemDetails = name == "AddProblemDetails";
@@ -165,6 +168,245 @@ internal static class ProblemWriterOrderDetector
     }
 
     private static ProblemWriterReading Unread(string why) => new(ProblemWriterOrder.Unread, why);
+
+    /// <summary>
+    /// The resolutions of a service, which use one and register none: a parameter, a field or a
+    /// constructor dependency of the type is no registration either (#382).
+    /// </summary>
+    private static readonly HashSet<string> Resolutions = new(StringComparer.Ordinal)
+    {
+        "System.IServiceProvider",
+        "Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions",
+        "Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions",
+        "Microsoft.Extensions.DependencyInjection.IKeyedServiceProvider",
+        "Microsoft.Extensions.DependencyInjection.ISupportRequiredService",
+        "Microsoft.Extensions.DependencyInjection.ActivatorUtilities",
+    };
+
+    /// <summary>
+    /// What in the source can change which problem writer writes, as said in a message; null
+    /// where nothing can (#382). That is a type of the source that implements
+    /// <c>IProblemDetailsWriter</c> or <c>IProblemDetailsService</c> (by symbol, also through a
+    /// base), and either interface named as a type where it can be registered: in <c>typeof(…)</c>
+    /// or as a type argument of a call or of an object that is created
+    /// (<c>AddSingleton&lt;IProblemDetailsWriter, X&gt;()</c>, <c>TryAddEnumerable(…)</c>,
+    /// <c>Replace(…)</c>, <c>ServiceDescriptor.Singleton(typeof(IProblemDetailsWriter), …)</c>,
+    /// <c>new ServiceDescriptor(typeof(…), …)</c>, also under an alias of the type), wherever such a
+    /// call stands. Not a resolution (<c>GetRequiredService&lt;IProblemDetailsService&gt;()</c>,
+    /// <c>GetService(typeof(…))</c>), nor the type of a parameter, a field, a property, a local, a
+    /// constructor dependency, a cast or a pattern (<c>IEnumerable&lt;IProblemDetailsWriter&gt;</c>
+    /// included): using the service does not change which writer it asks.
+    /// </summary>
+    private static string? WhatChangesTheWriter(Compilation compilation)
+    {
+        var interfaces = new[] { compilation.GetTypeByMetadataName(WriterInterface), compilation.GetTypeByMetadataName(ServiceInterface) }.OfType<INamedTypeSymbol>().ToList();
+        var names = new HashSet<string>(StringComparer.Ordinal) { "IProblemDetailsWriter", "IProblemDetailsService" };
+        // An alias of one of them (using Writer = Microsoft.AspNetCore.Http.IProblemDetailsWriter;), in any file.
+        foreach (var alias in compilation.SyntaxTrees.SelectMany(t => t.GetRoot().DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<UsingDirectiveSyntax>()))
+        {
+            if (alias.Alias is { } a && alias.NamespaceOrType is { } target && Rightmost(target) is { } right && names.Contains(right))
+                names.Add(a.Name.Identifier.ValueText);
+        }
+
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            SemanticModel? model = null;
+            foreach (var node in tree.GetRoot().DescendantNodes())
+            {
+                // A descriptor put before the framework's writers, or one taken away, whose type
+                // the source does not show (#382): services.Insert(0, Library.Descriptor()).
+                if (node is InvocationExpressionSyntax or AssignmentExpressionSyntax { Left: ElementAccessExpressionSyntax })
+                {
+                    model ??= compilation.GetSemanticModel(tree);
+                    if (Reorders(node, model) is { } reorders)
+                        return reorders;
+                }
+                switch (node)
+                {
+                    case BaseTypeDeclarationSyntax declaration:
+                        model ??= compilation.GetSemanticModel(tree);
+                        if (model.GetDeclaredSymbol(declaration) is INamedTypeSymbol type
+                            && (type.AllInterfaces.FirstOrDefault(i => interfaces.Contains(i, SymbolEqualityComparer.Default)) is { } implemented
+                                ? implemented.Name
+                                : interfaces.Count == 0 ? declaration.BaseList?.Types.Select(b => Rightmost(b.Type)).FirstOrDefault(n => n is not null && names.Contains(n)) : null) is { } name)
+                        {
+                            return $"the source declares {type.Name}, which implements {name}";
+                        }
+                        break;
+                    case TypeOfExpressionSyntax typeOf when Names(typeOf.Type):
+                        model ??= compilation.GetSemanticModel(tree);
+                        if (Registers(typeOf, typeOf.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax call } } ? call : null) is { } what)
+                            return what;
+                        break;
+                    case GenericNameSyntax generic when generic.TypeArgumentList.Arguments.Any(Names):
+                        model ??= compilation.GetSemanticModel(tree);
+                        // The type of an object that is created (new X<IProblemDetailsWriter>()) can register it.
+                        var top = (SyntaxNode)generic;
+                        while (top.Parent is QualifiedNameSyntax qualified && qualified.Right == top)
+                            top = qualified;
+                        if (top.Parent is BaseObjectCreationExpressionSyntax creation)
+                        {
+                            if (model.GetTypeInfo(creation).Type is not { } created || !IsOfSystem(created))
+                                return Registered(creation);
+                            break;
+                        }
+                        // Otherwise only where it is not just the type of something.
+                        if (top is ExpressionSyntax expression && SyntaxFacts.IsInTypeOnlyContext(expression))
+                            break;
+                        if (Registers(generic, InvokedAs(generic)) is { } registers)
+                            return registers;
+                        break;
+                    // A type argument the compiler infers: services.AddSingleton(sp => (IProblemDetailsWriter)…).
+                    case InvocationExpressionSyntax invocation when invocation.Expression is not GenericNameSyntax
+                        and not MemberAccessExpressionSyntax { Name: GenericNameSyntax } and not MemberBindingExpressionSyntax { Name: GenericNameSyntax }:
+                        model ??= compilation.GetSemanticModel(tree);
+                        if (model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { IsGenericMethod: true } inferred
+                            && inferred.TypeArguments.Any(Mentions)
+                            && IsRegistrationPrimitive(inferred.ReducedFrom ?? inferred))
+                        {
+                            return Registered(invocation);
+                        }
+                        break;
+                }
+            }
+
+            // Where the reference is an argument of a call or names the called method: not where
+            // the call resolves a service, nor a method of the base library (Enumerable.OfType<T>).
+            string? Registers(SyntaxNode reference, InvocationExpressionSyntax? call)
+            {
+                var method = call is null ? null : model!.GetSymbolInfo(call).Symbol as IMethodSymbol;
+                if (method is not null
+                    && method.Locations.All(l => !l.IsInSource)
+                    && (Resolutions.Contains((method.ReducedFrom ?? method).ContainingType.OriginalDefinition.ToDisplayString()) || IsOfSystem(method.ContainingType)))
+                {
+                    return null;
+                }
+                // A type argument of a method that is no registration primitive, a generic helper
+                // of the source that resolves a service, for example: it cannot be told apart.
+                if (method is not null && reference is GenericNameSyntax && !IsRegistrationPrimitive(method.ReducedFrom ?? method)
+                    && (method.ReducedFrom ?? method).ContainingNamespace?.ToDisplayString() is not ("Microsoft.Extensions.DependencyInjection" or "Microsoft.Extensions.DependencyInjection.Extensions"))
+                {
+                    return $"{Describe(call!)} has {string.Join(" and ", names.Where(n => reference.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().Any(s => s.Identifier.ValueText == n)))} as a type argument of {method.Name}(), "
+                        + "which SignWeave cannot tell from a registration";
+                }
+                var container = (SyntaxNode?)call ?? reference.Ancestors().TakeWhile(a => a is not StatementSyntax and not MemberDeclarationSyntax)
+                    .FirstOrDefault(a => a is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax) ?? reference;
+                return Registered(container);
+            }
+        }
+        return null;
+
+        bool Mentions(ITypeSymbol type)
+            => interfaces.Contains(type.OriginalDefinition, SymbolEqualityComparer.Default)
+                || (type is INamedTypeSymbol { IsGenericType: true } named && named.TypeArguments.Any(Mentions))
+                || (type is IArrayTypeSymbol array && Mentions(array.ElementType));
+
+        string Registered(SyntaxNode container)
+            => $"{Describe(container)} names {string.Join(" and ", names.Where(n => container.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().Any(s => s.Identifier.ValueText == n)))} where it can register a service";
+
+        bool Names(TypeSyntax type) => type.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().Any(s => names.Contains(s.Identifier.ValueText));
+    }
+
+    /// <summary>
+    /// What a call or an assignment does that can put a descriptor before the framework's problem
+    /// writers, or take one away, as said in a message; null where it is none or the type of its
+    /// descriptor is seen to be another service (#382). That is <c>Insert</c>, the indexer,
+    /// <c>Remove</c>, <c>RemoveAt</c> and <c>Clear</c> of the service collection, and
+    /// <c>Replace</c> and <c>RemoveAll</c> of <c>ServiceCollectionDescriptorExtensions</c>, not
+    /// generic (a type argument is read by its name). <c>Add</c> appends: a writer added after
+    /// <c>AddProblemDetails()</c> is never asked (measured).
+    /// </summary>
+    private static string? Reorders(SyntaxNode node, SemanticModel model)
+    {
+        IMethodSymbol? method;
+        IOperation? descriptor;
+        switch (node)
+        {
+            case InvocationExpressionSyntax invocation when Name(invocation) is "Insert" or "Replace" or "Remove" or "RemoveAt" or "RemoveAll" or "Clear":
+                if (model.GetOperation(invocation) is not IInvocationOperation operation)
+                    return null;
+                method = operation.TargetMethod.ReducedFrom ?? operation.TargetMethod;
+                var ofExtensions = method.ContainingType?.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions";
+                if (method.IsGenericMethod
+                    || !(ofExtensions ? method.Name is "Replace" or "RemoveAll" : method.Name is "Insert" or "Remove" or "RemoveAt" or "Clear" && IsDescriptorCollection(method.ContainingType)))
+                {
+                    return null;
+                }
+                descriptor = operation.Arguments.Where(a => a.Parameter?.Ordinal != 0 || !method.IsExtensionMethod)
+                    .Select(a => a.Value).FirstOrDefault(v => v.Type?.ToDisplayString() is "Microsoft.Extensions.DependencyInjection.ServiceDescriptor" or "System.Type");
+                break;
+            case AssignmentExpressionSyntax assignment:
+                if (model.GetOperation(assignment) is not ISimpleAssignmentOperation { Target: IPropertyReferenceOperation { Property.IsIndexer: true } indexer } set
+                    || !IsDescriptorCollection(indexer.Property.ContainingType))
+                {
+                    return null;
+                }
+                descriptor = set.Value;
+                break;
+            default:
+                return null;
+        }
+        // Where the type is seen, it is another service, or either interface named, which the rule of names reads.
+        if (ServiceTypeOf(descriptor) is INamedTypeSymbol)
+            return null;
+        return $"{Describe(node)} changes the service collection with a descriptor whose service type the source does not show, which can put a problem writer before the framework's or take one away";
+
+        static bool IsDescriptorCollection(INamedTypeSymbol? type)
+            => type is not null
+                && (type.ToDisplayString() is "Microsoft.Extensions.DependencyInjection.IServiceCollection" or "Microsoft.Extensions.DependencyInjection.ServiceCollection"
+                    || type.AllInterfaces.Any(i => i.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.IServiceCollection")
+                    || type.TypeArguments is [{ } item] && item.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.ServiceDescriptor");
+
+        // The service type of a descriptor created where it stands, or of typeof(…); null where it is not seen.
+        static ITypeSymbol? ServiceTypeOf(IOperation? value)
+        {
+            while (value is IConversionOperation conversion)
+                value = conversion.Operand;
+            return value switch
+            {
+                ITypeOfOperation typeOf => typeOf.TypeOperand,
+                IObjectCreationOperation { Constructor.ContainingType: var created, Arguments: [{ Value: ITypeOfOperation serviceType }, ..] }
+                    when created.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.ServiceDescriptor" => serviceType.TypeOperand,
+                IInvocationOperation { TargetMethod: var factory } invocation when factory.ContainingType?.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.ServiceDescriptor"
+                    => factory.IsGenericMethod ? factory.TypeArguments[0]
+                        : invocation.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 0)?.Value is ITypeOfOperation first ? first.TypeOperand : null,
+                _ => null,
+            };
+        }
+    }
+
+    /// <summary>Whether a type is one of the base library's (<c>System…</c>), which registers no service.</summary>
+    private static bool IsOfSystem(ITypeSymbol type)
+        => type.Locations.All(l => !l.IsInSource)
+            && type.ContainingNamespace?.ToDisplayString() is { } ns
+            && (ns == "System" || ns.StartsWith("System.", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Whether a method can register a service of its type arguments: one that takes the service
+    /// collection first (<c>AddSingleton</c>, <c>TryAdd…</c>, a helper of the backend or of a
+    /// package), or a factory of a descriptor (<c>ServiceDescriptor.Singleton</c>).
+    /// </summary>
+    private static bool IsRegistrationPrimitive(IMethodSymbol method)
+        => method.Parameters.FirstOrDefault()?.Type.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.IServiceCollection"
+            || method.ContainingType?.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.ServiceDescriptor";
+
+    /// <summary>The call whose method <paramref name="name"/> names: <c>x.Name&lt;T&gt;(…)</c>, <c>Name&lt;T&gt;(…)</c>, <c>x?.Name&lt;T&gt;(…)</c>.</summary>
+    private static InvocationExpressionSyntax? InvokedAs(SimpleNameSyntax name) => name.Parent switch
+    {
+        InvocationExpressionSyntax invocation when invocation.Expression == name => invocation,
+        MemberAccessExpressionSyntax member when member.Name == name && member.Parent is InvocationExpressionSyntax invocation && invocation.Expression == member => invocation,
+        MemberBindingExpressionSyntax binding when binding.Name == name && binding.Parent is InvocationExpressionSyntax invocation && invocation.Expression == binding => invocation,
+        _ => null,
+    };
+
+    /// <summary>The last identifier of a name (<c>Microsoft.AspNetCore.Http.IProblemDetailsWriter</c>: <c>IProblemDetailsWriter</c>).</summary>
+    private static string? Rightmost(SyntaxNode type) => type switch
+    {
+        SimpleNameSyntax simple => simple.Identifier.ValueText,
+        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+        AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+        _ => null,
+    };
 
     private static Microsoft.CodeAnalysis.Text.TextSpan TextSpan(int start, int end) => Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(start, end);
 

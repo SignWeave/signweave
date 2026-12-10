@@ -61,6 +61,12 @@ public sealed class ProblemWriterOrderTests
                 public ValueTask WriteAsync(ProblemDetailsContext context) => default;
             }
 
+            public abstract class KioskWriterBase : IProblemDetailsWriter
+            {
+                public bool CanWrite(ProblemDetailsContext context) => true;
+                public ValueTask WriteAsync(ProblemDetailsContext context) => default;
+            }
+
             public static class KioskProblems
             {
                 public static ServiceDescriptor Writer => ServiceDescriptor.Singleton<IProblemDetailsWriter, KioskProblemWriter>();
@@ -78,6 +84,8 @@ public sealed class ProblemWriterOrderTests
                 public static IServiceCollection AddKioskDefaults(this IServiceCollection services) => services.AddControllers().Services;
 
                 public static IServiceCollection AddKioskStore(this IServiceCollection services, string connection) => services;
+
+                public static IServiceCollection Decorate<TService>(this IServiceCollection services) => services;
             }
             """, "KioskShared");
         using var image = new MemoryStream();
@@ -107,9 +115,9 @@ public sealed class ProblemWriterOrderTests
             """));
 
     /// <summary>The order in top-level statements after <c>var builder = WebApplication.CreateBuilder(args);</c>.</summary>
-    private static ProblemWriterReading ReadProgram(string registrations, string more = "", string birth = "var builder = WebApplication.CreateBuilder(args);")
+    private static ProblemWriterReading ReadProgram(string registrations, string more = "", string birth = "var builder = WebApplication.CreateBuilder(args);", string header = "")
     {
-        var program = $"{Usings}\nusing KioskShared;\n{birth}\n{registrations}\nvar app = builder.Build();\napp.MapControllers();\napp.Run();\n";
+        var program = $"{Usings}\nusing KioskShared;\n{header}\n{birth}\n{registrations}\nvar app = builder.Build();\napp.MapControllers();\napp.Run();\n";
         var compilation = CSharpCompilation.Create(
             "Program",
             [CSharpSyntaxTree.ParseText(program, new CSharpParseOptions(LanguageVersion.CSharp12)), CSharpSyntaxTree.ParseText($"{Usings}\n{Own}\n{more}", new CSharpParseOptions(LanguageVersion.CSharp12))],
@@ -326,9 +334,9 @@ public sealed class ProblemWriterOrderTests
         { "try { services.AddProblemDetails(); } finally { } services.AddControllers();", "", "is not a statement of a method body" },
         // On two collections.
         { "other.AddProblemDetails(); services.AddControllers();", "", "the calls are made on more than one service collection" },
-        // A writer or a problem details service of the backend's own.
-        { "services.AddProblemDetails(); services.AddControllers();", "public sealed class KioskWriter : IProblemDetailsWriter { public bool CanWrite(ProblemDetailsContext context) => true; public System.Threading.Tasks.ValueTask WriteAsync(ProblemDetailsContext context) => default; }", "the source names IProblemDetailsWriter" },
-        { "services.AddProblemDetails(); services.AddControllers(); services.AddSingleton<IProblemDetailsService>(_ => null!);", "", "the source names IProblemDetailsService" },
+        // A writer or a problem details service of the backend's own (#382).
+        { "services.AddProblemDetails(); services.AddControllers();", "public sealed class KioskWriter : IProblemDetailsWriter { public bool CanWrite(ProblemDetailsContext context) => true; public System.Threading.Tasks.ValueTask WriteAsync(ProblemDetailsContext context) => default; }", "the source declares KioskWriter, which implements IProblemDetailsWriter" },
+        { "services.AddProblemDetails(); services.AddControllers(); services.AddSingleton<IProblemDetailsService>(_ => null!);", "", "services.AddSingleton<IProblemDetailsService>(_ => null!) names IProblemDetailsService where it can register a service" },
     };
 
     [Theory]
@@ -339,6 +347,135 @@ public sealed class ProblemWriterOrderTests
 
         Assert.Equal(ProblemWriterOrder.Unread, reading.Order);
         Assert.Contains(why, reading.Why, StringComparison.Ordinal);
+    }
+
+    private const string ServiceFirstCalls = "builder.Services.AddProblemDetails();\nbuilder.Services.AddControllers();";
+
+    private const string Writer = "IProblemDetailsWriter where it can register a service";
+
+    private const string Service = "IProblemDetailsService where it can register a service";
+
+    public static TheoryData<string, string, string> ChangesTheWriter => new()
+    {
+        // A registration of a writer of a package, after the calls or elsewhere, in any form.
+        { "builder.Services.AddSingleton<IProblemDetailsWriter, KioskShared.KioskProblemWriter>();", "", Writer },
+        { "builder.Services.AddScoped<IProblemDetailsWriter>(_ => new KioskShared.KioskProblemWriter());", "", Writer },
+        { "builder.Services.AddTransient(typeof(IProblemDetailsWriter), typeof(KioskShared.KioskProblemWriter));", "", Writer },
+        { "builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IProblemDetailsWriter, KioskShared.KioskProblemWriter>());", "", Writer },
+        { "builder.Services.TryAddSingleton<IProblemDetailsService>(_ => null!);", "", Service },
+        { "builder.Services.Replace(ServiceDescriptor.Singleton<IProblemDetailsService>(_ => null!));", "", Service },
+        { "builder.Services.Add(new ServiceDescriptor(typeof(IProblemDetailsWriter), typeof(KioskShared.KioskProblemWriter), ServiceLifetime.Singleton));", "", "new ServiceDescriptor(typeof(IProblemDetailsWriter), typeof(KioskShared.Kiosk... names " + Writer },
+        { "builder.Services.Add(ServiceDescriptor.Describe(typeof(IProblemDetailsWriter), typeof(KioskShared.KioskProblemWriter), ServiceLifetime.Singleton));", "", Writer },
+        { "builder.Services.RemoveAll(typeof(IProblemDetailsWriter));", "", Writer },
+        // The type argument inferred from a factory.
+        { "builder.Services.AddSingleton(_ => (IProblemDetailsWriter)new KioskShared.KioskProblemWriter());", "", Writer },
+        // A method of a package that takes the type (Scrutor's Decorate).
+        { "builder.Services.Decorate<IProblemDetailsService>();", "", Service },
+        // In a helper of the backend's own, wherever it is called.
+        { "", "public static class Writers { public static void Add(IServiceCollection services) => services.AddSingleton<IProblemDetailsWriter, KioskShared.KioskProblemWriter>(); }", Writer },
+        { "", "public static class Writers { public static void Add<T>(IServiceCollection services) where T : class { } public static void Use(IServiceCollection services) => Add<IProblemDetailsWriter>(services); }", "Add<IProblemDetailsWriter>(services) names " + Writer },
+        // A type of the source that implements one, directly, through an interface of its own or a base of a package.
+        { "", "public sealed class LoudWriter : KioskShared.KioskWriterBase { }", "the source declares LoudWriter, which implements IProblemDetailsWriter" },
+        { "", "public interface ILoudWriter : IProblemDetailsWriter { }", "the source declares ILoudWriter, which implements IProblemDetailsWriter" },
+        { "", "public sealed class Problems : IProblemDetailsService { public System.Threading.Tasks.ValueTask WriteAsync(ProblemDetailsContext context) => default; }", "the source declares Problems, which implements IProblemDetailsService" },
+        // A descriptor whose type the source does not show, put before the framework's writers or in their place, or one taken away.
+        { "builder.Services.Insert(0, KioskShared.KioskProblems.Writer);", "", "builder.Services.Insert(0, KioskShared.KioskProblems.Writer) " + Reorders },
+        { "builder.Services[0] = KioskShared.KioskProblems.Writer;", "", "builder.Services[0] = KioskShared.KioskProblems.Writer " + Reorders },
+        { "builder.Services.Replace(KioskShared.KioskProblems.Writer);", "", Reorders },
+        { "builder.Services.Remove(KioskShared.KioskProblems.Writer);", "", Reorders },
+        { "builder.Services.RemoveAt(0);", "", Reorders },
+        { "builder.Services.Clear();", "", Reorders },
+        { "builder.Services.RemoveAll(Type.GetType(\"Kiosk.Writer\")!);", "", Reorders },
+        { "", "public static class Writers { public static void Put(IServiceCollection services, ServiceDescriptor descriptor) => services.Insert(0, descriptor); }", "services.Insert(0, descriptor) " + Reorders },
+        // A generic method of the source that is no registration primitive: said as what it is.
+        {
+            "",
+            "public static class Lookup { public static T Get<T>(IServiceProvider services) where T : notnull => services.GetRequiredService<T>(); public static object Problems(IServiceProvider services) => Get<IProblemDetailsService>(services); }",
+            "Get<IProblemDetailsService>(services) has IProblemDetailsService as a type argument of Get(), which SignWeave cannot tell from a registration"
+        },
+    };
+
+    private const string Reorders = "changes the service collection with a descriptor whose service type the source does not show, which can put a problem writer before the framework's or take one away";
+
+    [Theory]
+    [MemberData(nameof(ChangesTheWriter))]
+    public void A_Registration_Or_An_Implementation_Of_A_Writer_Or_The_Service_Leaves_The_Order_Unread(string registrations, string more, string why)
+    {
+        var reading = ReadProgram(ServiceFirstCalls + "\n" + registrations, more);
+
+        Assert.Equal(ProblemWriterOrder.Unread, reading.Order);
+        Assert.True(reading.Why!.Contains(why, StringComparison.Ordinal), reading.Why);
+    }
+
+    [Fact]
+    public void A_Registration_Under_An_Alias_Leaves_The_Order_Unread()
+    {
+        var reading = ReadProgram(ServiceFirstCalls + "\nbuilder.Services.AddSingleton<Writer, KioskShared.KioskProblemWriter>();", header: "using Writer = Microsoft.AspNetCore.Http.IProblemDetailsWriter;");
+
+        Assert.Equal(new ProblemWriterReading(ProblemWriterOrder.Unread, "builder.Services.AddSingleton<Writer, KioskShared.KioskProblemWriter>() names Writer where it can register a service"), reading);
+    }
+
+    public static TheoryData<string, string> UsesTheService => new()
+    {
+        // A middleware that writes its refusals through the service.
+        {
+            "",
+            """
+            public sealed class RefusalMiddleware(RequestDelegate next)
+            {
+                public async System.Threading.Tasks.Task InvokeAsync(HttpContext context, IProblemDetailsService problems)
+                {
+                    if (context.Request.Headers.ContainsKey("X-Refuse"))
+                    {
+                        context.Response.StatusCode = 400;
+                        await problems.WriteAsync(new ProblemDetailsContext { HttpContext = context });
+                        return;
+                    }
+                    await next(context);
+                }
+            }
+            """
+        },
+        // A constructor dependency, a field, a property, a list of the writers, a resolution.
+        {
+            "",
+            """
+            public sealed class Refusals(IProblemDetailsService problems, System.Collections.Generic.IEnumerable<IProblemDetailsWriter> writers)
+            {
+                private readonly IProblemDetailsService _problems = problems;
+                public IProblemDetailsService Problems => _problems;
+                public int Count => System.Linq.Enumerable.Count(System.Linq.Enumerable.OfType<IProblemDetailsWriter>(writers));
+                public IProblemDetailsWriter? First => System.Linq.Enumerable.FirstOrDefault(writers);
+                public static object Resolve(IServiceProvider services)
+                    => new object[]
+                    {
+                        services.GetRequiredService<IProblemDetailsService>(),
+                        services.GetService(typeof(IProblemDetailsWriter))!,
+                        services.GetServices<IProblemDetailsWriter>(),
+                        ActivatorUtilities.GetServiceOrCreateInstance<IProblemDetailsService>(services),
+                        new System.Collections.Generic.List<IProblemDetailsWriter>(),
+                        nameof(IProblemDetailsWriter),
+                    };
+                public static bool Is(object value) => value is IProblemDetailsService || (IProblemDetailsWriter?)value is not null;
+            }
+            """
+        },
+        // A minimal endpoint that takes the service.
+        { "builder.Services.AddSingleton<IFoo, Foo>();", "public static class Endpoints { public static IResult Refuse(IProblemDetailsService problems) => Results.Problem(); }" },
+        // A descriptor of another service put first, replaced or taken away; one of a package appended.
+        { "builder.Services.Insert(0, ServiceDescriptor.Singleton<IFoo, Foo>());", "" },
+        { "builder.Services.Insert(0, new ServiceDescriptor(typeof(IFoo), typeof(Foo), ServiceLifetime.Singleton));", "" },
+        { "builder.Services.Replace(ServiceDescriptor.Singleton(typeof(IFoo), typeof(Foo)));", "" },
+        { "builder.Services.RemoveAll(typeof(IFoo));", "" },
+        { "builder.Services[0] = ServiceDescriptor.Scoped<IFoo, Foo>();", "" },
+        { "builder.Services.Add(KioskShared.KioskProblems.Writer);", "" },
+    };
+
+    [Theory]
+    [MemberData(nameof(UsesTheService))]
+    public void Using_The_Service_Or_The_Writers_Does_Not_Keep_The_Order_From_Being_Read(string registrations, string more)
+    {
+        Assert.Equal(new ProblemWriterReading(ProblemWriterOrder.ServiceFirst), ReadProgram(ServiceFirstCalls + "\n" + registrations, more));
     }
 
     [Fact]

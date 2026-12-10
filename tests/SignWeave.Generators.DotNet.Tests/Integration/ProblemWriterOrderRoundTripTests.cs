@@ -105,5 +105,60 @@ public sealed class ProblemWriterOrderRoundTripTests
         Assert.Equal(["Too pale."], ((IReadOnlyDictionary<string, string[]>)Member(Member(typed!, "Value")!, "Errors")!)["hue"]);
     }
 
+    [Fact]
+    public async Task A_Middleware_That_Uses_IProblemDetailsService_Leaves_The_Order_Read_And_Its_Members_Arrive()
+    {
+        // #382: the middleware asks the service, which asks the writers in the order they were
+        // registered; it registers nothing.
+        var source = ProblemWriterOrderBackends.Beacon(ProblemWriterOrderBackends.Before, ProblemWriterOrderBackends.UseRefusal, ProblemWriterOrderBackends.Refusal);
+        var client = InlineDotNetClient.Generate(source);
+
+        Assert.Equal(Contracts(BeforeClient.Value), Contracts(client));
+        Assert.Equal(["Signals.Beam"], Warned(client, "SW2037"));
+
+        await using var backend = await InlineBackend.HostAsync(source);
+        var (_, glare) = await client.ResultAsync(backend, "SignalsClient", "GlareAsync");
+        Assert.Equal("bright", Member(Member(glare!, "Value")!, "Glare"));
+        var (_, typed) = await client.ResultAsync(backend, "SignalsClient", "TypedAsync");
+        Assert.Equal(["Too pale."], ((IReadOnlyDictionary<string, string[]>)Member(Member(typed!, "Value")!, "Errors")!)["hue"]);
+        // The middleware is in the pipeline, and writes through the service.
+        using var refused = new HttpRequestMessage(HttpMethod.Get, "/signals/glare");
+        refused.Headers.Add("X-Refuse", "1");
+        using var answer = await backend.Http.SendAsync(refused);
+        Assert.Equal(400, (int)answer.StatusCode);
+        Assert.Equal("application/problem+json", answer.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Theory]
+    // Registered before the calls.
+    [InlineData("builder.Services.AddSingleton<IProblemDetailsWriter, TideWriter>(); " + ProblemWriterOrderBackends.Before,
+        "builder.Services.AddSingleton<IProblemDetailsWriter, TideWriter>() names IProblemDetailsWriter where it can register a service")]
+    [InlineData("builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IProblemDetailsWriter, TideWriter>()); " + ProblemWriterOrderBackends.Before,
+        "names IProblemDetailsWriter where it can register a service")]
+    // Put at the front after them.
+    [InlineData(ProblemWriterOrderBackends.Before + " builder.Services.Insert(0, ServiceDescriptor.Singleton<IProblemDetailsWriter, TideWriter>());",
+        "names IProblemDetailsWriter where it can register a service")]
+    // A descriptor whose type the source does not show, put at the front.
+    [InlineData(ProblemWriterOrderBackends.Before + " builder.Services.Insert(0, TideDescriptors.Writer());",
+        "builder.Services.Insert(0, TideDescriptors.Writer()) changes the service collection with a descriptor whose service type the source does not show")]
+    // The service replaced.
+    [InlineData(ProblemWriterOrderBackends.Before + " builder.Services.Replace(ServiceDescriptor.Singleton<IProblemDetailsService, TideService>());",
+        "names IProblemDetailsService where it can register a service")]
+    public async Task A_Writer_Or_A_Service_The_Backend_Registers_Leaves_The_Order_Unread_And_The_Members_Do_Not_Arrive(string calls, string why)
+    {
+        // #382: such a writer, or the service, writes every problem itself.
+        var source = ProblemWriterOrderBackends.Beacon(calls, more: ProblemWriterOrderBackends.OwnWriter);
+        var client = InlineDotNetClient.Generate(source);
+
+        Assert.Equal(Contracts(AfterClient.Value), Contracts(client));
+        Assert.Equal(["Signals.Beam", "Signals.Check", "Signals.Glare"], Warned(client, "SW2037"));
+        Assert.Contains(why, client.Diagnostics.First(d => d.Code == "SW2037").Message, StringComparison.Ordinal);
+
+        await using var backend = await InlineBackend.HostAsync(source);
+        var (_, glare) = await client.ResultAsync(backend, "SignalsClient", "GlareAsync");
+        Assert.Equal(409, Member(Member(glare!, "Value")!, "Status"));
+        Assert.Null(Member(Member(glare!, "Value")!, "Glare"));
+    }
+
     private static object? Member(object value, string name) => value.GetType().GetProperty(name)!.GetValue(value);
 }

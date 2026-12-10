@@ -27,8 +27,57 @@ internal static class ProblemWriterOrderBackends
         builder.Services.AddScoped<ISignalStore, SignalStore>();
         """;
 
-    /// <summary>The backend with the calls of <c>Startup.Configure</c>.</summary>
-    public static string Beacon(string calls) => Source.Replace("/*CONFIGURE*/", calls, StringComparison.Ordinal);
+    /// <summary>
+    /// The backend with the calls after the creation of its builder, what <c>Startup.Map</c> adds to
+    /// the pipeline, and more declarations of its own.
+    /// </summary>
+    public static string Beacon(string calls, string map = "", string more = "")
+        => Source.Replace("/*CONFIGURE*/", calls, StringComparison.Ordinal).Replace("/*MAP*/", map, StringComparison.Ordinal).Replace("/*MORE*/", more, StringComparison.Ordinal);
+
+    /// <summary>A middleware that writes its refusals through <c>IProblemDetailsService</c> (#382): it uses the service and registers nothing.</summary>
+    public const string Refusal = """
+        public sealed class RefusalMiddleware(RequestDelegate next)
+        {
+            public async Task InvokeAsync(HttpContext context, IProblemDetailsService problems)
+            {
+                if (context.Request.Headers.ContainsKey("X-Refuse"))
+                {
+                    context.Response.StatusCode = 400;
+                    await problems.WriteAsync(new ProblemDetailsContext { HttpContext = context });
+                    return;
+                }
+                await next(context);
+            }
+        }
+        """;
+
+    /// <summary>The pipeline with <see cref="Refusal"/>.</summary>
+    public const string UseRefusal = "app.UseMiddleware<RefusalMiddleware>();";
+
+    /// <summary>
+    /// A writer and a problem details service of the backend's own, which write every problem with
+    /// a member of their own, and a descriptor of the writer whose type its call does not show (#382).
+    /// </summary>
+    public const string OwnWriter = """
+        public sealed class TideWriter : IProblemDetailsWriter
+        {
+            public bool CanWrite(ProblemDetailsContext context) => true;
+
+            public ValueTask WriteAsync(ProblemDetailsContext context)
+                => new(context.HttpContext.Response.WriteAsJsonAsync(new { writer = "tide", status = context.ProblemDetails.Status }));
+        }
+
+        public sealed class TideService : IProblemDetailsService
+        {
+            public ValueTask WriteAsync(ProblemDetailsContext context)
+                => new(context.HttpContext.Response.WriteAsJsonAsync(new { service = "tide", status = context.ProblemDetails.Status }));
+        }
+
+        public static class TideDescriptors
+        {
+            public static ServiceDescriptor Writer() => ServiceDescriptor.Singleton(typeof(IProblemDetailsWriter), typeof(TideWriter));
+        }
+        """;
 
     private const string Source = """
         using System.Text.Json.Serialization;
@@ -37,6 +86,7 @@ internal static class ProblemWriterOrderBackends
         using Microsoft.AspNetCore.Mvc;
         using Microsoft.AspNetCore.Builder;
         using Microsoft.Extensions.DependencyInjection;
+        using Microsoft.Extensions.DependencyInjection.Extensions;
 
         namespace Beacon;
 
@@ -72,7 +122,14 @@ internal static class ProblemWriterOrderBackends
                 /*CONFIGURE*/
                 return builder;
             }
+
+            public static void Map(WebApplication app)
+            {
+                /*MAP*/
+            }
         }
+
+        /*MORE*/
 
         [ApiController, Route("signals")]
         public sealed class SignalsController : ControllerBase
