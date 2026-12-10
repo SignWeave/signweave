@@ -579,6 +579,11 @@ function isJson(contentType: string): boolean {
  * tells the declared arms apart once unexpected is ruled out. They are type aliases, not
  * interfaces: an object type alias fits where an index signature is asked for
  * (Record<string, unknown>), as the arms written out did, and keeps its name in errors and hovers.
+ *
+ * Every arm the client returns has headers, the headers of its response, also the catch-all arm, an
+ * arm without a body and an arm marked as handled. The member is optional in the types, so that an
+ * arm written by hand (a test double) needs none, and it is not enumerable, so that two arms with the
+ * same members stay equal (toEqual, JSON.stringify) and a spread copy leaves it out.
  */
 
 /** A declared arm with a body: { status: S; body: B }. */
@@ -588,6 +593,8 @@ export type ApiResponse<S extends number, B> = {
     unexpected?: false;
     /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
     handled?: true;
+    /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
+    headers?: HttpResponse["headers"];
 };
 
 /**
@@ -600,6 +607,8 @@ export type ApiResponseOptionalBody<S extends number, B> = {
     unexpected?: false;
     /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
     handled?: true;
+    /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
+    headers?: HttpResponse["headers"];
 };
 
 /** A declared arm without a body. */
@@ -608,6 +617,8 @@ export type ApiResponseNoBody<S extends number> = {
     unexpected?: false;
     /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
     handled?: true;
+    /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
+    headers?: HttpResponse["headers"];
 };
 
 /** One form of a status that has several bodies: kind says which one arrived. */
@@ -618,6 +629,8 @@ export type ApiResponseWithKind<S extends number, K extends string, B> = {
     unexpected?: false;
     /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
     handled?: true;
+    /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
+    headers?: HttpResponse["headers"];
 };
 
 /** A status that has several bodies, answered without one. */
@@ -628,6 +641,8 @@ export type ApiResponseWithoutKind<S extends number> = {
     unexpected?: false;
     /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
     handled?: true;
+    /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
+    headers?: HttpResponse["headers"];
 };
 
 /** A success status that has several bodies, answered with null: no body, or the JSON null. */
@@ -638,6 +653,8 @@ export type ApiResponseNullWithoutKind<S extends number> = {
     unexpected?: false;
     /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
     handled?: true;
+    /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
+    headers?: HttpResponse["headers"];
 };
 
 /**
@@ -652,6 +669,8 @@ export type UnexpectedResponse = {
     unexpected: true;
     /** The response was marked as handled: something dealt with it already (markHandled, isHandled). */
     handled?: true;
+    /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
+    headers?: HttpResponse["headers"];
 };
 
 /**
@@ -673,7 +692,7 @@ export function isSuccessStatus(status: number): status is SuccessStatus {
 }
 
 /** Any declared arm. */
-export type DeclaredResponse = { status: number; kind?: string | undefined; body?: unknown; unexpected?: false; handled?: true };
+export type DeclaredResponse = { status: number; kind?: string | undefined; body?: unknown; unexpected?: false; handled?: true; headers?: HttpResponse["headers"] };
 
 /** Any arm: a declared one or the catch-all arm. */
 export type AnyApiResponse = DeclaredResponse | UnexpectedResponse;
@@ -722,6 +741,11 @@ export type SuccessBody<R> = R extends { unexpected: true }
 export interface ApiError<TResponse extends AnyApiResponse = AnyApiResponse> extends Error {
     readonly status: number;
     readonly response: TResponse;
+    /**
+     * The headers of the response, read from the arm: undefined for an arm written by hand without
+     * them. Optional, so that an error written by hand needs none.
+     */
+    readonly headers?: HttpResponse["headers"] | undefined;
 }
 
 /**
@@ -753,6 +777,11 @@ export const ApiError: {
         this.status = response.status;
         this.response = response;
         Object.defineProperty(this, apiErrorBrand, { value: true });
+    }
+
+    /** The arm's headers, read from the arm: no member of its own, so JSON and equality leave it out. */
+    get headers(): HttpResponse["headers"] | undefined {
+        return this.response.headers;
     }
 
     static override [Symbol.hasInstance](value: unknown): value is ApiError {
@@ -840,7 +869,12 @@ export function isHandled(value: unknown): boolean {
     return handledMark in value || (value as { handled?: unknown }).handled === true;
 }
 
-/** The arm with handled: true where the response is marked, the arm itself otherwise. The generated client returns every arm through it. */
+/**
+ * The arm with the headers of the response, and with handled: true where the response is marked.
+ * The generated client returns every arm through it. headers is not enumerable (see the arms above).
+ */
 export function handledArm<R extends AnyApiResponse>(response: HttpResponse, arm: R): R {
-    return handledMark in response ? { ...arm, handled: true } : arm;
+    const result = handledMark in response ? { ...arm, handled: true } : arm;
+    Object.defineProperty(result, "headers", { value: response.headers, writable: true, configurable: true });
+    return result;
 }

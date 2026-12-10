@@ -125,7 +125,7 @@ A result that sends the caller elsewhere or changes its sign-in instead of answe
 _Avoid_: redirect result (for all four), auth result
 
 **`ApiError`**:
-The error the TypeScript runtime's `ok()` and `expectStatus()` throw for an arm the caller does not take. It carries the status and that arm as `response`. A generated method never throws it itself.
+The error the TypeScript runtime's `ok()` and `expectStatus()` throw for an arm the caller does not take. It carries the status, the headers and that arm as `response`. A generated method never throws it itself.
 _Avoid_: HTTP error, failed response
 
 **Handled response**:

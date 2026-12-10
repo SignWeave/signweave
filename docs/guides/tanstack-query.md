@@ -324,6 +324,35 @@ const save = useMutation({
 - **The typed key** comes from the query options, `q.lanterns.queries.get(id).queryKey`, so `current` and `lantern` are a `Lantern` ([Reading and writing the cache](#reading-and-writing-the-cache)).
 - Awaited, the reload keeps the mutation pending until it is done, as in [Reload first, then navigate](#reload-first-then-navigate).
 
+### A header of the answer
+
+A generated query hands on the body, as `ok()` does; the headers of the answer stay behind. Where a page needs one, write the query function yourself: call the client method, read the header from the result's arm ([`headers`](../reference/responses.md#the-arms-have-names)), and keep the generated key. Here the `Date` header gives the offset of the server's clock:
+
+<!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/VueQueryPatternsTests.cs#tanstack-vue-header -->
+```ts
+// The server's clock minus this one, from the Date header of the last answer.
+const clockOffset = ref(0);
+const lantern = useQuery(() => ({
+    // The generated key: the entry of q.lanterns.queries.get(props.id), so its data is
+    // the body as well, and invalidating q.lanterns.keys.all() reaches it.
+    queryKey: q.lanterns.keys.get(props.id),
+    queryFn: async ({ signal }) => {
+        const result = await client.rest.lanterns.get(props.id, { signal });
+        const date = result.headers?.get("Date");
+        if (date) clockOffset.value = Date.parse(date) - Date.now();
+        // What ok() does: the body of the success, an ApiError for every other arm.
+        if (result.unexpected || result.status !== 200) throw new ApiError(result);
+        return result.body;
+    },
+}));
+```
+
+- `client` is `useHarborClient()`, `q` is `useHarborQueries()`; `ApiError` comes from `generated/client`.
+- **The data stays the body,** because the key is the generated one: the entry is the one `q.lanterns.queries.get(id)` reads and writes. A query function that returned the whole result under that key would put another shape into the same entry.
+- **The header comes with the answer that loaded the data.** An answer from the cache sends no request, so `clockOffset` keeps the value of the last request.
+- **Read the header in the query function, and return what you need of it as a value** (here the body; where the page needs both, an object such as `{ body, date }` under a key of its own). Do not return the arm as the data: `headers` is not enumerable, so TanStack's structural sharing does not see it. A refetch with an equal answer keeps the earlier object, with the headers of the first answer; a changed answer is copied without them, and `headers` is `undefined`.
+- **Across origins** a browser shows only the headers CORS lets through: `Date` is not among them unless the server names it in `Access-Control-Expose-Headers`. Otherwise `get` gives `null`.
+
 ## React
 
 `use<Backend>Queries()` takes the client of `<Backend>ClientProvider`, as `use<Backend>Client()` does, and throws without one ([getting started](../getting-started.md#react)). Render your application inside that provider and inside a `QueryClientProvider`, with one `QueryClient` that is created once:
@@ -459,4 +488,4 @@ A key holds the backend's name, not its address and not the signed-in user. So T
 
 ## Where these examples come from
 
-The Vue and React snippets are from the sample frontends, [`samples/frontends/vue`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vue/README.md) and [`samples/frontends/react`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/react/README.md). Their end-to-end tests cancel an order on the orders page. The examples for keys, the cache, retries and infinite queries come from the tests of `queries.ts`. Those tests type-check the examples against `@tanstack/vue-query` and `@tanstack/react-query`, and run them with a real `QueryClient`. The examples for a query's error, the form, the save, the list with parameters, what a mutation keeps and writing an answer into a query come from a test of the Vue target that runs them with Vue, `VueQueryPlugin`, the generated plugin and a stand-in for `fetch`. The test treats the runtime as a browser, so TanStack's default `retry` of 3 applies; it sets the retry delay to 0. For a reload under way, its stand-in holds the answer of a request until the test lets it go, and checks both orders: the reload reads the object before the mutation writes it, or after another write that follows the mutation. The tests run with `@tanstack/vue-query` and `@tanstack/react-query` 5.108.4.
+The Vue and React snippets are from the sample frontends, [`samples/frontends/vue`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vue/README.md) and [`samples/frontends/react`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/react/README.md). Their end-to-end tests cancel an order on the orders page. The examples for keys, the cache, retries and infinite queries come from the tests of `queries.ts`. Those tests type-check the examples against `@tanstack/vue-query` and `@tanstack/react-query`, and run them with a real `QueryClient`. The examples for a query's error, the form, the save, the list with parameters, what a mutation keeps, writing an answer into a query and the header of the answer come from a test of the Vue target that runs them with Vue, `VueQueryPlugin`, the generated plugin and a stand-in for `fetch`. The test treats the runtime as a browser, so TanStack's default `retry` of 3 applies; it sets the retry delay to 0. For a reload under way, its stand-in holds the answer of a request until the test lets it go, and checks both orders: the reload reads the object before the mutation writes it, or after another write that follows the mutation. The tests run with `@tanstack/vue-query` and `@tanstack/react-query` 5.108.4.

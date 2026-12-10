@@ -97,6 +97,10 @@ get(id: number, options?: RequestOptions): Promise<ApiResponse<200, Note> | ApiR
 | `UnexpectedResponse` | `status: number; body: string; json?: unknown; unexpected: true` | the catch-all arm |
 
 - **They are plain object types** (type aliases, not interfaces). `r.status`, `r.body`, `r.kind` and `r.unexpected` narrow as before. An arm can be written by hand (`{ status: 200, body: note }`). A result still fits where an index signature is expected, such as `Record<string, unknown>`.
+- **Every arm has the headers of its response,** `headers`: a 200 with a body, a 204, an error arm, the catch-all arm, and an arm [marked as handled](http-adapter.md#handled-responses). Read one with `r.headers?.get("Date")`, by name in any case; it is `null` where the response has no such header. Its type is the `headers` of the adapter's response (`{ get(name: string): string | null }`), not the DOM's `Headers`. With the shipped adapter it is the `Headers` of `fetch`; with an [adapter of your own](http-adapter.md#writing-your-own-adapter), whatever its response has.
+  - **Optional in the types,** so an arm written by hand, such as a test double, needs none. Every arm the client returns has it.
+  - **Not enumerable,** like the mark of `ApiError`: `Object.keys`, `JSON.stringify`, `structuredClone`, a spread copy (`{ ...r }`) and the equality of a test (`toEqual`) leave it out, so two arms with the same members stay equal, as they were. Destructuring reads it: `const { status, headers } = r`. In the .NET client the headers are not part of an arm's equality either. So read a header where the arm arrives and keep the value, not the arm: an arm kept as TanStack Query data loses its headers, or keeps those of an earlier answer, when a refetch shares its structure ([A header of the answer](../guides/tanstack-query.md#a-header-of-the-answer)).
+  - **In a browser, across origins,** a response shows only the headers CORS lets through, unless the server names them in `Access-Control-Expose-Headers`.
 - **`ResponseOf<F>`** is the result of a method: `ResponseOf<typeof client.rest.notes.get>`.
 - The runtime also has the types the helpers are typed with: `DeclaredResponse` (any declared arm), `AnyApiResponse` (any arm), `DeclaredStatus<R>` and `SuccessBody<R>`. The entry points do not export them, because a call resolves them. Import them from `runtime/http-adapter.ts` if you need one.
 
@@ -112,6 +116,7 @@ The runtime has two helpers that take a call and give part of its result. Both t
 `ApiError` is the error they throw:
 
 - **`status`** is the response's status, and **`response`** is the arm that arrived: a declared arm with its `kind` and typed body, or the catch-all arm with the text in `response.body` and the parsed JSON in `response.json`.
+- **`headers`** are the headers of the response, those of the arm (`e.headers?.get("Retry-After")`), as `Headers` of the .NET `ApiException` are. It is `undefined` for an `ApiError` built from an arm written by hand. It is read from the arm, not stored, so `JSON.stringify` leaves it out.
 - **The message** is `HTTP <status>`, the name `"ApiError"`. `new ApiError(response)` builds one.
 - **`ApiError<ResponseOf<typeof client.rest.notes.get>>`** types `response` with the arms of one method. `e instanceof ApiError` gives `ApiError<AnyApiResponse>`.
 - **`isErrorOf<typeof client.rest.notes.get>(e)`** checks that `e` is an `ApiError` and gives it that type. It cannot check which call threw: use it where one call can have thrown.

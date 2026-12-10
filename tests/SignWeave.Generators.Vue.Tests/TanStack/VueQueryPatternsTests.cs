@@ -12,7 +12,8 @@ namespace SignWeave.Generators.Vue.Tests.TanStack;
 /// stubbed <c>fetch</c>: showing a query's error, a form filled from a query, and a save that loads
 /// the data again before it navigates. #384: the error of a reload after the form is filled, and a
 /// list with parameters before a navigation. #391: what a mutation keeps, and writing a mutation's
-/// answer into a query.
+/// answer into a query. #390: a query function of the application's own that reads a header of the
+/// answer, under the generated key.
 /// </summary>
 public sealed class VueQueryPatternsTests
 {
@@ -191,6 +192,13 @@ public sealed class VueQueryPatternsTests
                 // keeps the answer, marked invalidated.
                 "enabled false: {\"id\":1,\"name\":\"Tide\",\"brightness\":3} gcTime 300000 invalidated true; GETs 0",
                 "static: {\"id\":1,\"name\":\"Tide\",\"brightness\":3} gcTime 300000 invalidated true; GETs 0",
+                // #390: the Date header of the answer gives the server's clock, a minute ahead; the
+                // data is the body, in the entry of the generated query.
+                "clock offset about 60 s true, data 1, same entry true",
+                // An arm kept as query data: structural sharing does not see its headers (not
+                // enumerable). An equal answer keeps the first object with the first answer's Date;
+                // a changed answer is a copy without headers.
+                "arm as data: equal answer keeps the first true, first date true, changed answer headers undefined true",
             ];
         Assert.Equal(string.Join("\n", expected), string.Join("\n", output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)));
     }
@@ -198,8 +206,8 @@ public sealed class VueQueryPatternsTests
     private const string Script = """
         import { QueryClient, VueQueryPlugin, environmentManager, focusManager, useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
         import { createApp, effectScope, reactive, ref, watch, type App } from "vue";
-        import { createHarborClient, handled, isHandled, useHarborQueries } from "./client";
-        import { HarborClientPlugin } from "./composables/useHarborClient";
+        import { ApiError, createHarborClient, handled, isHandled, useHarborQueries } from "./client";
+        import { HarborClientPlugin, useHarborClient } from "./composables/useHarborClient";
         import type { Lantern, VaultKey } from "./schema";
 
         // The server: lanterns a test changes, and the requests it has answered.
@@ -215,6 +223,8 @@ public sealed class VueQueryPatternsTests
         const holds: { GET?: Promise<void>; PUT?: Promise<void> } = {};
         // GETs sent, counted when they start.
         let gets = 0;
+        // How far the server's clock is ahead, in the Date header of every answer.
+        let serverAhead = 0;
         globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
             const url = new URL(String(input));
             const method = init?.method ?? "GET";
@@ -233,7 +243,8 @@ public sealed class VueQueryPatternsTests
             await new Promise((resolve) => setTimeout(resolve, 5));
             // Logged when it is answered.
             requests.push(method + " " + url.pathname + url.search);
-            const json = (code: number, body: unknown) => new Response(JSON.stringify(body), { status: code, headers: { "Content-Type": "application/json" } });
+            const json = (code: number, body: unknown) =>
+                new Response(JSON.stringify(body), { status: code, headers: { "Content-Type": "application/json", Date: new Date(Date.now() + serverAhead).toUTCString() } });
             if (url.pathname.startsWith("/kiosks")) {
                 if (method === "PUT") return json(200, JSON.parse(String(init?.body)));
                 if (url.searchParams.get("search") === failingSearch) return json(500, { title: "down" });
@@ -504,6 +515,30 @@ public sealed class VueQueryPatternsTests
                 ...q.lanterns.mutations.update(),
                 onSuccess: (lantern) => write(queryClient, q.lanterns.queries.get(lantern.id).queryKey, lantern),
             });
+        }
+
+        // #390: a query function of the application's own that reads a header of the answer.
+        function lanternWithClock(props: { id: number }) {
+            const client = useHarborClient();
+            const q = useHarborQueries();
+            // docs:begin tanstack-vue-header
+            // The server's clock minus this one, from the Date header of the last answer.
+            const clockOffset = ref(0);
+            const lantern = useQuery(() => ({
+                // The generated key: the entry of q.lanterns.queries.get(props.id), so its data is
+                // the body as well, and invalidating q.lanterns.keys.all() reaches it.
+                queryKey: q.lanterns.keys.get(props.id),
+                queryFn: async ({ signal }) => {
+                    const result = await client.rest.lanterns.get(props.id, { signal });
+                    const date = result.headers?.get("Date");
+                    if (date) clockOffset.value = Date.parse(date) - Date.now();
+                    // What ok() does: the body of the success, an ApiError for every other arm.
+                    if (result.unexpected || result.status !== 200) throw new ApiError(result);
+                    return result.body;
+                },
+            }));
+            // docs:end tanstack-vue-header
+            return { lantern, clockOffset };
         }
 
         // Type checks only: a query has no onError in TanStack Query 5.
@@ -969,6 +1004,37 @@ public sealed class VueQueryPatternsTests
                 keptWriter.unmount();
                 keptView.unmount();
             }
+
+            // #390: a header of the answer, read in a query function of the application's own.
+            serverAhead = 60_000;
+            // Nothing cached: the data comes from the answer that has the header.
+            queryClient.removeQueries({ queryKey: app.runWithContext(() => useHarborQueries()).lanterns.keys.all() });
+            const clock = mount(app, () => lanternWithClock({ id: 1 }));
+            await until(() => clock.result.lantern.data.value !== undefined);
+            const offset = clock.result.clockOffset.value;
+            // The generated query's key names the entry the query function filled: one entry, with the body.
+            const generated = app.runWithContext(() => useHarborQueries()).lanterns.queries.get(1).queryKey;
+            const sameEntry = queryClient.getQueryCache().findAll({ queryKey: generated, exact: true }).length === 1 && queryClient.getQueryData(generated)?.id === 1;
+            console.log("clock offset about 60 s " + (Math.abs(offset - 60_000) < 2_000) + ", data " + clock.result.lantern.data.value?.id + ", same entry " + sameEntry);
+            clock.unmount();
+            serverAhead = 0;
+
+            // #390: what the guide warns of, an arm returned as the data of a query.
+            const harbor = app.runWithContext(() => useHarborClient());
+            const armKey = ["harbor", "arm", 1] as const;
+            const armQuery = { queryKey: armKey, queryFn: () => harbor.rest.lanterns.get(1) };
+            await queryClient.fetchQuery(armQuery);
+            const first = queryClient.getQueryData<Awaited<ReturnType<typeof harbor.rest.lanterns.get>>>(armKey);
+            const firstDate = first?.headers?.get("Date");
+            serverAhead = 3_600_000;
+            await queryClient.fetchQuery(armQuery);
+            const equal = queryClient.getQueryData<Awaited<ReturnType<typeof harbor.rest.lanterns.get>>>(armKey);
+            lanterns.set(1, { id: 1, name: "Jetty", brightness: 9 });
+            await queryClient.fetchQuery(armQuery);
+            const changed = queryClient.getQueryData<Awaited<ReturnType<typeof harbor.rest.lanterns.get>>>(armKey);
+            console.log("arm as data: equal answer keeps the first " + (equal === first) + ", first date " + (firstDate !== undefined && equal?.headers?.get("Date") === firstDate)
+                + ", changed answer headers undefined " + (changed !== undefined && changed !== first && changed.headers === undefined));
+            serverAhead = 0;
 
             queryClient.clear();
         }
