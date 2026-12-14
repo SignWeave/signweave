@@ -61,6 +61,9 @@ public sealed class ProblemWriterOrderRoundTripTests
         "writer" => (ProblemWriterOrderBackends.Beacon("builder.Services.AddSingleton<IProblemDetailsWriter, TideWriter>(); " + ProblemWriterOrderBackends.Before, more: ProblemWriterOrderBackends.OwnWriter), false),
         "mvc in a helper" => (ProblemWriterOrderBackends.Beacon(ProblemWriterOrderBackends.FirstThenHelper, more: ProblemWriterOrderBackends.Quay), true),
         "problems in a helper" => (ProblemWriterOrderBackends.Beacon(ProblemWriterOrderBackends.HelperFirst, more: ProblemWriterOrderBackends.Crate), true),
+        // #396: an if with an else that calls AddProblemDetails() first in every branch; branches that differ, the one with MVC first running.
+        "if/else alike" => (ProblemWriterOrderBackends.Beacon(ProblemWriterOrderBackends.Branching("==", alike: true), more: ProblemWriterOrderBackends.KioskApi), true),
+        "if/else differ" => (ProblemWriterOrderBackends.Beacon(ProblemWriterOrderBackends.Branching("==", alike: false), more: ProblemWriterOrderBackends.KioskApi), false),
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 
@@ -72,6 +75,8 @@ public sealed class ProblemWriterOrderRoundTripTests
     [InlineData("writer")]
     [InlineData("mvc in a helper")]
     [InlineData("problems in a helper")]
+    [InlineData("if/else alike")]
+    [InlineData("if/else differ")]
     public async Task The_Members_And_Errors_Arrive_Only_Where_The_Order_Is_Read_As_Before(string name)
     {
         var (source, arrive) = SetUp(name);

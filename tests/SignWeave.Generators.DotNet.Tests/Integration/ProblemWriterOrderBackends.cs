@@ -117,6 +117,31 @@ internal static class ProblemWriterOrderBackends
         }
         """;
 
+    /// <summary>
+    /// #396: the name of the entry assembly read into a <c>bool</c>, and an <c>if</c> with an
+    /// <c>else</c> that calls <see cref="KioskApi"/> in the first branch; in the second, the same
+    /// helper (<paramref name="alike"/>) or MVC before <c>AddProblemDetails()</c>. The host of a
+    /// test runs from an entry assembly that is no <c>Kiosk.Tool</c>: with <c>==</c> as
+    /// <paramref name="compare"/> the <c>else</c> runs, with <c>!=</c> the <c>if</c>.
+    /// </summary>
+    public static string Branching(string compare, bool alike)
+        => $"var isTool = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name {compare} \"Kiosk.Tool\"; "
+            + "if (isTool) { builder.Services.AddKioskApi(); } else { "
+            + (alike ? "builder.Services.AddKioskApi(); builder.Services.AddCors(); }" : "builder.Services.AddControllers(); builder.Services.AddProblemDetails(); }");
+
+    /// <summary>The extension method of <see cref="Branching"/>: <c>AddProblemDetails()</c>, then <c>AddControllers()</c>.</summary>
+    public const string KioskApi = """
+        public static class KioskApiSetup
+        {
+            public static IServiceCollection AddKioskApi(this IServiceCollection services)
+            {
+                services.AddProblemDetails();
+                services.AddControllers();
+                return services;
+            }
+        }
+        """;
+
     private const string Source = """
         using System.Text.Json.Serialization;
         using Microsoft.AspNetCore.Http;

@@ -213,5 +213,56 @@ public sealed class ProblemWriterOrderRoundTripTests
         Assert.Equal(["Too pale."], ((IReadOnlyDictionary<string, string[]>)Member(Member(typed!, "Value")!, "Errors")!)["hue"]);
     }
 
+    [Theory]
+    // The else runs: the entry assembly of the test host is no Kiosk.Tool.
+    [InlineData("==")]
+    // The if runs.
+    [InlineData("!=")]
+    public async Task An_If_With_An_Else_That_Calls_AddProblemDetails_First_In_Every_Branch_Is_Read_And_Its_Members_Arrive(string compare)
+    {
+        // #396: the name of the entry assembly read into a bool, the same helper in both branches.
+        var source = ProblemWriterOrderBackends.Beacon(ProblemWriterOrderBackends.Branching(compare, alike: true), more: ProblemWriterOrderBackends.KioskApi);
+        var client = InlineDotNetClient.Generate(source);
+
+        Assert.Equal(Contracts(BeforeClient.Value), Contracts(client));
+        Assert.Equal(["Signals.Beam"], Warned(client, "SW2037"));
+        Assert.Empty(Warned(client, "SW2029"));
+
+        await using var backend = await InlineBackend.HostAsync(source);
+        var (_, glare) = await client.ResultAsync(backend, "SignalsClient", "GlareAsync");
+        Assert.Equal("bright", Member(Member(glare!, "Value")!, "Glare"));
+        var (_, check) = await client.ResultAsync(backend, "SignalsClient", "CheckAsync");
+        Assert.Equal(["Too pale."], ((IReadOnlyDictionary<string, string[]>)Member(Member(check!, "Value")!, "Errors")!)["hue"]);
+        var (_, typed) = await client.ResultAsync(backend, "SignalsClient", "TypedAsync");
+        Assert.Equal(["Too pale."], ((IReadOnlyDictionary<string, string[]>)Member(Member(typed!, "Value")!, "Errors")!)["hue"]);
+    }
+
+    [Theory]
+    // The else runs, with MVC first: the members do not arrive.
+    [InlineData("==", false)]
+    // The if runs, with AddProblemDetails() first: they arrive.
+    [InlineData("!=", true)]
+    public async Task Branches_That_Decide_Differently_Leave_The_Order_Unread_And_The_Members_Arrive_Only_Where_The_Branch_That_Runs_Calls_AddProblemDetails_First(string compare, bool arrive)
+    {
+        // #396: which branch runs is not known to the client, so it keeps the members optional.
+        var source = ProblemWriterOrderBackends.Beacon(ProblemWriterOrderBackends.Branching(compare, alike: false), more: ProblemWriterOrderBackends.KioskApi);
+        var client = InlineDotNetClient.Generate(source);
+
+        Assert.Equal(Contracts(AfterClient.Value), Contracts(client));
+        Assert.Equal(["Signals.Beam", "Signals.Check", "Signals.Glare"], Warned(client, "SW2037"));
+        Assert.Contains(
+            "the branches of if (isTool) decide the order differently (if: AddProblemDetails() first; else: MVC first); AddProblemDetails() called directly after the builder is created, before that, is read",
+            client.Diagnostics.First(d => d.Code == "SW2037").Message,
+            StringComparison.Ordinal);
+
+        await using var backend = await InlineBackend.HostAsync(source);
+        var (_, glare) = await client.ResultAsync(backend, "SignalsClient", "GlareAsync");
+        Assert.Equal(409, Member(Member(glare!, "Value")!, "Status"));
+        Assert.Equal(arrive ? "bright" : null, Member(Member(glare!, "Value")!, "Glare"));
+        var (_, typed) = await client.ResultAsync(backend, "SignalsClient", "TypedAsync");
+        var errors = (IReadOnlyDictionary<string, string[]>?)Member(Member(typed!, "Value")!, "Errors");
+        Assert.Equal(arrive ? ["Too pale."] : null, errors?["hue"]);
+    }
+
     private static object? Member(object value, string name) => value.GetType().GetProperty(name)!.GetValue(value);
 }

@@ -289,7 +289,13 @@ public sealed class ProblemWriterOrderTests
             "builder.Services.AddKioskDefaults();\nSetup.Configure(builder.Services);",
             "public static class Setup { public static void Configure(IServiceCollection services) { services.AddProblemDetails(); services.AddControllers(); } }");
 
-        Assert.Equal(new ProblemWriterReading(ProblemWriterOrder.Unread, "builder.Services.AddKioskDefaults() before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework" + Movable), reading);
+        // Both obstacles are named (#396).
+        Assert.Equal(
+            new ProblemWriterReading(
+                ProblemWriterOrder.Unread,
+                "builder.Services.AddKioskDefaults() before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework"
+                + "; also: Setup.Configure(builder.Services) before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework" + MovableAll),
+            reading);
         Assert.Equal(ProblemWriterOrder.Unread, Read("services.AddProblemDetails(); services.AddControllers();").Order);
         // A static method that is no extension method is not followed (#383).
         Assert.Equal(
@@ -374,6 +380,8 @@ public sealed class ProblemWriterOrderTests
     }
 
     private const string Movable = "; AddProblemDetails() called directly after the builder is created, before that, is read";
+
+    private const string MovableAll = "; AddProblemDetails() called directly after the builder is created, before all of them, is read";
 
     private const string ServiceFirstCalls = "builder.Services.AddProblemDetails();\nbuilder.Services.AddControllers();";
 
@@ -855,5 +863,328 @@ public sealed class ProblemWriterOrderTests
     public void Without_AddProblemDetails_There_Is_No_Order()
     {
         Assert.Equal(ProblemWriterReading.None, Read("services.AddControllers();"));
+    }
+
+    /// <summary>Extension methods of the source: <c>AddKioskApi</c> with <c>AddProblemDetails()</c> first, <c>AddKioskMvc</c> with MVC first.</summary>
+    private const string KioskApi = """
+        public static class KioskApiSetup
+        {
+            public static IServiceCollection AddKioskApi(this IServiceCollection services)
+            {
+                services.AddProblemDetails();
+                services.AddControllers();
+                return services;
+            }
+
+            public static IServiceCollection AddKioskMvc(this IServiceCollection services)
+            {
+                services.AddControllers();
+                services.AddProblemDetails();
+                return services;
+            }
+        }
+        """;
+
+    private const string IsTool = "var isTool = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name == \"Kiosk.Tool\";\n";
+
+    public static TheoryData<string> IfElseServiceFirst => new()
+    {
+        // #396: the entry assembly's name read into a bool, the same helper in both branches.
+        IsTool + "if (isTool) { builder.Services.AddKioskApi(); } else { builder.Services.AddKioskApi(); builder.Services.AddCors(); }",
+        // The calls themselves, a block and a single statement.
+        "if (builder.Environment.IsDevelopment()) { builder.Services.AddProblemDetails(); builder.Services.AddControllers(); } else builder.Services.AddProblemDetails().AddControllers();",
+        // Statements of the kinds read before the deciding call in a branch.
+        "if (builder.Environment.IsProduction()) { builder.Services.AddCors(); var port = builder.Configuration.GetValue<int>(\"Kiosk:Port\"); builder.Services.AddKioskApi(); } else { builder.Configuration[\"Kiosk:Name\"] = \"kiosk\"; builder.Services.AddProblemDetails(); }",
+        // A chain of else if, ending in a plain else.
+        "var mode = builder.Configuration[\"Kiosk:Mode\"];\nif (mode == \"tool\") builder.Services.AddKioskApi(); else if (mode == \"kiosk\") { builder.Services.AddCors(); builder.Services.AddProblemDetails(); } else builder.Services.AddProblemDetails();",
+        // Nested, each if with its else.
+        "if (args.Length > 0) { if (args.Length > 1) builder.Services.AddProblemDetails(); else builder.Services.AddKioskApi(); } else builder.Services.AddProblemDetails();",
+        // A branch that throws ends the process: it does not count.
+        "if (args.Length > 3) throw new InvalidOperationException(\"too many\"); else builder.Services.AddKioskApi();",
+        "if (args.Length > 3) { builder.Services.AddCors(); throw new InvalidOperationException(\"too many\"); } else builder.Services.AddKioskApi();",
+        // An else if chain whose plain else only throws.
+        "if (args.Length > 0) { builder.Services.AddProblemDetails(); builder.Services.AddControllers(); } else if (args.Length > 5) { builder.Services.AddKioskApi(); } else throw new InvalidOperationException();",
+        // What comes after the if/else does not matter.
+        "if (args.Length > 0) builder.Services.AddProblemDetails(); else builder.Services.AddKioskApi();\nbuilder.Services.AddKioskStore(\"kiosk\");\nbuilder.Services.AddKioskMvc();",
+        // Reading reflection in the condition itself.
+        "if (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name == \"Kiosk.Tool\") builder.Services.AddProblemDetails(); else builder.Services.AddKioskApi();",
+        // In a helper, as it falls out of the same walk.
+        "builder.Services.AddApi();",
+    };
+
+    [Theory]
+    [MemberData(nameof(IfElseServiceFirst))]
+    public void An_If_With_An_Else_That_Decides_AddProblemDetails_First_In_Every_Branch_Is_Read_As_Service_First(string registrations)
+    {
+        var helper = Api("{ if (views) { services.AddProblemDetails(); services.AddControllersWithViews(); } else { services.AddCors(); services.AddProblemDetails(); } services.AddControllers(); }", ", bool views = false");
+
+        Assert.Equal(new ProblemWriterReading(ProblemWriterOrder.ServiceFirst), ReadProgram(registrations, KioskApi + helper));
+    }
+
+    [Theory]
+    [InlineData("if (args.Length > 0) builder.Services.AddControllers(); else builder.Services.AddKioskMvc();\nbuilder.Services.AddProblemDetails();")]
+    [InlineData("if (args.Length > 0) { builder.Services.AddMvc(); } else if (args.Length > 1) builder.Services.AddControllersWithViews(); else throw new InvalidOperationException();\nbuilder.Services.AddProblemDetails();")]
+    // MVC before the if: it decides.
+    [InlineData("builder.Services.AddControllers();\nif (args.Length > 0) builder.Services.AddProblemDetails(); else builder.Services.AddKioskApi();")]
+    public void An_If_With_An_Else_That_Decides_MVC_First_In_Every_Branch_Is_Read_As_MVC_First(string registrations)
+    {
+        Assert.Equal(new ProblemWriterReading(ProblemWriterOrder.MvcFirst), ReadProgram(registrations, KioskApi));
+    }
+
+    [Fact]
+    public void Branches_That_Decide_Differently_Leave_The_Order_Unread_And_Say_What_Each_Decides()
+    {
+        var reading = ReadProgram(IsTool + "if (isTool) { builder.Services.AddKioskApi(); } else { builder.Services.AddControllers(); builder.Services.AddProblemDetails(); }", KioskApi);
+
+        Assert.Equal(new ProblemWriterReading(ProblemWriterOrder.Unread, "the branches of if (isTool) decide the order differently (if: AddProblemDetails() first; else: MVC first)" + Movable), reading);
+    }
+
+    public static TheoryData<string, string> IfElseUnread => new()
+    {
+        // One through a helper with AddProblemDetails() first, the other through one with MVC first.
+        { "if (args.Length > 0) builder.Services.AddKioskApi(); else if (args.Length > 1) throw new InvalidOperationException(); else builder.Services.AddKioskMvc();", "the branches of if (args.Length > 0) decide the order differently (if: AddProblemDetails() first; else if (args.Length > 1): throws; else: MVC first)" },
+        // MVC first in one branch, before AddProblemDetails().
+        { "if (args.Length > 0) { builder.Services.AddControllers(); builder.Services.AddProblemDetails(); } else builder.Services.AddProblemDetails();", "decide the order differently (if: MVC first; else: AddProblemDetails() first)" },
+        // An if without a final else: one path decides nothing.
+        { "if (args.Length > 0) builder.Services.AddProblemDetails();\nbuilder.Services.AddControllers();", "builder.Services.AddProblemDetails() before AddProblemDetails() can register any service" },
+        { "if (args.Length > 0) builder.Services.AddProblemDetails(); else if (args.Length > 1) builder.Services.AddKioskApi();\nbuilder.Services.AddControllers();", "can register any service" },
+        // A branch that does not decide.
+        { "if (args.Length > 0) builder.Services.AddProblemDetails(); else builder.Services.AddCors();\nbuilder.Services.AddControllers();", "can register any service" },
+        // A branch that returns before it decides.
+        { "if (args.Length > 0) { return; } else builder.Services.AddProblemDetails();\nbuilder.Services.AddControllers();", "can leave out the statements after it before AddProblemDetails()" },
+        // An obstacle in a branch: a package, a writer of a package registered (#382), the builder handed on.
+        { "if (args.Length > 0) { builder.Services.AddKioskStore(\"kiosk\"); builder.Services.AddProblemDetails(); } else builder.Services.AddKioskApi();", "builder.Services.AddKioskStore(\"kiosk\") before AddProblemDetails() is code of the backend's own or of a package" },
+        { "if (args.Length > 0) { builder.Services.AddSingleton<IProblemDetailsWriter, KioskShared.KioskProblemWriter>(); builder.Services.AddProblemDetails(); } else builder.Services.AddKioskApi();", Writer },
+        { "if (args.Length > 0) { var services = builder.Services; builder.Services.AddProblemDetails(); } else builder.Services.AddKioskApi();", "is handed on" },
+        // A condition that is not understood.
+        { "if (KioskSetup.Name.Length > 0) builder.Services.AddProblemDetails(); else builder.Services.AddKioskApi();", "KioskSetup.Name before AddProblemDetails() is code of the backend's own or of a package" },
+        { "if (typeof(Program).Assembly.GetTypes().Length > 0) builder.Services.AddProblemDetails(); else builder.Services.AddKioskApi();", ArbitraryCode },
+        // A switch and a conditional expression are not read.
+        { "switch (args.Length) { case 0: builder.Services.AddProblemDetails(); break; default: builder.Services.AddKioskApi(); break; }\nbuilder.Services.AddControllers();", "can register any service" },
+        { "_ = args.Length > 0 ? builder.Services.AddProblemDetails() : builder.Services.AddKioskApi();\nbuilder.Services.AddControllers();", "can register any service" },
+        // In a helper, the branches differ.
+        { "builder.Services.AddApi();", "the branches of if (views) decide the order differently (if: MVC first; else: AddProblemDetails() first) (in AddApi())" },
+    };
+
+    [Theory]
+    [MemberData(nameof(IfElseUnread))]
+    public void An_If_That_Does_Not_Decide_Alike_In_Every_Branch_Or_Has_An_Obstacle_Leaves_The_Order_Unread(string registrations, string why)
+    {
+        var helper = Api("{ if (views) { services.AddControllers(); services.AddProblemDetails(); } else { services.AddProblemDetails(); } }", ", bool views = false");
+
+        var reading = ReadProgram(registrations, KioskApi + helper);
+
+        Assert.Equal(ProblemWriterOrder.Unread, reading.Order);
+        Assert.True(reading.Why!.Contains(why, StringComparison.Ordinal), reading.Why);
+    }
+
+    public static TheoryData<string> ReadingReflection => new()
+    {
+        IsTool,
+        "var tool = string.Equals(System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name, \"Kiosk.Tool\", StringComparison.Ordinal);",
+        "var kiosk = System.Reflection.Assembly.GetExecutingAssembly().GetName().FullName.StartsWith(\"Kiosk\", StringComparison.Ordinal);",
+        "var name = System.Reflection.Assembly.GetEntryAssembly()!.GetName().Name ?? \"kiosk\";",
+        "var location = typeof(Program).Assembly.Location;\nvar full = typeof(Program).Assembly.FullName;\nvar version = typeof(Program).Assembly.GetName().Name;",
+        "if (System.Reflection.Assembly.GetEntryAssembly()?.Location.EndsWith(\".dll\", StringComparison.Ordinal) == true) builder.Services.AddCors();",
+        "builder.Configuration[\"Kiosk:Name\"] = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name;",
+    };
+
+    [Theory]
+    [MemberData(nameof(ReadingReflection))]
+    public void Reflection_That_Only_Reads_A_Name_Into_A_Simple_Value_Is_Understood(string before)
+    {
+        Assert.Equal(new ProblemWriterReading(ProblemWriterOrder.ServiceFirst), ReadProgram(before + "\n" + ServiceFirstCalls));
+    }
+
+    [Fact]
+    public void Reading_Reflection_Before_The_Builder_Is_Understood()
+    {
+        Assert.Equal(new ProblemWriterReading(ProblemWriterOrder.ServiceFirst), ReadProgram(ServiceFirstCalls, birth: IsTool + "var builder = WebApplication.CreateBuilder(args);"));
+    }
+
+    public static TheoryData<string> NotReadingReflection => new()
+    {
+        // An assembly as a value of its own, or handed to a method.
+        "var assembly = System.Reflection.Assembly.GetEntryAssembly();",
+        "builder.Configuration.AddUserSecrets(System.Reflection.Assembly.GetEntryAssembly()!);",
+        "var assemblyName = typeof(Program).Assembly.GetName();",
+        // Everything else of reflection, also where the result is a simple value.
+        "var count = typeof(Program).Assembly.GetTypes().Length;",
+        "var found = System.Reflection.Assembly.GetEntryAssembly()?.GetType(\"Kiosk.Installer\")?.Name;",
+        "var loaded = System.Reflection.Assembly.Load(\"Kiosk\").GetName().Name;",
+        "var marked = typeof(Program).Assembly.GetCustomAttributes(false).Length > 0;",
+        "var copied = System.Reflection.Assembly.GetEntryAssembly()?.GetName(true).Name;",
+        "var made = System.Reflection.Assembly.GetEntryAssembly()?.CreateInstance(\"Kiosk.Installer\")?.ToString();",
+    };
+
+    [Theory]
+    [MemberData(nameof(NotReadingReflection))]
+    public void Reflection_That_Is_No_Read_Name_Stays_Not_Understood(string before)
+    {
+        var reading = ReadProgram(before + "\n" + ServiceFirstCalls);
+
+        Assert.Equal(ProblemWriterOrder.Unread, reading.Order);
+        Assert.True(reading.Why!.Contains(ArbitraryCode, StringComparison.Ordinal), reading.Why);
+    }
+
+    [Fact]
+    public void The_Message_Names_Every_Obstacle_Up_To_The_Deciding_Call()
+    {
+        var reading = ReadProgram("builder.Services.AddKioskStore(\"kiosk\");\nbuilder.Services.AddCors();\nConsole.WriteLine(\"kiosk\");\n" + ServiceFirstCalls + "\nConsole.WriteLine(\"after\");");
+
+        Assert.Equal(
+            new ProblemWriterReading(
+                ProblemWriterOrder.Unread,
+                "builder.Services.AddKioskStore(\"kiosk\") before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework"
+                + "; also: Console.WriteLine(\"kiosk\") before AddProblemDetails() is no call on the builder or its services" + MovableAll),
+            reading);
+        // Each run says the same.
+        Assert.Equal(reading, ReadProgram("builder.Services.AddKioskStore(\"kiosk\");\nbuilder.Services.AddCors();\nConsole.WriteLine(\"kiosk\");\n" + ServiceFirstCalls + "\nConsole.WriteLine(\"after\");"));
+    }
+
+    [Fact]
+    public void The_Message_Names_Five_Obstacles_And_Counts_The_Rest()
+    {
+        var reading = ReadProgram(string.Concat(Enumerable.Range(1, 7).Select(i => $"Console.WriteLine({i});\n")) + ServiceFirstCalls);
+
+        Assert.Equal(ProblemWriterOrder.Unread, reading.Order);
+        Assert.Equal(
+            "Console.WriteLine(1) before AddProblemDetails() is no call on the builder or its services; also: Console.WriteLine(2) before AddProblemDetails() is no call on the builder or its services; "
+            + "also: Console.WriteLine(3) before AddProblemDetails() is no call on the builder or its services; also: Console.WriteLine(4) before AddProblemDetails() is no call on the builder or its services; "
+            + "also: Console.WriteLine(5) before AddProblemDetails() is no call on the builder or its services; and 2 more" + MovableAll,
+            reading.Why);
+    }
+
+    [Fact]
+    public void Where_Reading_Cannot_Go_On_The_Message_Says_So()
+    {
+        // The services in a variable: anything after it can register through it.
+        var reading = ReadProgram("builder.Services.AddKioskStore(\"kiosk\");\nvar services = builder.Services;\nConsole.WriteLine(\"kiosk\");\n" + ServiceFirstCalls);
+
+        Assert.Equal(
+            new ProblemWriterReading(
+                ProblemWriterOrder.Unread,
+                "builder.Services.AddKioskStore(\"kiosk\") before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework"
+                + "; also: builder.Services before AddProblemDetails() is handed on, where code can register anything on it; nothing after it is read" + MovableAll),
+            reading);
+    }
+
+    [Fact]
+    public void Obstacles_Before_And_After_The_Builder_Are_Named_Without_The_Way_Out_Of_Moving_The_Call()
+    {
+        var reading = ReadProgram("Console.WriteLine(\"kiosk\");\n" + ServiceFirstCalls, "public static class Startup { public static void Prepare() { } }", birth: "Startup.Prepare();\nvar builder = WebApplication.CreateBuilder(args);");
+
+        Assert.Equal(
+            new ProblemWriterReading(
+                ProblemWriterOrder.Unread,
+                "Startup.Prepare(); before the builder is created is not read there, where only declarations of simple values are: it can set what WebApplication.CreateBuilder() reads, such as a hosting startup"
+                + "; also: Console.WriteLine(\"kiosk\") before AddProblemDetails() is no call on the builder or its services"),
+            reading);
+    }
+
+    [Fact]
+    public void Obstacles_In_A_Helper_And_Around_It_Are_Named()
+    {
+        var reading = ReadProgram(
+            "builder.Services.AddKioskStore(\"kiosk\");\nbuilder.Services.AddApi();",
+            Api("{ services.AddKioskDefaults(); Console.WriteLine(\"kiosk\"); services.AddProblemDetails(); services.AddControllers(); }"));
+
+        Assert.Equal(
+            "builder.Services.AddKioskStore(\"kiosk\") before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework"
+            + "; also: services.AddKioskDefaults() before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework (in AddApi())"
+            + "; also: Console.WriteLine(\"kiosk\") before AddProblemDetails() is no call on the builder or its services (in AddApi())" + MovableAll,
+            reading.Why);
+    }
+
+    private const string Legacy = """
+        public static class Legacy
+        {
+            public static void Run(WebApplicationBuilder builder)
+            {
+                builder.Services.AddControllers();
+                builder.Services.AddProblemDetails();
+                var app = builder.Build();
+                app.MapControllers();
+                app.Run();
+            }
+        }
+
+        public static class Keeper
+        {
+            public static WebApplicationBuilder? Builder;
+
+            public static void Keep(WebApplicationBuilder builder) => Builder = builder;
+        }
+        """;
+
+    public static TheoryData<string, string> ThrowingBranchWithObstacle => new()
+    {
+        // Review of #396 (measured once at a host: with --legacy the member did not arrive): the
+        // branch runs MVC first, builds and runs the app before its throw.
+        { "if (args.Length > 0) { Legacy.Run(builder); throw new InvalidOperationException(\"unreachable\"); } else { builder.Services.AddProblemDetails(); builder.Services.AddControllers(); }", "Legacy.Run(builder) before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework" },
+        // The host built and run in the branch itself.
+        { "if (args.Length > 0) { builder.Build().Run(); throw new InvalidOperationException(); } else builder.Services.AddKioskApi();", "builder.Build().Run(); builds the host before AddProblemDetails(); nothing after it is read" },
+        // A statement of another kind before the throw.
+        { "if (args.Length > 0) { Console.WriteLine(\"legacy\"); throw new InvalidOperationException(); } else builder.Services.AddKioskApi();", "Console.WriteLine(\"legacy\") before AddProblemDetails() is no call on the builder or its services" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ThrowingBranchWithObstacle))]
+    public void A_Branch_That_Throws_Counts_Only_Where_Everything_Before_The_Throw_Is_Read(string registrations, string why)
+    {
+        var reading = ReadProgram(registrations, KioskApi + Legacy);
+
+        Assert.Equal(ProblemWriterOrder.Unread, reading.Order);
+        Assert.True(reading.Why!.Contains(why, StringComparison.Ordinal), reading.Why);
+    }
+
+    [Theory]
+    // Review of #396 (measured once at a host: the catch registered MVC first, the member did not arrive).
+    [InlineData("if (args.Length > 0) { Keeper.Keep(builder); throw new InvalidOperationException(); }", "catch (InvalidOperationException)\n{\nvar b = Keeper.Builder!;\nb.Services.AddControllers();\nb.Services.AddProblemDetails();\nb.Build().Run();\n}", "Keeper.Keep(builder) before AddProblemDetails() is code of the backend's own")]
+    // Nothing before the throw: the catch can go on all the same.
+    [InlineData("if (args.Length > 0) { throw new InvalidOperationException(); }", "catch (InvalidOperationException) { }", "throw new InvalidOperationException(); is in a try with a catch, which can go on after it")]
+    public void A_Branch_That_Throws_In_A_Try_With_A_Catch_Does_Not_End_The_Process(string branch, string close, string why)
+    {
+        var reading = ReadWhole("try\n{\nvar builder = WebApplication.CreateBuilder(args);\n" + branch + "\nelse { builder.Services.AddProblemDetails(); builder.Services.AddControllers(); }\nvar app = builder.Build();\napp.Run();\n}\n" + close, Legacy);
+
+        Assert.Equal(ProblemWriterOrder.Unread, reading.Order);
+        Assert.True(reading.Why!.Contains(why, StringComparison.Ordinal), reading.Why);
+    }
+
+    [Fact]
+    public void A_Branch_That_Throws_In_A_Try_Without_A_Catch_Ends_The_Process()
+    {
+        var reading = ReadWhole("try\n{\nvar builder = WebApplication.CreateBuilder(args);\nif (args.Length > 0) throw new InvalidOperationException();\nelse { builder.Services.AddProblemDetails(); builder.Services.AddControllers(); }\nvar app = builder.Build();\napp.Run();\n}\nfinally { Console.WriteLine(\"done\"); }");
+
+        Assert.Equal(new ProblemWriterReading(ProblemWriterOrder.ServiceFirst), reading);
+    }
+
+    [Fact]
+    public void A_Branch_That_Throws_In_A_Helper_Does_Not_End_The_Process()
+    {
+        // Its caller can catch it.
+        var reading = ReadProgram("if (args.Length > 0) { builder.Services.AddApi(true); } else { builder.Services.AddKioskApi(); }", KioskApi + Api("{ if (legacy) { throw new InvalidOperationException(); } else { services.AddProblemDetails(); services.AddControllers(); } }", ", bool legacy"));
+
+        Assert.Equal(ProblemWriterOrder.Unread, reading.Order);
+        Assert.True(reading.Why!.Contains("throw new InvalidOperationException(); in a branch of AddApi() can be caught where AddApi() is called, so what follows it can run (in AddApi())", StringComparison.Ordinal), reading.Why);
+    }
+
+    [Fact]
+    public void A_Branch_With_An_Obstacle_Of_Its_Own_Names_It_And_No_Difference()
+    {
+        var reading = ReadProgram("if (args.Length > 0) { builder.Services.AddKioskStore(\"kiosk\"); builder.Services.AddControllers(); } else { builder.Services.AddProblemDetails(); builder.Services.AddControllers(); }");
+
+        Assert.Equal(new ProblemWriterReading(ProblemWriterOrder.Unread, "builder.Services.AddKioskStore(\"kiosk\") before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework" + Movable), reading);
+    }
+
+    [Fact]
+    public void A_Class_Of_The_Source_Named_Assembly_Is_Said_As_The_Backend_s_Own()
+    {
+        var reading = ReadProgram(
+            "var name = Kiosk.Assembly.GetEntryAssembly(builder).Name;\n" + ServiceFirstCalls,
+            "namespace Kiosk { public static class Assembly { public static System.Reflection.AssemblyName GetEntryAssembly(WebApplicationBuilder builder) { builder.Services.AddControllers(); return new(\"kiosk\"); } } }");
+
+        Assert.Equal(ProblemWriterOrder.Unread, reading.Order);
+        Assert.StartsWith("Kiosk.Assembly.GetEntryAssembly(builder) before AddProblemDetails() is code of the backend's own or of a package, not of the shared framework", reading.Why, StringComparison.Ordinal);
     }
 }
