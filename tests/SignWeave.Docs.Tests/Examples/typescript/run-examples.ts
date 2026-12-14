@@ -261,6 +261,53 @@ async function main(): Promise<void> {
         expect(failedWho instanceof Error && failedWho.message === "Who am I: HTTP 403" && page.signedIn, `who am I: a 403 leaves the flag: ${String(failedWho)}`);
         page.signedIn = false;
 
+        // #397: onUnauthorized decides when the 401 arrives, by the flag as it is then. The answers
+        // are held until the flag has changed.
+        {
+            let sent = 0;
+            const gates: (() => void)[] = [];
+            const release = (): void => gates.shift()?.();
+            const passing = globalThis.fetch;
+            globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+                sent++;
+                const gate = new Promise<void>((resolve) => { gates.push(resolve); });
+                const response = await passing(input, init);
+                await gate;
+                return response;
+            }) as typeof fetch;
+            const arrival = async (before: boolean, after: boolean, call: () => Promise<{ status: number; handled?: true }>) => {
+                page.signedIn = before;
+                const start = sent;
+                const answer = call();
+                for (let i = 0; i < 400 && sent === start; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+                page.signedIn = after;
+                release();
+                const result = await answer;
+                return `${result.status} handled ${result.handled === true}, ended ${ended.length}, signed in ${page.signedIn}`;
+            };
+            // Sent in a session, signed out before the 401 arrives: no session known, the caller gets the arm.
+            const signedOutMeanwhile = await arrival(true, false, () => fixed.rest.notes.list({}));
+            // Sent without a session, signed in before the 401 arrives: the hook ends the new session.
+            const signedInMeanwhile = await arrival(false, true, () => fixed.rest.account.get());
+            // Two requests sent in a session: the first 401 ends it in the hook. The second, sent before
+            // that call finished, takes its outcome when it arrives: handled, and the hook is not called again.
+            page.signedIn = true;
+            const start = sent;
+            const first = fixed.rest.notes.list({});
+            const second = fixed.rest.notes.list({});
+            for (let i = 0; i < 400 && sent < start + 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+            release();
+            const firstArm = await first;
+            release();
+            const secondArm = await second;
+            const sharedCall = `${firstArm.status} ${firstArm.handled === true}, ${secondArm.status} ${secondArm.handled === true}, ended ${ended.length}`;
+            globalThis.fetch = passing;
+            expect(sharedCall === "401 true, 401 true, ended 3", `onUnauthorized, one call for the requests sent before it finished: ${sharedCall}`);
+            expect(signedOutMeanwhile === "401 handled false, ended 1, signed in false", `onUnauthorized on arrival, signed out meanwhile: ${signedOutMeanwhile}`);
+            expect(signedInMeanwhile === "401 handled true, ended 2, signed in false", `onUnauthorized on arrival, signed in meanwhile: ${signedInMeanwhile}`);
+            page.signedIn = false;
+        }
+
         const antiforgery = createAntiforgeryClient(backendUrl, () => "theme=dark; XSRF-TOKEN=token%2B1");
         expect((await antiforgery.rest.status.get()).status === 200, "the antiforgery token: a reading request");
         expect((await antiforgery.rest.session.open({ user: "ann", password: "wrong" })).status === 401, "the antiforgery token: a writing request");
@@ -357,6 +404,33 @@ async function main(): Promise<void> {
     first.unsubscribe();
     second.unsubscribe();
     await entry.stop();
+
+    // #397: the query of a request and of url() is form-encoded (URLSearchParams): a space is "+",
+    // and !'()~ are percent-encoded. Model binding reads the spelling of encodeURIComponent alike.
+    {
+        const queried = await signIn(sessions, "ann", "secret");
+        expect(queried, "sign in for the query's encoding");
+        const client = createNotebookClient({ baseUrl: backendUrl, accessTokenFactory: () => queried.accessToken });
+        const text = "a+b c!'()~";
+        const note = await addNote(client.rest.notes, `Tide ${text}`);
+        expect(!Array.isArray(note), "the note for the query's encoding");
+        const url = client.rest.notes.list.url({ text });
+        expect(url === `${backendUrl}/notes?Text=a%2Bb+c%21%27%28%29%7E`, `the query of url(): ${url}`);
+        const found = await ok(client.rest.notes.list({ text }));
+        expect(urls.at(-1) === url && found.items.map((item) => item.id).join() === `${note.id}`, `the query of the request: ${urls.at(-1)}`);
+        const byHand = async (query: string): Promise<string> => {
+            const answer = await send(`${backendUrl}/notes?${query}`, { headers: { Authorization: `Bearer ${queried.accessToken}` } });
+            return ((await answer.json()) as { items: Note[] }).items.map((item) => item.id).join();
+        };
+        const spelledByHand = `Text=${encodeURIComponent(text)}`;
+        expect(spelledByHand === "Text=a%2Bb%20c!'()~" && (await byHand(spelledByHand)) === `${note.id}`, `the spelling of encodeURIComponent: ${spelledByHand}`);
+        // A "+" that is not encoded is a space.
+        expect((await byHand("Text=a+b+c")) === "", "an unencoded + is a space");
+        // An adapter of one's own without url: the same query, without a base.
+        const own = createNotesClient({ request: () => Promise.reject(new Error("not sent")) });
+        expect(own.list.url({ text }) === "/notes?Text=a%2Bb+c%21%27%28%29%7E", `the query of url() with an adapter of one's own: ${own.list.url({ text })}`);
+        expect((await client.rest.notes.delete(note.id)).status === 204, "the note for the query's encoding, deleted");
+    }
 
     console.log("ALL EXAMPLES RAN");
 }

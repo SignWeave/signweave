@@ -237,7 +237,7 @@ function submit(): void {
 - **`refetchQueries` reloads every query in the cache under the key,** observed or not, except one with `enabled: false`, one with `staleTime: "static"` and one that has never been fetched. A list that is no longer in the cache (TanStack drops a query 5 minutes after its last observer, `gcTime`) loads when its page mounts. `invalidateQueries({ queryKey: q.lanterns.keys.all(), refetchType: "all" })` also reloads every cached query of the controller, each lantern included; `refetchQueries` with the list's key reloads only the list.
 - **`mutate`'s `onSuccess` runs only while the component is mounted,** and only for the last call of `mutate`. For a step that must run in any case, use the `onSuccess` of `useMutation`, or `await save.mutateAsync(…)`.
 - `save.isPending` is `true` until the reload is done: disable the submit button with it.
-- **A `cancelQueries` on the same query ends the reload early.** Another mutation that [writes its answer into the query](#writing-an-answer-into-a-query) cancels it: the returned `refetchQueries` or `invalidateQueries` resolves with the old data, and the page navigates to it before the new reload is done.
+- **A `cancelQueries` on the same query ends the reload early.** Another mutation that [writes its answer into the query](#writing-an-answer-into-a-query) cancels it: the returned `refetchQueries` or `invalidateQueries` resolves with the old data, and the page navigates to it before the new reload is done. A new fetch of the query does not end it early: an `invalidateQueries` or `refetchQueries` with the default `cancelRefetch: true` replaces the reload under way, and the returned promise resolves after the new one.
 
 ### A list with parameters
 
@@ -320,9 +320,51 @@ const save = useMutation({
 
 - **Right whichever came first.** The new reload starts after the answer, so it has the mutation and any write before it. Until it is done, the page shows the answer.
 - **Where a component shows the lantern, this costs one request** after every save. Where none does, the query is only marked stale, and loads when a page uses it next. A query with `enabled: false` or `staleTime: "static"` is not loaded by `invalidateQueries` either: it stays marked, sends no request, and a static one keeps the written answer without a later reload.
-- **Whoever waits on the cancelled reload gets the old data.** `cancelQueries` ends that reload for every caller: a `fetchQuery`, `ensureQueryData` or `refetchQueries` that waits on it resolves with the data from before the reload, not with the answer and not with the new reload. The cache has the right data after the new reload. A page that [reloads first, then navigates](#reload-first-then-navigate) with such a call while this mutation runs navigates to the old data.
+- **Whoever waits on the cancelled reload gets the old data.** `cancelQueries` ends that reload for every caller: a `fetchQuery` or `refetchQueries` that waits on it resolves with the data from before the reload, not with the answer and not with the new reload. The cache has the right data after the new reload. A page that [reloads first, then navigates](#reload-first-then-navigate) with such a call while this mutation runs navigates to the old data. A reload that a new fetch replaces is different: whoever waits on it follows the new fetch and resolves with its data. `ensureQueryData` waits on no reload while the query has data: it answers from the cache at once.
+- **During the first load the waiters are rejected.** While the query has no data yet, `cancelQueries` puts it back to no data: a `fetchQuery` or `ensureQueryData` that waits on the first load rejects with a `CancelledError` (`isCancelledError(error)` from `@tanstack/vue-query` says so). Where a component observes the query, the closing `invalidateQueries` loads it with the new version. Where none does, nothing loads it: the query stays pending without data until a component uses it. A loader that catches the `CancelledError` and calls `ensureQueryData` once more ends with the new version.
 - **The typed key** comes from the query options, `q.lanterns.queries.get(id).queryKey`, so `current` and `lantern` are a `Lantern` ([Reading and writing the cache](#reading-and-writing-the-cache)).
 - Awaited, the reload keeps the mutation pending until it is done, as in [Reload first, then navigate](#reload-first-then-navigate).
+
+**Invalidate, then write** is a second form. It is right only where a component observes the query, the query has data, and the component still observes it when the new reload lands:
+
+<!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/VueQueryPatternsTests.cs#tanstack-vue-invalidate-write -->
+```ts
+const save = useMutation({
+    ...q.lanterns.mutations.update(),
+    onSuccess: async (lantern) => {
+        const { queryKey } = q.lanterns.queries.get(lantern.id);
+        // Replaces a reload under way by a new one, sent after this answer. Not awaited:
+        // the write has to come before the new reload lands.
+        const reload = queryClient.invalidateQueries({ queryKey });
+        queryClient.setQueryData(queryKey, (current) => (current === undefined ? undefined : lantern));
+        await reload;
+    },
+});
+```
+
+- **Why it works there.** `invalidateQueries`, with its default `cancelRefetch: true`, ends a reload under way without a trace and starts a new one, sent after the answer. The write comes before the new reload lands. Until then the page shows the answer, fetching; then the new reload replaces it. Right in both orders, with one request, also where several components show the lantern, and where a second answer arrives during the new reload.
+- **Whoever waits follows the new reload.** A `fetchQuery` or `refetchQueries` that waits on the replaced reload, and the invalidation that started it, resolve after the new reload, `fetchQuery` with its data, not before it with the old data as after `cancelQueries`.
+- **The invalidation is not awaited before the write.** `await queryClient.invalidateQueries(…)` first and `setQueryData` after it: the write lands after the new reload, and where that reload has read another write after the mutation, the page shows the answer without it, and nothing loads it again.
+- **Not without an active observer.** Where no component observes the query, where every component that does has `enabled: false`, or where one of them has `staleTime: "static"` (that makes the query static, also next to an enabled one), the invalidation replaces nothing: a reload under way lands after the write with what it read, the old version if it read before the mutation. Where none is under way, the write clears the mark of the invalidation (`isInvalidated` is `false`), which the recipe leaves set.
+- **Not during the first load.** While the query has no data yet, the invalidation joins the load under way instead of replacing it, the write writes nothing, and the load lands with what it read, the old version if it read before the mutation. `placeholderData` is no data: a query that shows it is still in its first load.
+- **Not when the page is left during the new reload.** The last component that observes the query cancels the reload when it unmounts, and the query goes back to the written answer, not marked invalidated. Where the reload had read a write that came after the mutation, that write is lost, and with a `staleTime` a page that shows the lantern again does not load it. The recipe keeps the mark, and the page loads it again.
+- **Prefer the recipe above.** The data it leaves in the cache is right with and without an observer, during the first load and when the page is left; only a waiter on a first load is rejected. Whether a component observes the query is not decided where the mutation is written: the page may have been left, or the query disabled for a while.
+
+**An answer that is not the stored state.** Some mutations answer with something the server does not store: here `check(id)` answers with the lantern as a check found it. Written into the query as above, the answer is shown until the closing reload lands, and then the stored lantern replaces it: the page shows the check's outcome for a moment at most. Such an answer does not belong in the query. Keep it apart, the simplest way in the mutation's `data`:
+
+<!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/VueQueryPatternsTests.cs#tanstack-vue-check -->
+```ts
+const lantern = useQuery(() => q.lanterns.queries.get(props.id));
+// What the check found is not what the server stores: it stays in the mutation's data
+// (check.data), and the query keeps the stored lantern.
+const check = useMutation(q.lanterns.mutations.check());
+// The outcome is that of the lantern it was asked for: forget it when the id changes.
+watch(() => props.id, () => check.reset());
+```
+
+- **Show `check.data`** next to the query's data. The query keeps the stored lantern, also after a reload.
+- **`check.data` is the last check's outcome.** It is empty while the next check runs and after one that fails, and it is gone with the component. It belongs to no id: the `watch` forgets it with `check.reset()` when the id changes. The mutation cache keeps it for the mutation's `gcTime` ([What a mutation keeps](#what-a-mutation-keeps)). Where the outcome has to outlive the component, keep it in the page's own state, or in a query of its own under a key of its own.
+- **Writing it without the closing invalidation** (cancel and write, or wait for the reload and write) keeps it in view, but as measured above, the query then shows the answer in place of the stored lantern until it loads again, without any write that came after the mutation.
 
 ### A header of the answer
 

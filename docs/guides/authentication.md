@@ -337,6 +337,7 @@ export async function whoAmI(client: NotebookClient, page: PageSession): Promise
 - **Once a session is known,** a 401 means that it has ended: the hook clears the flag, goes to the sign-in page, and marks the 401 as [handled](../reference/http-adapter.md#handled-responses), as with a token.
 - **The flag is the page's own.** Set it from the answer of "who am I", and after a sign-in. A page cannot read an `HttpOnly` cookie.
 - **Only a 401 means "not signed in".** Another answer, a 500 or a network error, says nothing about the session: leave the flag as it is, and show the error.
+- **The hook decides when the 401 arrives,** not when the request was sent. Its context is the request as it went out, with the headers that were sent, the 401 and the operation; of the flag at the time of sending it knows nothing. A 401 of a request sent before the hook's last call finished takes that call's outcome, and the hook is not called again ([The context of a 401](../reference/http-adapter.md#the-context-of-a-401)): two requests sent in a session whose first 401 ends it are both handled. A request sent in a session that the page itself has ended meanwhile calls the hook, which finds no session: the caller gets the 401 arm. A "who am I" sent before a sign-in whose 401 arrives after it finds the flag set, and ends the new session. With a token, the token that went out is in those headers, and the [example above](#typescript-vue-react) compares it with the current one.
 
 ### The hubs under the rule
 
