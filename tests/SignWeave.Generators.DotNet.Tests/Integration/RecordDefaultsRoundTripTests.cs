@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.TestHost;
@@ -6,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using SignWeave.Generators.DotNet.Tests.Fixtures;
 using SignWeave.Roslyn.Extraction;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Generators.DotNet.Tests.Integration;
@@ -189,27 +189,12 @@ public sealed class RecordDefaultsRoundTripTests : IDisposable
         }
 
         var project = Path.Combine(_outputDir, "DefaultsEcho.Client.csproj");
-        RunDotnetBuild(project, "netstandard2.0");
-        RunDotnetBuild(project, "net10.0");
+        await RunDotnetBuildAsync(project, "netstandard2.0");
+        await RunDotnetBuildAsync(project, "net10.0");
     }
 
-    private static void RunDotnetBuild(string project, string targetFramework)
-    {
-        var start = new ProcessStartInfo("dotnet", $"build \"{project}\" --framework {targetFramework} --verbosity minimal --nologo")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Failed to start dotnet.");
-        var stderr = process.StandardError.ReadToEndAsync();
-        var stdout = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-
-        Assert.True(process.ExitCode == 0, $"dotnet build {targetFramework} failed with exit code {process.ExitCode}.\nstdout:\n{stdout}\n\nstderr:\n{stderr.Result}");
-    }
+    private static Task RunDotnetBuildAsync(string project, string targetFramework)
+        => DotNetProcess.SucceedAsync($"build \"{project}\" --framework {targetFramework} --verbosity minimal --nologo");
 
     // ── The backend and its client ──
 

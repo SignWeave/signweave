@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using System.Text.Json;
 using SignWeave.Cli.Cli;
 using SignWeave.Cli.Commands;
 using SignWeave.Output;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Cli.Tests.EndToEnd;
@@ -272,17 +272,7 @@ public sealed class GenerateConsumersTests : IDisposable
             }
             """);
 
-        var restore = Process.Start(new ProcessStartInfo("dotnet", $"restore \"{csproj}\" --nologo")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        })!;
-        // Read both streams concurrently so a full stderr pipe can't block the child.
-        var errors = restore.StandardError.ReadToEndAsync();
-        var output = await restore.StandardOutput.ReadToEndAsync();
-        await restore.WaitForExitAsync();
-        Assert.True(restore.ExitCode == 0, "dotnet restore failed:\n" + output + await errors);
+        await DotNetProcess.SucceedAsync($"restore \"{csproj}\" --nologo");
         return csproj;
     }
 }

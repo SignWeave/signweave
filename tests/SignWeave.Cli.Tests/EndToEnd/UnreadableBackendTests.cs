@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using SignWeave.Cli.Cli;
 using SignWeave.Cli.Commands;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Cli.Tests.EndToEnd;
@@ -141,16 +141,7 @@ public abstract class UnreadableBackendTests : IDisposable
             Assert.Equal(3, (await GenerateAsync(backend, check: true)).Exit);
 
             // The command line cannot be read: 2, from the tool itself.
-            var tool = Process.Start(new ProcessStartInfo("dotnet", $"\"{Path.Combine(AppContext.BaseDirectory, "signweave.dll")}\" generate --no-such-option")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            })!;
-            var errors = tool.StandardError.ReadToEndAsync();
-            await tool.StandardOutput.ReadToEndAsync();
-            await tool.WaitForExitAsync();
-            await errors;
+            var tool = await DotNetProcess.RunAsync($"\"{Path.Combine(AppContext.BaseDirectory, "signweave.dll")}\" generate --no-such-option");
             Assert.Equal(2, tool.ExitCode);
 
             // A --project that does not exist is an ordinary failure: 1.
@@ -512,20 +503,6 @@ public abstract class UnreadableBackendTests : IDisposable
     /// Restores into a package folder of the case's own, so that cases running in parallel share
     /// no NuGet state. The projects reference no package, so nothing is downloaded into it.
     /// </summary>
-    private async Task RestoreAsync(string project)
-    {
-        var start = new ProcessStartInfo("dotnet", $"restore \"{project}\" --nologo")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        start.Environment["NUGET_PACKAGES"] = Path.Combine(_root, ".packages");
-        var restore = Process.Start(start)!;
-        // Read both streams concurrently so a full stderr pipe can't block the child.
-        var errors = restore.StandardError.ReadToEndAsync();
-        var output = await restore.StandardOutput.ReadToEndAsync();
-        await restore.WaitForExitAsync();
-        Assert.True(restore.ExitCode == 0, "dotnet restore failed:\n" + output + await errors);
-    }
+    private Task RestoreAsync(string project)
+        => DotNetProcess.SucceedAsync($"restore \"{project}\" --nologo", environment: ("NUGET_PACKAGES", Path.Combine(_root, ".packages")));
 }

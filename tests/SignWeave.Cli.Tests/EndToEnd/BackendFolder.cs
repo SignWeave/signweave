@@ -1,7 +1,6 @@
-using System.Diagnostics;
 using SignWeave.Cli.Cli;
 using SignWeave.Cli.Commands;
-using Xunit;
+using SignWeave.Tests.Shared;
 
 namespace SignWeave.Cli.Tests.EndToEnd;
 
@@ -72,24 +71,9 @@ internal sealed class BackendFolder : IDisposable
     public static string ProjectReference(string name, string metadata = "")
         => $"""<ProjectReference Include="..\{name}\{name}.csproj" {metadata} />""";
 
-    public Task RestoreAsync(string project) => DotnetAsync($"restore \"{project}\" --nologo");
+    public Task RestoreAsync(string project) => DotNetProcess.SucceedAsync($"restore \"{project}\" --nologo");
 
-    public Task BuildAsync(string project) => DotnetAsync($"build \"{project}\" --nologo");
-
-    public static async Task DotnetAsync(string arguments)
-    {
-        var process = Process.Start(new ProcessStartInfo("dotnet", arguments)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        })!;
-        // Read both streams concurrently so a full stderr pipe can't block the child.
-        var errors = process.StandardError.ReadToEndAsync();
-        var output = await process.StandardOutput.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        Assert.True(process.ExitCode == 0, $"dotnet {arguments} failed:\n" + output + await errors);
-    }
+    public Task BuildAsync(string project) => DotNetProcess.SucceedAsync($"build \"{project}\" --nologo");
 
     public async Task<(int Exit, string Stdout, string Stderr)> GenerateAsync(string project, bool check = false)
     {

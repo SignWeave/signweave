@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using System.Reflection;
 using SignWeave.Generators.DotNet.Tests.Fixtures;
 using SignWeave.Roslyn.Extraction;
 using SignWeave.Tests.Backends;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Generators.DotNet.Tests.Integration;
@@ -143,19 +143,7 @@ public sealed class RootNameCollisionTests : IDisposable
         }
 
         // Without --framework: every framework of the project, netstandard2.0 included.
-        var start = new ProcessStartInfo("dotnet", $"build \"{Path.Combine(_outputDir, "Shop.Client.csproj")}\" --verbosity minimal --nologo")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Failed to start dotnet.");
-        var stderr = process.StandardError.ReadToEndAsync();
-        var stdout = await process.StandardOutput.ReadToEndAsync();
-        await process.WaitForExitAsync();
-
-        Assert.True(process.ExitCode == 0, $"dotnet build failed with exit code {process.ExitCode}.\nstdout:\n{stdout}\n\nstderr:\n{await stderr}");
+        await DotNetProcess.SucceedAsync($"build \"{Path.Combine(_outputDir, "Shop.Client.csproj")}\" --verbosity minimal --nologo");
     }
 
     /// <summary>

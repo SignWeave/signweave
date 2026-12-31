@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using SignWeave.Roslyn.Extraction;
 using SignWeave.Tests.Backends;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Generators.DotNet.Tests.EndToEnd;
@@ -60,7 +60,7 @@ public sealed class PackageVersionsBuildTests : IDisposable
         await Task.Yield();
         var project = Write(new GeneratorOptions { GeneratorVersion = "0.1.0-test", RootNamespace = "Backend.Client", EmitBanner = false });
 
-        Build(project);
+        await BuildAsync(project);
 
         // 8.0.*: the newest 8.0 patch NuGet has, which no test can name.
         Assert.StartsWith("8.0.", Restored(project, "Microsoft.AspNetCore.SignalR.Client"), StringComparison.Ordinal);
@@ -75,11 +75,11 @@ public sealed class PackageVersionsBuildTests : IDisposable
         var project = Write(new GeneratorOptions { GeneratorVersion = "0.1.0-test", RootNamespace = "Backend.Client", EmitBanner = false });
 
         // The reproducible build the documentation names, for the floating default.
-        Build(project, "-p:RestorePackagesWithLockFile=true");
+        await BuildAsync(project, "-p:RestorePackagesWithLockFile=true");
 
         var locked = File.ReadAllText(Path.Combine(Path.GetDirectoryName(project)!, "packages.lock.json"));
         Assert.Contains($"\"resolved\": \"{Restored(project, "Microsoft.AspNetCore.SignalR.Client")}\"", locked, StringComparison.Ordinal);
-        Build(project, "-p:RestorePackagesWithLockFile=true -p:RestoreLockedMode=true");
+        await BuildAsync(project, "-p:RestorePackagesWithLockFile=true -p:RestoreLockedMode=true");
     }
 
     [Fact(Timeout = 300_000)]
@@ -94,7 +94,7 @@ public sealed class PackageVersionsBuildTests : IDisposable
             PackageVersions = new Dictionary<string, string> { ["Microsoft.AspNetCore.SignalR.Client"] = "8.0.11" },
         });
 
-        Build(project);
+        await BuildAsync(project);
 
         Assert.Equal("8.0.11", Restored(project, "Microsoft.AspNetCore.SignalR.Client"));
     }
@@ -113,7 +113,7 @@ public sealed class PackageVersionsBuildTests : IDisposable
             CentralPackageManagement = true,
         }, folder: "client");
 
-        Build(project);
+        await BuildAsync(project);
 
         Assert.Equal("8.0.26", Restored(project, "Microsoft.AspNetCore.SignalR.Client"));
     }
@@ -126,7 +126,7 @@ public sealed class PackageVersionsBuildTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "Directory.Packages.props"), DirectoryPackagesProps);
         var project = Write(new GeneratorOptions { GeneratorVersion = "0.1.0-test", RootNamespace = "Backend.Client", EmitBanner = false }, folder: "client");
 
-        Build(project);
+        await BuildAsync(project);
 
         Assert.NotEqual("8.0.26", Restored(project, "Microsoft.AspNetCore.SignalR.Client"));
         Assert.StartsWith("8.0.", Restored(project, "Microsoft.AspNetCore.SignalR.Client"), StringComparison.Ordinal);
@@ -150,21 +150,8 @@ public sealed class PackageVersionsBuildTests : IDisposable
         return Path.Combine(dir, "Backend.Client.csproj");
     }
 
-    private static void Build(string project, string properties = "")
-    {
-        var psi = new ProcessStartInfo("dotnet", $"build \"{project}\" --framework netstandard2.0 --verbosity minimal --nologo {properties}")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        using var process = Process.Start(psi) ?? throw new InvalidOperationException("dotnet did not start.");
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        process.WaitForExit();
-        Assert.True(process.ExitCode == 0, $"dotnet build failed ({process.ExitCode}):\n{stdout.Result}\n{stderr.Result}");
-    }
+    private static Task BuildAsync(string project, string properties = "")
+        => DotNetProcess.SucceedAsync($"build \"{project}\" --framework netstandard2.0 --verbosity minimal --nologo {properties}");
 
     /// <summary>The version of a package NuGet restored for the project, from <c>project.assets.json</c>.</summary>
     private static string Restored(string project, string package)

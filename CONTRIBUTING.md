@@ -60,6 +60,7 @@ The repo uses [xunit](https://xunit.net/). Conventions:
 
 - Unit tests live under `tests/<Project>.Tests/` and should be fast (no process spawning, no network).
 - End-to-end tests live under `tests/<Project>.Tests/EndToEnd/` and drive the real pipeline against the sample backends (`samples/SampleBackend`, `samples/SampleAuthBackend`). Tests under `Integration/` host a backend that is defined in the test project and send it what a generated client produces.
+- A test runs the `dotnet` command only through `tests/Shared/DotNetProcess.cs`, which stops a command that hangs, shows its output, and keeps its builds apart from the other builds on the machine.
 - Test fixtures live under `tests/<Project>.Tests/Fixtures/`.
 - Every new feature ships with at least one test. Non-trivial bug fixes add a regression test.
 - The whole generated output for the sample backends, and the model extracted from them, are kept as snapshot files under `tests/<Project>.Tests/Snapshots/` ([Verify](https://github.com/VerifyTests/Verify)). When a change alters the output on purpose, run the tests with the environment variable `SIGNWEAVE_UPDATE_SNAPSHOTS=1` and commit the changed `.verified.` files. Their diff is the review of the output change.

@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using System.Reflection;
 using SignWeave.Generators.DotNet.Tests.Integration;
 using SignWeave.Tests.Backends;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Generators.DotNet.Tests.EndToEnd;
@@ -38,7 +38,7 @@ public sealed class TextResponseNetStandardTests : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, file.Contents);
         }
-        Build(Path.Combine(_outputDir, "Backend.Client.csproj"), "netstandard2.0");
+        await BuildAsync(Path.Combine(_outputDir, "Backend.Client.csproj"), "netstandard2.0");
         var built = Directory.GetFiles(_outputDir, "Backend.Client.dll", SearchOption.AllDirectories)
             .Single(path => path.Contains("netstandard2.0", StringComparison.Ordinal) && path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
         // From bytes, so that the file is not held and the folder can be deleted. The type by
@@ -99,21 +99,6 @@ public sealed class TextResponseNetStandardTests : IDisposable
         }
     }
 
-    private static void Build(string project, string targetFramework)
-    {
-        var start = new ProcessStartInfo("dotnet", $"build \"{project}\" --framework {targetFramework} --verbosity minimal --nologo")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Failed to start dotnet.");
-        var stderr = process.StandardError.ReadToEndAsync();
-        var stdout = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-
-        Assert.True(process.ExitCode == 0, $"dotnet build {targetFramework} failed with exit code {process.ExitCode}.\nstdout:\n{stdout}\n\nstderr:\n{stderr.Result}");
-    }
+    private static Task BuildAsync(string project, string targetFramework)
+        => DotNetProcess.SucceedAsync($"build \"{project}\" --framework {targetFramework} --verbosity minimal --nologo");
 }

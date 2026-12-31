@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using SignWeave.Core.IR;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Generators.DotNet.Tests.EndToEnd;
@@ -56,8 +56,8 @@ public sealed class DateOnlyTimeOnlyCompileTests : IDisposable
         var csprojPath = Path.Combine(_outputDir, "DateOnlyCheck.Client.csproj");
         Assert.True(File.Exists(csprojPath), "generated csproj missing");
 
-        RunDotnetBuild(csprojPath, "netstandard2.0");
-        RunDotnetBuild(csprojPath, "net10.0");
+        await RunDotnetBuildAsync(csprojPath, "netstandard2.0");
+        await RunDotnetBuildAsync(csprojPath, "net10.0");
     }
 
     private static Model BuildModelWithDateOnlyAndTimeOnly()
@@ -123,26 +123,6 @@ public sealed class DateOnlyTimeOnlyCompileTests : IDisposable
         };
     }
 
-    private static void RunDotnetBuild(string csprojPath, string targetFramework)
-    {
-        var psi = new ProcessStartInfo("dotnet", $"build \"{csprojPath}\" --framework {targetFramework} --verbosity minimal --nologo")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-
-        using var process = Process.Start(psi)
-            ?? throw new InvalidOperationException("Failed to start dotnet process.");
-
-        var stdout = process.StandardOutput.ReadToEnd();
-        var stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-
-        Assert.True(process.ExitCode == 0,
-            $"dotnet build {targetFramework} failed with exit code {process.ExitCode}.\n"
-            + $"stdout:\n{stdout}\n\n"
-            + $"stderr:\n{stderr}");
-    }
+    private static Task RunDotnetBuildAsync(string csprojPath, string targetFramework)
+        => DotNetProcess.SucceedAsync($"build \"{csprojPath}\" --framework {targetFramework} --verbosity minimal --nologo");
 }

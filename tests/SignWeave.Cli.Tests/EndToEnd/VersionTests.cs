@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using System.Reflection;
 using SignWeave.Cli.Commands;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Cli.Tests.EndToEnd;
@@ -23,21 +23,12 @@ public sealed class VersionTests : IDisposable
     [Fact]
     public async Task Version_Prints_The_Bare_Version_In_A_Directory_Without_A_Project()
     {
-        var tool = Process.Start(new ProcessStartInfo("dotnet", $"\"{Path.Combine(AppContext.BaseDirectory, "signweave.dll")}\" --version")
-        {
-            WorkingDirectory = _empty,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        })!;
-        var errors = tool.StandardError.ReadToEndAsync();
-        var output = await tool.StandardOutput.ReadToEndAsync();
-        await tool.WaitForExitAsync();
+        var tool = await DotNetProcess.RunAsync($"\"{Path.Combine(AppContext.BaseDirectory, "signweave.dll")}\" --version", workingDirectory: _empty);
 
         // What GenerateAgainstSampleBackendTests expects in the banner.
         var banner = typeof(GenerateCommand).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
-        Assert.Equal(string.Empty, await errors);
-        Assert.Equal(banner + Environment.NewLine, output);
+        Assert.Equal(string.Empty, tool.Stderr);
+        Assert.Equal(banner + Environment.NewLine, tool.Stdout);
         Assert.Equal(0, tool.ExitCode);
         Assert.Empty(Directory.EnumerateFileSystemEntries(_empty));
     }

@@ -38,4 +38,9 @@
     <ProjectReference Include="..\..\samples\SampleBackend\SampleBackend.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Runs the dotnet command. -->
+    <Compile Include="..\Shared\DotNetProcess.cs" Link="Shared\DotNetProcess.cs" />
+  </ItemGroup>
+
 </Project>

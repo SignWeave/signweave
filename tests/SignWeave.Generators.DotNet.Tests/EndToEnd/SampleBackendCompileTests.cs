@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using Microsoft.CodeAnalysis;
 using SignWeave.Generators.DotNet.Tests.Fixtures;
 using SignWeave.Roslyn.Extraction;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Generators.DotNet.Tests.EndToEnd;
@@ -69,32 +69,12 @@ public sealed class SampleBackendCompileTests : IDisposable
         Assert.True(File.Exists(csprojPath), "generated csproj missing");
 
         // 4. Build for netstandard2.0.
-        RunDotnetBuild(csprojPath, "netstandard2.0");
+        await RunDotnetBuildAsync(csprojPath, "netstandard2.0");
 
         // 5. Build for net10.0.
-        RunDotnetBuild(csprojPath, "net10.0");
+        await RunDotnetBuildAsync(csprojPath, "net10.0");
     }
 
-    private static void RunDotnetBuild(string csprojPath, string targetFramework)
-    {
-        var psi = new ProcessStartInfo("dotnet", $"build \"{csprojPath}\" --framework {targetFramework} --verbosity minimal --nologo")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-
-        using var process = Process.Start(psi)
-            ?? throw new InvalidOperationException("Failed to start dotnet process.");
-
-        var stdout = process.StandardOutput.ReadToEnd();
-        var stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-
-        Assert.True(process.ExitCode == 0,
-            $"dotnet build {targetFramework} failed with exit code {process.ExitCode}.\n"
-            + $"stdout:\n{stdout}\n\n"
-            + $"stderr:\n{stderr}");
-    }
+    private static Task RunDotnetBuildAsync(string csprojPath, string targetFramework)
+        => DotNetProcess.SucceedAsync($"build \"{csprojPath}\" --framework {targetFramework} --verbosity minimal --nologo");
 }

@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using SignWeave.Cli.Cli;
 using SignWeave.Cli.Commands;
+using SignWeave.Tests.Shared;
 using Xunit;
 
 namespace SignWeave.Cli.Tests.EndToEnd;
@@ -57,27 +57,12 @@ public sealed class GenerateAgainstSampleAuthBackendTests : IDisposable
         Assert.Contains("public sealed record Unauthorized() : NotificationsListResult(401);", rest);
 
         var csproj = Path.Combine(_outputDir, "SampleAuthBackend.Client.csproj");
-        RunDotnetBuild(csproj, "netstandard2.0");
-        RunDotnetBuild(csproj, "net10.0");
+        await RunDotnetBuildAsync(csproj, "netstandard2.0");
+        await RunDotnetBuildAsync(csproj, "net10.0");
     }
 
-    private static void RunDotnetBuild(string csprojPath, string targetFramework)
-    {
-        var psi = new ProcessStartInfo("dotnet", $"build \"{csprojPath}\" --framework {targetFramework} --verbosity minimal --nologo")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start dotnet process.");
-        var stdout = process.StandardOutput.ReadToEnd();
-        var stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-
-        Assert.True(process.ExitCode == 0,
-            $"dotnet build {targetFramework} failed with exit code {process.ExitCode}.\nstdout:\n{stdout}\n\nstderr:\n{stderr}");
-    }
+    private static Task RunDotnetBuildAsync(string csprojPath, string targetFramework)
+        => DotNetProcess.SucceedAsync($"build \"{csprojPath}\" --framework {targetFramework} --verbosity minimal --nologo");
 
     private static string LocateSampleAuthBackendCsproj()
     {
