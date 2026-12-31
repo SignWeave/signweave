@@ -14,7 +14,10 @@ public sealed class SampleAuthBackendClientOptions
     /// <summary>
     /// The bearer token, or null for none: asked for every REST request that has no
     /// <c>Authorization</c> header of its own, where it wins over a default header of
-    /// <see cref="HttpClient"/>, and by a hub connection when it connects.
+    /// <see cref="HttpClient"/>, and by a hub connection when it connects. The cancellation token
+    /// is the one of the REST call, or of the start of the hub connection, which disposing the
+    /// client cancels: pass it on to what you await, or the disposal waits for it. During an
+    /// automatic reconnect it is never cancelled, and the disposal waits until you return.
     /// </summary>
     public global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task<string?>>? AccessTokenProvider { get; set; }
 

@@ -420,13 +420,16 @@ internal static class FacadeEmitter
                 ? $"throw new global::System.InvalidOperationException(\"The path of hub {hub.Name} could not be read from the backend's MapHub call (warning SW3007): set {hub.Name}Hub.Path or {hub.Name}Hub.Url in the options.\")"
                 : $"\"{hub.RoutePath}\"";
             sb.Append("        var url = global::").Append(rootNamespace).Append(".HubUrls.Of(_options.").Append(hub.Name).Append("Hub, \"").Append(hub.Name).Append("\", _baseAddress, () => ").Append(detected).AppendLine(");");
+            var hubClient = Qualifier(hub.Name + "HubClient", model, rootNamespace, "Hubs") + hub.Name + "HubClient";
+            sb.Append("        ").Append(hubClient).AppendLine(" client = null!;");
             sb.AppendLine("        var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()");
             sb.AppendLine("            .WithUrl(url, opts =>");
             sb.AppendLine("            {");
             sb.AppendLine("                if (_options.AccessTokenProvider is not null)");
             sb.AppendLine("                    opts.AccessTokenProvider = async () =>");
             sb.AppendLine("                    {");
-            sb.AppendLine("                        var token = await _options.AccessTokenProvider(default).ConfigureAwait(false);");
+            // SignalR passes no cancellation token: a start that waits here is ended by the client's (#410).
+            sb.AppendLine("                        var token = await _options.AccessTokenProvider(client.StartToken).ConfigureAwait(false);");
             sb.AppendLine("                        return token ?? string.Empty;");
             sb.AppendLine("                    };");
             // The handler of the options for the negotiation and the HTTP transports (#89);
@@ -439,7 +442,8 @@ internal static class FacadeEmitter
             sb.AppendLine("            builder = builder.WithAutomaticReconnect();");
             sb.Append("        _options.").Append(hub.Name).AppendLine("Hub.Configure?.Invoke(builder);");
             sb.AppendLine("        _options.ConfigureAllHubs?.Invoke(builder);");
-            sb.Append("        return new ").Append(Qualifier(hub.Name + "HubClient", model, rootNamespace, "Hubs")).Append(hub.Name).AppendLine("HubClient(builder.Build());");
+            sb.Append("        client = new ").Append(hubClient).AppendLine("(builder.Build());");
+            sb.AppendLine("        return client;");
             sb.AppendLine("    }");
             sb.AppendLine();
         }

@@ -63,7 +63,7 @@ Every REST method returns a result record. It has one case per status the operat
 | Option | What it does |
 |---|---|
 | `BaseAddress` | The backend's address. Required. |
-| `AccessTokenProvider` | Returns the bearer token, or `null` for none. It is asked for every REST request that has no `Authorization` header yet, and by every hub connection when it connects. |
+| `AccessTokenProvider` | Returns the bearer token, or `null` for none. It is asked for every REST request that has no `Authorization` header yet, and by every hub connection when it connects. Its `CancellationToken` is the one of the REST call, or of the start of the hub connection, which disposing the client cancels: pass it on to what you await, or the disposal waits for it. During an automatic reconnect it is never cancelled, and the disposal waits until you return. |
 | `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the naming policy and the enum format SignWeave read from the backend, so most projects leave this alone. |
 | `ConfigureHttpClient` | Changes the `HttpClient` after it is created: a timeout, default headers such as an API key. |
 | `ConfigureAllHubs` | Changes the `IHubConnectionBuilder` of every hub. |
@@ -79,7 +79,7 @@ A hub client connects by itself: its first method call starts the connection. Su
 - `StartAsync`, `StopAsync` and `RestartAsync` control the connection, `State` and `ConnectionId` describe it.
 - `OnReconnecting`, `OnReconnected` and `OnClosed` report what happens to it.
 - The token of a connection is read when it connects. After the token changed, call `RestartAsync()` to connect with the new one.
-- Disposing the `SampleBackendClient` stops every connection.
+- Disposing the `SampleBackendClient` stops every connection and ends a start that is under way: the call that began it gets an `ObjectDisposedException`.
 
 ## netstandard2.0 notes
 

@@ -50,6 +50,7 @@ public sealed class MethodNameCompileTests
         "Start", "Stop", "Restart", "StartAsync", "Dispose", "DisposeAsync", "EnsureStarted", "State", "ConnectionId",
         "Closed", "Reconnecting", "Reconnected", "Equals", "GetHashCode", "GetType", "ToString", "MemberwiseClone", "Finalize",
         "Http", "Json", "Requests", "Options", "BaseAddress", "Handlers", "Rest", "Hubs", "Connection", "ConnectGate", "Disposed",
+        "StartConnection", "StartToken",
         "Build", "New", "Constructor", "Then", "Item", "Value", "Client",
         // The URL of an operation (#272): its …Url method, the …Target method that builds it,
         // the helper it calls, and the type it returns.

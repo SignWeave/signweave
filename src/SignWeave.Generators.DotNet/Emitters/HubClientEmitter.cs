@@ -93,6 +93,7 @@ internal static class HubClientEmitter
         sb.AppendLine("{");
         sb.AppendLine("    private readonly global::Microsoft.AspNetCore.SignalR.Client.HubConnection _connection;");
         sb.AppendLine("    private readonly global::System.Threading.SemaphoreSlim _connectGate = new global::System.Threading.SemaphoreSlim(1, 1);");
+        sb.AppendLine("    private readonly global::System.Threading.CancellationTokenSource _disposing = new global::System.Threading.CancellationTokenSource();");
         sb.AppendLine("    private int _disposed;");
         sb.AppendLine();
         sb.Append("    public ").Append(hub.Name).AppendLine("HubClient(global::Microsoft.AspNetCore.SignalR.Client.HubConnection connection)");
@@ -122,7 +123,7 @@ internal static class HubClientEmitter
         sb.AppendLine("            if (_disposed != 0) throw new global::System.ObjectDisposedException(GetType().FullName);");
         sb.AppendLine("            if (_connection.State != global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)");
         sb.AppendLine("                await _connection.StopAsync(ct).ConfigureAwait(false);");
-        sb.AppendLine("            await _connection.StartAsync(ct).ConfigureAwait(false);");
+        sb.AppendLine("            await StartConnection(ct).ConfigureAwait(false);");
         sb.AppendLine("        }");
         sb.AppendLine("        finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }");
         sb.AppendLine("    }");
@@ -148,15 +149,22 @@ internal static class HubClientEmitter
         sb.AppendLine("    public async global::System.Threading.Tasks.ValueTask DisposeAsync()");
         sb.AppendLine("    {");
         sb.AppendLine("        if (global::System.Threading.Interlocked.Exchange(ref _disposed, 1) != 0) return;");
-        sb.AppendLine("        await _connectGate.WaitAsync().ConfigureAwait(false);");
-        sb.AppendLine("        try");
+        // Before the wait for the gate, which a start under way holds (#410). It throws what a
+        // callback threw that the application registered on the token: after the disposal, not in its place.
+        sb.AppendLine("        try { _disposing.Cancel(); } // ends a start that is under way");
+        sb.AppendLine("        finally");
         sb.AppendLine("        {");
-        sb.AppendLine("            if (_connection.State != global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)");
-        sb.AppendLine("                await _connection.StopAsync().ConfigureAwait(false);");
-        sb.AppendLine("            await _connection.DisposeAsync().ConfigureAwait(false);");
+        sb.AppendLine("            await _connectGate.WaitAsync().ConfigureAwait(false);");
+        sb.AppendLine("            try");
+        sb.AppendLine("            {");
+        sb.AppendLine("                if (_connection.State != global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)");
+        sb.AppendLine("                    await _connection.StopAsync().ConfigureAwait(false);");
+        sb.AppendLine("                await _connection.DisposeAsync().ConfigureAwait(false);");
+        sb.AppendLine("            }");
+        sb.AppendLine("            finally { _connectGate.Release(); }");
+        sb.AppendLine("            _connectGate.Dispose();");
+        sb.AppendLine("            _disposing.Dispose();");
         sb.AppendLine("        }");
-        sb.AppendLine("        finally { _connectGate.Release(); }");
-        sb.AppendLine("        _connectGate.Dispose();");
         sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine("    private async global::System.Threading.Tasks.Task EnsureStartedAsync(global::System.Threading.CancellationToken ct)");
@@ -168,11 +176,12 @@ internal static class HubClientEmitter
         sb.AppendLine("        {");
         sb.AppendLine("            if (_disposed != 0) throw new global::System.ObjectDisposedException(GetType().FullName);");
         sb.AppendLine("            if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)");
-        sb.AppendLine("                await _connection.StartAsync(ct).ConfigureAwait(false);");
+        sb.AppendLine("                await StartConnection(ct).ConfigureAwait(false);");
         sb.AppendLine("        }");
         sb.AppendLine("        finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }");
         sb.AppendLine("    }");
         sb.AppendLine();
+        AppendStartConnection(sb);
 
         foreach (var method in hub.ServerMethods)
         {
@@ -220,6 +229,43 @@ internal static class HubClientEmitter
         }
 
         sb.AppendLine("}").AppendLine();
+    }
+
+    /// <summary>
+    /// The one place that starts the connection, for a caller that holds the gate (#410): the
+    /// disposal ends the start as the caller's token does. Each of the two is reported as itself,
+    /// not as the linked token. SignalR asks for the access token without a cancellation token, so
+    /// the façade reads <c>StartToken</c> for it. Neither name can be a hub method's or an event's,
+    /// which end in <c>Async</c> or begin with <c>On</c>.
+    /// </summary>
+    private static void AppendStartConnection(StringBuilder sb)
+    {
+        sb.AppendLine("    // What ends the start that is under way, for the AccessTokenProvider of the options; none without a start.");
+        sb.AppendLine("    internal global::System.Threading.CancellationToken StartToken { get; private set; }");
+        sb.AppendLine();
+        sb.AppendLine("    // Called by the holder of the gate. The caller's token ends the start, and so does DisposeAsync.");
+        sb.AppendLine("    private async global::System.Threading.Tasks.Task StartConnection(global::System.Threading.CancellationToken ct)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        using var start = global::System.Threading.CancellationTokenSource.CreateLinkedTokenSource(ct, _disposing.Token);");
+        sb.AppendLine("        StartToken = start.Token;");
+        sb.AppendLine("        try");
+        sb.AppendLine("        {");
+        sb.AppendLine("            await _connection.StartAsync(start.Token).ConfigureAwait(false);");
+        sb.AppendLine("        }");
+        // Any exception, here and below: SignalR reports a transport that was cut off with an
+        // AggregateException, "Unable to connect to the server with any of the available transports".
+        sb.AppendLine("        catch (global::System.Exception) when (ct.IsCancellationRequested)");
+        sb.AppendLine("        {");
+        // netstandard2.0 has no constructor of TaskCanceledException that takes a token.
+        sb.AppendLine("            throw new global::System.Threading.Tasks.TaskCanceledException(global::System.Threading.Tasks.Task.FromCanceled(ct));");
+        sb.AppendLine("        }");
+        sb.AppendLine("        catch (global::System.Exception ex) when (_disposed != 0)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            throw new global::System.ObjectDisposedException(GetType().FullName + \" was disposed while its connection was starting.\", ex);");
+        sb.AppendLine("        }");
+        sb.AppendLine("        finally { StartToken = default; }");
+        sb.AppendLine("    }");
+        sb.AppendLine();
     }
 
     /// <summary>A hub method's argument as it is passed to SignalR: a value of a polymorphic declared type wrapped (#67).</summary>

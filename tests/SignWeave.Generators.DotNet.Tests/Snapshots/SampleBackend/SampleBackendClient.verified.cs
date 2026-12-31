@@ -216,13 +216,14 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
     private OrderTrackingHubClient BuildOrderTracking()
     {
         var url = global::SampleBackend.Client.HubUrls.Of(_options.OrderTrackingHub, "OrderTracking", _baseAddress, () => "/hubs/order-tracking");
+        OrderTrackingHubClient client = null!;
         var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()
             .WithUrl(url, opts =>
             {
                 if (_options.AccessTokenProvider is not null)
                     opts.AccessTokenProvider = async () =>
                     {
-                        var token = await _options.AccessTokenProvider(default).ConfigureAwait(false);
+                        var token = await _options.AccessTokenProvider(client.StartToken).ConfigureAwait(false);
                         return token ?? string.Empty;
                     };
                 if (_handlers.Any)
@@ -236,7 +237,8 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
             builder = builder.WithAutomaticReconnect();
         _options.OrderTrackingHub.Configure?.Invoke(builder);
         _options.ConfigureAllHubs?.Invoke(builder);
-        return new OrderTrackingHubClient(builder.Build());
+        client = new OrderTrackingHubClient(builder.Build());
+        return client;
     }
 
     public async global::System.Threading.Tasks.ValueTask DisposeAsync()

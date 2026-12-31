@@ -27,6 +27,7 @@ public sealed class NotificationsHubClient : INotificationsHubClient, global::Sy
 {
     private readonly global::Microsoft.AspNetCore.SignalR.Client.HubConnection _connection;
     private readonly global::System.Threading.SemaphoreSlim _connectGate = new global::System.Threading.SemaphoreSlim(1, 1);
+    private readonly global::System.Threading.CancellationTokenSource _disposing = new global::System.Threading.CancellationTokenSource();
     private int _disposed;
 
     public NotificationsHubClient(global::Microsoft.AspNetCore.SignalR.Client.HubConnection connection)
@@ -55,7 +56,7 @@ public sealed class NotificationsHubClient : INotificationsHubClient, global::Sy
             if (_disposed != 0) throw new global::System.ObjectDisposedException(GetType().FullName);
             if (_connection.State != global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)
                 await _connection.StopAsync(ct).ConfigureAwait(false);
-            await _connection.StartAsync(ct).ConfigureAwait(false);
+            await StartConnection(ct).ConfigureAwait(false);
         }
         finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }
     }
@@ -81,15 +82,20 @@ public sealed class NotificationsHubClient : INotificationsHubClient, global::Sy
     public async global::System.Threading.Tasks.ValueTask DisposeAsync()
     {
         if (global::System.Threading.Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        await _connectGate.WaitAsync().ConfigureAwait(false);
-        try
+        try { _disposing.Cancel(); } // ends a start that is under way
+        finally
         {
-            if (_connection.State != global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)
-                await _connection.StopAsync().ConfigureAwait(false);
-            await _connection.DisposeAsync().ConfigureAwait(false);
+            await _connectGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_connection.State != global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)
+                    await _connection.StopAsync().ConfigureAwait(false);
+                await _connection.DisposeAsync().ConfigureAwait(false);
+            }
+            finally { _connectGate.Release(); }
+            _connectGate.Dispose();
+            _disposing.Dispose();
         }
-        finally { _connectGate.Release(); }
-        _connectGate.Dispose();
     }
 
     private async global::System.Threading.Tasks.Task EnsureStartedAsync(global::System.Threading.CancellationToken ct)
@@ -101,9 +107,32 @@ public sealed class NotificationsHubClient : INotificationsHubClient, global::Sy
         {
             if (_disposed != 0) throw new global::System.ObjectDisposedException(GetType().FullName);
             if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)
-                await _connection.StartAsync(ct).ConfigureAwait(false);
+                await StartConnection(ct).ConfigureAwait(false);
         }
         finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }
+    }
+
+    // What ends the start that is under way, for the AccessTokenProvider of the options; none without a start.
+    internal global::System.Threading.CancellationToken StartToken { get; private set; }
+
+    // Called by the holder of the gate. The caller's token ends the start, and so does DisposeAsync.
+    private async global::System.Threading.Tasks.Task StartConnection(global::System.Threading.CancellationToken ct)
+    {
+        using var start = global::System.Threading.CancellationTokenSource.CreateLinkedTokenSource(ct, _disposing.Token);
+        StartToken = start.Token;
+        try
+        {
+            await _connection.StartAsync(start.Token).ConfigureAwait(false);
+        }
+        catch (global::System.Exception) when (ct.IsCancellationRequested)
+        {
+            throw new global::System.Threading.Tasks.TaskCanceledException(global::System.Threading.Tasks.Task.FromCanceled(ct));
+        }
+        catch (global::System.Exception ex) when (_disposed != 0)
+        {
+            throw new global::System.ObjectDisposedException(GetType().FullName + " was disposed while its connection was starting.", ex);
+        }
+        finally { StartToken = default; }
     }
 
     public async global::System.Threading.Tasks.Task<global::System.Collections.Generic.IReadOnlyList<Notification>> ListInitialAsync(global::System.Threading.CancellationToken ct = default)

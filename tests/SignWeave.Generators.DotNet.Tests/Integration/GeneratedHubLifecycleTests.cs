@@ -32,13 +32,13 @@ public sealed class GeneratedHubLifecycleTests
 
     // A fresh transport handler is handed to every connection start (SignalR disposes it
     // on stop), while the NegotiateGate state survives across a restart.
-    private static HubConnection BuildConnection(TestServer server, NegotiateGate gate)
+    private static HubConnection BuildConnection(TestServer server, NegotiateGate gate, DeleteGate? stopping = null)
         => new HubConnectionBuilder()
             .WithUrl(
                 new Uri(server.BaseAddress, "hubs/order-tracking"),
                 o =>
                 {
-                    o.HttpMessageHandlerFactory = _ => new NegotiateGatingHandler(server.CreateHandler(), gate);
+                    o.HttpMessageHandlerFactory = _ => new NegotiateGatingHandler(server.CreateHandler(), gate, stopping);
                     // Pin a single transport: WebSockets can't reach the in-memory TestServer
                     // (no WebSocket factory), and letting the client fall back re-negotiates,
                     // which makes negotiate counting/gating non-deterministic. LongPolling runs
@@ -202,6 +202,139 @@ public sealed class GeneratedHubLifecycleTests
 
         await restart.WaitAsync(TimeSpan.FromSeconds(20));
         await duringRestart.WaitAsync(TimeSpan.FromSeconds(20)); // proceeds cleanly once reconnected
+        Assert.Equal(HubConnectionState.Connected, client.State);
+    }
+
+    /// <summary>
+    /// How long a disposal may take that has a start under way to end. It takes milliseconds; the
+    /// limit is what a broken one costs, whose wait has no end while the negotiation is blocked.
+    /// </summary>
+    private static readonly TimeSpan DisposalLimit = TimeSpan.FromSeconds(10);
+
+    // Scenario 4 — DisposeAsync during a start (#410): the server accepted the connection and does
+    // not answer the negotiation. The disposal ends the start, whoever began it, and finishes. The
+    // caller whose start was cut off and one that waits behind it at the gate get the same exception.
+    [Theory(Timeout = 60_000)]
+    [InlineData("StartAsync")]
+    [InlineData("a first call")]
+    [InlineData("RestartAsync")]
+    public async Task DisposeAsyncDuringAStart_EndsTheStart(string startedBy)
+    {
+        var gate = new NegotiateGate(blockOrdinal: startedBy == "RestartAsync" ? 2 : 1);
+        await using var connection = BuildConnection(_factory.Server, gate);
+        var client = _generated.NewClient(connection);
+        try
+        {
+            if (startedBy == "RestartAsync")
+            {
+                await client.StartAsync();
+            }
+
+            var starting = startedBy switch
+            {
+                "StartAsync" => client.StartAsync(),
+                "RestartAsync" => client.RestartAsync(),
+                _ => client.SubscribeToOrderAsync(Guid.NewGuid().ToString()),
+            };
+            await gate.BlockedNegotiateEntered.WaitAsync(TimeSpan.FromSeconds(15));
+            var behindIt = client.SubscribeToOrderAsync(Guid.NewGuid().ToString());
+
+            await client.DisposeAsync().AsTask().WaitAsync(DisposalLimit);
+
+            var cutOff = await Assert.ThrowsAsync<ObjectDisposedException>(() => starting.WaitAsync(DisposalLimit));
+            Assert.IsAssignableFrom<OperationCanceledException>(cutOff.InnerException);
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => behindIt.WaitAsync(DisposalLimit));
+            Assert.Equal(HubConnectionState.Disconnected, client.State);
+        }
+        finally
+        {
+            gate.ReleaseBlockedNegotiate();
+        }
+    }
+
+    // Scenario 5 — DisposeAsync while RestartAsync is still stopping the old connection (#410):
+    // there is no start to end yet, and none may begin once the stop is over.
+    [Fact(Timeout = 60_000)]
+    public async Task DisposeAsyncWhileARestartStops_KeepsItFromStartingAgain()
+    {
+        var gate = new NegotiateGate(blockOrdinal: 2);
+        var stopping = new DeleteGate();
+        await using var connection = BuildConnection(_factory.Server, gate, stopping);
+        var client = _generated.NewClient(connection);
+        try
+        {
+            await client.StartAsync();
+            var restart = client.RestartAsync();
+            await stopping.Entered.WaitAsync(TimeSpan.FromSeconds(15));
+
+            var dispose = client.DisposeAsync().AsTask();
+            Assert.False(dispose.IsCompleted); // the stop of the restart is waited for
+            stopping.Release();
+
+            await dispose.WaitAsync(DisposalLimit);
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => restart.WaitAsync(DisposalLimit));
+            Assert.Equal(1, gate.NegotiateCount); // the first start's; the restart sent none
+            Assert.Equal(HubConnectionState.Disconnected, client.State);
+        }
+        finally
+        {
+            stopping.Release();
+            gate.ReleaseBlockedNegotiate();
+        }
+    }
+
+    // Scenario 6 — several disposals at once during a start, and one more afterwards (#410).
+    [Fact(Timeout = 60_000)]
+    public async Task ConcurrentDisposalsDuringAStart_AllFinish()
+    {
+        var gate = new NegotiateGate(blockOrdinal: 1);
+        await using var connection = BuildConnection(_factory.Server, gate);
+        var client = _generated.NewClient(connection);
+        try
+        {
+            var starting = client.StartAsync();
+            await gate.BlockedNegotiateEntered.WaitAsync(TimeSpan.FromSeconds(15));
+
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(async () => await client.DisposeAsync())))
+                .WaitAsync(DisposalLimit);
+            await client.DisposeAsync().AsTask().WaitAsync(DisposalLimit);
+
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => starting.WaitAsync(DisposalLimit));
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => client.StartAsync());
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => client.RestartAsync());
+        }
+        finally
+        {
+            gate.ReleaseBlockedNegotiate();
+        }
+    }
+
+    // Scenario 7 — the caller's own token (#410): it ends the caller's start, the cancellation
+    // names that token, and the client can start again.
+    [Theory(Timeout = 60_000)]
+    [InlineData("StartAsync")]
+    [InlineData("a first call")]
+    [InlineData("RestartAsync")]
+    public async Task ACallersOwnToken_EndsItsStart_AndIsTheTokenOfTheCancellation(string startedBy)
+    {
+        var gate = new NegotiateGate(blockOrdinal: 1);
+        await using var connection = BuildConnection(_factory.Server, gate);
+        await using var client = _generated.NewClient(connection);
+        using var cts = new CancellationTokenSource();
+        var starting = startedBy switch
+        {
+            "StartAsync" => client.StartAsync(cts.Token),
+            "RestartAsync" => client.RestartAsync(cts.Token),
+            _ => client.SubscribeToOrderAsync(Guid.NewGuid().ToString(), cts.Token),
+        };
+        await gate.BlockedNegotiateEntered.WaitAsync(TimeSpan.FromSeconds(15));
+
+        cts.Cancel();
+
+        // A TaskCanceledException, as SignalR throws: code that catches that type goes on working.
+        var cancelled = await Assert.ThrowsAsync<TaskCanceledException>(() => starting.WaitAsync(DisposalLimit));
+        Assert.Equal(cts.Token, cancelled.CancellationToken);
+        await client.StartAsync().WaitAsync(DisposalLimit);
         Assert.Equal(HubConnectionState.Connected, client.State);
     }
 }

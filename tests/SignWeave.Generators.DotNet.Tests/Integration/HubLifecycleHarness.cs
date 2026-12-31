@@ -75,18 +75,42 @@ internal sealed class NegotiateGate
 }
 
 /// <summary>
+/// Blocks the request that ends a long-polling connection (DELETE) until released, and so the
+/// stop of the connection: the first half of a <c>RestartAsync</c> is held open.
+/// </summary>
+internal sealed class DeleteGate
+{
+    private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes once the DELETE request has arrived and is blocked.</summary>
+    public Task Entered => _entered.Task;
+
+    public void Release() => _release.TrySetResult();
+
+    public Task OnDeleteAsync()
+    {
+        _entered.TrySetResult();
+        return _release.Task;
+    }
+}
+
+/// <summary>
 /// Per-connection client-side transport shim over the in-memory TestServer handler that
-/// routes negotiate requests through a shared <see cref="NegotiateGate"/>. A fresh
+/// routes negotiate requests through a shared <see cref="NegotiateGate"/>, and the request
+/// that ends the connection through a <see cref="DeleteGate"/> where one is given. A fresh
 /// instance is handed to every connection start (SignalR disposes it on stop).
 /// </summary>
 internal sealed class NegotiateGatingHandler : DelegatingHandler
 {
     private readonly NegotiateGate _gate;
+    private readonly DeleteGate? _stopping;
 
-    public NegotiateGatingHandler(HttpMessageHandler inner, NegotiateGate gate)
+    public NegotiateGatingHandler(HttpMessageHandler inner, NegotiateGate gate, DeleteGate? stopping = null)
         : base(inner)
     {
         _gate = gate;
+        _stopping = stopping;
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -96,6 +120,11 @@ internal sealed class NegotiateGatingHandler : DelegatingHandler
             && request.RequestUri.AbsolutePath.EndsWith("/negotiate", StringComparison.Ordinal))
         {
             await _gate.OnNegotiateAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (request.Method == HttpMethod.Delete && _stopping is not null)
+        {
+            await _stopping.OnDeleteAsync().ConfigureAwait(false);
         }
 
         return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);

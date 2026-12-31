@@ -411,6 +411,31 @@ public sealed class HubClientEmitterTests
     }
 
     [Fact]
+    public void Hub_Client_Starts_The_Connection_In_One_Place_With_A_Linked_Source_It_Disposes()
+    {
+        var file = HubClientEmitter.Emit(BuildModel(new HubContract
+        {
+            Name = "Ping",
+            RoutePath = "/hubs/ping",
+            ServerMethods = [],
+            ReceiverMethods = [],
+            Filter = FilterMetadata.Empty,
+        }), DefaultOptions);
+
+        // Every start is one DisposeAsync ends (#410), and none leaves its source registered with
+        // the client's or the caller's token.
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(file.Contents, @"_connection\.StartAsync\("));
+        Assert.Contains("using var start = global::System.Threading.CancellationTokenSource.CreateLinkedTokenSource(ct, _disposing.Token);", file.Contents);
+        Assert.Contains("await _connection.StartAsync(start.Token).ConfigureAwait(false);", file.Contents);
+
+        // The start is ended before the gate it holds is waited for; the client's own source goes last.
+        var cancel = file.Contents.IndexOf("_disposing.Cancel();", System.StringComparison.Ordinal);
+        var drain = file.Contents.IndexOf("await _connectGate.WaitAsync().ConfigureAwait(false);", System.StringComparison.Ordinal);
+        var dispose = file.Contents.IndexOf("_disposing.Dispose();", System.StringComparison.Ordinal);
+        Assert.True(cancel >= 0 && cancel < drain && drain < dispose, $"{cancel}, {drain}, {dispose}");
+    }
+
+    [Fact]
     public void Hub_Client_RestartAsync_Holds_Gate_Around_Stop_And_Start()
     {
         var file = HubClientEmitter.Emit(BuildModel(new HubContract
@@ -431,11 +456,12 @@ public sealed class HubClientEmitterTests
         var restartBody = file.Contents.Substring(restartIndex, nextMethodIndex - restartIndex);
 
         // RestartAsync must (a) acquire the gate, (b) call _connection.StopAsync(ct) directly
-        // (not via the wrapper, which would re-enter the gate), (c) call _connection.StartAsync(ct)
-        // directly, all while holding the gate, (d) release the gate in finally with ODE catch.
+        // (not via the wrapper, which would re-enter the gate), (c) start the connection through
+        // StartConnection, which does not take the gate and which DisposeAsync ends (#410), all
+        // while holding the gate, (d) release the gate in finally with ODE catch.
         Assert.Contains("await _connectGate.WaitAsync(ct).ConfigureAwait(false);", restartBody);
         Assert.Contains("await _connection.StopAsync(ct).ConfigureAwait(false);", restartBody);
-        Assert.Contains("await _connection.StartAsync(ct).ConfigureAwait(false);", restartBody);
+        Assert.Contains("await StartConnection(ct).ConfigureAwait(false);", restartBody);
         Assert.Contains("finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }", restartBody);
     }
 

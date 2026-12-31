@@ -73,7 +73,7 @@ Every REST method returns a result record. It has one case per status the operat
 | Option | What it does |
 |---|---|
 | `BaseAddress` | The backend's address. Required. |
-| `AccessTokenProvider` | Returns the bearer token, or `null` for none. It is asked {{ if rest.size > 0 }}for every REST request that has no `Authorization` header yet{{ end }}{{ if rest.size > 0 && hubs.size > 0 }}, and {{ end }}{{ if hubs.size > 0 }}by every hub connection when it connects{{ end }}. |
+| `AccessTokenProvider` | Returns the bearer token, or `null` for none. It is asked {{ if rest.size > 0 }}for every REST request that has no `Authorization` header yet{{ end }}{{ if rest.size > 0 && hubs.size > 0 }}, and {{ end }}{{ if hubs.size > 0 }}by every hub connection when it connects. Its `CancellationToken` is the one of {{ if rest.size > 0 }}the REST call, or of {{ end }}the start of the hub connection, which disposing the client cancels: pass it on to what you await, or the disposal waits for it. During an automatic reconnect it is never cancelled, and the disposal waits until you return{{ end }}. |
 {{~ if rest.size > 0 ~}}
 | `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the naming policy and the enum format SignWeave read from the backend, so most projects leave this alone. |
 | `ConfigureHttpClient` | Changes the `HttpClient` after it is created: a timeout, default headers such as an API key. |
@@ -96,7 +96,7 @@ A hub client connects by itself: its first method call starts the connection. Su
 - `StartAsync`, `StopAsync` and `RestartAsync` control the connection, `State` and `ConnectionId` describe it.
 - `OnReconnecting`, `OnReconnected` and `OnClosed` report what happens to it.
 - The token of a connection is read when it connects. After the token changed, call `RestartAsync()` to connect with the new one.
-- Disposing the `{{ client_name }}Client` stops every connection.
+- Disposing the `{{ client_name }}Client` stops every connection and ends a start that is under way: the call that began it gets an `ObjectDisposedException`.
 {{~ end ~}}
 
 ## netstandard2.0 notes

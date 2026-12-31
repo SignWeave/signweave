@@ -207,13 +207,14 @@ public sealed class SampleAuthBackendHubClients : global::System.IAsyncDisposabl
     private NotificationsHubClient BuildNotifications()
     {
         var url = global::SampleAuthBackend.Client.HubUrls.Of(_options.NotificationsHub, "Notifications", _baseAddress, () => "/hubs/notifications");
+        NotificationsHubClient client = null!;
         var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()
             .WithUrl(url, opts =>
             {
                 if (_options.AccessTokenProvider is not null)
                     opts.AccessTokenProvider = async () =>
                     {
-                        var token = await _options.AccessTokenProvider(default).ConfigureAwait(false);
+                        var token = await _options.AccessTokenProvider(client.StartToken).ConfigureAwait(false);
                         return token ?? string.Empty;
                     };
                 if (_handlers.Any)
@@ -227,7 +228,8 @@ public sealed class SampleAuthBackendHubClients : global::System.IAsyncDisposabl
             builder = builder.WithAutomaticReconnect();
         _options.NotificationsHub.Configure?.Invoke(builder);
         _options.ConfigureAllHubs?.Invoke(builder);
-        return new NotificationsHubClient(builder.Build());
+        client = new NotificationsHubClient(builder.Build());
+        return client;
     }
 
     public async global::System.Threading.Tasks.ValueTask DisposeAsync()

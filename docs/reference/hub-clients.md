@@ -74,6 +74,7 @@ public static async Task<(int Count, IDisposable Subscription)> WatchNotesAsync(
 ```
 
 - `StartAsync`, `StopAsync` and `RestartAsync` control the connection; `State` and `ConnectionId` describe it.
+- A start that is under way ends when the token of the call that began it is cancelled (a `TaskCanceledException` with that token), or when the client is disposed (an `ObjectDisposedException`), also inside `RestartAsync` and in the first call of a hub method.
 - `OnReconnecting`, `OnReconnected` and `OnClosed` report what happens to it.
 - A connection reads its token when it connects. After the token changed, `RestartAsync()` connects again with the new one.
 
