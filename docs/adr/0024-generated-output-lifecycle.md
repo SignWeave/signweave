@@ -48,6 +48,14 @@ Three problems shared one cause: the generators wrote a fixed set of files and c
 - **One place says the version** (`ToolVersion`, linked into the CLI and the MSBuild task), so the option and the banner cannot differ.
 - **No warning compares the version of `SignWeave.Attributes` with the tool's.** The attributes are read by their full name, so an older package works, and a difference alone is no fault.
 
+**Amendment (2026-12-31): the manifest names the tool version (#408), and `--check` looks past line endings for it (#332).** The banner names the version for a reader. A program had no place to read it from, and some files of the .NET client (the project file, `Directory.Build.props`, `NuGet.config`, `Internal/GlobalUsings.cs`) do not have it at all.
+
+- **A key `generatorVersion` in `.signweave-manifest.json`,** between `comment` and `files`, for every adapter, from the CLI and the MSBuild task: the text `signweave --version` prints. The same input and the same version still give the same bytes. Nothing reads the key back: what a later run deletes depends on `files` only.
+- **It counts as the line that names the tool version** in `generate --check`. Two manifests that differ in the value alone, or of which the one on disk has no such line (an earlier version wrote it), differ only in the version. Without this rule every check of another version would lose its hint, the first one after the upgrade included. A value that is no version is a hand edit, a change like any other.
+- **Next to stale entries** the manifest is listed when it differs in more than those, as before, and now for what is left: the version, the line endings or another change.
+- **Line endings do not hide the version.** The comparison stays on the exact bytes, so a file with CRLF is a difference. To say what kind of difference it is, the line endings are left aside: a file that differs in them and in the version is reported as that, and gets both hints. Before, it was plainly `changed`, which is what an upgrade in a checkout with `core.autocrlf=true` gave for every file.
+- **The hint about the version** is given when nothing but the version and line endings differs, in any file. The files that name no version differ in their line endings alone there and do not suppress it.
+
 ## Consequences
 
 - **The generated surface matches the server for the target.** Nothing excluded or skipped leaves a shell behind, and renamed or removed clients disappear from disk on the next run.

@@ -90,7 +90,7 @@ internal static class GenerateCommand
             {
                 // Writes the files and the output manifest, and deletes what the previous run
                 // generated but this one doesn't (ADR 0024).
-                var result = GeneratedOutput.Write(job.OutDir, Generate(job, extraction, sourceName, version), skipUnchanged: false);
+                var result = GeneratedOutput.Write(job.OutDir, Generate(job, extraction, sourceName, version), version, skipUnchanged: false);
                 foreach (var path in result.Written)
                     stdout.WriteLine("wrote " + path);
                 foreach (var path in result.Deleted)
@@ -185,7 +185,7 @@ internal static class GenerateCommand
         var all = new List<OutputDifference>();
         foreach (var (outDir, files) in outputs)
         {
-            var differences = GeneratedOutput.Compare(outDir, files);
+            var differences = GeneratedOutput.Compare(outDir, files, version);
             if (differences.Count == 0)
             {
                 // The manifest is one of the compared files.
@@ -201,6 +201,8 @@ internal static class GenerateCommand
                     OutputDifferenceKind.Stale => "stale " + difference.Path,
                     OutputDifferenceKind.BannerOnly => $"changed {difference.Path} (only the line that names the tool version)",
                     OutputDifferenceKind.LineEndingsOnly => $"changed {difference.Path} (only line endings: CRLF on disk, LF generated)",
+                    OutputDifferenceKind.BannerAndLineEndings =>
+                        $"changed {difference.Path} (only the line that names the tool version, and line endings: CRLF on disk, LF generated)",
                     _ => "changed " + difference.Path,
                 });
             }
@@ -212,18 +214,23 @@ internal static class GenerateCommand
 
         var missing = all.Count(d => d.Kind == OutputDifferenceKind.Missing);
         var stale = all.Count(d => d.Kind == OutputDifferenceKind.Stale);
-        var lineEndings = all.Count(d => d.Kind == OutputDifferenceKind.LineEndingsOnly);
+        var lineEndingsOnly = all.Count(d => d.Kind == OutputDifferenceKind.LineEndingsOnly);
+        var lineEndings = lineEndingsOnly + all.Count(d => d.Kind == OutputDifferenceKind.BannerAndLineEndings);
 
-        if (all.All(d => d.Kind == OutputDifferenceKind.BannerOnly))
+        // Line endings hide no other difference, so the files can still say that only the version
+        // differs (#332). A file that names no version, such as NuGet.config, differs in them alone.
+        if (lineEndingsOnly < all.Count && all.All(d => d.Kind
+            is OutputDifferenceKind.BannerOnly or OutputDifferenceKind.LineEndingsOnly or OutputDifferenceKind.BannerAndLineEndings))
         {
             stderr.WriteLine(
-                $"info: every differing file differs only in the line that names the tool version. This is SignWeave {version}; "
+                $"info: {(lineEndings == 0 ? "every differing file differs" : "apart from line endings, the files differ")} only in the line that names the tool version. "
+                + $"This is SignWeave {version}; "
                 + "the files were most likely written by another version. Use the same version everywhere, or regenerate with this one.");
         }
         if (lineEndings > 0)
         {
             stderr.WriteLine(
-                $"info: {lineEndings} file(s) differ only in line endings. Generated files have LF; git's core.autocrlf is the usual "
+                $"info: {lineEndings} file(s) differ {(lineEndings == lineEndingsOnly ? "only " : "")}in line endings. Generated files have LF; git's core.autocrlf is the usual "
                 + "cause of CRLF on disk. A .gitattributes line with 'eol=lf' for the generated folder keeps them as written.");
         }
         stderr.WriteLine(

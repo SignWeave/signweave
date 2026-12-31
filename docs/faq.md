@@ -198,7 +198,7 @@ A warning says that the client is less complete or less exact than the server at
 
 ### Why does `--check` fail although nothing changed?
 
-The output names the reason. Files that differ `(only the line that names the tool version)` were written by another SignWeave version: use the same version locally and in CI. Files that differ `(only line endings: CRLF on disk, LF generated)` were converted by git on checkout: add a `.gitattributes` line such as `path/to/generated/** text eol=lf`. A backend that was not built before the run can differ too. See [`--check`](reference/cli-and-msbuild.md#is-the-committed-client-up-to-date---check).
+The output names the reason. Files that differ `(only the line that names the tool version)` were written by another SignWeave version: use the same version locally and in CI. Files that differ `(only line endings: CRLF on disk, LF generated)` were converted by git on checkout: add a `.gitattributes` line such as `path/to/generated/** text eol=lf`. A file can differ in both, and is marked with both; that happens after an upgrade on Windows. A backend that was not built before the run can differ too. See [`--check`](reference/cli-and-msbuild.md#is-the-committed-client-up-to-date---check).
 
 ### Why do the property names in the client have the wrong case?
 

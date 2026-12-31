@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Text.Json;
 using SignWeave.Cli.Cli;
 using SignWeave.Cli.Commands;
+using SignWeave.Output;
 using Xunit;
 
 namespace SignWeave.Cli.Tests.EndToEnd;
@@ -45,6 +47,23 @@ public sealed class GenerateConsumersTests : IDisposable
         // Both are generated with the Vue adapter.
         Assert.True(File.Exists(Path.Combine(_root, "clients", "web", "composables", "useItemsClient.ts")));
         Assert.True(File.Exists(Path.Combine(_root, "clients", "admin", "composables", "useUsersClient.ts")));
+    }
+
+    [Fact]
+    public async Task The_Manifest_Of_Every_Adapter_Names_The_Tool_Version()
+    {
+        // #408: also for the .NET client, four files of which have no line that names it.
+        string[] adapters = ["typescript", "vue", "react", "dotnet"];
+        var config = WriteConfig("targets:\n" + string.Concat(adapters.Select(a => $"  - name: {a}\n    output: clients/{a}\n")));
+
+        var (exit, _, stderr) = await GenerateAsync(new CliOptions { Config = config });
+
+        Assert.True(exit == 0, stderr);
+        foreach (var adapter in adapters)
+        {
+            using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(_root, "clients", adapter, ".signweave-manifest.json")));
+            Assert.Equal(ToolVersion.Current, manifest.RootElement.GetProperty("generatorVersion").GetString());
+        }
     }
 
     [Fact]

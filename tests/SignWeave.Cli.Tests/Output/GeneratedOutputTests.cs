@@ -10,6 +10,8 @@ namespace SignWeave.Cli.Tests.Output;
 /// </summary>
 public sealed class GeneratedOutputTests : IDisposable
 {
+    private const string Version = "1.0.0-beta.2";
+
     private readonly string _out = Path.Combine(Path.GetTempPath(), "signweave-output-" + Guid.NewGuid());
 
     public void Dispose()
@@ -37,11 +39,43 @@ public sealed class GeneratedOutputTests : IDisposable
     [Fact]
     public void Writes_A_Sorted_Manifest_Of_The_Generated_Files()
     {
-        GeneratedOutput.Write(_out, Files("schema.ts", "composables/useB.ts", "composables/useA.ts"), skipUnchanged: false);
+        GeneratedOutput.Write(_out, Files("schema.ts", "composables/useB.ts", "composables/useA.ts"), Version, skipUnchanged: false);
 
         Assert.Equal(["composables/useA.ts", "composables/useB.ts", "schema.ts"], ManifestEntries());
         Assert.Equal("// schema.ts", File.ReadAllText(At("schema.ts")));
         Assert.EndsWith("}\n", File.ReadAllText(At(GeneratedOutput.ManifestFileName)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_Manifest_Names_The_Tool_Version()
+    {
+        // #408: the one place a program reads it from. The same files and version give the same bytes.
+        GeneratedOutput.Write(_out, Files("schema.ts", "rest-client.ts"), Version, skipUnchanged: false);
+
+        Assert.Equal(
+            """
+            {
+              "comment": "Written by SignWeave. A later run deletes the listed files it no longer generates; other files are never touched.",
+              "generatorVersion": "1.0.0-beta.2",
+              "files": [
+                "rest-client.ts",
+                "schema.ts"
+              ]
+            }
+
+            """.Replace("\r\n", "\n", StringComparison.Ordinal),
+            File.ReadAllText(At(GeneratedOutput.ManifestFileName)));
+    }
+
+    [Fact]
+    public void Skip_Unchanged_Rewrites_The_Manifest_For_Another_Tool_Version()
+    {
+        GeneratedOutput.Write(_out, Files("schema.ts"), "0.9.0", skipUnchanged: true);
+
+        var result = GeneratedOutput.Write(_out, Files("schema.ts"), Version, skipUnchanged: true);
+
+        Assert.Empty(result.Written);
+        Assert.Contains($"\"generatorVersion\": \"{Version}\"", File.ReadAllText(At(GeneratedOutput.ManifestFileName)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -50,7 +84,7 @@ public sealed class GeneratedOutputTests : IDisposable
         Seed("composables/useOld.ts", "// from a run before manifests existed");
         Seed("notes.md");
 
-        var result = GeneratedOutput.Write(_out, Files("schema.ts"), skipUnchanged: false);
+        var result = GeneratedOutput.Write(_out, Files("schema.ts"), Version, skipUnchanged: false);
 
         Assert.Empty(result.Deleted);
         Assert.True(File.Exists(At("composables/useOld.ts")));
@@ -60,10 +94,10 @@ public sealed class GeneratedOutputTests : IDisposable
     [Fact]
     public void Files_No_Longer_Generated_Are_Deleted_With_Directories_They_Leave_Empty()
     {
-        GeneratedOutput.Write(_out, Files("schema.ts", "hub-client.ts", "composables/useHub.ts", "hooks/x/useY.ts", "hooks/keep.ts"), skipUnchanged: false);
+        GeneratedOutput.Write(_out, Files("schema.ts", "hub-client.ts", "composables/useHub.ts", "hooks/x/useY.ts", "hooks/keep.ts"), Version, skipUnchanged: false);
         Seed("composables/mine.ts");
 
-        var result = GeneratedOutput.Write(_out, Files("schema.ts", "hooks/keep.ts"), skipUnchanged: false);
+        var result = GeneratedOutput.Write(_out, Files("schema.ts", "hooks/keep.ts"), Version, skipUnchanged: false);
 
         Assert.Equal(
             new[] { "composables/useHub.ts", "hooks/x/useY.ts", "hub-client.ts" }.Select(p => Path.GetFullPath(At(p))),
@@ -78,9 +112,9 @@ public sealed class GeneratedOutputTests : IDisposable
     [Fact]
     public void A_Case_Only_Rename_Keeps_The_New_File()
     {
-        GeneratedOutput.Write(_out, Files("composables/useorders.ts"), skipUnchanged: false);
+        GeneratedOutput.Write(_out, Files("composables/useorders.ts"), Version, skipUnchanged: false);
 
-        GeneratedOutput.Write(_out, Files("composables/useOrders.ts"), skipUnchanged: false);
+        GeneratedOutput.Write(_out, Files("composables/useOrders.ts"), Version, skipUnchanged: false);
 
         Assert.Equal("// composables/useOrders.ts", File.ReadAllText(At("composables/useOrders.ts")));
         Assert.Equal(["composables/useOrders.ts"], ManifestEntries());
@@ -99,7 +133,7 @@ public sealed class GeneratedOutputTests : IDisposable
                 files = new[] { "../" + Path.GetFileName(outside), Path.GetFullPath(outside), "schema.ts" },
             }));
 
-            var result = GeneratedOutput.Write(_out, Files("rest-client.ts"), skipUnchanged: false);
+            var result = GeneratedOutput.Write(_out, Files("rest-client.ts"), Version, skipUnchanged: false);
 
             Assert.True(File.Exists(outside));
             Assert.Empty(result.Deleted);
@@ -116,7 +150,7 @@ public sealed class GeneratedOutputTests : IDisposable
         Seed("schema.ts");
         Seed(GeneratedOutput.ManifestFileName, "{ not json");
 
-        var result = GeneratedOutput.Write(_out, Files("rest-client.ts"), skipUnchanged: false);
+        var result = GeneratedOutput.Write(_out, Files("rest-client.ts"), Version, skipUnchanged: false);
 
         Assert.Empty(result.Deleted);
         Assert.True(File.Exists(At("schema.ts")));
@@ -126,12 +160,12 @@ public sealed class GeneratedOutputTests : IDisposable
     [Fact]
     public void Skip_Unchanged_Leaves_Identical_Files_And_The_Manifest_Alone()
     {
-        GeneratedOutput.Write(_out, Files("schema.ts"), skipUnchanged: true);
+        GeneratedOutput.Write(_out, Files("schema.ts"), Version, skipUnchanged: true);
         var stamp = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(At("schema.ts"), stamp);
         File.SetLastWriteTimeUtc(At(GeneratedOutput.ManifestFileName), stamp);
 
-        var result = GeneratedOutput.Write(_out, Files("schema.ts"), skipUnchanged: true);
+        var result = GeneratedOutput.Write(_out, Files("schema.ts"), Version, skipUnchanged: true);
 
         Assert.Empty(result.Written);
         Assert.Equal(stamp, File.GetLastWriteTimeUtc(At("schema.ts")));

@@ -148,6 +148,7 @@ These are the same for every target.
 | Several clients from one backend, each with its filters | Yes | Targets in `signweave.yaml`; one load of the backend. |
 | Checking that committed files are up to date | Yes | `--check`, CLI only. |
 | Removing files that are no longer generated | Yes | Through `.signweave-manifest.json`. |
+| The version that generated a client, for programs | Yes | `generatorVersion` in `.signweave-manifest.json` ([Generated output](reference/generated-output.md#stale-files-and-signweave-manifestjson)); `signweave --version` for the tool. |
 | Only files that have content | Yes | A backend without hubs gets no hub file, and a target without a REST client no `rest-client.ts` with its runtime files (TypeScript family) and no `Rest/RestClients.cs` (.NET). |
 | Byte-identical output for the same input, on every operating system | Yes | |
 | Pinning the package versions of the generated .NET project | Yes | They float by default (`8.0.*`), for the patches; pinned per package with `packageVersions`, or taken from the repository's `Directory.Packages.props` with `centralPackageManagement: true`; a lock file works as for any project (#127). |

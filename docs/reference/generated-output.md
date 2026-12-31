@@ -86,3 +86,22 @@ Every run writes `.signweave-manifest.json` into the output folder. It lists the
 - The first run into a folder without a manifest deletes nothing. Files left over from an earlier version stay until you delete them once.
 - If a stale file can't be deleted (e.g. it is locked), the run reports it and keeps it in the manifest, so the next run tries again.
 - Commit the manifest if you commit the generated files.
+
+The manifest is also where a program reads which version of SignWeave wrote the folder:
+
+```json
+{
+  "comment": "Written by SignWeave. A later run deletes the listed files it no longer generates; other files are never touched.",
+  "generatorVersion": "1.0.0-beta.2",
+  "files": [
+    "client.ts",
+    "rest-client.ts",
+    "runtime/http-adapter.ts",
+    "runtime/http-client.ts",
+    "schema.ts"
+  ]
+}
+```
+
+- **`generatorVersion`** is the version `signweave --version` prints. It is there for every adapter, from the CLI and from `SignWeave.Build`, while some files of the .NET client (the project file, `Directory.Build.props`, `NuGet.config`, `Internal/GlobalUsings.cs`) name no version themselves. The manifest of a version that did not write the key yet has none; the next run adds it.
+- **The same input and the same version give the same manifest.** It has no timestamp.

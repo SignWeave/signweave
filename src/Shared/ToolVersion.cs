@@ -4,8 +4,9 @@ namespace SignWeave.Output;
 
 /// <summary>
 /// The version of the tool (e.g. <c>1.0.0-beta.2</c>), in the one form every place names it:
-/// <c>signweave --version</c> and the banner of the generated files (#407, ADR 0024). Shared by
-/// the CLI and the MSBuild task; each names the version of its own assembly.
+/// <c>signweave --version</c>, the banner of the generated files and <c>generatorVersion</c> in the
+/// manifest (#407, #408, ADR 0024). Shared by the CLI and the MSBuild task; each names the version
+/// of its own assembly.
 /// </summary>
 internal static class ToolVersion
 {

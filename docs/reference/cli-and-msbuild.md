@@ -79,7 +79,7 @@ signweave --version
 | `--warnings-baseline <file>` | The warnings listed in the file are accepted; any other warning fails the run. |
 | `--update-warnings-baseline` | With `--warnings-baseline`: writes the current warnings into the file, then generates. |
 | `--check` | Writes nothing. Compares the output directory with what the run would write. |
-| `--version` | As the first argument, without a command: prints the version of the tool and exits with 0. It is the version the generated files name in their first line, and nothing else is printed. No project is read, so it works in any directory. |
+| `--version` | As the first argument, without a command: prints the version of the tool and exits with 0. It is the version the generated files name in their first line and the manifest in [`generatorVersion`](generated-output.md#stale-files-and-signweave-manifestjson), and nothing else is printed. No project is read, so it works in any directory. |
 | `-h`, `--help` | Prints the usage. |
 
 - **Exit codes** ([ADR 0021](../adr/0021-diagnostics-with-stable-codes.md#addendum-2026-12-01-a-backend-that-cannot-be-read-fails-with-exit-code-3-260)), for `generate`, `generate --check` and `inspect`:
@@ -346,7 +346,8 @@ error: 3 generated file(s) out of date (1 changed, 1 missing, 1 stale); nothing 
 - With several targets in `signweave.yaml`, each is checked against its own `output`, and one difference anywhere fails the run.
 - The warnings policy applies as in a normal run and fails first. `--check` can't be combined with `--update-warnings-baseline`, because a check writes nothing.
 - **Restore first.** The generator reads the backend and its referenced projects from their source, and their packages from the restore's assets ([what has to exist before a run](#what-has-to-exist-before-a-run)). A backend that is not restored or does not compile fails the check with its `SW9xxx` errors, before anything is compared: neither `up to date` nor a list of files.
-- **The same tool version as locally.** A generated file names the version that wrote it in its first line, so another version is a difference. Pin it, for example as a local tool in `.config/dotnet-tools.json`. When every differing file differs only in that line, the files are marked `(only the line that names the tool version)` and the run says so.
+- **The same tool version as locally.** A generated file names the version that wrote it in its first line, and the manifest in `generatorVersion`, so another version is a difference. Pin it, for example as a local tool in `.config/dotnet-tools.json`. When every differing file differs only in that line, the files are marked `(only the line that names the tool version)` and the run says so. A manifest without `generatorVersion`, from a version that did not write it yet, counts as such a file.
 - **Line endings.** Generated files have LF, and the check compares the bytes. A file that git checked out with CRLF (`core.autocrlf`) is a difference, marked `(only line endings: CRLF on disk, LF generated)`. A `.gitattributes` line such as `path/to/generated/** text eol=lf` keeps the files as written.
+- **Both at once,** for example after an upgrade on Windows: a file that differs in its line endings and in the version is marked `(only the line that names the tool version, and line endings: CRLF on disk, LF generated)`, and the run gives both hints.
 - `--check` is a CLI flag. `SignWeave.Build` has no counterpart.
 - **Cache** the NuGet packages (`~/.nuget/packages`) as for any .NET build. The generator has no cache of its own.

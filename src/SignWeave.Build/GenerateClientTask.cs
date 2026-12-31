@@ -133,7 +133,7 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
 
             // Idempotent: unchanged files and an unchanged manifest are not rewritten. Files the
             // previous run generated but this one doesn't are deleted (ADR 0024).
-            var result = GeneratedOutput.Write(outputDir, files, skipUnchanged: true);
+            var result = GeneratedOutput.Write(outputDir, files, version, skipUnchanged: true);
             var root = Path.GetFullPath(outputDir);
             GeneratedFiles = files.Select(f => f.RelativePath).Append(GeneratedOutput.ManifestFileName)
                 .Select(p => (ITaskItem)new Microsoft.Build.Utilities.TaskItem(Path.GetFullPath(Path.Combine(root, p))))
