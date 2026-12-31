@@ -95,8 +95,20 @@ public sealed class HubStreamPayloadPremiseTests
         }
         catch (Exception e) when (e is Microsoft.AspNetCore.SignalR.HubException or TimeoutException or TaskCanceledException or InvalidOperationException)
         {
-            return $"{e.GetType().Name}: {e.Message} (connection {connection.State})";
+            return $"{e.GetType().Name}: {e.Message} (connection {await StateAfterFailure(connection)})";
         }
+    }
+
+    /// <summary>
+    /// The state of a connection after a call that failed. Where the server closed the connection,
+    /// SignalR ends the calls first and sets the state afterwards, so a <c>Connected</c> is asked
+    /// again for about two seconds. A connection that stays up is still reported as that.
+    /// </summary>
+    private static async Task<HubConnectionState> StateAfterFailure(HubConnection connection)
+    {
+        for (var i = 0; i < 100 && connection.State == HubConnectionState.Connected; i++)
+            await Task.Delay(20);
+        return connection.State;
     }
 
     /// <summary>
