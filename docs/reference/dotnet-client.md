@@ -120,7 +120,7 @@ private string _reportUrl => Client.Rest.Files.ReportUrl().AbsoluteUri;
 ## The façade and its options
 
 - **`client.Rest.<Controller>`** is the REST client of one controller, **`client.Hubs.<Hub>`** the client of one hub. Both are created on first use.
-- The façade owns one `HttpClient`, created when the REST clients are first used, and one connection per hub. Disposing it stops the connections and ends a start that is under way: the call that began it gets an `ObjectDisposedException` (#410). An `HttpClient` of the options is yours: the façade neither changes nor disposes it.
+- The façade owns one `HttpClient`, created when the REST clients are first used, and one connection per hub. Disposing it stops the connections and ends a start that is under way: the call that began it gets an `ObjectDisposedException` (#410). To wait for that no longer than your application can, see [End the client within a time limit](../guides/hubs.md#end-the-client-within-a-time-limit). An `HttpClient` of the options is yours: the façade neither changes nor disposes it.
 
 | Option (`<Name>ClientOptions`) | What it does |
 |---|---|

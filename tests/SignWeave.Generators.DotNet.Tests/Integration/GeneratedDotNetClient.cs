@@ -73,6 +73,8 @@ public sealed class GeneratedOrderTrackingClient : IAsyncDisposable
 
     public Task StartAsync(CancellationToken ct = default) => (Task)_client.StartAsync(ct);
 
+    public Task StopAsync(CancellationToken ct = default) => (Task)_client.StopAsync(ct);
+
     public Task RestartAsync(CancellationToken ct = default) => (Task)_client.RestartAsync(ct);
 
     public Task SubscribeToOrderAsync(string orderId, CancellationToken ct = default)

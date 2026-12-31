@@ -103,4 +103,29 @@ public static class AuthAndHubs
         return $"{hub.State}, connection {hub.ConnectionId}";    // Connected
     }
     // docs:end hub-lifecycle
+
+    // docs:begin hub-shutdown
+    /// <summary>Ends the client. False: the limit was over first, and the disposal goes on in the background.</summary>
+    public static async Task<bool> ShutDownAsync(
+        IAsyncDisposable client,                                 // the façade
+        CancellationTokenSource calls,                           // its token went to the application's own calls
+        IEnumerable<IDisposable> subscriptions,
+        TimeSpan limit)
+    {
+        calls.Cancel();                                          // first those calls
+        foreach (var subscription in subscriptions)              // and the subscriptions
+            subscription.Dispose();
+
+        var closing = client.DisposeAsync().AsTask();            // ends a start under way, stops the connections
+        if (await Task.WhenAny(closing, Task.Delay(limit)).ConfigureAwait(false) == closing)
+        {
+            await closing.ConfigureAwait(false);                 // throws what the disposal threw
+            return true;
+        }
+
+        // Nobody awaits it any more: observe its exception, or log it here.
+        _ = closing.ContinueWith(late => late.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        return false;
+    }
+    // docs:end hub-shutdown
 }

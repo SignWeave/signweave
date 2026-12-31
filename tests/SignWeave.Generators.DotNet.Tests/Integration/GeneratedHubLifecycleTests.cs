@@ -337,4 +337,31 @@ public sealed class GeneratedHubLifecycleTests
         await client.StartAsync().WaitAsync(DisposalLimit);
         Assert.Equal(HubConnectionState.Connected, client.State);
     }
+
+    // The premise of the guide on ending a client within a time limit (#411): SignalR does not look
+    // at the token of StopAsync, so a token that expires is no limit.
+    [Fact(Timeout = 60_000)]
+    public async Task TheTokenOfStopAsync_IsNoLimit()
+    {
+        var stopping = new DeleteGate();
+        await using var connection = BuildConnection(_factory.Server, new NegotiateGate(NegotiateGate.NeverBlock), stopping);
+        await using var client = _generated.NewClient(connection);
+        try
+        {
+            await client.StartAsync();
+            using var cts = new CancellationTokenSource();
+            var stop = client.StopAsync(cts.Token);
+            await stopping.Entered.WaitAsync(TimeSpan.FromSeconds(15));
+
+            cts.Cancel();
+
+            Assert.NotSame(stop, await Task.WhenAny(stop, Task.Delay(TimeSpan.FromMilliseconds(300))));
+            stopping.Release();
+            await stop.WaitAsync(DisposalLimit); // no cancellation, although the token is cancelled
+        }
+        finally
+        {
+            stopping.Release();
+        }
+    }
 }

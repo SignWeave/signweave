@@ -225,6 +225,43 @@ public static async Task<string> ReconnectAsync(INotebookClient client)
 - `StartAsync`, `StopAsync` and `RestartAsync`; `State` and `ConnectionId`; `OnReconnecting`, `OnReconnected` and `OnClosed`.
 - The connection lives as long as the façade. A page subscribes and disposes its subscriptions; it does not stop the connection.
 
+### End the client within a time limit
+
+Disposing the façade stops its connections. It also ends a start that is under way: the call that began it gets an `ObjectDisposedException`. The disposal has no time limit of its own, and it can take long when the server or the network no longer answers, or when your `AccessTokenProvider` was asked during an automatic reconnect and has not answered yet. An application that has to be done in time, such as a plugin that is unloaded or a desktop application that closes, waits no longer than a limit it chooses:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/AuthAndHubs.cs#hub-shutdown -->
+```csharp
+/// <summary>Ends the client. False: the limit was over first, and the disposal goes on in the background.</summary>
+public static async Task<bool> ShutDownAsync(
+    IAsyncDisposable client,                                 // the façade
+    CancellationTokenSource calls,                           // its token went to the application's own calls
+    IEnumerable<IDisposable> subscriptions,
+    TimeSpan limit)
+{
+    calls.Cancel();                                          // first those calls
+    foreach (var subscription in subscriptions)              // and the subscriptions
+        subscription.Dispose();
+
+    var closing = client.DisposeAsync().AsTask();            // ends a start under way, stops the connections
+    if (await Task.WhenAny(closing, Task.Delay(limit)).ConfigureAwait(false) == closing)
+    {
+        await closing.ConfigureAwait(false);                 // throws what the disposal threw
+        return true;
+    }
+
+    // Nobody awaits it any more: observe its exception, or log it here.
+    _ = closing.ContinueWith(late => late.Exception, TaskContinuationOptions.OnlyOnFaulted);
+    return false;
+}
+```
+
+- **After the limit the disposal goes on in the background.** Nothing cancels it. Until it is over, a connection can still be open, and the client can still use what its options gave it, such as your `AccessTokenProvider` or `HttpMessageHandler`.
+- **The token of `StopAsync` is no limit.** SignalR does not look at it: `StopAsync(token)` finishes when the connection is stopped, even if the token expired long before.
+- **A handler of an event that is still running is not waited for,** also when the disposal is done within the limit. If your application must not go on before it has ended, wait for it yourself.
+- **On .NET 6 and later** `await closing.WaitAsync(limit)` is the same wait. It throws a `TimeoutException` where the example returns `false`, and the disposal goes on just the same.
+- **Where you cannot `await`,** as in the `Dispose()` of a plugin, you can block on the example: `ShutDownAsync(…).GetAwaiter().GetResult()`. Neither the example nor the generated client needs the blocked thread. An `AccessTokenProvider` or an `HttpMessageHandler` of yours may need it: a start asks them on the thread that began the start, and after an `await` without `ConfigureAwait(false)` they go on there. While you block that thread, such a start does not end, and the example waits until the limit. So write `ConfigureAwait(false)` at their awaits.
+- **With dependency injection** the container disposes the façade: pass the `ServiceProvider` as `client`.
+
 ## See also
 
 - [Hub clients](../reference/hub-clients.md): what is read from a hub, and what is not yet (streams).
