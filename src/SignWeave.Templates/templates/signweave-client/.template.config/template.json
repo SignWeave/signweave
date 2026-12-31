@@ -46,7 +46,7 @@
       "datatype": "string",
       "defaultValue": "",
       "replaces": "SIGNWEAVE_CONFIG_FILE",
-      "description": "An existing signweave.yaml, relative to the folder of the new project or absolute. Without it, the project gets a starter signweave.yaml."
+      "description": "An existing signweave.yaml, relative to the folder of the new project or absolute. Without it, the project gets a starter signweave.yaml. If its target has another name than the adapter, write that name into GeneratorTarget of the project."
     },
     "rootNamespace": {
       "type": "parameter",

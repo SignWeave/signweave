@@ -224,7 +224,7 @@ To generate as part of a build instead of with a tool, use the `SignWeave.Build`
 The package `SignWeave.Templates` has a template for such a project. Install it once, from a directory outside a SignWeave checkout, with the package source of [Getting the packages](#getting-the-packages):
 
 ```bash
-dotnet new install SignWeave.Templates::1.0.0-beta.3
+dotnet new install SignWeave.Templates@1.0.0-beta.3
 dotnet new signweave-client -o Backend.Client.Web --backend ../Backend/Backend.csproj --target vue
 ```
 
@@ -233,7 +233,7 @@ dotnet new signweave-client -o Backend.Client.Web --backend ../Backend/Backend.c
 | `--backend <csproj>` | — | The backend project, relative to the folder of the new project or absolute. Required. |
 | `--target <adapter>` | `typescript` | `typescript`, `vue`, `react` or `dotnet`. |
 | `--out <dir>` | `generated` | Where the client is generated, relative to the folder of the new project or absolute: the item's `OutputDir`. |
-| `--config <path>` | (empty) | An existing `signweave.yaml`, relative to the folder of the new project or absolute. Without it, the project gets a starter `signweave.yaml` with one target named after the adapter. |
+| `--config <path>` | (empty) | An existing `signweave.yaml`, relative to the folder of the new project or absolute. Without it, the project gets a starter `signweave.yaml` with one target named after the adapter. If your file names the target otherwise (`name: web`), write that name into `GeneratorTarget` of the created project: with the adapter's name there, the filters and options of the target are not used. |
 | `--root-namespace <ns>` | (empty) | `dotnet` only: the `RootNamespace` metadata. |
 | `--signweave-version <v>` | the template package's version | The version of `SignWeave.Build` the project references. |
 
@@ -249,7 +249,12 @@ Create a new csproj next to your backend — call it whatever you like (e.g. `Ba
     <TargetFramework>net10.0</TargetFramework>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS2008</NoWarn>  <!-- the project has no source files -->
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="**/*.cs" />       <!-- the dotnet target writes .cs files below this folder -->
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="SignWeave.Build" Version="1.0.0-beta.3" />

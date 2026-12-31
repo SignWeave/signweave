@@ -41,7 +41,7 @@ For a repository that others build, a build server, or generation as part of `do
 To generate as part of `dotnet build`, a template creates a project that does it, instead of the command of step 2. It generates the client whenever it is built, and again only when the backend or the configuration changed:
 
 ```bash
-dotnet new install SignWeave.Templates::1.0.0-beta.3
+dotnet new install SignWeave.Templates@1.0.0-beta.3
 dotnet new signweave-client -o Backend.Client --backend ../Backend/Backend.csproj --target typescript --out ../frontend/src/generated
 dotnet build path/to/Backend.csproj
 dotnet build Backend.Client
