@@ -290,9 +290,11 @@ internal static class ApiResultEmitter
                 /// The problem the server answered with, whatever operation failed; null for any other body
                 /// and for none. A JSON object is a problem if its content type is <c>application/problem+json</c>,
                 /// or if <c>type</c>, <c>title</c> or <c>detail</c> is a string and none of the five members has
-                /// another type than <see cref="ApiProblem"/> gives it. An exception without headers (one built in
-                /// code) is judged by its body alone, or by the value of its arm. A 2xx nobody declares has a
-                /// problem only with that content type. It is read on first use and never throws.
+                /// another type than <see cref="ApiProblem"/> gives it. A whole number written as a string is a
+                /// status too (<c>"404"</c>, from a backend that writes its numbers as strings). An exception
+                /// without headers (one built in code) is judged by its body alone, or by the value of its arm. A
+                /// 2xx nobody declares has a problem only with that content type. It is read on first use and
+                /// never throws.
                 /// </summary>
                 public ApiProblem? Problem => _problem.Value;
 
@@ -368,6 +370,8 @@ internal static class ApiResultEmitter
                         members.Remove("status");
                         if (number.ValueKind == global::System.Text.Json.JsonValueKind.Number && number.TryGetDouble(out var value) && value == unchecked((int)value))
                             status = unchecked((int)value);
+                        else if (IsWholeNumber(number, out var written))
+                            status = written;
                         else
                             fits &= number.ValueKind == global::System.Text.Json.JsonValueKind.Null;
                     }
@@ -380,6 +384,28 @@ internal static class ApiResultEmitter
                     foreach (var member in members)
                         extensions[member.Key] = member.Value.Clone();
                     return problem with { Extensions = extensions };
+                }
+
+                /// <summary>
+                /// Whether a member is the text of a number, as a backend writes it that writes its numbers as
+                /// strings: <c>404</c>, and not <c>0404</c>, <c>404.0</c> or the empty text.
+                /// </summary>
+                private static bool IsWholeNumber(global::System.Text.Json.JsonElement member, out int number)
+                {
+                    number = 0;
+                    if (member.ValueKind != global::System.Text.Json.JsonValueKind.String)
+                        return false;
+                    try
+                    {
+                        var text = member.GetString()!;
+                        return int.TryParse(text, global::System.Globalization.NumberStyles.AllowLeadingSign, global::System.Globalization.CultureInfo.InvariantCulture, out number)
+                            && string.Equals(number.ToString(global::System.Globalization.CultureInfo.InvariantCulture), text, global::System.StringComparison.Ordinal);
+                    }
+                    catch (global::System.InvalidOperationException)
+                    {
+                        // A text that is no valid Unicode.
+                        return false;
+                    }
                 }
 
                 /// <summary>The member <c>errors</c> of a problem, without the keys whose value is no list of strings.</summary>

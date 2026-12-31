@@ -12,7 +12,8 @@ namespace SignWeave.Generators.DotNet.Tests.Integration;
 /// </summary>
 public sealed class ApiProblemRoundTripTests
 {
-    private const string Consumer = """
+    /// <summary>The start of a consumer: what an error says of its problem, and an open class <c>Caller</c>.</summary>
+    private const string Said = """
         #nullable enable
         using System;
         using System.Collections.Generic;
@@ -42,6 +43,10 @@ public sealed class ApiProblemRoundTripTests
                 var fields = errors is null ? "none" : errors.Count == 0 ? "empty" : string.Join(" ", errors.Select(f => f.Key + "=[" + string.Join(",", f.Value) + "]"));
                 return string.Join(" ", said) + " | " + fields;
             }
+
+        """;
+
+    private const string Consumer = Said + """
 
             public static async Task<string> AnswerAsync(HttpClient http, string arm, string? media, string? text)
             {
@@ -106,7 +111,30 @@ public sealed class ApiProblemRoundTripTests
                     "by hand, nothing " + Say(new ApiException(409, null)),
                     // With the media type of a problem the server's word counts: a member of another type is none.
                     "strange " + Say(new ApiException(409, "{\"title\":5,\"status\":\"x\",\"detail\":\"d\"}", headers)),
+                    // Half a character is no valid text: the status is none, and the problem stays.
+                    "broken text " + Say(new ApiException(409, "{\"status\":\"\\ud800\",\"detail\":\"d\"}", headers)),
                 };
+            }
+        }
+        """;
+
+    /// <summary>The calls of <see cref="ApiProblemBackends.TextNumbersSource"/>.</summary>
+    private const string TextNumbersConsumer = Said + """
+
+            public static async Task<string> CallAsync(HttpClient http, string action)
+            {
+                var berths = new BerthsClient(http);
+                ApiResult result = action switch
+                {
+                    "empty" => await berths.EmptyAsync(),
+                    "own" => await berths.OwnAsync(),
+                    "closed" => await berths.ClosedAsync(),
+                    "invalid" => await berths.InvalidAsync(new Draft(null)),
+                    "typedProblem" => await berths.TypedProblemAsync(),
+                    _ => await berths.TypedOwnAsync(),
+                };
+                var error = result.ToException();
+                return error.Status + " " + error.Headers["Content-Type"][0].Split(';')[0] + " -> " + Say(error);
             }
         }
         """;
@@ -177,6 +205,20 @@ public sealed class ApiProblemRoundTripTests
     }
 
     [Fact]
+    public async Task A_Backend_That_Writes_Numbers_As_Strings_Has_Problems_With_A_Number()
+    {
+        var call = InlineDotNetClient.Generate(ApiProblemBackends.TextNumbersSource).CompileWith(TextNumbersConsumer).GetType("Caller")!.GetMethod("CallAsync")!;
+        await using var backend = await InlineBackend.HostAsync(ApiProblemBackends.TextNumbersSource);
+        using var http = new HttpClient(backend.CreateHandler()) { BaseAddress = new Uri("http://localhost/") };
+
+        var said = new List<string>();
+        foreach (var (action, _, _, _) in ApiProblemBackends.TextNumbers)
+            said.Add(action + " " + await (Task<string>)call.Invoke(null, [http, action])!);
+
+        Assert.Equal(ApiProblemBackends.TextNumbers.Select(t => $"{t.Action} {t.Status} {t.Media} -> {t.Said}"), said);
+    }
+
+    [Fact]
     public void An_Arm_Built_In_Code_Has_The_Problem_Of_Its_Value()
         => Assert.Equal(
             [
@@ -194,6 +236,7 @@ public sealed class ApiProblemRoundTripTests
                 "by hand, headers +code | none",
                 "by hand, nothing none",
                 "strange detail=d | none",
+                "broken text detail=d | none",
             ],
             (string[])Invoke("BuiltInCode"));
 }

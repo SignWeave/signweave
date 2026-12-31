@@ -27,7 +27,8 @@ public sealed class ApiProblemRoundTripTests
             const { problem, validationErrors } = error;
             if (problem === undefined) return validationErrors === undefined ? "none" : "errors without a problem";
             const standard = ["type", "title", "status", "detail", "instance"];
-            const said = standard.filter(m => problem[m] != null).map(m => `${m}=${String(problem[m])}`);
+            // The status is a number, as its type says: a text would show its quotes.
+            const said = standard.filter(m => problem[m] != null).map(m => `${m}=${m === "status" ? JSON.stringify(problem[m]) : String(problem[m])}`);
             said.push(...Object.keys(problem).filter(m => !standard.includes(m)).map(m => `+${m}`));
             const fields = validationErrors && Object.entries(validationErrors).map(([field, messages]) => `${field}=[${messages.join(",")}]`).join(" ");
             return `${said.join(" ")} | ${fields === undefined ? "none" : fields || "empty"}`;
@@ -37,20 +38,22 @@ public sealed class ApiProblemRoundTripTests
     /// <summary>Runs <paramref name="main"/> in Node against the hosted backend and returns the lines it prints.</summary>
     /// <param name="main">What the script does with <c>client</c>; the entry point of the client is <c>sw</c>.</param>
     /// <param name="imports">What it imports besides.</param>
-    private static async Task<string[]> RunAsync(string main, string imports = "")
+    /// <param name="source">The backend.</param>
+    /// <param name="clients">The clients of its controllers.</param>
+    private static async Task<string[]> RunAsync(string main, string imports = "", string source = ApiProblemBackends.Source, string clients = "answers, berths")
     {
-        var files = RecordedRequests.Generate(InlineBackend.Compile(ApiProblemBackends.Source));
-        await using var backend = await InlineBackend.HostAsync(ApiProblemBackends.Source, listen: true);
+        var files = RecordedRequests.Generate(InlineBackend.Compile(source));
+        await using var backend = await InlineBackend.HostAsync(source, listen: true);
         var script = $$"""
             import * as sw from "./client";
             import { print, say, thrown } from "./said";
             {{imports}}
 
             const baseUrl = "{{backend.BaseUrl}}";
-            const { answers, berths } = sw.createBackendClient({ baseUrl }).rest;
+            const { {{clients}} } = sw.createBackendClient({ baseUrl }).rest;
 
             async function main(): Promise<void> {
-                void [answers, berths, thrown];
+                void [{{clients}}, thrown];
             {{main}}
             }
 
@@ -135,6 +138,38 @@ public sealed class ApiProblemRoundTripTests
                 """arm {"status":409,"body":{"type":"https://harbor.test/taken","title":"Taken","status":409,"detail":"The berth is taken.","code":"berth-taken"}}""",
                 "same true true",
                 """error ["status","response","name"] {"status":409,"response":{"status":409,"body":{"type":"https://harbor.test/taken","title":"Taken","status":409,"detail":"The berth is taken.","code":"berth-taken"}},"name":"ApiError"}""",
+            ],
+            lines);
+    }
+
+    [TypeScriptFact(Timeout = 60_000)]
+    public async Task A_Backend_That_Writes_Numbers_As_Strings_Has_Problems_With_A_Number()
+    {
+        var lines = await RunAsync("""
+                const calls: Record<string, () => Promise<unknown>> = {
+                    empty: () => sw.ok(berths.empty()),
+                    own: () => sw.ok(berths.own()),
+                    closed: () => sw.ok(berths.closed()),
+                    invalid: () => sw.ok(berths.invalid({ name: null })),
+                    typedProblem: () => sw.ok(berths.typedProblem()),
+                    typedOwn: () => sw.ok(berths.typedOwn()),
+                };
+                for (const [action, call] of Object.entries(calls)) {
+                    const error = await thrown(call());
+                    if (error instanceof sw.ApiError) print(action, error.status, error.headers?.get("Content-Type")?.split(";")[0], "->", say(error));
+                }
+                // The body is what the server sent, as its type says, and the problem a copy with the number: the same one each time.
+                const arm = await berths.typedOwn();
+                if (arm.unexpected === true || arm.status !== 404) throw new Error("not the declared arm");
+                const text: `${number}` | null | undefined = arm.body?.status;
+                const error = new sw.ApiError(arm);
+                print("body", typeof text, error.problem, error.problem === error.problem, (error.problem as unknown) === arm.body);
+            """, source: ApiProblemBackends.TextNumbersSource, clients: "berths");
+
+        Assert.Equal(
+            [
+                .. ApiProblemBackends.TextNumbers.Select(t => $"{t.Action} {t.Status} {t.Media} -> {t.Said}"),
+                """body string {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"Gone","status":404} true false""",
             ],
             lines);
     }
@@ -243,6 +278,8 @@ public sealed class ApiProblemRoundTripTests
                 // With the media type of a problem the server's word counts: a member of another type stays as it was sent.
                 const strange: sw.ApiProblem | undefined = new sw.ApiError({ status: 400, body: { title: 5, detail: "x" }, headers: new Headers({ "Content-Type": "application/problem+json" }) }).problem;
                 print("strange", strange);
+                const unknown: sw.ApiProblem | undefined = new sw.ApiError({ status: 400, body: { title: "x", status: "open" }, headers: new Headers({ "Content-Type": "application/problem+json" }) }).problem;
+                print("unknown status", unknown);
                 // A file is no problem, whatever its content type says.
                 const response: HttpResponse = new Response("{}", { status: 409, headers: { "Content-Type": "application/problem+json" } });
                 print("file", say(new sw.ApiError({ status: 409, body: fileResponse(response), headers: response.headers })));
@@ -258,6 +295,7 @@ public sealed class ApiProblemRoundTripTests
                 "success none",
                 "by hand true true",
                 """strange {"title":5,"detail":"x"}""",
+                """unknown status {"title":"x","status":"open"}""",
                 "file none",
             ],
             lines);

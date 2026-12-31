@@ -830,9 +830,11 @@ export interface ApiError<TResponse extends AnyApiResponse = AnyApiResponse> ext
      * The problem the server answered with, whatever operation failed: the body itself, no copy, where
      * it is a problem; undefined for any other body and for none. A JSON object is a problem if its
      * Content-Type is application/problem+json, or if type, title or detail is a string and none of
-     * the five members has another type than ApiProblem gives it. An arm without headers (a test
-     * double) is judged by its body alone. With application/problem+json the members are what the
-     * server sent, whatever their types. A 2xx nobody declares has a problem only with that Content-Type.
+     * the five members has another type than ApiProblem gives it. A whole number written as a string
+     * is a status too ("404", from a backend that writes its numbers as strings): problem is a copy
+     * of the body then, with the number. A member of another type is left as the server sent it, which
+     * only application/problem+json allows. An arm without headers (a test double) is judged by its
+     * body alone. A 2xx nobody declares has a problem only with application/problem+json.
      */
     readonly problem?: ApiProblem | undefined;
     /**
@@ -901,6 +903,9 @@ export const ApiError: {
     }
 };
 
+/** The copies problemOf made, by the body: reading the problem of an error twice gives the same object. */
+const problemsWithNumber = new WeakMap<object, ApiProblem>();
+
 /**
  * The problem an arm holds (see ApiError.problem). The .NET client has the same rule: change both.
  * A success has none, also where its body has a title; a 2xx nobody declares may be such a body, so
@@ -914,16 +919,21 @@ function problemOf(arm: AnyApiResponse): ApiProblem | undefined {
     // A declared arm that has no body may have been answered with one (keepProblem).
     const value: unknown = arm.unexpected === true ? arm.json : arm.body ?? (arm as unknown as Record<symbol, unknown>)[unshownJsonMark];
     if (typeof value !== "object" || value === null || Array.isArray(value) || isFileResponse(value)) return undefined;
-    const problem = value as ApiProblem;
-    if (isProblemType) return problem;
-    const { type, title, status, detail, instance } = problem as Record<string, unknown>;
+    const { type, title, status, detail, instance } = value as Record<string, unknown>;
+    // A backend that writes its numbers as strings says "404", and not "0404", "404.0" or "".
+    const written = typeof status === "string" && String(Number(status) | 0) === status ? Number(status) : undefined;
     const isTextOrNone = (member: unknown): boolean => member === undefined || member === null || typeof member === "string";
-    return [type, title, detail].some(member => typeof member === "string")
-        && [type, title, detail, instance].every(isTextOrNone)
-        // A 32-bit number, as the .NET client reads it.
-        && (status === undefined || status === null || (typeof status === "number" && (status | 0) === status))
-        ? problem
-        : undefined;
+    if (!isProblemType
+        && !([type, title, detail].some(member => typeof member === "string")
+            && [type, title, detail, instance].every(isTextOrNone)
+            // A 32-bit number, as the .NET client reads it.
+            && (status === undefined || status === null || written !== undefined || (typeof status === "number" && (status | 0) === status))))
+        return undefined;
+    if (written === undefined) return value as ApiProblem;
+    // The body stays what the server sent, as its type says.
+    let problem = problemsWithNumber.get(value);
+    if (problem === undefined) problemsWithNumber.set(value, problem = { ...value, status: written });
+    return problem;
 }
 
 /** The member errors of a problem, without the keys whose value is no list of strings (see ApiError.validationErrors). */

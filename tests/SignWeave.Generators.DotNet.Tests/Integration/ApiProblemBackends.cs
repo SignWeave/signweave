@@ -146,9 +146,26 @@ internal static class ApiProblemBackends
         // ... and none where there is none of the three, or a standard member has another type.
         ("application/json", """{"code":"berth-taken","message":"The berth is taken."}""", "none"),
         ("application/json", """{"status":409,"instance":"/berths/1"}""", "none"),
-        ("application/json", """{"title":"Taken","status":"409"}""", "none"),
         ("application/json", """{"title":"Taken","status":409.5}""", "none"),
         ("application/json", """{"title":"Taken","detail":["a"]}""", "none"),
+        // A whole number written as a text is a status, as a backend writes it that writes its numbers as strings (#422) ...
+        ("application/problem+json", """{"title":"Taken","status":"409","code":"7"}""", "title=Taken status=409 +code | none"),
+        ("application/json", """{"title":"Refused","status":"400","errors":{"Name":["too short"]}}""", "title=Refused status=400 +errors | Name=[too short]"),
+        ("application/json", """{"title":"Taken","status":"0"}""", "title=Taken status=0 | none"),
+        ("application/json", """{"title":"Taken","status":"-1"}""", "title=Taken status=-1 | none"),
+        // ... and no other text, also not one that a program could read as a number, and it makes no problem by itself.
+        ("application/json", """{"title":"Taken","status":"open"}""", "none"),
+        ("application/json", """{"title":"Taken","status":""}""", "none"),
+        ("application/json", """{"title":"Taken","status":"0409"}""", "none"),
+        ("application/json", """{"title":"Taken","status":"+409"}""", "none"),
+        ("application/json", """{"title":"Taken","status":" 409"}""", "none"),
+        ("application/json", """{"title":"Taken","status":"409.0"}""", "none"),
+        ("application/json", """{"title":"Taken","status":"4e2"}""", "none"),
+        ("application/json", """{"title":"Taken","status":"4294967705"}""", "none"),
+        ("application/json", """{"title":"Taken","status":["409"]}""", "none"),
+        ("application/json", """{"title":"Taken","status":true}""", "none"),
+        ("application/json", """{"title":"Taken","status":{"valueOf":1,"toString":1}}""", "none"),
+        ("application/json", """{"status":"409"}""", "none"),
         // Not a JSON object.
         ("application/problem+json", """[{"title":"Taken"}]""", "none"),
         ("application/json", "\"Taken\"", "none"),
@@ -199,6 +216,68 @@ internal static class ApiProblemBackends
     [
         ("success", "application/json", "none"), ("success", "application/problem+json", "none"),
         ("accepted", "application/json", "none"), ("accepted", "application/problem+json", "title=North +id | none"),
+    ];
+
+    /// <summary>
+    /// #422: a backend that writes every number as a string, with the options of MVC and those of the
+    /// typed results. So the status of a problem is a text, whoever writes it.
+    /// </summary>
+    public const string TextNumbersSource = """
+        using System.ComponentModel.DataAnnotations;
+        using System.Text.Json.Serialization;
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Http.HttpResults;
+        using Microsoft.AspNetCore.Mvc;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Harbor;
+
+        public sealed record Berth(int Id);
+        public sealed class Draft { [Required] public string? Name { get; set; } }
+
+        public static class Startup
+        {
+            public static void Configure(IServiceCollection services)
+            {
+                services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.NumberHandling = JsonNumberHandling.WriteAsString);
+                services.ConfigureHttpJsonOptions(o => o.SerializerOptions.NumberHandling = JsonNumberHandling.WriteAsString);
+            }
+        }
+
+        [ApiController, Route("berths")]
+        public sealed class BerthsController : ControllerBase
+        {
+            [HttpGet("empty"), ProducesResponseType<Berth>(200), ProducesResponseType<ProblemDetails>(404)]
+            public IActionResult Empty() => NotFound();
+
+            [HttpGet("own"), ProducesResponseType<Berth>(200), ProducesResponseType<ProblemDetails>(404)]
+            public IActionResult Own() => NotFound(new ProblemDetails { Title = "Gone", Status = 404 });
+
+            // A status nobody declares.
+            [HttpGet("closed"), ProducesResponseType<Berth>(200)]
+            public IActionResult Closed() => Problem(statusCode: 503, title: "Closed");
+
+            [HttpPost("invalid")]
+            public ActionResult<Berth> Invalid(Draft draft) => new Berth(1);
+
+            [HttpGet("typed-problem"), ProducesResponseType<Berth>(200), ProducesResponseType<ProblemDetails>(409)]
+            public Results<Ok<Berth>, ProblemHttpResult> TypedProblem() => TypedResults.Problem(statusCode: 409, title: "Taken");
+
+            // application/json: only the members say that it is a problem.
+            [HttpGet("typed-own")]
+            public Results<Ok<Berth>, NotFound<ProblemDetails>> TypedOwn() => TypedResults.NotFound(new ProblemDetails { Title = "Gone", Status = 404 });
+        }
+        """;
+
+    /// <summary>What <see cref="TextNumbersSource"/> answers: the status and the media type, and what a client says of it.</summary>
+    public static readonly (string Action, int Status, string Media, string Said)[] TextNumbers =
+    [
+        ("empty", 404, "application/problem+json", "type=https://tools.ietf.org/html/rfc9110#section-15.5.5 title=Not Found status=404 +traceId | none"),
+        ("own", 404, "application/problem+json", "title=Gone status=404 | none"),
+        ("closed", 503, "application/problem+json", "type=https://tools.ietf.org/html/rfc9110#section-15.6.4 title=Closed status=503 +traceId | none"),
+        ("invalid", 400, "application/problem+json", "type=https://tools.ietf.org/html/rfc9110#section-15.5.1 title=One or more validation errors occurred. status=400 +errors +traceId | Name=[The Name field is required.]"),
+        ("typedProblem", 409, "application/problem+json", "type=https://tools.ietf.org/html/rfc9110#section-15.5.10 title=Taken status=409 | none"),
+        ("typedOwn", 404, "application/json", "type=https://tools.ietf.org/html/rfc9110#section-15.5.5 title=Gone status=404 | none"),
     ];
 
     /// <summary>The problems the framework writes: the action, and what a client says of its answer.</summary>
