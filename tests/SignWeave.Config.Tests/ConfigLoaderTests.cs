@@ -387,4 +387,13 @@ public sealed class ConfigLoaderTests
                 File.Delete(tempPath);
         }
     }
+
+    // GHSA-r5w3-c3gf-w53h: YamlDotNet before 18.1.2 ended the process with a stack overflow here.
+    [Theory]
+    [InlineData("? &a [*a]\n: x\n")]
+    [InlineData("targets:\n  - name: vue\n    options:\n      ? &a [*a]\n      : x\n")]
+    public void A_Key_That_Holds_An_Alias_Of_Itself_Is_A_Config_Error(string yaml)
+    {
+        Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
+    }
 }

@@ -68,7 +68,9 @@
   </ItemGroup>
 
   <ItemGroup Label="Config / YAML">
-    <PackageVersion Include="YamlDotNet" Version="13.7.1" />
+    <!-- 18.1.2: every earlier version is flagged (GHSA-r5w3-c3gf-w53h, Dec 2026): a mapping key that
+         holds an alias of itself ends the process with a stack overflow. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup Label="Test infrastructure">
