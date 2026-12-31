@@ -135,6 +135,7 @@ These are the same for every target.
 | Unknown and ineffective keys of `signweave.yaml` | Yes | `SW5001`, `SW5002`, with a suggestion. |
 | Name collisions | Yes | An error that lists every collision of the target. |
 | Explaining why something was included or left out | Yes | `signweave inspect --explain [<name>]`: the rule that decided each type, controller, action, hub, hub method and event, and whether an action is a query or a mutation ([CLI](reference/cli-and-msbuild.md#why-is-something-in-the-client-or-not-inspect---explain)). |
+| Counting what each target gets | Yes | `signweave inspect --summary`: the number of operations and hubs per target, and the operations per controller ([CLI](reference/cli-and-msbuild.md#how-much-does-a-client-have-inspect---summary)). |
 
 ## Build integration
 

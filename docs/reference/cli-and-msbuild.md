@@ -63,10 +63,11 @@ signweave generate --project <csproj> [--target <name>] [--out <dir>] [--config 
                    [--warnings-as-errors] [--warnings-baseline <file> [--update-warnings-baseline]]
                    [--check]
 signweave inspect --explain [<symbol>] --project <csproj> [--target <name>] [--config <path>] [--json]
+signweave inspect --summary --project <csproj> [--target <name>] [--config <path>] [--json]
 signweave --version
 ```
 
-`generate` writes the clients; [`inspect`](#why-is-something-in-the-client-or-not-inspect---explain) only reports. Restore the backend before the first run ([what has to exist](#what-has-to-exist-before-a-run)).
+`generate` writes the clients; `inspect` only reports: [why something is in a client or not](#why-is-something-in-the-client-or-not-inspect---explain), or [how much a client has](#how-much-does-a-client-have-inspect---summary). Restore the backend before the first run ([what has to exist](#what-has-to-exist-before-a-run)).
 
 | Option | Meaning |
 |---|---|
@@ -137,7 +138,7 @@ Target 'web' (typescript): 1 symbol, 0 generated, 1 excluded, 0 left out
 
 | Option | Meaning |
 |---|---|
-| `--explain [<symbol>]` | Required. With a value, only the entries whose full name contains it (ignoring case), or that a pattern with `*` matches, as in `include` and `exclude`: `--explain OrdersController` lists the controller and its actions. |
+| `--explain [<symbol>]` | This report. With a value, only the entries whose full name contains it (ignoring case), or that a pattern with `*` matches, as in `include` and `exclude`: `--explain OrdersController` lists the controller and its actions. |
 | `--project`, `--target`, `--config` | As for `generate`: without `--target`, every target of the config, else `typescript`. |
 | `--json` | The report as JSON: `{ "targets": [ { "target", "adapter", "symbols": [ … ] } ] }`. |
 
@@ -164,6 +165,55 @@ With a pattern in `operations.queries` the last line would read `query (POST): T
 The line names the kind, the HTTP method and the rule: the method's default, a safe method's action that answers only with a redirect, a challenge, a sign-in or a sign-out (a mutation, [Navigation results](responses.md#navigation-results)), `[ClientQuery]` or `[ClientMutation]` with its file and line, or the `operations` pattern. An action of a base class is classified once per controller that serves it, and the line names that controller (`query (GET under MyApp.Api.ItemsController): …`). In the JSON, such an action has `operations`, a list of `{ controller, method, kind, rule, because }` with `pattern` and `location` where they apply; `rule` is `Default`, `Navigation`, `Attribute:ClientQuery`, `Attribute:ClientMutation`, `Config:Queries` or `Config:Mutations`. `--explain` finds an action also by the name an `operations` pattern gives it, the controller that serves it and the method (`--explain ItemsController.Search` for a `Search` that `ItemsController` has from a base class).
 
 What the report does not list is not read as one of these: a method without a route (conventional routing is not read) or that is not public, a class SignWeave does not read as a controller or a hub, a type no action or hub method reaches. The exit code is `0`, also when nothing matches, `1` for an error such as a missing project or a name collision, and `3` for a backend that cannot be read (`SW9xxx` errors, as for `generate`).
+
+### How much does a client have? (`inspect --summary`)
+
+A broad `include` pattern can put whole controllers into a client that never calls them. `signweave inspect --summary` extracts the backend as `generate` does, writes nothing, and says for each target how many operations and hubs its client has, with one line per controller ([ADR 0004](../adr/0004-filter-precedence.md#addendum-how-much-a-target-gets-409)):
+
+```bash
+# against the sample backend, with a config whose target web has exclude: ["SampleBackend.Ping.*"]
+signweave inspect --summary --project samples/SampleBackend/SampleBackend.csproj --config signweave.yaml
+```
+
+```text
+Target 'web' (typescript): 14 operations, 1 hub
+     5  SampleBackend.Files.FilesController
+     2  SampleBackend.Items.ItemsController
+     5  SampleBackend.Orders.OrdersController
+     2  SampleBackend.Restaurants.RestaurantsController
+
+Target 'admin' (dotnet): 20 operations, 1 hub
+     5  SampleBackend.Files.FilesController
+     2  SampleBackend.Items.ItemsController
+     5  SampleBackend.Orders.OrdersController
+     6  SampleBackend.Ping.PingController
+     2  SampleBackend.Restaurants.RestaurantsController
+```
+
+- **The numbers are those of the generated client.** They are counted in the model the client is generated from, after the filters and after everything that leaves an action out. An action that several controllers have from a base class counts once per controller. An action that streams its response counts too: its member has the URL only.
+- **A controller is named by its full name,** as `include` and `exclude` match it, and sorted by it. A renamed one also says its name in the client (`MyApp.OrdersController as Purchases`). A controller without an operation in the client is not listed; `--explain` says why.
+- **`--project`, `--target` and `--config`** are those of `--explain`, and so are the exit codes. Warnings are not reported.
+- **Not with `--explain`:** each is a report of its own, and both at once are a command line that cannot be read (exit code 2).
+
+With `--json`, the report is an object with one entry per target:
+
+```json
+{
+  "targets": [
+    {
+      "target": "web",
+      "adapter": "typescript",
+      "operations": 14,
+      "hubs": 1,
+      "controllers": [
+        { "controller": "SampleBackend.Files.FilesController", "operations": 5 }
+      ]
+    }
+  ]
+}
+```
+
+`operations` of a target is the sum over its `controllers`. A renamed controller also has `renamedTo`, its name in the client. The keys are stable.
 
 ## MSBuild (`SignWeave.Build`)
 

@@ -209,10 +209,36 @@ public sealed class CliParserTests
     }
 
     [Fact]
-    public void Inspect_Needs_Explain()
+    public void Inspect_Needs_A_Report()
         => Assert.Equal(
-            ["inspect needs --explain: signweave inspect --explain [<symbol>] --project <csproj>."],
+            ["inspect needs --explain or --summary: signweave inspect --explain [<symbol>] --project <csproj>, or signweave inspect --summary --project <csproj>."],
             CliParser.Parse(["inspect", "--project", "a.csproj"]).Errors);
+
+    [Theory]
+    [InlineData(new[] { "inspect", "--summary", "--project", "a.csproj" }, false)]
+    [InlineData(new[] { "inspect", "--project", "a.csproj", "--json", "--summary" }, true)]
+    public void Inspect_Takes_Summary_And_Json(string[] args, bool json)
+    {
+        // #409
+        var parsed = CliParser.Parse(args);
+
+        Assert.Empty(parsed.Errors);
+        Assert.True(parsed.Options.Summary);
+        Assert.False(parsed.Options.Explain);
+        Assert.Equal(json, parsed.Options.Json);
+    }
+
+    [Fact]
+    public void Inspect_Refuses_Summary_With_Explain()
+        => Assert.Equal(
+            ["--summary cannot be combined with --explain: each is a report of its own. Run inspect once per report."],
+            CliParser.Parse(["inspect", "--explain", "--summary", "--project", "a.csproj"]).Errors);
+
+    [Fact]
+    public void Generate_Refuses_Summary()
+        => Assert.Equal(
+            ["--summary applies to 'inspect': signweave inspect --summary --project <csproj>."],
+            CliParser.Parse(["generate", "--project", "a.csproj", "--summary"]).Errors);
 
     [Theory]
     [InlineData("--out", "dir")]

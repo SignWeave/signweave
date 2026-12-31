@@ -370,8 +370,12 @@ public static class SymbolExtractor
         // Fail before building the model if two emitted identifiers would clash for this target (#54).
         // A source of a referenced project can be left out with the target's exclude (#259).
         var assemblyOfSource = new Dictionary<string, IAssemblySymbol>(StringComparer.Ordinal);
+        var controllerNames = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var controller in discovery.Controllers)
+        {
             assemblyOfSource.TryAdd(controller.ToDisplayString(), controller.ContainingAssembly);
+            controllerNames.TryAdd(controller.ToDisplayString(), OperationClassifier.FullName(controller));
+        }
         foreach (var hub in discovery.Hubs)
             assemblyOfSource.TryAdd(hub.HubClass.ToDisplayString(), hub.HubClass.ContainingAssembly);
         foreach (var type in types)
@@ -410,6 +414,7 @@ public static class SymbolExtractor
         {
             // Types the model reads that the compilation cannot resolve (#260); a project load fails on them.
             Unresolved = ModelTypeScan.Find(compilation, discovery, registry.Symbols, ownedAssemblies),
+            ControllerNames = restBySource.Select(r => controllerNames[r.SourceName]).ToList(),
             Explanation = filter.Recorder?.Explain(
                 filter.TargetName, filter.Adapter, options.Config?.FindTarget(options.Target), model, restBySource, hubsBySource, discovery, warnings, compilation.Assembly, classifier),
         };
@@ -615,6 +620,12 @@ public sealed record ExtractionResult(Model Model, IReadOnlyList<SignWeaveDiagno
 {
     /// <summary>Why each considered symbol is in the client or not; only with <see cref="ExtractionOptions.Explain"/> (#83).</summary>
     public FilterExplanation? Explanation { get; init; }
+
+    /// <summary>
+    /// The full names of the controllers behind <see cref="Model.Rest"/>, in the same order, as the
+    /// filter patterns match them (#409). The model has only the names of their clients.
+    /// </summary>
+    internal IReadOnlyList<string> ControllerNames { get; init; } = [];
 
     /// <summary>The types the model reads that the compilation cannot resolve (#260).</summary>
     internal IReadOnlyList<UnresolvedModelType> Unresolved { get; init; } = [];

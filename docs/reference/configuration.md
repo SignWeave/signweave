@@ -122,6 +122,7 @@ targets:
 
 - **A pattern is matched against the full name of a type** (namespace and name). `*` stands for one part of the name between dots, `**` for any number of parts.
 - **`exclude` wins over `include`.** An empty `include` list allows everything.
+- **To see what a broad pattern lets in,** run `signweave inspect --summary`: it lists the controllers of each target with their number of operations ([CLI](cli-and-msbuild.md#how-much-does-a-client-have-inspect---summary)).
 - **`[ClientInclude]`, `[ClientExclude]` and `[ClientRename]`** come from the `SignWeave.Attributes` package, which the backend references. Each takes an optional `Targets` list.
 - **`SignWeave.Attributes` may be older than the tool.** The attributes are read by their full name (`SignWeave.ClientExcludeAttribute`), whatever version of the package declares them. A difference between the two versions alone is no fault, so no warning compares them. Only an attribute that a later version added needs that version of the package.
 

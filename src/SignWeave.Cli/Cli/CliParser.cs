@@ -12,8 +12,8 @@ internal static class CliParser
         "--out", "--warnings-as-errors", "--warnings-baseline", "--update-warnings-baseline", "--check",
     };
 
-    /// <summary>The flags only <c>inspect</c> takes (#83).</summary>
-    private static readonly HashSet<string> InspectOnly = new(StringComparer.Ordinal) { "--explain", "--json" };
+    /// <summary>The flags only <c>inspect</c> takes (#83, #409).</summary>
+    private static readonly HashSet<string> InspectOnly = new(StringComparer.Ordinal) { "--explain", "--summary", "--json" };
 
     public static ParsedCli Parse(string[] args)
     {
@@ -48,6 +48,7 @@ internal static class CliParser
         var check = false;
         var explain = false;
         string? explainFilter = null;
+        var summary = false;
         var json = false;
 
         for (var i = 1; i < args.Length; i++)
@@ -61,7 +62,7 @@ internal static class CliParser
             }
             if (command == "generate" && InspectOnly.Contains(args[i]))
             {
-                errors.Add($"{args[i]} applies to 'inspect': signweave inspect --explain [<symbol>] --project <csproj>.");
+                errors.Add($"{args[i]} applies to 'inspect': signweave inspect {(args[i] == "--summary" ? "--summary" : "--explain [<symbol>]")} --project <csproj>.");
                 continue;
             }
 
@@ -127,6 +128,9 @@ internal static class CliParser
                     if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
                         explainFilter = args[++i];
                     break;
+                case "--summary":
+                    summary = true;
+                    break;
                 case "--json":
                     json = true;
                     break;
@@ -142,8 +146,10 @@ internal static class CliParser
             errors.Add("--update-warnings-baseline requires --warnings-baseline <file>.");
         if (check && updateWarningsBaseline)
             errors.Add(CheckWithUpdateBaseline);
-        if (command == "inspect" && !explain)
-            errors.Add("inspect needs --explain: signweave inspect --explain [<symbol>] --project <csproj>.");
+        if (command == "inspect" && !explain && !summary)
+            errors.Add("inspect needs --explain or --summary: signweave inspect --explain [<symbol>] --project <csproj>, or signweave inspect --summary --project <csproj>.");
+        if (explain && summary)
+            errors.Add("--summary cannot be combined with --explain: each is a report of its own. Run inspect once per report.");
 
         return new ParsedCli(
             new CliOptions
@@ -159,6 +165,7 @@ internal static class CliParser
                 Check = check,
                 Explain = explain,
                 ExplainFilter = explainFilter,
+                Summary = summary,
                 Json = json,
             },
             errors);

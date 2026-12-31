@@ -9,9 +9,13 @@ using SignWeave.Roslyn.Extraction;
 namespace SignWeave.Cli.Commands;
 
 /// <summary>
-/// <c>signweave inspect --explain [&lt;symbol&gt;]</c> (#83, ADR 0004 addendum): for each target,
-/// why every type, controller, action, hub, hub method and event that the extraction considered
-/// is in the client or not. It writes nothing and gates nothing; generation is untouched.
+/// The reports of <c>signweave inspect</c>, each for every target (ADR 0004, addenda). They write
+/// nothing and gate nothing; generation is untouched.
+/// <list type="bullet">
+/// <item><c>--explain [&lt;symbol&gt;]</c> (#83): why every type, controller, action, hub, hub
+/// method and event that the extraction considered is in the client or not.</item>
+/// <item><c>--summary</c> (#409): how many operations and hubs the client has, by controller.</item>
+/// </list>
 /// </summary>
 internal static class InspectCommand
 {
@@ -51,8 +55,19 @@ internal static class InspectCommand
                 SourceProjectName = Path.GetFileNameWithoutExtension(options.Project),
                 Target = target,
                 Config = config,
-                Explain = true,
+                Explain = !options.Summary,
             }).ToList());
+
+            if (options.Summary)
+            {
+                var summaries = targets.Zip(extractions, (target, extraction) => TargetSummary.Of(
+                    target, config?.FindTarget(target)?.ResolvedAdapter ?? target, extraction.Model, extraction.ControllerNames)).ToList();
+                if (options.Json)
+                    WriteJson(summaries, stdout);
+                else
+                    WriteText(summaries, stdout);
+                return 0;
+            }
 
             var explanations = extractions.Select(e => Narrowed(e.Explanation!, options.ExplainFilter)).ToList();
             if (options.Json)
@@ -143,6 +158,23 @@ internal static class InspectCommand
         }
     }
 
+    private static void WriteText(IReadOnlyList<TargetSummary> summaries, TextWriter stdout)
+    {
+        var first = true;
+        foreach (var summary in summaries)
+        {
+            if (!first)
+                stdout.WriteLine();
+            first = false;
+
+            stdout.WriteLine(
+                $"Target '{summary.Target}' ({summary.Adapter}): {summary.Operations} {(summary.Operations == 1 ? "operation" : "operations")}, "
+                + $"{summary.Hubs} {(summary.Hubs == 1 ? "hub" : "hubs")}");
+            foreach (var controller in summary.Controllers)
+                stdout.WriteLine($"{controller.Operations,6}  {controller.Controller}{(controller.RenamedTo is null ? "" : $" as {controller.RenamedTo}")}");
+        }
+    }
+
     private static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -151,6 +183,6 @@ internal static class InspectCommand
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    private static void WriteJson(IReadOnlyList<FilterExplanation> explanations, TextWriter stdout)
-        => stdout.WriteLine(JsonSerializer.Serialize(new { targets = explanations }, Json).Replace("\r\n", "\n", StringComparison.Ordinal));
+    private static void WriteJson<T>(IReadOnlyList<T> targets, TextWriter stdout)
+        => stdout.WriteLine(JsonSerializer.Serialize(new { targets }, Json).Replace("\r\n", "\n", StringComparison.Ordinal));
 }

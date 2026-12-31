@@ -11,6 +11,9 @@ internal sealed record CliOptions
     /// <summary>What <c>--explain</c> is narrowed to: a part of a symbol's full name, or a pattern with <c>*</c>. Null: everything.</summary>
     public string? ExplainFilter { get; init; }
 
+    /// <summary><c>inspect --summary</c>: count each target's operations, by controller, and its hubs (#409).</summary>
+    public bool Summary { get; init; }
+
     /// <summary><c>inspect --json</c>: the report as JSON instead of text.</summary>
     public bool Json { get; init; }
 

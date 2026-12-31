@@ -407,7 +407,8 @@ internal sealed class OperationClassifier
     private static bool Has(IMethodSymbol method, string attribute)
         => method.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == attribute);
 
-    private static string FullName(INamedTypeSymbol type) => type.ToDisplayString(FilterFormat);
+    /// <summary>The full name of a type as the patterns of <c>signweave.yaml</c> match it.</summary>
+    internal static string FullName(INamedTypeSymbol type) => type.ToDisplayString(FilterFormat);
 
     private static IEnumerable<INamedTypeSymbol> Types(INamespaceSymbol @namespace)
         => @namespace.GetTypeMembers().SelectMany(WithNested).Concat(@namespace.GetNamespaceMembers().SelectMany(Types));

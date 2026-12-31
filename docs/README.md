@@ -41,7 +41,7 @@ Each guide is about one task, for every target it applies to. Their code example
 Running SignWeave:
 
 - **[Configuration](reference/configuration.md):** every key of `signweave.yaml`, targets, filters, name collisions, target options.
-- **[CLI and MSBuild](reference/cli-and-msbuild.md):** getting the packages, `signweave generate` and its flags, `signweave inspect --explain`, `SignWeave.Build` and its `dotnet new` template, `--check`.
+- **[CLI and MSBuild](reference/cli-and-msbuild.md):** getting the packages, `signweave generate` and its flags, `signweave inspect --explain` and `--summary`, `SignWeave.Build` and its `dotnet new` template, `--check`.
 - **[Diagnostics](diagnostics.md):** every warning code, and the warnings baseline.
 - **[Generated output](reference/generated-output.md):** the files per adapter, and how stale files are removed.
 - **[Troubleshooting](reference/troubleshooting.md)**
