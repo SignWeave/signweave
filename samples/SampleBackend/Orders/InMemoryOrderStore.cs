@@ -79,6 +79,10 @@ public sealed class InMemoryOrderStore : IOrderStore
     {
         while (_orders.TryGetValue(id, out var current))
         {
+            // A cancelled order stays cancelled, whatever step the simulator had planned for it.
+            if (current.Status == OrderStatus.Cancelled && newStatus != OrderStatus.Cancelled)
+                return Task.FromResult<Order?>(null);
+
             var deliveredAt = newStatus == OrderStatus.Delivered ? _clock.GetUtcNow() : current.DeliveredAt;
             var updated = current with { Status = newStatus, DeliveredAt = deliveredAt };
             if (_orders.TryUpdate(id, updated, current))

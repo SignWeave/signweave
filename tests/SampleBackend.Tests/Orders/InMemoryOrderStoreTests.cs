@@ -105,4 +105,18 @@ public sealed class InMemoryOrderStoreTests
         Assert.Equal(OrderStatus.Delivered, updated!.Status);
         Assert.NotNull(updated.DeliveredAt);
     }
+
+    [Fact]
+    public async Task UpdateStatusAsync_Leaves_A_Cancelled_Order_Cancelled()
+    {
+        var store = CreateStore(out _);
+        var placed = await store.PlaceAsync(new PlaceOrderRequest(RestaurantId, [new OrderItemDraft(PizzaId, 1)], SomeAddress, new CashPayment()), CancellationToken.None);
+        await store.UpdateStatusAsync(placed.Id, OrderStatus.Cancelled, CancellationToken.None);
+
+        // The next step of the simulator, which remembers the order as placed.
+        Assert.Null(await store.UpdateStatusAsync(placed.Id, OrderStatus.Accepted, CancellationToken.None));
+
+        Assert.Equal(OrderStatus.Cancelled, (await store.GetAsync(placed.Id, CancellationToken.None))!.Status);
+        Assert.Equal(OrderStatus.Cancelled, (await store.UpdateStatusAsync(placed.Id, OrderStatus.Cancelled, CancellationToken.None))!.Status);
+    }
 }
