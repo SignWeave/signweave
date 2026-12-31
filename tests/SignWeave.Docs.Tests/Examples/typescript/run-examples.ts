@@ -312,6 +312,50 @@ async function main(): Promise<void> {
                 expect(arm.status === (next ? 200 : 401), `${what}: ${arm.status}`);
             }
         }
+
+        // #423: one client that ends the session. Signed in again while a request with the old token is on its way.
+        {
+            const signedInAgain = gate();
+            const { store } = prepared(session("a0"), async () => {
+                await signedInAgain.opened;
+                return refused();
+            });
+            const ends: string[] = [];
+            const late = createNotebookClients("", store, ({ action }) => ends.push(action)).notes.list({});
+            while (sent.length === 0) await Promise.resolve();
+            store.current = session("b0");
+            signedInAgain.open();
+            const arm = await late;
+            expect(arm.status === 401 && arm.handled === undefined, `one client, a late 401 is the caller's: ${arm.status}, handled ${arm.handled}`);
+            expect(store.current?.accessToken === "b0" && ends.length === 0, `one client, a late 401 leaves the new session: ${store.current?.accessToken}, ended ${ends.join()}`);
+        }
+
+        // #423: the same for the two examples that renew the session in onUnauthorized itself.
+        for (const [name, listOf] of [
+            ["bearer", (store: SessionStore) => createAuthenticatedClients("", store).notes.list({})],
+            ["entry point", (store: SessionStore) => createClient("", store).rest.notes.list({})],
+        ] as const) {
+            for (const next of [undefined, session("b0")]) {
+                for (const renewed of [Response.json(session("a1")), refused()]) {
+                    const renewing = gate();
+                    const changed = gate();
+                    const { store } = prepared(session("a0"), async (path, token) => {
+                        if (path !== "/session/refresh") return token === "b0" ? Response.json({}) : refused();
+                        renewing.open();
+                        await changed.opened;
+                        return renewed;
+                    });
+                    const listing = listOf(store);
+                    await renewing.opened;
+                    store.current = next;
+                    changed.open();
+                    const arm = await listing;
+                    const what = `${name}, signed ${next ? "in again" : "out"} during a renewal (${renewed.status})`;
+                    expect(store.current?.accessToken === next?.accessToken, `${what}: ${store.current?.accessToken}`);
+                    expect(arm.status === (next ? 200 : 401), `${what}: ${arm.status}`);
+                }
+            }
+        }
         globalThis.fetch = passing;
     }
 

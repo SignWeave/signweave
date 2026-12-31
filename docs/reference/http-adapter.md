@@ -22,6 +22,8 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
             if (request.headers?.["Authorization"] !== `Bearer ${current.accessToken}`) return true;
             // session.refresh is anonymous, so its own 401 does not call this function again.
             const renewed = await session.refresh({ refreshToken: current.refreshToken });
+            // Signed out, or in again, meanwhile: the answer is about a session that is gone.
+            if (store.current?.accessToken !== current.accessToken) return store.current !== undefined;
             if (renewed.unexpected || renewed.status !== 200) return false;    // the session is over: the caller gets the 401
             store.current = renewed.body;
             return true;                                                        // the request is sent once more
@@ -278,7 +280,9 @@ export function createNotebookClients(baseUrl: string, store: SessionStore, sess
         headers: () => (store.current ? { Authorization: `Bearer ${store.current.accessToken}` } : {}),
         // Not called for an anonymous operation: a wrong password is the 401 arm of session.open.
         // Here a 401 means that the session has ended.
-        onUnauthorized: ({ operation }) => {
+        onUnauthorized: ({ request, operation }) => {
+            // Signed in again since this request was sent: its 401 is not about the session there is now.
+            if (store.current && request.headers?.["Authorization"] !== `Bearer ${store.current.accessToken}`) return false;
             store.current = undefined;
             sessionEnded(operation);        // e.g. "notes.list": go to the sign-in page
             return handled;                 // the caller gets the 401 arm, with handled: true

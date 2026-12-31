@@ -29,6 +29,8 @@ export function createClient(baseUrl: string, store: SessionStore): NotebookClie
             if (current === undefined) return false;
             if (request.headers?.["Authorization"] !== `Bearer ${current.accessToken}`) return true;   // renewed meanwhile
             const renewed = await client.rest.session.refresh({ refreshToken: current.refreshToken });
+            // Signed out, or in again, meanwhile: the answer is about a session that is gone.
+            if (store.current?.accessToken !== current.accessToken) return store.current !== undefined;
             if (renewed.unexpected || renewed.status !== 200) return false;    // the session is over
             store.current = renewed.body;
             return true;                                                        // the request is sent once more

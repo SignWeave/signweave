@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Config: an alias before its anchor in `signweave.yaml` is an error with its line and column (#426). As a key of a mapping (`*late : x`) it ended the process with a stack overflow, and in a build the MSBuild process with it. The error also names the usual cause, a pattern such as `*Controller` without quotes.
+- Documentation: the examples that renew a session with a refresh token drop the answer when the user has signed out, or in again, meanwhile (#423, [Send a token](docs/guides/authentication.md)). They saved it, so the session was back after the sign-out. The examples that end the session on a 401 leave a newer session alone, when the 401 belongs to a request from before the sign-in. Check your own `onUnauthorized` or renewal if you copied one of them.
 
 ## [1.0.0-beta.3] - 2026-12-31
 

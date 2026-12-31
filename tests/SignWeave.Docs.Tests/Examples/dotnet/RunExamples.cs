@@ -66,6 +66,7 @@ public static class RunExamples
             (await http.PostAsync(new Uri(backend, "test/expire-tokens"), null)).EnsureSuccessStatusCode();
         Expect(await Responses.ListWithTimeoutAsync(client, TimeSpan.FromSeconds(10)) is NotesListResult.Unauthorized, "an expired token is the 401 arm");
         Expect(await AuthAndHubs.ListNotesAsync(client, store) is NotesListResult.Ok { Value.Total: 1 }, "a call after the session was renewed");
+        await RenewalAfterSignOutAsync();
 
         // Files.
         var folder = Directory.CreateTempSubdirectory("signweave-docs-").FullName;
@@ -137,6 +138,58 @@ public static class RunExamples
         await ShutDownAsync(backend, store);
 
         return "ALL EXAMPLES RAN";
+    }
+
+    /// <summary>The user signs out, or in again, while the renewal is on its way (#423).</summary>
+    private static async Task RenewalAfterSignOutAsync()
+    {
+        foreach (var next in new[] { null, new Session("b0", "refresh-b0") })
+        {
+            foreach (var renewed in new[] { true, false })
+            {
+                var store = new SessionStore { Current = new Session("a0", "refresh-a0") };
+                await using var client = new NotebookClient(new NotebookClientOptions
+                {
+                    BaseAddress = new Uri("http://localhost/"),
+                    AccessTokenProvider = _ => Task.FromResult(store.Current?.AccessToken),
+                    HttpMessageHandler = () => new RenewalHandler(renewed, () => store.Current = next),
+                });
+                var result = await AuthAndHubs.ListNotesAsync(client, store);
+                var what = $"signed {(next is null ? "out" : "in again")} during a renewal ({renewed})";
+                Expect(store.Current == next, $"{what}: {store.Current?.AccessToken}");
+                Expect(next is null ? result is NotesListResult.Unauthorized : result is NotesListResult.Ok, $"{what}: {result.GetType().Name}");
+            }
+        }
+
+        // Another call renews the session before the 401 arrives: no second renewal.
+        var shared = new SessionStore { Current = new Session("a0", "refresh-a0") };
+        var renewals = 0;
+        await using var second = new NotebookClient(new NotebookClientOptions
+        {
+            BaseAddress = new Uri("http://localhost/"),
+            AccessTokenProvider = _ => Task.FromResult(shared.Current?.AccessToken),
+            HttpMessageHandler = () => new RenewalHandler(true, () => renewals++, () => shared.Current = new Session("b0", "refresh-b0")),
+        });
+        Expect(await AuthAndHubs.ListNotesAsync(second, shared) is NotesListResult.Ok && renewals == 0, $"renewed by another call: {renewals} renewals");
+    }
+
+    /// <summary>A backend that accepts the token b0 only. The session can change while it answers.</summary>
+    private sealed class RenewalHandler(bool renewed, Action duringRenewal, Action? duringCall = null) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var isRenewal = request.RequestUri!.AbsolutePath == "/session/refresh";
+            if (isRenewal)
+                duringRenewal();
+            else
+                duringCall?.Invoke();
+            var body = isRenewal
+                ? renewed ? """{"accessToken":"a1","refreshToken":"refresh-a1"}""" : null
+                : request.Headers.Authorization?.Parameter == "b0" ? """{"items":[],"total":0}""" : null;
+            return Task.FromResult(body is null
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized)
+                : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") });
+        }
     }
 
     /// <summary>The end of a client within a time limit, for what the guide says about it.</summary>

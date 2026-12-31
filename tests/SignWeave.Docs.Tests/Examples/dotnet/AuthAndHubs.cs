@@ -65,15 +65,24 @@ public static class AuthAndHubs
     public static async Task<NotesListResult> ListNotesAsync(INotebookClient client, SessionStore store)
     {
         var everything = new NoteFilter();
+        var sent = store.Current;
         var result = await client.Rest.Notes.ListAsync(everything);
-        if (result is not NotesListResult.Unauthorized || store.Current is not { } expired)
+        if (result is not NotesListResult.Unauthorized || sent is null)
             return result;
 
-        // The token is no longer accepted: renew the session and call once more.
-        if (await client.Rest.Session.RefreshAsync(new RefreshRequest(expired.RefreshToken)) is not SessionRefreshResult.Ok renewed)
-            return result;                                       // the session is over
-        store.Current = renewed.Value;
-        return await client.Rest.Notes.ListAsync(everything);
+        // The token is no longer accepted: renew the session, unless another call has done it.
+        if (store.Current?.AccessToken == sent.AccessToken)
+        {
+            var renewed = await client.Rest.Session.RefreshAsync(new RefreshRequest(sent.RefreshToken));
+            // Signed out, or in again, meanwhile: the answer is about a session that is gone.
+            if (store.Current?.AccessToken == sent.AccessToken)
+            {
+                if (renewed is not SessionRefreshResult.Ok ok)
+                    return result;                               // the session is over
+                store.Current = ok.Value;
+            }
+        }
+        return store.Current is null ? result : await client.Rest.Notes.ListAsync(everything);
     }
     // docs:end refresh
 

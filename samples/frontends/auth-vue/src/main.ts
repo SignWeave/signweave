@@ -19,7 +19,10 @@ app.use(SampleAuthBackendClientPlugin, createSampleAuthBackendClient({
     // A 401 of an operation that requires authorization: the session has ended, as this backend
     // cannot renew a token. Not called for the anonymous sign-in, whose 401 is a wrong password
     // that pages/Login.vue shows.
-    onUnauthorized: () => {
+    onUnauthorized: ({ request }) => {
+        // Signed in again since this request was sent: its 401 is not about the session there is now.
+        const token = useAuthStore(pinia).getToken();
+        if (token && request.headers?.["Authorization"] !== `Bearer ${token}`) return false;
         useAuthStore(pinia).clear();
         void router.push("/login");
         return handled;                     // the caller gets the 401 arm with handled: true, and shows nothing

@@ -53,6 +53,8 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
             if (request.headers?.["Authorization"] !== `Bearer ${current.accessToken}`) return true;
             // session.refresh is anonymous, so its own 401 does not call this function again.
             const renewed = await session.refresh({ refreshToken: current.refreshToken });
+            // Signed out, or in again, meanwhile: the answer is about a session that is gone.
+            if (store.current?.accessToken !== current.accessToken) return store.current !== undefined;
             if (renewed.unexpected || renewed.status !== 200) return false;    // the session is over: the caller gets the 401
             store.current = renewed.body;
             return true;                                                        // the request is sent once more
@@ -67,6 +69,7 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
 - **One adapter for every client.** A request says which operation it belongs to, and `onUnauthorized` is not called for an anonymous one: a wrong password on `session.open` is the 401 arm of the result, and the 401 of `session.refresh` is its own, so renewing through the same client calls nothing from inside itself ([Anonymous operations](../reference/http-adapter.md#anonymous-operations)).
 - **Authorization without attributes that SignWeave cannot read** (a fallback policy built in a variable, a filter from a method: warning `SW2009`) counts as authorization of unknown content: the operations it guards are not anonymous, so `onUnauthorized` is called for their 401, and the sign-in still needs `[AllowAnonymous]`, as the server does. Set `responses.fallbackAuthorization` or `responses.controllerAuthorization` to say what it requires ([Authorization without an attribute](../reference/responses.md#authorization-without-an-attribute)).
 - **The context of the 401.** `onUnauthorized` gets the request as it was sent, the 401 and the operation. The example compares the token that went out with the current one: when another tab or another call has renewed the session meanwhile, it sends the request once more without renewing again.
+- **A renewal must not bring back a session that is gone.** The user can sign out, or sign in again, while the renewal is on its way. So the example looks at the store before it saves the answer: if the session it renewed is no longer there, the answer is dropped. Without that check the store would have a valid token again after the sign-out. After a new sign-in the request is sent once more with the new session, also a request that writes. Where another user can sign in without the page loading again, keep the user in the store as well and return `false` when it is another one.
 - **One renewal, however many requests failed.** Requests that are answered with 401 while `onUnauthorized` runs wait for that call. When it resolves to `true`, each of them is sent once more, with the headers asked again.
 - **`false` hands the 401 to the caller,** as the 401 arm of the result. Return it when the session is over. Throw only for what the caller should see as a failure.
 - **`handled` hands it on marked as handled:** `handled` is a constant of the entry point (and of `runtime/http-adapter.ts`), the string `"handled"`. The caller gets the same 401 arm, with `handled: true`, and `ok()` throws an `ApiError` for which `isHandled(error)` is `true`. Return it where the hook has ended the session and gone to the sign-in page itself, so that the pages show no error for it, also not for the late 401s of requests that were on their way: the outcome is theirs as well ([Handled responses](../reference/http-adapter.md#handled-responses)).
@@ -83,7 +86,9 @@ export function createNotebookClients(baseUrl: string, store: SessionStore, sess
         headers: () => (store.current ? { Authorization: `Bearer ${store.current.accessToken}` } : {}),
         // Not called for an anonymous operation: a wrong password is the 401 arm of session.open.
         // Here a 401 means that the session has ended.
-        onUnauthorized: ({ operation }) => {
+        onUnauthorized: ({ request, operation }) => {
+            // Signed in again since this request was sent: its 401 is not about the session there is now.
+            if (store.current && request.headers?.["Authorization"] !== `Bearer ${store.current.accessToken}`) return false;
             store.current = undefined;
             sessionEnded(operation);        // e.g. "notes.list": go to the sign-in page
             return handled;                 // the caller gets the 401 arm, with handled: true
@@ -202,6 +207,8 @@ export function createClient(baseUrl: string, store: SessionStore): NotebookClie
             if (current === undefined) return false;
             if (request.headers?.["Authorization"] !== `Bearer ${current.accessToken}`) return true;   // renewed meanwhile
             const renewed = await client.rest.session.refresh({ refreshToken: current.refreshToken });
+            // Signed out, or in again, meanwhile: the answer is about a session that is gone.
+            if (store.current?.accessToken !== current.accessToken) return store.current !== undefined;
             if (renewed.unexpected || renewed.status !== 200) return false;    // the session is over
             store.current = renewed.body;
             return true;                                                        // the request is sent once more
@@ -229,7 +236,10 @@ app.use(SampleAuthBackendClientPlugin, createSampleAuthBackendClient({
     // A 401 of an operation that requires authorization: the session has ended, as this backend
     // cannot renew a token. Not called for the anonymous sign-in, whose 401 is a wrong password
     // that pages/Login.vue shows.
-    onUnauthorized: () => {
+    onUnauthorized: ({ request }) => {
+        // Signed in again since this request was sent: its 401 is not about the session there is now.
+        const token = useAuthStore(pinia).getToken();
+        if (token && request.headers?.["Authorization"] !== `Bearer ${token}`) return false;
         useAuthStore(pinia).clear();
         void router.push("/login");
         return handled;                     // the caller gets the 401 arm with handled: true, and shows nothing
@@ -333,17 +343,28 @@ The .NET client has no counterpart to `onUnauthorized`: a 401 is an arm of the r
 public static async Task<NotesListResult> ListNotesAsync(INotebookClient client, SessionStore store)
 {
     var everything = new NoteFilter();
+    var sent = store.Current;
     var result = await client.Rest.Notes.ListAsync(everything);
-    if (result is not NotesListResult.Unauthorized || store.Current is not { } expired)
+    if (result is not NotesListResult.Unauthorized || sent is null)
         return result;
 
-    // The token is no longer accepted: renew the session and call once more.
-    if (await client.Rest.Session.RefreshAsync(new RefreshRequest(expired.RefreshToken)) is not SessionRefreshResult.Ok renewed)
-        return result;                                       // the session is over
-    store.Current = renewed.Value;
-    return await client.Rest.Notes.ListAsync(everything);
+    // The token is no longer accepted: renew the session, unless another call has done it.
+    if (store.Current?.AccessToken == sent.AccessToken)
+    {
+        var renewed = await client.Rest.Session.RefreshAsync(new RefreshRequest(sent.RefreshToken));
+        // Signed out, or in again, meanwhile: the answer is about a session that is gone.
+        if (store.Current?.AccessToken == sent.AccessToken)
+        {
+            if (renewed is not SessionRefreshResult.Ok ok)
+                return result;                               // the session is over
+            store.Current = ok.Value;
+        }
+    }
+    return store.Current is null ? result : await client.Rest.Notes.ListAsync(everything);
 }
 ```
+
+The example renews once per call. Where several calls run at the same time and a refresh token can be used only once, let them share one renewal: the second one would be refused, and its caller would get the 401.
 
 A hub with `[Authorize]` refuses a connection without a valid token: `StartAsync`, or the first call, throws an `HttpRequestException` whose `StatusCode` is 401 (or 403); a network error has none. A call the user may not make throws a `HubException`, and the connection stays open. A hub connection reads its token when it connects. After the token changed, `RestartAsync()` connects again with the new one ([Subscribe to a hub](hubs.md#net)).
 
