@@ -14,7 +14,7 @@ namespace SignWeave.Generators.DotNet.Tests;
 /// subscribes to the process-global <c>TaskScheduler.UnobservedTaskException</c> event to assert
 /// that no in-flight task fault escapes unobserved. A test running at the same time could have
 /// its own unobserved exception captured by that handler and fail this test spuriously
-/// (Copilot review, PR #23).
+/// (#23).
 /// </item>
 /// <item>
 /// The tests that wait a fixed time for a hub event that is expected to arrive

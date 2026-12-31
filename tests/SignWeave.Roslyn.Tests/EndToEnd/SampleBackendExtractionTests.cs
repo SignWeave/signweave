@@ -5,11 +5,10 @@ using SignWeave.Roslyn.Tests.Fixtures;
 namespace SignWeave.Roslyn.Tests.EndToEnd;
 
 /// <summary>
-/// Phase 1a milestone test: extract an IR Model from the SampleBackend project
-/// and assert the result reflects the SampleBackend's actual REST + SignalR
-/// surface. Per the spec, the SampleBackend exercises every Phase-1 happy-path
-/// pitfall (#2 polymorphism, #3 enum casing, #5 nullable semantics, #8
-/// SignalR-only types).
+/// Extracts an IR Model from the SampleBackend project and asserts that the
+/// result reflects the SampleBackend's actual REST + SignalR surface. The
+/// SampleBackend has these cases of docs/pitfall-reference.md: polymorphism,
+/// enum casing, nullable semantics and SignalR-only types.
 /// </summary>
 public sealed class SampleBackendExtractionTests
 {

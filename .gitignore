@@ -48,7 +48,7 @@ artifacts/
 .DS_Store
 Thumbs.db
 
-# Local Claude Code worktrees
+# Local git worktrees
 .worktrees/
 
 # ASP.NET launch profiles (user-local) — except for sample projects, which

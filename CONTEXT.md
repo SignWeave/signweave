@@ -46,7 +46,7 @@ _Avoid_: relative segment, traversal
 
 **Query object**:
 An operation parameter that is an object the action binds from the query with `[FromQuery]`. It is one parameter of the client method and is sent member by member.
-_Avoid_: complex query parameter, query DTO, filter object (that is one application's use of it)
+_Avoid_: complex query parameter, query DTO, filter object (that is one use of it)
 
 **Query member**:
 One member of a query object that a client sends: a value, a collection of values, or a nested object with members of its own.
@@ -234,7 +234,7 @@ _Avoid_: login requirement
 
 **Authorization requirement**:
 A demand beyond being authenticated: a policy, a role set, or a custom authorize attribute. Failing it yields 403.
-_Avoid_: permission, capability (those are one application's kinds of requirement)
+_Avoid_: permission, capability (an application's own kinds of requirement)
 
 **Effective authorization**:
 The combined authentication and authorization requirements that apply to one operation, gathered from the action, its controller and the controller's base classes, where anonymous access overrides everything.

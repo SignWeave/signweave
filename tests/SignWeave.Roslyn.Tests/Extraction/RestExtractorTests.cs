@@ -317,7 +317,7 @@ public sealed class RestExtractorTests
         Assert.Equal(2, ok.BodyTypes.Count);
     }
 
-    // P1b — StatusCodeHttpResult drop
+    // StatusCodeHttpResult is dropped
 
     [Fact]
     public void StatusCodeHttpResult_In_Union_Is_Dropped_Not_Status_0()
@@ -349,7 +349,7 @@ public sealed class RestExtractorTests
         Assert.DoesNotContain(op.Responses, r => r.StatusCode <= 0);
     }
 
-    // P0b — [controller] token resolution
+    // [controller] token resolution
     [Fact]
     public void Controller_Token_Resolved_LowercaseUrls_False()
     {
@@ -389,7 +389,7 @@ public sealed class RestExtractorTests
     [Fact]
     public void Route_Param_Placeholder_CamelCase_Preserved_When_LowercaseUrls_True()
     {
-        // {accountId} must never be lowercased to {accountid}, even when LowercaseUrls=true.
+        // {orderId} must never be lowercased to {orderid}, even when LowercaseUrls=true.
         var resource = ExtractFirst("""
             using Microsoft.AspNetCore.Mvc;
             namespace Test;
@@ -397,17 +397,17 @@ public sealed class RestExtractorTests
             [Route("api/[controller]")]
             public sealed class OrderHistoryController : ControllerBase
             {
-                [HttpGet("{accountId:guid}")]
-                public ActionResult<int> Get(System.Guid accountId) => 0;
+                [HttpGet("{orderId:guid}")]
+                public ActionResult<int> Get(System.Guid orderId) => 0;
             }
             """, lowercaseUrls: true);
 
         var op = Assert.Single(resource.Operations);
         // The route param name must remain camelCase.
-        Assert.Contains("{accountId", op.Path);
+        Assert.Contains("{orderId", op.Path);
     }
 
-    // P1b — ValidationProblem maps to 400 (class name in ASP.NET Core 8+; earlier versions used ValidationProblemHttpResult)
+    // ValidationProblem maps to 400 (class name in ASP.NET Core 8+; earlier versions used ValidationProblemHttpResult)
 
     [Fact]
     public void ValidationProblemHttpResult_MapsTo400()
@@ -436,7 +436,7 @@ public sealed class RestExtractorTests
         Assert.Equal(400, badResponse.StatusCode);
     }
 
-    // P1b — ProblemHttpResult is dropped (dynamic status code, cannot be statically mapped)
+    // ProblemHttpResult is dropped (dynamic status code, cannot be statically mapped)
 
     [Fact]
     public void ProblemHttpResult_IsDropped()
@@ -466,7 +466,7 @@ public sealed class RestExtractorTests
         Assert.DoesNotContain(op.Responses, r => r.StatusCode == 400);
     }
 
-    // Method-level filter attributes — per-action scoping (co-dev fix).
+    // Method-level filter attributes — per-action scoping.
     // A [ClientExclude] on a single controller ACTION must omit only that action for the
     // targeted target, while the sibling action AND the class stay included; a different
     // target keeps the excluded action.

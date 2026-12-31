@@ -5,9 +5,9 @@ using Xunit;
 namespace SignWeave.Cli.Tests.EndToEnd;
 
 /// <summary>
-/// Phase 1c milestone: invoke GenerateCommand against the real SampleBackend
-/// csproj via MSBuildWorkspace and assert the four expected files land on
-/// disk with the expected content shapes.
+/// Runs GenerateCommand against the real SampleBackend
+/// csproj via MSBuildWorkspace and asserts that the expected files land on
+/// disk with the expected content.
 /// </summary>
 public sealed class GenerateAgainstSampleBackendTests : IDisposable
 {
@@ -60,7 +60,7 @@ public sealed class GenerateAgainstSampleBackendTests : IDisposable
 
         // Sanity-check the schema content.
         var schema = await File.ReadAllTextAsync(Path.Combine(_outputDir, "schema.ts"));
-        // P0a: cross-project DTO from SampleBackend.Models must appear in the generated schema.
+        // The DTO of another project, SampleBackend.Models, must appear in the generated schema.
         Assert.Contains("CrossProjectPing", schema);
         Assert.Contains("export type PaymentMethod =", schema);
         Assert.Contains("({ type: \"card\" } & CardPayment)", schema);

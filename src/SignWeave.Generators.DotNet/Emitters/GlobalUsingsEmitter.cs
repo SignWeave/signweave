@@ -10,12 +10,11 @@ namespace SignWeave.Generators.DotNet.Emitters;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Per DESIGN.md §8.5 and §6.6, <c>DateOnly</c>/<c>TimeOnly</c> properties
-/// map to their closest netstandard2.0-compatible in-memory type rather than
-/// being polyfilled. Aliasing via <c>global using</c> keeps the generated
-/// contracts source single-file (no per-target duplication) and avoids needing
-/// preprocessor directives inside record positional parameter lists, which C#
-/// does not support.
+/// <c>DateOnly</c>/<c>TimeOnly</c> properties map to their closest
+/// netstandard2.0-compatible in-memory type rather than being polyfilled.
+/// Aliasing via <c>global using</c> keeps the generated contracts source
+/// single-file (no per-target duplication) and avoids needing preprocessor
+/// directives inside record positional parameter lists, which C# does not support.
 /// </para>
 /// <para>
 /// Wire-format caveat: the consumer's <c>JsonSerializerOptions</c> must format

@@ -6,8 +6,8 @@ using SignWeave.Roslyn.Tests.Fixtures;
 namespace SignWeave.Roslyn.Tests.EndToEnd;
 
 /// <summary>
-/// Phase 3 milestone: extract SampleBackend with a signweave.yaml-equivalent
-/// config that excludes the tracking namespace, confirm that the Hub and
+/// Extracts SampleBackend with a signweave.yaml-equivalent config that
+/// excludes the tracking namespace, and confirms that the Hub and
 /// DriverLocation disappear from the Model while REST stays intact.
 /// </summary>
 public sealed class SampleBackendWithFilterTests

@@ -27,7 +27,7 @@ An explicit `signweave.yaml` `serialization.*` override wins over detection and 
 - Generated clients are wire-correct by default against conventional ASP.NET backends — no per-backend config required to get casing/enums right.
 - The existing-but-unreachable `IntegerEnumWireFormat` emit path becomes reachable.
 - Behaviour change for any existing consumer that relied on the `AsWritten`/string-enum fallback; at alpha this is a correctness fix, not a regression.
-- Coordinates with the alpha.2 `JsonOptionsDetector` work on the same branch (different function); the existing `Falls_Back_To_AsWritten_…` test is updated to assert the new defaults.
+- The existing `Falls_Back_To_AsWritten_…` test is updated to assert the new defaults.
 
 ## Addendum: what an explicit policy means, and what cannot be read (#164)
 

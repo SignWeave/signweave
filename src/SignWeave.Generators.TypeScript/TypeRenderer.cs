@@ -73,7 +73,7 @@ internal static class TypeRenderer
 
     private static string RenderNamed(NamedTypeRef named, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes, TypeDirections direction, NumberWireFormat numbers)
     {
-        // P3: external/unmapped type — not a known BCL primitive and not an owned emitted type.
+        // An external type without a mapping: not a known BCL primitive and not an owned emitted type.
         if (ownedTypes is not null && !ownedTypes.Contains(named.Target))
             return "unknown";
 

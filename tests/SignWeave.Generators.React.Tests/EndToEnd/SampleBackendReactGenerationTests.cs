@@ -6,8 +6,8 @@ using Xunit;
 namespace SignWeave.Generators.React.Tests.EndToEnd;
 
 /// <summary>
-/// Phase 4 milestone: drive the React adapter end-to-end against the
-/// real SampleBackend compilation fixture and assert that the TS base
+/// Drives the React adapter end-to-end against the real
+/// SampleBackend compilation fixture and asserts that the TS base
 /// output is present AND that the React hooks for each resource + hub
 /// are emitted with the expected shell shape.
 /// </summary>

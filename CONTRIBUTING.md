@@ -1,6 +1,6 @@
 # Contributing to SignWeave
 
-Thanks for your interest. SignWeave is in alpha; useful contributions right now are bug reports, real-world pitfall cases against existing adapters, test fixtures that exercise edge cases, and incremental improvements to the generators.
+Thanks for your interest. SignWeave is in beta; useful contributions right now are bug reports, real-world pitfall cases against existing adapters, test fixtures that exercise edge cases, and incremental improvements to the generators.
 
 ## Building locally
 

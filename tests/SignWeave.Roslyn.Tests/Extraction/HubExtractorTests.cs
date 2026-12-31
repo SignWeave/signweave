@@ -124,7 +124,7 @@ public sealed class HubExtractorTests
         Assert.Null(fireAndForget.ReturnType);
     }
 
-    // P1a — Hub lifecycle override filtering
+    // Hub lifecycle override filtering
 
     [Fact]
     public void HubExtractor_ExcludesLifecycleOverrides()
@@ -164,7 +164,7 @@ public sealed class HubExtractorTests
 
     }
 
-    // P1a — non-override OnConnectedAsync IS kept (proves the IsOverride gate)
+    // A non-override OnConnectedAsync IS kept (proves the IsOverride gate)
 
     [Fact]
     public void NonOverride_OnConnectedAsync_IsKeptInServerMethods()
@@ -190,14 +190,14 @@ public sealed class HubExtractorTests
         Assert.Contains(contract.ServerMethods, m => m.Name == "Broadcast");
     }
 
-    // P1a — a Hub<T> subclass (a common real-world pattern, e.g. Hub<IGameHubClient>) has its OnConnectedAsync override filtered
+    // A Hub<T> subclass (a common pattern, e.g. Hub<IChatClient>) has its OnConnectedAsync override filtered
 
     [Fact]
     public void HubOfT_Override_OnConnectedAsync_IsFiltered()
     {
         // OnConnectedAsync is declared on the non-generic Hub, so an override on a Hub<IReceiver>
         // subclass chains to "...SignalR.Hub" and is filtered via that arm. This characterizes the
-        // real-world subclass pattern (e.g. GameHub : Hub<IGameHubClient>); it does NOT exercise the
+        // common subclass pattern (e.g. ChatHub : Hub<IChatClient>); it does NOT exercise the
         // defensive "Hub<T>" arm (no virtual lifecycle method is declared on Hub<T> itself).
         var compilation = CompilationFixture.Build("""
             using Microsoft.AspNetCore.SignalR;
@@ -227,7 +227,7 @@ public sealed class HubExtractorTests
         Assert.DoesNotContain(contract.ServerMethods, m => m.Name == "OnConnectedAsync");
     }
 
-    // Method-level filter attributes — per-hub-method scoping (co-dev fix).
+    // Method-level filter attributes — per-hub-method scoping.
     // A [ClientExclude] on a single hub server METHOD must omit only that method for the
     // targeted target, while the sibling method AND the hub stay included; a different
     // target keeps the excluded method.

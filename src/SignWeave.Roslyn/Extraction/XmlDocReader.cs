@@ -7,7 +7,7 @@ namespace SignWeave.Roslyn.Extraction;
 /// <summary>
 /// Reads XML doc comments from Roslyn symbols and reduces them to a single
 /// plain-text summary, and the <c>&lt;param&gt;</c> of a parameter the same way (ADR 0044).
-/// Complex tags (cref, returns) become plain text in v1; richer rendering is deferred (see DESIGN.md §6.9).
+/// Complex tags (cref, returns) become plain text.
 /// </summary>
 /// <remarks>
 /// The same rules apply at every depth (#144), so a <c>&lt;see cref&gt;</c> inside

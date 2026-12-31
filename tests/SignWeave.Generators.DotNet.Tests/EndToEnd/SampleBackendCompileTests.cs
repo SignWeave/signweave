@@ -7,8 +7,8 @@ using Xunit;
 namespace SignWeave.Generators.DotNet.Tests.EndToEnd;
 
 /// <summary>
-/// Phase 2 milestone: generate a .NET client from SampleBackend and confirm
-/// the emitted csproj builds cleanly against netstandard2.0 and net10.0.
+/// Generates a .NET client from SampleBackend and confirms that the emitted
+/// csproj builds cleanly against netstandard2.0 and net10.0.
 /// </summary>
 public sealed class SampleBackendCompileTests : IDisposable
 {

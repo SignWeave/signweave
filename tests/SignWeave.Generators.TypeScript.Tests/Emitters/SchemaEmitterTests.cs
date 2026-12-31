@@ -614,7 +614,7 @@ public sealed class SchemaEmitterTests
     }
 
     /// <summary>
-    /// P3: A DTO field whose type lives in an external assembly and has no
+    /// A DTO field whose type lives in an external assembly and has no
     /// primitive/BCL mapping must render as <c>unknown</c> in the generated
     /// TypeScript, not as a bare dangling reference (tsc TS2304/TS2552).
     /// Owned types present in <c>model.Types</c> must still emit unchanged.

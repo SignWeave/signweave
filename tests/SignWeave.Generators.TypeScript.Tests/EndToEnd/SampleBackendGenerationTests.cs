@@ -4,10 +4,10 @@ using SignWeave.Roslyn.Extraction;
 namespace SignWeave.Generators.TypeScript.Tests.EndToEnd;
 
 /// <summary>
-/// Phase 1b milestone: extract from SampleBackend via SignWeave.Roslyn,
-/// pipe through TypeScriptGenerator, assert the emitted TS captures every
-/// significant Phase-1 shape (polymorphic union, camelCase enum, generics,
-/// REST endpoints, hub server + receiver methods).
+/// Extracts from SampleBackend via SignWeave.Roslyn, pipes the model through
+/// TypeScriptGenerator, and asserts that the emitted TS has every significant
+/// shape (polymorphic union, camelCase enum, generics, REST endpoints, hub
+/// server + receiver methods).
 /// </summary>
 public sealed class SampleBackendGenerationTests
 {

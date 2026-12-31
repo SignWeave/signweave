@@ -38,7 +38,7 @@ internal static class SchemaEmitter
     {
         var sb = new StringBuilder();
 
-        // P3: build the set of owned type IDs so TypeRenderer can fall back to
+        // The owned type IDs, so that TypeRenderer can fall back to
         // `unknown` for any NamedTypeRef whose target is an external/unmapped type.
         var ownedIds = new HashSet<TypeId>(model.Types.Select(t => t.Id));
         var typeNames = TypeNameResolver.For(model);

@@ -6,8 +6,8 @@ using Xunit;
 namespace SignWeave.Generators.Vue.Tests.EndToEnd;
 
 /// <summary>
-/// Phase 4 milestone: drive the Vue adapter end-to-end against the real
-/// SampleBackend compilation fixture and assert that the TS base output
+/// Drives the Vue adapter end-to-end against the real
+/// SampleBackend compilation fixture and asserts that the TS base output
 /// is present AND that the Vue composables for each resource + hub are
 /// emitted with the expected shell shape.
 /// </summary>

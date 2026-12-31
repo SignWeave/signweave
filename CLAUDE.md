@@ -91,4 +91,5 @@ Small fixes (bugs, tests, docs, refactors without behavior change) go straight t
 
 ## Working with Claude Code in this repo
 
+- Start sessions in the repository root, where `global.json`, `NuGet.config` and `SignWeave.slnx` are.
 - When a change affects the IR or any public API, mention the ADR requirement explicitly before starting implementation.

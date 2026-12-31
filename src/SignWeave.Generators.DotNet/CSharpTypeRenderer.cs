@@ -65,7 +65,7 @@ internal static class CSharpTypeRenderer
 
     private static string RenderNamed(NamedTypeRef named, TypeNameResolver typeNames, HashSet<TypeId>? ownedTypes)
     {
-        // P3: non-owned third-party type (not a BCL/framework namespace) falls back to object.
+        // A third-party type that is not owned (not a BCL/framework namespace) falls back to object.
         // Framework types (System.*, Microsoft.*) may stay — they resolve in any .NET context.
         if (ownedTypes is not null && !ownedTypes.Contains(named.Target))
         {

@@ -42,7 +42,7 @@ internal static class ContractsEmitter
         var sb = new StringBuilder();
         ObsoleteRendering.AppendPragmaSuppression(sb, model);
 
-        // P3: build the set of owned type IDs so CSharpTypeRenderer can fall back to
+        // The owned type IDs, so that CSharpTypeRenderer can fall back to
         // `object` for any NamedTypeRef whose target is a non-framework external type.
         var ownedIds = new HashSet<TypeId>(model.Types.Select(t => t.Id));
         var typeNames = TypeNameResolver.For(model);

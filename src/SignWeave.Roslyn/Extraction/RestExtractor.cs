@@ -215,7 +215,7 @@ internal static class RestExtractor
         /// <summary>
         /// The template as the client writes it: with <c>lowercaseUrls</c> its text in lower case,
         /// a token's value included. A placeholder stays as written, so its name still matches
-        /// the parameter's (<c>{accountId}</c>).
+        /// the parameter's (<c>{orderId}</c>).
         /// </summary>
         public string Cased(string template)
             => LowercaseUrls
