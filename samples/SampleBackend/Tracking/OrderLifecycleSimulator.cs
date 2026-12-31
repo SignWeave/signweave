@@ -7,7 +7,6 @@ namespace SampleBackend.Tracking;
 
 public sealed class OrderLifecycleSimulator : BackgroundService, IOrderLifecycleScheduler
 {
-    private static readonly TimeSpan StepDelay = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan DriverPingInterval = TimeSpan.FromSeconds(2);
     private const int DriverPingCount = 3;
     private static readonly TimeSpan EstimatedDeliveryWindow = TimeSpan.FromMinutes(5);
@@ -19,17 +18,20 @@ public sealed class OrderLifecycleSimulator : BackgroundService, IOrderLifecycle
     private readonly IHubContext<OrderTrackingHub, IOrderTrackingClient> _hub;
     private readonly TimeProvider _clock;
     private readonly ILogger<OrderLifecycleSimulator> _log;
+    private readonly TimeSpan _stepDelay;
 
     public OrderLifecycleSimulator(
         IServiceScopeFactory scopeFactory,
         IHubContext<OrderTrackingHub, IOrderTrackingClient> hub,
         TimeProvider clock,
-        ILogger<OrderLifecycleSimulator> log)
+        ILogger<OrderLifecycleSimulator> log,
+        IConfiguration configuration)
     {
         _scopeFactory = scopeFactory;
         _hub = hub;
         _clock = clock;
         _log = log;
+        _stepDelay = configuration.GetValue("OrderLifecycle:StepDelay", TimeSpan.FromSeconds(4));
     }
 
     public void Track(Guid orderId) => _incoming.Writer.TryWrite(orderId);
@@ -65,7 +67,7 @@ public sealed class OrderLifecycleSimulator : BackgroundService, IOrderLifecycle
                     await SendDriverPingsAsync(orderId, ct);
                 }
                 else
-                    await Task.Delay(StepDelay, _clock, ct);
+                    await Task.Delay(_stepDelay, _clock, ct);
 
                 var updated = await store.UpdateStatusAsync(orderId, next.Value, ct);
                 if (updated is null)

@@ -42,7 +42,8 @@ curl -X POST http://localhost:5080/orders \
 The hub is mapped at `/hubs/order-tracking`. Subscribe to an order to receive
 `OrderStatusChanged` events as the simulated lifecycle progresses
 (`Placed → Accepted → Preparing → OutForDelivery → Delivered`), plus
-`DriverLocationUpdated` pings while the driver is en route.
+`DriverLocationUpdated` pings while the driver is en route. A step takes 4 seconds; the setting
+`OrderLifecycle:StepDelay` (environment variable `OrderLifecycle__StepDelay`, e.g. `00:01:00`) changes that.
 
 ```typescript
 import { HubConnectionBuilder } from "@microsoft/signalr";

@@ -17,6 +17,8 @@ export default defineConfig({
     webServer: [
         {
             command: "dotnet run --project ../../SampleBackend/SampleBackend.csproj",
+            // An order keeps its status for the whole test, however slow the page is.
+            env: { OrderLifecycle__StepDelay: "00:05:00" },
             url: "http://localhost:5080/healthz",
             reuseExistingServer: !process.env.CI,
             timeout: 120_000,
