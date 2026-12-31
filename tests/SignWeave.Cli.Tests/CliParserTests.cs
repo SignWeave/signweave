@@ -31,6 +31,25 @@ public sealed class CliParserTests
     }
 
     [Fact]
+    public void Version_Is_Read_As_The_First_Argument()
+    {
+        var parsed = CliParser.Parse(["--version"]);
+
+        Assert.True(parsed.Options.Version);
+        Assert.False(parsed.Options.Help);
+        Assert.Empty(parsed.Errors);
+    }
+
+    [Fact]
+    public void Version_Behind_A_Command_Is_No_Option_Of_It()
+    {
+        var parsed = CliParser.Parse(["generate", "--project", "Api.csproj", "--version"]);
+
+        Assert.False(parsed.Options.Version);
+        Assert.Equal(["unknown argument: '--version'."], parsed.Errors);
+    }
+
+    [Fact]
     public void Unknown_Command_Produces_Error()
     {
         var parsed = CliParser.Parse(["compile"]);

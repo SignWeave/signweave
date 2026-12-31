@@ -1,11 +1,18 @@
 using SignWeave.Cli.Cli;
 using SignWeave.Cli.Commands;
+using SignWeave.Output;
 
 var parsed = CliParser.Parse(args);
 
 if (parsed.Options.Help)
 {
     HelpText.WriteTo(Console.Out);
+    return 0;
+}
+
+if (parsed.Options.Version)
+{
+    Console.Out.WriteLine(ToolVersion.Current);
     return 0;
 }
 

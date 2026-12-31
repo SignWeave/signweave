@@ -25,6 +25,7 @@
   <ItemGroup>
     <!-- Output folder + manifest handling, shared with the other front end (ADR 0024). -->
     <Compile Include="..\Shared\GeneratedOutput.cs" Link="Output\GeneratedOutput.cs" />
+    <Compile Include="..\Shared\ToolVersion.cs" Link="Output\ToolVersion.cs" />
   </ItemGroup>
 
 </Project>

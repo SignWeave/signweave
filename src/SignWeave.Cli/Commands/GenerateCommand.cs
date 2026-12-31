@@ -1,4 +1,3 @@
-using System.Reflection;
 using SignWeave.Cli.Cli;
 using SignWeave.Cli.Diagnostics;
 using SignWeave.Config;
@@ -46,7 +45,7 @@ internal static class GenerateCommand
 
         try
         {
-            var version = ToolVersion();
+            var version = ToolVersion.Current;
             var sourceName = Path.GetFileNameWithoutExtension(options.Project);
 
             SignWeaveConfig? config = null;
@@ -314,16 +313,4 @@ internal static class GenerateCommand
             : $"error: {gate.Rejected.Count} warning(s) not in the warnings baseline {options.WarningsBaseline}; nothing was written.");
         return false;
     }
-
-    /// <summary>
-    /// The package version (e.g. <c>1.0.0-alpha.2</c>) for the generated-file banner. The
-    /// AssemblyVersion is pinned to 1.0.0.0 and would hide the pre-release; build metadata
-    /// (<c>+sha</c>) is stripped so the output stays deterministic.
-    /// </summary>
-    private static string ToolVersion()
-        => typeof(GenerateCommand).Assembly
-               .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
-               .InformationalVersion.Split('+')[0]
-           ?? typeof(GenerateCommand).Assembly.GetName().Version?.ToString(3)
-           ?? "0.0.0";
 }

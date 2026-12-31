@@ -41,6 +41,13 @@ Three problems shared one cause: the generators wrote a fixed set of files and c
 - **.NET:** `Rest/RestClients.cs` is emitted only with a REST client: without one it was a namespace declaration and nothing else. The façade then has no `using` for that namespace. Its `Rest` group stays, empty, for the reason decision 2 gives for the `Hubs` group.
 - **A later run removes them** through the manifest (decision 3), like any file that is no longer generated.
 
+**Amendment (2026-12-31): `signweave --version` (#407).** The generated files name the version that wrote them, but the tool itself could not be asked for its own.
+
+- **`signweave --version` prints the version and nothing else** on stdout, and exits with 0. It is the text of the banner: the package version with its pre-release part, without the build metadata (`+<commit>`). A script can compare the two as they are.
+- **Only as the first argument.** It is no option of `generate` or `inspect`, so nothing is loaded and it works in any directory. Other arguments behind it are ignored, except `-h` and `--help`, which print the usage at any position.
+- **One place says the version** (`ToolVersion`, linked into the CLI and the MSBuild task), so the option and the banner cannot differ.
+- **No warning compares the version of `SignWeave.Attributes` with the tool's.** The attributes are read by their full name, so an older package works, and a difference alone is no fault.
+
 ## Consequences
 
 - **The generated surface matches the server for the target.** Nothing excluded or skipped leaves a shell behind, and renamed or removed clients disappear from disk on the next run.

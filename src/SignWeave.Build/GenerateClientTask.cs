@@ -1,4 +1,3 @@
-using System.Reflection;
 using Microsoft.Build.Framework;
 using SignWeave.Config;
 using SignWeave.Output;
@@ -101,11 +100,7 @@ public sealed class GenerateClientTask : Microsoft.Build.Utilities.Task
             Log.LogMessage(MessageImportance.Normal, "SignWeave: generating '{0}' from {1} into {2}", Target, BackendProject, outputDir);
 
             var sourceName = Path.GetFileNameWithoutExtension(BackendProject);
-            // Package version (e.g. 1.0.0-alpha.2) without build metadata; AssemblyVersion is pinned to 1.0.0.0.
-            var version = typeof(GenerateClientTask).Assembly
-                    .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
-                ?? typeof(GenerateClientTask).Assembly.GetName().Version?.ToString(3)
-                ?? "0.0.0";
+            var version = ToolVersion.Current;
 
             var extraction = SymbolExtractor.ExtractFromProjectAsync(BackendProject, new ExtractionOptions
             {

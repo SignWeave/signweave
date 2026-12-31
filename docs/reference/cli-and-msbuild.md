@@ -63,6 +63,7 @@ signweave generate --project <csproj> [--target <name>] [--out <dir>] [--config 
                    [--warnings-as-errors] [--warnings-baseline <file> [--update-warnings-baseline]]
                    [--check]
 signweave inspect --explain [<symbol>] --project <csproj> [--target <name>] [--config <path>] [--json]
+signweave --version
 ```
 
 `generate` writes the clients; [`inspect`](#why-is-something-in-the-client-or-not-inspect---explain) only reports. Restore the backend before the first run ([what has to exist](#what-has-to-exist-before-a-run)).
@@ -77,6 +78,7 @@ signweave inspect --explain [<symbol>] --project <csproj> [--target <name>] [--c
 | `--warnings-baseline <file>` | The warnings listed in the file are accepted; any other warning fails the run. |
 | `--update-warnings-baseline` | With `--warnings-baseline`: writes the current warnings into the file, then generates. |
 | `--check` | Writes nothing. Compares the output directory with what the run would write. |
+| `--version` | As the first argument, without a command: prints the version of the tool and exits with 0. It is the version the generated files name in their first line, and nothing else is printed. No project is read, so it works in any directory. |
 | `-h`, `--help` | Prints the usage. |
 
 - **Exit codes** ([ADR 0021](../adr/0021-diagnostics-with-stable-codes.md#addendum-2026-12-01-a-backend-that-cannot-be-read-fails-with-exit-code-3-260)), for `generate`, `generate --check` and `inspect`:

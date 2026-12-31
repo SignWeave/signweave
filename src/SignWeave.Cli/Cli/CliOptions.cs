@@ -24,6 +24,9 @@ internal sealed record CliOptions
     public string? Config { get; init; }
     public bool Help { get; init; }
 
+    /// <summary><c>signweave --version</c>: print the version of the tool and do nothing else (#407).</summary>
+    public bool Version { get; init; }
+
     /// <summary>Fail the run (exit 1, nothing written) on any warning (ADR 0021).</summary>
     public bool WarningsAsErrors { get; init; }
 

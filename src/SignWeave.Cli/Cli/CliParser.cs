@@ -27,6 +27,10 @@ internal static class CliParser
         if (args.Any(a => a is "-h" or "--help"))
             return new ParsedCli(options with { Help = true }, errors);
 
+        // Only as the first argument: behind a command it is an option the command does not have.
+        if (args[0] == "--version")
+            return new ParsedCli(options with { Version = true }, errors);
+
         var command = args[0];
         if (command is not ("generate" or "inspect"))
         {

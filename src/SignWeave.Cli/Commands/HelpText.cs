@@ -11,6 +11,7 @@ internal static class HelpText
         writer.WriteLine("                       [--warnings-as-errors] [--warnings-baseline <file> [--update-warnings-baseline]]");
         writer.WriteLine("                       [--check]");
         writer.WriteLine("    signweave inspect --explain [<symbol>] --project <csproj> [--target <name>] [--config <path>] [--json]");
+        writer.WriteLine("    signweave --version");
         writer.WriteLine();
         writer.WriteLine("Commands:");
         writer.WriteLine("    generate      Extract IR from an ASP.NET project and emit clients.");
@@ -36,6 +37,7 @@ internal static class HelpText
         writer.WriteLine("    --explain [<symbol>]  inspect: the rule that decided each symbol, with where it stands; <symbol> narrows");
         writer.WriteLine("                          the report to the names that contain it, or that a pattern with * matches.");
         writer.WriteLine("    --json                inspect: the report as JSON.");
+        writer.WriteLine("    --version             Print the version, as the generated files name it, and exit. The first argument.");
         writer.WriteLine("    -h, --help            Show this help and exit.");
     }
 }
