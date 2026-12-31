@@ -218,6 +218,10 @@ public static class RunExamples
         var hub = services.GetRequiredService<INotebookClient>().Hubs.Notes;
         Expect(await AuthAndHubs.ShutDownAsync(services, new CancellationTokenSource(), [], enough), "the end of a container");
         Expect(await Failure(hub.StartAsync()) is ObjectDisposedException, "a start after the end of the container");
+        // Disposed without await, a container refuses: the façade only implements IAsyncDisposable (#424).
+        await using var synchronous = Setup.AddNotebook(new ServiceCollection(), backend).BuildServiceProvider();
+        synchronous.GetRequiredService<INotebookClient>();
+        Expect(await Failure(Task.Run(synchronous.Dispose)) is InvalidOperationException, "the synchronous disposal of a container");
 
         // A server that does not answer: the application's own call ends with its token, another one
         // with the client. Both the call and the end are the window's, whose thread is blocked meanwhile.

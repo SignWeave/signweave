@@ -188,6 +188,12 @@ options.ConfigureAllHubs = builder => builder.Services.Configure<HttpConnectionO
 
 With dependency injection the container disposes the façade when it is disposed itself. A scope does not: the façade is a singleton. So do not dispose an injected client; it would end for the whole application.
 
+**Dispose a container of your own with `await using` or `DisposeAsync()`.** ASP.NET Core and the generic host do that. The façade has no `Dispose()`, because a hub connection can only be stopped asynchronously.
+
+- **`using var provider = services.BuildServiceProvider();` throws** an `InvalidOperationException` at its end if the façade was resolved ("type only implements IAsyncDisposable"), and that exception hides one that ended the block.
+- **The container is spent then:** the façade is still connected, services created before it are not disposed, and a later `DisposeAsync()` of the container does nothing.
+- **Where you cannot `await`,** block on an asynchronous disposal with a time limit, as in [End the client within a time limit](../guides/hubs.md#end-the-client-within-a-time-limit), and pass the `ServiceProvider` as the client.
+
 Without the façade, `new <Name>HubClients(options)` follows the same rules for its hubs, and so does `client.Hubs.DisposeAsync()`, which ends the hubs and leaves `client.Rest`. `new <Name>RestClients(httpClient, json)` and the per-controller clients have no disposal: they send as long as the `HttpClient` you gave them does.
 
 ## What the project needs
