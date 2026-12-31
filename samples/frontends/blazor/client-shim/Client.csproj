@@ -10,7 +10,7 @@
     <NoWarn>$(NoWarn);CS2008</NoWarn>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
 
-    <!-- Default for external users: pull SignWeave.Build as a package (from GitHub Packages, see docs/reference/cli-and-msbuild.md). The
+    <!-- Default for external users: pull SignWeave.Build as a package (from nuget.org, see docs/reference/cli-and-msbuild.md). The
          repo-level samples/frontends/Directory.Build.props sets this to true
          so in-repo development uses the local source tree instead. -->
     <SignWeaveAsRepoConsumer Condition="'$(SignWeaveAsRepoConsumer)' == ''">false</SignWeaveAsRepoConsumer>

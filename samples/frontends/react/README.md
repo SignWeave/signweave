@@ -11,7 +11,7 @@ A React 18+ frontend implementing five screens (Restaurants → Details → Chec
   dotnet pack src/SignWeave.Cli -c Release -o ./local-feed /p:Version=1.0.0-local
   dotnet tool install -g SignWeave.Cli --version 1.0.0-local --add-source ./local-feed --configfile eng/ci-tool-nuget.config
   ```
-  A released CLI works as well. It comes from GitHub Packages and has to be installed from outside the checkout (see [Getting the packages](../../../docs/reference/cli-and-msbuild.md#getting-the-packages)). The `gen-client` script generates strictly (`--warnings-as-errors` with the accepted warnings in `../../SampleBackend/signweave.warnings-baseline`, see `docs/diagnostics.md`), which needs SignWeave 1.0.0-alpha.3 or later.
+  A released CLI from nuget.org works as well (see [Getting the packages](../../../docs/reference/cli-and-msbuild.md#getting-the-packages)). The `gen-client` script generates strictly (`--warnings-as-errors` with the accepted warnings in `../../SampleBackend/signweave.warnings-baseline`, see `docs/diagnostics.md`), which needs SignWeave 1.0.0-alpha.3 or later.
 
 > **Inside the SignWeave repo?** If you do not have the global tool installed you can substitute the `signweave generate` invocation with `dotnet run --project ../../../src/SignWeave.Cli -- generate ...`. See the `gen-client` script in `package.json` for the exact arguments.
 

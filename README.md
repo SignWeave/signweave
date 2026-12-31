@@ -6,7 +6,7 @@
 [![Samples E2E](https://github.com/SignWeave/signweave/actions/workflows/samples-e2e.yml/badge.svg?branch=main)](https://github.com/SignWeave/signweave/actions/workflows/samples-e2e.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **Status: beta — `v1.0.0-beta.3`.** A pre-release: the command line, the configuration and the generated code may still change in incompatible ways before `1.0.0` (see the BREAKING sections of the [CHANGELOG](CHANGELOG.md)). The packages are in this repository's GitHub Packages registry, not on nuget.org; see [Getting the packages](docs/reference/cli-and-msbuild.md#getting-the-packages). Bug reports and feedback are welcome.
+> **Status: beta — `v1.0.0-beta.3`.** A pre-release: the command line, the configuration and the generated code may still change in incompatible ways before `1.0.0` (see the BREAKING sections of the [CHANGELOG](CHANGELOG.md)). The packages are on [nuget.org](https://www.nuget.org/packages/SignWeave.Cli); see [Getting the packages](docs/reference/cli-and-msbuild.md#getting-the-packages). Bug reports and feedback are welcome.
 
 ## What it is
 
@@ -89,7 +89,7 @@ dotnet tool install -g SignWeave.Cli --version 1.0.0-beta.3
 signweave generate --project path/to/Backend.csproj --target typescript --out path/to/frontend/src/generated
 ```
 
-`--target` is `typescript`, `vue`, `react` or `dotnet`. The package source has to be added first, and generation can also run as part of `dotnet build` (`SignWeave.Build`): [Getting started](docs/getting-started.md) has the steps.
+`--target` is `typescript`, `vue`, `react` or `dotnet`. While SignWeave is a pre-release, `dotnet tool install` finds it only with `--version` or `--prerelease`. Generation can also run as part of `dotnet build` (`SignWeave.Build`): [Getting started](docs/getting-started.md) has the steps.
 
 ## Documentation
 

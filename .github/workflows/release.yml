@@ -1,14 +1,14 @@
 name: Release
 
 # Pushing a v* tag builds, tests and packs that commit, scans the packages, publishes
-# them to this repository's GitHub Packages registry and creates the GitHub release.
+# them to nuget.org and to this repository's GitHub Packages registry, and creates the
+# GitHub release.
 # A manual run (workflow_dispatch) is a dry run: everything up to and including the
 # privacy scan, nothing is published.
 #
-# nuget.org is switched off while the project is in alpha: a package there cannot be
-# deleted, one in GitHub Packages can. Setting the repository variable
-# PUBLISH_TO_NUGET_ORG to "true" runs the job that publishes there as well, via
-# Trusted Publishing (no stored API key).
+# nuget.org is where the documentation sends people. A version there cannot be deleted,
+# so its job has a switch: it runs only while the repository variable
+# PUBLISH_TO_NUGET_ORG is "true". It uses Trusted Publishing (no stored API key).
 on:
   push:
     tags: ['v*']
@@ -127,8 +127,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # The packages are private by default. They are linked to this repository through
-      # their RepositoryUrl and inherit its access permissions.
+      # A second place: NuGet needs a token to install from here, whoever may see the packages.
+      # They are linked to this repository through their RepositoryUrl.
       - name: Push to GitHub Packages
         env:
           API_KEY: ${{ github.token }}
@@ -149,7 +149,7 @@ jobs:
             gh release create "$tag" artifacts/*.nupkg --verify-tag --title "$tag" --notes-file artifacts/release-notes.md "${prerelease[@]}"
           fi
 
-  # Switched off unless the repository variable PUBLISH_TO_NUGET_ORG is "true". A job of its
+  # Runs only while the repository variable PUBLISH_TO_NUGET_ORG is "true". A job of its
   # own, so that only it can get the OIDC token nuget.org's Trusted Publishing accepts.
   publish-nuget-org:
     name: Publish to nuget.org

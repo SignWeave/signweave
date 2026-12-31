@@ -130,22 +130,19 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
    - builds and packs it, and checks that every package and every SignWeave assembly inside carries the tag's version;
    - runs the tests, after packing, so no test can change what is shipped;
    - runs the privacy scan;
-   - publishes the packages to the GitHub Packages registry of this repository;
+   - publishes the packages to nuget.org (while the switch below is on) and to the GitHub Packages registry of this repository;
    - creates the GitHub release, with that version's CHANGELOG section as notes and the packages attached. GitHub accepts 125,000 characters there: of a longer section, the notes have the first paragraph or the first sentence of every entry and a link to the whole one ([`release-notes.py`](.github/scripts/release-notes.py)).
 
    A failed run can be re-run: the push uses `--skip-duplicate`, and an existing release gets its assets replaced.
 
-Packages are never pushed from a local machine. The workflow pushes them to GitHub Packages with its own `GITHUB_TOKEN`, so no key is stored anywhere. The packages are private by default; they are linked to this repository through their `RepositoryUrl` and inherit its access permissions.
+Packages are never pushed from a local machine, and no key for a registry is stored anywhere.
 
-- **Why GitHub Packages:** a version published there can be deleted again, and one on nuget.org cannot. While the project is in alpha, releases go to GitHub Packages only. How to install from there is in [Getting the packages](docs/reference/cli-and-msbuild.md#getting-the-packages).
-- **Withdrawing a release** means deleting that version in the settings of each package (admin access), and deleting the GitHub release, which has the packages attached.
-- **Storage:** private packages and workflow artifacts share one quota (500 MB on the Free plan). The workflow keeps its `release` artifact for a week; delete package versions that are no longer needed.
+- **nuget.org** is where the packages are installed from ([Getting the packages](docs/reference/cli-and-msbuild.md#getting-the-packages)). The workflow's `publish-nuget-org` job runs only while the repository variable `PUBLISH_TO_NUGET_ORG` is `true`. Set it before the tag is pushed. The job uses NuGet [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing): it exchanges a GitHub OIDC token for a one-hour API key. Its setup:
+  - On nuget.org, the account that owns the `SignWeave.*` packages has a Trusted Publishing policy for repository owner `SignWeave`, repository `signweave` and workflow file `release.yml`. Its scope has to allow new packages too, for a package that was never published there.
+  - The repository secret `NUGET_USER` is that account's profile name.
+- **GitHub Packages** gets the same packages, with the workflow's own `GITHUB_TOKEN`. NuGet needs a token to install from there.
+- **Withdrawing a release:** a version on nuget.org cannot be deleted. Unlist it there, and mark it as deprecated with the version to use instead. In GitHub Packages, delete the version in the settings of each package (admin access). Delete the GitHub release, which has the packages attached.
 - **Repository secret `PRIVACY_DENYLIST`:** the maintainer-held list of strings that must never ship, one entry per line. [`.github/scripts/privacy-scan.py`](.github/scripts/privacy-scan.py) documents the format. The scan fails when the secret is missing, and it never prints entries.
-
-**nuget.org is switched off.** Versions up to 1.0.0-alpha.5 were published there. Setting the repository variable `PUBLISH_TO_NUGET_ORG` to `true` makes the workflow's `publish-nuget-org` job publish there as well, with NuGet [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing): the workflow exchanges a GitHub OIDC token for a one-hour API key. Its one-time setup is still in place:
-
-- **nuget.org:** the account that owns the `SignWeave.*` packages has a Trusted Publishing policy for repository owner `SignWeave`, repository `signweave` and workflow file `release.yml`.
-- **Repository secret `NUGET_USER`:** that account's profile name.
 
 ## License
 

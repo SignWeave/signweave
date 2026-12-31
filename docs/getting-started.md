@@ -24,21 +24,15 @@ public sealed class StatusController(NoteStore notes) : ControllerBase
 
 ## 1. Get the packages
 
-SignWeave 1.0.0-beta.3 is a pre-release. During the pre-release its packages are in the GitHub Packages registry of the SignWeave repository, not on nuget.org. They are available to people who have access to that repository: the registry asks for a token even to install, and the token has to belong to an account with read access to the repository. Add the registry as a package source once per machine, with a personal access token (classic) of such an account that has the `read:packages` scope:
-
-```bash
-dotnet nuget add source "https://nuget.pkg.github.com/SignWeave/index.json" --name signweave --username YOUR_GITHUB_USER --password YOUR_TOKEN
-```
-
-On Linux and macOS add `--store-password-in-clear-text`. Then install the command-line tool:
+The packages are on nuget.org, so there is no package source to add. Install the command-line tool. SignWeave 1.0.0-beta.3 is a pre-release, which `dotnet tool install` finds only with `--version` or `--prerelease`:
 
 ```bash
 dotnet tool install -g SignWeave.Cli --version 1.0.0-beta.3
 ```
 
-For a repository that others build, a build server, or generation as part of `dotnet build` instead of a tool, see [Getting the packages](reference/cli-and-msbuild.md#getting-the-packages) and [MSBuild](reference/cli-and-msbuild.md#msbuild-signweavebuild).
+The other packages, and what to do where a repository restricts its package sources, are in [Getting the packages](reference/cli-and-msbuild.md#getting-the-packages).
 
-To generate as part of `dotnet build`, a template creates a project that does it, instead of the command of step 2. It generates the client whenever it is built, and again only when the backend or the configuration changed:
+To generate as part of `dotnet build` instead ([MSBuild](reference/cli-and-msbuild.md#msbuild-signweavebuild)), a template creates a project that does it, in place of the command of step 2. It generates the client whenever it is built, and again only when the backend or the configuration changed:
 
 ```bash
 dotnet new install SignWeave.Templates@1.0.0-beta.3

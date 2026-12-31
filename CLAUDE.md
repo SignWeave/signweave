@@ -8,7 +8,7 @@ The project exists because a client for an ASP.NET API has to match what is on t
 
 ## Status
 
-**Beta.** `1.0.0-beta.N` releases are published to this repository's GitHub Packages registry; nuget.org is switched off for now (versions up to alpha.5 are there). The current version is in `Directory.Build.props`, the history in `CHANGELOG.md`. The API surface and the generated output may still change incompatibly before `1.0.0`.
+**Beta.** `1.0.0-beta.N` releases are published to nuget.org, and to this repository's GitHub Packages registry as well (alpha.6 to beta.2 are only there). The current version is in `Directory.Build.props`, the history in `CHANGELOG.md`. The API surface and the generated output may still change incompatibly before `1.0.0`.
 
 All four v1 targets are implemented and tested end to end against the sample backends: TypeScript (base), Vue 3 composables, React 18+ hooks, and .NET (one csproj multi-targeted to netstandard2.0 + net8.0 + net10.0, ADR 0005).
 
@@ -69,7 +69,7 @@ CI: `ci.yml` builds and tests on ubuntu-latest, with the test projects spread ov
 - **Commit messages:** Conventional Commits (`feat:`/`fix:`/`docs:`/…) with the issue number in the title, e.g. `fix: … (#123)`. Breaking changes: `feat!:`/`fix!:` and a `BREAKING CHANGE:` footer.
 - **CHANGELOG:** every PR adds a line to `[Unreleased]` in `CHANGELOG.md`, or says why none is needed.
 - **Pull requests** are rebase-merged into `main`, and the feature branch is deleted afterwards. Never force-push `main`.
-- **Releases:** a PR prepares the version ("Cutting a release" in `CONTRIBUTING.md`). Pushing the tag `vX.Y.Z-…` makes `release.yml` publish to GitHub Packages; packages are never pushed from a local machine.
+- **Releases:** a PR prepares the version ("Cutting a release" in `CONTRIBUTING.md`). Pushing the tag `vX.Y.Z-…` makes `release.yml` publish to nuget.org and GitHub Packages; packages are never pushed from a local machine.
 
 ## Where things are written down
 

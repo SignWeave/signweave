@@ -21,7 +21,7 @@ Generating needs the **.NET 10 SDK**: the tool and the build task run on .NET 10
 
 ### Where do I get the packages?
 
-From the GitHub Packages registry of the SignWeave repository, not from nuget.org. The registry asks for a token of an account with read access to that repository, also on a build server. nuget.org has the versions up to 1.0.0-alpha.5 only, so name the version when you install. See [Getting the packages](reference/cli-and-msbuild.md#getting-the-packages).
+From nuget.org, without an account. While SignWeave is a pre-release, name the version when you install the tool, or add `--prerelease`: `dotnet tool install` looks only for stable versions otherwise. See [Getting the packages](reference/cli-and-msbuild.md#getting-the-packages).
 
 ### Does generation need the backend built?
 

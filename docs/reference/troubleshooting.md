@@ -26,8 +26,8 @@ The backend loads and compiles, and nothing in it is generated: `--project` (or 
 **A type is `unknown` (TypeScript) or `object` (.NET) in the client.**
 That is warning `SW4002`: the type is referenced but not generated, because it is outside the target's `include` list, excluded, or a framework or package type without a client counterpart. The message names the member and the reason.
 
-**`dotnet tool install` does not find the version, or installs 1.0.0-alpha.5.**
-The package source is missing, or the command runs inside a SignWeave checkout, whose `NuGet.config` replaces every other source. See [Getting the packages](cli-and-msbuild.md#getting-the-packages).
+**`dotnet tool install` does not find `SignWeave.Cli`.**
+Without a version it looks only for a stable one, and SignWeave is a pre-release: add `--version` or `--prerelease`. If it is still not found, nuget.org is not among the sources of the folder (`dotnet nuget list source`), or the version is one that nuget.org does not have. See [Getting the packages](cli-and-msbuild.md#getting-the-packages).
 
 **An endpoint, a hub method or a type is missing from the client.**
 Run `signweave inspect --explain <name>` with the same `--project` and `--config`: it names the rule or the warning that left it out. See [`inspect --explain`](cli-and-msbuild.md#why-is-something-in-the-client-or-not-inspect---explain).

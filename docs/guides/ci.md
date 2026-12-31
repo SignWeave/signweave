@@ -78,7 +78,7 @@ If the generated files are not committed, there is nothing to compare: generate 
 
 ## In a workflow
 
-A job for GitHub Actions, for a repository that commits its client. The package source needs a token ([Getting the packages](../reference/cli-and-msbuild.md#getting-the-packages)):
+A job for GitHub Actions, for a repository that commits its client. `dotnet tool restore` installs the version of the tool manifest from nuget.org:
 
 ```yaml
 jobs:
@@ -90,9 +90,6 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet tool restore
-        env:
-          SIGNWEAVE_PACKAGES_USER: ${{ secrets.SIGNWEAVE_PACKAGES_USER }}
-          SIGNWEAVE_PACKAGES_TOKEN: ${{ secrets.SIGNWEAVE_PACKAGES_TOKEN }}
       - run: dotnet build src/Backend/Backend.csproj
       - run: dotnet signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline --check
 ```
