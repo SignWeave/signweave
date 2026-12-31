@@ -77,7 +77,7 @@ The last two change the shape of generated methods. They had to be settled befor
 - **`size` is not known for a compressed download,** and a cross-origin page cannot tell that a download is compressed unless the backend exposes `Content-Encoding`.
 - **The shipped adapter needs `fetch`, `AbortSignal.throwIfAborted` and `ReadableStream`:** current browsers and Node 18 or later.
 - **The output has one more file,** also for a consumer that writes its own adapter. A bundler drops it when nothing imports it.
-- **`onUnauthorized` on the adapter that the renewing client uses is a deadlock:** a 401 from the refresh endpoint waits for the call that is waiting for it. The documentation shows the two-adapter pattern ([A token for some clients only](../reference/http-adapter.md#a-token-for-some-clients-only)).
+- **`onUnauthorized` on the adapter that the renewing client uses is a deadlock:** a 401 from the refresh endpoint waits for the call that is waiting for it. The documentation shows the two-adapter pattern ([A token for some clients only](../reference/http-adapter.md#anonymous-operations)).
 
 ## Addendum (2026-11-30): `HttpResponse` has a required `clone()` (#263)
 

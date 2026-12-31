@@ -44,7 +44,7 @@ Links to a section of the old page still arrive here, at the row of that section
 | <a id="response-annotations-producesresponsetype"></a>Response annotations (`[ProducesResponseType]`) | [reference/responses.md](reference/responses.md#response-annotations-producesresponsetype) |
 | <a id="the-typescript-httpadapter"></a>The TypeScript `HttpAdapter` | [reference/http-adapter.md](reference/http-adapter.md#the-typescript-http-adapter) |
 | <a id="aborting-a-request"></a>Aborting a request | [reference/http-adapter.md](reference/http-adapter.md#aborting-a-request) |
-| <a id="a-token-for-some-clients-only"></a>A token for some clients only | [reference/http-adapter.md](reference/http-adapter.md#a-token-for-some-clients-only) |
+| <a id="a-token-for-some-clients-only"></a>A token for some clients only | [reference/http-adapter.md](reference/http-adapter.md#anonymous-operations) |
 | <a id="writing-your-own-adapter"></a>Writing your own adapter | [reference/http-adapter.md](reference/http-adapter.md#writing-your-own-adapter) |
 | <a id="file-downloads"></a>File downloads | [reference/files.md](reference/files.md#file-downloads) |
 | <a id="file-uploads"></a>File uploads | [reference/files.md](reference/files.md#file-uploads) |

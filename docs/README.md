@@ -72,4 +72,4 @@ The generated clients:
 
 ---
 
-These pages are plain Markdown and are meant to read well on GitHub. The file layout (`getting-started.md`, `guides/`, `reference/`, `adr/`) is the navigation, so a documentation site can be built from the same files later. [quickstart.md](quickstart.md), the former single page, now only says where each of its sections went.
+These pages are plain Markdown and are meant to read well on GitHub. The file layout (`getting-started.md`, `guides/`, `reference/`, `adr/`) is the navigation, and [signweave.dev](https://signweave.dev/docs/) is built from the same files. [quickstart.md](quickstart.md), the former single page, now only says where each of its sections went.
