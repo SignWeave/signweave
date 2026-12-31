@@ -74,7 +74,7 @@ public static async Task<(int Count, IDisposable Subscription)> WatchNotesAsync(
 ```
 
 - `StartAsync`, `StopAsync` and `RestartAsync` control the connection; `State` and `ConnectionId` describe it.
-- A start that is under way ends when the token of the call that began it is cancelled (a `TaskCanceledException` with that token), or when the client is disposed (an `ObjectDisposedException`), also inside `RestartAsync` and in the first call of a hub method.
+- A start that is under way ends when the token of the call that began it is cancelled (a `TaskCanceledException` with that token), or when the client is disposed (an `ObjectDisposedException`), also inside `RestartAsync` and in the first call of a hub method. A call of a hub method that is already on its way when the client is disposed ends with a `TaskCanceledException`. A disposed client refuses every start, also of a hub that was not used before ([After the disposal](dotnet-client.md#after-the-disposal)).
 - `OnReconnecting`, `OnReconnected` and `OnClosed` report what happens to it.
 - A connection reads its token when it connects. After the token changed, `RestartAsync()` connects again with the new one.
 

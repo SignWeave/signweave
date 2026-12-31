@@ -255,6 +255,7 @@ public static async Task<bool> ShutDownAsync(
 }
 ```
 
+- **From the moment the disposal begins, the client is refused to code that comes late:** a new REST call, and a first use of a hub, throws an `ObjectDisposedException` ([After the disposal](../reference/dotnet-client.md#after-the-disposal)).
 - **After the limit the disposal goes on in the background.** Nothing cancels it. Until it is over, a connection can still be open, and the client can still use what its options gave it, such as your `AccessTokenProvider` or `HttpMessageHandler`.
 - **The token of `StopAsync` is no limit.** SignalR does not look at it: `StopAsync(token)` finishes when the connection is stopped, even if the token expired long before.
 - **A handler of an event that is still running is not waited for,** also when the disposal is done within the limit. If your application must not go on before it has ended, wait for it yourself.

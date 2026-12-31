@@ -58,7 +58,7 @@ public sealed class NotificationsHubClient : INotificationsHubClient, global::Sy
                 await _connection.StopAsync(ct).ConfigureAwait(false);
             await StartConnection(ct).ConfigureAwait(false);
         }
-        finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }
+        finally { _connectGate.Release(); }
     }
 
     public global::System.IDisposable OnReconnecting(global::System.Func<global::System.Exception?, global::System.Threading.Tasks.Task> handler)
@@ -92,8 +92,7 @@ public sealed class NotificationsHubClient : INotificationsHubClient, global::Sy
                     await _connection.StopAsync().ConfigureAwait(false);
                 await _connection.DisposeAsync().ConfigureAwait(false);
             }
-            finally { _connectGate.Release(); }
-            _connectGate.Dispose();
+            finally { _connectGate.Release(); } // not disposed: whoever still waits gets it, throws and releases it
             _disposing.Dispose();
         }
     }
@@ -109,7 +108,7 @@ public sealed class NotificationsHubClient : INotificationsHubClient, global::Sy
             if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)
                 await StartConnection(ct).ConfigureAwait(false);
         }
-        finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }
+        finally { _connectGate.Release(); }
     }
 
     // What ends the start that is under way, for the AccessTokenProvider of the options; none without a start.

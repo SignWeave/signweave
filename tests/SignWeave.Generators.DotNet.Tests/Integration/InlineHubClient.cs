@@ -77,12 +77,28 @@ internal sealed class InlineHubClient
 
     /// <summary>The façade over a backend at <paramref name="baseAddress"/>, also one where nothing listens.</summary>
     public IAsyncDisposable Connect(Uri baseAddress, Action<dynamic>? configure = null)
+        => (IAsyncDisposable)Activator.CreateInstance(Type("BackendClient"), Options(baseAddress, configure))!;
+
+    /// <summary>The <c>BackendClientOptions</c> for a backend at <paramref name="baseAddress"/>.</summary>
+    public object Options(Uri baseAddress, Action<dynamic>? configure = null)
     {
         var options = Activator.CreateInstance(Type("BackendClientOptions"))!;
         dynamic dynamicOptions = options;
         dynamicOptions.BaseAddress = baseAddress;
         configure?.Invoke(dynamicOptions);
-        return (IAsyncDisposable)Activator.CreateInstance(Type("BackendClient"), options)!;
+        return options;
+    }
+
+    /// <summary>
+    /// An <c>Action&lt;BackendClientOptions&gt;</c>, as dependency injection takes it, from code that
+    /// sets the options as a <see langword="dynamic"/>.
+    /// </summary>
+    public Delegate Configure(Action<dynamic> set)
+    {
+        var options = Type("BackendClientOptions");
+        var parameter = System.Linq.Expressions.Expression.Parameter(options);
+        var body = System.Linq.Expressions.Expression.Invoke(System.Linq.Expressions.Expression.Constant(set), System.Linq.Expressions.Expression.Convert(parameter, typeof(object)));
+        return System.Linq.Expressions.Expression.Lambda(typeof(Action<>).MakeGenericType(options), body, parameter).Compile();
     }
 
     /// <summary>The hub client <c>client.Hubs.&lt;Hub&gt;</c> of a façade, as a <see langword="dynamic"/>.</summary>

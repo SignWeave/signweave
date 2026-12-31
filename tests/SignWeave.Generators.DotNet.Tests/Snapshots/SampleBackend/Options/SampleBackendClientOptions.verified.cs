@@ -53,7 +53,7 @@ public sealed class SampleBackendClientOptions
     /// An <c>HttpClient</c> of yours that the REST clients send with, in place of one the façade
     /// creates; the hub connections do not use it. The façade neither changes nor disposes it, and
     /// sends absolute URLs when it has no base address. <see cref="AccessTokenProvider"/> is set on
-    /// each request.
+    /// each request. After its own disposal the façade refuses REST calls with this client too.
     /// </summary>
     public global::System.Net.Http.HttpClient? HttpClient { get; set; }
 

@@ -19,6 +19,7 @@ public sealed class SampleBackendClient : ISampleBackendClient
     private readonly SampleBackendClientOptions _options;
     private readonly global::System.Uri _baseAddress;
     private readonly global::SampleBackend.Client.HttpMessageHandlers _handlers;
+    private readonly global::SampleBackend.Client.ClientLifetime _lifetime;
     private readonly global::System.Lazy<global::System.Net.Http.HttpClient> _http;
     private readonly global::System.Lazy<global::System.Text.Json.JsonSerializerOptions> _json;
     private readonly global::System.Lazy<SampleBackendRestClients> _rest;
@@ -29,12 +30,13 @@ public sealed class SampleBackendClient : ISampleBackendClient
         _options = options ?? throw new global::System.ArgumentNullException(nameof(options));
         _baseAddress = global::SampleBackend.Client.HttpMessageHandlers.BaseAddressOf(_options.BaseAddress, _options.HttpClient, nameof(options));
         _handlers = new global::SampleBackend.Client.HttpMessageHandlers(_options.HttpMessageHandler, _options.DisposeHttpMessageHandlers);
+        _lifetime = new global::SampleBackend.Client.ClientLifetime(GetType().FullName);
 
         _http = new global::System.Lazy<global::System.Net.Http.HttpClient>(() =>
         {
             if (_options.HttpClient is { } caller)
                 return caller;
-            var http = new global::System.Net.Http.HttpClient(_handlers.Create() ?? new global::System.Net.Http.HttpClientHandler(), disposeHandler: true) { BaseAddress = _baseAddress };
+            var http = _lifetime.Keep(new global::System.Net.Http.HttpClient(_handlers.Create() ?? new global::System.Net.Http.HttpClientHandler(), disposeHandler: true) { BaseAddress = _baseAddress });
             _options.ConfigureHttpClient?.Invoke(http);
             return http;
         });
@@ -50,8 +52,12 @@ public sealed class SampleBackendClient : ISampleBackendClient
             return o;
         });
 
-        _rest = new global::System.Lazy<SampleBackendRestClients>(() => new SampleBackendRestClients(_http.Value, _json.Value, new RestRequests(_options.HttpClient is { BaseAddress: null } ? _baseAddress : null, _options.AccessTokenProvider)));
-        _hubs = new global::System.Lazy<SampleBackendHubClients>(() => new SampleBackendHubClients(_options, _baseAddress, _handlers));
+        _rest = new global::System.Lazy<SampleBackendRestClients>(() =>
+        {
+            _lifetime.ThrowIfEnded();
+            return new SampleBackendRestClients(_http.Value, _json.Value, new RestRequests(_lifetime.ThrowIfEnded, _options.HttpClient is { BaseAddress: null } ? _baseAddress : null, _options.AccessTokenProvider));
+        });
+        _hubs = new global::System.Lazy<SampleBackendHubClients>(() => _lifetime.Keep(new SampleBackendHubClients(_options, _baseAddress, _handlers)));
     }
 
     public SampleBackendClient(global::Microsoft.Extensions.Options.IOptions<SampleBackendClientOptions> options) : this(options.Value) { }
@@ -59,20 +65,85 @@ public sealed class SampleBackendClient : ISampleBackendClient
     public SampleBackendRestClients Rest => _rest.Value;
     public SampleBackendHubClients Hubs => _hubs.Value;
 
+    /// <summary>
+    /// Stops the hub connections and disposes the <c>HttpClient</c> of this client; one of the options
+    /// is the caller's. From now on every REST call throws an <see cref="global::System.ObjectDisposedException"/>,
+    /// and so does a first use of <see cref="Rest"/>, <see cref="Hubs"/> or a hub. A second call does
+    /// nothing, and does not wait for the first; a disposal of <see cref="Hubs"/> that is still
+    /// running is not waited for either.
+    /// </summary>
     public async global::System.Threading.Tasks.ValueTask DisposeAsync()
     {
+        if (!_lifetime.End()) return;
         try
         {
-            if (_hubs.IsValueCreated)
-                await _hubs.Value.DisposeAsync().ConfigureAwait(false);
+            foreach (var hubs in _lifetime.Kept<SampleBackendHubClients>())
+                await hubs.DisposeAsync().ConfigureAwait(false);
         }
         finally
         {
-            // An HttpClient of the options is the caller's (#89).
-            if (_options.HttpClient is null && _http.IsValueCreated)
-                _http.Value.Dispose();
+            foreach (var http in _lifetime.Kept<global::System.Net.Http.HttpClient>())
+                http.Dispose();
         }
     }
+}
+
+/// <summary>What a client created and has to dispose, until its disposal begins; from then on it creates nothing (#416).</summary>
+internal sealed class ClientLifetime
+{
+    private readonly string? _owner;
+    private readonly global::System.Collections.Generic.List<object> _kept = new global::System.Collections.Generic.List<object>();
+    private volatile bool _ended;
+
+    public ClientLifetime(string? owner)
+    {
+        _owner = owner;
+    }
+
+    /// <summary>Refuses the use of a client whose disposal has begun.</summary>
+    public void ThrowIfEnded()
+    {
+        if (_ended)
+            throw new global::System.ObjectDisposedException(_owner);
+    }
+
+    /// <summary>
+    /// Hands what was just created to the disposal. Where that has begun meanwhile, it is
+    /// disposed here instead, and its caller gets the exception.
+    /// </summary>
+    public T Keep<T>(T created) where T : class
+    {
+        lock (_kept)
+        {
+            if (!_ended)
+            {
+                _kept.Add(created);
+                return created;
+            }
+        }
+        // Not waited for: blocking here could be a deadlock, and nobody has used it yet, so
+        // there is no connection to stop.
+        if (created is global::System.IAsyncDisposable asynchronous)
+            _ = asynchronous.DisposeAsync().AsTask();
+        else
+            (created as global::System.IDisposable)?.Dispose();
+        throw new global::System.ObjectDisposedException(_owner);
+    }
+
+    /// <summary>The disposal begins; false where it has begun before.</summary>
+    public bool End()
+    {
+        lock (_kept)
+        {
+            if (_ended)
+                return false;
+            _ended = true;
+            return true;
+        }
+    }
+
+    /// <summary>What has to be disposed, once the disposal has begun: nothing is added any more.</summary>
+    public global::System.Collections.Generic.IEnumerable<T> Kept<T>() => global::System.Linq.Enumerable.OfType<T>(_kept);
 }
 
 /// <summary>Hands out the handlers of the options' <c>HttpMessageHandler</c>, and finds the base address (#89).</summary>
@@ -196,6 +267,7 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
     private readonly SampleBackendClientOptions _options;
     private readonly global::System.Uri _baseAddress;
     private readonly global::SampleBackend.Client.HttpMessageHandlers _handlers;
+    private readonly global::SampleBackend.Client.ClientLifetime _lifetime;
     private readonly global::System.Lazy<OrderTrackingHubClient> _orderTrackingHub;
 
     public SampleBackendHubClients(SampleBackendClientOptions options)
@@ -208,6 +280,7 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
         _options = options;
         _baseAddress = baseAddress;
         _handlers = handlers;
+        _lifetime = new global::SampleBackend.Client.ClientLifetime(GetType().FullName);
         _orderTrackingHub = new global::System.Lazy<OrderTrackingHubClient>(() => BuildOrderTracking());
     }
 
@@ -215,6 +288,7 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
 
     private OrderTrackingHubClient BuildOrderTracking()
     {
+        _lifetime.ThrowIfEnded();
         var url = global::SampleBackend.Client.HubUrls.Of(_options.OrderTrackingHub, "OrderTracking", _baseAddress, () => "/hubs/order-tracking");
         OrderTrackingHubClient client = null!;
         var builder = new global::Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()
@@ -238,17 +312,23 @@ public sealed class SampleBackendHubClients : global::System.IAsyncDisposable
         _options.OrderTrackingHub.Configure?.Invoke(builder);
         _options.ConfigureAllHubs?.Invoke(builder);
         client = new OrderTrackingHubClient(builder.Build());
-        return client;
+        return _lifetime.Keep(client);
     }
 
+    /// <summary>
+    /// Stops the connections. From now on a first use of a hub throws an
+    /// <see cref="global::System.ObjectDisposedException"/>, as a call of one that was used before does.
+    /// A second call does nothing, and does not wait for the first.
+    /// </summary>
     public async global::System.Threading.Tasks.ValueTask DisposeAsync()
     {
+        if (!_lifetime.End()) return;
         global::System.Collections.Generic.List<global::System.Exception>? errors = null;
-        if (_orderTrackingHub.IsValueCreated)
+        foreach (var hub in _lifetime.Kept<global::System.IAsyncDisposable>())
         {
             try
             {
-                await _orderTrackingHub.Value.DisposeAsync().ConfigureAwait(false);
+                await hub.DisposeAsync().ConfigureAwait(false);
             }
             catch (global::System.Exception ex) { (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(ex); }
         }

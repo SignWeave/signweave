@@ -361,8 +361,8 @@ public sealed class HubClientEmitterTests
         Assert.Contains("await _connectGate.WaitAsync(ct).ConfigureAwait(false);", file.Contents);
         // 3. inner check before StartAsync
         Assert.Contains("if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)", file.Contents);
-        // 4. release in finally, defensive against disposed gate
-        Assert.Contains("finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }", file.Contents);
+        // 4. release in finally, by each of the three that take the gate: here, RestartAsync and DisposeAsync
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(file.Contents, @"finally \{ _connectGate\.Release\(\); \}").Count);
     }
 
     [Fact]
@@ -386,7 +386,7 @@ public sealed class HubClientEmitterTests
     }
 
     [Fact]
-    public void Hub_Client_DisposeAsync_Drains_Gate_Before_Disposing_Connection_And_Gate()
+    public void Hub_Client_DisposeAsync_Drains_Gate_Before_Disposing_Connection_And_Leaves_Gate_Open()
     {
         var file = HubClientEmitter.Emit(BuildModel(new HubContract
         {
@@ -399,15 +399,15 @@ public sealed class HubClientEmitterTests
 
         // DisposeAsync must atomically claim the disposed flag and early-return if a concurrent
         // caller already claimed it (no non-atomic check/set race), drain the gate (no ct),
-        // stop+dispose the connection inside the gate, then dispose the gate after releasing —
-        // this prevents tearing the gate down underneath an in-flight WaitAsync.
+        // stop+dispose the connection inside the gate, then release it.
         Assert.Contains("if (global::System.Threading.Interlocked.Exchange(ref _disposed, 1) != 0) return;", file.Contents);
         // The old non-atomic check-then-set pair must be gone.
         Assert.DoesNotContain("if (_disposed) return;", file.Contents);
         Assert.DoesNotContain("_disposed = true;", file.Contents);
         Assert.Contains("await _connectGate.WaitAsync().ConfigureAwait(false);", file.Contents);
         Assert.Contains("await _connection.DisposeAsync().ConfigureAwait(false);", file.Contents);
-        Assert.Contains("_connectGate.Dispose();", file.Contents);
+        // A disposed SemaphoreSlim drops its waiters, and their calls would never end (#416).
+        Assert.DoesNotContain("_connectGate.Dispose();", file.Contents);
     }
 
     [Fact]
@@ -458,11 +458,11 @@ public sealed class HubClientEmitterTests
         // RestartAsync must (a) acquire the gate, (b) call _connection.StopAsync(ct) directly
         // (not via the wrapper, which would re-enter the gate), (c) start the connection through
         // StartConnection, which does not take the gate and which DisposeAsync ends (#410), all
-        // while holding the gate, (d) release the gate in finally with ODE catch.
+        // while holding the gate, (d) release the gate in finally.
         Assert.Contains("await _connectGate.WaitAsync(ct).ConfigureAwait(false);", restartBody);
         Assert.Contains("await _connection.StopAsync(ct).ConfigureAwait(false);", restartBody);
         Assert.Contains("await StartConnection(ct).ConfigureAwait(false);", restartBody);
-        Assert.Contains("finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }", restartBody);
+        Assert.Contains("finally { _connectGate.Release(); }", restartBody);
     }
 
     [Fact]

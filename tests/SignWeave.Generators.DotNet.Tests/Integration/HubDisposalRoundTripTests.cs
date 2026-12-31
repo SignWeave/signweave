@@ -135,6 +135,67 @@ public sealed class HubDisposalRoundTripTests
     }
 
     /// <summary>
+    /// #416: callers that pass the check for a disposed client just before the disposal, and come to
+    /// the gate behind it. A race gets them there only now and then, so the test holds the gate
+    /// meanwhile and shows them the client as it was before. Each has to get the gate and find the
+    /// client disposed; one that the gate never reaches waits for ever.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task Calls_That_Come_To_The_Gate_Behind_The_Disposal_All_End()
+    {
+        var (facade, _) = ConnectToSilence("negotiation");
+        object hub = InlineHubClient.Hub(facade, "Lantern");
+        FieldInfo Field(string name) => hub.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var gate = (SemaphoreSlim)Field("_connectGate").GetValue(hub)!;
+        await gate.WaitAsync();
+
+        var disposal = facade.DisposeAsync().AsTask();
+        Field("_disposed").SetValue(hub, 0);
+        string[] ways = ["StartAsync", "CountAsync", "RestartAsync"];
+        var calls = Enumerable.Range(0, 8).Select(i => (Task)hub.GetType().GetMethod(ways[i % ways.Length])!.Invoke(hub, [CancellationToken.None])!).ToArray();
+        Field("_disposed").SetValue(hub, 1);
+        Assert.False(disposal.IsCompleted || calls.Any(c => c.IsCompleted));
+        gate.Release();
+
+        await disposal.WaitAsync(Limit);
+        foreach (var call in calls)
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => call.WaitAsync(Limit));
+    }
+
+    /// <summary>
+    /// What a start asks the options for can end the client, as a provider does whose login has
+    /// expired. It must not wait for that: the disposal waits for the start, and the start for it.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("AccessTokenProvider")]
+    [InlineData("HttpMessageHandler")]
+    public async Task What_A_Start_Asks_For_May_Begin_The_Disposal(string callback)
+    {
+        await using var backend = await InlineBackend.HostAsync(Source);
+        IAsyncDisposable facade = null!;
+        Task? disposal = null;
+        facade = Client.Value.Connect(backend.BaseAddress, options =>
+        {
+            options.HttpMessageHandler = (Func<HttpMessageHandler>)(() =>
+            {
+                if (callback == "HttpMessageHandler")
+                    disposal = facade.DisposeAsync().AsTask();
+                return backend.CreateHandler();
+            });
+            options.AccessTokenProvider = (Func<CancellationToken, Task<string?>>)(_ =>
+            {
+                if (callback == "AccessTokenProvider")
+                    disposal = facade.DisposeAsync().AsTask();
+                return Task.FromResult<string?>("t");
+            });
+        });
+        Task starting = InlineHubClient.Hub(facade, "Lantern").StartAsync(CancellationToken.None);
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => starting.WaitAsync(Limit));
+        await disposal!.WaitAsync(Limit);
+    }
+
+    /// <summary>
     /// What the reference says of a provider that is asked during an automatic reconnect: there is
     /// no start whose token it could get, so the disposal waits until it has answered.
     /// </summary>

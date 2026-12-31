@@ -296,7 +296,7 @@ public sealed class HttpPipelineRoundTripTests
         typeof(OptionsServiceCollectionExtensions).GetMethods()
             .Single(m => m.Name == "Configure" && m.GetParameters().Length == 2)
             .MakeGenericMethod(options)
-            .Invoke(null, [services, Delegate(options, o =>
+            .Invoke(null, [services, Client.Value.Configure(o =>
             {
                 o.BaseAddress = backend.BaseAddress;
                 o.DisposeHttpMessageHandlers = false;
@@ -304,7 +304,7 @@ public sealed class HttpPipelineRoundTripTests
             })]);
         services.AddSingleton(typeof(Microsoft.Extensions.Options.IConfigureOptions<>).MakeGenericType(options), sp =>
             Activator.CreateInstance(typeof(Microsoft.Extensions.Options.ConfigureOptions<>).MakeGenericType(options),
-                Delegate(options, o => o.HttpMessageHandler = (Func<HttpMessageHandler>)(() => sp.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler("backend"))))!);
+                Client.Value.Configure(o => o.HttpMessageHandler = (Func<HttpMessageHandler>)(() => sp.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler("backend"))))!);
         services.AddSingleton(Client.Value.Type("BackendClient"));
         await using var provider = services.BuildServiceProvider();
 
@@ -313,13 +313,5 @@ public sealed class HttpPipelineRoundTripTests
         Assert.Equal("auth= caller=", await GetAsync(facade));
         Assert.Equal("pong ", await InlineHubClient.Hub(facade, "Ping").PingAsync(CancellationToken.None));
         Assert.True(Assert.Single(counting).Requests >= 3);
-    }
-
-    /// <summary>An <c>Action&lt;T&gt;</c> of the generated options type, from code that sets them as a <see langword="dynamic"/>.</summary>
-    private static Delegate Delegate(Type options, Action<dynamic> set)
-    {
-        var parameter = System.Linq.Expressions.Expression.Parameter(options);
-        var body = System.Linq.Expressions.Expression.Invoke(System.Linq.Expressions.Expression.Constant(set), System.Linq.Expressions.Expression.Convert(parameter, typeof(object)));
-        return System.Linq.Expressions.Expression.Lambda(typeof(Action<>).MakeGenericType(options), body, parameter).Compile();
     }
 }

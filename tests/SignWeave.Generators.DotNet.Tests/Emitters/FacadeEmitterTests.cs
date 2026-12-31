@@ -95,7 +95,7 @@ public sealed class FacadeEmitterTests
     {
         var file = FacadeEmitter.Emit(Model(), DefaultOptions);
 
-        Assert.Contains("new RestRequests(_options.HttpClient is { BaseAddress: null } ? _baseAddress : null, _options.AccessTokenProvider)", file.Contents);
+        Assert.Contains("new RestRequests(_lifetime.ThrowIfEnded, _options.HttpClient is { BaseAddress: null } ? _baseAddress : null, _options.AccessTokenProvider)", file.Contents);
     }
 
     [Fact]
@@ -113,8 +113,10 @@ public sealed class FacadeEmitterTests
         var file = FacadeEmitter.Emit(Model(), DefaultOptions);
 
         Assert.Contains("public async global::System.Threading.Tasks.ValueTask DisposeAsync()", file.Contents);
-        Assert.Contains("await _orderTrackingHub.Value.DisposeAsync().ConfigureAwait(false);", file.Contents);
-        Assert.Contains("_http.Value.Dispose();", file.Contents);
+        // What is disposed is what was handed to the lifetime (#416), not what a Lazy says of itself.
+        Assert.Contains("return _lifetime.Keep(client);", file.Contents);
+        Assert.Contains("var http = _lifetime.Keep(new global::System.Net.Http.HttpClient(", file.Contents);
+        Assert.DoesNotContain("IsValueCreated", file.Contents);
     }
 
     [Fact]

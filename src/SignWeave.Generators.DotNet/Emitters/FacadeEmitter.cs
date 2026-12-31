@@ -53,6 +53,7 @@ internal static class FacadeEmitter
         sb.Append("    private readonly ").Append(projectName).AppendLine("ClientOptions _options;");
         sb.AppendLine("    private readonly global::System.Uri _baseAddress;");
         sb.Append("    private readonly global::").Append(rootNamespace).AppendLine(".HttpMessageHandlers _handlers;");
+        sb.Append("    private readonly global::").Append(rootNamespace).AppendLine(".ClientLifetime _lifetime;");
         sb.AppendLine("    private readonly global::System.Lazy<global::System.Net.Http.HttpClient> _http;");
         sb.AppendLine("    private readonly global::System.Lazy<global::System.Text.Json.JsonSerializerOptions> _json;");
         sb.Append("    private readonly global::System.Lazy<").Append(projectName).Append("RestClients> _rest;").AppendLine();
@@ -66,6 +67,7 @@ internal static class FacadeEmitter
         // The base address of the options or of their HttpClient, for REST and the hubs alike (#89).
         sb.Append("        _baseAddress = global::").Append(rootNamespace).AppendLine(".HttpMessageHandlers.BaseAddressOf(_options.BaseAddress, _options.HttpClient, nameof(options));");
         sb.Append("        _handlers = new global::").Append(rootNamespace).AppendLine(".HttpMessageHandlers(_options.HttpMessageHandler, _options.DisposeHttpMessageHandlers);");
+        sb.Append("        _lifetime = new global::").Append(rootNamespace).AppendLine(".ClientLifetime(GetType().FullName);");
         sb.AppendLine();
         // Created when the REST clients are first used: the caller's HttpClient, never changed, or
         // one of the façade's own on the handler of the options (#89).
@@ -73,7 +75,8 @@ internal static class FacadeEmitter
         sb.AppendLine("        {");
         sb.AppendLine("            if (_options.HttpClient is { } caller)");
         sb.AppendLine("                return caller;");
-        sb.AppendLine("            var http = new global::System.Net.Http.HttpClient(_handlers.Create() ?? new global::System.Net.Http.HttpClientHandler(), disposeHandler: true) { BaseAddress = _baseAddress };");
+        // Kept before ConfigureHttpClient runs: whatever that does, the disposal knows the client (#416).
+        sb.AppendLine("            var http = _lifetime.Keep(new global::System.Net.Http.HttpClient(_handlers.Create() ?? new global::System.Net.Http.HttpClientHandler(), disposeHandler: true) { BaseAddress = _baseAddress });");
         sb.AppendLine("            _options.ConfigureHttpClient?.Invoke(http);");
         sb.AppendLine("            return http;");
         sb.AppendLine("        });");
@@ -83,17 +86,16 @@ internal static class FacadeEmitter
         AppendJsonOptionsBuilder(sb, model, rootNamespace);
         sb.AppendLine("        });");
         sb.AppendLine();
-        if (hasRest)
-        {
-            // Every request gets the token, and an absolute URL where the caller's client has no base address.
-            sb.Append("        _rest = new global::System.Lazy<").Append(projectName).Append("RestClients>(() => new ").Append(projectName)
-              .AppendLine("RestClients(_http.Value, _json.Value, new RestRequests(_options.HttpClient is { BaseAddress: null } ? _baseAddress : null, _options.AccessTokenProvider)));");
-        }
-        else
-        {
-            sb.Append("        _rest = new global::System.Lazy<").Append(projectName).Append("RestClients>(() => new ").Append(projectName).AppendLine("RestClients(_http.Value, _json.Value));");
-        }
-        sb.Append("        _hubs = new global::System.Lazy<").Append(projectName).Append("HubClients>(() => new ").Append(projectName).AppendLine("HubClients(_options, _baseAddress, _handlers));");
+        // A first use after the disposal is refused before a callback of the options runs (#416).
+        sb.Append("        _rest = new global::System.Lazy<").Append(projectName).AppendLine("RestClients>(() =>");
+        sb.AppendLine("        {");
+        sb.AppendLine("            _lifetime.ThrowIfEnded();");
+        // Every request gets the token, and an absolute URL where the caller's client has no base address.
+        sb.Append("            return new ").Append(projectName).AppendLine(hasRest
+            ? "RestClients(_http.Value, _json.Value, new RestRequests(_lifetime.ThrowIfEnded, _options.HttpClient is { BaseAddress: null } ? _baseAddress : null, _options.AccessTokenProvider));"
+            : "RestClients(_http.Value, _json.Value);");
+        sb.AppendLine("        });");
+        sb.Append("        _hubs = new global::System.Lazy<").Append(projectName).Append("HubClients>(() => _lifetime.Keep(new ").Append(projectName).AppendLine("HubClients(_options, _baseAddress, _handlers)));");
         sb.AppendLine("    }");
         sb.AppendLine();
 
@@ -106,25 +108,107 @@ internal static class FacadeEmitter
         sb.Append("    public ").Append(projectName).AppendLine("HubClients Hubs => _hubs.Value;");
         sb.AppendLine();
 
-        // DisposeAsync — best-effort: one disposal failing must not leak the rest.
+        // Best-effort: one disposal failing must not leak the rest. What was created is asked of the
+        // lifetime, not of the Lazy fields: IsValueCreated is still false while a value is created (#416).
+        sb.AppendLine("    /// <summary>");
+        sb.AppendLine("    /// Stops the hub connections and disposes the <c>HttpClient</c> of this client; one of the options");
+        sb.AppendLine("    /// is the caller's. From now on every REST call throws an <see cref=\"global::System.ObjectDisposedException\"/>,");
+        sb.AppendLine("    /// and so does a first use of <see cref=\"Rest\"/>, <see cref=\"Hubs\"/> or a hub. A second call does");
+        sb.AppendLine("    /// nothing, and does not wait for the first; a disposal of <see cref=\"Hubs\"/> that is still");
+        sb.AppendLine("    /// running is not waited for either.");
+        sb.AppendLine("    /// </summary>");
         sb.AppendLine("    public async global::System.Threading.Tasks.ValueTask DisposeAsync()");
         sb.AppendLine("    {");
+        sb.AppendLine("        if (!_lifetime.End()) return;");
         sb.AppendLine("        try");
         sb.AppendLine("        {");
-        sb.AppendLine("            if (_hubs.IsValueCreated)");
-        sb.AppendLine("                await _hubs.Value.DisposeAsync().ConfigureAwait(false);");
+        sb.Append("            foreach (var hubs in _lifetime.Kept<").Append(projectName).AppendLine("HubClients>())");
+        sb.AppendLine("                await hubs.DisposeAsync().ConfigureAwait(false);");
         sb.AppendLine("        }");
         sb.AppendLine("        finally");
         sb.AppendLine("        {");
-        sb.AppendLine("            // An HttpClient of the options is the caller's (#89).");
-        sb.AppendLine("            if (_options.HttpClient is null && _http.IsValueCreated)");
-        sb.AppendLine("                _http.Value.Dispose();");
+        // An HttpClient of the options is the caller's (#89), and never kept.
+        sb.AppendLine("            foreach (var http in _lifetime.Kept<global::System.Net.Http.HttpClient>())");
+        sb.AppendLine("                http.Dispose();");
         sb.AppendLine("        }");
         sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();
 
+        AppendLifetime(sb);
         AppendHandlers(sb);
+    }
+
+    /// <summary>
+    /// What makes a disposed client refuse its use (#416): the façade and the hub clients have one
+    /// each. <c>Lazy</c> alone cannot: a value that is being created is not created yet, and the
+    /// disposal can neither see it nor wait for it, since a callback of the options may be what
+    /// disposes the client. So whoever creates something hands it in afterwards: before the end it is
+    /// the disposal's, after the end the creator disposes it. The lock is held for the hand-over
+    /// alone, never while a callback of the options runs or something is awaited.
+    /// </summary>
+    private static void AppendLifetime(StringBuilder sb)
+    {
+        sb.AppendLine("""
+            /// <summary>What a client created and has to dispose, until its disposal begins; from then on it creates nothing (#416).</summary>
+            internal sealed class ClientLifetime
+            {
+                private readonly string? _owner;
+                private readonly global::System.Collections.Generic.List<object> _kept = new global::System.Collections.Generic.List<object>();
+                private volatile bool _ended;
+
+                public ClientLifetime(string? owner)
+                {
+                    _owner = owner;
+                }
+
+                /// <summary>Refuses the use of a client whose disposal has begun.</summary>
+                public void ThrowIfEnded()
+                {
+                    if (_ended)
+                        throw new global::System.ObjectDisposedException(_owner);
+                }
+
+                /// <summary>
+                /// Hands what was just created to the disposal. Where that has begun meanwhile, it is
+                /// disposed here instead, and its caller gets the exception.
+                /// </summary>
+                public T Keep<T>(T created) where T : class
+                {
+                    lock (_kept)
+                    {
+                        if (!_ended)
+                        {
+                            _kept.Add(created);
+                            return created;
+                        }
+                    }
+                    // Not waited for: blocking here could be a deadlock, and nobody has used it yet, so
+                    // there is no connection to stop.
+                    if (created is global::System.IAsyncDisposable asynchronous)
+                        _ = asynchronous.DisposeAsync().AsTask();
+                    else
+                        (created as global::System.IDisposable)?.Dispose();
+                    throw new global::System.ObjectDisposedException(_owner);
+                }
+
+                /// <summary>The disposal begins; false where it has begun before.</summary>
+                public bool End()
+                {
+                    lock (_kept)
+                    {
+                        if (_ended)
+                            return false;
+                        _ended = true;
+                        return true;
+                    }
+                }
+
+                /// <summary>What has to be disposed, once the disposal has begun: nothing is added any more.</summary>
+                public global::System.Collections.Generic.IEnumerable<T> Kept<T>() => global::System.Linq.Enumerable.OfType<T>(_kept);
+            }
+
+            """);
     }
 
     /// <summary>
@@ -376,6 +460,7 @@ internal static class FacadeEmitter
         sb.Append("    private readonly ").Append(projectName).AppendLine("ClientOptions _options;");
         sb.AppendLine("    private readonly global::System.Uri _baseAddress;");
         sb.Append("    private readonly global::").Append(rootNamespace).AppendLine(".HttpMessageHandlers _handlers;");
+        sb.Append("    private readonly global::").Append(rootNamespace).AppendLine(".ClientLifetime _lifetime;");
         foreach (var hub in model.Hubs)
         {
             sb.Append("    private readonly global::System.Lazy<").Append(Qualifier(hub.Name + "HubClient", model, rootNamespace, "Hubs")).Append(hub.Name).Append("HubClient> _").Append(LowerFirst(hub.Name)).Append("Hub").AppendLine(";");
@@ -395,6 +480,7 @@ internal static class FacadeEmitter
         sb.AppendLine("        _options = options;");
         sb.AppendLine("        _baseAddress = baseAddress;");
         sb.AppendLine("        _handlers = handlers;");
+        sb.Append("        _lifetime = new global::").Append(rootNamespace).AppendLine(".ClientLifetime(GetType().FullName);");
         foreach (var hub in model.Hubs)
         {
             sb.Append("        _").Append(LowerFirst(hub.Name)).Append("Hub = new global::System.Lazy<").Append(Qualifier(hub.Name + "HubClient", model, rootNamespace, "Hubs")).Append(hub.Name).Append("HubClient>(() => Build").Append(hub.Name).AppendLine("());");
@@ -414,6 +500,8 @@ internal static class FacadeEmitter
         {
             sb.Append("    private ").Append(Qualifier(hub.Name + "HubClient", model, rootNamespace, "Hubs")).Append(hub.Name).Append("HubClient Build").Append(hub.Name).AppendLine("()");
             sb.AppendLine("    {");
+            // Before a callback of the options runs; the disposal can still begin until the client is kept (#416).
+            sb.AppendLine("        _lifetime.ThrowIfEnded();");
             // The options' Url, else BaseAddress and the options' Path or the path that was read
             // (#79). Where the path could not be read (SW3007), no URL is guessed (#64).
             var detected = hub.RoutePath is null
@@ -443,25 +531,28 @@ internal static class FacadeEmitter
             sb.Append("        _options.").Append(hub.Name).AppendLine("Hub.Configure?.Invoke(builder);");
             sb.AppendLine("        _options.ConfigureAllHubs?.Invoke(builder);");
             sb.Append("        client = new ").Append(hubClient).AppendLine("(builder.Build());");
-            sb.AppendLine("        return client;");
+            sb.AppendLine("        return _lifetime.Keep(client);");
             sb.AppendLine("    }");
             sb.AppendLine();
         }
 
+        sb.AppendLine("    /// <summary>");
+        sb.AppendLine("    /// Stops the connections. From now on a first use of a hub throws an");
+        sb.AppendLine("    /// <see cref=\"global::System.ObjectDisposedException\"/>, as a call of one that was used before does.");
+        sb.AppendLine("    /// A second call does nothing, and does not wait for the first.");
+        sb.AppendLine("    /// </summary>");
         sb.AppendLine("    public async global::System.Threading.Tasks.ValueTask DisposeAsync()");
         sb.AppendLine("    {");
+        sb.AppendLine("        if (!_lifetime.End()) return;");
         sb.AppendLine("        global::System.Collections.Generic.List<global::System.Exception>? errors = null;");
-        foreach (var hub in model.Hubs)
-        {
-            sb.Append("        if (_").Append(LowerFirst(hub.Name)).Append("Hub.IsValueCreated)").AppendLine();
-            sb.AppendLine("        {");
-            sb.AppendLine("            try");
-            sb.AppendLine("            {");
-            sb.Append("                await _").Append(LowerFirst(hub.Name)).Append("Hub.Value.DisposeAsync().ConfigureAwait(false);").AppendLine();
-            sb.AppendLine("            }");
-            sb.AppendLine("            catch (global::System.Exception ex) { (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(ex); }");
-            sb.AppendLine("        }");
-        }
+        sb.AppendLine("        foreach (var hub in _lifetime.Kept<global::System.IAsyncDisposable>())");
+        sb.AppendLine("        {");
+        sb.AppendLine("            try");
+        sb.AppendLine("            {");
+        sb.AppendLine("                await hub.DisposeAsync().ConfigureAwait(false);");
+        sb.AppendLine("            }");
+        sb.AppendLine("            catch (global::System.Exception ex) { (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(ex); }");
+        sb.AppendLine("        }");
         sb.AppendLine("        if (errors is not null) throw new global::System.AggregateException(errors);");
         sb.AppendLine("    }");
         sb.AppendLine("}");

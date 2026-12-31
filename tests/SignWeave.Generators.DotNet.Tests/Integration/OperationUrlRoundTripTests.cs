@@ -111,7 +111,7 @@ public sealed class OperationUrlRoundTripTests
         // What the façade does (#89): a base address of its own where the HttpClient has none.
         object ThroughFacade(Uri? clientBase, Uri? facadeBase)
         {
-            var requests = Activator.CreateInstance(Client.Value.Type("RestRequests"), facadeBase, null)!;
+            var requests = Activator.CreateInstance(Client.Value.Type("RestRequests"), (Action)(() => { }), facadeBase, null)!;
             return links.GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance).Single()
                 .Invoke([new HttpClient { BaseAddress = clientBase }, new System.Text.Json.JsonSerializerOptions(), requests]);
         }

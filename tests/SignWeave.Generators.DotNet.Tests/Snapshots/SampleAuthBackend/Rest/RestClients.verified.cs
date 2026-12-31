@@ -488,23 +488,28 @@ public sealed class NotificationsClient : INotificationsClient
 /// <summary>Prepares the requests of the façade's REST clients: the bearer token, and the base address where the client has none.</summary>
 internal sealed class RestRequests
 {
+    private readonly global::System.Action _throwIfDisposed;
     private readonly global::System.Uri? _baseAddress;
     private readonly global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task<string?>>? _accessTokenProvider;
 
-    public RestRequests(global::System.Uri? baseAddress, global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task<string?>>? accessTokenProvider)
+    public RestRequests(global::System.Action throwIfDisposed, global::System.Uri? baseAddress, global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task<string?>>? accessTokenProvider)
     {
+        _throwIfDisposed = throwIfDisposed;
         _baseAddress = baseAddress;
         _accessTokenProvider = accessTokenProvider;
     }
 
     /// <summary>
-    /// An absolute URL from the base address, if one was given; the token as the
+    /// Refuses the request of a façade whose disposal has begun, whoever the
+    /// <c>HttpClient</c> belongs to; one that passed here before is not held back. Then
+    /// an absolute URL from the base address, if one was given; the token as the
     /// <c>Authorization</c> header, asked for each request, unless the request has one (a
     /// header parameter). It wins over a default header of the client, which a token of null
     /// or empty leaves in place.
     /// </summary>
     public async global::System.Threading.Tasks.Task PrepareAsync(global::System.Net.Http.HttpRequestMessage request, global::System.Threading.CancellationToken cancellationToken)
     {
+        _throwIfDisposed();
         if (_baseAddress is not null && request.RequestUri is { IsAbsoluteUri: false } relative)
             request.RequestUri = new global::System.Uri(_baseAddress, relative);
         if (_accessTokenProvider is not null && request.Headers.Authorization is null)

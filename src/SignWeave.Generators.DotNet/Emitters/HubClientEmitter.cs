@@ -125,7 +125,7 @@ internal static class HubClientEmitter
         sb.AppendLine("                await _connection.StopAsync(ct).ConfigureAwait(false);");
         sb.AppendLine("            await StartConnection(ct).ConfigureAwait(false);");
         sb.AppendLine("        }");
-        sb.AppendLine("        finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }");
+        sb.AppendLine("        finally { _connectGate.Release(); }");
         sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine("    public global::System.IDisposable OnReconnecting(global::System.Func<global::System.Exception?, global::System.Threading.Tasks.Task> handler)");
@@ -161,8 +161,10 @@ internal static class HubClientEmitter
         sb.AppendLine("                    await _connection.StopAsync().ConfigureAwait(false);");
         sb.AppendLine("                await _connection.DisposeAsync().ConfigureAwait(false);");
         sb.AppendLine("            }");
-        sb.AppendLine("            finally { _connectGate.Release(); }");
-        sb.AppendLine("            _connectGate.Dispose();");
+        // A caller that passed the check of _disposed just before can come to the gate behind this
+        // (#416). Dispose would drop all of them but one, and their calls would never end; without
+        // an AvailableWaitHandle, which nothing here asks for, the gate has nothing to dispose.
+        sb.AppendLine("            finally { _connectGate.Release(); } // not disposed: whoever still waits gets it, throws and releases it");
         sb.AppendLine("            _disposing.Dispose();");
         sb.AppendLine("        }");
         sb.AppendLine("    }");
@@ -178,7 +180,7 @@ internal static class HubClientEmitter
         sb.AppendLine("            if (_connection.State == global::Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected)");
         sb.AppendLine("                await StartConnection(ct).ConfigureAwait(false);");
         sb.AppendLine("        }");
-        sb.AppendLine("        finally { try { _connectGate.Release(); } catch (global::System.ObjectDisposedException) { } }");
+        sb.AppendLine("        finally { _connectGate.Release(); }");
         sb.AppendLine("    }");
         sb.AppendLine();
         AppendStartConnection(sb);

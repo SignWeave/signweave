@@ -120,7 +120,7 @@ private string _reportUrl => Client.Rest.Files.ReportUrl().AbsoluteUri;
 ## The façade and its options
 
 - **`client.Rest.<Controller>`** is the REST client of one controller, **`client.Hubs.<Hub>`** the client of one hub. Both are created on first use.
-- The façade owns one `HttpClient`, created when the REST clients are first used, and one connection per hub. Disposing it stops the connections and ends a start that is under way: the call that began it gets an `ObjectDisposedException` (#410). To wait for that no longer than your application can, see [End the client within a time limit](../guides/hubs.md#end-the-client-within-a-time-limit). An `HttpClient` of the options is yours: the façade neither changes nor disposes it.
+- The façade owns one `HttpClient`, created when the REST clients are first used, and one connection per hub. Disposing it stops the connections and ends a start that is under way: the call that began it gets an `ObjectDisposedException` (#410). To wait for that no longer than your application can, see [End the client within a time limit](../guides/hubs.md#end-the-client-within-a-time-limit). An `HttpClient` of the options is yours: the façade neither changes nor disposes it. What a disposed client refuses is under [After the disposal](#after-the-disposal).
 
 | Option (`<Name>ClientOptions`) | What it does |
 |---|---|
@@ -171,6 +171,24 @@ options.ConfigureAllHubs = builder => builder.Services.Configure<HttpConnectionO
 - **A hub's URL** is the base address plus the path of the hub's `MapHub<T>(…)` call, with the prefixes of its route groups ([what is read](hub-clients.md#what-is-read-from-a-hub)). `<Hub>Hub.Url` replaces both, `<Hub>Hub.Path` the path; a path segment of `BaseAddress` (`https://host/app/`) stays in front of the path. Where the path cannot be read (`SW3007`) and neither option is set, building the hub's connection throws and names the two options.
 - Every method takes a `CancellationToken` as its last parameter.
 - **Timeouts:** a method reads the whole response within `SendAsync`, so `HttpClient.Timeout` covers it, except where the response may be handed out: an operation with a file (`FileResponse`) or a body nobody declares ([A body nobody declares](responses.md#a-body-nobody-declares)) is sent with `HttpCompletionOption.ResponseHeadersRead`. There `HttpClient.Timeout` covers the headers only, and the `CancellationToken` covers the rest: the method reads an error body or the catch-all case's text with it, and stops when it is cancelled. Pass a token with a timeout (`new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token`) for such an operation.
+
+### After the disposal
+
+`DisposeAsync()` ends the client for good. From the moment it begins (#416):
+
+- **Every new REST call throws an `ObjectDisposedException`,** also one through a REST client that you took from the façade before, and also where the `HttpClient` is yours. Nothing is sent, and the `AccessTokenProvider` is not asked. Your `HttpClient` stays usable for everything else that sends with it. An `…Url` method of a REST client you already have still returns its URL.
+- **A first use of `client.Rest`, `client.Hubs` or a hub throws it as well,** and no callback of the options runs. If the first use was before the disposal and failed, because a callback of the options threw, every later use throws that same exception again, also after the disposal.
+- **A hub client that was used before throws it on every start, every stop and every call of a hub method,** as soon as the disposal reaches it: the façade ends its hubs one after the other. Once the hub's connection has ended, subscribing to an event of the hub (`On<Event>`) throws it too. `State` can still be read. `OnReconnecting`, `OnReconnected` and `OnClosed` do not throw, but a handler you add then is never called.
+- **What is first used at the same time as the disposal,** on another thread, is either refused with that exception or still ended by this disposal. No connection stays open, and no `HttpClient` of the façade. The disposal does not wait for a callback that is configuring what is created (`ConfigureHttpClient`, `ConfigureJson`, a hub's `Configure`, `ConfigureAllHubs`), so such a callback may dispose the client and wait for that.
+- **An `AccessTokenProvider` or an `HttpMessageHandler` that a hub connection asks may begin the disposal, but must not wait for it.** The disposal waits until the connection has its answer, so neither would ever finish.
+- **An `AccessTokenProvider` that gets its token through `client.Rest` is refused too.** SignalR can ask for a new token while the disposal stops a connection, if the server no longer accepts the old one. Without a token, a connection over long polling cannot tell the server that it ends, and the server keeps it until its own timeout. In such a provider, use a REST client without the façade (such as `new AuthClient(httpClient)`).
+- **A REST call that is already on its way** runs to its end if the `HttpClient` is yours. The façade disposes an `HttpClient` of its own after it has stopped the connections, and that cuts the call off: it throws a `TaskCanceledException`, or an `ObjectDisposedException` if it had not been sent yet, for example because it was waiting for the `AccessTokenProvider`.
+- **A call of a hub method that is already on its way** ends with its connection. It throws a `TaskCanceledException`, although you cancelled nothing. If the connection stops just before the call is sent, SignalR throws an `InvalidOperationException` instead; that is rare.
+- **A second `DisposeAsync()` does nothing and returns at once,** also while the first one is still running. To know when the client has ended, await the first. `client.DisposeAsync()` does not wait for a `client.Hubs.DisposeAsync()` that is still running either: await that one as well.
+
+With dependency injection the container disposes the façade when it is disposed itself. A scope does not: the façade is a singleton. So do not dispose an injected client; it would end for the whole application.
+
+Without the façade, `new <Name>HubClients(options)` follows the same rules for its hubs, and so does `client.Hubs.DisposeAsync()`, which ends the hubs and leaves `client.Rest`. `new <Name>RestClients(httpClient, json)` and the per-controller clients have no disposal: they send as long as the `HttpClient` you gave them does.
 
 ## What the project needs
 

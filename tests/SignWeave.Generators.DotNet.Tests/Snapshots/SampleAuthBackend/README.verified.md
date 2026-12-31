@@ -37,6 +37,8 @@ await using var client = new SampleAuthBackendClient(new SampleAuthBackendClient
 - `client.Rest` has one client per controller: `Rest.Auth`, `Rest.Notifications`.
 - `client.Hubs` has one client per hub: `Hubs.Notifications`.
 
+After its disposal the client cannot be used any more: every REST call, every start of a hub and every call of a hub method throws an `ObjectDisposedException`. With dependency injection the container disposes it, so do not dispose an injected client yourself.
+
 ## Namespaces
 
 | Namespace | What is in it |

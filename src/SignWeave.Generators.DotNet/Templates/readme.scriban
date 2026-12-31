@@ -40,6 +40,10 @@ await using var client = new {{ client_name }}Client(new {{ client_name }}Client
 {{~ if hubs.size > 0 ~}}
 - `client.Hubs` has one client per hub: {{ for name in hubs }}`Hubs.{{ name }}`{{ if !for.last }}, {{ end }}{{ end }}.
 {{~ end ~}}
+{{~ if rest.size > 0 || hubs.size > 0 ~}}
+
+After its disposal the client cannot be used any more: {{ if rest.size > 0 }}every REST call{{ end }}{{ if rest.size > 0 && hubs.size > 0 }}, {{ end }}{{ if hubs.size > 0 }}every start of a hub and every call of a hub method{{ end }} throws an `ObjectDisposedException`. With dependency injection the container disposes it, so do not dispose an injected client yourself.
+{{~ end ~}}
 
 ## Namespaces
 
