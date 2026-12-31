@@ -55,6 +55,7 @@ Every REST method returns a result record. It has one case per status the operat
 - To get just the success value, call `EnsureSuccess()` on the task: `await client.Rest.Items.GetAsync(id).EnsureSuccess()`. It throws an `ApiException` for every other case.
 - `ApiException` is an `HttpRequestException`. It has the `Status`, the `Headers`, the `Body` text and the case that arrived (`Result`).
 - For an error message, whatever call failed, read `Problem` (the title and the detail of a `ProblemDetails`) and `ValidationErrors` (the messages per field) of the `ApiException`. Each is null where the response has none.
+- Every result has these two as well, with its `Status`, its `Headers` and `IsSuccess`. Code that handles the results of several calls alike takes an `ApiResult`.
 - To handle each case yourself, match on the result with `switch` or `is`.
 
 ## Options (`SampleAuthBackendClientOptions`)

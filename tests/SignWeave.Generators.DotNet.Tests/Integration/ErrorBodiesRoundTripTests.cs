@@ -271,7 +271,8 @@ public sealed class ErrorBodiesRoundTripTests : IAsyncLifetime
     {
         static string Members(string result, string arm)
             => string.Join(", ", Client.Value.GetType($"ErrorBodiesBackend.Client.Rest.ErrorBodiesOrders{result}Result+{arm}", throwOnError: true)!
-                .GetProperties().Where(p => p.Name != "EqualityContract").Select(p => $"{p.Name}: {p.PropertyType.Name}"));
+                // The arm's own members: Status, Headers and the like are on every result (#405).
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Where(p => p.Name != "EqualityContract").Select(p => $"{p.Name}: {p.PropertyType.Name}"));
 
         Assert.Equal("String: String, ErrorInfo: ErrorInfo", Members("Label", "BadRequest"));
         Assert.Equal("String: String, ErrorInfo: ErrorInfo", Members("Note", "BadRequest"));

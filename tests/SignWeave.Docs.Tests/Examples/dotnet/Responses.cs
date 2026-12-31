@@ -6,6 +6,7 @@ using Notebook.Client.Rest;
 using Reporting.Client;
 using Reporting.Client.Rest;
 using ApiException = Notebook.Client.ApiException;   // each client has its own; Reporting.Client has one too
+using ApiResult = Notebook.Client.ApiResult;         // the same
 // docs:end responses-usings
 
 namespace DocsExamples;
@@ -60,6 +61,12 @@ public static class Responses
         return [answered.Problem?.Detail ?? answered.Problem?.Title ?? $"The server answered {answered.Status}."];
     }
     // docs:end error-display
+
+    // docs:begin any-result
+    /// <summary>What the application shows for a result, whatever operation it is of; null for a success.</summary>
+    public static string? ErrorOf(ApiResult result)
+        => result.IsSuccess ? null : result.Problem?.Title ?? $"The server answered {result.Status}.";
+    // docs:end any-result
 
     // docs:begin validation
     public static async Task<(Note? Note, string[] Errors)> AddNoteAsync(INotebookClient client, string title)

@@ -25,7 +25,7 @@ public sealed class NavigationRoundTripTests
         return GeneratedResults.ResultOf(task)!;
     }
 
-    /// <summary>The arm and what it carries, e.g. <c>Unexpected 401</c> or <c>Ok Lantern { … }</c>.</summary>
+    /// <summary>The arm, its status and what it carries, e.g. <c>Unexpected 401</c> or <c>Ok 200 Lantern { … }</c>.</summary>
     private static string Describe(object result)
     {
         var arm = result.GetType().Name;
@@ -77,11 +77,11 @@ public sealed class NavigationRoundTripTests
         var left = await CallAsync(http, "LobbyClient", "LeaveAsync");
         var after = await CallAsync(http, "LobbyClient", "WhoAsync");
 
-        Assert.Equal("Unauthorized", Describe(before));
-        Assert.Equal("Ok", Describe(entered));
-        Assert.Equal("Ok Lantern { Id = 1, Name = ann }", Describe(who));
-        Assert.Equal("Ok", Describe(left));
-        Assert.Equal("Unauthorized", Describe(after));
+        Assert.Equal("Unauthorized 401", Describe(before));
+        Assert.Equal("Ok 200", Describe(entered));
+        Assert.Equal("Ok 200 Lantern { Id = 1, Name = ann }", Describe(who));
+        Assert.Equal("Ok 200", Describe(left));
+        Assert.Equal("Unauthorized 401", Describe(after));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class NavigationRoundTripTests
             Describe(await CallAsync(http, "FrontClient", "HandoffAsync")),
         };
 
-        Assert.Equal(["Ok {\"id\":1,\"name\":\"bea\"}", "Ok {\"id\":2,\"name\":\"lit\"}", "Unexpected 401", "NotFound"], lines);
+        Assert.Equal(["Ok 200 {\"id\":1,\"name\":\"bea\"}", "Ok 200 {\"id\":2,\"name\":\"lit\"}", "Unexpected 401", "NotFound 404"], lines);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class NavigationRoundTripTests
         var handoff = await CallAsync(http, "FrontClient", "HandoffAsync");
         var url = (Uri)Client.Value.Type("FrontClient").GetMethod("HandoffUrl")!.Invoke(Activator.CreateInstance(Client.Value.Type("FrontClient"), http, null), [])!;
 
-        Assert.Equal("Status302", Describe(handoff));
+        Assert.Equal("Status302 302", Describe(handoff));
         Assert.Equal(backend.BaseUrl + "/front/handoff", url.ToString());
         Assert.Equal(HttpStatusCode.Found, (await http.GetAsync(url)).StatusCode);
     }

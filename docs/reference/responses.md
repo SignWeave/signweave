@@ -196,13 +196,26 @@ git grep -n -e "Async(" --and --not -e "EnsureSuccess" -- "*.cs"
 - **`new ApiException(status, body, headers, result)`** builds one, for tests and fakes.
 - **Each generated client has its own `ApiException`.** A file that imports two generated clients cannot use the bare name: it is ambiguous there (CS0104). Name the exception by an alias (`using ShopError = Shop.Client.ApiException;`) or by its full name (`catch (Shop.Client.ApiException e)`). `catch (HttpRequestException)` catches the exceptions of both clients.
 
-Two arms are equal when their type and their members are. The status, the headers and the text an arm was read from are not part of that, and `ToString()` does not show them.
+### What every result has
+
+`ApiResult`, in the root namespace of the client, is the base of every result. Code that handles the results of several operations alike takes an `ApiResult`, and needs neither the arms nor an exception:
+
+- **`Status`** is the status that arrived, also for an arm that stands for several. An arm built in code has the status it stands for.
+- **`Headers`** are the headers of the response and of its content, by name, in any case. They are empty for an arm built in code.
+- **`IsSuccess`** is true for an arm with a 2xx status that the operation declares. It is false for `Unexpected`, also with a 2xx, because nothing says what its body is; `EnsureSuccess()` throws there.
+- **`Problem`** and **`ValidationErrors`** are those of the `ApiException` ([below](#the-problem-of-an-error)), and `null` for a success.
+- **`ToException()`** builds the `ApiException`.
+- **A copy** made with `with` is of the same response: it has its status and its headers. `Problem` and `ValidationErrors` are read from what the copy holds: `conflict with { Value = masked }` has the problem of `masked`.
+
+These members say something about the response and are not part of the arm. Two arms are equal when their type and their own members are, whatever the status, the headers and the text they were read from. `ToString()` does not show them. An arm written as JSON with `System.Text.Json` or Newtonsoft.Json does not have them either: they carry `[JsonIgnore]` and `[IgnoreDataMember]`, so another serializer leaves them out if it follows one of the two. Code that reads the public properties of an arm by reflection sees them, such as a test with xUnit's `Assert.Equivalent(expected, result, strict: true)`: an expected arm built in code has no headers, so compare the arms with `==` or `Assert.Equal`, or compare their `Value`. Only `Unexpected` has a `Status` of its own: it is compared, printed and written as before, `unexpected with { Status = 504 }` gives a copy with another one, and it is always the same as the `Status` of the base.
+
+A backend type named like one of these members (`Status`, `Headers`, `IsSuccess`, `Problem`, `ValidationErrors`) gets a number where [an arm with several bodies](#an-arm-with-several-bodies) names a member after it: `Status2`.
 
 ## The problem of an error
 
 An error of any operation says which problem the server answered with ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457), what ASP.NET Core writes as `ProblemDetails`), so that one place in an application can show the errors of every call. The guide has [an example in both languages](../guides/responses.md#one-error-display-for-the-whole-application).
 
-| | TypeScript, on `ApiError` | .NET, on `ApiException` |
+| | TypeScript, on `ApiError` | .NET, on `ApiException` and [every result](#what-every-result-has) |
 |---|---|---|
 | The problem | `problem?: ApiProblem` | `ApiProblem? Problem` |
 | Its members | `type`, `title`, `status`, `detail`, `instance`, each optional and nullable, and every other member under its own name as `unknown` | `Type`, `Title`, `Status`, `Detail`, `Instance`, each nullable, and every other member in `Extensions`, as a `JsonElement` |
@@ -220,7 +233,7 @@ Everything else gives `undefined` in TypeScript and `null` in .NET, and never th
 
 - **With `application/problem+json` the server's word counts,** also where a member has another type than it should. TypeScript hands out the object as it was sent; .NET gives `null` for such a member.
 - **A backend that writes numbers as strings** (`NumberHandling = JsonNumberHandling.WriteAsString` in its JSON options) writes the `status` of a `ProblemDetails` as `"404"`, which is no whole number. Such a body is a problem only with `application/problem+json`; .NET then gives `null` for `Status`, and TypeScript the text, although the type says `number`. Sent as `application/json`, by a typed result such as `TypedResults.NotFound(problem)`, it is no problem in either language: read the typed body of the arm there, `response.body` or `Value`. An arm built in code has the number, and so it has a problem all the same.
-- **In TypeScript `problem` is the body itself,** no copy. In .NET it is read on first use, from the text the exception holds already.
+- **In TypeScript `problem` is the body itself,** no copy. In .NET it is read on first use, from the text the exception or the result holds already.
 - **An error arm declared without a body can have a problem:** the 401 and 403 of an authorized operation, a `NotFound()` that the framework fills. Its type and its members stay as they are. In TypeScript the client reads such a body where its content type is JSON or missing, and waits for its end as it does for a declared one; a body of any other content type it lets go of. .NET has read the text already. The same holds for an arm declared as a string whose response is a JSON object: a 400 from model validation next to `[ProducesResponseType<string>(400)]`.
 - **A success is no error:** the arm of a declared 2xx has no problem, although its body may have a `title`. A 2xx that nobody declares throws as well, and it may be such a body, so there only `application/problem+json` makes it a problem.
 - **`status` is what the problem says.** The status that arrived is the `status` of the error; a proxy can change one and not the other.
@@ -870,7 +883,7 @@ get(id: number): Promise<
 
 The interfaces are listed in [The arms have names](#the-arms-have-names). With `expectStatus(call, 404)` the result keeps all three 404 arms, and `kind` still tells them apart.
 
-In .NET the case of the status has one member per form, named after its type, and the one that arrived is set:
+In .NET the case of the status has one member per form, named after its type, and the one that arrived is set. A type named like a member that [every result has](#what-every-result-has), such as `Status`, gives a member with a number (`Status2`).
 
 <!-- illustration: an excerpt of generated types -->
 ```csharp

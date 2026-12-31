@@ -173,6 +173,7 @@ using Notebook.Client.Rest;
 using Reporting.Client;
 using Reporting.Client.Rest;
 using ApiException = Notebook.Client.ApiException;   // each client has its own; Reporting.Client has one too
+using ApiResult = Notebook.Client.ApiResult;         // the same
 ```
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#arms -->
@@ -308,6 +309,15 @@ public static IReadOnlyList<string> MessagesOf(HttpRequestException error)
 - **`validationErrors` / `ValidationErrors`** has the messages per field, with the keys as the server sent them. It is there only where `problem` is.
 - **Both are there for every arm,** a declared one and the catch-all arm, whatever type the operation declares for it.
 - **Anything else gives `undefined` (`null` in .NET):** an empty response, plain text, HTML from a proxy, JSON of another shape. Reading them never throws, so the display needs no guard of its own.
+- **In .NET a result has them too,** so code that does not want an exception reads them from the result of any operation, with its `Status`, its `Headers` and `IsSuccess`:
+
+  <!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#any-result -->
+  ```csharp
+  /// <summary>What the application shows for a result, whatever operation it is of; null for a success.</summary>
+  public static string? ErrorOf(ApiResult result)
+      => result.IsSuccess ? null : result.Problem?.Title ?? $"The server answered {result.Status}.";
+  ```
+
 - **A test double has them as well:** `new ApiError({ status: 409, body: problem })`, `new NotesGetResult.NotFound(problem).ToException()`.
 
 [The problem of an error](../reference/responses.md#the-problem-of-an-error) has the exact rule. For an API with an error type of its own, declare that type once for every operation, as the next section shows.

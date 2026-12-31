@@ -22,6 +22,12 @@ public abstract record AuthExpireResult : global::SampleAuthBackend.Client.ApiRe
     public sealed record Unauthorized() : AuthExpireResult(401);
     public sealed record Unexpected(int Status, string Body) : AuthExpireResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -64,6 +70,12 @@ public abstract record AuthLoginResult : global::SampleAuthBackend.Client.ApiRes
     public sealed record Unauthorized() : AuthLoginResult(401);
     public sealed record Unexpected(int Status, string Body) : AuthLoginResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -347,6 +359,12 @@ public abstract record NotificationsListResult : global::SampleAuthBackend.Clien
     public sealed record Unauthorized() : NotificationsListResult(401);
     public sealed record Unexpected(int Status, string Body) : NotificationsListResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 

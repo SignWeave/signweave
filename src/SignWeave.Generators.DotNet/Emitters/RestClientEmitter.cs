@@ -1498,7 +1498,12 @@ internal static class RestClientEmitter
     private static IReadOnlyList<(string Type, string Name, BodyForm Form)> FormMembers(IReadOnlyList<BodyForm> forms, string caseName, TypeNameResolver typeNames)
     {
         var members = new List<(string, string, BodyForm)>();
-        var taken = new HashSet<string>(StringComparer.Ordinal) { caseName, "EqualityContract", "EnsureSuccess", "ToException", "NotSuccess", "__heldBody" };
+        var taken = new HashSet<string>(StringComparer.Ordinal)
+        {
+            caseName, "EqualityContract", "EnsureSuccess",
+            // The members of ApiResult, the base of every result (#405).
+            "Status", "Headers", "IsSuccess", "Problem", "ValidationErrors", "ToException", "NotSuccess", "__heldBody",
+        };
         foreach (var form in forms)
         {
             // The member's name is the type's own name, also where the type is written with its namespace.
@@ -1826,6 +1831,15 @@ internal static class RestClientEmitter
         // it keeps compiling; the JSON is a member next to them (#195, ADR 0020).
         sb.Append("    public sealed record Unexpected(int Status, string Body) : ").Append(unionName).AppendLine("(Status, Body)");
         sb.AppendLine("    {");
+        // Both are written out (#405): with a Status on the base, C# would bind the parameter to that
+        // one, which ToString() leaves out and with { Status = … } cannot set. The status is kept once,
+        // on the base. Body stands here as well, so that both print in their old order.
+        sb.AppendLine("        /// <summary>The status that arrived.</summary>");
+        sb.AppendLine("        public new int Status { get => base.Status; init => base.Status = value; }");
+        sb.AppendLine();
+        sb.AppendLine("        /// <summary>The text of the body, whatever it is.</summary>");
+        sb.AppendLine("        public string Body { get; init; } = Body;");
+        sb.AppendLine();
         sb.AppendLine("        /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>");
         sb.AppendLine("        public global::System.Text.Json.JsonElement? Json { get; init; }");
         sb.AppendLine();

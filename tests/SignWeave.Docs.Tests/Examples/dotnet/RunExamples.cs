@@ -52,6 +52,10 @@ public static class RunExamples
         Expect(await ShownAsync(client.Rest.Notes.GetAsync(999).EnsureSuccess()) == "There is no note 999.", "the error display: the title of a problem");
         Expect(await ShownAsync(anonymous.Rest.Notes.ListAsync(new NoteFilter()).EnsureSuccess()) == "The server answered 401.", "the error display: no problem");
         Expect(Responses.MessagesOf(new HttpRequestException("refused")) is ["The server could not be reached."], "the error display: no response");
+        // Without an exception: one method for the results of every operation.
+        Expect(Responses.ErrorOf(await client.Rest.Notes.GetAsync(added.Id)) is null, "any result: a success");
+        Expect(Responses.ErrorOf(await client.Rest.Notes.GetAsync(999)) == "There is no note 999.", "any result: the title of a problem");
+        Expect(Responses.ErrorOf(await anonymous.Rest.Notes.ListAsync(new NoteFilter())) == "The server answered 401.", "any result: no problem");
 
         // A query object.
         var yellow = await QueryAndFiles.YellowNotesAsync(client, "mil");

@@ -109,7 +109,7 @@ The arm that receives every status the operation does not declare, with its body
 _Avoid_: default arm, fallback arm
 
 **Result**:
-What a generated REST method returns: the union of its operation's response arms and the catch-all arm. In the TypeScript family every method returns one; each arm is one of the runtime's `ApiResponse…` types or `UnexpectedResponse`.
+What a generated REST method returns: the union of its operation's response arms and the catch-all arm. In the TypeScript family every method returns one; each arm is one of the runtime's `ApiResponse…` types or `UnexpectedResponse`. In .NET it is a record derived from `ApiResult`, which says the status, the headers and the problem of any result.
 _Avoid_: response object, envelope
 
 **Success body**:

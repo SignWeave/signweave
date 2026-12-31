@@ -10,9 +10,11 @@ namespace SampleBackend.Client;
 /// result's <c>EnsureSuccess()</c> does, where the caller wants the success body or an
 /// exception.
 /// <para>
-/// Two arms are equal when their type and their members are. The status, the headers and
-/// the text the arm was read from are not part of that; they go into
-/// <see cref="ToException"/>.
+/// Every result says the <see cref="Status"/> and the <see cref="Headers"/> of its response,
+/// whether it <see cref="IsSuccess"/>, and which <see cref="Problem"/> it is, so that code
+/// can handle the results of several operations alike. Two arms are equal when their type and
+/// their own members are: these members and the text the arm was read from are not part of
+/// that, and <c>ToString()</c> and JSON leave them out.
 /// </para>
 /// </summary>
 public abstract record ApiResult
@@ -24,7 +26,11 @@ public abstract record ApiResult
     private readonly bool _success;
     private int _status;
     private string? _body;
+    // The value of an error arm as it was read from the response; a copy may hold another one.
+    private object? _read;
     private global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>? _headers;
+    private global::System.Lazy<ApiProblem?>? _problem;
+    private global::System.Lazy<global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>?>? _validationErrors;
 
     /// <param name="status">The status the arm stands for, until a response says which one arrived.</param>
     /// <param name="body">The text of the body, where the arm has it.</param>
@@ -36,6 +42,41 @@ public abstract record ApiResult
         _success = success;
     }
 
+    /// <summary>A copy (<c>with</c>) is of the same response, and reads the problem from its own members.</summary>
+    /// <param name="original">The arm to copy.</param>
+    protected ApiResult(ApiResult original)
+    {
+        _success = original._success;
+        _status = original._status;
+        _body = original._body;
+        _read = original._read;
+        _headers = original._headers;
+    }
+
+    /// <summary>The status that arrived; for an arm built in code, the status it stands for.</summary>
+    [global::System.Text.Json.Serialization.JsonIgnore, global::System.Runtime.Serialization.IgnoreDataMember]
+    public int Status { get => _status; private protected init => _status = value; }
+
+    /// <summary>The headers of the response and of its content, by name, whatever its case. Empty for an arm built in code.</summary>
+    [global::System.Text.Json.Serialization.JsonIgnore, global::System.Runtime.Serialization.IgnoreDataMember]
+    public global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>> Headers => _headers ?? NoHeaders;
+
+    /// <summary>
+    /// Whether the arm is a success the operation declares, an arm with a 2xx status. False for
+    /// <c>Unexpected</c>, also with a 2xx, as <c>EnsureSuccess()</c> throws for it.
+    /// </summary>
+    [global::System.Text.Json.Serialization.JsonIgnore, global::System.Runtime.Serialization.IgnoreDataMember]
+    public bool IsSuccess => _success;
+
+    /// <summary>The problem the server answered with, by the rule of <see cref="ApiException.Problem"/>; null for a success and for any other body. It is read on first use and never throws.</summary>
+    [global::System.Text.Json.Serialization.JsonIgnore, global::System.Runtime.Serialization.IgnoreDataMember]
+    public ApiProblem? Problem => (_problem ??= new global::System.Lazy<ApiProblem?>(() => ProblemOf(_status, _body, _headers, this))).Value;
+
+    /// <summary>The messages per field of a validation problem, by the rule of <see cref="ApiException.ValidationErrors"/>; null where there are none. It is read on first use and never throws.</summary>
+    [global::System.Text.Json.Serialization.JsonIgnore, global::System.Runtime.Serialization.IgnoreDataMember]
+    public global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>? ValidationErrors
+        => (_validationErrors ??= new global::System.Lazy<global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>?>(() => ApiProblem.ErrorsOf(Problem))).Value;
+
     /// <summary>What an error arm holds of the body, for its problem: the value, the JSON or the text. Null for a success and for an arm without a body.</summary>
     private protected abstract object? __heldBody { get; }
 
@@ -45,11 +86,11 @@ public abstract record ApiResult
     /// and no headers. <c>EnsureSuccess()</c> throws it; a <c>switch</c> can throw it for
     /// the arms it does not handle.
     /// </summary>
-    public ApiException ToException() => new ApiException(_status, _body, _headers ?? NoHeaders, this, ApiException.MessageOf(_status, this));
+    public ApiException ToException() => new ApiException(_status, _body, Headers, this, ApiException.MessageOf(_status, this));
 
     /// <summary>The exception <c>EnsureSuccess()</c> throws: the one of <see cref="ToException"/>, saying that the arm is not the success.</summary>
     internal ApiException NotSuccess()
-        => new ApiException(_status, _body, _headers ?? NoHeaders, this, ApiException.MessageOf(_status, this) + " It is not the success of the operation.");
+        => new ApiException(_status, _body, Headers, this, ApiException.MessageOf(_status, this) + " It is not the success of the operation.");
 
     /// <summary>Notes on an arm the response it was read from: the status that arrived, its headers and, where it was read as text, its body.</summary>
     internal static TResult Received<TResult>(TResult result, global::System.Net.Http.HttpResponseMessage response, string? body)
@@ -58,6 +99,7 @@ public abstract record ApiResult
         ApiResult arm = result;
         arm._status = (int)response.StatusCode;
         arm._body = body ?? arm._body;
+        arm._read = arm.__heldBody;
         var headers = new global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>(global::System.StringComparer.OrdinalIgnoreCase);
         foreach (var header in response.Headers)
             headers[header.Key] = global::System.Linq.Enumerable.ToArray(header.Value);
@@ -74,8 +116,9 @@ public abstract record ApiResult
     /// The problem of a response, or null (see <see cref="ApiException.Problem"/>). The
     /// TypeScript client has the same rule. It is read from what is held already: the JSON of
     /// the arm, else the text, else the value of an arm that was built in code, written as the
-    /// backend writes it. A success has none, also where its body has a title; a 2xx nobody
-    /// declares may be such a body, so there only the media type of a problem counts.
+    /// backend writes it. So is the value of a copy that holds another one than the text gave:
+    /// the text is not its own then. A success has none, also where its body has a title; a 2xx
+    /// nobody declares may be such a body, so there only the media type of a problem counts.
     /// </summary>
     internal static ApiProblem? ProblemOf(
         int status,
@@ -87,15 +130,17 @@ public abstract record ApiResult
         {
             var mediaType = MediaTypeOf(headers);
             var isProblemType = string.Equals(mediaType, "application/problem+json", global::System.StringComparison.OrdinalIgnoreCase);
+            var held = arm?.__heldBody;
+            var isAsRead = arm?._headers is null || ReferenceEquals(held, arm._read);
             // Without a content type, a body the operation declares is tried, as the client tries it.
-            if (mediaType.Length > 0
+            if (isAsRead && mediaType.Length > 0
                 && !mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
                 && !mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase))
                 return null;
             if (arm is { _success: true } || (status is >= 200 and < 300 && !isProblemType))
                 return null;
 
-            switch (arm?.__heldBody)
+            switch (held)
             {
                 case global::System.Text.Json.JsonElement json:
                     return ApiProblem.From(json, isProblemType);
@@ -103,7 +148,7 @@ public abstract record ApiResult
                 case global::System.IDisposable:
                     // A text is no JSON object, and a file is not read here.
                     return null;
-                case var value when !string.IsNullOrEmpty(body):
+                case var value when isAsRead && !string.IsNullOrEmpty(body):
                     using (var document = global::System.Text.Json.JsonDocument.Parse(body!))
                         return ApiProblem.From(document.RootElement, isProblemType);
                 case null:

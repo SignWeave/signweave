@@ -21,6 +21,12 @@ public abstract record FilesImageResult : global::SampleBackend.Client.ApiResult
     public sealed record NotFound(global::SampleBackend.Client.Contracts.ProblemDetails? Value) : FilesImageResult(404);
     public sealed record Unexpected(int Status, string Body) : FilesImageResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -62,6 +68,12 @@ public abstract record FilesReportResult : global::SampleBackend.Client.ApiResul
     public sealed record Ok(FileResponse Value) : FilesReportResult(200);
     public sealed record Unexpected(int Status, string Body) : FilesReportResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -103,6 +115,12 @@ public abstract record FilesUploadResult : global::SampleBackend.Client.ApiResul
     public sealed record BadRequest(global::SampleBackend.Client.Contracts.ValidationProblemDetails? Value) : FilesUploadResult(400);
     public sealed record Unexpected(int Status, string Body) : FilesUploadResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -145,6 +163,12 @@ public abstract record FilesUploadDocumentResult : global::SampleBackend.Client.
     public sealed record BadRequest(global::SampleBackend.Client.Contracts.ValidationProblemDetails? Value) : FilesUploadDocumentResult(400);
     public sealed record Unexpected(int Status, string Body) : FilesUploadDocumentResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -187,6 +211,12 @@ public abstract record FilesUploadManyResult : global::SampleBackend.Client.ApiR
     public sealed record BadRequest(global::SampleBackend.Client.Contracts.ValidationProblemDetails? Value) : FilesUploadManyResult(400);
     public sealed record Unexpected(int Status, string Body) : FilesUploadManyResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -546,6 +576,12 @@ public abstract record ItemsCreateResult : global::SampleBackend.Client.ApiResul
     public sealed record Conflict(global::SampleBackend.Client.Contracts.ProblemDetails? Value) : ItemsCreateResult(409);
     public sealed record Unexpected(int Status, string Body) : ItemsCreateResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -590,6 +626,12 @@ public abstract record ItemsGetResult : global::SampleBackend.Client.ApiResult
     public sealed record NotFound(global::SampleBackend.Client.Contracts.ProblemDetails? Value) : ItemsGetResult(404);
     public sealed record Unexpected(int Status, string Body) : ItemsGetResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -849,6 +891,12 @@ public abstract record OrdersCancelResult : global::SampleBackend.Client.ApiResu
     public sealed record BadRequest(global::SampleBackend.Client.Contracts.ValidationProblemDetails? Value) : OrdersCancelResult(400);
     public sealed record Unexpected(int Status, string Body) : OrdersCancelResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -890,6 +938,12 @@ public abstract record OrdersGetResult : global::SampleBackend.Client.ApiResult
     public sealed record Ok(global::SampleBackend.Client.Contracts.Order Value) : OrdersGetResult(200);
     public sealed record Unexpected(int Status, string Body) : OrdersGetResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -930,6 +984,12 @@ public abstract record OrdersListResult : global::SampleBackend.Client.ApiResult
     public sealed record Ok(global::SampleBackend.Client.Contracts.Page<global::SampleBackend.Client.Contracts.Order> Value) : OrdersListResult(200);
     public sealed record Unexpected(int Status, string Body) : OrdersListResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -971,6 +1031,12 @@ public abstract record OrdersPlaceResult : global::SampleBackend.Client.ApiResul
     public sealed record BadRequest(global::SampleBackend.Client.Contracts.ValidationProblemDetails? Value) : OrdersPlaceResult(400);
     public sealed record Unexpected(int Status, string Body) : OrdersPlaceResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -1267,6 +1333,12 @@ public abstract record PingEchoResult : global::SampleBackend.Client.ApiResult
     public sealed record Ok(global::SampleBackend.Client.Contracts.CrossProjectPing Value) : PingEchoResult(200);
     public sealed record Unexpected(int Status, string Body) : PingEchoResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -1307,6 +1379,12 @@ public abstract record PingEnumWireResult : global::SampleBackend.Client.ApiResu
     public sealed record Ok(global::SampleBackend.Client.Contracts.EnumWire Value) : PingEnumWireResult(200);
     public sealed record Unexpected(int Status, string Body) : PingEnumWireResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -1348,6 +1426,12 @@ public abstract record PingForgetResult : global::SampleBackend.Client.ApiResult
     public sealed record Ok(object? Value) : PingForgetResult(200);
     public sealed record Unexpected(int Status, string Body) : PingForgetResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -1388,6 +1472,12 @@ public abstract record PingMaybeResult : global::SampleBackend.Client.ApiResult
     public sealed record Ok(global::SampleBackend.Client.Contracts.CrossProjectPing Value) : PingMaybeResult(200);
     public sealed record Unexpected(int Status, string Body) : PingMaybeResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -1428,6 +1518,12 @@ public abstract record PingPingResult : global::SampleBackend.Client.ApiResult
     public sealed record Ok(global::SampleBackend.Client.Contracts.CrossProjectPing Value) : PingPingResult(200);
     public sealed record Unexpected(int Status, string Body) : PingPingResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -1468,6 +1564,12 @@ public abstract record PingPingRootResult : global::SampleBackend.Client.ApiResu
     public sealed record Ok(global::SampleBackend.Client.Contracts.CrossProjectPing Value) : PingPingRootResult(200);
     public sealed record Unexpected(int Status, string Body) : PingPingRootResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -1903,6 +2005,12 @@ public abstract record RestaurantsGetResult : global::SampleBackend.Client.ApiRe
     public sealed record Ok(global::SampleBackend.Client.Contracts.RestaurantDetails Value) : RestaurantsGetResult(200);
     public sealed record Unexpected(int Status, string Body) : RestaurantsGetResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
@@ -1943,6 +2051,12 @@ public abstract record RestaurantsListResult : global::SampleBackend.Client.ApiR
     public sealed record Ok(global::SampleBackend.Client.Contracts.Page<global::SampleBackend.Client.Contracts.RestaurantSummary> Value) : RestaurantsListResult(200);
     public sealed record Unexpected(int Status, string Body) : RestaurantsListResult(Status, Body)
     {
+        /// <summary>The status that arrived.</summary>
+        public new int Status { get => base.Status; init => base.Status = value; }
+
+        /// <summary>The text of the body, whatever it is.</summary>
+        public string Body { get; init; } = Body;
+
         /// <summary>The body as JSON, when the response's content type is JSON and the body parses; otherwise null.</summary>
         public global::System.Text.Json.JsonElement? Json { get; init; }
 
