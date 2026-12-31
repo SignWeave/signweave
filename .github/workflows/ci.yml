@@ -53,6 +53,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Needs nothing but Python, and says early that a release would have no valid notes.
+      - name: Test the release scripts
+        if: matrix.shard == 'core'
+        run: python3 -m unittest discover -s .github/scripts
+
       - uses: actions/setup-dotnet@v4
         with:
           # SDK version pinned via global.json (10.0.x stable).

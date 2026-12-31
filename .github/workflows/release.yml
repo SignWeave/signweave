@@ -65,12 +65,13 @@ jobs:
           [[ "$GITHUB_REF_TYPE" == tag ]] && expected="${GITHUB_REF_NAME#v}"
           python3 .github/scripts/verify-packages.py artifacts "$expected"
 
-      - name: Extract release notes from CHANGELOG.md
-        if: github.ref_type == 'tag'
+      # Also in a dry run, for the version in Directory.Build.props: notes GitHub refuses would
+      # stop the release after its packages are published.
+      - name: Write the release notes from CHANGELOG.md
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          awk -v v="$version" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on { print }' CHANGELOG.md > artifacts/release-notes.md
-          grep -q '[^[:space:]]' artifacts/release-notes.md || { echo "::error::CHANGELOG.md has no section for $version."; exit 1; }
+          version=""
+          [[ "$GITHUB_REF_TYPE" == tag ]] && version="${GITHUB_REF_NAME#v}"
+          python3 .github/scripts/release-notes.py artifacts/release-notes.md "$version"
 
       - name: Test
         run: dotnet test --no-build --configuration Release

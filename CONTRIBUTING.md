@@ -121,14 +121,14 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
    - bump the `SignWeave.Build` version in the sample shim projects (`samples/frontends/vanilla-ts/Client.csproj`, `samples/frontends/blazor/client-shim/Client.csproj`) and the tag in step 3 below.
 
    Merge it once CI is green.
-2. Optional dry run: start the *Release* workflow manually (`gh workflow run release.yml`). It builds, tests, packs and scans without publishing anything.
+2. Optional dry run: start the *Release* workflow manually (`gh workflow run release.yml`). It builds, tests, packs, writes the release notes and scans without publishing anything.
 3. Tag the merge commit and push the tag: `git tag -a v1.0.0-beta.2 -m "v1.0.0-beta.2" && git push origin v1.0.0-beta.2`.
 4. [`.github/workflows/release.yml`](.github/workflows/release.yml) then runs against the tagged commit:
    - builds and packs it, and checks that every package and every SignWeave assembly inside carries the tag's version;
    - runs the tests, after packing, so no test can change what is shipped;
    - runs the privacy scan;
    - publishes the packages to the GitHub Packages registry of this repository;
-   - creates the GitHub release, with that version's CHANGELOG section as notes and the packages attached.
+   - creates the GitHub release, with that version's CHANGELOG section as notes and the packages attached. GitHub accepts 125,000 characters there: of a longer section, the notes have the first paragraph or the first sentence of every entry and a link to the whole one ([`release-notes.py`](.github/scripts/release-notes.py)).
 
    A failed run can be re-run: the push uses `--skip-duplicate`, and an existing release gets its assets replaced.
 

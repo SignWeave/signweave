@@ -78,3 +78,6 @@ samples/frontends/**/.vite/
 
 # The CLI packed from this checkout for the samples (see samples/frontends/*/README.md).
 local-feed/
+
+# Python (.github/scripts)
+__pycache__/
