@@ -17,7 +17,7 @@ export function render(el: HTMLElement, _params: RouteParams): void {
 
     const grid = el.querySelector<HTMLElement>("#restaurant-grid")!;
 
-    ok(client.list(10)).then((page) => {
+    ok(client.list({ pageSize: 10 })).then((page) => {
         if (page.items.length === 0) {
             grid.innerHTML = `<p class="muted">No restaurants found.</p>`;
             return;

@@ -4,6 +4,8 @@
 
 A **query object** is an object an action binds from the query with `[FromQuery]`: a filter, a page request. In the client it stays one parameter, and the client sends it member by member under the keys ASP.NET Core's model binding reads.
 
+This page is about an object in the action. Query values the action takes one by one (`List(int page = 1, string? search = null)`) are one object in the TypeScript clients too, but one that SignWeave makes, with a member per value: `list({ page: 2 })` ([The parameters of a method](../reference/typescript-client.md#the-parameters-of-a-method)). An action that has both gives a method with both: `list(filter, { page: 2 })`.
+
 The backend of the examples:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Backend/Notebook.cs#query-object -->

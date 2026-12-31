@@ -404,7 +404,7 @@ The rules are in [One error body for the whole API](../reference/responses.md#on
 
 ## Aborting a call
 
-TypeScript: every method takes the options of the call as its last parameter, and `signal` aborts the request.
+TypeScript: every method takes the options of the call as its last parameter, behind the object with the query and header values where it has one, and `signal` aborts the request. Pass `undefined` for optional parameters before it that you do not need: `orders.list(undefined, { signal })`.
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#abort -->
 ```ts

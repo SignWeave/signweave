@@ -32,6 +32,7 @@ What the query has to look like is decided by model binding, not by the JSON opt
 ## Decision
 
 1. **The object stays one parameter of the client method** (`list(filter)`, `ListAsync(filter)`), typed by the object's generated type. The client expands it when it builds the request. Flattening it into method parameters would make every new member of the object a change of the signature, and would lose the object the caller already has.
+   - *(Note, #413: ADR 0044 collects the plain query values and the header values of a TypeScript method in one object, `params`. A query object stays a parameter of its own next to it, as decided here.)*
 2. **The IR lists what is sent.** `RestParameter.QueryMembers` is set for a query object and null for a plain value. Each `RestQueryMember` has:
    - `Field`: the name of the field on the object's record that holds the value;
    - `Key`: the whole query key, prefix and nesting included;

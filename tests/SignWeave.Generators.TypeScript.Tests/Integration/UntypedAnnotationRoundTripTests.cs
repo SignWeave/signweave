@@ -24,8 +24,8 @@ public sealed class UntypedAnnotationRoundTripTests
         Assert.Contains("create(options?: RequestOptions): Promise<ApiResponseOptionalBody<201, unknown> | UnexpectedResponse>;", Client);
         Assert.Contains("class(options?: RequestOptions): Promise<ApiResponseOptionalBody<200, unknown> | UnexpectedResponse>;", Client);
         // Several statuses: each has the untyped body, 204 none.
-        Assert.Contains("either(mode: number, options?: RequestOptions): Promise<ApiResponseOptionalBody<200, unknown> | ApiResponseOptionalBody<202, unknown> | UnexpectedResponse>;", Client);
-        Assert.Contains("maybe(id: number, options?: RequestOptions): Promise<ApiResponseOptionalBody<200, unknown> | ApiResponseNoBody<204> | UnexpectedResponse>;", Client);
+        Assert.Contains("either(params: AnnotatedEitherParams, options?: RequestOptions): Promise<ApiResponseOptionalBody<200, unknown> | ApiResponseOptionalBody<202, unknown> | UnexpectedResponse>;", Client);
+        Assert.Contains("maybe(params: AnnotatedMaybeParams, options?: RequestOptions): Promise<ApiResponseOptionalBody<200, unknown> | ApiResponseNoBody<204> | UnexpectedResponse>;", Client);
         // 204, typeof(void) and a status code alone have no body, as before.
         Assert.Contains("none(options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", Client);
         Assert.Contains("void(options?: RequestOptions): Promise<ApiResponseNoBody<200> | UnexpectedResponse>;", Client);
@@ -57,9 +57,9 @@ public sealed class UntypedAnnotationRoundTripTests
             await call("create", () => api.create());
             await call("result", () => api.result());
             await call("class", () => api.class());
-            for (const mode of [0, 1, 2, 3]) await call("either " + mode, () => api.either(mode));
-            for (const id of [0, 9]) await call("maybe " + id, () => api.maybe(id));
-            await call("find 9", () => api.find(9));
+            for (const mode of [0, 1, 2, 3]) await call("either " + mode, () => api.either({ mode }));
+            for (const id of [0, 9]) await call("maybe " + id, () => api.maybe({ id }));
+            await call("find 9", () => api.find({ id: 9 }));
             await call("void", () => api.void());
             await call("status", () => api.status());
             await call("gone", () => api.gone());

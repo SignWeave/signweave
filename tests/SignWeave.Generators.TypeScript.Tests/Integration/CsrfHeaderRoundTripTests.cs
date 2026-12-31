@@ -76,7 +76,7 @@ public sealed class CsrfHeaderRoundTripTests
                 await rest.get(1),
                 await rest.create({ Id: 2, Name: "new" }),
                 await rest.replace(3, { Id: 0, Name: "put" }),
-                await rest.rename(4, "patched"),
+                await rest.rename(4, { name: "patched" }),
                 await rest.remove(5),
                 await rest.upload({ file: new File(["x"], "lantern.txt") }),
             ].map((r) => r.status);

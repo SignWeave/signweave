@@ -34,7 +34,7 @@ public sealed class StringFlagsTests
                 const { client } = useGrantsClient({ adapter: createHttpAdapter({ baseUrl: "/" }) });
                 const both: Access = "read, may-write";
                 void ok(client.value.echo({ access: both, maybe: 9 })).then((grant) => grant.access);
-                void client.value.byQuery(5);
+                void client.value.byQuery({ access: 5 });
                 const hub = useGrantsHub({ url: "/hubs/grants" });
                 watch(hub.client, (c) => {
                     if (!c) return;

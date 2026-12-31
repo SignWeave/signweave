@@ -7,7 +7,8 @@ namespace SignWeave.Generators.TypeScript.Tests.Emitters;
 /// <summary>
 /// #162: the REST client compiles whatever an action's parameters are called. A method declares
 /// names of its own (<c>response</c>, the request body, the adapter it closes over), and a
-/// parameter may be a word TypeScript reserves.
+/// parameter may be a word TypeScript reserves. A query or header value is a member of the params
+/// object, so it takes no name from the method and keeps its own (ADR 0044).
 /// </summary>
 public sealed class RestClientNameTests
 {
@@ -37,6 +38,12 @@ public sealed class RestClientNameTests
                 [HttpGet("l/{options}")] public ActionResult<ItemDto> ByOptions(string options, [FromQuery] string __options) => default!;
                 [HttpPost("m")] public ActionResult<ItemDto> BodyAndOptions([FromBody] ItemDto dto, [FromQuery] string? options = null) => default!;
                 [HttpDelete("h")] public IActionResult Remove([FromQuery] string ApiError) => default!;
+                [HttpGet("n/{fileResponse}/{response}")] public FileContentHttpResult DownloadOf(string fileResponse, string response) => default!;
+                [HttpPost("o/{body}")] public ActionResult<ItemDto> OfBody(string body, [FromBody] ItemDto dto) => default!;
+                [HttpPost("p/{form}/{__form}/{__value}")] public ActionResult<ItemDto> OfForm(string form, string __form, string __value, IFormFile file) => default!;
+                [HttpGet("q/{params}")] public ActionResult<ItemDto> ByParams(string @params, [FromQuery] string q, [FromHeader] string? options = null) => default!;
+                [HttpGet("r/{String}/{JSON}/{undefined}")] public ActionResult<ItemDto> GlobalsOf(string String, string JSON, string undefined) => default!;
+                [HttpGet("s")] public ActionResult<ItemDto> Members([FromQuery] string @params, [FromQuery] string options) => default!;
 
                 [HttpGet("i/{delete}")]
                 public ActionResult<ItemDto> Reserved(
@@ -81,8 +88,8 @@ public sealed class RestClientNameTests
     {
         // The factory keeps its adapter under a second name for the one method that hides it.
         Assert.Contains("const __adapter = adapter;", Client);
-        Assert.Contains("async byAdapter(adapter: string, response: string, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
-        Assert.Contains("const __response = await __adapter.request({", Client);
+        Assert.Contains("async byAdapter(adapter: string, params: ThingsByAdapterParams, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
+        Assert.Contains("const response = await __adapter.request({", Client);
     }
 
     [Fact]
@@ -95,16 +102,16 @@ public sealed class RestClientNameTests
     }
 
     [Fact]
-    public void The_Methods_Own_Names_Step_Aside_For_A_Header_Parameter_Too()
+    public void The_Methods_Own_Names_Stay_Next_To_A_Query_Or_Header_Value_Of_The_Same_Name()
     {
-        // A header parameter is a parameter of the generated method (#240), behind the others.
+        // The value is a member of the params object, which hides nothing.
         var byHeader = Method("byHeader");
 
-        Assert.StartsWith("async byHeader(q: string, adapter: string, response: string, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", byHeader);
-        Assert.Contains("const __response = await __adapter.request({", byHeader);
+        Assert.StartsWith("async byHeader(params: ThingsByHeaderParams, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", byHeader);
+        Assert.Contains("const response = await adapter.request({", byHeader);
         Assert.Contains(
-            "headers: { ...requestHeader(\"adapter\", \"adapter\", adapter == null ? undefined : String(adapter)), "
-            + "...requestHeader(\"response\", \"response\", response == null ? undefined : String(response)) },",
+            "headers: { ...requestHeader(\"adapter\", \"adapter\", params?.adapter == null ? undefined : String(params.adapter)), "
+            + "...requestHeader(\"response\", \"response\", params?.response == null ? undefined : String(params.response)) },",
             Client);
     }
 
@@ -112,20 +119,40 @@ public sealed class RestClientNameTests
     public void The_Methods_Own_Options_Step_Aside_For_A_Parameter_Named_Options()
     {
         // #219: the per-call options are the last parameter whatever the action's are called.
-        Assert.Contains("async byOptions(options: string, __options: string, ___options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
+        Assert.Contains("async byOptions(options: string, params: ThingsByOptionsParams, __options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
         Assert.Contains("path: `/things/l/${pathSegment(\"options\", options)}`,", Client);
-        Assert.Contains("__options: __options == null ? undefined : String(__options),", Client);
-        Assert.Contains("...(___options?.signal && { signal: ___options.signal }),", Client);
+        Assert.Contains("__options: params?.__options == null ? undefined : String(params.__options),", Client);
+        Assert.Contains("...(__options?.signal && { signal: __options.signal }),", Client);
 
-        Assert.Contains("async bodyAndOptions(body: ItemDto, options?: string | null, __options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
+        Assert.Contains("async bodyAndOptions(body: ItemDto, params?: ThingsBodyAndOptionsParams, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
+    }
+
+    [Fact]
+    public void The_Params_Object_Steps_Aside_For_A_Parameter_Named_Params()
+    {
+        Assert.Contains("async byParams(params: string, __params: ThingsByParamsParams, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
+        Assert.Contains("path: `/things/q/${pathSegment(\"params\", params)}`,", Client);
+        Assert.Contains("q: __params?.q == null ? undefined : String(__params.q),", Client);
+        Assert.Contains("requestHeader(\"options\", \"options\", __params?.options == null ? undefined : String(__params.options))", Client);
+        Assert.Contains("byParams: ThingsClient[\"byParams\"] & { url(params: string, __params: Omit<ThingsByParamsParams, \"options\">): string };", Client);
+    }
+
+    [Fact]
+    public void Members_Named_Params_And_Options_Are_Members_Like_Any_Other()
+    {
+        Assert.Contains("export interface ThingsMembersParams {\n    params: string;\n    options: string;\n}\n", Client);
+        Assert.Contains("async members(params: ThingsMembersParams, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
+        Assert.Contains("params: params?.params == null ? undefined : String(params.params),", Client);
+        Assert.Contains("options: params?.options == null ? undefined : String(params.options),", Client);
     }
 
     [Fact]
     public void A_Parameter_Named_Like_The_File_Helper_Steps_Aside()
     {
-        Assert.Contains("async download(fileResponse_: string, response: string, options?: RequestOptions): Promise<ApiResponse<200, FileResponse> | UnexpectedResponse> {", Client);
+        Assert.Contains("async download(params: ThingsDownloadParams, options?: RequestOptions): Promise<ApiResponse<200, FileResponse> | UnexpectedResponse> {", Client);
+        Assert.Contains("async downloadOf(fileResponse_: string, response: string, options?: RequestOptions): Promise<ApiResponse<200, FileResponse> | UnexpectedResponse> {", Client);
         // The arm is read in a function of its own (#362), whose response hides no parameter.
-        Assert.Contains("return handledArm$(__response, await read$things$download(__response), operation$things$download);", Client);
+        Assert.Contains("return handledArm$(__response, await read$things$downloadOf(__response), operation$things$downloadOf);", Client);
         Assert.Contains("case 200: return { status: 200, body: fileResponse(response) };", Client);
     }
 
@@ -139,17 +166,20 @@ public sealed class RestClientNameTests
     [Fact]
     public void The_Request_Body_Steps_Aside_For_A_Parameter_Named_Body()
     {
-        Assert.Contains("async withBody(body: string, form: string, __body: ItemDto, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
+        Assert.Contains("async ofBody(body: string, __body: ItemDto, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
         Assert.Contains("body: JSON.stringify(__body),", Client);
-        Assert.Contains("body: body == null ? undefined : String(body),", Client);
+        // A member of the params object hides nothing: the request body keeps its name.
+        Assert.Contains("async withBody(body: ItemDto, params: ThingsWithBodyParams, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse> {", Client);
+        Assert.Contains("body: params?.body == null ? undefined : String(params.body),", Client);
     }
 
     [Fact]
-    public void A_Reserved_Word_Is_Renamed_In_The_Signature_And_Kept_As_The_Query_Key()
+    public void A_Reserved_Word_Is_Renamed_In_The_Signature_And_Kept_As_A_Member()
     {
-        Assert.Contains("async reserved(delete_: string, function_: string, default_: string, class_: string,", Client);
+        Assert.Contains("async reserved(delete_: string, params: ThingsReservedParams, options?: RequestOptions)", Client);
         Assert.Contains("path: `/things/i/${pathSegment(\"delete\", delete_)}`,", Client);
-        Assert.Contains("function: function_ == null ? undefined : String(function_),", Client);
-        Assert.Contains("default: default_ == null ? undefined : String(default_),", Client);
+        Assert.Contains("export interface ThingsReservedParams {\n    function: string;\n    default: string;\n    class: string;\n", Client);
+        Assert.Contains("function: params?.function == null ? undefined : String(params.function),", Client);
+        Assert.Contains("default: params?.default == null ? undefined : String(params.default),", Client);
     }
 }

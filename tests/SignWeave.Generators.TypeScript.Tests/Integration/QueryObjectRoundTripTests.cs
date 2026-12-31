@@ -53,7 +53,7 @@ public sealed class QueryObjectRoundTripTests
             // two objects with the same keys, the first one empty
             await query.two({}, { page: 2 });
             // an object and a plain parameter with the same key
-            await query.mixed({ size: 5 }, 2, "t");
+            await query.mixed({ size: 5 }, { page: 2, text: "t" });
             // a member with the parameter's name
             await query.self({ term: "x", limit: 3 });
             // a parameter with the name of another object's member
@@ -63,7 +63,7 @@ public sealed class QueryObjectRoundTripTests
             // inherited members
             await query.derived({ text: "a", page: 2 });
             // next to a path value and a plain query value
-            await query.withPath(7, { page: 2 }, "descending");
+            await query.withPath(7, { page: 2 }, { order: "descending" });
             // a positional record with a name on a property
             await query.propertyNamed({ search: "a", page: 2, tag: "x" });
             // a record that is read through its setters
@@ -71,36 +71,36 @@ public sealed class QueryObjectRoundTripTests
             // a byte array; members with another source and the structs are no part of the type (#276, #294)
             await query.places("north", { name: "n", data: "AQID" });
             // a member that is not sent has the key of a plain parameter
-            await query.versions({ name: "n" }, "1.2");
+            await query.versions({ name: "n" }, { version: "1.2" });
             // a plain parameter with an explicit name next to an object
-            await query.plainNamed({ text: "a" }, "b");
+            await query.plainNamed({ text: "a" }, { text: "b" });
             // explicit names on a path parameter and on plain parameters
-            await query.lines(5, "a", 2, ["x", "y"], "t9");
+            await query.lines(5, { term: "a", count: 2, tags: ["x", "y"], trace: "t9" });
 
             // api: the explicit name is a placeholder, the own name is not
-            await sources.a(7);
+            await sources.a({ orderId: 7 });
             // api: the own name is a placeholder, the explicit name is not
             await sources.b(7);
             // api: a route value under an explicit name
             await sources.c(7);
             // api: a query value under the name of a placeholder
-            await sources.d(7);
+            await sources.d({ orderId: 7 });
             // api: two parameters read one query key
-            await sources.f(3);
+            await sources.f({ p: 3 });
             // api: two parameters read one route value
             await sources.g(9);
             // api: a key that is no identifier
-            await sources.h("v");
+            await sources.h({ value: "v" });
             // plain: the explicit name is a placeholder, the own name is not
             await plain.a(7);
             // plain: the own name is a placeholder, the explicit name is not
-            await plain.b(7);
+            await plain.b({ id: 7 });
             // plain: a route value under an explicit name
             await plain.c(7);
             // plain: a query value under the name of a placeholder
-            await plain.d(7);
+            await plain.d({ orderId: 7 });
             // plain: no attribute at all
-            await plain.e(9, 3);
+            await plain.e(9, { size: 3 });
         }
 
         void main();
@@ -173,7 +173,7 @@ public sealed class QueryObjectRoundTripTests
 
         Assert.Contains("items(filter: ItemFilter, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
         Assert.Contains("optional(paging?: Paging | null, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
-        Assert.Contains("mixed(paging: Paging, page?: number | null, text?: string | null, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
+        Assert.Contains("mixed(paging: Paging, params?: QueryMixedParams, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
 
         // The key is what model binding reads; the member is read by its name in the TypeScript type.
         Assert.Contains("            Text: filter?.text == null ? undefined : String(filter.text),", client);
@@ -188,7 +188,7 @@ public sealed class QueryObjectRoundTripTests
         // The prefix, where the parameter needs one.
         Assert.Contains("            \"f.Page\": paging?.page == null ? undefined : String(paging.page),", client);
         Assert.Contains("            \"paging.Size\": paging?.size == null ? undefined : String(paging.size),", client);
-        Assert.Contains("            page: page == null ? undefined : String(page),", client);
+        Assert.Contains("            page: params?.page == null ? undefined : String(params.page),", client);
 
         // A member that is not sent is not read.
         Assert.DoesNotContain("filter?.computed", client);

@@ -48,6 +48,9 @@ internal static class TanStackQueryCases
             // Optional parameters.
             [HttpGet] public ActionResult<Item[]> List(int? page = null, string? search = null) => new Item[0];
 
+            // Optional values named like members every JavaScript object inherits.
+            [HttpGet("inherited")] public ActionResult<Item[]> Inherited(string? constructor = null, string? toString = null) => new Item[0];
+
             // Two success arms.
             [HttpGet("several")]
             [ProducesResponseType(typeof(Item), 200)]
@@ -95,9 +98,13 @@ internal static class TanStackQueryCases
         [ApiController, Route("queries")]
         public class QueriesController : ControllerBase
         {
-            // Parameters named like what the file declares or TypeScript reserves.
+            // Parameters named like what the file declares or TypeScript reserves, as values of the
+            // params object and as route values, which are parameters of the factories.
             [HttpGet("{default}")]
             public ActionResult<string> Get(string @default, string? client, string? signal, string? rest, string? variables) => @default;
+
+            [HttpGet("{client}/{signal}/{rest}/{variables}/{params}")]
+            public ActionResult<string> Of(string client, string signal, string rest, string variables, string @params, [FromQuery] string options) => client;
 
             [HttpPost("{default}")]
             public ActionResult<string> Post(string @default, string? client, string? signal, string? variables) => @default;
@@ -166,9 +173,11 @@ internal static class TanStackQueryCases
         var kiosk = queries[queries.IndexOf("        kiosk: {", StringComparison.Ordinal)..];
         var start = kiosk.IndexOf("            " + group + ": {", StringComparison.Ordinal);
         var end = kiosk.IndexOf("\n            }", start, StringComparison.Ordinal);
+        const string Indent = "                ";
         return kiosk[start..end].Split('\n').Skip(1)
+            // The first line of each entry: a query with a params object has a body of several lines.
+            .Where(line => line.StartsWith(Indent, StringComparison.Ordinal) && line.Length > Indent.Length && line[Indent.Length] is not ' ' and not '}')
             .Select(line => line.Trim())
-            .Where(line => line.Length > 0)
             .Select(line => line[..line.IndexOf(':', StringComparison.Ordinal)])
             .ToList();
     }
@@ -179,7 +188,7 @@ internal static class TanStackQueryCases
     /// </summary>
     public static string RuntimeScript(Framework framework) => $$"""
         import { QueryCache, QueryClient, MutationObserver, infiniteQueryOptions } from "{{framework.Package}}";
-        import { ApiError, createBackendClient, createBackendQueries, isHandled, ok } from "./client";
+        import { ApiError, createBackendClient, createBackendQueries, isHandled, ok, type ItemsListParams } from "./client";
         import { markHandled, type HttpAdapter, type HttpRequest } from "./runtime/http-adapter";
 
         const requests: HttpRequest[] = [];
@@ -227,7 +236,7 @@ internal static class TanStackQueryCases
             // A key of its own, under the controller's prefix, and a queryFn that passes pageParam on.
             return infiniteQueryOptions({
                 queryKey: [...q.items.keys.all(), "list", "infinite", { search }] as const,
-                queryFn: ({ pageParam, signal }) => ok(client.rest.items.list(pageParam, search, { signal })),
+                queryFn: ({ pageParam, signal }) => ok(client.rest.items.list({ page: pageParam, search }, { signal })),
                 initialPageParam: 1,
                 getNextPageParam: (lastPage, allPages) => (lastPage.length === 0 ? undefined : allPages.length + 1),
             });
@@ -238,7 +247,7 @@ internal static class TanStackQueryCases
             const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
             // fetchQuery returns the body; the request is the client method's.
-            const item = await queryClient.fetchQuery(q.items.queries.get(7, "t1"));
+            const item = await queryClient.fetchQuery(q.items.queries.get(7, { tenant: "t1" }));
             console.log("body " + JSON.stringify(item));
             const first = requests[0]!;
             console.log("request " + first.method + " " + first.path + " " + first.operation.controller + "." + first.operation.action + " " + first.headers?.["X-Tenant"]);
@@ -247,18 +256,51 @@ internal static class TanStackQueryCases
             // A status that is no success rejects with ApiError.
             answer = () => Promise.resolve(json(404, { title: "missing" }));
             try {
-                await queryClient.fetchQuery(q.items.queries.get(8, null));
+                await queryClient.fetchQuery(q.items.queries.get(8, { tenant: null }));
                 console.log("no error");
             } catch (error) {
                 console.log("error " + (error instanceof ApiError) + " " + (error as ApiError).status);
             }
 
+            // A query sends what its key says, also where the object it was made with has changed since,
+            // as a component's own object does.
+            {
+                const params: ItemsListParams = { page: 1 };
+                const options = q.items.queries.list(params);
+                params.page = 2;
+                requests.length = 0;
+                answer = () => Promise.resolve(json(200, []));
+                await queryClient.fetchQuery(options);
+                console.log("copied " + JSON.stringify(options.queryKey[3]) + " " + JSON.stringify(requests[0]!.query));
+            }
+
+            // The copy reads what the method and the key read: the getters of a class too,
+            {
+                class Paging {
+                    get page(): number { return 3; }
+                    get search(): string { return "x"; }
+                }
+                const options = q.items.queries.list(new Paging());
+                requests.length = 0;
+                await queryClient.fetchQuery(options);
+                console.log("getters " + JSON.stringify(options.queryKey[3]) + " " + JSON.stringify(q.items.keys.list(new Paging())[3]) + " " + JSON.stringify(requests[0]!.query));
+            }
+
+            // and without an object nothing, also where a value is named like a member every object inherits.
+            {
+                const kinds = (values: object): string => Object.entries(values).map(([name, value]) => name + " " + typeof value).join(", ");
+                const options = q.items.queries.inherited();
+                requests.length = 0;
+                await queryClient.fetchQuery(options);
+                console.log("inherited " + kinds(options.queryKey[3]) + " | " + kinds(q.items.keys.inherited()[3]) + " | " + kinds(requests[0]!.query ?? {}));
+            }
+
             // The signal reaches the adapter: cancelling the query aborts the request.
             let aborted = false;
             answer = (request) => new Promise((_, reject) => request.signal!.addEventListener("abort", () => { aborted = true; reject(new Error("aborted")); }));
-            const pending = queryClient.fetchQuery(q.items.queries.get(9, null)).catch(() => undefined);
+            const pending = queryClient.fetchQuery(q.items.queries.get(9, { tenant: null })).catch(() => undefined);
             await new Promise((resolve) => setTimeout(resolve, 10));
-            await queryClient.cancelQueries({ queryKey: q.items.keys.get(9, null) });
+            await queryClient.cancelQueries({ queryKey: q.items.keys.get(9, { tenant: null }) });
             await pending;
             console.log("aborted " + aborted);
 
@@ -268,10 +310,10 @@ internal static class TanStackQueryCases
 
             // Keys: two ids are two entries, two tenants are two entries, an undefined member is no part of a key.
             const cache = new QueryClient();
-            cache.setQueryData(q.items.keys.get(1, null), { id: 1, name: "one" });
-            cache.setQueryData(q.items.keys.get(2, null), { id: 2, name: "two" });
-            cache.setQueryData(q.items.keys.get(1, "t"), { id: 1, name: "tenant" });
-            cache.setQueryData(q.items.keys.list(1, undefined), [] as { id: number; name: string }[]);
+            cache.setQueryData(q.items.keys.get(1, { tenant: null }), { id: 1, name: "one" });
+            cache.setQueryData(q.items.keys.get(2, { tenant: null }), { id: 2, name: "two" });
+            cache.setQueryData(q.items.keys.get(1, { tenant: "t" }), { id: 1, name: "tenant" });
+            cache.setQueryData(q.items.keys.list({ page: 1 }), [] as { id: number; name: string }[]);
             cache.setQueryData(q.keys.keys.all_(), 1);
             console.log("entries " + cache.getQueryCache().findAll().length);
             console.log("same " + (cache.getQueryCache().find({ queryKey: ["backend", "items", "list", { page: 1 }], exact: true }) !== undefined));
@@ -295,9 +337,9 @@ internal static class TanStackQueryCases
             // A key prefix per action: every query of get, whatever its parameters, and nothing else.
             {
                 const queryClient = new QueryClient();
-                queryClient.setQueryData(q.items.keys.get(1, null), { id: 1, name: "one" });
-                queryClient.setQueryData(q.items.keys.get(2, "t"), { id: 2, name: "two" });
-                queryClient.setQueryData(q.items.keys.list(1, undefined), [] as { id: number; name: string }[]);
+                queryClient.setQueryData(q.items.keys.get(1, { tenant: null }), { id: 1, name: "one" });
+                queryClient.setQueryData(q.items.keys.get(2, { tenant: "t" }), { id: 2, name: "two" });
+                queryClient.setQueryData(q.items.keys.list({ page: 1 }), [] as { id: number; name: string }[]);
                 // docs:begin tanstack-action-prefix
                 // Every query of the action get, whatever its parameters: a prefix of three parts.
                 await queryClient.invalidateQueries({ queryKey: [...q.items.keys.all(), "get"] });
@@ -310,7 +352,7 @@ internal static class TanStackQueryCases
             for (const status of [404, 500]) {
                 requests.length = 0;
                 answer = () => Promise.resolve(json(status, { title: "no" }));
-                await retrying.fetchQuery({ ...q.items.queries.get(status, null), retryDelay: 0 }).catch(() => undefined);
+                await retrying.fetchQuery({ ...q.items.queries.get(status, { tenant: null }), retryDelay: 0 }).catch(() => undefined);
                 console.log("retry " + status + " " + requests.length);
             }
 
@@ -325,9 +367,9 @@ internal static class TanStackQueryCases
             const otherServer = createBackendQueries(createBackendClient({ baseUrl: "https://other.example", adapter }));
             requests.length = 0;
             answer = () => Promise.resolve(json(200, { id: 1, name: "first server" }));
-            await shared.fetchQuery(q.items.queries.get(1, null));
+            await shared.fetchQuery(q.items.queries.get(1, { tenant: null }));
             answer = () => Promise.resolve(json(200, { id: 1, name: "second server" }));
-            const fromOther = await shared.fetchQuery(otherServer.items.queries.get(1, null));
+            const fromOther = await shared.fetchQuery(otherServer.items.queries.get(1, { tenant: null }));
             console.log("shared " + requests.length + " " + fromOther.name);
 
             // What error can hold (#371): ApiError for a status that is no success, and what the
@@ -342,18 +384,18 @@ internal static class TanStackQueryCases
                 }
             };
             answer = () => Promise.resolve(json(404, { title: "missing" }));
-            await kind(() => queryClient.fetchQuery(q.items.queries.get(10, null)));
+            await kind(() => queryClient.fetchQuery(q.items.queries.get(10, { tenant: null })));
             // A port nothing listens on: fetch fails.
             const closed = createBackendQueries(createBackendClient({ baseUrl: "http://127.0.0.1:9" }));
-            await kind(() => queryClient.fetchQuery(closed.items.queries.get(11, null)));
+            await kind(() => queryClient.fetchQuery(closed.items.queries.get(11, { tenant: null })));
             // A path value the runtime refuses.
-            await kind(() => queryClient.fetchQuery(q.queries.queries.get("", null, null, null, null)));
+            await kind(() => queryClient.fetchQuery(q.queries.queries.get("", { client: null, signal: null, rest: null, variables: null })));
             // 200 without the declared body.
             answer = () => Promise.resolve(new Response(null, { status: 200 }));
-            await kind(() => queryClient.fetchQuery(q.items.queries.get(12, null)));
+            await kind(() => queryClient.fetchQuery(q.items.queries.get(12, { tenant: null })));
             // A headers function that throws.
             const failing = createBackendQueries(createBackendClient({ baseUrl: "http://127.0.0.1:9", headers: () => { throw new Error("no token"); } }));
-            await kind(() => queryClient.fetchQuery(failing.items.queries.get(13, null)));
+            await kind(() => queryClient.fetchQuery(failing.items.queries.get(13, { tenant: null })));
             console.log("error kinds " + kinds.join(","));
 
             // #362: a response marked as handled fails the query with its ApiError, which says so;
@@ -363,10 +405,10 @@ internal static class TanStackQueryCases
             requests.length = 0;
             answer = () => Promise.resolve(markHandled(json(503, { title: "maintenance" })));
             // The retry recipe does not try a handled error again, a 503 included.
-            const handled = await silent.fetchQuery({ ...q.items.queries.get(14, null), retry: appQueryClient().getDefaultOptions().queries?.retry ?? false, retryDelay: 0 }).then(() => undefined, (error: unknown) => error);
+            const handled = await silent.fetchQuery({ ...q.items.queries.get(14, { tenant: null }), retry: appQueryClient().getDefaultOptions().queries?.retry ?? false, retryDelay: 0 }).then(() => undefined, (error: unknown) => error);
             const asked = requests.length;
             answer = () => Promise.resolve(json(404, { title: "missing" }));
-            await silent.fetchQuery({ ...q.items.queries.get(15, null), retry: false }).catch(() => undefined);
+            await silent.fetchQuery({ ...q.items.queries.get(15, { tenant: null }), retry: false }).catch(() => undefined);
             console.log("handled " + (handled instanceof ApiError) + " " + isHandled(handled) + " " + asked + " " + shown.join(","));
         }
 
@@ -380,6 +422,9 @@ internal static class TanStackQueryCases
         "request GET /items/7 items.get t1",
         "signal true",
         "error true 404",
+        "copied {\"page\":1} {\"page\":\"1\"}",
+        "getters {\"page\":3,\"search\":\"x\"} {\"page\":3,\"search\":\"x\"} {\"page\":\"3\",\"search\":\"x\"}",
+        "inherited constructor undefined, toString undefined | constructor undefined, toString undefined | constructor undefined, toString undefined",
         "aborted true",
         "empty null",
         "entries 5",
@@ -417,7 +462,7 @@ internal static class TanStackQueryCases
         const q = createBackendQueries(client);
 
         export function errors(): void {
-            const options = q.items.queries.get(1, null);
+            const options = q.items.queries.get(1, { tenant: null });
             type QueryError = Parameters<NonNullable<Exclude<typeof options.retry, boolean | number>>>[1];
             assert<Equal<QueryError, unknown>>();
             const mutation = q.items.mutations.create();
@@ -450,7 +495,7 @@ internal static class TanStackQueryCases
 
         export async function data(): Promise<void> {
             // One success arm.
-            const item = await queryClient.fetchQuery(q.items.queries.get(1, "t"));
+            const item = await queryClient.fetchQuery(q.items.queries.get(1, { tenant: "t" }));
             assert<Equal<typeof item, Item>>();
             // Several success arms: the union of their bodies.
             assert<Equal<DataOf<ReturnType<typeof q.items.queries.several>>, Item | string>>();
@@ -463,21 +508,21 @@ internal static class TanStackQueryCases
             assert<Equal<DataOf<ReturnType<typeof q.items.queries.search>>, Item[]>>();
             // getQueryData is typed by the key's tag.
             // docs:begin tanstack-cache-typed
-            const typed = queryClient.getQueryData(q.items.queries.get(1, null).queryKey); // Item | undefined
-            const untyped = queryClient.getQueryData(q.items.keys.get(1, null));          // unknown
+            const typed = queryClient.getQueryData(q.items.queries.get(1, { tenant: null }).queryKey); // Item | undefined
+            const untyped = queryClient.getQueryData(q.items.keys.get(1, { tenant: null }));          // unknown
             // docs:end tanstack-cache-typed
             assert<Equal<typeof typed, Item | undefined>>();
             assert<Equal<typeof untyped, unknown>>();
-            queryClient.setQueryData(q.items.queries.get(1, null).queryKey, { id: 1, name: "n" });
+            queryClient.setQueryData(q.items.queries.get(1, { tenant: null }).queryKey, { id: 1, name: "n" });
             // @ts-expect-error the tagged key takes only an Item
-            queryClient.setQueryData(q.items.queries.get(1, null).queryKey, { id: "1" });
+            queryClient.setQueryData(q.items.queries.get(1, { tenant: null }).queryKey, { id: "1" });
         }
 
         export function errors(): void {
             // #362: the framework's entry point exports isHandled, as client.ts does.
             void new QueryClient({ defaultOptions: { queries: { retry: (count, error) => !isHandled(error) && count < 3 } } });
             // TanStack's DefaultError, Error where the application registers none (#371).
-            const options = q.items.queries.get(1, null);
+            const options = q.items.queries.get(1, { tenant: null });
             type QueryError = Parameters<NonNullable<Exclude<typeof options.retry, boolean | number>>>[1];
             assert<Equal<QueryError, Error>>();
             const mutation = q.items.mutations.create();
@@ -501,7 +546,7 @@ internal static class TanStackQueryCases
                 // docs:end tanstack-error-narrow
             });
             void queryOptions({
-                ...q.items.queries.get(1, null),
+                ...q.items.queries.get(1, { tenant: null }),
                 retry: (count, error) => {
                     // @ts-expect-error an Error has no response: narrow first
                     void error.response;
@@ -510,12 +555,12 @@ internal static class TanStackQueryCases
             });
             // What no longer compiles next to the options of a query: a handler typed with ApiError.
             void queryOptions({
-                ...q.items.queries.get(1, null),
+                ...q.items.queries.get(1, { tenant: null }),
                 // @ts-expect-error the error is Error: ApiError is not all that arrives
                 retry: (count: number, error: ApiError) => error.response.status >= 500 && count < 3,
             });
             void queryOptions({
-                ...q.items.queries.get(1, null),
+                ...q.items.queries.get(1, { tenant: null }),
                 // @ts-expect-error so is throwOnError
                 throwOnError: (error: ApiError) => error.response.status >= 500,
             });
@@ -543,7 +588,7 @@ internal static class TanStackQueryCases
             const remove = q.items.mutations.delete();
             type DeleteData = Awaited<ReturnType<NonNullable<typeof remove.mutationFn>>>;
             assert<Equal<DeleteData, undefined>>();
-            const post: QueriesPostVariables = { default_: "d", client: null, signal: null, variables: "v" };
+            const post: QueriesPostVariables = { default: "d", client: null, signal: null, variables: "v" };
             const allOf: KeysAllOfVariables = { all: 1 };
             void [post, allOf];
             // Item + SetPrice and ItemSet + Price give one name: the later one in the model gets a "_".
@@ -558,11 +603,11 @@ internal static class TanStackQueryCases
             assert<Equal<ReturnType<typeof q.items.keys.get>, readonly ["backend", "items", "get", { readonly id: number; readonly tenant: string | null }]>>();
             assert<Equal<ReturnType<typeof q.keys.keys.all>, readonly ["backend", "keys"]>>();
             assert<Equal<ReturnType<typeof q.keys.keys.all_>, readonly ["backend", "keys", "all", {}]>>();
-            assert<Equal<ReturnType<typeof q.queries.keys.get>, readonly ["backend", "queries", "get", { readonly default_: string; readonly client: string | null; readonly signal: string | null; readonly rest: string | null; readonly variables: string | null }]>>();
-            const key = q.items.keys.get(1, null);
+            assert<Equal<ReturnType<typeof q.queries.keys.get>, readonly ["backend", "queries", "get", { readonly default: string; readonly client: string | null; readonly signal: string | null; readonly rest: string | null; readonly variables: string | null }]>>();
+            const key = q.items.keys.get(1, { tenant: null });
             // @ts-expect-error a key is readonly
             key[0] = "other";
-            void queryOptions(q.items.queries.get(1, null));
+            void queryOptions(q.items.queries.get(1, { tenant: null }));
             void mutationOptions(q.items.mutations.create());
         }
 
@@ -572,15 +617,20 @@ internal static class TanStackQueryCases
             void q.keys.queries.mutations();
             void q.keys.queries.all();
             void q.keys.mutations.allOf();
-            void q.queries.queries.get("d", "c", "s", "r", "v");
+            void q.queries.queries.of("c", "s", "r", "v", "p", { options: "o" });
+            void q.queries.queries.get("d", { client: "c", signal: "s", rest: "r", variables: "v" });
             void q.mutations.mutations.run();
         }
 
         export function wrong(): void {
             // @ts-expect-error id is a number
-            q.items.queries.get("1", null);
+            q.items.queries.get("1", { tenant: null });
             // @ts-expect-error a required parameter is missing
             q.items.queries.get();
+            // @ts-expect-error a value the action does not have
+            q.items.queries.list({ pages: 1 });
+            // @ts-expect-error nor in a key
+            q.items.keys.list({ pages: 1 });
             // @ts-expect-error no such member
             q.items.mutations.create({ body: { note: "x" } });
             const create = q.items.mutations.create();

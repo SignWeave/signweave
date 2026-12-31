@@ -67,7 +67,7 @@ public sealed class ApiProblemRoundTripTests
                 const cases: { arm: keyof typeof answers; media: string | null; text: string | null }[] = {{JsonSerializer.Serialize(cases.Select(c => new { arm = c.Arm, media = c.Media, text = c.Text }))}};
                 for (const { arm, media, text } of cases) {
                     const answer: sw.ResponseOf<typeof answers.declared> | sw.ResponseOf<typeof answers.untyped> | sw.ResponseOf<typeof answers.forms> | sw.ResponseOf<typeof answers.words> | sw.ResponseOf<typeof answers.bodiless>
-                        = await (answers[arm] as typeof answers.declared)(media, text);
+                        = await (answers[arm] as typeof answers.declared)({ media, text });
                     // ok() throws the error of every arm but the success, whose error is built here.
                     const error = answer.unexpected !== true && answer.status === 200 ? new sw.ApiError(answer) : await thrown(sw.ok(Promise.resolve(answer)));
                     print(`${arm} ${String(media)} ${String(text)} -> ${say(error)}`);
@@ -145,14 +145,14 @@ public sealed class ApiProblemRoundTripTests
         var lines = await RunAsync("""
                 const media = "application/problem+json", text = "{\"title\":\"Taken\"}";
                 // Declared without a body, and declared as a string: the arm says nothing of the JSON.
-                for (const [name, call] of [["bodiless", () => answers.bodiless(media, text)], ["words", () => answers.words(media, text)]] as const) {
+                for (const [name, call] of [["bodiless", () => answers.bodiless({ media, text })], ["words", () => answers.words({ media, text })]] as const) {
                     const arm = await call();
                     print(name, arm, Object.keys(arm), "body" in arm, { ...arm }, structuredClone(arm), say(new sw.ApiError(arm)));
                     print(name, "error", new sw.ApiError(arm));
                 }
                 // Marked as handled, the arm is a copy, and its error has the problem as well.
                 const marking = sw.createBackendClient({ baseUrl, onResponse: () => sw.handled });
-                const handled = await thrown(sw.ok(marking.rest.answers.bodiless(media, text)));
+                const handled = await thrown(sw.ok(marking.rest.answers.bodiless({ media, text })));
                 print("handled", sw.isHandled(handled), say(handled), handled);
             """);
 
@@ -182,7 +182,7 @@ public sealed class ApiProblemRoundTripTests
                         blob: () => Promise.reject(new Error("no blob")),
                         clone: () => { throw new Error("no clone"); },
                     };
-                    const arm = await createAnswersClient({ request: async () => response })[method](null, null);
+                    const arm = await createAnswersClient({ request: async () => response })[method]({ media: null, text: null });
                     print(name, did, arm, say(new sw.ApiError(arm)));
                 }
 
@@ -200,7 +200,7 @@ public sealed class ApiProblemRoundTripTests
                 await what("head", 400, "application/json", problem, "look");
                 // A test double may be a status and nothing else: such an arm needs no more.
                 for (const [name, double] of [["status alone", { status: 400 }], ["no headers", { status: 400, text: problem }]] as const) {
-                    const arm = await createAnswersClient({ request: async () => double as unknown as HttpResponse }).bodiless(null, null);
+                    const arm = await createAnswersClient({ request: async () => double as unknown as HttpResponse }).bodiless({ media: null, text: null });
                     print(name, arm, arm.headers === undefined, say(new sw.ApiError(arm)));
                 }
             """, imports: "import { createAnswersClient } from \"./rest-client\"; import type { HttpResponse } from \"./runtime/http-adapter\";");

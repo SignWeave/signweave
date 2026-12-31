@@ -150,7 +150,7 @@ const loading = ref(true);
 onMounted(async () => {
     try {
         // ok(): the body of the 200, or an ApiError for any other answer.
-        const page = await ok(rest.restaurants.list(10));      // Page<RestaurantSummary>
+        const page = await ok(rest.restaurants.list({ pageSize: 10 }));      // Page<RestaurantSummary>
         restaurants.value = page.items;
         if (page.nextCursor) {
             console.log("[restaurants] nextCursor:", page.nextCursor, "(ignored in v1)");
@@ -165,13 +165,14 @@ onMounted(async () => {
 
 - `useSampleBackendClient()` returns the object that `createSampleBackendClient` created: `rest` with one client per controller, `hubs` with one shared connection per hub, `adapter`, and `stop()`, which stops every hub connection. The clients are the ones the TypeScript target generates, so everything in the guides about calling a method holds for them.
 - The type of `page` comes from the call: the action declares a page of restaurants, so nothing has to be annotated.
+- `{ pageSize: 10 }` names the query value it sets. Query and header values are always one object, in every target that generates TypeScript ([The parameters of a method](reference/typescript-client.md#the-parameters-of-a-method)).
 - `ok` comes from the same module. It gives the body of the 200, or throws an `ApiError` for any other answer ([The value or an error](guides/responses.md#the-value-or-an-error)).
 - `useSampleBackendClient()` throws when no client is provided. `provideSampleBackendClient(client)` provides one in a component's `setup()` instead of the whole application. Code outside a component, such as a Pinia store's action, cannot inject it: pass the client in, or import it from the module that creates it ([outside a component](reference/typescript-client.md#vue)). `app.unmount()` stops its hub connections.
 - Hubs: `useOrderTrackingHub()` follows the provided client's shared connection; see [Subscribe to a hub](guides/hubs.md).
 
 There are further ways to get the client of one controller:
 
-- **The composable of the controller:** `const { client } = useRestaurantsClient()`, from `composables/useRestaurantsClient.ts`, gives `rest.restaurants` of the provided client. `client` is a `Ref`, so a call in the script goes through `.value`: `client.value.list(10)`. The sample's page of one restaurant calls its client this way.
+- **The composable of the controller:** `const { client } = useRestaurantsClient()`, from `composables/useRestaurantsClient.ts`, gives `rest.restaurants` of the provided client. `client` is a `Ref`, so a call in the script goes through `.value`: `client.value.list({ pageSize: 10 })`. The sample's page of one restaurant calls its client this way.
 - **An adapter of your own:** `useRestaurantsClient({ adapter })` creates a client on that adapter, without the plugin. It is a `Ref` as well.
 - **The factory:** a project that creates its clients elsewhere, in stores for example, can call `createRestaurantsClient(adapter)` from `rest-client.ts` itself and switch the REST composables off ([`restWrappers`](reference/configuration.md#vue-and-react)).
 
@@ -215,7 +216,7 @@ const navigate = useNavigate();
 
 useEffect(() => {
     // ok(): the body of the 200, or an ApiError for any other answer.
-    ok(client.list(20))
+    ok(client.list({ pageSize: 20 }))
         .then(p => setRestaurants(p.items))
         .finally(() => setLoading(false));
 }, [client]);

@@ -133,15 +133,17 @@ public sealed class VueQueryPatternsTests
                 "key without search: navigate after PUT /kiosks/1,GET /kiosks?page=1&pageSize=20,GET /kiosks?page=1&pageSize=20&search=Tide",
                 // Three parts reach every page.
                 "every page: navigate after PUT /kiosks/1,GET /kiosks?page=1&pageSize=20,GET /kiosks?page=2&pageSize=20,GET /kiosks?page=1&pageSize=20&search=Tide",
-                // list() is an entry of its own next to list(1, 20), and keys.list() reaches only it.
+                // list() is an entry of its own next to the one of page 1, and keys.list() reaches only it.
                 "entries 4",
                 "keys.list(): navigate after PUT /kiosks/1,GET /kiosks",
-                // keys.list(1, 20) does not reach the entry of list(): nothing loads before the navigation.
-                "only list() cached, keys.list(1, 20): navigate after PUT /kiosks/1",
+                // The key of page 1 does not reach the entry of list(): nothing loads before the navigation.
+                "only list() cached, the key of page 1: navigate after PUT /kiosks/1",
                 // An object from the query is in the key as it was given, and matched member by member:
                 // a key with fewer members reaches the request with more.
                 "filtered key {\"filter\":{\"open\":true},\"page\":1}",
                 "fewer members of the object: navigate after PUT /kiosks/1,GET /kiosks/filtered?name=Tide&open=true&page=1",
+                // #413: a kept params object that changes is another query; the first keeps its values.
+                "a kept params object: GET /kiosks?page=1,GET /kiosks?page=2,GET /kiosks?page=1",
                 // Reloading every cached page: one that fails holds the mutation through its retries.
                 "everything: navigate after 4 requests of the failing page, 7 in all",
                 // #391: a mutation keeps variables and data in its result and in the mutation cache
@@ -390,7 +392,7 @@ public sealed class VueQueryPatternsTests
                     await queryClient.invalidateQueries({ queryKey: q.kiosks.keys.all(), refetchType: "none" });
                     // Then the query the list page starts with (page 1 of 20, no search) loads,
                     // which clears its stale mark; the mutation stays pending until it has.
-                    await queryClient.refetchQueries({ queryKey: q.kiosks.keys.list(1, 20) });
+                    await queryClient.refetchQueries({ queryKey: q.kiosks.keys.list({ page: 1, pageSize: 20 }) });
                 },
             });
             // docs:end tanstack-vue-save-page
@@ -415,7 +417,7 @@ public sealed class VueQueryPatternsTests
             const save = useMutation({
                 ...q.kiosks.mutations.update(),
                 onSuccess: async () => {
-                    await queryClient.refetchQueries({ queryKey: q.kiosks.keys.list(1, 20) });
+                    await queryClient.refetchQueries({ queryKey: q.kiosks.keys.list({ page: 1, pageSize: 20 }) });
                     await queryClient.invalidateQueries({ queryKey: q.kiosks.keys.all(), refetchType: "none" });
                 },
             });
@@ -817,7 +819,7 @@ public sealed class VueQueryPatternsTests
             const prime = async () => {
                 queryClient.removeQueries({ queryKey: kq.keys.all() });
                 // Loaded by a page that has been left (fetchQuery would not retry: retry false).
-                for (const options of [kq.queries.list(1, 20), kq.queries.list(2, 20), kq.queries.list(1, 20, "Tide")]) {
+                for (const options of [kq.queries.list({ page: 1, pageSize: 20 }), kq.queries.list({ page: 2, pageSize: 20 }), kq.queries.list({ page: 1, pageSize: 20, search: "Tide" })]) {
                     const visited = mount(app, () => useQuery(() => options));
                     await until(() => visited.result.data.value !== undefined);
                     visited.unmount();
@@ -833,7 +835,7 @@ public sealed class VueQueryPatternsTests
             await idle();
             await new Promise((resolve) => setTimeout(resolve, 10));
             console.log(line.replace("navigate /kiosks", "parameters: navigate").trim() + "; requests in all " + requests.length
-                + "; invalidated page 1 " + invalidated(kq.keys.list(1, 20)) + ", page 2 " + invalidated(kq.keys.list(2, 20)) + ", search " + invalidated(kq.keys.list(1, 20, "Tide")));
+                + "; invalidated page 1 " + invalidated(kq.keys.list({ page: 1, pageSize: 20 })) + ", page 2 " + invalidated(kq.keys.list({ page: 2, pageSize: 20 })) + ", search " + invalidated(kq.keys.list({ page: 1, pageSize: 20, search: "Tide" })));
             kiosks.unmount();
 
             // The other order: page 1 stays marked stale, and with a staleTime loads again on mount.
@@ -842,11 +844,11 @@ public sealed class VueQueryPatternsTests
             reversed.result.submit();
             await until(() => line !== "");
             await idle();
-            console.log("reversed: invalidated page 1 " + invalidated(kq.keys.list(1, 20)));
+            console.log("reversed: invalidated page 1 " + invalidated(kq.keys.list({ page: 1, pageSize: 20 })));
             reversed.unmount();
 
             // The generated key names every parameter, search: undefined too.
-            console.log("key members " + Object.keys(kq.keys.list(1, 20)[3]).join(",") + " search in key " + ("search" in kq.keys.list(1, 20)[3]));
+            console.log("key members " + Object.keys(kq.keys.list({ page: 1, pageSize: 20 })[3]).join(",") + " search in key " + ("search" in kq.keys.list({ page: 1, pageSize: 20 })[3]));
 
             // What a filter reaches: it navigates after the GETs it loaded.
             const reach = async (name: string, key: readonly unknown[], exact = false) => {
@@ -860,12 +862,12 @@ public sealed class VueQueryPatternsTests
                 line = "";
             };
             await prime();
-            await reach("generated key", kq.keys.list(1, 20));
-            await reach("generated key, exact", kq.keys.list(1, 20), true);
+            await reach("generated key", kq.keys.list({ page: 1, pageSize: 20 }));
+            await reach("generated key, exact", kq.keys.list({ page: 1, pageSize: 20 }), true);
             await reach("key without search", [...kq.keys.all(), "list", { page: 1, pageSize: 20 }]);
             await reach("every page", [...kq.keys.all(), "list"]);
 
-            // A page that starts with list() has an entry of its own, which list(1, 20) does not
+            // A page that starts with list() has an entry of its own, which the key of page 1 does not
             // reach, although the server answers the same; keys.list() is no prefix either.
             await prime();
             const bare = mount(app, () => useQuery(() => kq.queries.list()));
@@ -879,15 +881,28 @@ public sealed class VueQueryPatternsTests
             await until(() => bareOnly.result.data.value !== undefined);
             bareOnly.unmount();
             requests.length = 0;
-            await reach("only list() cached, keys.list(1, 20)", kq.keys.list(1, 20));
+            await reach("only list() cached, the key of page 1", kq.keys.list({ page: 1, pageSize: 20 }));
 
             // An object from the query is in the key as it was given, and matched member by member.
-            const filtered = mount(app, () => useQuery(() => kq.queries.filtered({ name: "Tide", open: true }, 1)));
+            const filtered = mount(app, () => useQuery(() => kq.queries.filtered({ name: "Tide", open: true }, { page: 1 })));
             await until(() => filtered.result.data.value !== undefined);
             filtered.unmount();
             requests.length = 0;
-            console.log("filtered key " + JSON.stringify(kq.keys.filtered({ open: true }, 1)[3]));
-            await reach("fewer members of the object", kq.keys.filtered({ open: true }, 1));
+            console.log("filtered key " + JSON.stringify(kq.keys.filtered({ open: true }, { page: 1 })[3]));
+            await reach("fewer members of the object", kq.keys.filtered({ open: true }, { page: 1 }));
+
+            // #413: a params object the component keeps and changes. The getter reads it, so the query
+            // follows it, and the entry of page 1 keeps its key and sends page 1 when it loads again.
+            queryClient.removeQueries({ queryKey: kq.keys.all() });
+            const params = reactive({ page: 1 });
+            const following = mount(app, () => useQuery(() => kq.queries.list(params)));
+            await until(() => following.result.data.value !== undefined);
+            params.page = 2;
+            await until(() => queryClient.getQueryData(kq.keys.list({ page: 2 })) !== undefined);
+            await queryClient.refetchQueries({ queryKey: kq.keys.list({ page: 1 }), type: "all" });
+            console.log("a kept params object: " + requests.join(","));
+            following.unmount();
+            requests.length = 0;
 
             // Reloading every cached page: one that fails holds the mutation pending through its retries.
             await prime();

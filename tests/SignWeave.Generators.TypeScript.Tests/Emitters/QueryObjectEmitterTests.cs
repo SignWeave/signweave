@@ -81,7 +81,7 @@ public sealed class QueryObjectEmitterTests
     [Fact]
     public void An_Object_With_Nothing_To_Send_Stays_A_Parameter_And_Adds_No_Entry()
     {
-        Assert.Contains("nothing(empty: Empty, page: number, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse>;", Client);
+        Assert.Contains("nothing(empty: Empty, params: TreesNothingParams, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | UnexpectedResponse>;", Client);
         Assert.DoesNotContain("empty?", Client);
         // Read once, so that the parameter is not an unused one.
         Assert.Contains("    void empty;", Client);

@@ -25,6 +25,12 @@ export type {
 } from "./runtime/http-adapter";
 export type { ResponseContext } from "./runtime/http-client";
 
+// The query and header values of the methods that take some, one object per method (ADR 0044).
+export type {
+    OrdersListParams,
+    RestaurantsListParams,
+} from "./rest-client";
+
 /** What createSampleBackendClient is given: the backend's address, the token, and the settings of the REST requests and the hubs. */
 export interface SampleBackendClientOptions {
     /**

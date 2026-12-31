@@ -95,8 +95,8 @@ public sealed class SuccessFormsTests
                 const client = useAnnotatedClient(adapter);
                 useEffect(() => {
                     void client.item().then((r): unknown => (r.unexpected ? r.json : r.body));
-                    void client.either(1).then((r): unknown => (r.unexpected ? undefined : r.body));
-                    void client.maybe(1).then((r): unknown => (!r.unexpected && r.status === 200 ? r.body : undefined));
+                    void client.either({ mode: 1 }).then((r): unknown => (r.unexpected ? undefined : r.body));
+                    void client.maybe({ id: 1 }).then((r): unknown => (!r.unexpected && r.status === 200 ? r.body : undefined));
                 }, [client]);
             }
             """;

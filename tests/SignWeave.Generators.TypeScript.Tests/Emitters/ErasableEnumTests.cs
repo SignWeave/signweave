@@ -116,7 +116,7 @@ public sealed class ErasableEnumTests
             await client.byNumber(1);
             await client.byName(job.priority);
             await client.form({ level: Level.Off });
-            return ok(client.find(Access.All, Offset.After, [Priority.Low]));
+            return ok(client.find({ access: Access.All, offset: Offset.After, any: [Priority.Low] }));
         }
         """;
 
@@ -152,7 +152,7 @@ public sealed class ErasableEnumTests
                 await client.byPriority(Priority.High);
                 await client.byNumber(Priority.High);
                 await client.byName(Priority.High);
-                await client.find(Access.Read | Access.Write);
+                await client.find({ access: Access.Read | Access.Write });
                 console.log(JSON.stringify({ priority: Priority, sent }));
             }
 

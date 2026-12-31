@@ -31,7 +31,7 @@ public sealed class AuthorizeEmptyArmRoundTripTests
         async function main(): Promise<void> {
             // The middleware's 401 without a caller, the action's own with one.
             for (const caller of [null, "ann"]) {
-                const r = await vault.get(caller === null ? 0 : 1, caller);
+                const r = await vault.get(caller === null ? 0 : 1, { caller });
                 // Narrowed by the kind, each body has its own type.
                 if (!r.unexpected && r.status === 401 && r.kind === "DenialProblem") {
                     const flavor: string = r.body.flavor;
@@ -42,15 +42,15 @@ public sealed class AuthorizeEmptyArmRoundTripTests
                 } else console.log("RESULT " + describe(r));
             }
             // The middleware's 403 for a caller without the role, the action's own with it.
-            console.log("RESULT " + describe(await vault.guard(0, "ann", null)));
-            console.log("RESULT " + describe(await vault.guard(1, "ann", "keeper")));
-            console.log("RESULT " + describe(await vault.pass(0, null)));
-            console.log("RESULT " + describe(await vault.pass(1, "ann")));
+            console.log("RESULT " + describe(await vault.guard(0, { caller: "ann", roles: null })));
+            console.log("RESULT " + describe(await vault.guard(1, { caller: "ann", roles: "keeper" })));
+            console.log("RESULT " + describe(await vault.pass(0, { caller: null })));
+            console.log("RESULT " + describe(await vault.pass(1, { caller: "ann" })));
             // Not told apart: the union.
-            console.log("RESULT " + describe(await vault.refuse(0, null)));
-            console.log("RESULT " + describe(await vault.refuse(1, "ann")));
+            console.log("RESULT " + describe(await vault.refuse(0, { caller: null })));
+            console.log("RESULT " + describe(await vault.refuse(1, { caller: "ann" })));
             // Nothing types the 401: as before.
-            console.log("RESULT " + describe(await vault.plain(0, null)));
+            console.log("RESULT " + describe(await vault.plain(0, { caller: null })));
         }
 
         void main();
@@ -124,7 +124,7 @@ public sealed class AuthorizeEmptyArmRoundTripTests
                     },
                 });
                 const vault = createVaultClient(adapter);
-                const r = await vault.get(0, null);
+                const r = await vault.get(0, { caller: null });
                 console.log(JSON.stringify({ status: r.status, kind: r.unexpected ? "unexpected" : r.status === 401 ? r.kind : "success", calls }));
             }
 
@@ -147,11 +147,11 @@ public sealed class AuthorizeEmptyArmRoundTripTests
         var restClient = Files.Value.Single(f => f.RelativePath == "rest-client.ts").Contents;
 
         static string Split(int status) => $"ApiResponseWithKind<{status}, \"ProblemDetails\", ProblemDetails> | ApiResponseWithKind<{status}, \"DenialProblem\", DenialProblem> | ApiResponseWithoutKind<{status}>";
-        Assert.Contains($"    get(id: number, caller: string | null, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | {Split(401)} | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
-        Assert.Contains($"    guard(id: number, caller: string | null, roles: string | null, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<401, ProblemDetails> | {Split(403)} | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
-        Assert.Contains($"    pass(id: number, caller: string | null, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | {Split(401)} | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
-        Assert.Contains("    refuse(id: number, caller: string | null, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<401, ProblemDetails | RefusalProblem> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
-        Assert.Contains("    plain(id: number, caller: string | null, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<401, ProblemDetails> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
+        Assert.Contains($"    get(id: number, params: VaultGetParams, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | {Split(401)} | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
+        Assert.Contains($"    guard(id: number, params: VaultGuardParams, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<401, ProblemDetails> | {Split(403)} | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
+        Assert.Contains($"    pass(id: number, params: VaultPassParams, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | {Split(401)} | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
+        Assert.Contains("    refuse(id: number, params: VaultRefuseParams, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<401, ProblemDetails | RefusalProblem> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
+        Assert.Contains("    plain(id: number, params: VaultPlainParams, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<401, ProblemDetails> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -160,8 +160,8 @@ public sealed class AuthorizeEmptyArmRoundTripTests
         var files = RecordedRequests.Generate(InlineBackend.Compile(AuthorizeEmptyArmBackends.Kiosk(AuthorizeEmptyArmBackends.Neither)));
         var restClient = files.Single(f => f.RelativePath == "rest-client.ts").Contents;
 
-        Assert.Contains("    get(id: number, caller: string | null, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<401, DenialProblem> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
-        Assert.Contains("    guard(id: number, caller: string | null, roles: string | null, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseNoBody<401> | ApiResponseOptionalBody<403, DenialProblem> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
-        Assert.Contains("    refuse(id: number, caller: string | null, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<401, RefusalProblem> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
+        Assert.Contains("    get(id: number, params: VaultGetParams, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<401, DenialProblem> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
+        Assert.Contains("    guard(id: number, params: VaultGuardParams, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseNoBody<401> | ApiResponseOptionalBody<403, DenialProblem> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
+        Assert.Contains("    refuse(id: number, params: VaultRefuseParams, options?: RequestOptions): Promise<ApiResponse<200, Lantern> | ApiResponseOptionalBody<401, RefusalProblem> | UnexpectedResponse>;", restClient, StringComparison.Ordinal);
     }
 }

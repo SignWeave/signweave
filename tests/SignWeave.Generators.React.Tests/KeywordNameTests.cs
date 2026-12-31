@@ -33,7 +33,7 @@ public sealed class KeywordNameTests
                 const client = useeventClient(adapter);
                 const { client: hub } = useoperatorHub({ url: "/hubs/op" });
                 useEffect(() => {
-                    void ok(client.while(7, "a", "event", null, [1])).then((lines: string[]) => lines);
+                    void ok(client.while(7, "a", { default: "event", null: null, foreach: [1] })).then((lines: string[]) => lines);
                     void ok(client.using({ out: { new: 1 }, ref: [] })).then((p: params<Klass>) => p.out.default);
                     if (!hub) return;
                     const off = hub.onevent((s, n: number) => void [s.namespace, n]);

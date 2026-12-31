@@ -7,11 +7,12 @@ import type { LoginRequest, LoginResponse, Notification, ValidationProblemDetail
 
 /*
  * Each create<Controller>Client returns <Controller>ClientWithUrls: the client, in which each
- * operation also has url. url takes the method's route values and query parameters, in the
- * method's order, and gives the URL the call would request, without sending anything. It
- * encodes and checks the values as the call does. The HTTP adapter's url puts the base URL in
- * front; an adapter without it gives the path and the query alone. An operation that streams
- * its response cannot be called: its member has url only.
+ * operation also has url. url takes what the method takes for the URL, in the method's order:
+ * its route values, its query objects and its params without the header values. It gives the
+ * URL the call would request, without sending anything. It encodes and checks the values as
+ * the call does. The HTTP adapter's url puts the base URL in front; an adapter without it
+ * gives the path and the query alone. An operation that streams its response cannot be called:
+ * its member has url only.
  */
 
 /** The path and the query an operation's method sends. */

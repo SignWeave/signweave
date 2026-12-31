@@ -70,6 +70,29 @@ A generated type has its C# name without the namespace. Two types of the same na
 
 Once a part of the client is generated, let CI fail when it falls behind the backend: [Gate CI](ci.md).
 
+## Update TypeScript calls from 1.0.0-beta.2 or earlier
+
+This section is for a project that already has a generated TypeScript client (`typescript`, `vue` or `react`). Up to 1.0.0-beta.2 a method took each query value and each header value as a parameter by position. It now takes them as one object ([The parameters of a method](../reference/typescript-client.md#the-parameters-of-a-method), and [ADR 0044](../adr/0044-params-object.md) for the reasons). The requests for the same values are the same, and the change does not concern the .NET client and the hub clients.
+
+| Before | After |
+|---|---|
+| `notes.copy(id, 2)` | `notes.copy(id, { count: 2 })` |
+| `notes.copy(id, undefined, "Milk")` | `notes.copy(id, { title: "Milk" })` |
+| `notes.copy(id, undefined, undefined, key)`, with a header value | `notes.copy(id, { key })` |
+| `notes.copy(id, 2, undefined, undefined, { signal })` | `notes.copy(id, { count: 2 }, { signal })` |
+| `notes.copy(id, undefined, undefined, undefined, { signal })` | `notes.copy(id, undefined, { signal })` |
+
+1. Generate, and run the type check of the frontend. A call that passes a query or header value by position is an error, except for the three kinds in step 3, and so is one that passes `{ signal }` in the place of the object.
+2. Write each value as a member with the name of the action's parameter, and drop the `undefined` placeholders.
+3. **Look by hand at the calls of three kinds of action.** An old call can compile there and send something else:
+   - **Every query and header value is optional, and one is a dictionary.** TypeScript accepts a variable of a dictionary type (`Record<string, string>`) in the place of such an object, and in the place of `options`. `notes.list(labels)` and `notes.list(undefined, labels)` compile and send no entry of `labels`, so a filter is gone and the answer has everything. Write `notes.list({ labels })`.
+   - **Every query and header value is optional, and one is called `length`.** TypeScript accepts a text or an array in the place of such an object, because it has a `length` itself: `notes.list("open")` compiles and sends `?length=4`.
+   - **A query value is required, and the body has no known type** (`JsonElement` or `object` in the backend, `unknown` in the client). The value stood before the body and stands behind it now. `notes.importDocument("Report", content)` compiles where `content` is a variable with a `title` of its own, and sends `"Report"` as the body. Write `notes.importDocument(content, { title: "Report" })`.
+
+- **What stays:** a call with nothing but route values, a body, a form or a query object.
+- **What is newer than 1.0.0-beta.2** takes the same object: `notes.copy.url(id, { count: 2 })` and, with `tanstackQuery: true`, `q.orders.queries.list({ pageSize: 20 })`. A project that used them from a build in between changes those calls the same way.
+- **Calls the compiler does not check,** in JavaScript or through `any`, have to be found by a search for the methods.
+
 ## See also
 
 - [Filters](../reference/configuration.md#filters-include-and-exclude) and [Leaving out single controllers and hubs](../reference/configuration.md#leaving-out-single-controllers-and-hubs).

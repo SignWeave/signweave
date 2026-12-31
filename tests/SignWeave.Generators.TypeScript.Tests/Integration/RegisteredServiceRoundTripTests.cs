@@ -16,7 +16,7 @@ public sealed class RegisteredServiceRoundTripTests
     private static string File(string path) => Files.Value.First(f => f.RelativePath == path).Contents;
 
     [Theory]
-    [InlineData("clock(n: number, options?: RequestOptions)")]
+    [InlineData("clock(params: SvcClockParams, options?: RequestOptions)")]
     [InlineData("clockAndBody(body: Item, options?: RequestOptions)")]
     [InlineData("typed(options?: RequestOptions)")]
     [InlineData("made(options?: RequestOptions)")]
@@ -56,7 +56,7 @@ public sealed class RegisteredServiceRoundTripTests
 
         async function main(): Promise<void> {
             const svc = createSvcClient(adapter);
-            await svc.clock(5);
+            await svc.clock({ n: 5 });
             await svc.clockAndBody({ Id: 7 });
             await svc.typed();
             await svc.api();

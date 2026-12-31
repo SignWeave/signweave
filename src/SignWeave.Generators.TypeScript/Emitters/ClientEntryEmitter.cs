@@ -24,6 +24,7 @@ internal static class ClientEntryEmitter
         so["has_rest"] = model.Rest.Count > 0;
         so["has_hubs"] = model.Hubs.Count > 0;
         so["runtime_exports"] = RuntimeNames.Exports("./runtime/http-adapter", "./runtime/http-client");
+        so["params_exports"] = ParamsExports(model);
         so["exports_queries"] = options.ExportsQueries && model.Rest.Count > 0;
 
         var restMembers = new StringBuilder();
@@ -60,5 +61,23 @@ internal static class ClientEntryEmitter
         ctx.PushGlobal(so);
 
         return new EmittedFile(ClientEntry.File, template.Render(ctx));
+    }
+
+    /// <summary>
+    /// The export of the types of the params objects (ADR 0044), one per line in the model's order,
+    /// so that a caller names them from the entry point, as the Variables types of <c>queries.ts</c>.
+    /// Empty where no operation has a plain query or header value.
+    /// </summary>
+    private static string ParamsExports(Model model)
+    {
+        var names = new ParamsObjects(model).Names;
+        if (names.Count == 0)
+            return "";
+        var sb = new StringBuilder();
+        sb.AppendLine("export type {");
+        foreach (var name in names)
+            sb.Append("    ").Append(name).AppendLine(",");
+        sb.AppendLine("} from \"./rest-client\";");
+        return sb.ToString();
     }
 }

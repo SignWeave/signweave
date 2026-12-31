@@ -15,22 +15,28 @@ public sealed class RequiredValueRoundTripTests
     private static string File(string path) => Files.Value.First(f => f.RelativePath == path).Contents;
 
     [Theory]
-    [InlineData("bind(page: number, options?: RequestOptions)")]
-    [InlineData("bindText(q: string, options?: RequestOptions)")]
-    [InlineData("reqInt(page: number, options?: RequestOptions)")]
-    [InlineData("reqNullable(page: number, options?: RequestOptions)")]
-    [InlineData("reqText(q: string, options?: RequestOptions)")]
-    [InlineData("reqTextNullable(q: string, options?: RequestOptions)")]
-    [InlineData("header(n: number, options?: RequestOptions)")]
-    [InlineData("route(page: number, options?: RequestOptions)")]
+    [InlineData("NeedBindParams", "page: number;", "bind(params: NeedBindParams, options?: RequestOptions)")]
+    [InlineData("NeedBindTextParams", "q: string;", "bindText(params: NeedBindTextParams, options?: RequestOptions)")]
+    [InlineData("NeedReqIntParams", "page: number;", "reqInt(params: NeedReqIntParams, options?: RequestOptions)")]
+    [InlineData("NeedReqNullableParams", "page: number;", "reqNullable(params: NeedReqNullableParams, options?: RequestOptions)")]
+    [InlineData("NeedReqTextParams", "q: string;", "reqText(params: NeedReqTextParams, options?: RequestOptions)")]
+    [InlineData("NeedReqTextNullableParams", "q: string;", "reqTextNullable(params: NeedReqTextNullableParams, options?: RequestOptions)")]
+    [InlineData("NeedHeaderParams", "n: number;", "header(params: NeedHeaderParams, options?: RequestOptions)")]
     // Neither attribute: the default makes it optional, also under another validation attribute.
-    [InlineData("text(q?: string, options?: RequestOptions)")]
-    [InlineData("int(page?: number, options?: RequestOptions)")]
-    [InlineData("ranged(page?: number, options?: RequestOptions)")]
+    [InlineData("NeedTextParams", "q?: string | undefined;", "text(params?: NeedTextParams, options?: RequestOptions)")]
+    [InlineData("NeedIntParams", "page?: number | undefined;", "int(params?: NeedIntParams, options?: RequestOptions)")]
+    [InlineData("NeedRangedParams", "page?: number | undefined;", "ranged(params?: NeedRangedParams, options?: RequestOptions)")]
     // A plain controller's parameter is required alike.
-    [InlineData("export interface PlainNeedClient {\n    bind(page: number, options?: RequestOptions)")]
-    public void A_Parameter_The_Server_Requires_Is_No_Optional_Parameter(string signature)
-        => Assert.Contains(signature, File("rest-client.ts"));
+    [InlineData("PlainNeedBindParams", "page: number;", "bind(params: PlainNeedBindParams, options?: RequestOptions)")]
+    public void A_Value_The_Server_Requires_Is_No_Optional_Member_And_Makes_The_Object_Required(string type, string member, string signature)
+    {
+        Assert.Contains($"export interface {type} {{\n    {member}\n}}\n", File("rest-client.ts"));
+        Assert.Contains("    " + signature, File("rest-client.ts"));
+    }
+
+    [Fact]
+    public void A_Route_Value_Is_A_Parameter_Of_Its_Own()
+        => Assert.Contains("route(page: number, options?: RequestOptions)", File("rest-client.ts"));
 
     [Theory]
     // [BindRequired]: required whatever the initializer.
@@ -86,11 +92,11 @@ public sealed class RequiredValueRoundTripTests
 
         async function main(): Promise<void> {
             const need = createNeedClient(adapter);
-            await need.bind(2);
-            await need.reqInt(2);
-            await need.reqNullable(2);
-            await need.reqText("a");
-            await need.header(2);
+            await need.bind({ page: 2 });
+            await need.reqInt({ page: 2 });
+            await need.reqNullable({ page: 2 });
+            await need.reqText({ q: "a" });
+            await need.header({ n: 2 });
             await need.route(3);
             await need.int();
             await need.filtered({ Tag: "t", Size: 6, Limit: 7, Depth: 8, Text: "y", Note: "n", Page: 5 });
@@ -98,6 +104,8 @@ public sealed class RequiredValueRoundTripTests
             await need.wholly({ A: 5 });
             // @ts-expect-error The server refuses a request without the page.
             void (() => need.bind());
+            // @ts-expect-error The same with an object that leaves it out.
+            void (() => need.bind({}));
             // @ts-expect-error A member with [BindRequired] has to be given.
             void (() => need.recorded({}));
         }

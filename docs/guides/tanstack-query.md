@@ -30,9 +30,9 @@ targets:
 | Member | What it is |
 |---|---|
 | `q.orders.keys.all()` | The start of every key of the controller: `["sampleBackend", "orders"]`. Pass it to `invalidateQueries` to mark all of the controller's queries stale. |
-| `q.orders.keys.list(20)` | The key of one query: `["sampleBackend", "orders", "list", { pageSize: 20 }]`. |
-| `q.orders.queries.list(20)` | The options of one query, made with TanStack's `queryOptions`. Pass them to `useQuery`. It takes the parameters of the client method, in the same order. |
-| `q.orders.mutations.cancel()` | The options of one mutation, made with `mutationOptions`. Pass them to `useMutation`. It takes no arguments; `mutate` takes one object with the method's parameters (`{ id, body }`), typed as `OrdersCancelVariables`. |
+| `q.orders.keys.list({ pageSize: 20 })` | The key of one query: `["sampleBackend", "orders", "list", { pageSize: 20 }]`. |
+| `q.orders.queries.list({ pageSize: 20 })` | The options of one query, made with TanStack's `queryOptions`. Pass them to `useQuery`. It takes the parameters of the client method, in the same order: query and header values are in the method's [params object](../reference/typescript-client.md#the-parameters-of-a-method). |
+| `q.orders.mutations.cancel()` | The options of one mutation, made with `mutationOptions`. Pass them to `useMutation`. It takes no arguments; `mutate` takes one object with all the values of the method (`{ id, body }`), typed as `OrdersCancelVariables`. A query or header value is a member of that object too, not of a second one inside it. |
 
 - **`data`** is what `ok()` returns: the body of the success answer ([The value or an error](responses.md#the-value-or-an-error)). A query that gets no body has `null` as its `data`, because TanStack does not accept `undefined` there.
 - **`error`** has TanStack's default error type: `Error`, or what your application registers (`Register { defaultError: unknown }`, TanStack's strict choice, gives `unknown` for these queries too). It is an **`ApiError`** where the answer had a status that is not a success, and what was thrown otherwise: a `TypeError` for a network failure, a `RangeError` for a value the client refuses, a `SyntaxError` for a success without its declared body, or what a function of yours (`headers`, `accessTokenFactory`) threw. Narrow with `error instanceof ApiError` before you read `error.status` or `error.response`; the other branch is `Error`:
@@ -50,7 +50,7 @@ targets:
   Do not annotate the parameter instead. Next to a query's options, `retry: (count, error: ApiError) => …` or `throwOnError: (error: ApiError) => …` does not compile. Next to a mutation's options, `onError: (error: ApiError) => …` does: TanStack infers the mutation's error type from that handler, and `mutation.error` is `ApiError | null` again, which is not true.
 - **The request is aborted** when TanStack cancels the query: the query passes TanStack's abort signal to the client method.
 - **No query for files and streams.** An operation that downloads a file, uploads one or streams its answer has no query and no key. Call a file operation's method in `client.rest` directly. A stream has no method to call: open an `EventSource` on the URL its `url` gives. If `[ClientQuery]` or `operations.queries` makes such an operation a query although its HTTP method would make it a mutation (a `POST`, for example), you get the warning [`SW2036`](../diagnostics.md#codes).
-- **No query for a `GET` that only navigates.** A `GET` whose only answer on success is a redirect, a challenge, a sign-in or a sign-out ([Navigation results](../reference/responses.md#navigation-results), warning `SW2028`) is a mutation by default: as a query it would be sent again on every mount, focus and retry. It is under `mutations` (`useMutation(q.kiosk.mutations.handoff())`, not `useQuery(q.kiosk.queries.handoff(destination))`); open its `url` to navigate. A success beside the navigation (`Results<Ok<Item>, RedirectHttpResult>`, a success annotation) keeps the query. A `GET` that redirects to a resource was a query whose data was what the target answered; to keep that, list it in `operations.queries` of `signweave.yaml`, or put `[ClientQuery]` on it. A sign-in by `POST` is a mutation, as every `POST` is.
+- **No query for a `GET` that only navigates.** A `GET` whose only answer on success is a redirect, a challenge, a sign-in or a sign-out ([Navigation results](../reference/responses.md#navigation-results), warning `SW2028`) is a mutation by default: as a query it would be sent again on every mount, focus and retry. It is under `mutations` (`useMutation(q.kiosk.mutations.handoff())`, not `useQuery(q.kiosk.queries.handoff({ destination }))`); open its `url` to navigate. A success beside the navigation (`Results<Ok<Item>, RedirectHttpResult>`, a success annotation) keeps the query. A `GET` that redirects to a resource was a query whose data was what the target answered; to keep that, list it in `operations.queries` of `signweave.yaml`, or put `[ClientQuery]` on it. A sign-in by `POST` is a mutation, as every `POST` is.
 - **Mutations invalidate nothing by themselves.** Only your application knows which data a write changes. Say it in `onSuccess`, as below.
 - `create<Backend>Queries(client)` does the same as `use<Backend>Queries()` with a client you pass, for code outside a component.
 
@@ -87,7 +87,7 @@ const q = useSampleBackendQueries();
 const queryClient = useQueryClient();
 
 // A getter: useQuery reads it again when a ref it uses changes.
-const orders = useQuery(() => q.orders.queries.list(20));
+const orders = useQuery(() => q.orders.queries.list({ pageSize: 20 }));
 
 const cancel = useMutation({
     ...q.orders.mutations.cancel(),
@@ -107,7 +107,7 @@ function cancelOrder(id: string): void {
 Pass a **getter** (`() => q.items.queries.get(props.id)`), not the options themselves.
 
 - `useQuery(q.items.queries.get(props.id))` reads `props.id` once, when the component is set up. When the prop changes later, the query keeps loading the old item. Nothing warns you.
-- With the getter, Vue tracks the props and refs that the getter reads, and the query follows them.
+- With the getter, Vue tracks the props and refs that the getter reads, and the query follows them. That holds for a params object you keep as well: with `const params = reactive({ page: 1 })`, the query of `() => q.kiosks.queries.list(params)` follows `params.page`.
 
 ### Trap 2: `select` with a spread
 
@@ -117,15 +117,15 @@ To add your own options such as `select`, spread the generated options **inside 
 ```ts
 // With select, keep the getter: the result's data has the type that select returns (a number).
 const openCount = useQuery(() => ({
-    ...q.orders.queries.list(20),
+    ...q.orders.queries.list({ pageSize: 20 }),
     select: page => page.items.filter(order => isCancellable(order.status)).length,
 }));
 ```
 
 Two forms that look the same go wrong:
 
-- **Without a getter,** `useQuery({ ...q.orders.queries.list(20), select })` compiles, but it is not reactive: the same problem as trap 1.
-- **With `computed`,** `useQuery(computed(() => ({ ...q.orders.queries.list(20), select })))` follows refs, but it does not compile: TypeScript types the parameter of `select` as `never`. Use the getter instead of `computed`.
+- **Without a getter,** `useQuery({ ...q.orders.queries.list({ pageSize: 20 }), select })` compiles, but it is not reactive: the same problem as trap 1.
+- **With `computed`,** `useQuery(computed(() => ({ ...q.orders.queries.list({ pageSize: 20 }), select })))` follows refs, but it does not compile: TypeScript types the parameter of `select` as `never`. Use the getter instead of `computed`.
 
 The next examples use a backend `Harbor` with a `LanternsController` (`list`, `get(id)`, `update(id, body)`). `useHarborQueries` and `isHandled` come from `generated/client`, `useQuery`, `useMutation` and `useQueryClient` from `@tanstack/vue-query`, `watch`, `reactive` and `ref` from `vue`.
 
@@ -241,7 +241,7 @@ function submit(): void {
 
 ### A list with parameters
 
-Here `Harbor` has a `KiosksController` as well, whose `list(page, pageSize, search)` loads a page at a time. Such a list has the request in its key: `q.kiosks.keys.list(1, 20)` is `["harbor", "kiosks", "list", { page: 1, pageSize: 20, search: undefined }]`. The cache holds an entry for every page and search the user has opened. Before navigating to the list, load the one the list page starts with, and mark the others stale:
+Here `Harbor` has a `KiosksController` as well, whose `list({ page, pageSize, search })` loads a page at a time. Such a list has the request in its key: `q.kiosks.keys.list({ page: 1, pageSize: 20 })` is `["harbor", "kiosks", "list", { page: 1, pageSize: 20, search: undefined }]`. The cache holds an entry for every page and search the user has opened. Before navigating to the list, load the one the list page starts with, and mark the others stale:
 
 <!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/VueQueryPatternsTests.cs#tanstack-vue-save-page -->
 ```ts
@@ -252,14 +252,14 @@ const save = useMutation({
         await queryClient.invalidateQueries({ queryKey: q.kiosks.keys.all(), refetchType: "none" });
         // Then the query the list page starts with (page 1 of 20, no search) loads,
         // which clears its stale mark; the mutation stays pending until it has.
-        await queryClient.refetchQueries({ queryKey: q.kiosks.keys.list(1, 20) });
+        await queryClient.refetchQueries({ queryKey: q.kiosks.keys.list({ page: 1, pageSize: 20 }) });
     },
 });
 ```
 
-- **The key to reload has exactly the arguments the list page passes** to `queries.list(…)`. Only that query is requested before the navigation. `list()` and `list(1, 20)` are two cache entries, although the server answers the same, and `keys.list(1, 20)` does not reach the entry of `list()`: `refetchQueries` then loads nothing, resolves at once, and the page navigates to the old data. `list(1, 20, null)` is a third entry. `keys.list()` is no prefix either: it reaches only `list()`. For every page use `[...q.kiosks.keys.all(), "list"]`.
-- **A generated key names every parameter of the action, also one that is not given** (`search: undefined`), so with plain parameters it reaches one request. TanStack matches the object in a key member by member. `undefined` in the filter matches a member that is `undefined` or absent, not `null` and not a value: `keys.list(1, 20)` reaches the page without a search, not the one with `search: "Tide"`, and not page 2. `exact: true` changes nothing for it. (`{ page: 1 }` and `{ page: 1, search: undefined }` are one entry.) A key you write with fewer members reaches more: `[...q.kiosks.keys.all(), "list", { page: 1, pageSize: 20 }]` every search of that page.
-- **An object from the query (`[FromQuery]`) is in the key as it was given,** and its members are matched one by one too: a key with fewer members reaches the requests with more. For `filtered([FromQuery] KioskFilter filter, int page = 1)`, `keys.filtered({ open: true }, 1)` also reaches `filtered({ name: "Tide", open: true }, 1)`.
+- **The key to reload has exactly the values the list page passes** to `queries.list(…)`. Only that query is requested before the navigation. `list()` and `list({ page: 1, pageSize: 20 })` are two cache entries, although the server answers the same, and `keys.list({ page: 1, pageSize: 20 })` does not reach the entry of `list()`: `refetchQueries` then loads nothing, resolves at once, and the page navigates to the old data. `list({ page: 1, pageSize: 20, search: null })` is a third entry. `keys.list()` is no prefix either: it reaches only `list()`. For every page use `[...q.kiosks.keys.all(), "list"]`.
+- **A generated key names every parameter of the action, also one that is not given** (`search: undefined`), so with plain values it reaches one request. TanStack matches the object in a key member by member. `undefined` in the filter matches a member that is `undefined` or absent, not `null` and not a value: `keys.list({ page: 1, pageSize: 20 })` reaches the page without a search, not the one with `search: "Tide"`, and not page 2. `exact: true` changes nothing for it. (`{ page: 1 }` and `{ page: 1, search: undefined }` are one entry.) A key you write with fewer members reaches more: `[...q.kiosks.keys.all(), "list", { page: 1, pageSize: 20 }]` every search of that page.
+- **An object from the query (`[FromQuery]`) is in the key as it was given,** and its members are matched one by one too: a key with fewer members reaches the requests with more. For `filtered([FromQuery] KioskFilter filter, int page = 1)`, `keys.filtered({ open: true }, { page: 1 })` also reaches `filtered({ name: "Tide", open: true }, { page: 1 })`.
 - **The other pages are marked stale and not loaded** (`refetchType: "none"`). Each loads when the user opens it. With the default `staleTime` of 0 they are stale anyway; the invalidation matters where you set a `staleTime`.
 - **The invalidation comes first.** The reload clears the stale mark of the page it loads. The other way round, page 1 stays marked, and with a `staleTime` it loads again when the list page mounts.
 - **Reloading every cached page costs a request for each,** and the mutation stays pending until the last one has settled. A page that fails holds it through its retries: with the default `retry` of 3, four requests and about 7 seconds before the navigation.
@@ -412,7 +412,7 @@ The React sample wraps its routes in `<QueryClientProvider client={queryClient}>
 const q = useSampleBackendQueries();
 const queryClient = useQueryClient();
 
-const orders = useQuery(q.orders.queries.list(20));
+const orders = useQuery(q.orders.queries.list({ pageSize: 20 }));
 
 const cancel = useMutation({
     ...q.orders.mutations.cancel(),
@@ -424,18 +424,20 @@ const cancelOrder = (id: string) => cancel.mutate({ id, body: { reason: "Custome
 ```
 
 - React has no getter: a component renders again when its props change, and the new key loads the new data.
-- `select` and other options can be spread next to the generated ones, `useQuery({ ...q.orders.queries.list(20), select })`. The type of `data` follows `select`.
+- `select` and other options can be spread next to the generated ones, `useQuery({ ...q.orders.queries.list({ pageSize: 20 }), select })`. The type of `data` follows `select`.
 - `useSampleBackendQueries()` keeps the same object as long as the provided client stays the same, so it is safe in the dependencies of `useEffect` or `useMemo`.
 - What the Vue section says about [a query's error](#showing-a-querys-error) and about [reloading before navigating](#reload-first-then-navigate) is TanStack's behaviour, not Vue's, and holds in React as well: no `onError` on a query, `QueryCache.onError` or the rendered `error` with `!isHandled(error)`, and a returned reload (`invalidateQueries` for a list on the page, `refetchQueries` for one on another route) before the `onSuccess` of `mutate`. So does what it says about [a list with parameters](#a-list-with-parameters), about the error of a reload after [a form is filled](#a-form-filled-from-a-query), about [what a mutation keeps](#what-a-mutation-keeps) and about [writing an answer into a query](#writing-an-answer-into-a-query); in React the options are spread without a getter, `useQuery({ ...q.lanterns.queries.get(id), refetchOnWindowFocus: false })`.
 
 ## Keys in detail
 
-- A key has four parts: the backend, the controller, the action and an object with the parameters (`{}` when there are none). The names are the ones the client method uses.
+- A key has four parts: the backend, the controller, the action and an object with the values of the call (`{}` when there are none).
+- That object is flat. It has one member per value, whether the method takes it as a parameter or in its [params object](../reference/typescript-client.md#the-parameters-of-a-method): for a method `items(id, { page })` the members are `id` and `page`. A member has the name of the action's parameter, also where TypeScript reserves the word (`default`).
+- **A query sends the values its key was made with.** `queries.list(params)` copies the params object, so changing `params` afterwards does not reach a query that exists already. Otherwise the next fetch would store the answer to the new values under the key of the old ones. A collection inside it and a query object are not copied: replace them instead of changing them.
 - TanStack compares keys by value and ignores the order of an object's members. A parameter that is `undefined` is not part of the key; one that is `null` is.
-- Header parameters are part of the key, so two values of a header are two cache entries.
+- Header values are part of the key, so two values of a header are two cache entries.
 - A mutation has a key too, `[backend, controller, action]`, which `useIsMutating` and `useMutationState` can filter by.
 
-TanStack matches a key in a filter as a **prefix**. `keys.all()` (two parts) reaches every query of a controller. The object of parameters is matched member by member, and a generated key names every parameter of the action, so with plain parameters it reaches one request. An object from the query (`[FromQuery]`) is in the key as it was given, and its members are matched one by one too: a key with fewer members reaches the requests with more ([A list with parameters](#a-list-with-parameters)). Three parts reach every query of one action:
+TanStack matches a key in a filter as a **prefix**. `keys.all()` (two parts) reaches every query of a controller. The object of parameters is matched member by member, and a generated key names every parameter of the action, so with plain values it reaches one request. An object from the query (`[FromQuery]`) is in the key as it was given, and its members are matched one by one too: a key with fewer members reaches the requests with more ([A list with parameters](#a-list-with-parameters)). Three parts reach every query of one action:
 
 <!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/TanStackQueryCases.cs#tanstack-action-prefix -->
 ```ts
@@ -451,8 +453,8 @@ await queryClient.invalidateQueries({ queryKey: [...q.items.keys.all(), "get"] }
 
 <!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/TanStackQueryCases.cs#tanstack-cache-typed -->
 ```ts
-const typed = queryClient.getQueryData(q.items.queries.get(1, null).queryKey); // Item | undefined
-const untyped = queryClient.getQueryData(q.items.keys.get(1, null));          // unknown
+const typed = queryClient.getQueryData(q.items.queries.get(1, { tenant: null }).queryKey); // Item | undefined
+const untyped = queryClient.getQueryData(q.items.keys.get(1, { tenant: null }));          // unknown
 ```
 
 Both name the same cache entry. Use `keys` for filters (`invalidateQueries`, `cancelQueries`), and `queries.….queryKey` where you read or write data. For the answer of a mutation, see [Writing an answer into a query](#writing-an-answer-into-a-query).
@@ -505,14 +507,14 @@ const queryClient = new QueryClient({
 
 ## Infinite queries
 
-`queries.list(…)` is made for `useQuery`. **Do not spread it into `useInfiniteQuery`:** its query function ignores `pageParam`, so every page would load the first page again. Write the options yourself, with a key under the controller's prefix and a query function that passes the page on. Here `client.rest.items.list(page, search, options)` is the generated client method:
+`queries.list(…)` is made for `useQuery`. **Do not spread it into `useInfiniteQuery`:** its query function ignores `pageParam`, so every page would load the first page again. Write the options yourself, with a key under the controller's prefix and a query function that passes the page on. Here `client.rest.items.list({ page, search }, options)` is the generated client method:
 
 <!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/TanStackQueryCases.cs#tanstack-infinite -->
 ```ts
 // A key of its own, under the controller's prefix, and a queryFn that passes pageParam on.
 return infiniteQueryOptions({
     queryKey: [...q.items.keys.all(), "list", "infinite", { search }] as const,
-    queryFn: ({ pageParam, signal }) => ok(client.rest.items.list(pageParam, search, { signal })),
+    queryFn: ({ pageParam, signal }) => ok(client.rest.items.list({ page: pageParam, search }, { signal })),
     initialPageParam: 1,
     getNextPageParam: (lastPage, allPages) => (lastPage.length === 0 ? undefined : allPages.length + 1),
 });

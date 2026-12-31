@@ -22,11 +22,11 @@ public sealed class CaseNameEnumRoundTripTests
         async function main(): Promise<void> {
             const cs = createCsClient(adapter);
             console.log("RESULT " + JSON.stringify([cs.r.url("mode"), await ok(cs.r("mode"))]));
-            console.log("RESULT " + JSON.stringify([cs.q.url("mode", "MODE", "read"), await ok(cs.q("mode", "MODE", "read"))]));
-            console.log("RESULT " + JSON.stringify(await ok(cs.h("MODE"))));
+            console.log("RESULT " + JSON.stringify([cs.q.url({ v: "mode", n: "MODE", f: "read" }), await ok(cs.q({ v: "mode", n: "MODE", f: "read" }))]));
+            console.log("RESULT " + JSON.stringify(await ok(cs.h({ v: "MODE" }))));
             const holder: HolderInput = { v: "mode", n: "MODE", in: { v: "mode" }, l: ["mode", "MODE"], f: "read, Write" };
             console.log("RESULT " + JSON.stringify([cs.o.url(holder), await ok(cs.o(holder))]));
-            console.log("RESULT " + JSON.stringify([cs.d.url({ mode: "MODE" }), await ok(cs.d({ mode: "MODE" }))]));
+            console.log("RESULT " + JSON.stringify([cs.d.url({ m: { mode: "MODE" } }), await ok(cs.d({ m: { mode: "MODE" } }))]));
             console.log("RESULT " + JSON.stringify(await ok(cs.f({ v: "mode", f: "read", n: "MODE", in: { v: "mode" }, l: ["MODE"] }))));
             console.log("RESULT " + JSON.stringify(await ok(cs.fD({ m: { mode: "MODE" } }))));
             // A route constraint that only a name passes: the name is all that gets through.

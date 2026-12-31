@@ -209,7 +209,7 @@ public sealed class StringEnumValuesTests
         export async function send(adapter: HttpAdapter): Promise<Dock> {
             const client = createDocksClient(adapter);
             await client.create(dock);
-            return ok(client.byTide(Tide.MidWater, Berth.North));
+            return ok(client.byTide(Tide.MidWater, { berth: Berth.North }));
         }
         """;
 
@@ -281,7 +281,7 @@ public sealed class StringEnumValuesTests
             async function main(): Promise<void> {
                 const client = createDocksClient(adapter);
                 await client.create({ name: "a", tide: Tide.MidWater, next: null, berth: Berth.__proto__, access: Access.Read, swell: Swell.Calm, history: [] });
-                await client.byTide(Tide.MidWater, Berth.South);
+                await client.byTide(Tide.MidWater, { berth: Berth.South });
                 console.log(JSON.stringify({
                     tide: Object.values(Tide), berth: Object.values(Berth), berthKeys: Object.keys(Berth),
                     access: Object.values(Access), lantern: Object.values(Lantern), swell: Object.values(Swell), sent,

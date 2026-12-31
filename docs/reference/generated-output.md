@@ -20,17 +20,17 @@ What a run writes, per adapter, and how files that are no longer generated are r
 | File | Contents |
 |---|---|
 | `schema.ts` | The types: interfaces, unions, enums. An enum is a type and a const object of the same name with its values, the wire names of a string enum or the numbers of an integer one ([Serialization](serialization.md)). |
-| `rest-client.ts` | Per controller an interface `<Controller>Client` and a factory `create<Controller>Client(adapter)`. |
+| `rest-client.ts` | Per controller an interface `<Controller>Client` and a factory `create<Controller>Client(adapter)`. Per method with query or header values the type `<Controller><Action>Params` ([The parameters of a method](typescript-client.md#the-parameters-of-a-method)). |
 | `hub-client.ts` | Per hub an interface `<Hub>HubClient` and a factory `create<Hub>HubClient(connection)`. Only when the backend has hubs. |
 | `runtime/http-adapter.ts` | The `HttpAdapter` contract, `RequestOptions`, `FileResponse`, the arm types of a result (`ApiResponse`, `UnexpectedResponse`, …), `ok`, `expectStatus`, `isErrorOf`, `ApiError`, `ApiProblem`, `HttpOperation`, `handled`, `markHandled`, `isHandled`, and the helpers the client uses ([Taking a result apart](responses.md#taking-a-result-apart-typescript)). |
 | `runtime/http-client.ts` | `createHttpAdapter`, the [adapter SignWeave ships](http-adapter.md). |
-| `client.ts` | The [entry point](typescript-client.md): `create<Backend>Client(options)`, its options, and `SharedHub`. Where the backend has REST it also exports `ok`, `expectStatus`, `isErrorOf`, `isHandled`, `handled`, `ApiError`, `ApiProblem`, `HttpOperation`, the arm types and `ResponseContext`. It imports `@microsoft/signalr` only when the backend has hubs. |
+| `client.ts` | The [entry point](typescript-client.md): `create<Backend>Client(options)`, its options, and `SharedHub`. Where the backend has REST it also exports `ok`, `expectStatus`, `isErrorOf`, `isHandled`, `handled`, `ApiError`, `ApiProblem`, `HttpOperation`, the arm types, `ResponseContext` and the `<Controller><Action>Params` types. It imports `@microsoft/signalr` only when the backend has hubs. |
 
 **The backend's types are exported by `schema.ts` only.** `client.ts` (and the Vue and React entry files) re-export the runtime's types and helpers (and `client.ts` the contents of `queries.ts`), not the types of `schema.ts`. Code that uses both imports from two paths: `import { ApiError, useHarborQueries } from "./generated/client"` and `import type { Lantern } from "./generated/schema"`.
 
 **`vue`** and **`react`** add the entry point's provide/inject (`composables/use<Backend>Client.ts`: the plugin, `provide<Backend>Client`, `use<Backend>Client`) or context (`hooks/use<Backend>Client.ts`: `<Backend>ClientProvider`, `use<Backend>Client`), and one wrapper per controller and per hub: `composables/use<Controller>Client.ts` and `composables/use<Hub>Hub.ts` for Vue, `hooks/…` with the same names for React. The REST wrappers can be switched off ([`restWrappers`](configuration.md#vue-and-react)).
 
-With [`tanstackQuery: true`](configuration.md#vue-and-react), both also write **`queries.ts`**, and `client.ts` exports it. It holds `create<Backend>Queries(client)`, `use<Backend>Queries()`, the type `<Backend>Queries`, and one `<Controller><Action>Variables` type per mutation with parameters. Each controller has `keys`, `queries` and `mutations` ([Use TanStack Query](../guides/tanstack-query.md)). It is the only file that imports TanStack, and it is written only when the backend has REST controllers.
+With [`tanstackQuery: true`](configuration.md#vue-and-react), both also write **`queries.ts`**, and `client.ts` exports it. It holds `create<Backend>Queries(client)`, `use<Backend>Queries()`, the type `<Backend>Queries`, and one `<Controller><Action>Variables` type per mutation that takes values. Each controller has `keys`, `queries` and `mutations` ([Use TanStack Query](../guides/tanstack-query.md)). It is the only file that imports TanStack, and it is written only when the backend has REST controllers.
 
 **`dotnet`**
 

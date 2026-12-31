@@ -28,7 +28,7 @@ public sealed class StreamingRoundTripTests
             Assert.DoesNotContain($"operation$streams${name} ", client);
             Assert.Contains($"    {name}: {{ url(", client);
         }
-        Assert.Contains("    ticks: { url(code?: number): string };", client);
+        Assert.Contains("    ticks: { url(params?: StreamsTicksParams): string };", client);
         // The body of a stream is none of the client's: url takes the route values and the query.
         Assert.Contains("    filtered: { url(): string };", client);
         // A controller whose only action streams has a client of url members, here and in the entry point.
@@ -37,7 +37,7 @@ public sealed class StreamingRoundTripTests
         Assert.Contains("readonly feed: restClients.FeedClientWithUrls;", Files.Value.First(f => f.RelativePath == "client.ts").Contents);
         Assert.DoesNotContain("Tick", schema);
         Assert.DoesNotContain("Filter", schema);
-        Assert.Contains("hidden(code?: number, options?: RequestOptions): Promise<ApiResponseNoBody<200> | UnexpectedResponse>;", client);
+        Assert.Contains("hidden(params?: StreamsHiddenParams, options?: RequestOptions): Promise<ApiResponseNoBody<200> | UnexpectedResponse>;", client);
         Assert.Contains("numbers(options?: RequestOptions): Promise<ApiResponse<200, number[]> | UnexpectedResponse>;", client);
     }
 
@@ -76,11 +76,11 @@ public sealed class StreamingRoundTripTests
         async function main(): Promise<void> {
             // A method without a body, through ok(), and the ApiError ok() throws (#292).
             await call("hidden", () => ok(api.hidden()));
-            await call("hidden 500", () => ok(api.hidden(500)));
+            await call("hidden 500", () => ok(api.hidden({ code: 500 })));
             // An untyped success, a declared error arm, and the catch-all arm.
             await call("hiddenArm", () => api.hiddenArm());
-            await call("hiddenArm 404", () => api.hiddenArm(404));
-            await call("hiddenArm 500", () => api.hiddenArm(500));
+            await call("hiddenArm 404", () => api.hiddenArm({ code: 404 }));
+            await call("hiddenArm 500", () => api.hiddenArm({ code: 500 }));
             await call("numbers", () => ok(api.numbers()));
         }
 

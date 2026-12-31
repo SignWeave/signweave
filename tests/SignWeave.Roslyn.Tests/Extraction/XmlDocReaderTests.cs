@@ -51,6 +51,28 @@ public sealed class XmlDocReaderTests
             /// <summary>Reads <paramref name="id"/> <paramref name="name"/>, <see cref="Outcome"/> <see cref="Kind"/>,
             /// <see langword="null"/> <see langword="true"/> and more.</summary>
             [HttpGet("a")] public ActionResult<Page<Adjacent>> GetAdjacent(int id, string name) => default!;
+
+            /// <param name="page">The page, from <c>1</c>, as in
+            /// <see cref="Get(int)"/>.</param>
+            /// <param name="order"></param>
+            /// <param name="gone">A parameter the action no longer has.</param>
+            [HttpGet("p")] public ActionResult<Nested> GetPage(int page = 1, string? order = null, string? search = null) => default!;
+        }
+
+        public interface IFinder
+        {
+            /// <summary>Finds.</summary>
+            /// <param name="text">What to look for.</param>
+            /// <param name="limit">How many at most.</param>
+            ActionResult<Nested> Find(string text, int limit);
+        }
+
+        [ApiController, Route("f")]
+        public sealed class FinderController : ControllerBase, IFinder
+        {
+            /// <inheritdoc/>
+            /// <param name="max">At most so many.</param>
+            [HttpGet] public ActionResult<Nested> Find([FromQuery] string term, [FromQuery] int max) => default!;
         }
         """;
 
@@ -66,6 +88,8 @@ public sealed class XmlDocReaderTests
             Target = "dotnet",
         }).Model;
     }
+
+    private static RestResource Docs(Model model) => model.Rest.Single(r => r.Name == "Docs");
 
     private static string? DocOf(Model model, string type) => model.Types.Single(t => t.Id.Value == $"Test.{type}").XmlDoc;
 
@@ -84,7 +108,7 @@ public sealed class XmlDocReaderTests
     [Fact]
     public void Paragraphs_Are_Separated_And_Crefs_Read_As_Names()
     {
-        var get = Extract().Rest.Single().Operations.Single(o => o.Name == "Get");
+        var get = Docs(Extract()).Operations.Single(o => o.Name == "Get");
 
         Assert.Equal("Gets `id` as 200. See `Outcome` and `DocsController.Get`.", get.XmlDoc);
     }
@@ -108,9 +132,31 @@ public sealed class XmlDocReaderTests
     [Fact]
     public void Whitespace_Between_References_Is_One_Space()
     {
-        var get = Extract().Rest.Single().Operations.Single(o => o.Name == "GetAdjacent");
+        var get = Docs(Extract()).Operations.Single(o => o.Name == "GetAdjacent");
 
         Assert.Equal("Reads `id` `name`, `Outcome` `Kind`, `null` `true` and more.", get.XmlDoc);
         Assert.Equal("A page of `T` items.", Extract().Types.Single(t => t.Id.Value.StartsWith("Test.Page", StringComparison.Ordinal)).XmlDoc);
+    }
+
+    [Fact]
+    public void A_Parameter_Has_The_Text_Of_Its_Param_Element()
+    {
+        // #413, ADR 0044.
+        var page = Docs(Extract()).Operations.Single(o => o.Name == "GetPage");
+
+        Assert.Equal("The page, from 1, as in `DocsController.Get`.", page.Parameters.Single(p => p.Name == "page").XmlDoc);
+        // An element without text, and none.
+        Assert.Null(page.Parameters.Single(p => p.Name == "order").XmlDoc);
+        Assert.Null(page.Parameters.Single(p => p.Name == "search").XmlDoc);
+    }
+
+    [Fact]
+    public void Inheritdoc_Takes_The_Param_In_The_Same_Place_And_An_Own_One_Wins()
+    {
+        // The interface calls the first parameter text, the action term.
+        var find = Extract().Rest.Single(r => r.Name == "Finder").Operations.Single();
+
+        Assert.Equal("What to look for.", find.Parameters.Single(p => p.Name == "term").XmlDoc);
+        Assert.Equal("At most so many.", find.Parameters.Single(p => p.Name == "max").XmlDoc);
     }
 }

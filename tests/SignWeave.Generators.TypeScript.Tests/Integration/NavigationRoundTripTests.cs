@@ -30,10 +30,10 @@ public sealed class NavigationRoundTripTests
 
             async function main(): Promise<void> {
                 // A sign-in without a redirect URI: its 200 is the success.
-                print(await lobby.enter("ann"));
+                print(await lobby.enter({ name: "ann" }));
                 // A sign-in that redirects to who: fetch follows without the cookie (Node keeps none), so who's 401
                 // arrives, which the sign-in does not declare.
-                print(await lobby.enterAndSee("bea"));
+                print(await lobby.enterAndSee({ name: "bea" }));
                 // A redirect to landing: its answer arrives, untyped.
                 print(await lobby.onward());
                 // A challenge on an API endpoint: 401, which no arm declares.

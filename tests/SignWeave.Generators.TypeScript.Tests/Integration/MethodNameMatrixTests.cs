@@ -33,7 +33,7 @@ public sealed class MethodNameMatrixTests
         TypeScriptCheck.AssertTypeChecks([.. files, ("use.ts", """
             import { createBackendClient } from "./client";
             const client = createBackendClient({ baseUrl: "http://localhost" });
-            export const call = (): Promise<unknown> => client.rest.m.new(1, null);
+            export const call = (): Promise<unknown> => client.rest.m.new(1, { q: null });
             """)]);
     }
 
@@ -62,13 +62,13 @@ public sealed class MethodNameMatrixTests
             console.log({{call}});
             """)], "main.ts").Trim();
 
-        Assert.Equal("http://h.test/api/m/a/1?q=x", Run(MethodNameMatrix.Action("url"), "m.url.url(1, \"x\")"));
-        Assert.Equal("http://h.test/api/m/a/1?url=x", Run(MethodNameMatrix.QueryParameter("url"), "m.a.url(1, \"x\")"));
-        Assert.Equal("http://h.test/api/m/a/1?adapter=x", Run(MethodNameMatrix.QueryParameter("adapter"), "m.a.url(1, \"x\")"));
-        Assert.Equal("http://h.test/api/m/a/1?queryString=x", Run(MethodNameMatrix.QueryParameter("queryString"), "m.a.url(1, \"x\")"));
+        Assert.Equal("http://h.test/api/m/a/1?q=x", Run(MethodNameMatrix.Action("url"), "m.url.url(1, { q: \"x\" })"));
+        Assert.Equal("http://h.test/api/m/a/1?url=x", Run(MethodNameMatrix.QueryParameter("url"), "m.a.url(1, { url: \"x\" })"));
+        Assert.Equal("http://h.test/api/m/a/1?adapter=x", Run(MethodNameMatrix.QueryParameter("adapter"), "m.a.url(1, { adapter: \"x\" })"));
+        Assert.Equal("http://h.test/api/m/a/1?queryString=x", Run(MethodNameMatrix.QueryParameter("queryString"), "m.a.url(1, { queryString: \"x\" })"));
         foreach (var word in new[] { "name", "length", "call", "apply", "bind" })
-            Assert.Equal($"function http://h.test/api/m/a/2?q=y", Run(MethodNameMatrix.Action(word), $"typeof m.{word}, m.{word}.url(2, \"y\")"));
-        Assert.Equal("undefined http://h.test/api/m/a/3?q=z", Run(MethodNameMatrix.Stream("name"), "typeof (m.name as unknown as { call?: unknown }).call, m.name.url(3, \"z\")"));
+            Assert.Equal($"function http://h.test/api/m/a/2?q=y", Run(MethodNameMatrix.Action(word), $"typeof m.{word}, m.{word}.url(2, {{ q: \"y\" }})"));
+        Assert.Equal("undefined http://h.test/api/m/a/3?q=z", Run(MethodNameMatrix.Stream("name"), "typeof (m.name as unknown as { call?: unknown }).call, m.name.url(3, { q: \"z\" })"));
     }
 
     [TypeScriptFact]

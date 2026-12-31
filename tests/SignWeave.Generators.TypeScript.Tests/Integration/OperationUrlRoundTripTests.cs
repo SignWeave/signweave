@@ -82,22 +82,22 @@ public sealed class OperationUrlRoundTripTests
             await check("catch-all", () => links.rest("x/y z/a#b"), () => links.rest.url("x/y z/a#b"));
             await check("optional none", () => links.optional(null), () => links.optional.url(null));
             await check("optional", () => links.optional("p"), () => links.optional.url("p"));
-            await check("query", () => links.query("t&u=v", 3, true, "Dark", "2024-05-01T10:00:00Z", "2024-05-01", "6f9619ff-8b86-d011-b42d-00cf4fc964ff"),
-                () => links.query.url("t&u=v", 3, true, "Dark", "2024-05-01T10:00:00Z", "2024-05-01", "6f9619ff-8b86-d011-b42d-00cf4fc964ff"));
-            await check("query none", () => links.query(null, null, null, null, null, null, null), () => links.query.url(null, null, null, null, null, null, null));
-            await check("collections", () => links.many([1, 2], ["Light", "Dark"]), () => links.many.url([1, 2], ["Light", "Dark"]));
-            await check("collections empty", () => links.many([], []), () => links.many.url([], []));
-            await check("needed", () => links.needed([4, 5]), () => links.needed.url([4, 5]));
-            await check("needed empty", () => links.needed([]), () => links.needed.url([]));
+            await check("query", () => links.query({ text: "t&u=v", count: 3, flag: true, shade: "Dark", at: "2024-05-01T10:00:00Z", day: "2024-05-01", key: "6f9619ff-8b86-d011-b42d-00cf4fc964ff" }),
+                () => links.query.url({ text: "t&u=v", count: 3, flag: true, shade: "Dark", at: "2024-05-01T10:00:00Z", day: "2024-05-01", key: "6f9619ff-8b86-d011-b42d-00cf4fc964ff" }));
+            await check("query none", () => links.query({ text: null, count: null, flag: null, shade: null, at: null, day: null, key: null }), () => links.query.url({ text: null, count: null, flag: null, shade: null, at: null, day: null, key: null }));
+            await check("collections", () => links.many({ ids: [1, 2], shades: ["Light", "Dark"] }), () => links.many.url({ ids: [1, 2], shades: ["Light", "Dark"] }));
+            await check("collections empty", () => links.many({ ids: [], shades: [] }), () => links.many.url({ ids: [], shades: [] }));
+            await check("needed", () => links.needed({ ids: [4, 5] }), () => links.needed.url({ ids: [4, 5] }));
+            await check("needed empty", () => links.needed({ ids: [] }), () => links.needed.url({ ids: [] }));
             await check("needs empty", () => links.needsAll({ Ids: [] }), () => links.needsAll.url({ Ids: [] }));
             await check("query object", () => links.find({ Text: "x", Shade: "Light", Ids: [1, 2], Span: { From: 1, To: 9 } }),
                 () => links.find.url({ Text: "x", Shade: "Light", Ids: [1, 2], Span: { From: 1, To: 9 } }));
             await check("query object empty", () => links.find({}), () => links.find.url({}));
             await check("empty path value", () => links.route(7, ""), () => links.route.url(7, ""));
-            await check("body", () => links.send(3, "t", { Text: "hi" }), () => links.send.url(3, "t"), "POST", { Text: "hi" });
+            await check("body", () => links.send(3, { Text: "hi" }, { tag: "t" }), () => links.send.url(3, { tag: "t" }), "POST", { Text: "hi" });
 
             // A streaming operation: its url, and a fetch on it that reads the events.
-            const events = links.events.url("news", 3);
+            const events = links.events.url("news", { count: 3 });
             const response = await realFetch(events, { headers: { Accept: "text/event-stream" } });
             console.log(`events | ${events.slice(url.length)} | ${response.headers.get("content-type")} | ${JSON.stringify(await response.text())}`);
             // @ts-expect-error a streaming operation's member is not callable
@@ -195,13 +195,13 @@ public sealed class OperationUrlRoundTripTests
             requested = "";
             let url: string;
             try {
-                url = links.query.url("a b", 2, null, null, null, null, null);
+                url = links.query.url({ text: "a b", count: 2, flag: null, shade: null, at: null, day: null, key: null });
             } catch (e) {
                 url = describe(e);
             }
             let called = "";
             try {
-                await links.query("a b", 2, null, null, null, null, null);
+                await links.query({ text: "a b", count: 2, flag: null, shade: null, at: null, day: null, key: null });
             } catch (e) {
                 called = describe(e);
             }

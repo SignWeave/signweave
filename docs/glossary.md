@@ -32,6 +32,9 @@ An operation parameter that is an object the action binds from the query with `[
 **Query member**:
 One member of a query object that a client sends: a value, a collection of values, or a nested object with members of its own.
 
+**Params object**:
+The one object a generated TypeScript method takes for its plain query values and its header parameters, typed `<Controller><Action>Params`: a member per value, with the name of the action's parameter. Route values, the body or form, and a query object are parameters of their own.
+
 ## Operations
 
 **Query**:
@@ -81,7 +84,7 @@ The object a TypeScript client sends every request through (`HttpAdapter`): it g
 The HTTP adapter SignWeave generates (`createHttpAdapter`), built on `fetch`. A project can use its own instead.
 
 **Header parameter**:
-An operation parameter the action reads from a request header (`[FromHeader]`). It is a parameter of the client method, and the client sends its value as that header.
+An operation parameter the action reads from a request header (`[FromHeader]`). It is a parameter of the .NET client method and a member of the params object in TypeScript, and the client sends its value as that header.
 
 **Request options**:
 What a caller says about one call of a generated REST method, as its last parameter: today the signal that aborts it.

@@ -14,6 +14,7 @@ import { watchNotes } from "./hub";
 import { ApiError, handled, isHandled, ok, type HttpAdapter } from "./generated/runtime/http-adapter";
 import { accountAfterRenewal, createLeavingClient, discardOnLeave } from "./own-fetch";
 import { createLibraryAdapter, reportingRefusals, sendingTheToken, type HttpLibrary } from "./own-adapter";
+import { copyTwice, copyTwiceUrl } from "./params";
 import { renameLantern } from "./problems";
 import { yellowNotes } from "./query";
 import { addNote, describeUnexpected, findNote, listWithTimeout, messagesOf, noteOrNothing, noteTitle, reportTitle, titleOrReason } from "./responses";
@@ -123,6 +124,17 @@ async function main(): Promise<void> {
     const yellow = await yellowNotes(notes, "mil");
     expect(yellow.length === 1 && yellow[0]?.id === added.id, "the query object");
     expect(urls.at(-1) === `${backendUrl}/notes?Text=mil&Color=Yellow&Tags=home&Tags=urgent&PageSize=50`, `the query: ${urls.at(-1)}`);
+
+    // Query and header values: the params object of a method.
+    {
+        const copies = await copyTwice(notes, added.id, "k-1", AbortSignal.timeout(10_000));
+        expect(urls.at(-1) === `${backendUrl}/notes/${added.id}/copies?count=2`, `the params object: ${urls.at(-1)}`);
+        expect(copyTwiceUrl(notes, added.id) === urls.at(-1), "the params object: url() takes the same values");
+        expect(copies.length === 2 && copies.every((copy) => copy.title === "Milk"), "the params object: the query value");
+        const again = await copyTwice(notes, added.id, "k-1", AbortSignal.timeout(10_000));
+        expect(again.map((copy) => copy.id).join() === copies.map((copy) => copy.id).join(), "the params object: the header value");
+        for (const copy of copies) await ok(notes.delete(copy.id));
+    }
 
     // The token expires: the next request is answered with 401, the session is renewed once,
     // and the request is sent again.

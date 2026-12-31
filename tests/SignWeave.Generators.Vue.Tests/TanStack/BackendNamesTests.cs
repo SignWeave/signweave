@@ -38,7 +38,7 @@ public sealed class BackendNamesTests
                 [HttpGet("b")] public ActionResult<DefaultError> IsHandled([FromQuery] DefaultError? x) => new DefaultError("x");
                 [HttpPost("c")] public ActionResult<ResponseContext> MarkHandled(HandledOr body) => new ResponseContext("c");
                 [HttpPost("g")] public ActionResult<int> Mut([FromQuery] string handledArm, [FromBody] HandledOr body) => 1;
-                [HttpGet("h")] public ActionResult<SetByYourAdapter> Handled([FromQuery] string handled, [FromQuery] string isHandled, [FromQuery] string markHandled) => new SetByYourAdapter(true);
+                [HttpGet("h/{handled}/{isHandled}/{markHandled}")] public ActionResult<SetByYourAdapter> Handled(string handled, string isHandled, string markHandled) => new SetByYourAdapter(true);
             }
 
             [ApiController, Route("api/read")]
@@ -76,16 +76,17 @@ public sealed class BackendNamesTests
         var queries = File("queries.ts");
 
         Assert.Contains("import type { DefaultError, HandledOr, HttpResponse, ResponseContext, SetByYourAdapter, ValidationProblemDetails } from \"./schema\";", rest, StringComparison.Ordinal);
-        Assert.Contains("    handledArm(response: number, handledArm: string, options?: RequestOptions): Promise<ApiResponse<200, HttpResponse> | ", rest, StringComparison.Ordinal);
-        Assert.Contains("    mut(handledArm: string, body: HandledOr, options?: RequestOptions): Promise<", rest, StringComparison.Ordinal);
+        Assert.Contains("    handledArm(params: BeaconHandledArmParams, options?: RequestOptions): Promise<ApiResponse<200, HttpResponse> | ", rest, StringComparison.Ordinal);
+        Assert.Contains("    mut(body: HandledOr, params: BeaconMutParams, options?: RequestOptions): Promise<", rest, StringComparison.Ordinal);
         Assert.Contains("    handled(handled: string, isHandled: string, markHandled: string, options?: RequestOptions): Promise<ApiResponse<200, SetByYourAdapter> | ", rest, StringComparison.Ordinal);
-        Assert.Contains("function target$beacon$handledArm(response: number, handledArm: string) {", rest, StringComparison.Ordinal);
+        Assert.Contains("export interface BeaconHandledArmParams {\n    response: number;\n    handledArm: string;\n}\n", rest, StringComparison.Ordinal);
+        Assert.Contains("function target$beacon$handledArm(params: BeaconHandledArmParams) {", rest, StringComparison.Ordinal);
 
         Assert.Contains("import type { DefaultError, HandledOr } from \"./schema\";", queries, StringComparison.Ordinal);
-        Assert.Contains("    handledArm: (response: number, handledArm: string) => [\"lantern\", \"beacon\", \"handledArm\", { response, handledArm }] as const,", queries, StringComparison.Ordinal);
+        Assert.Contains("    handledArm: (params: BeaconHandledArmParams) => [\"lantern\", \"beacon\", \"handledArm\", { response: params?.response, handledArm: params?.handledArm }] as const,", queries, StringComparison.Ordinal);
         Assert.Contains("    handled: (handled: string, isHandled: string, markHandled: string) => [\"lantern\", \"beacon\", \"handled\", { handled, isHandled, markHandled }] as const,", queries, StringComparison.Ordinal);
-        Assert.Contains("export interface BeaconMutVariables {\n    handledArm: string;\n    body: HandledOr;\n}", queries, StringComparison.Ordinal);
-        Assert.Contains("(variables: BeaconMutVariables) => ok$(rest$.beacon.mut(variables.handledArm, variables.body))", queries, StringComparison.Ordinal);
+        Assert.Contains("export interface BeaconMutVariables {\n    body: HandledOr;\n    handledArm: string;\n}", queries, StringComparison.Ordinal);
+        Assert.Contains("(variables: BeaconMutVariables) => ok$(rest$.beacon.mut(variables.body, { handledArm: variables.handledArm }))", queries, StringComparison.Ordinal);
         Assert.DoesNotContain("handledArm_", rest + queries, StringComparison.Ordinal);
     }
 

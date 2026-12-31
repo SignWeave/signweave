@@ -7,11 +7,12 @@ import type { CancelOrderRequest, CrossProjectPing, EnumWire, HttpValidationProb
 
 /*
  * Each create<Controller>Client returns <Controller>ClientWithUrls: the client, in which each
- * operation also has url. url takes the method's route values and query parameters, in the
- * method's order, and gives the URL the call would request, without sending anything. It
- * encodes and checks the values as the call does. The HTTP adapter's url puts the base URL in
- * front; an adapter without it gives the path and the query alone. An operation that streams
- * its response cannot be called: its member has url only.
+ * operation also has url. url takes what the method takes for the URL, in the method's order:
+ * its route values, its query objects and its params without the header values. It gives the
+ * URL the call would request, without sending anything. It encodes and checks the values as
+ * the call does. The HTTP adapter's url puts the base URL in front; an adapter without it
+ * gives the path and the query alone. An operation that streams its response cannot be called:
+ * its member has url only.
  */
 
 /** The path and the query an operation's method sends. */
@@ -267,10 +268,16 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClientWithUrls {
     };
 }
 
+/** The query values client.rest.orders.list takes. */
+export interface OrdersListParams {
+    pageSize?: number | undefined;
+    cursor?: string | null | undefined;
+}
+
 export interface OrdersClient {
     cancel(id: string, body: CancelOrderRequest, options?: RequestOptions): Promise<ApiResponse<200, Order> | ApiResponseOptionalBody<400, ValidationProblemDetails> | UnexpectedResponse>;
     get(id: string, options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse>;
-    list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<ApiResponse<200, Page<Order>> | UnexpectedResponse>;
+    list(params?: OrdersListParams, options?: RequestOptions): Promise<ApiResponse<200, Page<Order>> | UnexpectedResponse>;
     place(body: PlaceOrderRequest, options?: RequestOptions): Promise<ApiResponse<200, Order> | ApiResponseOptionalBody<400, ValidationProblemDetails> | UnexpectedResponse>;
 }
 
@@ -280,7 +287,7 @@ export interface OrdersClientWithUrls extends OrdersClient {
     /** The order's status as server-sent events: the current one, then each change, until the order is delivered or cancelled. The generated clients cannot read a stream, but they give its URL, for an EventSource or SseParser. The operation streams its response, which the client cannot read: it has url only, for an EventSource or a fetch of your own. */
     events: { url(id: string): string };
     get: OrdersClient["get"] & { url(id: string): string };
-    list: OrdersClient["list"] & { url(pageSize?: number, cursor?: string | null): string };
+    list: OrdersClient["list"] & { url(params?: OrdersListParams): string };
     place: OrdersClient["place"] & { url(): string };
 }
 
@@ -322,12 +329,12 @@ async function read$orders$get(response: HttpResponse$): Promise<ApiResponse<200
     }
 }
 
-function target$orders$list(pageSize?: number, cursor?: string | null) {
+function target$orders$list(params?: OrdersListParams) {
     return {
         path: `/orders`,
         query: {
-            pageSize: pageSize == null ? undefined : String(pageSize),
-            cursor: cursor == null ? undefined : String(cursor),
+            pageSize: params?.pageSize == null ? undefined : String(params.pageSize),
+            cursor: params?.cursor == null ? undefined : String(params.cursor),
         },
     };
 }
@@ -375,11 +382,11 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClientWithUrls {
             });
             return handledArm$(response, await read$orders$get(response), operation$orders$get);
         },
-        async list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<ApiResponse<200, Page<Order>> | UnexpectedResponse> {
+        async list(params?: OrdersListParams, options?: RequestOptions): Promise<ApiResponse<200, Page<Order>> | UnexpectedResponse> {
             const response = await adapter.request({
                 operation: operation$orders$list,
                 method: "GET",
-                ...target$orders$list(pageSize, cursor),
+                ...target$orders$list(params),
                 ...(options?.signal && { signal: options.signal }),
             });
             return handledArm$(response, await read$orders$list(response), operation$orders$list);
@@ -581,15 +588,21 @@ export function createPingClient(adapter: HttpAdapter): PingClientWithUrls {
     };
 }
 
+/** The query values client.rest.restaurants.list takes. */
+export interface RestaurantsListParams {
+    pageSize?: number | undefined;
+    cursor?: string | null | undefined;
+}
+
 export interface RestaurantsClient {
     get(id: string, options?: RequestOptions): Promise<ApiResponse<200, RestaurantDetails> | UnexpectedResponse>;
-    list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<ApiResponse<200, Page<RestaurantSummary>> | UnexpectedResponse>;
+    list(params?: RestaurantsListParams, options?: RequestOptions): Promise<ApiResponse<200, Page<RestaurantSummary>> | UnexpectedResponse>;
 }
 
 /** RestaurantsClient with url on each operation: what createRestaurantsClient returns. */
 export interface RestaurantsClientWithUrls extends RestaurantsClient {
     get: RestaurantsClient["get"] & { url(id: string): string };
-    list: RestaurantsClient["list"] & { url(pageSize?: number, cursor?: string | null): string };
+    list: RestaurantsClient["list"] & { url(params?: RestaurantsListParams): string };
 }
 
 const operation$restaurants$get = Object.freeze({ controller: "restaurants", action: "get", anonymous: true });
@@ -608,12 +621,12 @@ async function read$restaurants$get(response: HttpResponse$): Promise<ApiRespons
     }
 }
 
-function target$restaurants$list(pageSize?: number, cursor?: string | null) {
+function target$restaurants$list(params?: RestaurantsListParams) {
     return {
         path: `/restaurants`,
         query: {
-            pageSize: pageSize == null ? undefined : String(pageSize),
-            cursor: cursor == null ? undefined : String(cursor),
+            pageSize: params?.pageSize == null ? undefined : String(params.pageSize),
+            cursor: params?.cursor == null ? undefined : String(params.cursor),
         },
     };
 }
@@ -636,11 +649,11 @@ export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient
             });
             return handledArm$(response, await read$restaurants$get(response), operation$restaurants$get);
         },
-        async list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<ApiResponse<200, Page<RestaurantSummary>> | UnexpectedResponse> {
+        async list(params?: RestaurantsListParams, options?: RequestOptions): Promise<ApiResponse<200, Page<RestaurantSummary>> | UnexpectedResponse> {
             const response = await adapter.request({
                 operation: operation$restaurants$list,
                 method: "GET",
-                ...target$restaurants$list(pageSize, cursor),
+                ...target$restaurants$list(params),
                 ...(options?.signal && { signal: options.signal }),
             });
             return handledArm$(response, await read$restaurants$list(response), operation$restaurants$list);

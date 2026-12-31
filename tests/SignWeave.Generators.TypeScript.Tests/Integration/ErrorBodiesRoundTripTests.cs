@@ -35,8 +35,8 @@ public sealed class ErrorBodiesRoundTripTests
                 () => orders.mine(),
                 () => orders.delete(1),
                 () => orders.delete(1),
-                () => orders.session(false),
-                () => orders.session(true),
+                () => orders.session({ expired: false }),
+                () => orders.session({ expired: true }),
                 // #261: an action's own error arm and the global arm of the same status.
                 () => orders.label(0),
                 () => orders.label(0),

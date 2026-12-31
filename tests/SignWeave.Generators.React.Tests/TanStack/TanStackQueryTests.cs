@@ -173,10 +173,10 @@ public sealed class TanStackQueryTests
 
         export function ItemView(props: { id: number }) {
             const q = useBackendQueries();
-            const item = useQuery(q.items.queries.get(props.id, null));
+            const item = useQuery(q.items.queries.get(props.id, { tenant: null }));
             assert<Equal<typeof item.data, Item | undefined>>();
             assert<Equal<typeof item.error, Error | null>>();
-            const name = useQuery({ ...q.items.queries.get(props.id, null), select: (value) => value.name });
+            const name = useQuery({ ...q.items.queries.get(props.id, { tenant: null }), select: (value) => value.name });
             assert<Equal<typeof name.data, string | undefined>>();
             const queryClient = useQueryClient();
             const create = useMutation({

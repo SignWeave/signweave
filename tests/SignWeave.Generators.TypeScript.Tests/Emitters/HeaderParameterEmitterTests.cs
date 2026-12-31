@@ -52,18 +52,18 @@ public sealed class HeaderParameterEmitterTests
     [Fact]
     public void A_Header_Parameter_Is_An_Entry_Of_The_Requests_Headers()
     {
-        Assert.Contains("one(tenant: string, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
-        Assert.Contains("headers: { ...requestHeader(\"tenant\", \"X-Tenant\", tenant == null ? undefined : String(tenant)) },", Client);
+        Assert.Contains("one(params: ItemsOneParams, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
+        Assert.Contains("headers: { ...requestHeader(\"tenant\", \"X-Tenant\", params?.tenant == null ? undefined : String(params.tenant)) },", Client);
         Assert.Contains("import { handledArm as handledArm$, jsonBody, queryString, readUnexpected, requestHeader } from \"./runtime/http-adapter\";", Client);
     }
 
     [Fact]
     public void Next_To_A_Body_It_Stands_Behind_The_Content_Type()
     {
-        Assert.Contains("withBody(body: Item, key: string, etag?: string | null, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
+        Assert.Contains("withBody(body: Item, params: ItemsWithBodyParams, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
         Assert.Contains(
-            "headers: { \"Content-Type\": \"application/json\", ...requestHeader(\"key\", \"Idempotency-Key\", key == null ? undefined : String(key)), "
-            + "...requestHeader(\"etag\", \"If-Match\", etag == null ? undefined : String(etag)) },",
+            "headers: { \"Content-Type\": \"application/json\", ...requestHeader(\"key\", \"Idempotency-Key\", params?.key == null ? undefined : String(params.key)), "
+            + "...requestHeader(\"etag\", \"If-Match\", params?.etag == null ? undefined : String(params.etag)) },",
             Client);
     }
 
@@ -73,18 +73,22 @@ public sealed class HeaderParameterEmitterTests
         Assert.Contains("import type { Item, Shape } from \"./schema\";", Client);
         Assert.Contains("const __ShapeMemberNames: ReadonlyMap<unknown, string> = new Map<unknown, string>([[\"four-sided\", \"Square\"]]);", Client);
         Assert.Contains(
-            "headers: { ...requestHeader(\"shape\", \"X-Shape\", shape == null ? undefined : __ShapeMemberNames.get(shape) ?? String(shape)), "
-            + "...requestHeader(\"shapes\", \"shapes\", shapes == null ? undefined : shapes.map((v) => __ShapeMemberNames.get(v) ?? String(v))) },",
+            "headers: { ...requestHeader(\"shape\", \"X-Shape\", params?.shape == null ? undefined : __ShapeMemberNames.get(params.shape) ?? String(params.shape)), "
+            + "...requestHeader(\"shapes\", \"shapes\", params?.shapes == null ? undefined : params.shapes.map((v) => __ShapeMemberNames.get(v) ?? String(v))) },",
             Client);
     }
 
     [Fact]
     public void A_Header_Name_Is_Escaped_As_A_String_Literal()
-        => Assert.Contains("...requestHeader(\"odd\", \"a'b\", odd == null ? undefined : String(odd))", Client);
+        => Assert.Contains("...requestHeader(\"odd\", \"a'b\", params?.odd == null ? undefined : String(params.odd))", Client);
 
     [Fact]
-    public void A_Header_A_Browser_Sets_Itself_Is_An_Optional_Parameter()
-        => Assert.Contains("cookies(n: number, cookie?: string, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
+    public void A_Header_A_Browser_Sets_Itself_Is_An_Optional_Member()
+    {
+        // The other member is required, so the object is.
+        Assert.Contains("export interface ItemsCookiesParams {\n    cookie?: string | undefined;\n    n: number;\n}\n", Client);
+        Assert.Contains("cookies(params: ItemsCookiesParams, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
+    }
 
     [TypeScriptFact]
     public void The_Output_Type_Checks_Under_The_Strict_Settings_And_For_ES2019()

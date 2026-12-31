@@ -839,6 +839,7 @@ internal static class RestExtractor
                 IsRequired = (NullabilityAnalyzer.IsRequired(param) || NullabilityAnalyzer.IsExplicitlyRequired(param)) && !forbiddenHeader,
                 IsNullable = NullabilityAnalyzer.IsNullable(param) && !NullabilityAnalyzer.IsExplicitlyRequired(param),
                 DefaultValue = param.HasExplicitDefaultValue ? param.ExplicitDefaultValue : null,
+                XmlDoc = XmlDocReader.GetParameter(param),
                 // A collection parameter is an empty one without its key, unless [BindRequired]
                 // demands the key (#275): only then is an empty one, which is no key, refused.
                 // A dictionary as well, also when its empty form is sent (#290).

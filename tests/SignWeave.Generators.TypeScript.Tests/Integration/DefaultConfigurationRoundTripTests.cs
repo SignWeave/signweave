@@ -27,7 +27,7 @@ public sealed class DefaultConfigurationRoundTripTests
 
         Assert.Contains("upload(form: { file: Blob; title?: string | null | undefined }, options?: RequestOptions): Promise<ApiResponse<200, string[]> | ApiResponseOptionalBody<400, ValidationProblemDetails> | UnexpectedResponse>;", client);
         Assert.Contains("search(paging: Paging, options?: RequestOptions): Promise<ApiResponse<200, string[]> | ApiResponseOptionalBody<400, ValidationProblemDetails> | UnexpectedResponse>;", client);
-        Assert.Contains("values(id: number, at: string, key: string, flag?: boolean, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
+        Assert.Contains("values(id: number, at: string, params: MixedValuesParams, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
         Assert.Contains("byColour(colour: Colour, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", client);
     }
 
@@ -42,7 +42,7 @@ public sealed class DefaultConfigurationRoundTripTests
         async function main() {
             const calls: (() => Promise<unknown>)[] = [
                 () => api.search({ Page: 2, Text: "x" }),
-                () => ok(api.values(5, "2024-01-02", "6f9619ff-8b86-d011-b42d-00c04fc964ff", true)),
+                () => ok(api.values(5, "2024-01-02", { key: "6f9619ff-8b86-d011-b42d-00c04fc964ff", flag: true })),
                 () => ok(api.byColour(Colour.Green)),
                 // The recorder cannot carry a Blob to the test, so the backend gets a form
                 // without its file and refuses it: the answer arrives in the 400 arm.

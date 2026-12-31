@@ -51,8 +51,8 @@ public sealed class CollectionClassRoundTripTests
 
         async function main(): Promise<void> {
             const sets = createSetsClient(adapter);
-            console.log("RESULT " + JSON.stringify([sets.queryTags.url(["a", "b"]), await ok(sets.queryTags(["a", "b"]))]));
-            console.log("RESULT " + JSON.stringify(await ok(sets.queryIds([1, 2], [3]))));
+            console.log("RESULT " + JSON.stringify([sets.queryTags.url({ tags: ["a", "b"] }), await ok(sets.queryTags({ tags: ["a", "b"] }))]));
+            console.log("RESULT " + JSON.stringify(await ok(sets.queryIds({ ids: [1, 2], nums: [3] }))));
             console.log("RESULT " + JSON.stringify(await ok(sets.find({ Max: 9 }))));
             console.log("RESULT " + JSON.stringify(await ok(sets.postTags({ tags: ["a", "b"] }))));
             console.log("RESULT " + JSON.stringify(await ok(sets.save({ tags: ["a"], ids: [1, 2], max: 3 }))));

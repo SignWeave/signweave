@@ -27,7 +27,7 @@ export default function Orders() {
     const q = useSampleBackendQueries();
     const queryClient = useQueryClient();
 
-    const orders = useQuery(q.orders.queries.list(20));
+    const orders = useQuery(q.orders.queries.list({ pageSize: 20 }));
 
     const cancel = useMutation({
         ...q.orders.mutations.cancel(),

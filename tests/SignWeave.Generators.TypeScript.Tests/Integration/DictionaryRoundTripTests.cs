@@ -83,19 +83,19 @@ public sealed class DictionaryRoundTripTests
         async function main(): Promise<void> {
             const maps = createMapsClient(adapter);
             const odd = { "a]b": "1", "x.y": "2", "a b&c=d": "3", "[0]": null };
-            await attempt(async () => [maps.text.url(odd, 7), await ok(maps.text(odd, 7))]);
-            await attempt(async () => [maps.text.url({}, 7), await ok(maps.text({}, 7))]);
-            await attempt(async () => [maps.text.url(null, 7), await ok(maps.text(null, 7))]);
-            await attempt(async () => [maps.colors.url({ Green: [1, 2], Red: [3] }), await ok(maps.colors({ Green: [1, 2], Red: [3] }))]);
-            await attempt(async () => [maps.required.url({ a: "1" }), await ok(maps.required({ a: "1" }))]);
+            await attempt(async () => [maps.text.url({ map: odd, z: 7 }), await ok(maps.text({ map: odd, z: 7 }))]);
+            await attempt(async () => [maps.text.url({ map: {}, z: 7 }), await ok(maps.text({ map: {}, z: 7 }))]);
+            await attempt(async () => [maps.text.url({ map: null, z: 7 }), await ok(maps.text({ map: null, z: 7 }))]);
+            await attempt(async () => [maps.colors.url({ map: { Green: [1, 2], Red: [3] } }), await ok(maps.colors({ map: { Green: [1, 2], Red: [3] } }))]);
+            await attempt(async () => [maps.required.url({ map: { a: "1" } }), await ok(maps.required({ map: { a: "1" } }))]);
             await attempt(async () => [maps.find.url({ Tags: { a: "1" }, Z: 7 }), await ok(maps.find({ Tags: { a: "1" }, Z: 7 }))]);
             await attempt(async () => [maps.find.url({ Tags: {}, Z: 7 }), await ok(maps.find({ Tags: {}, Z: 7 }))]);
             await attempt(async () => [maps.find.url({ Tags: null, Z: 7 }), await ok(maps.find({ Tags: null, Z: 7 }))]);
             await attempt(() => ok(maps.form({ map: { "a]b": "1" }, z: 7 })));
             await attempt(() => ok(maps.form({ z: 7 })));
             await attempt(() => ok(maps.send({ counts: { a: 1, b: 2 }, name: "n" })));
-            await attempt(async () => maps.required.url({}));
-            await attempt(async () => maps.colors.url({ Red: [] }));
+            await attempt(async () => maps.required.url({ map: {} }));
+            await attempt(async () => maps.colors.url({ map: { Red: [] } }));
         }
 
         void main();
@@ -283,22 +283,22 @@ public sealed class DictionaryRoundTripTests
         async function main(): Promise<void> {
             const other = createOtherClient(adapter);
             const plain = createPlainClient(adapter);
-            await attempt(() => ok(other.dow("Tuesday", "NotFound")));
-            await attempt(() => ok(other.days(["Monday", "Friday"])));
-            await attempt(() => ok(other.mapDow({ a: "Sunday" })));
-            await attempt(() => ok(other.shades({ "dark-red": "pale-blue" })));
-            await attempt(() => ok(other.tagsOf({ "a]b": "1" })));
-            await attempt(() => ok(other.binder("abc")));
+            await attempt(() => ok(other.dow({ d: "Tuesday", s: "NotFound" })));
+            await attempt(() => ok(other.days({ days: ["Monday", "Friday"] })));
+            await attempt(() => ok(other.mapDow({ map: { a: "Sunday" } })));
+            await attempt(() => ok(other.shades({ map: { "dark-red": "pale-blue" } })));
+            await attempt(() => ok(other.tagsOf({ map: { "a]b": "1" } })));
+            await attempt(() => ok(other.binder({ label: "abc" })));
             await attempt(() => ok(other.qBinder({ Text: "abc" })));
             await attempt(() => ok(other.rangeQ({ X: 1, Y: 2 })));
-            await attempt(() => ok(other.rangeU("1,2")));
-            await attempt(() => ok(other.monies(["$1.5", "$2"])));
-            await attempt(() => ok(other.codes({ a: ["$1", "$2"] })));
+            await attempt(() => ok(other.rangeU({ r: "1,2" })));
+            await attempt(() => ok(other.monies({ v: ["$1.5", "$2"] })));
+            await attempt(() => ok(other.codes({ map: { a: ["$1", "$2"] } })));
             await attempt(() => ok(other.moneyForm({ v: ["$3"] })));
             await attempt(() => ok(other.must({ map: { a: "1" } })));
-            await attempt(() => ok(plain.map({}, 7)));
+            await attempt(() => ok(plain.map({ map: {}, z: 7 })));
             await attempt(() => ok(other.must({ map: {} })));
-            await attempt(() => ok(other.tagsOf({ "": "1" })));
+            await attempt(() => ok(other.tagsOf({ map: { "": "1" } })));
         }
 
         void main();

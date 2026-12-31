@@ -29,13 +29,13 @@ public sealed class InferredBindingSourceRoundTripTests
             await things.gone({ Id: 7 });
             await things.save(4, { Id: 7 });
             await things.byKind(Kind.Two);
-            await things.postKind(Kind.Two);
+            await things.postKind({ kind: Kind.Two });
             await things.byTag("a b");
-            await things.postTag("a b");
+            await things.postTag({ tag: "a b" });
             await things.byCode("abc");
-            await things.postCode("abc");
+            await things.postCode({ code: "abc" });
             await things.byColour("red");
-            await things.postColour("red");
+            await things.postColour({ colour: "red" });
         }
 
         void main();
@@ -90,7 +90,7 @@ public sealed class InferredBindingSourceRoundTripTests
         var client = Files.Value.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         Assert.Contains("byTag(tag: string, options?: RequestOptions)", client);
-        Assert.Contains("postCode(code: string, options?: RequestOptions)", client);
+        Assert.Contains("postCode(params: ThingsPostCodeParams, options?: RequestOptions)", client);
         Assert.Contains("byColour(colour: string, options?: RequestOptions)", client);
     }
 }

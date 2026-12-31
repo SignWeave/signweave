@@ -6,8 +6,8 @@ namespace SignWeave.Roslyn.Extraction;
 
 /// <summary>
 /// Reads XML doc comments from Roslyn symbols and reduces them to a single
-/// plain-text summary. Complex tags (cref, param, returns) become plain text
-/// in v1; richer rendering is deferred (see DESIGN.md §6.9).
+/// plain-text summary, and the <c>&lt;param&gt;</c> of a parameter the same way (ADR 0044).
+/// Complex tags (cref, returns) become plain text in v1; richer rendering is deferred (see DESIGN.md §6.9).
 /// </summary>
 /// <remarks>
 /// The same rules apply at every depth (#144), so a <c>&lt;see cref&gt;</c> inside
@@ -40,6 +40,28 @@ internal static class XmlDocReader
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// What the method's <c>&lt;param&gt;</c> says about the parameter. <c>&lt;inheritdoc/&gt;</c> is
+    /// followed as for the summary; the parameter is then found by its place, since a method
+    /// that overrides or implements another may name it differently.
+    /// </summary>
+    public static string? GetParameter(IParameterSymbol parameter)
+        => parameter.ContainingSymbol is IMethodSymbol method ? Parameter(method, parameter.Ordinal, depth: 0) : null;
+
+    private static string? Parameter(IMethodSymbol method, int ordinal, int depth)
+    {
+        if (ordinal >= method.Parameters.Length)
+            return null;
+        var root = Parse(method.GetDocumentationCommentXml());
+        if (root?.Elements("param").FirstOrDefault(p => p.Attribute("name")?.Value == method.Parameters[ordinal].Name) is { } param)
+            return Text(param);
+        if (root?.Element("inheritdoc") is not { } inheritdoc || inheritdoc.Attribute("cref") is not null || depth >= 8)
+            return null;
+        return InheritsFrom(method).OfType<IMethodSymbol>()
+            .Select(inherited => Parameter(inherited, ordinal, depth + 1))
+            .FirstOrDefault(text => text is not null);
     }
 
     private static XElement? Parse(string? xml)

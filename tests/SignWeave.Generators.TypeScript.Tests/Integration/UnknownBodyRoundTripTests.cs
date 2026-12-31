@@ -28,7 +28,7 @@ public sealed class UnknownBodyRoundTripTests
         // An error status with a value has the same untyped body.
         Assert.Contains("refused(options?: RequestOptions): Promise<ApiResponseOptionalBody<400, unknown> | UnexpectedResponse>;", Client);
         // A success status declared without a type keeps the untyped body (#321); typeof(void) has none.
-        Assert.Contains("made(id: number, options?: RequestOptions): Promise<ApiResponseOptionalBody<201, unknown> | ApiResponseNoBody<404> | UnexpectedResponse>;", Client);
+        Assert.Contains("made(params: UnknownMadeParams, options?: RequestOptions): Promise<ApiResponseOptionalBody<201, unknown> | ApiResponseNoBody<404> | UnexpectedResponse>;", Client);
         Assert.Contains("touched(options?: RequestOptions): Promise<ApiResponseOptionalBody<200, unknown> | UnexpectedResponse>;", Client);
         // A status only the action knows, and never a body: any 2xx, without a body.
         Assert.Contains("status(options?: RequestOptions): Promise<ApiResponseNoBody<SuccessStatus> | UnexpectedResponse>;", Client);
@@ -112,8 +112,8 @@ public sealed class UnknownBodyRoundTripTests
             await call("accepted", () => ok(api.accepted()));
             await call("refused", () => api.refused());
             await call("taken", () => api.taken());
-            await call("made 0", () => api.made(0));
-            await call("made 7", () => api.made(7));
+            await call("made 0", () => api.made({ id: 0 }));
+            await call("made 7", () => api.made({ id: 7 }));
             await call("touched", () => ok(api.touched()));
             await call("status", () => api.status());
             await call("startedEmpty", () => ok(api.startedEmpty()));

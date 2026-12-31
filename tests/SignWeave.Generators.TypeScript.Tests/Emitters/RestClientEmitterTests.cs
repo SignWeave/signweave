@@ -82,7 +82,7 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         Assert.Contains("export interface RestaurantsClient {", client);
-        Assert.Contains("list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<ApiResponse<200, Page<RestaurantSummary>> | UnexpectedResponse>;", client);
+        Assert.Contains("list(params?: RestaurantsListParams, options?: RequestOptions): Promise<ApiResponse<200, Page<RestaurantSummary>> | UnexpectedResponse>;", client);
         Assert.Contains("export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClientWithUrls {", client);
         Assert.Contains("method: \"GET\"", client);
     }
@@ -236,7 +236,7 @@ public sealed class RestClientEmitterTests
             new RestParameter { Name = "limit", Type = new PrimitiveRef(PrimitiveKind.Int32), Location = RestParameterLocation.Query, IsRequired = true },
             new RestParameter { Name = "cursor", Type = new PrimitiveRef(PrimitiveKind.String), Location = RestParameterLocation.Query, IsRequired = false });
 
-        Assert.Contains("get(limit: number, term?: string | null, cursor?: string, options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
+        Assert.Contains("get(params: ThingsGetParams, term?: string | null, options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
     }
 
     [Fact]
@@ -365,9 +365,9 @@ public sealed class RestClientEmitterTests
 
         Assert.Contains("import type { ApiResponse, ApiResponseNoBody, HttpAdapter, HttpResponse as HttpResponse$, RequestOptions, UnexpectedResponse } from \"./runtime/http-adapter\";", client);
         // In the interface and in the factory alike, after the optional parameters.
-        Assert.Contains("    list(limit?: number, options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse>;", client);
+        Assert.Contains("    list(params?: OrdersListParams, options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse>;", client);
         Assert.Contains("    clear(options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse>;", client);
-        Assert.Contains("async list(limit?: number, options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse> {", client);
+        Assert.Contains("async list(params?: OrdersListParams, options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse> {", client);
         Assert.Contains("async clear(options?: RequestOptions): Promise<ApiResponseNoBody<204> | UnexpectedResponse> {", client);
         // No signal member without a signal: an explicit undefined fails exactOptionalPropertyTypes.
         Assert.Equal(2, client.Split("                ...(options?.signal && { signal: options.signal }),\n            });").Length - 1);
@@ -512,7 +512,7 @@ public sealed class RestClientEmitterTests
 
         // A key is a string in TypeScript: its type is not imported, which noUnusedLocals would refuse (#290).
         Assert.DoesNotContain("Language", client.Split('\n')[0], StringComparison.Ordinal);
-        Assert.Contains("...entries$(\"translations\", translations, \"empty\", (k) => k, (v) => v == null ? \"\" : String(v)),", client, StringComparison.Ordinal);
+        Assert.Contains("...entries$(\"translations\", params?.translations, \"empty\", (k) => k, (v) => v == null ? \"\" : String(v)),", client, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -520,7 +520,7 @@ public sealed class RestClientEmitterTests
     {
         // A POST /teams/{id}/members shape: a required path param,
         // an optional query param, and a required body. Naive path→query→body ordering
-        // would emit `addMember(id, notifyOwner?, body)` — a required param after an
+        // would emit `addMember(id, params?, body)` — a required param after an
         // optional one, which is TS1016. Required params must precede optional ones.
         var resource = new RestResource
         {
@@ -549,8 +549,8 @@ public sealed class RestClientEmitterTests
         var files = RestClientEmitter.Emit(BuildModel(resource), DefaultOptions);
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
-        // The required body must precede the optional query param in the emitted signature.
-        Assert.Contains("addMember(id: string, body: AddTeamMemberRequest, notifyOwner?: boolean, options?: RequestOptions): Promise<ApiResponse<200, TeamMember> | UnexpectedResponse>;", client);
+        // The required body must precede the optional params object in the emitted signature.
+        Assert.Contains("addMember(id: string, body: AddTeamMemberRequest, params?: TeamsAddMemberParams, options?: RequestOptions): Promise<ApiResponse<200, TeamMember> | UnexpectedResponse>;", client);
 
         // Guard against regression: no required parameter (one without `?`) may follow an
         // optional one (`?:`) within any emitted method signature.
@@ -882,10 +882,10 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         // Uniform guard applied regardless of declared nullability or scalar type.
-        Assert.Contains("limit: limit == null ? undefined : String(limit),", client);
-        Assert.Contains("cursor: cursor == null ? undefined : String(cursor),", client);
+        Assert.Contains("limit: params?.limit == null ? undefined : String(params.limit),", client);
+        Assert.Contains("cursor: params?.cursor == null ? undefined : String(params.cursor),", client);
         // The unconditional-String() shape that turned undefined into "undefined" is gone.
-        Assert.DoesNotContain("limit: String(limit)", client);
+        Assert.DoesNotContain("limit: String(params", client);
     }
 
     [Fact]
@@ -939,11 +939,11 @@ public sealed class RestClientEmitterTests
         var client = files.First(f => f.RelativePath == "rest-client.ts").Contents;
 
         // Enum-typed and string-typed collections both map element-wise, null/undefined guarded.
-        Assert.Contains("categories: categories == null ? undefined : categories.map((v) => String(v)),", client);
-        Assert.Contains("memberIds: memberIds == null ? undefined : memberIds.map((v) => String(v)),", client);
+        Assert.Contains("categories: params?.categories == null ? undefined : params.categories.map((v) => String(v)),", client);
+        Assert.Contains("memberIds: params?.memberIds == null ? undefined : params.memberIds.map((v) => String(v)),", client);
         // The comma-joining String(collection) shape must be gone.
-        Assert.DoesNotContain("String(categories)", client);
-        Assert.DoesNotContain("String(memberIds)", client);
+        Assert.DoesNotContain("String(params.categories)", client);
+        Assert.DoesNotContain("String(params.memberIds)", client);
     }
 
     [Fact]

@@ -45,7 +45,7 @@ public sealed class EnumUrlValueTests
                 [HttpGet("o/{priority?}")] public ActionResult<Item> ByOptionalPriority(Priority? priority = null) => default!;
                 [HttpGet("c/{colour}")] public ActionResult<Item> ByColour(Colour colour, [FromQuery] Colour[]? list = null) => default!;
                 [HttpGet("s/{shape}")] public ActionResult<Item> ByShape(Shape shape, [FromQuery] Shape? other = null) => default!;
-                [HttpGet("n")] public ActionResult<Item> Named([FromQuery] Shape __ShapeMemberNames, [FromQuery] Shape __ShapeMemberNumbers) => default!;
+                [HttpGet("n/{__ShapeMemberNames}")] public ActionResult<Item> Named(Shape __ShapeMemberNames, [FromQuery] Shape __ShapeMemberNumbers) => default!;
 
                 // A constraint only a number satisfies.
                 [HttpGet("pn/{priority:int}")] public ActionResult<Item> ByPriorityNumber(Priority priority) => default!;
@@ -72,7 +72,7 @@ public sealed class EnumUrlValueTests
         // member has in another case. So it needs no lookup, with or without a constraint.
         Assert.DoesNotContain("__PriorityMember", Client);
         Assert.Contains("path: `/items/p/${pathSegment(\"priority\", priority)}`,", Client);
-        Assert.Contains("other: other == null ? undefined : String(other),", Client);
+        Assert.Contains("other: params?.other == null ? undefined : String(params.other),", Client);
         Assert.Contains("path: `/items/pn/${pathSegment(\"priority\", priority)}`,", Client);
     }
 
@@ -93,14 +93,14 @@ public sealed class EnumUrlValueTests
     {
         Assert.DoesNotContain("__ColourMemberNames", Client);
         Assert.Contains("path: `/items/c/${pathSegment(\"colour\", colour)}`,", Client);
-        Assert.Contains("list: list == null ? undefined : list.map((v) => String(v)),", Client);
+        Assert.Contains("list: params?.list == null ? undefined : params.list.map((v) => String(v)),", Client);
     }
 
     [Fact]
     public void A_Lookup_Has_Only_The_Members_Whose_Wire_Name_Differs()
     {
         Assert.Contains("const __ShapeMemberNames: ReadonlyMap<unknown, string> = new Map<unknown, string>([[\"four-sided\", \"Square\"]]);", Client);
-        Assert.Contains("other: other == null ? undefined : __ShapeMemberNames.get(other) ?? String(other),", Client);
+        Assert.Contains("other: params?.other == null ? undefined : __ShapeMemberNames.get(params.other) ?? String(params.other),", Client);
     }
 
     [Fact]
@@ -110,8 +110,10 @@ public sealed class EnumUrlValueTests
     [Fact]
     public void A_Parameter_Named_Like_A_Lookup_Steps_Aside()
     {
-        Assert.Contains("named(__ShapeMemberNames_: Shape, __ShapeMemberNumbers_: Shape, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
-        Assert.Contains("__ShapeMemberNames: __ShapeMemberNames_ == null ? undefined : __ShapeMemberNames.get(__ShapeMemberNames_) ?? String(__ShapeMemberNames_),", Client);
+        Assert.Contains("named(__ShapeMemberNames_: Shape, params: ItemsNamedParams, options?: RequestOptions): Promise<ApiResponse<200, Item> | UnexpectedResponse>;", Client);
+        Assert.Contains("path: `/items/n/${pathSegment(\"__ShapeMemberNames\", __ShapeMemberNames.get(__ShapeMemberNames_) ?? __ShapeMemberNames_)}`,", Client);
+        // A member of the params object hides nothing, so it has the parameter's name.
+        Assert.Contains("__ShapeMemberNumbers: params?.__ShapeMemberNumbers == null ? undefined : __ShapeMemberNames.get(params.__ShapeMemberNumbers) ?? String(params.__ShapeMemberNumbers),", Client);
     }
 
     [TypeScriptFact]

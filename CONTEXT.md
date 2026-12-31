@@ -60,6 +60,10 @@ _Avoid_: query name, parameter name (that is the name in the method's signature)
 The name in front of every key of a query object (`filter.Page`): the parameter's name, or its explicit binder name. A query object has it only where model binding would read the query wrongly without it.
 _Avoid_: model name, namespace
 
+**Params object**:
+The one object a generated TypeScript method takes for its plain query values and its header parameters, typed `<Controller><Action>Params`: a member per value, with the name of the action's parameter. Route values, the body or form, and a query object are parameters of their own.
+_Avoid_: options (that is the request options), query object (that is the backend's), filter
+
 ### Operations
 
 **Query**:
@@ -83,7 +87,7 @@ A function in `queries.ts` that takes the parameters of a query's client method 
 _Avoid_: query hook (it calls no hook), query builder
 
 **Variables object**:
-The one object a generated mutation function takes: a member per parameter of the client method, typed `<Controller><Action>Variables`.
+The one object a generated mutation function takes: a member per parameter of the client method, and one per value of its params object, typed `<Controller><Action>Variables`.
 _Avoid_: payload, arguments, mutation input
 
 ### Responses
@@ -155,7 +159,7 @@ The HTTP adapter SignWeave generates (`createHttpAdapter`), built on `fetch`. A 
 _Avoid_: default adapter, built-in client
 
 **Header parameter**:
-An operation parameter the action reads from a request header (`[FromHeader]`). It is a parameter of the client method, and the client sends its value as that header.
+An operation parameter the action reads from a request header (`[FromHeader]`). It is a parameter of the .NET client method and a member of the params object in TypeScript, and the client sends its value as that header.
 _Avoid_: header argument, custom header (that is one use of it)
 
 **Request options**:

@@ -22,9 +22,11 @@ internal static class RestClientEmitter
 
     private static EmittedFile EmitMainClient(Model model, GeneratorOptions options)
     {
-        // The schema's types under an alias where they are named like a global the file uses (#243).
-        var typeNames = TypeNameResolver.For(model).ImportingInto();
-        var body = BuildBody(model, typeNames);
+        // The schema's types under an alias where they are named like a global the file uses (#243)
+        // or like a type of a params object, which the file declares (ADR 0044).
+        var paramsObjects = new ParamsObjects(model);
+        var typeNames = TypeNameResolver.For(model).ImportingInto(paramsObjects.Names);
+        var body = BuildBody(model, typeNames, paramsObjects);
         var template = TemplateLoader.Load("rest_client");
 
         var ctx = TemplateContexts.Create();
@@ -128,7 +130,7 @@ internal static class RestClientEmitter
         return new EmittedFile(path, template.Render(ctx));
     }
 
-    private static string BuildBody(Model model, TypeNameResolver typeNames)
+    private static string BuildBody(Model model, TypeNameResolver typeNames, ParamsObjects paramsObjects)
     {
         var sb = new StringBuilder();
         var lookups = new EnumMemberLookups(model, typeNames);
@@ -137,9 +139,11 @@ internal static class RestClientEmitter
 
         foreach (var resource in model.Rest)
         {
-            AppendInterface(sb, resource, typeNames, numbers);
-            AppendWideInterface(sb, resource, typeNames);
-            AppendFactory(sb, resource, typeNames, lookups, fields, numbers);
+            foreach (var op in resource.Operations)
+                paramsObjects.AppendDeclaration(sb, resource, op, typeNames);
+            AppendInterface(sb, resource, typeNames, paramsObjects, numbers);
+            AppendWideInterface(sb, resource, typeNames, paramsObjects);
+            AppendFactory(sb, resource, typeNames, paramsObjects, lookups, fields, numbers);
         }
 
         // The lookups the methods above call come first in the file.
@@ -163,14 +167,14 @@ internal static class RestClientEmitter
         return declarations.Append(sb).ToString();
     }
 
-    private static void AppendInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames, NumberWireFormat numbers)
+    private static void AppendInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames, ParamsObjects paramsObjects, NumberWireFormat numbers)
     {
         sb.Append("export interface ").Append(resource.Name).AppendLine("Client {");
         foreach (var op in Callable(resource))
         {
             DocComments.Append(sb, WithRenameNote(resource, op), op.Obsolete, indent: "    ");
             sb.Append("    ").Append(TsSyntax.MethodSignatureName(ClientMethodName(resource, op))).Append('(');
-            sb.Append(BuildParameterList(op, typeNames));
+            sb.Append(BuildParameterList(op, typeNames, paramsObjects));
             sb.Append("): Promise<");
             sb.Append(BuildReturnType(op, typeNames, numbers));
             sb.AppendLine(">;");
@@ -193,7 +197,7 @@ internal static class RestClientEmitter
     /// <c>url</c> only. A function with a property is a function, so the result goes wherever
     /// the client's interface is expected; a fake of the client's interface is no such client.
     /// </summary>
-    private static void AppendWideInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames)
+    private static void AppendWideInterface(StringBuilder sb, RestResource resource, TypeNameResolver typeNames, ParamsObjects paramsObjects)
     {
         var name = resource.Name + "Client";
         // What url is, is said once at the top of the file (UrlNote).
@@ -210,7 +214,7 @@ internal static class RestClientEmitter
                 DocComments.Append(sb, (string.IsNullOrWhiteSpace(doc) ? "" : doc.TrimEnd() + " ") + StreamingNote, op.Obsolete, indent: "    ");
             else if (op.Obsolete is not null)
                 DocComments.Append(sb, doc, op.Obsolete, indent: "    ");
-            var url = "{ url(" + BuildUrlParameterList(op, typeNames) + "): string }";
+            var url = "{ url(" + BuildUrlParameterList(op, typeNames, paramsObjects) + "): string }";
             sb.Append("    ").Append(TsSyntax.Key(method)).Append(": ")
               .Append(op.IsStreaming ? url : name + "[" + Quoted(method) + "] & " + url).AppendLine(";");
         }
@@ -249,12 +253,13 @@ internal static class RestClientEmitter
     }
 
     private static void AppendFactory(
-        StringBuilder sb, RestResource resource, TypeNameResolver typeNames, EnumMemberLookups lookups, QueryObjectFields fields, NumberWireFormat numbers)
+        StringBuilder sb, RestResource resource, TypeNameResolver typeNames, ParamsObjects paramsObjects, EnumMemberLookups lookups, QueryObjectFields fields,
+        NumberWireFormat numbers)
     {
         AppendOperations(sb, resource);
         foreach (var op in resource.Operations)
         {
-            AppendTarget(sb, resource, op, typeNames, lookups, fields);
+            AppendTarget(sb, resource, op, typeNames, paramsObjects, lookups, fields);
             if (!op.IsStreaming)
                 AppendReader(sb, resource, op, typeNames, numbers);
         }
@@ -276,9 +281,9 @@ internal static class RestClientEmitter
             {
                 var names = new RestMethodNames(op, RestMethodNames.HidesAdapter(op) ? adapterAlias! : RestMethodNames.FactoryAdapter);
                 sb.Append("        async ").Append(ClientMethodName(resource, op)).Append('(');
-                sb.Append(BuildParameterList(op, typeNames));
+                sb.Append(BuildParameterList(op, typeNames, paramsObjects));
                 sb.Append("): Promise<").Append(BuildReturnType(op, typeNames, numbers)).AppendLine("> {");
-                AppendOperationBody(sb, resource, op, typeNames, names, lookups, fields, numbers);
+                AppendOperationBody(sb, resource, op, typeNames, paramsObjects, names, lookups, fields);
                 sb.AppendLine("        },");
             }
             sb.AppendLine("    };");
@@ -304,11 +309,12 @@ internal static class RestClientEmitter
     private const string UrlDeclarations = """
         /*
          * Each create<Controller>Client returns <Controller>ClientWithUrls: the client, in which each
-         * operation also has url. url takes the method's route values and query parameters, in the
-         * method's order, and gives the URL the call would request, without sending anything. It
-         * encodes and checks the values as the call does. The HTTP adapter's url puts the base URL in
-         * front; an adapter without it gives the path and the query alone. An operation that streams
-         * its response cannot be called: its member has url only.
+         * operation also has url. url takes what the method takes for the URL, in the method's order:
+         * its route values, its query objects and its params without the header values. It gives the
+         * URL the call would request, without sending anything. It encodes and checks the values as
+         * the call does. The HTTP adapter's url puts the base URL in front; an adapter without it
+         * gives the path and the query alone. An operation that streams its response cannot be called:
+         * its member has url only.
          */
 
         /** The path and the query an operation's method sends. */
@@ -375,30 +381,50 @@ internal static class RestClientEmitter
     private static string TargetFunction(RestResource resource, RestOperation op)
         => "target$" + ClientEntry.MemberName(resource.Name) + "$" + ClientMethodName(resource, op);
 
-    /// <summary>The call of the operation's target function with the method's URL parameters.</summary>
-    private static string TargetCall(RestResource resource, RestOperation op, RestMethodNames names)
-        => TargetFunction(resource, op) + "(" + string.Join(", ", UrlParameters(op).Select(names.Parameter)) + ")";
+    /// <summary>
+    /// The call of the operation's target function with the method's URL parameters. It gets the
+    /// params object as the caller passed it, whose header values the function does not read.
+    /// </summary>
+    private static string TargetCall(RestResource resource, RestOperation op, TypeNameResolver typeNames, ParamsObjects paramsObjects)
+        => TargetFunction(resource, op) + "(" + string.Join(", ", UrlParameters(op, typeNames, paramsObjects).Select(p => p.Name)) + ")";
 
     /// <summary>
-    /// The parameters that form the URL (#272): the route values and the query parameters and
-    /// query objects, in the order the method has them. An object whose members go into a form
-    /// (#230) is none of them.
+    /// The method's parameters that form the URL (#272), in the order the method has them: the
+    /// route values, the query objects and the params object. An object whose members go into a
+    /// form (#230) is none of them.
     /// </summary>
-    private static IEnumerable<RestParameter> UrlParameters(RestOperation op)
+    /// <remarks>
+    /// The params object is here without its header values, as <c>Omit&lt;…Params, "key"&gt;</c>,
+    /// and optional where only a header value makes it required; an object with header values alone
+    /// is left out. Omit and not a type of its own: it says in an editor and in an error which
+    /// type it is and what is missing from it, it keeps the members' documentation, and no second
+    /// type has to be found for the same values. Not Pick, which would list what stays (ADR 0044).
+    /// </remarks>
+    private static IEnumerable<MethodParameter> UrlParameters(RestOperation op, TypeNameResolver typeNames, ParamsObjects paramsObjects)
     {
-        static bool InQuery(RestParameter p) => p.Location == RestParameterLocation.Query && !p.MembersInForm;
-        return op.Parameters.Where(p => p.Location == RestParameterLocation.Path && p.IsRequired)
-            .Concat(op.Parameters.Where(p => InQuery(p) && p.IsRequired))
-            .Concat(op.Parameters.Where(p => p.Location == RestParameterLocation.Path && !p.IsRequired))
-            .Concat(op.Parameters.Where(p => InQuery(p) && !p.IsRequired));
+        foreach (var p in MethodParameters(op, typeNames, paramsObjects))
+        {
+            if (p.Source is { MembersInForm: false })
+            {
+                yield return p;
+                continue;
+            }
+
+            var inQuery = p.Values.Where(v => v.Location == RestParameterLocation.Query).ToList();
+            if (inQuery.Count == 0)
+                continue;
+            var headers = p.Values.Where(v => v.Location == RestParameterLocation.Header).Select(v => Quoted(v.Name)).ToList();
+            yield return p with
+            {
+                Type = headers.Count == 0 ? p.Type : $"Omit<{p.Type}, {string.Join(" | ", headers)}>",
+                IsOptional = inQuery.All(v => !v.IsRequired),
+            };
+        }
     }
 
     /// <summary>The parameter list of an operation's url: its URL parameters, declared as the method declares them.</summary>
-    private static string BuildUrlParameterList(RestOperation op, TypeNameResolver typeNames)
-    {
-        var names = new RestMethodNames(op);
-        return string.Join(", ", UrlParameters(op).Select(p => BuildParameterDecl(p, typeNames, names)));
-    }
+    private static string BuildUrlParameterList(RestOperation op, TypeNameResolver typeNames, ParamsObjects paramsObjects)
+        => ParameterList(UrlParameters(op, typeNames, paramsObjects));
 
     /// <summary>
     /// The function that builds the path and the query of an operation (#272), which its method
@@ -406,7 +432,8 @@ internal static class RestClientEmitter
     /// what can be no route value or query (ADR 0030, #275) for both.
     /// </summary>
     private static void AppendTarget(
-        StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, EnumMemberLookups lookups, QueryObjectFields fields)
+        StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, ParamsObjects paramsObjects, EnumMemberLookups lookups,
+        QueryObjectFields fields)
     {
         var names = new RestMethodNames(op);
         var pathParams = op.Parameters.Where(p => IsPathValue(p)).ToList();
@@ -414,7 +441,7 @@ internal static class RestClientEmitter
         var queryParams = op.Parameters.Where(p => p.Location == RestParameterLocation.Query && !p.MembersInForm).ToList();
         var pathExpr = BuildPathExpression("/" + Combine(resource.RoutePrefix, op.Path), pathParams, names, new HashSet<string>(), lookups);
 
-        sb.Append("function ").Append(TargetFunction(resource, op)).Append('(').Append(BuildUrlParameterList(op, typeNames)).AppendLine(") {");
+        sb.Append("function ").Append(TargetFunction(resource, op)).Append('(').Append(BuildUrlParameterList(op, typeNames, paramsObjects)).AppendLine(") {");
         // A query object none of whose members can be sent is a parameter the function never
         // reads, which a consumer's compiler may refuse (noUnusedParameters).
         foreach (var q in queryParams.Where(q => q.QueryMembers is { Count: 0 }))
@@ -438,12 +465,12 @@ internal static class RestClientEmitter
                 {
                     // A dictionary (#290): its indexed pairs, spread into the query.
                     var missing = Dictionaries.Missing(isParameter: true, q.IsRefusedWithoutKey);
-                    sb.Append(indent).Append("...").Append(Dictionaries.Entries(Quoted(q.BinderName ?? q.Name), names.Parameter(q), map, missing, lookups)).AppendLine(",");
+                    sb.Append(indent).Append("...").Append(Dictionaries.Entries(Quoted(q.BinderName ?? q.Name), names.Value(q), map, missing, lookups)).AppendLine(",");
                     continue;
                 }
 
                 sb.Append(indent).Append(Key(q.BinderName ?? q.Name)).Append(": ");
-                sb.Append(QueryValueExpression(q, names.Parameter(q), lookups));
+                sb.Append(QueryValueExpression(q, names, lookups));
                 sb.AppendLine(",");
             }
             sb.AppendLine("        },");
@@ -452,8 +479,8 @@ internal static class RestClientEmitter
     }
 
     private static void AppendOperationBody(
-        StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, EnumMemberLookups lookups,
-        QueryObjectFields fields, NumberWireFormat numbers)
+        StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, ParamsObjects paramsObjects, RestMethodNames names,
+        EnumMemberLookups lookups, QueryObjectFields fields)
     {
         var formObjects = op.Parameters.Where(p => p is { MembersInForm: true, QueryMembers.Count: > 0 }).ToList();
 
@@ -490,7 +517,7 @@ internal static class RestClientEmitter
         sb.Append("                operation: ").Append(OperationConstant(resource, op)).AppendLine(",");
         sb.Append("                method: \"").Append(op.Method.ToString().ToUpperInvariant()).AppendLine("\",");
         // The path and the query, as the operation's url hands them out (#272).
-        sb.Append("                ...").Append(TargetCall(resource, op, names)).AppendLine(",");
+        sb.Append("                ...").Append(TargetCall(resource, op, typeNames, paramsObjects)).AppendLine(",");
 
         // The header parameters (#240), behind the content type of a JSON body. Each is checked
         // when the request is built: what no header carries is refused before the adapter is called.
@@ -498,7 +525,7 @@ internal static class RestClientEmitter
         if (op.Body is not null || headerParams.Count > 0)
         {
             var entries = headerParams
-                .Select(h => $"...requestHeader({Quoted(h.Name)}, {Quoted(h.BinderName ?? h.Name)}, {QueryValueExpression(h, names.Parameter(h), lookups)})")
+                .Select(h => $"...requestHeader({Quoted(h.Name)}, {Quoted(h.BinderName ?? h.Name)}, {QueryValueExpression(h, names, lookups)})")
                 .ToList();
             if (op.Body is not null)
                 entries.Insert(0, "\"Content-Type\": \"" + op.Body.ContentType + "\"");
@@ -881,16 +908,21 @@ internal static class RestClientEmitter
         }
     }
 
-    private static string QueryValueExpression(RestParameter p, string name, EnumMemberLookups lookups)
+    /// <summary>
+    /// A query or header value as the request carries it: read from the params object, undefined
+    /// where it is not there.
+    /// </summary>
+    private static string QueryValueExpression(RestParameter p, RestMethodNames names, EnumMemberLookups lookups)
     {
-        // Guard EVERY scalar query param uniformly against null AND undefined before String()-ing.
-        // A non-nullable optional (`?:`) param that is undefined at runtime must drop out of the
+        var (guarded, name) = (names.Value(p), names.CheckedValue(p));
+        // Guard EVERY scalar query value uniformly against null AND undefined before String()-ing.
+        // A non-nullable optional (`?:`) value that is undefined at runtime must drop out of the
         // query rather than serialize to the literal "undefined" (which produced ?limit=undefined
         // → HTTP 400). `== null` catches both null and undefined; the guarded `undefined` is omitted
         // by the adapter. Do NOT special-case by declared nullability or scalar type — String() on a
         // string is an identity no-op.
         //
-        // Collection params encode as one entry per element (repeated key on the wire —
+        // Collection values encode as one entry per element (repeated key on the wire —
         // ?kind=a&kind=b): the adapter receives a string[] and appends key=value per element.
         // String(array) would comma-join (?kind=a,b), which ASP.NET Core's default collection
         // binding does NOT split — the server would bind null. Null/undefined drops the key.
@@ -900,9 +932,9 @@ internal static class RestClientEmitter
         var element = FlatValues.ElementOf(p.Type);
         if (element is not null)
             return p.IsRefusedWithoutKey
-                ? $"{name} == null ? undefined : nonEmpty$({Quoted(p.BinderName ?? p.Name)}, {name}).map((v) => {lookups.ValueText(element, "v")})"
-                : $"{name} == null ? undefined : {name}.map((v) => {lookups.ValueText(element, "v")})";
-        return $"{name} == null ? undefined : {lookups.ValueText(p.Type, name)}";
+                ? $"{guarded} == null ? undefined : nonEmpty$({Quoted(p.BinderName ?? p.Name)}, {name}).map((v) => {lookups.ValueText(element, "v")})"
+                : $"{guarded} == null ? undefined : {name}.map((v) => {lookups.ValueText(element, "v")})";
+        return $"{guarded} == null ? undefined : {lookups.ValueText(p.Type, name)}";
     }
 
     /// <summary>
@@ -952,7 +984,7 @@ internal static class RestClientEmitter
             helpers.Add(helper);
             // An enum is written by its C# member name (#163), or by its number where the
             // placeholder's constraint lets only a number through.
-            var value = $"{helper}(\"{p.Name}\", {lookups.Raw(p.Type, names.Parameter(p), slot.Part)}{(slot.Part.IsCatchAll && slot.StartsPath ? ", true" : "")})";
+            var value = $"{helper}(\"{p.Name}\", {lookups.Raw(p.Type, names.Value(p), slot.Part)}{(slot.Part.IsCatchAll && slot.StartsPath ? ", true" : "")})";
             if (!slot.CanBeLeftOut)
             {
                 sb.Append("${").Append(value).Append('}');
@@ -966,7 +998,7 @@ internal static class RestClientEmitter
                 sb.Length--;
             // A value for a later segment needs one here; then the helper refuses the missing one.
             helpers.Add("hasPathValue");
-            var hasValue = string.Join(" || ", slot.Later.Select(later => ParameterOf(later)!).Prepend(p).Select(x => $"hasPathValue({names.Parameter(x)})"));
+            var hasValue = string.Join(" || ", slot.Later.Select(later => ParameterOf(later)!).Prepend(p).Select(x => $"hasPathValue({names.Value(x)})"));
             sb.Append("${").Append(hasValue).Append(" ? ").Append(separated ? $"\"{slot.Separator}\" + " : "").Append(value).Append(" : \"\"}");
         }
         return sb.Append('`').ToString();
@@ -992,73 +1024,77 @@ internal static class RestClientEmitter
         return p + "/" + s;
     }
 
-    private static string BuildParameterList(RestOperation op, TypeNameResolver typeNames)
+    private static string BuildParameterList(RestOperation op, TypeNameResolver typeNames, ParamsObjects paramsObjects)
     {
-        var names = new RestMethodNames(op);
-        var parts = MethodParameters(op, typeNames).Select(p => p.Name + (p.IsOptional ? "?: " : ": ") + p.Type).ToList();
         // The per-call options are the last parameter of every method (ADR 0034).
-        parts.Add(names.Options + "?: RequestOptions");
-        return string.Join(", ", parts);
+        var options = new MethodParameter(new RestMethodNames(op).Options, "RequestOptions", IsOptional: true);
+        return ParameterList(MethodParameters(op, typeNames, paramsObjects).Append(options));
     }
 
+    /// <summary>The parameters as a signature declares them.</summary>
+    internal static string ParameterList(IEnumerable<MethodParameter> parameters)
+        => string.Join(", ", parameters.Select(p => p.Name + (p.IsOptional ? "?: " : ": ") + p.Type));
+
     /// <summary>One parameter of a client method, without the per-call options: its name in the method, its type (with <c>| null</c> where it may be null), and whether it may be left out.</summary>
-    internal sealed record MethodParameter(string Name, string Type, bool IsOptional);
+    internal sealed record MethodParameter(string Name, string Type, bool IsOptional)
+    {
+        /// <summary>The action's parameter it is: a route value or an object sent member by member. Null for the body, the form and the params object.</summary>
+        public RestParameter? Source { get; init; }
+
+        /// <summary>The values of the params object (ADR 0044), in the order of the action; empty for every other parameter.</summary>
+        public IReadOnlyList<RestParameter> Values { get; init; } = [];
+    }
 
     /// <summary>
     /// The parameters of an operation's client method in the method's order, without the per-call
-    /// options that always come last. The TanStack Query factories (ADR 0041) take the same.
+    /// options that always come last. The TanStack Query factories (ADR 0041) take the same, and
+    /// so does url, without what is no part of the URL (<see cref="UrlParameters"/>).
     /// </summary>
-    internal static IReadOnlyList<MethodParameter> MethodParameters(RestOperation op, TypeNameResolver typeNames)
+    internal static IReadOnlyList<MethodParameter> MethodParameters(RestOperation op, TypeNameResolver typeNames, ParamsObjects paramsObjects)
     {
         // Required parameters MUST precede optional ones, otherwise TypeScript rejects the
         // signature (TS1016: "A required parameter cannot follow an optional parameter").
-        // The body is always required, so it — like required path/query params — has to come
-        // before any optional param. Emission order: required path → required query → body →
-        // required header (#240) → optional path (an optional route segment, #153) → optional
-        // query → optional header LAST. The method body
-        // maps params by name, so this reordering does not affect path substitution, the query
-        // object, or JSON.stringify(body).
+        // Order (ADR 0044): required route values, required query objects, the body or the form,
+        // which is always required, the params object if one of its members is required, then
+        // optional route values (an optional route segment, #153), optional query objects, and the
+        // params object if none is. The method maps the values by name, so the order affects
+        // neither the path nor the query nor the body.
         var parts = new List<MethodParameter>();
         // The interface and the factory method both get their names from here, so they agree (#162).
         var names = new RestMethodNames(op);
-        MethodParameter Of(RestParameter p)
-        {
-            var type = TypeRenderer.Render(p.Type, typeNames, direction: TypeDirections.Sent);
-            // A query object or a form object has only the keys model binding sets (#293).
-            if (p.QueryMembers is not null)
-                type = typeNames.SentMemberByMember(p.Type, type, p.QueryMembers);
-            return new(names.Parameter(p), type + (p.IsNullable ? " | null" : ""), !p.IsRequired);
-        }
+        void AddOwn(RestParameterLocation location, bool required)
+            => parts.AddRange(op.Parameters
+                .Where(p => p.Location == location && p.IsRequired == required && !ParamsObjects.IsMember(p))
+                .Select(p => new MethodParameter(names.Parameter(p), ParameterType(p, typeNames), !required) { Source = p }));
 
-        // Path params first (in the order they appear in the route template — keep parameter declaration order; ASP.NET aligns these).
-        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && x.IsRequired))
-            parts.Add(Of(p));
+        var values = op.Parameters.Where(ParamsObjects.IsMember).ToList();
+        var paramsRequired = values.Any(p => p.IsRequired);
+        void AddParams() => parts.Add(new(names.Params, paramsObjects.NameOf(op), !paramsRequired) { Values = values });
 
-        // Required query params (preserve declaration order).
-        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && x.IsRequired))
-            parts.Add(Of(p));
-
-        // Body or form, if any — always required.
+        AddOwn(RestParameterLocation.Path, required: true);
+        AddOwn(RestParameterLocation.Query, required: true);
         if (op.Body is not null)
             parts.Add(new(names.Body, TypeRenderer.Render(op.Body.Type, typeNames, direction: TypeDirections.Sent), false));
         else if (op.Form is not null)
             parts.Add(new(names.Form, FormType(op.Form, typeNames), false));
+        if (paramsRequired)
+            AddParams();
 
-        // Required header params (#240) come last among the required ones, behind the body:
-        // the parameters a method had before it sent headers keep their places.
-        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Header && x.IsRequired))
-            parts.Add(Of(p));
-
-        // Optional path params, then optional query params, then optional header params LAST
-        // (preserve declaration order).
-        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Path && !x.IsRequired))
-            parts.Add(Of(p));
-        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Query && !x.IsRequired))
-            parts.Add(Of(p));
-        foreach (var p in op.Parameters.Where(x => x.Location == RestParameterLocation.Header && !x.IsRequired))
-            parts.Add(Of(p));
-
+        AddOwn(RestParameterLocation.Path, required: false);
+        AddOwn(RestParameterLocation.Query, required: false);
+        if (values.Count > 0 && !paramsRequired)
+            AddParams();
         return parts;
+    }
+
+    /// <summary>The type of the value a caller gives for an action's parameter, with <c>| null</c> where it may be null.</summary>
+    internal static string ParameterType(RestParameter p, TypeNameResolver typeNames)
+    {
+        var type = TypeRenderer.Render(p.Type, typeNames, direction: TypeDirections.Sent);
+        // A query object or a form object has only the keys model binding sets (#293).
+        if (p.QueryMembers is not null)
+            type = typeNames.SentMemberByMember(p.Type, type, p.QueryMembers);
+        return type + (p.IsNullable ? " | null" : "");
     }
 
     /// <summary>The form parameter's type: an object with one member per form key, or FormData for a whole form.</summary>
@@ -1158,17 +1194,6 @@ internal static class RestClientEmitter
 
     /// <summary>The name of the placeholder the parameter's value is written into.</summary>
     private static string PlaceholderOf(RestParameter p) => p.Location == RestParameterLocation.Path ? p.BinderName ?? p.Name : p.FillsPlaceholder!;
-
-    private static string BuildParameterDecl(RestParameter p, TypeNameResolver typeNames, RestMethodNames names)
-    {
-        var typeExpr = TypeRenderer.Render(p.Type, typeNames, direction: TypeDirections.Sent);
-        // As in the method: a query object or a form object has only the keys model binding sets (#293).
-        if (p.QueryMembers is not null)
-            typeExpr = typeNames.SentMemberByMember(p.Type, typeExpr, p.QueryMembers);
-        var nullSuffix = p.IsNullable ? " | null" : "";
-        var optional = p.IsRequired ? "" : "?";
-        return $"{names.Parameter(p)}{optional}: {typeExpr}{nullSuffix}";
-    }
 
     /// <summary>
     /// What every method returns (#292): the union of its operation's arms and the catch-all arm,

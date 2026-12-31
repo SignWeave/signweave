@@ -8,7 +8,9 @@ namespace SignWeave.Generators.TypeScript.Tests.Integration;
 /// <c>schema.ts</c>. The summary of a positional record's property is the <c>&lt;param&gt;</c> of the
 /// record's doc comment; <c>&lt;inheritdoc/&gt;</c> takes the doc of what a member overrides or
 /// implements; the members of an enum written as names, which become a union of strings, are
-/// listed in the type's doc; <c>*/</c> cannot end the comment; line breaks are spaces.
+/// listed in the type's doc; <c>*/</c> cannot end the comment; line breaks are spaces. The
+/// <c>&lt;param&gt;</c> of a query or header value is on its member of the method's params object
+/// (#413, ADR 0044).
 /// </summary>
 public sealed class DocCommentTests
 {
@@ -77,6 +79,12 @@ public sealed class DocCommentTests
             [HttpGet("note")] public Note GetNote() => default!;
             [HttpGet("tag")] public Tag GetTag() => default!;
             [HttpGet("gadget")] public Gadget GetGadget() => default!;
+
+            /// <summary>The things of a page.</summary>
+            /// <param name="page">The page, not a */ comment end,
+            /// from <c>1</c>.</param>
+            /// <param name="tenant">Whose things, see <see cref="Tag"/>.</param>
+            [HttpGet("list")] public Note[] List(int page = 1, string? order = null, [FromHeader(Name = "X-Tenant")] string? tenant = null) => default!;
         }
         """;
 
@@ -138,6 +146,24 @@ public sealed class DocCommentTests
         var client = Files.Value.Single(f => f.RelativePath == "rest-client.ts").Contents;
 
         Assert.Contains("Reads `id` `name` as `Adjacent` `Note`, `null` `true`.", client, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_Member_Of_A_Params_Object_Has_The_Param_Of_Its_Parameter()
+    {
+        var client = Files.Value.Single(f => f.RelativePath == "rest-client.ts").Contents;
+
+        Assert.Contains("""
+            /** The query and header values client.rest.things.list takes. */
+            export interface ThingsListParams {
+                /** The page, not a *\/ comment end, from 1. */
+                page?: number | undefined;
+                order?: string | null | undefined;
+                /** Whose things, see `Tag`. */
+                tenant?: string | null | undefined;
+            }
+
+            """.Replace("\r\n", "\n", StringComparison.Ordinal), client, StringComparison.Ordinal);
     }
 
     [TypeScriptFact]

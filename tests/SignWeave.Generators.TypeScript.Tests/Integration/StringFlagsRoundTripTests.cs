@@ -68,8 +68,8 @@ public sealed class StringFlagsRoundTripTests
             console.log("RESULT " + JSON.stringify(await ok(grants.echo({ access: 3, maybe: 8 }))));
             console.log("RESULT " + JSON.stringify(await ok(grants.odd())));
             console.log("RESULT " + JSON.stringify(await ok(grants.byPath("read, may-write"))));
-            console.log("RESULT " + JSON.stringify(await ok(grants.byQuery("runAll,may-write"))));
-            console.log("RESULT " + JSON.stringify(await ok(grants.byQuery(5))));
+            console.log("RESULT " + JSON.stringify(await ok(grants.byQuery({ access: "runAll,may-write" }))));
+            console.log("RESULT " + JSON.stringify(await ok(grants.byQuery({ access: 5 }))));
         }
 
         void main();

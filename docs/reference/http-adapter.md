@@ -264,7 +264,7 @@ export async function listWithTimeout(notes: NotesClient, milliseconds: number) 
 }
 ```
 
-`RequestOptions` has `signal` today. It is an object so that a later option needs no new parameter. An action parameter that is itself called `options` keeps its name and its place; the generated one is then called `__options`. The Vue composables and React hooks hand out the client itself, so its methods take the same options.
+`RequestOptions` has `signal` today. It is an object so that a later option needs no new parameter. A route value or a query object that is itself called `options` keeps its name and its place; the generated one is then called `__options`. A query or header value of that name is a member of the method's [params object](typescript-client.md#the-parameters-of-a-method) and needs no other name. The Vue composables and React hooks hand out the client itself, so its methods take the same options.
 
 ## One client for the application
 

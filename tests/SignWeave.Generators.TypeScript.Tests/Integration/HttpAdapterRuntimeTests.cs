@@ -351,12 +351,12 @@ public sealed class HttpAdapterRuntimeTests
                 scenario(() => new Response("id,name\n", { headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=\"report.csv\"" } }));
                 const files = createFilesClient(createHttpAdapter({ baseUrl: "https://api.example.test" }));
                 const controller = new AbortController();
-                const file = await ok(files.report("2026", { signal: controller.signal }));
+                const file = await ok(files.report({ year: "2026" }, { signal: controller.signal }));
                 const withSignal = calls[0]?.signal;
                 const text = await new Response(file.stream()).text();
-                await files.report("2026");
+                await files.report({ year: "2026" });
                 controller.abort();
-                const aborted = await files.report("2026", { signal: controller.signal }).then(() => "sent", failure);
+                const aborted = await files.report({ year: "2026" }, { signal: controller.signal }).then(() => "sent", failure);
                 out["client"] = {
                     url: calls[0]?.url, withSignal, withoutSignal: calls[1]?.signal, fileName: file.fileName, contentType: file.contentType, text, aborted,
                 };
@@ -414,8 +414,8 @@ public sealed class HttpAdapterRuntimeTests
                         return inner.request(input);
                     },
                 };
-                await createFilesClient(own).report("2026");
-                await createFilesClient(own).report("2026");
+                await createFilesClient(own).report({ year: "2026" });
+                await createFilesClient(own).report({ year: "2026" });
                 out["ownAdapter"] = operations;
                 out["changedOperation"] = changes;
             }
@@ -473,7 +473,7 @@ public sealed class HttpAdapterRuntimeTests
                 const same: HttpRequest = { operation: renew, method: "POST", path: "/renew", query: { page: "1", tags: ["a"] }, headers: { "X-Own": "yes" } };
                 const repeated = await adapter.request(same);
                 const again = await adapter.request(same);
-                await createFilesClient(adapter).report("2026");
+                await createFilesClient(adapter).report({ year: "2026" });
                 out["byMethod"] = {
                     seen,
                     repeated: repeated.status,
@@ -552,7 +552,7 @@ public sealed class HttpAdapterRuntimeTests
                 scenario(() => new Response("id,name", { headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=\"report.csv\"" } }));
                 const inner = createHttpAdapter({ baseUrl: "" });
                 const own = { request: async (input: HttpRequest) => markHandled(await inner.request(input)) };
-                const arm = await createFilesClient(own).report("2026");
+                const arm = await createFilesClient(own).report({ year: "2026" });
                 out["handledFile"] = {
                     status: arm.status,
                     handled: arm.handled ?? null,

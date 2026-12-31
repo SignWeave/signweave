@@ -15,7 +15,7 @@ const loading = ref(true);
 onMounted(async () => {
     try {
         // ok(): the body of the 200, or an ApiError for any other answer.
-        const page = await ok(rest.restaurants.list(10));      // Page<RestaurantSummary>
+        const page = await ok(rest.restaurants.list({ pageSize: 10 }));      // Page<RestaurantSummary>
         restaurants.value = page.items;
         if (page.nextCursor) {
             console.log("[restaurants] nextCursor:", page.nextCursor, "(ignored in v1)");

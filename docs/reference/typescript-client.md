@@ -69,6 +69,80 @@ Every REST method returns a result: the response arms of its operation and the c
 
 The Vue and React entry files (`composables/use<Backend>Client.ts`, `hooks/use<Backend>Client.ts`) export the same. None of them exports the backend's own types: import those from `schema.ts` ([Generated output](generated-output.md#the-files)). [Taking a result apart](responses.md#taking-a-result-apart-typescript) describes each, and [ADR 0040](../adr/0040-results-and-helpers-typescript.md) the decision.
 
+## The parameters of a method
+
+A generated method takes the query values and the header values of its action as **one object with a member per value**, the params object ([ADR 0044](../adr/0044-params-object.md)). A route value, the body or the form, and an object of the backend's own are parameters. For this action
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Backend/Notebook.cs#params-action -->
+```csharp
+/// <summary>Adds copies of a note.</summary>
+/// <param name="id">The note to copy.</param>
+/// <param name="count">How many copies to add.</param>
+/// <param name="title">The title of the copies. Without one they have the note's.</param>
+/// <param name="key">A key that was sent before adds nothing and gives the copies of then.</param>
+[HttpPost("{id:int}/copies")]
+public Results<Ok<Note[]>, NotFound<ProblemDetails>> Copy(
+    int id, int count = 1, string? title = null, [FromHeader(Name = "Idempotency-Key")] string? key = null)
+    => notes.Get(id) is { } note
+        ? TypedResults.Ok(notes.Copy(note, count, title ?? note.Title, key))
+        : TypedResults.NotFound(new ProblemDetails { Title = $"There is no note {id}." });
+```
+
+a call is
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/params.ts#params -->
+```ts
+export async function copyTwice(notes: NotesClient, id: number, key: string, signal: AbortSignal): Promise<Note[]> {
+    // POST /notes/7/copies?count=2 with the header Idempotency-Key. title is left out, so the
+    // server uses its default.
+    return ok(notes.copy(id, { count: 2, key }, { signal }));
+}
+```
+
+| The action's parameter | In the method |
+|---|---|
+| A route value | A parameter |
+| A [query object](routes-and-url-values.md#query-objects-fromquery-on-an-object) | A parameter |
+| The body, or the fields of a form | One parameter, `body` or `form` |
+| Any other query value: a value, a collection, a [dictionary](routes-and-url-values.md#dictionaries-in-a-query-or-a-form) | A member of `params` |
+| A [header value](routes-and-url-values.md#header-parameters-fromheader) | A member of `params` |
+
+- **One value is in an object too:** `list({ page: 2 })`. There is no other form and no option for one. A second value in the backend then adds a member and does not change the calls.
+- **The order** is: required route values, required query objects, the body or the form, `params` if it is required, optional route values, optional query objects, `params` if it is optional, and `options` ([Aborting a request](http-adapter.md#aborting-a-request)) as the last parameter.
+- **`params` is required if one of its members is.** Otherwise leave it out, or pass `undefined` to reach `options`: `notes.copy(id, undefined, { signal })`.
+- **A member has the name of the action's parameter,** in the order of the action. That holds for a word TypeScript reserves (`{ default: 1 }`) and for a value with another name in the request: `[FromQuery(Name = "q")] string? search` is the member `search`, and `key` above is the header `Idempotency-Key`.
+- **An optional member** can be left out or be `undefined`, and `null` where the action's parameter may be null. It is not sent then, except for a dictionary, which is sent as an empty one ([Dictionaries](routes-and-url-values.md#dictionaries-in-a-query-or-a-form)). With `exactOptionalPropertyTypes` an explicit `undefined` is allowed as well.
+- **The type is exported** as `<Controller><Action>Params`, by `rest-client.ts` and by `client.ts`, for code of yours that passes the values on. The text of a `<param>` element is the comment of its member, so an editor shows it:
+
+  <!-- illustration: an excerpt of the generated rest-client.ts -->
+  ```ts
+  /** The query and header values client.rest.notes.copy takes. */
+  export interface NotesCopyParams {
+      /** How many copies to add. */
+      count?: number | undefined;
+      /** The title of the copies. Without one they have the note's. */
+      title?: string | null | undefined;
+      /** A key that was sent before adds nothing and gives the copies of then. */
+      key?: string | null | undefined;
+  }
+  ```
+
+- **A route value or a query object called `params` or `options`** keeps its name, and the generated parameter is `__params` or `__options`. Where the type's name is taken, see [Names a client cannot write as they are](configuration.md#names-a-client-cannot-write-as-they-are).
+
+**What a change in the backend does to a call.** A call names each query and header value, so the compiler finds what no longer fits:
+
+| The backend | The calls after the next run |
+|---|---|
+| adds an optional value, wherever it stands among the others | Compile, and send what they sent. |
+| adds the first query or header value, an optional one | Compile, and send what they sent, except for a call that passes `options`: a compile error until it has `undefined` or `{}` before them. |
+| changes the order of the values | Compile, and send what they sent. |
+| removes or renames a value | A compile error in each call that uses it. |
+| adds a required value, or makes one required | A compile error in each call without it. |
+
+An object you keep in a variable is checked for a member that is gone only where the variable has the type: `const params: NotesCopyParams = { … }`. TypeScript accepts a member too many in a variable without one.
+
+Route values and query objects are passed by position, in the order of the action's parameters: two of the same type that change places there are not noticed. In .NET, name the arguments to get the same: `CopyAsync(id, count: 2, key: key)`.
+
 ## The URL of an operation
 
 Every operation has `url`, on the operation's own member. It builds the URL a call would request and sends nothing:
@@ -81,7 +155,8 @@ client.rest.documents.export.url(id, { format: "pdf" });     // "https://api.exa
 
 Use it for a download link, an `EventSource`, a prefetch hint, or a `fetch` of your own.
 
-- **What it takes:** the route values and the query parameters (also query objects), in the order the method has them. No body, no form, no header parameters, no `options`.
+- **What it takes:** the route values, the query objects and the [params object](#the-parameters-of-a-method), in the order the method has them. No body, no form, no `options`, and no header values: the type of the object is `Omit<NotesCopyParams, "key">` where there are some. Without query values `url` has no such parameter.
+- **The object of a call fits** where its variable has the type `<Controller><Action>Params`, or where it has at least one query value: it can be passed to both, and `url` does not read the header values. A variable without that type that holds header values alone is a compile error where the query values are optional, and so is a header value written into the call of `url`.
 - **The same rules as a call.** The method and `url` use one generated function per operation for the path and the query. So values are encoded the same way (enums, dates, collections, query objects, catch-all segments, `lowercaseUrls`), and `url` refuses what a call refuses, with the same error: an empty path value, or an empty collection the server needs.
 - **The query is form-encoded,** with `URLSearchParams`, in the request the shipped adapter sends and in `url` with the shipped adapter or with an adapter of your own that has no `url` member (an adapter's own `url` builds the URL itself): a space is `+`, and `!'()~` are percent-encoded, where `encodeURIComponent` writes `%20` and leaves them as they are. In the query, ASP.NET Core's model binding reads both spellings as the same value; a `+` in a value is sent as `%2B`. A path value is percent-encoded with `encodeURIComponent`, not form-encoded ([Path parameters](routes-and-url-values.md#path-parameters)).
 - **The base:** with the shipped adapter, the full URL with its `baseUrl` (`""` gives `/documents/7/export?format=pdf`). With an adapter of your own, the path and the query alone, unless the adapter has the optional [`url` member](http-adapter.md#the-url-of-an-operation).

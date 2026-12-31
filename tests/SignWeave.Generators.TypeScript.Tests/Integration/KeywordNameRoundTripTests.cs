@@ -26,7 +26,7 @@ public sealed class KeywordNameRoundTripTests
             const choice: Choice = "class";
             const struct: structInput = { namespace: "n", int: 1, enum: choice, await: "a", long: long.short, readonly: "default" };
             await client.return(struct);
-            await client.while(7, "a b", "event", "x", [1, 2]);
+            await client.while(7, "a b", { default: "event", null: "x", foreach: [1, 2] });
             const branch: Branch = { case: 2, break: "b", sizeof: { typeof: 3 } };
             await client.for(branch);
             await client.if({ continue: "c", do: 4 });

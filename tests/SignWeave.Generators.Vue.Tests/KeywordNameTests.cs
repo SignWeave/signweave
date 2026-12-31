@@ -32,7 +32,7 @@ public sealed class KeywordNameTests
 
             export function use(): void {
                 const { client } = useeventClient({ adapter: createHttpAdapter({ baseUrl: "/" }) });
-                void ok(client.value.while(7, "a", "event", null, [1])).then((lines: string[]) => lines);
+                void ok(client.value.while(7, "a", { default: "event", null: null, foreach: [1] })).then((lines: string[]) => lines);
                 void ok(client.value.using({ out: { new: 1 }, ref: [] })).then((p: params<Klass>) => p.out.default);
                 const hub = useoperatorHub({ url: "/hubs/op" });
                 watch(hub.client, (c) => {

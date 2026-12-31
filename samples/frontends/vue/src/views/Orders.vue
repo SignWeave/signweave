@@ -18,7 +18,7 @@ const q = useSampleBackendQueries();
 const queryClient = useQueryClient();
 
 // A getter: useQuery reads it again when a ref it uses changes.
-const orders = useQuery(() => q.orders.queries.list(20));
+const orders = useQuery(() => q.orders.queries.list({ pageSize: 20 }));
 
 const cancel = useMutation({
     ...q.orders.mutations.cancel(),
@@ -34,7 +34,7 @@ function cancelOrder(id: string): void {
 // docs:begin vue-query-select
 // With select, keep the getter: the result's data has the type that select returns (a number).
 const openCount = useQuery(() => ({
-    ...q.orders.queries.list(20),
+    ...q.orders.queries.list({ pageSize: 20 }),
     select: page => page.items.filter(order => isCancellable(order.status)).length,
 }));
 // docs:end vue-query-select

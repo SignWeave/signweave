@@ -21,9 +21,9 @@ public sealed class EnumUrlValueRoundTripTests
         async function main(): Promise<void> {
             await deliveries.byPath("next_day");
             await deliveries.byConstrainedPath("pick-up");
-            await deliveries.byQuery("next_day", "pick-up", ["standard", "next_day"]);
-            await deliveries.byQuery("standard");
-            await deliveries.byQuery("pick-up", null, []);
+            await deliveries.byQuery({ kind: "next_day", other: "pick-up", list: ["standard", "next_day"] });
+            await deliveries.byQuery({ kind: "standard" });
+            await deliveries.byQuery({ kind: "pick-up", other: null, list: [] });
             await deliveries.byForm({ kind: "pick-up", list: ["next_day", "standard"] });
             await deliveries.byNumber("next_day");
             await deliveries.byRange("pick-up");
@@ -83,8 +83,8 @@ public sealed class EnumUrlValueRoundTripTests
             client);
 
         Assert.Contains("path: `/deliveries/by/${pathSegment(\"kind\", __DeliveryMemberNames.get(kind) ?? kind)}`,", client);
-        Assert.Contains("kind: kind == null ? undefined : __DeliveryMemberNames.get(kind) ?? String(kind),", client);
-        Assert.Contains("list: list == null ? undefined : list.map((v) => __DeliveryMemberNames.get(v) ?? String(v)),", client);
+        Assert.Contains("kind: params?.kind == null ? undefined : __DeliveryMemberNames.get(params.kind) ?? String(params.kind),", client);
+        Assert.Contains("list: params?.list == null ? undefined : params.list.map((v) => __DeliveryMemberNames.get(v) ?? String(v)),", client);
         Assert.Contains("__form.append(\"kind\", __DeliveryMemberNames.get(form.kind) ?? String(form.kind));", client);
         Assert.Contains("for (const __value of form.list ?? []) __form.append(\"list\", __DeliveryMemberNames.get(__value) ?? String(__value));", client);
     }

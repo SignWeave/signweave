@@ -68,8 +68,8 @@ internal sealed class TypeNameResolver
 
     /// <summary>
     /// The resolver of a file that uses <see cref="ClientGlobals"/> and declares or imports
-    /// <paramref name="names"/> as well (<c>queries.ts</c>, ADR 0041): a schema type of any of
-    /// those names is an alias there.
+    /// <paramref name="names"/> as well (<c>queries.ts</c>, ADR 0041; the params objects of
+    /// <c>rest-client.ts</c>, ADR 0044): a schema type of any of those names is an alias there.
     /// </summary>
     public TypeNameResolver ImportingInto(IEnumerable<string> names)
         => new(this, new HashSet<string>(ClientGlobals.Concat(names), StringComparer.Ordinal));

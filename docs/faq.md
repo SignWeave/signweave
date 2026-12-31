@@ -93,7 +93,7 @@ Every operation is a query or a mutation, and the HTTP method decides by default
 
 ### How do I abort a request?
 
-In TypeScript every generated REST method takes the options of the call as its last parameter, and `signal` aborts the request: `notes.list({}, { signal: AbortSignal.timeout(5000) })`. An aborted call throws what `fetch` throws. In .NET every method takes a `CancellationToken` as its last parameter. See [Aborting a call](guides/responses.md#aborting-a-call).
+In TypeScript every generated REST method takes the options of the call as its last parameter, and `signal` aborts the request: `notes.list({}, { signal: AbortSignal.timeout(5000) })`. Where the parameters before it are optional and you pass none, write `undefined` for them. An aborted call throws what `fetch` throws. In .NET every method takes a `CancellationToken` as its last parameter. See [Aborting a call](guides/responses.md#aborting-a-call).
 
 ### Can I use my own HTTP library, such as axios?
 
@@ -105,7 +105,7 @@ In TypeScript, give the client prepared answers with the option `fetch`: `create
 
 ### How do I send a header that an action reads with `[FromHeader]`?
 
-Pass it as an argument: a `[FromHeader]` parameter of the action is a parameter of the client method, and the client sends it as that header (the explicit `Name`, else the parameter's name). A required header is a required argument; an optional one that is left out is not sent. A header the client sets itself for the request it builds, such as `Content-Type` or `Host`, is not a parameter; the generator says so with a warning. In a browser a header of your own makes a cross-origin request preflighted, so the backend's CORS policy has to allow it. A header that every request needs (a tenant, an API key) still belongs to the adapter: `headers` of `createHttpAdapter` in TypeScript, `ConfigureHttpClient` in the options of the .NET façade. See [Header parameters](reference/routes-and-url-values.md#header-parameters-fromheader).
+Pass it in the call, under the name of the action's parameter. In TypeScript it is a member of the object that has the query values as well, `orders.place(draft, { key })`; in .NET it is a parameter, `PlaceAsync(draft, key)`. The client sends it as that header (the explicit `Name`, else the parameter's name). A required header has to be passed; an optional one that is left out is not sent. A header the client sets itself for the request it builds, such as `Content-Type` or `Host`, is not there; the generator says so with a warning. In a browser a header of your own makes a cross-origin request preflighted, so the backend's CORS policy has to allow it. A header that every request needs (a tenant, an API key) still belongs to the adapter: `headers` of `createHttpAdapter` in TypeScript, `ConfigureHttpClient` in the options of the .NET façade. See [Header parameters](reference/routes-and-url-values.md#header-parameters-fromheader).
 
 ## Responses and errors
 

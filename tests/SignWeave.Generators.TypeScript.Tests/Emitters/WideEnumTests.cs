@@ -163,7 +163,7 @@ public sealed class WideEnumTests
                 const sizes = createSizesClient(adapter);
                 await sizes.byNamed("Top");
                 await sizes.byNamed("Low");
-                await sizes.byBig(0);
+                await sizes.byBig({ big: 0 });
             }
 
             void main();

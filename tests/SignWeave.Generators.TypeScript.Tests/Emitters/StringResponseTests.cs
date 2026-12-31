@@ -33,7 +33,7 @@ public sealed class StringResponseTests
             [HttpGet("arms/{id}")] public Results<Ok<string>, Created<string>, NotFound<string>> Arms(int id) => default!;
             [HttpGet("maybe")] public Results<Ok<string>, Ok, NotFound> Maybe() => default!;
             [HttpGet("maybe-one")] public Results<Ok<string>, Ok> MaybeOne() => default!;
-            [HttpGet("param")] public string Param(string stringBody) => stringBody;
+            [HttpGet("param/{stringBody}")] public string Param(string stringBody) => stringBody;
 
             // No string: parsed as JSON.
             [HttpGet("many")] public string[] Many() => [];

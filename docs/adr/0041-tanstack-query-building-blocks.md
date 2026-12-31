@@ -167,3 +167,12 @@ mutationOptions$<TData, DefaultError, TVariables>(…)
 **Consequences.** A break at compile time for the `vue` and `react` targets with `tanstackQuery: true`, nothing at run time: code that reads `error.status` or `error.response` without narrowing, `retry` or `throwOnError` typed `(error: ApiError) => …` next to the options of a query, and assignments of `query.error` to `ApiError | null` no longer compile. Narrow with `instanceof ApiError` or `isErrorOf`. A mutation's `onError` typed `(error: ApiError) => …` still compiles: TanStack infers the mutation's error type from that handler again, so `mutation.error` is `ApiError | null` there, the old type and as untrue as before. The guide says not to annotate; a test pins both behaviours.
 
 `DefaultError` is imported into `queries.ts` as `DefaultError$`, so a schema type named `DefaultError` is imported under its own name.
+
+## Addendum (2026-12-31): the values of a params object (#413)
+
+ADR 0044 collects the query and header values of a client method in one object, `params`. What this record says about the parameters of a method reads as follows since then:
+
+- **Keys (section 4):** the parameters object of a key stays flat, with one member per route value, query object, body and form, and one per value of `params`. `q.items.keys.list({ page: 2 })` is `["sampleBackend", "items", "list", { page: 2 }]`, as `q.items.keys.list(2)` was.
+- **Queries (section 5):** the factory still takes the method's parameters in its order, so it takes `params` too. It copies the object, so the query sends the values its key was made with.
+- **Mutations (section 6):** the Variables object stays flat in the same way. The generated function makes the method's arguments of it, `params` included. Its members are in the order of the method, so the body is before the query and header values.
+- **Names (section 7):** a member of a key or of a Variables type has the name of the action's parameter also where that is a word TypeScript reserves, `default` and not `default_`. Only a parameter of a function has to avoid such a word. `queries.ts` imports the `<Controller><Action>Params` types from `rest-client.ts`, and a schema type of such a name gets an alias in both files.

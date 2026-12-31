@@ -4,8 +4,8 @@ using SignWeave.Tests.Shared;
 namespace SignWeave.Generators.TypeScript.Tests.Integration;
 
 /// <summary>
-/// #240: a <c>[FromHeader]</c> parameter is a parameter of the generated TypeScript method and
-/// goes through <c>HttpRequest.headers</c> of the adapter contract. The requests are recorded
+/// #240: a <c>[FromHeader]</c> parameter is a member of the generated method's params object
+/// (ADR 0044) and goes through <c>HttpRequest.headers</c> of the adapter contract. The requests are recorded
 /// behind the shipped adapter, from a real <c>Request</c>, and sent to a hosted
 /// <see cref="InlineBackends.Headers"/>; what the framework reads is pinned by
 /// <c>HeaderBindingTests</c> in the .NET generator's tests.
@@ -27,31 +27,31 @@ public sealed class HeaderParameterRoundTripTests
 
         async function main(): Promise<void> {
             const head = createHeadClient(adapter);
-            await head.named("acme");
-            await head.own("acme");
-            await head.number(42);
-            await head.price(1.5);
-            await head.flag(true);
-            await head.id("0f8fad5b-d9cb-469f-a165-70867728950e");
-            await head.date("2026-10-10T12:30:15.1234567Z");
-            await head.day("2026-10-10");
-            await head.lvl(Level.High);
-            await head.bytes("AQID");
-            await head.coded("abc");
-            await head.optional(null, null);
-            await head.optional("acme", 3);
+            await head.named({ tenant: "acme" });
+            await head.own({ tenantId: "acme" });
+            await head.number({ n: 42 });
+            await head.price({ price: 1.5 });
+            await head.flag({ flag: true });
+            await head.id({ id: "0f8fad5b-d9cb-469f-a165-70867728950e" });
+            await head.date({ at: "2026-10-10T12:30:15.1234567Z" });
+            await head.day({ day: "2026-10-10" });
+            await head.lvl({ level: Level.High });
+            await head.bytes({ data: "AQID" });
+            await head.coded({ code: "abc" });
+            await head.optional({ tenant: null, n: null });
+            await head.optional({ tenant: "acme", n: 3 });
             await head.defaulted();
-            await head.defaulted("acme", 7);
-            await head.texts(["a", "b,c", " d "]);
-            await head.texts([]);
-            await head.numbers([1, 2]);
-            await head.levels([Level.High, Level.Low]);
-            await head.etags(['"a"', 'W/"b,c"']);
+            await head.defaulted({ tenant: "acme", n: 7 });
+            await head.texts({ tags: ["a", "b,c", " d "] });
+            await head.texts({ tags: [] });
+            await head.numbers({ ids: [1, 2] });
+            await head.levels({ levels: [Level.High, Level.Low] });
+            await head.etags({ etags: ['"a"', 'W/"b,c"'] });
             await head.typed({ Title: "t" });
             await head.length();
-            await head.place({ Title: "t" }, "k1", 2);
-            await head.mixed(4, { Title: "t" }, '"v1"', "n", Level.High);
-            await head.mixed(4, { Title: "t" }, null);
+            await head.place({ Title: "t" }, { key: "k1", copies: 2 });
+            await head.mixed(4, { Title: "t" }, { etag: '"v1"', note: "n", level: Level.High });
+            await head.mixed(4, { Title: "t" }, { etag: null });
         }
 
         void main();
@@ -105,12 +105,15 @@ public sealed class HeaderParameterRoundTripTests
     }
 
     [Fact]
-    public void A_Header_Parameter_Follows_The_Parameters_That_Were_There()
+    public void A_Header_Parameter_Is_A_Member_Of_The_Params_Object_Next_To_The_Query_Values()
     {
-        // Required: behind the body. Optional: behind the optional query parameters.
-        Assert.Contains("place(body: Draft, key: string, copies?: number, options?: RequestOptions)", Client);
-        Assert.Contains("mixed(id: number, body: Draft, etag: string | null, note?: string | null, level?: Level, options?: RequestOptions)", Client);
-        Assert.Contains("defaulted(tenant?: string, n?: number, options?: RequestOptions)", Client);
+        Assert.Contains("place(body: Draft, params: HeadPlaceParams, options?: RequestOptions)", Client);
+        Assert.Contains("/** The query and header values client.rest.head.place takes. */\nexport interface HeadPlaceParams {\n    key: string;\n    copies?: number | undefined;\n}\n", Client);
+        Assert.Contains("mixed(id: number, body: Draft, params: HeadMixedParams, options?: RequestOptions)", Client);
+        Assert.Contains("export interface HeadMixedParams {\n    etag: string | null;\n    level?: Level | undefined;\n    note?: string | null | undefined;\n}\n", Client);
+        // Header values alone are in the object too, and it may be left out where each of them may.
+        Assert.Contains("defaulted(params?: HeadDefaultedParams, options?: RequestOptions)", Client);
+        Assert.Contains("/** The header values client.rest.head.defaulted takes. */\nexport interface HeadDefaultedParams {\n    tenant?: string | undefined;\n    n?: number | undefined;\n}\n", Client);
         // An object under [FromHeader] is no parameter.
         Assert.Contains("object(options?: RequestOptions)", Client);
     }
@@ -142,13 +145,13 @@ public sealed class HeaderParameterRoundTripTests
             }
 
             async function main(): Promise<void> {
-                await refused(() => head.named("a\nb"));
-                await refused(() => head.named("a\rb"));
-                await refused(() => head.named("a\0b"));
-                await refused(() => head.named("grün"));
-                await refused(() => head.texts(["a\"b", "c"]));
-                await refused(() => head.texts(["\"a\"b"]));
-                await refused(() => head.texts(["W/\"a"]));
+                await refused(() => head.named({ tenant: "a\nb" }));
+                await refused(() => head.named({ tenant: "a\rb" }));
+                await refused(() => head.named({ tenant: "a\0b" }));
+                await refused(() => head.named({ tenant: "grün" }));
+                await refused(() => head.texts({ tags: ["a\"b", "c"] }));
+                await refused(() => head.texts({ tags: ["\"a\"b"] }));
+                await refused(() => head.texts({ tags: ["W/\"a"] }));
                 console.log(`requests: ${sent}`);
             }
 
@@ -217,7 +220,7 @@ public sealed class HeaderParameterRoundTripTests
 
             async function main(): Promise<void> {
                 // Node keeps the header.
-                await attempt(() => forbid.cookie("a=1"));
+                await attempt(() => forbid.cookie({ cookie: "a=1" }));
 
                 const NodeRequest = globalThis.Request;
                 class BrowserRequest extends NodeRequest {
@@ -227,9 +230,9 @@ public sealed class HeaderParameterRoundTripTests
                     }
                 }
                 globalThis.Request = BrowserRequest;
-                await attempt(() => forbid.cookie("a=1"));
-                await attempt(() => forbid.proxy("p"));
-                await attempt(() => forbid.fine("x"));
+                await attempt(() => forbid.cookie({ cookie: "a=1" }));
+                await attempt(() => forbid.proxy({ proxy: "p" }));
+                await attempt(() => forbid.fine({ fine: "x" }));
                 // Left out, the browser's own header is what the server reads.
                 await attempt(() => forbid.cookie());
             }
@@ -269,7 +272,7 @@ public sealed class HeaderParameterRoundTripTests
             const adapter = createHttpAdapter({ baseUrl: "http://localhost", headers: () => ({ "x-tenant": "fallback", Authorization: "Bearer t" }) });
 
             async function main(): Promise<void> {
-                await createHeadClient(adapter).named("acme");
+                await createHeadClient(adapter).named({ tenant: "acme" });
             }
 
             void main();

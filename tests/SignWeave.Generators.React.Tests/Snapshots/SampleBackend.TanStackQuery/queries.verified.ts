@@ -6,6 +6,7 @@ import { mutationOptions as mutationOptions$, queryOptions as queryOptions$, typ
 import type { SampleBackendClient } from "./client";
 import { useSampleBackendClient } from "./hooks/useSampleBackendClient";
 import { ok as ok$ } from "./runtime/http-adapter";
+import type { OrdersListParams, RestaurantsListParams } from "./rest-client";
 import type { CancelOrderRequest, ItemDto, PlaceOrderRequest } from "./schema";
 
 /*
@@ -17,9 +18,10 @@ import type { CancelOrderRequest, ItemDto, PlaceOrderRequest } from "./schema";
  *   queryOptions(...). data is what ok() resolves to (null where it is undefined), error is
  *   TanStack's DefaultError (Error, or what the application registers): ApiError where the
  *   status is not a success, any other error (network, abort, a hook) as it was thrown.
- *   Narrow with instanceof ApiError.
+ *   Narrow with instanceof ApiError. A query sends the params it was made with, which are
+ *   those of its key, whatever happens to the object afterwards.
  * - mutations: one function per mutation, without parameters, that returns mutationOptions(...);
- *   mutate() takes one object with the method's parameters by name. A mutation invalidates nothing.
+ *   mutate() takes one object with all the method's values by name. A mutation invalidates nothing.
  * useSampleBackendQueries() takes the client of the nearest SampleBackendClientProvider, memoised on it.
  */
 
@@ -63,7 +65,7 @@ const keys$orders = {
     /** The prefix of every key of the controller. */
     all: () => ["sampleBackend", "orders"] as const,
     get: (id: string) => ["sampleBackend", "orders", "get", { id }] as const,
-    list: (pageSize?: number, cursor?: string | null) => ["sampleBackend", "orders", "list", { pageSize, cursor }] as const,
+    list: (params?: OrdersListParams) => ["sampleBackend", "orders", "list", { pageSize: params?.pageSize, cursor: params?.cursor }] as const,
 };
 
 /** The query keys of client.rest.ping. */
@@ -82,7 +84,7 @@ const keys$restaurants = {
     /** The prefix of every key of the controller. */
     all: () => ["sampleBackend", "restaurants"] as const,
     get: (id: string) => ["sampleBackend", "restaurants", "get", { id }] as const,
-    list: (pageSize?: number, cursor?: string | null) => ["sampleBackend", "restaurants", "list", { pageSize, cursor }] as const,
+    list: (params?: RestaurantsListParams) => ["sampleBackend", "restaurants", "list", { pageSize: params?.pageSize, cursor: params?.cursor }] as const,
 };
 
 /** What files.upload takes, as mutate() is called with it: one member per parameter of client.rest.files.upload. */
@@ -147,7 +149,10 @@ export function createSampleBackendQueries(client: SampleBackendClient) {
             keys: keys$orders,
             queries: {
                 get: (id: string) => query$(keys$orders.get(id), (signal$) => ok$(rest$.orders.get(id, { signal: signal$ }))),
-                list: (pageSize?: number, cursor?: string | null) => query$(keys$orders.list(pageSize, cursor), (signal$) => ok$(rest$.orders.list(pageSize, cursor, { signal: signal$ }))),
+                list: (params?: OrdersListParams) => {
+                    const params$ = { pageSize: params?.pageSize, cursor: params?.cursor };
+                    return query$(keys$orders.list(params$), (signal$) => ok$(rest$.orders.list(params$, { signal: signal$ })));
+                },
             },
             mutations: {
                 cancel: () => mutation$(["sampleBackend", "orders", "cancel"] as const, (variables: OrdersCancelVariables) => ok$(rest$.orders.cancel(variables.id, variables.body))),
@@ -171,7 +176,10 @@ export function createSampleBackendQueries(client: SampleBackendClient) {
             keys: keys$restaurants,
             queries: {
                 get: (id: string) => query$(keys$restaurants.get(id), (signal$) => ok$(rest$.restaurants.get(id, { signal: signal$ }))),
-                list: (pageSize?: number, cursor?: string | null) => query$(keys$restaurants.list(pageSize, cursor), (signal$) => ok$(rest$.restaurants.list(pageSize, cursor, { signal: signal$ }))),
+                list: (params?: RestaurantsListParams) => {
+                    const params$ = { pageSize: params?.pageSize, cursor: params?.cursor };
+                    return query$(keys$restaurants.list(params$), (signal$) => ok$(rest$.restaurants.list(params$, { signal: signal$ })));
+                },
             },
             mutations: {},
         },

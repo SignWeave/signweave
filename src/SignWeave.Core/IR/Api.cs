@@ -201,6 +201,12 @@ public sealed record RestParameter
     public object? DefaultValue { get; init; }
 
     /// <summary>
+    /// What the action's <c>&lt;param&gt;</c> says about the parameter, as plain text, or null
+    /// (ADR 0044). The TypeScript family writes it on the member of the method's params object.
+    /// </summary>
+    public string? XmlDoc { get; init; }
+
+    /// <summary>
     /// Set for a query object (ADR 0031): an object the action binds from the query with
     /// <c>[FromQuery]</c>. The parameter stays one parameter of the client method, typed by
     /// <see cref="Type"/>; the client sends one query value per member listed here, and nothing

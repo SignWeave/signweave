@@ -23,6 +23,7 @@ The last two change the shape of generated methods. They had to be settled befor
    - Both are optional: an adapter written against ADR 0026 still is an `HttpAdapter`, and a `fetch` `Response` still is an `HttpResponse`.
 2. **Every generated REST method takes `options?: RequestOptions` as its last parameter.**
    - `RequestOptions` is `{ signal?: AbortSignal }`. It is an object, so a later option is a member and not another parameter.
+   - *(Note, #413: it is still the last one. The query and header values before it are one object since ADR 0044, so a caller without any passes `undefined` once.)*
    - The method passes the signal to the adapter. Without one the request has no `signal` member.
    - A parameter of the action that is itself called `options` keeps its name; the generated one steps aside (`__options`), like the method's other names (#162).
    - The Vue composables and the React hooks hand out the client, so they need no change.

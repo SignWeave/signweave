@@ -79,6 +79,7 @@ Simple implementation choices that live in a single file don't need an ADR. If i
 - [ADR 0041 — TanStack Query building blocks for Vue and React](0041-tanstack-query-building-blocks.md)
 - [ADR 0042 — Four gaps in the JSON model](0042-json-model-gaps.md)
 - [ADR 0043 — Answers at the entry point: handled responses and `onResponse`](0043-handled-responses.md)
+- [ADR 0044 — Query and header values are one object in the TypeScript family](0044-params-object.md)
 
 **Two records have the number 0001.** [Route token resolution and `RouteOptions.LowercaseUrls`](0001-route-token-resolution.md) was filed under it as well, next to [IR in C#, templates in Scriban](0001-ir-csharp-templates-scriban.md). Neither is renumbered: links, commit messages and issues name them by their files, and a new number would break those. Where "ADR 0001" alone is ambiguous, name the file or the title. A new record takes the next free number; a test of the documentation refuses a number that is taken, with this pair as the only exception.
 

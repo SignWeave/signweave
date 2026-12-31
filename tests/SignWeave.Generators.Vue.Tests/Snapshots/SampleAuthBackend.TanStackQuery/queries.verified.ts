@@ -16,9 +16,10 @@ import type { LoginRequest } from "./schema";
  *   queryOptions(...). data is what ok() resolves to (null where it is undefined), error is
  *   TanStack's DefaultError (Error, or what the application registers): ApiError where the
  *   status is not a success, any other error (network, abort, a hook) as it was thrown.
- *   Narrow with instanceof ApiError.
+ *   Narrow with instanceof ApiError. A query sends the params it was made with, which are
+ *   those of its key, whatever happens to the object afterwards.
  * - mutations: one function per mutation, without parameters, that returns mutationOptions(...);
- *   mutate() takes one object with the method's parameters by name. A mutation invalidates nothing.
+ *   mutate() takes one object with all the method's values by name. A mutation invalidates nothing.
  * useSampleAuthBackendQueries() takes the client useSampleAuthBackendClient() finds, in a component's setup().
  */
 

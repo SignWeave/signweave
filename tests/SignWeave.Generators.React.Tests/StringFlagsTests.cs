@@ -35,7 +35,7 @@ public sealed class StringFlagsTests
                 useEffect(() => {
                     const both: Access = "read, may-write";
                     void ok(client.echo({ access: both, maybe: 9 })).then((grant) => grant.access);
-                    void client.byQuery(5);
+                    void client.byQuery({ access: 5 });
                     if (!hub) return;
                     const off = hub.onGranted((grant) => void [grant.access]);
                     void hub.echo({ access: "runAll", maybe: null });

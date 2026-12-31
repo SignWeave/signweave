@@ -8,12 +8,15 @@ namespace SignWeave.Generators.TypeScript.Emitters;
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-///   <item>A name of the method's own steps aside for a parameter of that name
-///   (<c>response</c> becomes <c>__response</c>), as in the .NET client. A method without such
-///   a parameter is generated exactly as before.</item>
+///   <item>An action's parameter is a parameter of the method, or a member of its params object
+///   (<see cref="ParamsObjects.IsMember"/>, ADR 0044). A member has the parameter's name whatever
+///   it is, and takes no name from the method.</item>
+///   <item>A name of the method's own steps aside for a parameter of the method that has it
+///   (<c>response</c> becomes <c>__response</c>, <c>params</c> becomes <c>__params</c>), as in
+///   the .NET client. A method without such a parameter has the plain names.</item>
 ///   <item>A parameter keeps its name, unless TypeScript reserves the word or the name would
 ///   hide a global or an import the method calls. Then it gets a trailing underscore. Callers
-///   pass arguments by position, so nothing changes for them, and the query key stays.</item>
+///   pass these arguments by position, so nothing changes for them.</item>
 /// </list>
 /// </remarks>
 internal sealed class RestMethodNames
@@ -40,7 +43,7 @@ internal sealed class RestMethodNames
     /// </param>
     public RestMethodNames(RestOperation op, string adapter = FactoryAdapter)
     {
-        foreach (var p in InSignature(op))
+        foreach (var p in OfItsOwn(op))
             _parameters[p.Name] = TakeParameter(p.Name);
 
         Adapter = adapter;
@@ -49,6 +52,7 @@ internal sealed class RestMethodNames
         // The parameters the method adds first: they are in the signature.
         Body = Take("body");
         Form = Take("form");
+        Params = Take("params");
         Options = Take("options");
 
         Response = Take("response");
@@ -66,6 +70,9 @@ internal sealed class RestMethodNames
 
     /// <summary>The form parameter.</summary>
     public string Form { get; }
+
+    /// <summary>The object of the plain query values and the header values (ADR 0044).</summary>
+    public string Params { get; }
 
     /// <summary>The per-call options, the last parameter of every method (ADR 0034).</summary>
     public string Options { get; }
@@ -87,8 +94,38 @@ internal sealed class RestMethodNames
     /// <summary>The parsed body of an error arm.</summary>
     public string ErrorBody { get; }
 
-    /// <summary>The identifier of an action parameter in the method.</summary>
+    /// <summary>The identifier of an action parameter that is a parameter of the method.</summary>
     public string Parameter(RestParameter parameter) => _parameters[parameter.Name];
+
+    /// <summary>
+    /// The expression for an action parameter's value: the parameter, or the member of the params
+    /// object. The object is read through an optional chain also where the type demands it: at
+    /// run time the declared types guarantee nothing, as for a query object (ADR 0031).
+    /// </summary>
+    public string Value(RestParameter parameter)
+        => ParamsObjects.IsMember(parameter) ? Params + TsSyntax.OptionalAccess(parameter.Name) : Parameter(parameter);
+
+    /// <summary>The same value behind a check that it is there, which has shown that the object is.</summary>
+    public string CheckedValue(RestParameter parameter)
+        => ParamsObjects.IsMember(parameter) ? Params + TsSyntax.Access(parameter.Name) : Parameter(parameter);
+
+    /// <summary>
+    /// The name of the request body among the names of the action's parameters, for the one object
+    /// that has them all (the Variables types and the keys of <c>queries.ts</c>, ADR 0041): there
+    /// <c>body</c> steps aside for a parameter of any kind that has the name.
+    /// </summary>
+    public static string BodyMember(RestOperation op) => MemberBeside(op, "body");
+
+    /// <summary>The same for the form.</summary>
+    public static string FormMember(RestOperation op) => MemberBeside(op, "form");
+
+    private static string MemberBeside(RestOperation op, string preferred)
+    {
+        var name = preferred;
+        for (var prefix = "__"; InClient(op).Any(p => p.Name == name); prefix += "_")
+            name = prefix + preferred;
+        return name;
+    }
 
     /// <summary>
     /// The alias a factory needs for its adapter, or null when no method of the resource has a
@@ -96,7 +133,7 @@ internal sealed class RestMethodNames
     /// </summary>
     public static string? AdapterAlias(RestResource resource)
     {
-        var parameters = resource.Operations.SelectMany(InSignature).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var parameters = resource.Operations.SelectMany(OfItsOwn).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         if (!parameters.Contains(FactoryAdapter))
             return null;
 
@@ -107,14 +144,17 @@ internal sealed class RestMethodNames
     }
 
     /// <summary>Whether a parameter of the method hides the factory's adapter.</summary>
-    public static bool HidesAdapter(RestOperation op) => InSignature(op).Any(p => p.Name == FactoryAdapter);
+    public static bool HidesAdapter(RestOperation op) => OfItsOwn(op).Any(p => p.Name == FactoryAdapter);
+
+    /// <summary>The action's parameters a caller of the generated method gives a value for: all but a cookie's.</summary>
+    private static IEnumerable<RestParameter> InClient(RestOperation op)
+        => op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query or RestParameterLocation.Header);
 
     /// <summary>
-    /// The action's parameters that are parameters of the generated method. A cookie parameter
-    /// is not one, so its name is free.
+    /// The action's parameters that are parameters of the generated method: the route values and
+    /// the objects sent member by member. The name of any other is free.
     /// </summary>
-    private static IEnumerable<RestParameter> InSignature(RestOperation op)
-        => op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query or RestParameterLocation.Header);
+    private static IEnumerable<RestParameter> OfItsOwn(RestOperation op) => InClient(op).Where(p => !ParamsObjects.IsMember(p));
 
     private string TakeParameter(string name)
     {

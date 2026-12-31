@@ -19,7 +19,7 @@ public sealed class PitfallFixtureRoundTripTests
 
         async function main(): Promise<void> {
             const pit = createPitClient(adapter);
-            await pit.need("a", 2);
+            await pit.need({ term: "a", page: 2 });
             await pit.paged({ page: 3 });
             await pit.doc({ title: "t", colour: "red", n: 1 });
         }

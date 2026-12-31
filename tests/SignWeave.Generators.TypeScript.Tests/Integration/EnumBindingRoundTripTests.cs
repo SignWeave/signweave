@@ -41,19 +41,19 @@ public sealed class EnumBindingRoundTripTests
         async function main(): Promise<void> {
             const e = createEClient(adapter);
             const all = { l: "low", s: "x-fast", k: "next-day", a: "read, write" } as const;
-            await attempt(() => ok(e.q("low", "x-fast", "next-day", "read, write")));
-            await attempt(() => ok(e.q("high", "slow", "pick-up", 3)));
+            await attempt(() => ok(e.q({ l: "low", s: "x-fast", k: "next-day", a: "read, write" })));
+            await attempt(() => ok(e.q({ l: "high", s: "slow", k: "pick-up", a: 3 })));
             await attempt(() => ok(e.o(all)));
             await attempt(() => ok(e.qN({ in: all, n: 2 })));
             await attempt(() => ok(e.r("low", "x-fast", "next-day", "read, write")));
-            await attempt(() => ok(e.h("low", "x-fast", "next-day", "read, write")));
-            await attempt(() => ok(e.l(["x-fast", "slow"], ["next-day", "pick-up"])));
-            await attempt(() => ok(e.d({ "x-fast": "next-day", "slow": "pick-up" })));
+            await attempt(() => ok(e.h({ l: "low", s: "x-fast", k: "next-day", a: "read, write" })));
+            await attempt(() => ok(e.l({ s: ["x-fast", "slow"], k: ["next-day", "pick-up"] })));
+            await attempt(() => ok(e.d({ m: { "x-fast": "next-day", "slow": "pick-up" } })));
             await attempt(() => ok(e.f({ l: "low", s: "x-fast", k: "next-day", a: "read, write" })));
             await attempt(() => ok(e.fO({ l: "low", s: "x-fast", k: "next-day", a: "read, write" })));
             await attempt(() => ok(e.fN({ in: all, n: 1 })));
             await attempt(() => ok(e.fD({ m: { "x-fast": "next-day", "slow": "pick-up" } })));
-            await attempt(() => ok(e.qShade("dark")));
+            await attempt(() => ok(e.qShade({ h: "dark" })));
             await attempt(() => ok(e.fShade({ h: "dark" })));
         }
 
@@ -97,7 +97,7 @@ public sealed class EnumBindingRoundTripTests
         Assert.Contains("export type Level = \"low\" | \"high\";", schema, StringComparison.Ordinal);
         Assert.Contains("export type Speed = \"x-fast\" | \"slow\";", schema, StringComparison.Ordinal);
         Assert.Contains("const __LevelMemberNames: ReadonlyMap<unknown, string> = new Map<unknown, string>([[\"low\", \"Low\"], [\"high\", \"High\"]]);", client, StringComparison.Ordinal);
-        Assert.Contains("h: h == null ? undefined : __ShadeMemberNames.get(h) ?? String(h),", client, StringComparison.Ordinal);
+        Assert.Contains("h: params?.h == null ? undefined : __ShadeMemberNames.get(params.h) ?? String(params.h),", client, StringComparison.Ordinal);
         Assert.Equal(["SW2026 E.FShade 'h'", "SW2026 E.FShade 'hs'", "SW2026 E.QShade 'h'"], Generated.Value.Warnings);
     }
 }

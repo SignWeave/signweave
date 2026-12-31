@@ -87,6 +87,20 @@ public sealed class NotesController(NoteStore notes, IHubContext<NotesHub, INote
         => notes.Remove(id)
             ? TypedResults.NoContent()
             : TypedResults.NotFound(new ProblemDetails { Title = $"There is no note {id}." });
+
+    // docs:begin params-action
+    /// <summary>Adds copies of a note.</summary>
+    /// <param name="id">The note to copy.</param>
+    /// <param name="count">How many copies to add.</param>
+    /// <param name="title">The title of the copies. Without one they have the note's.</param>
+    /// <param name="key">A key that was sent before adds nothing and gives the copies of then.</param>
+    [HttpPost("{id:int}/copies")]
+    public Results<Ok<Note[]>, NotFound<ProblemDetails>> Copy(
+        int id, int count = 1, string? title = null, [FromHeader(Name = "Idempotency-Key")] string? key = null)
+        => notes.Get(id) is { } note
+            ? TypedResults.Ok(notes.Copy(note, count, title ?? note.Title, key))
+            : TypedResults.NotFound(new ProblemDetails { Title = $"There is no note {id}." });
+    // docs:end params-action
 }
 
 public sealed record Attachment(int Id, string FileName, long Size, string? Caption);
@@ -235,6 +249,7 @@ public sealed class TokenStore
 public sealed class NoteStore
 {
     private readonly ConcurrentDictionary<int, Note> _notes = new();
+    private readonly ConcurrentDictionary<string, Note[]> _copies = new();
     private int _nextId;
 
     public int Count => _notes.Count;
@@ -249,6 +264,14 @@ public sealed class NoteStore
     }
 
     public bool Remove(int id) => _notes.TryRemove(id, out _);
+
+    /// <summary>Adds copies of a note, or gives the ones the key has made before.</summary>
+    public Note[] Copy(Note note, int count, string title, string? key)
+    {
+        return key is null ? Add() : _copies.GetOrAdd(key, _ => Add());
+
+        Note[] Add() => [.. Enumerable.Range(0, count).Select(_ => this.Add(new NoteDraft(title, note.Text, note.Color)))];
+    }
 
     public Page<Note> Find(NoteFilter filter)
     {

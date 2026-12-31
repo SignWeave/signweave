@@ -21,13 +21,13 @@ public sealed class OverloadedActionRoundTripTests
             const items = createItemsClient(adapter);
             await items.get();
             await items.getById(5);
-            await items.newest(true);
+            await items.newest({ newest: true });
             await items.updatePut(5, { Id: 1 });
-            await items.updatePatch(5, true, { Id: 1 });
+            await items.updatePatch(5, { Id: 1 }, { dryRun: true });
 
             const search = createSearchClient(adapter);
-            await search.queryFast("x");
-            await search.querySlow("x");
+            await search.queryFast({ q: "x" });
+            await search.querySlow({ q: "x" });
             await search.find1("abc");
             await search.find2(5);
             await search.loadAsync();

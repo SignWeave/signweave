@@ -39,13 +39,17 @@ internal static class QueriesEmitter
         var rootSegment = ClientEntry.MemberName(root);
         var controllers = model.Rest.Select(resource => Controller.Of(resource)).ToList();
         var variables = VariablesNames(controllers);
+        // The params objects of the queries (ADR 0044): the factories and the keys take them as the methods do.
+        var paramsObjects = new ParamsObjects(model);
+        var paramsTypes = controllers.SelectMany(c => c.Queries).Select(q => q.Operation)
+            .Where(op => op.Parameters.Any(ParamsObjects.IsMember)).Select(paramsObjects.NameOf).ToList();
 
         // A schema type named like what the file declares or imports is imported under an alias.
         var ownNames = new[]
         {
             "QueryKey", "AbortSignal", "Exclude", "ReturnType", "useMemo",
             root + "Client", root + "Queries", "create" + root + "Queries", "use" + root + "Queries", "use" + root + "Client",
-        }.Concat(variables.Values);
+        }.Concat(variables.Values).Concat(paramsTypes);
         var typeNames = TypeNameResolver.For(model).ImportingInto(ownNames);
 
         var hasQueries = controllers.Any(c => c.Queries.Count > 0);
@@ -81,6 +85,8 @@ internal static class QueriesEmitter
         sb.Append("import { use").Append(root).Append("Client } from \"").Append(entry).AppendLine("\";");
         if (hasQueries || hasMutations)
             sb.AppendLine("import { ok as ok$ } from \"./runtime/http-adapter\";");
+        if (paramsTypes.Count > 0)
+            sb.Append("import type { ").Append(string.Join(", ", paramsTypes.Order(StringComparer.Ordinal))).AppendLine(" } from \"./rest-client\";");
         var schema = SchemaImport(controllers, typeNames);
         if (schema.Count > 0)
             sb.Append("import type { ").Append(string.Join(", ", schema.Select(TypeNameResolver.ImportOf))).AppendLine(" } from \"./schema\";");
@@ -95,29 +101,26 @@ internal static class QueriesEmitter
 
         // The keys of each controller: functions without state, which the factory hands out.
         foreach (var controller in controllers)
-            AppendKeys(sb, controller, rootSegment, typeNames);
+            AppendKeys(sb, controller, rootSegment, typeNames, paramsObjects);
 
         // The variables of the mutations that take parameters.
         foreach (var controller in controllers)
         {
             foreach (var op in controller.Mutations)
             {
-                var parameters = RestClientEmitter.MethodParameters(op.Operation, typeNames);
-                if (parameters.Count == 0)
+                var members = Members(op.Operation, typeNames, paramsObjects);
+                if (members.Count == 0)
                     continue;
                 sb.Append("/** What ").Append(controller.Member).Append('.').Append(op.Method).Append(" takes, as mutate() is called with it: one member per parameter of client.rest.")
-                  .Append(controller.Member).Append('.').Append(op.Method).AppendLine(". */");
+                  .Append(controller.Member).Append('.').Append(op.Method).AppendLine(op.Operation.Parameters.Any(ParamsObjects.IsMember) ? ", and one per value of its params. */" : ". */");
                 sb.Append("export interface ").Append(variables[(controller.Member, op.Method)]).AppendLine(" {");
-                foreach (var p in parameters)
-                {
-                    sb.Append("    ").Append(TsSyntax.Key(p.Name)).Append(p.IsOptional ? "?: " : ": ").Append(p.Type)
-                      .Append(p.IsOptional ? " | undefined" : "").AppendLine(";");
-                }
+                foreach (var member in members)
+                    sb.Append("    ").Append(ParamsObjects.Member(member.Name, member.Type, member.IsOptional)).AppendLine(";");
                 sb.AppendLine("}").AppendLine();
             }
         }
 
-        AppendFactory(sb, root, rootSegment, controllers, variables, typeNames);
+        AppendFactory(sb, root, rootSegment, controllers, variables, typeNames, paramsObjects);
         AppendHook(sb, root, framework);
 
         // EmittedFile makes the line endings LF.
@@ -182,13 +185,40 @@ internal static class QueriesEmitter
         return names;
     }
 
-    /// <summary>The schema types the parameters of the queries and mutations name.</summary>
+    /// <summary>One value of an operation in the one object that has them all: a Variables type or the last part of a key.</summary>
+    /// <param name="Name">The name in the object: the one the action gives the parameter, <c>body</c> or <c>form</c>.</param>
+    /// <param name="Type">The value's type.</param>
+    /// <param name="IsOptional">Whether it may be left out.</param>
+    /// <param name="InMethod">The expression that reads it from the method's parameters.</param>
+    private sealed record Member(string Name, string Type, bool IsOptional, string InMethod);
+
+    /// <summary>
+    /// The values of an operation as one flat object (ADR 0041, ADR 0044), in the order of the
+    /// method's parameters, the members of the params object in its place. An action's parameter
+    /// has its own name there, a reserved word as it is.
+    /// </summary>
+    private static List<Member> Members(RestOperation op, TypeNameResolver typeNames, ParamsObjects paramsObjects)
+        => RestClientEmitter.MethodParameters(op, typeNames, paramsObjects)
+            .SelectMany(p => p.Values.Count > 0
+                ? p.Values.Select(v => new Member(v.Name, RestClientEmitter.ParameterType(v, typeNames), !v.IsRequired, p.Name + TsSyntax.OptionalAccess(v.Name)))
+                : [new Member(NameOf(op, p), p.Type, p.IsOptional, p.Name)])
+            .ToList();
+
+    /// <summary>The name a parameter of the method that is no params object has in the flat object.</summary>
+    private static string NameOf(RestOperation op, RestClientEmitter.MethodParameter p)
+        => p.Source?.Name ?? (op.Body is not null ? RestMethodNames.BodyMember(op) : RestMethodNames.FormMember(op));
+
+    /// <summary>
+    /// The schema types the file names: those of a mutation's values, which its Variables type
+    /// lists, and those of a query's parameters. The type of a query's params object names its
+    /// values' types itself, in <c>rest-client.ts</c>.
+    /// </summary>
     private static SortedSet<string> SchemaImport(IReadOnlyList<Controller> controllers, TypeNameResolver typeNames)
     {
         var names = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var op in controllers.SelectMany(c => c.Queries.Concat(c.Mutations)).Select(e => e.Operation))
+        foreach (var (op, isQuery) in controllers.SelectMany(c => c.Queries.Select(e => (e.Operation, true)).Concat(c.Mutations.Select(e => (e.Operation, false)))))
         {
-            foreach (var p in op.Parameters.Where(p => p.Location is RestParameterLocation.Path or RestParameterLocation.Query or RestParameterLocation.Header))
+            foreach (var p in op.Parameters.Where(p => p.Location != RestParameterLocation.Cookie && !(isQuery && ParamsObjects.IsMember(p))))
                 RestClientEmitter.CollectNamedTypes(p.Type, typeNames, names, TypeDirections.Sent);
             if (op.Body is not null)
                 RestClientEmitter.CollectNamedTypes(op.Body.Type, typeNames, names, TypeDirections.Sent);
@@ -213,9 +243,10 @@ internal static class QueriesEmitter
              *   queryOptions(...). data is what ok() resolves to (null where it is undefined), error is
              *   TanStack's DefaultError (Error, or what the application registers): ApiError where the
              *   status is not a success, any other error (network, abort, a hook) as it was thrown.
-             *   Narrow with instanceof ApiError.
+             *   Narrow with instanceof ApiError. A query sends the params it was made with, which are
+             *   those of its key, whatever happens to the object afterwards.
              * - mutations: one function per mutation, without parameters, that returns mutationOptions(...);
-             *   mutate() takes one object with the method's parameters by name. A mutation invalidates nothing.
+             *   mutate() takes one object with all the method's values by name. A mutation invalidates nothing.
              * {{use}}
              */
 
@@ -258,7 +289,7 @@ internal static class QueriesEmitter
 
         """;
 
-    private static void AppendKeys(StringBuilder sb, Controller controller, string rootSegment, TypeNameResolver typeNames)
+    private static void AppendKeys(StringBuilder sb, Controller controller, string rootSegment, TypeNameResolver typeNames, ParamsObjects paramsObjects)
     {
         var prefix = TsSyntax.Quoted(rootSegment) + ", " + TsSyntax.Quoted(controller.Member);
         sb.Append("/** The query keys of client.rest.").Append(controller.Member).AppendLine(". */");
@@ -267,20 +298,26 @@ internal static class QueriesEmitter
         sb.Append("    all: () => [").Append(prefix).AppendLine("] as const,");
         foreach (var query in controller.Queries)
         {
-            var parameters = RestClientEmitter.MethodParameters(query.Operation, typeNames);
+            // The key has the values themselves, not the params object: it is the same whatever
+            // else the caller's object has, and a value has one place whatever the method's shape is.
+            var members = Members(query.Operation, typeNames, paramsObjects);
             sb.Append("    ").Append(TsSyntax.LiteralPropertyKey(controller.KeyMember(query))).Append(": (")
-              .Append(ParameterList(parameters)).Append(") => [").Append(prefix).Append(", ").Append(TsSyntax.Quoted(query.Method))
-              .Append(", ").Append(parameters.Count == 0 ? "{}" : "{ " + string.Join(", ", parameters.Select(p => p.Name)) + " }").AppendLine("] as const,");
+              .Append(RestClientEmitter.ParameterList(RestClientEmitter.MethodParameters(query.Operation, typeNames, paramsObjects))).Append(") => [").Append(prefix).Append(", ")
+              .Append(TsSyntax.Quoted(query.Method)).Append(", ").Append(ObjectOf(members.Select(m => (m.Name, m.InMethod)))).AppendLine("] as const,");
         }
         sb.AppendLine("};").AppendLine();
     }
 
-    private static string ParameterList(IReadOnlyList<RestClientEmitter.MethodParameter> parameters)
-        => string.Join(", ", parameters.Select(p => p.Name + (p.IsOptional ? "?: " : ": ") + p.Type));
+    /// <summary>An object literal; a member whose value is a variable of its name is written as the name alone.</summary>
+    private static string ObjectOf(IEnumerable<(string Name, string Value)> members)
+    {
+        var written = members.Select(m => m.Name == m.Value ? m.Name : TsSyntax.LiteralPropertyKey(m.Name) + ": " + m.Value).ToList();
+        return written.Count == 0 ? "{}" : "{ " + string.Join(", ", written) + " }";
+    }
 
     private static void AppendFactory(
         StringBuilder sb, string root, string rootSegment, IReadOnlyList<Controller> controllers,
-        Dictionary<(string Member, string Method), string> variables, TypeNameResolver typeNames)
+        Dictionary<(string Member, string Method), string> variables, TypeNameResolver typeNames, ParamsObjects paramsObjects)
     {
         var used = controllers.Any(c => c.Queries.Count > 0 || c.Mutations.Count > 0);
         sb.Append("/** The keys, queries and mutations of each controller, bound to the client. */").AppendLine();
@@ -300,11 +337,28 @@ internal static class QueriesEmitter
                 sb.AppendLine();
                 foreach (var query in controller.Queries)
                 {
-                    var parameters = RestClientEmitter.MethodParameters(query.Operation, typeNames);
-                    var arguments = string.Join(", ", parameters.Select(p => p.Name).Append("{ signal: signal$ }"));
-                    sb.Append("                ").Append(TsSyntax.LiteralPropertyKey(query.Method)).Append(": (").Append(ParameterList(parameters)).Append(") => query$(")
-                      .Append(controller.KeysConstant).Append(TsSyntax.Access(controller.KeyMember(query))).Append('(').Append(string.Join(", ", parameters.Select(p => p.Name))).Append("), ")
-                      .Append("(signal$) => ok$(").Append(rest).Append(TsSyntax.Access(query.Method)).Append('(').Append(arguments).AppendLine("))),");
+                    var parameters = RestClientEmitter.MethodParameters(query.Operation, typeNames, paramsObjects);
+                    // The query function runs later than the key is made, and again for a retry. It
+                    // sends the values the key has, also where the caller has changed its params
+                    // object since, as a component's reactive one is: both read a copy. It has the
+                    // values as the method and the key read them. A spread would lose the getters of
+                    // a class, and without an object it would leave an empty one, which has what
+                    // Object.prototype has for a value called constructor.
+                    var copied = parameters.FirstOrDefault(p => p.Values.Count > 0);
+                    var arguments = parameters.Select(p => p == copied ? p.Name + "$" : p.Name).ToList();
+                    var call = new StringBuilder("query$(").Append(controller.KeysConstant).Append(TsSyntax.Access(controller.KeyMember(query))).Append('(').Append(string.Join(", ", arguments)).Append("), ")
+                        .Append("(signal$) => ok$(").Append(rest).Append(TsSyntax.Access(query.Method)).Append('(').Append(string.Join(", ", arguments.Append("{ signal: signal$ }"))).Append(")))");
+                    sb.Append("                ").Append(TsSyntax.LiteralPropertyKey(query.Method)).Append(": (").Append(RestClientEmitter.ParameterList(parameters)).Append(") => ");
+                    if (copied is null)
+                    {
+                        sb.Append(call).AppendLine(",");
+                        continue;
+                    }
+                    sb.AppendLine("{");
+                    sb.Append("                    const ").Append(copied.Name).Append("$ = ")
+                      .Append(ObjectOf(copied.Values.Select(v => (v.Name, copied.Name + TsSyntax.OptionalAccess(v.Name))))).AppendLine(";");
+                    sb.Append("                    return ").Append(call).AppendLine(";");
+                    sb.AppendLine("                },");
                 }
                 sb.AppendLine("            },");
             }
@@ -319,12 +373,12 @@ internal static class QueriesEmitter
                 sb.AppendLine();
                 foreach (var mutation in controller.Mutations)
                 {
-                    var parameters = RestClientEmitter.MethodParameters(mutation.Operation, typeNames);
+                    var parameters = RestClientEmitter.MethodParameters(mutation.Operation, typeNames, paramsObjects);
                     var key = "[" + TsSyntax.Quoted(rootSegment) + ", " + TsSyntax.Quoted(controller.Member) + ", " + TsSyntax.Quoted(mutation.Method) + "] as const";
                     var call = rest + TsSyntax.Access(mutation.Method);
                     var fn = parameters.Count == 0
                         ? $"() => ok$({call}())"
-                        : $"(variables: {variables[(controller.Member, mutation.Method)]}) => ok$({call}({string.Join(", ", parameters.Select(p => "variables" + TsSyntax.Access(p.Name)))}))";
+                        : $"(variables: {variables[(controller.Member, mutation.Method)]}) => ok$({call}({string.Join(", ", parameters.Select(p => FromVariables(mutation.Operation, p)))}))";
                     sb.Append("                ").Append(TsSyntax.LiteralPropertyKey(mutation.Method)).Append(": () => mutation$(").Append(key).Append(", ").Append(fn).AppendLine("),");
                 }
                 sb.AppendLine("            },");
@@ -340,6 +394,12 @@ internal static class QueriesEmitter
         sb.Append("/** What create").Append(root).Append("Queries returns. */").AppendLine();
         sb.Append("export type ").Append(root).Append("Queries = ReturnType<typeof create").Append(root).AppendLine("Queries>;").AppendLine();
     }
+
+    /// <summary>The argument for a parameter of the method, from the flat variables: the member, or an object of the members the params object has.</summary>
+    private static string FromVariables(RestOperation op, RestClientEmitter.MethodParameter p)
+        => p.Values.Count > 0
+            ? ObjectOf(p.Values.Select(v => (v.Name, "variables" + TsSyntax.Access(v.Name))))
+            : "variables" + TsSyntax.Access(NameOf(op, p));
 
     private static void AppendHook(StringBuilder sb, string root, QueriesFramework framework)
     {

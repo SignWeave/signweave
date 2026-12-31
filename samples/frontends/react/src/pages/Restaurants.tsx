@@ -13,7 +13,7 @@ export default function Restaurants() {
 
     useEffect(() => {
         // ok(): the body of the 200, or an ApiError for any other answer.
-        ok(client.list(20))
+        ok(client.list({ pageSize: 20 }))
             .then(p => setRestaurants(p.items))
             .finally(() => setLoading(false));
     }, [client]);

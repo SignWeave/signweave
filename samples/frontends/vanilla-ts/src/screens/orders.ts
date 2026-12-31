@@ -94,7 +94,7 @@ export function render(el: HTMLElement, _params: RouteParams): void {
 
     const list = el.querySelector<HTMLElement>("#orders-list")!;
 
-    ok(client.list(10)).then((page) => {
+    ok(client.list({ pageSize: 10 })).then((page) => {
         if (page.items.length === 0) {
             list.innerHTML = `<p class="muted">No orders yet. <a href="#/" class="back-link">Order something!</a></p>`;
             return;

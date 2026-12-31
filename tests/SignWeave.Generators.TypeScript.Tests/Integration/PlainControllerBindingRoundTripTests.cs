@@ -38,7 +38,7 @@ public sealed class PlainControllerBindingRoundTripTests
             await plain.opt({ page: 0, text: null, sort: null, tags: null });
             await plain.member({ id: 7, name: "n" });
             await plain.named(filter);
-            await plain.mixed(filter, 3);
+            await plain.mixed(filter, { page: 3 });
             await plain.getFull(full);
             await plain.postFull(full);
             await plain.audit(entry);
@@ -46,9 +46,9 @@ public sealed class PlainControllerBindingRoundTripTests
             await plain.bound(filter);
             await plain.some(filter);
             await plain.postSome(filter);
-            await plain.list(["a", "b"]);
-            await plain.bytes("AQID");
-            await plain.postKind(Kind.Two);
+            await plain.list({ names: ["a", "b"] });
+            await plain.bytes({ data: "AQID" });
+            await plain.postKind({ kind: Kind.Two });
             await plain.body({ id: 7 });
             await plain.both(4, filter, { id: 7 });
             await plain.objs();

@@ -91,7 +91,7 @@ public sealed class TanStackQueryTests
             async annotated(options?: RequestOptions): Promise<ApiResponseNoBody<302> | ApiResponseNoBody<404> | UnexpectedResponse> {
             async enter(options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus, unknown> | UnexpectedResponse> {
             async explicit(options?: RequestOptions): Promise<ApiResponseNoBody<404> | UnexpectedResponse> {
-            async handoff(destination: string | null, options?: RequestOptions): Promise<ApiResponseNoBody<404> | UnexpectedResponse> {
+            async handoff(params: KioskHandoffParams, options?: RequestOptions): Promise<ApiResponseNoBody<404> | UnexpectedResponse> {
             async lantern(options?: RequestOptions): Promise<ApiResponse<200, Lantern> | UnexpectedResponse> {
             async leave(options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus, unknown> | UnexpectedResponse> {
             """,
@@ -263,15 +263,15 @@ public sealed class TanStackQueryTests
 
         export function setup(props: { id: number }) {
             const q = useBackendQueries();
-            const item = useQuery(() => q.items.queries.get(props.id, null));
+            const item = useQuery(() => q.items.queries.get(props.id, { tenant: null }));
             assert<Equal<typeof item.data.value, Item | undefined>>();
             assert<Equal<typeof item.error.value, Error | null>>();
-            const name = useQuery(() => ({ ...q.items.queries.get(props.id, null), select: (value: Item) => value.name }));
+            const name = useQuery(() => ({ ...q.items.queries.get(props.id, { tenant: null }), select: (value: Item) => value.name }));
             assert<Equal<typeof name.data.value, string | undefined>>();
             const page = ref(1);
-            const list = useQuery(() => q.items.queries.list(page.value));
+            const list = useQuery(() => q.items.queries.list({ page: page.value }));
             assert<Equal<typeof list.data.value, Item[] | undefined>>();
-            const enabled = useQuery(() => ({ ...q.items.queries.get(props.id, null), enabled: props.id > 0 }));
+            const enabled = useQuery(() => ({ ...q.items.queries.get(props.id, { tenant: null }), enabled: props.id > 0 }));
             void [enabled, computed(() => list.data.value?.length)];
             const queryClient = useQueryClient();
             const create = useMutation({

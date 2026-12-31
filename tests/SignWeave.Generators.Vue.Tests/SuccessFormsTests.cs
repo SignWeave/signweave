@@ -86,8 +86,8 @@ public sealed class SuccessFormsTests
             export async function use(): Promise<unknown[]> {
                 const { client } = useAnnotatedClient({ adapter: createHttpAdapter({ baseUrl: "/" }) });
                 const item = await client.value.item();
-                const either = await client.value.either(1);
-                const maybe = await client.value.maybe(1);
+                const either = await client.value.either({ mode: 1 });
+                const maybe = await client.value.maybe({ id: 1 });
                 return [item.unexpected ? item.json : item.body, either.unexpected ? undefined : either.body, !maybe.unexpected && maybe.status === 200 ? maybe.body : undefined];
             }
             """;

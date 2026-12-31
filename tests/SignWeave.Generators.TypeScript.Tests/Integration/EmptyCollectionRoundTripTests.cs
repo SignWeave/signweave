@@ -73,8 +73,8 @@ public sealed class EmptyCollectionRoundTripTests
             await attempt(() => ok(ids.loose({ Ids: [1], Must: [] })));
             await attempt(() => ok(ids.builtQuery({ Ids: [] })));
             await attempt(() => ok(ids.builtForm({ ids: [] })));
-            await attempt(() => ok(ids.must([])));
-            await attempt(() => ok(ids.marked([])));
+            await attempt(() => ok(ids.must({ ids: [] })));
+            await attempt(() => ok(ids.marked({ ids: [] })));
         }
 
         void main();
@@ -124,7 +124,7 @@ public sealed class EmptyCollectionRoundTripTests
         // Only where the client refuses an empty one.
         Assert.Contains("export interface Lenient {\n    Marked: number[];\n", File("schema.ts"), StringComparison.Ordinal);
         Assert.Contains("print(form: { ids: number[]; tags?: number[] | undefined }, options?: RequestOptions)", File("rest-client.ts"), StringComparison.Ordinal);
-        Assert.Contains("plain(ids: number[], options?: RequestOptions)", File("rest-client.ts"), StringComparison.Ordinal);
+        Assert.Contains("plain(params: IdsPlainParams, options?: RequestOptions)", File("rest-client.ts"), StringComparison.Ordinal);
     }
 
     private const string Script = """
@@ -147,7 +147,7 @@ public sealed class EmptyCollectionRoundTripTests
             await attempt(() => ok(ids.find({ Ids: [] })));
             await attempt(() => ok(ids.print({ ids: [3], tags: [] })));
             await attempt(() => ok(ids.print({ ids: [] })));
-            await attempt(() => ok(ids.plain([])));
+            await attempt(() => ok(ids.plain({ ids: [] })));
         }
 
         void main();

@@ -35,7 +35,7 @@ public sealed class ModelValidationRoundTripTests
         var client = Client(AllFiles.Value);
 
         Assert.Contains(
-            "number(n: number, options?: RequestOptions): Promise<ApiResponse<200, string[]> "
+            "number(params: CheckedNumberParams, options?: RequestOptions): Promise<ApiResponse<200, string[]> "
             + $"| ApiResponseOptionalBody<400, ValidationProblemDetails> | {Catch}>;",
             client);
         Assert.Matches(@"named\(name: string, options\?: RequestOptions\): Promise<ApiResponse<200, string\[\]> \| ApiResponse\w*<400, ", client);
@@ -48,7 +48,7 @@ public sealed class ModelValidationRoundTripTests
         var client = Client(Files.Value);
 
         Assert.Contains(
-            "needed(q: string, options?: RequestOptions): Promise<ApiResponse<200, string[]> "
+            "needed(params: CheckedNeededParams, options?: RequestOptions): Promise<ApiResponse<200, string[]> "
             + $"| ApiResponseOptionalBody<400, ValidationProblemDetails> | {Catch}>;",
             client);
         Assert.Contains(
@@ -58,10 +58,10 @@ public sealed class ModelValidationRoundTripTests
         Assert.Contains("case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response);", client);
         // Nothing to refuse: no 400 arm, only the value's arm and the catch-all arm.
         Assert.Contains($"none(options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
-        Assert.Contains($"text(q: string | null, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
+        Assert.Contains($"text(params: CheckedTextParams, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
         Assert.Contains($"typed(id: number, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
         // Only converted from text, or a text of the route: no arm by default.
-        Assert.Contains($"number(n: number, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
+        Assert.Contains($"number(params: CheckedNumberParams, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
         Assert.Contains($"at(id: number, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
         Assert.Contains($"named(name: string, options?: RequestOptions): Promise<ApiResponse<200, string[]> | {Catch}>;", client);
         // An arm of the action for 400 with another body shares the status: either body.
@@ -107,9 +107,9 @@ public sealed class ModelValidationRoundTripTests
 
         async function main() {
             const calls = [
-                () => api.needed(""),
-                () => api.needed("a"),
-                () => api.ranged(9),
+                () => api.needed({ q: "" }),
+                () => api.needed({ q: "a" }),
+                () => api.ranged({ n: 9 }),
                 () => api.body(null as never),
                 () => api.body({ Id: 7 }),
                 // The action's own 400 has another body: the arm holds either.
@@ -126,7 +126,7 @@ public sealed class ModelValidationRoundTripTests
             // Not validated, only converted: a wrong value is a status the method does not declare,
             // which ok() throws for (#292).
             try {
-                await ok(api.number(1.5));
+                await ok(api.number({ n: 1.5 }));
                 console.log("RESULT " + JSON.stringify({ thrown: null }));
             } catch (e) {
                 console.log("RESULT " + JSON.stringify({ thrown: e instanceof ApiError ? e.status : String(e) }));
@@ -169,7 +169,7 @@ public sealed class ModelValidationRoundTripTests
 
             async function main() {
                 for (const token of [" ", "t"]) {
-                    const r = await api.neededHeader(token);
+                    const r = await api.neededHeader({ token });
                     const body = !r.unexpected && r.status === 400 ? r.body : undefined;
                     console.log("RESULT " + JSON.stringify({ result: r, errors: body === undefined ? null : Object.keys(body.errors) }));
                 }

@@ -44,7 +44,7 @@ public sealed class BytesRoundTripTests
     {
         Assert.Contains("raw(body: string, options?: RequestOptions): Promise<ApiResponse<200, string> | UnexpectedResponse>;", Client);
         Assert.Contains("byPath(p: string, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", Client);
-        Assert.Contains("byQuery(q: string, n?: string | null, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", Client);
+        Assert.Contains("byQuery(params: PacketsByQueryParams, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", Client);
         Assert.Contains("byForm(form: { hash: string; name?: string | null | undefined }, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", Client);
         Assert.Contains("byUpload(form: { hash?: string | null | undefined; name?: string | null | undefined }, options?: RequestOptions): Promise<ApiResponse<200, string[]> | UnexpectedResponse>;", Client);
     }
@@ -62,9 +62,9 @@ public sealed class BytesRoundTripTests
         async function main(): Promise<void> {
             // The Base64 text of a path value has no "/" here: ASP.NET Core does not decode %2F (ADR 0028).
             await packets.byPath("AQID");
-            await packets.byQuery("+//+AA==");
-            await packets.byQuery("AQID", "+//+AA==");
-            await packets.byQuery("AQID", null);
+            await packets.byQuery({ q: "+//+AA==" });
+            await packets.byQuery({ q: "AQID", n: "+//+AA==" });
+            await packets.byQuery({ q: "AQID", n: null });
             await packets.bySearch({ hash: "+//+AA==", name: "a" });
             await packets.bySearch({});
             await packets.byForm({ hash: "+//+AA==", name: "a" });
@@ -118,8 +118,8 @@ public sealed class BytesRoundTripTests
         const packets = createPacketsClient(adapter);
 
         async function main(): Promise<void> {
-            await packets.byQuery("");
-            await packets.byQuery("AQ==", "");
+            await packets.byQuery({ q: "" });
+            await packets.byQuery({ q: "AQ==", n: "" });
             await packets.bySearch({ hash: "", name: "a" });
             await packets.byForm({ hash: "", name: "a" });
             await packets.byUpload({ hash: "", name: "a" });
@@ -275,8 +275,8 @@ public sealed class BytesRoundTripTests
                     // @ts-expect-error The server refuses an array of numbers for a byte[].
                     await packets.raw([1, 2, 3]);
                     // @ts-expect-error A value per byte is refused by model binding.
-                    await packets.byQuery([1, 2, 3]);
-                    await packets.byQuery("AQID");
+                    await packets.byQuery({ q: [1, 2, 3] });
+                    await packets.byQuery({ q: "AQID" });
                 }
                 """),
         ]);
