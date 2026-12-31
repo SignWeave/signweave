@@ -38,7 +38,9 @@ internal static class OwnKeyCases
             Task LanternChanged(int id);
         }
 
-        public class HarborHub : Hub<IHarborReceiver> { }
+        // Ready: answered only once the hub sends its events to the connection. The start alone is
+        // over a moment earlier: the server answers the handshake before it registers the connection.
+        public class HarborHub : Hub<IHarborReceiver> { public Task Ready() => Task.CompletedTask; }
 
         [ApiController, Route("lanterns")]
         public class LanternsController(IHubContext<HarborHub, IHarborReceiver> hub) : ControllerBase
@@ -231,6 +233,7 @@ internal static class OwnKeyCases
             const leave = page.subscribe(() => undefined);
             const unfollow = followLanterns(client, queryClient);
             await client.hubs.harbor.start();
+            await client.hubs.harbor.client.ready();
             requests.length = 0;
             await ok(client.rest.lanterns.update(1, { name: "Tide" }));
             await until(() => queryClient.getQueryData(q.lanterns.queries.get(1).queryKey)?.name === "Tide");
