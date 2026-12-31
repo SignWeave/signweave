@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `typescript`, `vue`, `react`: `sessionChanged()` of the client and of the shipped adapter says that another user is signed in, so that a request sent before is not repeated as that user (#432, [When the session changes](docs/guides/authentication.md#when-the-session-changes), [ADR 0034](docs/adr/0034-shipped-http-adapter-options-and-file-response.md), addendum of 2026-12-31 on requests of another session). When the 401 of a write arrived after the user had signed out and another one had signed in, `onUnauthorized` resolved to `true` for it, also as the guide wrote it, and the write was sent and executed with the token of the second user. Now the caller gets the 401. Where the application has an id of the session, the option `sessionKey` of `createHttpAdapter` and of the entry point takes the place of the call: `sessionKey: () => store.sessionId`.
+  - **To adapt:** this is for an application whose `onUnauthorized` can resolve to `true`, and in which another user can sign in while a page is open, in the same tab or in another one that shares the cookie or the stored token. Call `client.sessionChanged()` where another session begins, at a sign-in and a sign-out, not after a renewal. Or set `sessionKey`, which the other tabs notice too. Without either, everything an adapter sends is one session and is repeated as before.
+  - **The guide's client that leaves some 401s out** ([Which 401s renew the session](docs/guides/authentication.md#which-401s-renew-the-session)) hands out a running renewal for the same token only. Before, a user who signed in while the session before was being renewed waited for that renewal, and could lose the new session.
+  - **An adapter of your own** can have `sessionChanged` too, and a wrapper around the shipped one passes it on; the client's `sessionChanged()` throws a `TypeError` where the adapter has none. A test double typed as `<Backend>Client` needs the member.
+
 ### Fixed
 
 - All targets: generating for a large backend takes about half the time (#431). The searches for `RouteOptions` and, where the backend calls `AddProblemDetails()`, for what changes its problem writer resolved every call of the source, once per target. With over a hundred files of Entity Framework migrations and three targets a run took 76 seconds and takes 38 now, and with `AddProblemDetails()` 109 and 45. The clients are the same.

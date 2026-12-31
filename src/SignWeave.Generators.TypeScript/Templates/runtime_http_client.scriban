@@ -94,6 +94,23 @@ export interface HttpAdapterOptions {
      */
     shouldRefresh?: (context: ResponseContext) => boolean;
     /**
+     * Which session the page is in, for an application that has an id of its own for it:
+     * sessionKey: () => store.sessionId. It takes the place of calling sessionChanged at every
+     * sign-in and sign-out. A request belongs to the session it was sent in: while the function
+     * returns another value than it did then, the request is not repeated and its 401 starts no
+     * call of onUnauthorized, and requests with different values never share a call.
+     *
+     * Return the same value for as long as the session is the same, also after its token was
+     * renewed: neither the token nor a new id at each call. null and undefined both say that
+     * nobody is signed in. An id that is new at each sign-in tells two sessions of one user apart,
+     * the user's id does not.
+     *
+     * It is asked for each request, before headers, and again at its 401 and before it is repeated.
+     * It is synchronous, and its value is not sent. When it throws, that one request fails with the
+     * error.
+     */
+    sessionKey?: () => string | number | null | undefined;
+    /**
      * Called for every response the adapter hands to the client, after onUnauthorized and its
      * repetition: a 2xx, a 409, a 403, the 401 of an anonymous operation too. Resolve to
      * handled ("handled") to hand the response on marked as handled (markHandled): the caller gets its arm
@@ -111,12 +128,34 @@ export interface HttpAdapterOptions {
     onResponse?: (context: ResponseContext) => HandledOr<void> | Promise<HandledOr<void>>;
 }
 
+/** One session of the page, with its calls of onUnauthorized. */
+interface Session {
+    /** The call that runs. */
+    running?: Promise<boolean | "handled">;
+    /** The call that was started last. */
+    last?: Promise<boolean | "handled">;
+    /** How many calls have finished. */
+    finished: number;
+}
+
+/** A request that was answered: the session it went out in, how many of its calls had finished then, and the headers it had. */
+interface Sent {
+    response: Response;
+    session: Session;
+    sentAfter: number;
+    headers: Record<string, string>;
+}
+
 /**
  * The HttpAdapter SignWeave ships, built on fetch. It returns the fetch Response as it is, so a
  * status that is not 2xx is a response, not an error; it throws what fetch throws: a network
  * failure, or the abort of a request's signal.
+ *
+ * Call its sessionChanged where a user signs in and where one signs out, or give it a sessionKey:
+ * without either, a request of the user who was signed in before can be repeated as the one who is
+ * signed in now.
  */
-export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
+export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter & Required<Pick<HttpAdapter, "sessionChanged">> {
     if (/[?#]/.test(options.baseUrl))
         throw new TypeError(`The baseUrl "${options.baseUrl}" has a query or a fragment; a request's path and query are appended to it.`);
     const baseUrl = options.baseUrl.replace(/\/+$/, "");
@@ -124,38 +163,47 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
     const onUnauthorized = options.onUnauthorized;
     const shouldRefresh = options.shouldRefresh;
     const onResponse = options.onResponse;
+    const sessionKey = options.sessionKey;
 
-    // The calls of onUnauthorized, one at a time. A call's outcome (true, false, "handled" or an error) is
-    // that of every request sent before it finished: such a request waits for the call that is
-    // running, or takes the outcome of the last one. Only a request sent after the last call
-    // finished starts a new one.
-    let running: Promise<boolean | "handled"> | undefined;
-    let last: Promise<boolean | "handled"> | undefined;
-    let finished = 0;
+    // The sessions since sessionChanged was last called, by their sessionKey. Without that option
+    // there is one, under null.
+    let sessions = new Map<string | number | null, Session>();
 
-    function unauthorized(call: () => boolean | "handled" | Promise<boolean | "handled">, sentAfter: number): Promise<boolean | "handled"> {
-        if (running !== undefined) return running;
-        if (last !== undefined && finished !== sentAfter) return last;
+    function currentSession(): Session {
+        const key = sessionKey?.() ?? null;
+        let session = sessions.get(key);
+        if (session === undefined) {
+            session = { finished: 0 };
+            sessions.set(key, session);
+        }
+        return session;
+    }
+
+    // The calls of onUnauthorized, one at a time in a session. A call's outcome (true, false, "handled" or an
+    // error) is that of every request of the session sent before it finished: such a request waits
+    // for the call that is running, or takes the outcome of the last one. Only a request sent after
+    // the last call finished starts a new one, and only while its session is the current one.
+    function unauthorized(call: () => boolean | "handled" | Promise<boolean | "handled">, { session, sentAfter }: Sent): Promise<boolean | "handled"> {
+        if (session.running !== undefined) return session.running;
+        if (session.last !== undefined && session.finished !== sentAfter) return session.last;
+        if (currentSession() !== session) return Promise.resolve(false);
         const started = Promise.resolve().then(call);
         const done = (): void => {
-            finished++;
-            running = undefined;
+            session.finished++;
+            delete session.running;
         };
         // Registered first, so the call counts as finished before any request acts on its outcome.
         started.then(done, done);
-        running = last = started;
+        session.running = session.last = started;
         return started;
     }
 
-    /**
-     * Sends the request, and says how many calls of onUnauthorized had finished when it went out,
-     * and which headers it went out with.
-     */
-    async function send(input: HttpRequest): Promise<{ response: Response; sentAfter: number; headers: Record<string, string> }> {
+    /** Sends a request with its own headers and the given ones, those of the options. */
+    async function send(input: HttpRequest, session: Session, given: Record<string, string | undefined> | undefined): Promise<Sent> {
         // By lower-cased name, so "content-type" from the options and "Content-Type" of the
         // request are one header and not two that fetch would join.
         const merged = new Map<string, [string, string]>();
-        for (const source of [await options.headers?.(copy(input)), input.headers]) {
+        for (const source of [given, input.headers]) {
             for (const [name, value] of Object.entries(source ?? {})) {
                 if (value !== undefined) merged.set(name.toLowerCase(), [name, value]);
             }
@@ -169,10 +217,23 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
         if (options.credentials !== undefined) init.credentials = options.credentials;
         if (input.signal !== undefined) init.signal = input.signal;
         const target = url(input.path, input.query);
-        const sentAfter = finished;
+        const sentAfter = session.finished;
         // Not options.fetch(…): a platform's fetch refuses a this that is not its own ("Illegal invocation").
         const response = await (ownFetch === undefined ? fetch(target, init) : ownFetch(target, init));
-        return { response, sentAfter, headers };
+        return { response, session, sentAfter, headers };
+    }
+
+    /**
+     * Sends a request once more, with fresh headers. Not when another session has begun since it
+     * was sent: with the headers of that one it would act for another user.
+     */
+    async function repeat(input: HttpRequest, { response, session }: Sent): Promise<Sent | undefined> {
+        if (currentSession() !== session) return undefined;
+        const given = await options.headers?.(copy(input));
+        // Again: headers may have waited, for a token, while the user signed out.
+        if (currentSession() !== session) return undefined;
+        discard(response);
+        return send(input, session, given);
     }
 
     /** The URL a request goes to, and what the url of a generated operation gives: the baseUrl, the path and the query. */
@@ -184,36 +245,43 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
     }
 
     /** The step of onUnauthorized: the response the caller gets, the headers its request went out with, and whether that was the second one. */
-    async function unauthorizedStep(input: HttpRequest, sent: { response: Response; sentAfter: number; headers: Record<string, string> }): Promise<{ response: Response; headers: Record<string, string>; repeated?: true }> {
-        const { response, sentAfter, headers } = sent;
+    async function unauthorizedStep(input: HttpRequest, sent: Sent): Promise<{ response: Response; headers: Record<string, string>; repeated?: true }> {
+        const { response, headers } = sent;
         // The 401 of an anonymous operation is no ended session: it is the operation's own
         // answer (a wrong password), and the caller's as it is.
         if (response.status !== 401 || onUnauthorized === undefined || input.operation?.anonymous === true) return sent;
 
-        let again: boolean | "handled";
         try {
             const context: ResponseContext = { request: { ...input, headers }, response, operation: input.operation };
             // Before anything the requests share is touched: this one goes on as if there were no hook.
             if (shouldRefresh !== undefined && !shouldRefresh(context)) return sent;
-            again = await orAborted(unauthorized(() => onUnauthorized(context), sentAfter), input.signal);
+            const again = await orAborted(unauthorized(() => onUnauthorized(context), sent), input.signal);
+            // Before the test below, which "handled" would pass: handed on, marked, not repeated.
+            if (again === "handled") return { response: markHandled(response), headers };
+            if (!again) return sent;
+
+            // Once more, and only once: the answer to this request is the caller's, also a second
+            // 401. A string and a FormData can both be sent again.
+            const second = await repeat(input, sent);
+            if (second !== undefined) return { response: second.response, headers: second.headers, repeated: true };
+            // Aborted while headers waited: it fails with that, as it does when it is sent.
+            return await orAborted(Promise.resolve(sent), input.signal);
         } catch (error) {
             discard(response);
             throw error;
         }
-        // Before the test below, which "handled" would pass: handed on, marked, not repeated.
-        if (again === "handled") return { response: markHandled(response), headers };
-        if (!again) return sent;
-
-        // Once more, and only once: the answer to this request is the caller's, also a second
-        // 401. A string and a FormData can both be sent again.
-        discard(response);
-        return { ...(await send(input)), repeated: true };
     }
 
     return {
         url,
+        sessionChanged() {
+            sessions = new Map();
+        },
         async request(input) {
-            const sent = await send(input);
+            // Asked before headers, which may wait: a request whose headers are those of a newer
+            // session then counts for the older one, and is not repeated.
+            const session = currentSession();
+            const sent = await send(input, session, await options.headers?.(copy(input)));
             const { response, headers, repeated } = await unauthorizedStep(input, sent);
             if (onResponse === undefined) return response;
 

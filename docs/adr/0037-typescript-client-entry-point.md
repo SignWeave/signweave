@@ -59,7 +59,7 @@ Amends decision 3, "`baseUrl` (required, for REST and the hubs)".
 export type SetByYourAdapter = { readonly "set by an adapter of yours": never };
 
 export function create<Root>Client(
-    options: Omit<<Root>ClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "fetch" | "onUnauthorized" | "shouldRefresh" | "onResponse">
+    options: Omit<<Root>ClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "fetch" | "onUnauthorized" | "shouldRefresh" | "sessionKey" | "onResponse">
         & {
             baseUrl?: string;
             adapter: HttpAdapter;
@@ -68,13 +68,14 @@ export function create<Root>Client(
             fetch?: HttpAdapterOptions["fetch"] & SetByYourAdapter;
             onUnauthorized?: HttpAdapterOptions["onUnauthorized"] & SetByYourAdapter;
             shouldRefresh?: HttpAdapterOptions["shouldRefresh"] & SetByYourAdapter;
+            sessionKey?: HttpAdapterOptions["sessionKey"] & SetByYourAdapter;
             onResponse?: HttpAdapterOptions["onResponse"] & SetByYourAdapter;
         },
 ): <Root>Client;
 export function create<Root>Client(options: <Root>ClientOptions): <Root>Client;
 ```
 
-As emitted since ADR 0043 (`onResponse` since #369, `fetch` since #402, `shouldRefresh` since #401): the hooks are refused with its own function type and a member no function has, not with `never`, so that a hook such as `() => handled` keeps its literal result type for the second overload. #360 wrote `onUnauthorized?: never`.
+As emitted since ADR 0043 (`onResponse` since #369, `fetch` since #402, `shouldRefresh` since #401, `sessionKey` since #432): the hooks are refused with its own function type and a member no function has, not with `never`, so that a hook such as `() => handled` keeps its literal result type for the second overload. #360 wrote `onUnauthorized?: never`.
 
 - **`<Root>ClientOptions` is unchanged**, `baseUrl: string` included: code that reads `options.baseUrl`, extends the interface or passes a variable typed with it compiles as before.
 - **The adapter overload is first,** so `Parameters<typeof create<Root>Client>`, which reads the last overload, is still `[<Root>ClientOptions]`.

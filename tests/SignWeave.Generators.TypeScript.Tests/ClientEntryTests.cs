@@ -139,6 +139,8 @@ public sealed class ClientEntryTests
                 void createShopClient({ adapter, onResponse: () => undefined });
                 // @ts-expect-error so is shouldRefresh
                 void createShopClient({ adapter, shouldRefresh: () => false });
+                // @ts-expect-error so is sessionKey
+                void createShopClient({ adapter, sessionKey: () => "ann" });
                 const options: ShopClientOptions = { baseUrl: "" };
                 void createShopClient(options);
                 assert<Equal<Parameters<typeof createShopClient>[0], ShopClientOptions>>();
@@ -329,6 +331,52 @@ public sealed class ClientEntryTests
                 .Select(f => (f.RelativePath, f.Contents))
                 .Append(("types.ts", Types)),
             $$"""{ "noUnusedParameters": false, "exactOptionalPropertyTypes": {{(exactOptionalPropertyTypes ? "true" : "false")}} }""");
+    }
+
+    /// <summary>
+    /// #432: sessionKey gives a value that can be compared, not a promise or an object, which is
+    /// another one at every call; the shipped adapter always has sessionChanged, another one may.
+    /// </summary>
+    [TypeScriptFact]
+    public void SessionKey_Is_A_Synchronous_Value_And_The_Shipped_Adapter_Has_SessionChanged()
+    {
+        const string Types = """
+            import { createShopClient, type ShopClient, type ShopClientOptions } from "./client";
+            import type { HttpAdapter } from "./runtime/http-adapter";
+            import { createHttpAdapter, type HttpAdapterOptions } from "./runtime/http-client";
+
+            declare const store: { sessionId?: string; user: { id: number } | null };
+
+            export const option: HttpAdapterOptions["sessionKey"] = () => store.sessionId;
+            export const forwarded: ShopClientOptions["sessionKey"] = option;
+
+            export function ways(client: ShopClient): void {
+                void createHttpAdapter({ baseUrl: "", sessionKey: () => store.sessionId });
+                void createHttpAdapter({ baseUrl: "", sessionKey: () => store.user?.id ?? null });
+                void createShopClient({ baseUrl: "", sessionKey: () => store.sessionId });
+                void createShopClient({ baseUrl: "", sessionKey: () => store.user?.id });
+                // @ts-expect-error a value, not a promise of one: every promise is another one
+                void createHttpAdapter({ baseUrl: "", sessionKey: async () => "ann" });
+                // @ts-expect-error nor an object
+                void createHttpAdapter({ baseUrl: "", sessionKey: () => ({ user: "ann" }) });
+                // @ts-expect-error through the entry point as well
+                void createShopClient({ baseUrl: "", sessionKey: async () => "ann" });
+
+                createHttpAdapter({ baseUrl: "" }).sessionChanged();
+                client.sessionChanged();
+                const shipped: HttpAdapter = createHttpAdapter({ baseUrl: "" });
+                // @ts-expect-error an adapter of one's own may have none
+                shipped.sessionChanged();
+                const own: HttpAdapter = { request: (input) => shipped.request(input), sessionChanged: () => shipped.sessionChanged?.() };
+                void createShopClient({ adapter: own });
+            }
+
+            """;
+        TypeScriptCheck.AssertTypeChecks(
+            TypeScriptGenerator.Generate(Model("Shop", [Resource("Orders")], []), new GeneratorOptions { GeneratorVersion = "0.1.0-test" })
+                .Select(f => (f.RelativePath, f.Contents))
+                .Append(("types.ts", Types)),
+            """{ "noUnusedParameters": false }""");
     }
 
     /// <summary>

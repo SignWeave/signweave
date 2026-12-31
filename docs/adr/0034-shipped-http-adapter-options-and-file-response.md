@@ -150,3 +150,42 @@ A 401 that arrives after the call finished takes its outcome too. And `onRespons
 - **Another result of `onUnauthorized`** ("only for this one"): the hook would have to be called for every 401, and the requests that wait would not know for whom they wait.
 - **A list of operations** instead of a function: a function covers it, and the token that was sent as well.
 - **A mark in the backend's source,** such as an attribute: what an application does with a 401 is its own business, and two applications on one backend may differ.
+
+## Addendum (2026-12-31): requests of another session (#432)
+
+Extends section 5 and the addendum on which 401s take part.
+
+**Context.** `onUnauthorized` resolves to `true` for "send it once more", and the request goes out with the headers of that moment. Whose headers those are, nobody asked. A user saves something and signs out, another one signs in, and only then the 401 of the first request arrives: the hook finds a token that is not the one that was refused, takes that for a renewal, as the documentation recommends, and the first user's write is sent and executed as the second one's. Late 401s that share the outcome of a call that has finished are repeated without the hook being asked at all, so a hook that compares users does not help. With a cookie session the page cannot compare anything.
+
+The adapter cannot see it either. A sign-in, a sign-out and a renewal are anonymous or authorized operations like others, a cookie is invisible to the page, and what `headers` returns changes at a renewal as it does at a sign-in.
+
+**Decision.**
+
+- **The application says when the session is another one:** `sessionChanged(): void` on the adapter `createHttpAdapter` returns and on the client of the entry point. The adapter keeps the session itself. Nothing has to be named or generated.
+- **`sessionKey?: () => string | number | null | undefined`** in the options takes the place of the call where the application has an id of the session, and where one place cannot tell all: several clients of one session, several tabs with a shared store. It is synchronous and compared by value; `null` and `undefined` are one value. A promise or an object would differ at every call, so the type refuses them. Both ways can be used together, and either is enough for another session.
+- **A request belongs to the session there is when it is started,** before `headers` is asked, because `headers` may wait. If it waits across a sign-in, the request counts for the older session, and the error is on the side that repeats nothing.
+- **What section 5 shares, it shares within a session:** the call that runs, the last outcome, the count of finished calls. Two sessions never share a call, so two calls can run at once, one for each. The refresh tokens are different ones.
+- **Outside its session a request starts no call and is not repeated.** This is checked before a call would start, before the headers of a repetition are asked for, and before the repetition is sent. The caller gets the first 401 with its body, `onResponse` before it, without `repeated`.
+- **An outcome of its own session still counts:** a hook that ends the session, calls `sessionChanged()` and returns `handled` marks the late 401s of that session as before (ADR 0043).
+- **`sessionChanged?(): void` on `HttpAdapter`,** optional as `url` is, so an adapter written before still compiles. The client's `sessionChanged()` calls it and throws a `TypeError` where there is none. `url` can fall back to the path; here a call without effect would leave open what the caller believes closed, most likely in a wrapper around the shipped adapter that does not pass it on.
+- **Without either, all requests of an adapter are one session** and are repeated as before. One detail is different for everybody: the first 401 is let go when `headers` has answered for the repetition, no longer before it is asked, since the 401 may still have to be handed over.
+- **An abort goes first:** a request whose signal was aborted while `headers` waited fails with that, also where it would not have been repeated.
+
+**Consequences.**
+
+- An application in which another user can sign in without the page loading again has to act: one call at the sign-in and one at the sign-out, or the option. The guide says so next to the example that renews.
+- A call after a renewal would be wrong: no request would be repeated any more. So would one for a sign-in that continues the session, in a dialog that `onUnauthorized` opens. The documentation says both; the adapter cannot tell.
+- A late 401 of a session the user has ended reaches the caller without `handled`, where a hook that marks every 401 without a session would have been asked before. The adapter does not mark it by itself: nothing has dealt with it, and the mark says that something has (ADR 0043).
+- `sessionChanged()` reaches the page it is called in. Another tab shares a cookie or a stored token, so there it takes a `sessionKey` that is read from what the tabs share.
+- With a cookie session the browser changes the session before the page knows of it. The application says it before it sends the sign-in and again when it has succeeded. A renewal of the session before that is answered later replaces the cookie, so the application lets it finish first.
+- A request that has not been sent yet goes out with what `headers` returns, also when the session changes meanwhile. There is no response to hand over instead, and a request that starts before a sign-in and is sent after it is common and harmless. The caller's `signal` ends it.
+- A test double typed as the whole client needs the new member.
+- **.NET is unchanged:** it repeats nothing.
+
+**Rejected.**
+
+- **A default that makes a new id at each call:** every request would be a session of its own, and none would be repeated.
+- **To compare what `headers` returned:** the token changes at a renewal as well, and a cookie session has none.
+- **Only `sessionKey`:** an application without an id would have to invent one and keep it next to its token. **Only `sessionChanged()`:** a second client or tab would not learn of it.
+- **A member of the operation in the backend's source** that marks sign-in and sign-out: the answer has to be looked at to know whether the sign-in succeeded, an identity provider's redirect never passes through the client, and another tab's sign-in neither.
+- **To abort the requests that are on their way** at `sessionChanged()`: a write that has reached the server is not undone by that, and its caller would get an abort for a request that succeeded.

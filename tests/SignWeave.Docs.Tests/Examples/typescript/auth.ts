@@ -57,9 +57,43 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
     });
     const session = createSessionClient(adapter);
 
-    return { notes: createNotesClient(adapter), session };
+    // sessionChanged: called where a user signs in and where one signs out.
+    return { notes: createNotesClient(adapter), session, sessionChanged: () => adapter.sessionChanged() };
 }
 // docs:end bearer
+
+// docs:begin session-changed
+export async function openSession(client: NotebookClient, store: SessionStore, user: string, password: string): Promise<boolean> {
+    const session = await signIn(client.rest.session, user, password);
+    if (session === undefined) return false;
+    store.current = session;
+    client.sessionChanged();        // what was sent before is not repeated as this user
+    return true;
+}
+
+export function closeSession(client: NotebookClient, store: SessionStore): void {
+    store.current = undefined;
+    client.sessionChanged();
+}
+// docs:end session-changed
+
+// docs:begin session-key
+/** A session that several clients or tabs share. Its id is new at each sign-in, and a renewal keeps it. */
+export interface SharedSessionStore extends SessionStore {
+    id?: string | undefined;        // e.g. crypto.randomUUID(), set at the sign-in, before the token
+}
+
+export function createSharingClient(baseUrl: string, store: SharedSessionStore, renew: () => Promise<boolean>): NotebookClient {
+    return createNotebookClient({
+        baseUrl,
+        accessTokenFactory: () => store.current?.accessToken,
+        onUnauthorized: ({ request }) =>
+            // Renewed since this request was sent: send it once more.
+            store.current && request.headers?.["Authorization"] !== `Bearer ${store.current.accessToken}` ? true : renew(),
+        sessionKey: () => store.id,         // in place of sessionChanged()
+    });
+}
+// docs:end session-key
 
 // docs:begin which-401s
 export function createRenewingClient(baseUrl: string, store: SessionStore, sessionEnded: () => void) {
@@ -95,19 +129,22 @@ export function createRenewingClient(baseUrl: string, store: SessionStore, sessi
         return store.current !== undefined && sent !== authorization();
     }
 
-    // One renewal at a time, whoever asks for it: the refresh token can be used once.
-    let renewing: Promise<boolean> | undefined;
+    // One renewal at a time for a session, whoever asks for it: the refresh token can be used once.
+    const renewals = new Map<string | undefined, Promise<boolean>>();
     function renew(): Promise<boolean> {
-        renewing ??= (async () => {
-            const before = authorization();
+        const before = authorization();
+        const running = renewals.get(before);
+        if (running !== undefined) return running;
+        const renewal = (async () => {
             const renewed = store.current && (await client.rest.session.refresh({ refreshToken: store.current.refreshToken }));
             // Signed out, or in again, while it was on its way: the answer is about a session that is gone.
             if (authorization() !== before) return store.current !== undefined;
             if (!renewed || renewed.unexpected || renewed.status !== 200) return false;
             store.current = renewed.body;
             return true;
-        })().finally(() => { renewing = undefined; });
-        return renewing;
+        })().finally(() => renewals.delete(before));
+        renewals.set(before, renewal);
+        return renewal;
     }
 
     // onResponse runs for each response: only the first one finds a session to end.

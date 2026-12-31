@@ -72,6 +72,12 @@ export interface SampleBackendClientOptions {
      */
     shouldRefresh?: HttpAdapterOptions["shouldRefresh"];
     /**
+     * Which session the page is in, as createHttpAdapter has it, for an application that has an id
+     * of its own for it: in place of calling the client's sessionChanged at every sign-in and
+     * sign-out. The same value for as long as the session is the same, also after its token was renewed.
+     */
+    sessionKey?: HttpAdapterOptions["sessionKey"];
+    /**
      * Called for every REST response, after onUnauthorized, as createHttpAdapter has it:
      * handled ("handled") hands the response on marked as handled (isHandled), e.g. a 409 the hook answers
      * by loading the page again. Its context's request has the token that went out, and its
@@ -81,7 +87,7 @@ export interface SampleBackendClientOptions {
     /**
      * An HTTP adapter of yours, in place of the one SignWeave ships. It brings its own base URL,
      * headers, credentials, fetch and handling of responses (onUnauthorized, shouldRefresh,
-     * onResponse; it marks a response with markHandled itself), so those options are refused next
+     * sessionKey, onResponse; it marks a response with markHandled itself), so those options are refused next
      * to it, and baseUrl may be left out; the token of accessTokenFactory is still added to every
      * request without an Authorization header. It is then a header of the request, which wins over
      * the adapter's own: an adapter that renews the token and repeats the request repeats it with
@@ -159,6 +165,14 @@ export interface SampleBackendClient {
         readonly ping: restClients.PingClientWithUrls;
         readonly restaurants: restClients.RestaurantsClientWithUrls;
     };
+    /**
+     * Says that another session begins: call it where a user signs in and where one signs out, not
+     * after a token was renewed. A REST request that was sent before is then not repeated after a
+     * 401, which would send it as the user who is signed in now: its 401 is the caller's. It is not
+     * needed with the option sessionKey. The hubs are not restarted. With an adapter of yours
+     * (adapter) it calls the one of that adapter, and throws a TypeError where it has none.
+     */
+    sessionChanged(): void;
     /** One shared connection per hub, created when it is first used. */
     readonly hubs: {
         readonly orderTracking: SharedHub<hubClients.OrderTrackingHubClient>;
@@ -168,7 +182,7 @@ export interface SampleBackendClient {
 }
 
 /**
- * What a function of the shipped adapter (fetch, onUnauthorized, shouldRefresh, onResponse) is refused with next to an adapter of yours,
+ * What a function of the shipped adapter (fetch, onUnauthorized, shouldRefresh, sessionKey, onResponse) is refused with next to an adapter of yours,
  * which sets it itself: a member no function has. Not never: TypeScript takes the return type of
  * a hook such as () => "handled" from the first overload it tries, and keeps "handled" for the
  * other overload only where this one asks for the hook's own type too.
@@ -181,7 +195,7 @@ export type SetByYourAdapter = { readonly "set by an adapter of yours": never };
  * per application (and on a server one per request): nothing is shared between two clients.
  */
 export function createSampleBackendClient(
-    options: Omit<SampleBackendClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "fetch" | "onUnauthorized" | "shouldRefresh" | "onResponse">
+    options: Omit<SampleBackendClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "fetch" | "onUnauthorized" | "shouldRefresh" | "sessionKey" | "onResponse">
         & {
             baseUrl?: string;
             adapter: HttpAdapter;
@@ -190,6 +204,7 @@ export function createSampleBackendClient(
             fetch?: HttpAdapterOptions["fetch"] & SetByYourAdapter;
             onUnauthorized?: HttpAdapterOptions["onUnauthorized"] & SetByYourAdapter;
             shouldRefresh?: HttpAdapterOptions["shouldRefresh"] & SetByYourAdapter;
+            sessionKey?: HttpAdapterOptions["sessionKey"] & SetByYourAdapter;
             onResponse?: HttpAdapterOptions["onResponse"] & SetByYourAdapter;
         },
 ): SampleBackendClient;
@@ -221,6 +236,11 @@ export function createSampleBackendClient(options: Omit<SampleBackendClientOptio
             ping: restClients.createPingClient(adapter),
             restaurants: restClients.createRestaurantsClient(adapter),
         },
+        sessionChanged(): void {
+            if (adapter.sessionChanged === undefined)
+                throw new TypeError("The adapter of yours (adapter) has no sessionChanged. Add it: one around another adapter calls that one's, one that repeats no request does nothing.");
+            adapter.sessionChanged();
+        },
         hubs: {
             get orderTracking() {
                 return hub("orderTracking", "/hubs/order-tracking", hubClients.createOrderTrackingHubClient);
@@ -236,7 +256,7 @@ export function createSampleBackendClient(options: Omit<SampleBackendClientOptio
 function restAdapter(options: Omit<SampleBackendClientOptions, "baseUrl"> & { baseUrl?: string }): HttpAdapter {
     const token = options.accessTokenFactory;
     if (options.adapter !== undefined) {
-        for (const key of ["headers", "credentials", "fetch", "onUnauthorized", "shouldRefresh", "onResponse"] as const) {
+        for (const key of ["headers", "credentials", "fetch", "onUnauthorized", "shouldRefresh", "sessionKey", "onResponse"] as const) {
             if (options[key] !== undefined)
                 throw new TypeError(`${key} applies to the HTTP adapter SignWeave ships; an adapter of yours (adapter) sets it itself.`);
         }
@@ -252,6 +272,7 @@ function restAdapter(options: Omit<SampleBackendClientOptions, "baseUrl"> & { ba
         // The URL of an operation is the adapter's own: the token is never part of it.
         // Read when it is called, and called on the adapter, as an adapter's own url is.
         if (own.url !== undefined) withToken.url = (path, query) => (own.url as NonNullable<HttpAdapter["url"]>)(path, query);
+        if (own.sessionChanged !== undefined) withToken.sessionChanged = () => own.sessionChanged?.();
         return withToken;
     }
 
@@ -275,6 +296,7 @@ function restAdapter(options: Omit<SampleBackendClientOptions, "baseUrl"> & { ba
     if (options.fetch !== undefined) shipped.fetch = options.fetch;
     if (options.onUnauthorized !== undefined) shipped.onUnauthorized = options.onUnauthorized;
     if (options.shouldRefresh !== undefined) shipped.shouldRefresh = options.shouldRefresh;
+    if (options.sessionKey !== undefined) shipped.sessionKey = options.sessionKey;
     if (options.onResponse !== undefined) shipped.onResponse = options.onResponse;
     return createHttpAdapter(shipped);
 }

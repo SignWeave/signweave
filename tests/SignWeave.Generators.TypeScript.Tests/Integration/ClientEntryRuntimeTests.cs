@@ -267,6 +267,66 @@ public sealed class ClientEntryRuntimeTests
     }
 
     /// <summary>
+    /// #432: sessionChanged of the client is the adapter's, also through the one that adds the token,
+    /// and sessionKey goes to the shipped adapter. An adapter of one's own without sessionChanged
+    /// says so: a call that did nothing would leave the requests of the user before to be repeated.
+    /// </summary>
+    [TypeScriptFact]
+    public async Task SessionChanged_And_SessionKey_Reach_The_Adapter()
+    {
+        var lines = await RunAsync("""
+            // A 401 that arrives after another user has signed in.
+            async function late(options: Partial<BackendClientOptions>, signIn: (client: ReturnType<typeof createBackendClient>) => void): Promise<string> {
+                let token = "ann";
+                const sent: string[] = [];
+                const fetch = async (_target: string, init: RequestInit): Promise<Response> => {
+                    const authorization = (init.headers as Record<string, string>)["Authorization"] ?? "none";
+                    sent.push(authorization);
+                    if (authorization !== "Bearer ann") return Response.json("bob");
+                    token = "bob";
+                    signIn(client);
+                    return new Response(null, { status: 401 });
+                };
+                const headers = () => ({ Authorization: `Bearer ${token}` });
+                const client = options.adapter === undefined
+                    ? createBackendClient({ baseUrl: "", accessTokenFactory: () => token, fetch, onUnauthorized: () => true, ...options })
+                    : createBackendClient({ adapter: { ...createHttpAdapter({ baseUrl: "", headers, fetch, onUnauthorized: () => true }) } });
+                return `${JSON.stringify(await client.rest.me.get())} ${sent.join(",")}`;
+            }
+            let id = "ann";
+            print("unsaid", await late({}, () => undefined));
+            print("said", await late({}, client => client.sessionChanged()));
+            print("key", await late({ sessionKey: () => id }, () => { id = "bob"; }));
+            print("own", await late({ adapter: createHttpAdapter({ baseUrl: "" }) }, client => client.sessionChanged()));
+
+            let told = 0;
+            const own: HttpAdapter = { request: () => Promise.reject(new Error("unused")), sessionChanged() { told += this === own ? 1 : 100; } };
+            createBackendClient({ baseUrl: url, adapter: own }).sessionChanged();
+            createBackendClient({ baseUrl: url, adapter: own, accessTokenFactory: () => "t" }).sessionChanged();
+            print("told", told);
+
+            const without: HttpAdapter = { request: () => Promise.reject(new Error("unused")) };
+            print("without", message(() => createBackendClient({ baseUrl: url, adapter: without }).sessionChanged()));
+            print("without, token", message(() => createBackendClient({ baseUrl: url, adapter: without, accessTokenFactory: () => "t" }).sessionChanged()));
+            print("refused", message(() => createBackendClient({ baseUrl: url, adapter: own, sessionKey: () => "ann" } as never)));
+            """);
+
+        const string Missing = "TypeError: The adapter of yours (adapter) has no sessionChanged. Add it: one around another adapter calls that one's, one that repeats no request does nothing.";
+        Assert.Equal(
+            [
+                """unsaid {"status":200,"body":"bob"} Bearer ann,Bearer bob""",
+                """said {"status":401} Bearer ann""",
+                """key {"status":401} Bearer ann""",
+                """own {"status":401} Bearer ann""",
+                "told 2",
+                $"without {Missing}",
+                $"without, token {Missing}",
+                "refused TypeError: sessionKey applies to the HTTP adapter SignWeave ships; an adapter of yours (adapter) sets it itself.",
+            ],
+            lines);
+    }
+
+    /// <summary>
     /// #360: next to an adapter of one's own, baseUrl may be left out. The REST requests go through
     /// the adapter and its url; a hub without baseUrl needs its url, and its start says so where it
     /// has none. A caller without types that leaves out both gets a message that names them.

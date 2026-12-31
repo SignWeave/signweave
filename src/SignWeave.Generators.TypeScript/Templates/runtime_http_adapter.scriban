@@ -11,6 +11,13 @@ export interface HttpAdapter {
      * adapter puts its baseUrl in front. The result must carry no credentials.
      */
     url?(path: string, query?: HttpRequest["query"]): string;
+    /**
+     * Says that another session begins: called where a user signs in and where one signs out. An
+     * adapter that repeats a request after a 401 no longer repeats one that was sent before the
+     * call, which would act for the user who is signed in now. Optional, for an adapter that is
+     * used without it; one around another adapter passes the call on to that one.
+     */
+    sessionChanged?(): void;
 }
 
 /**

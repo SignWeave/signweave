@@ -1,7 +1,7 @@
 // Runs every example of this folder against the example backends (DocsExamplesTests). Not shown
 // in the documentation.
 import { backendUrl, csrfBackendUrl, csrfWithoutHubsBackendUrl, lighthouseBackendUrl } from "./backend-url";
-import { createAntiforgeryClient, createAuthenticatedClients, createCookieSessionClient, createCookieSessionClientWithHub, createForbiddenClient, createNotebookClients, createReloadingClient, createRenewingClient, signIn, whoAmI, type PageSession } from "./auth";
+import { closeSession, createAntiforgeryClient, createAuthenticatedClients, createCookieSessionClient, createCookieSessionClientWithHub, createForbiddenClient, createNotebookClients, createReloadingClient, createRenewingClient, createSharingClient, openSession, signIn, whoAmI, type PageSession, type SharedSessionStore } from "./auth";
 import { createNotebookClient, type NotebookClient } from "./generated/client";
 import { afterSignIn, createClient, showStatusOnce, watchNotesShared, type SessionStore } from "./entry";
 import { colorOptions, highlight, isNoteColor } from "./enums";
@@ -355,6 +355,80 @@ async function main(): Promise<void> {
                     expect(arm.status === (next ? 200 : 401), `${what}: ${arm.status}`);
                 }
             }
+        }
+
+        // #432: ann signs out and bob signs in while her request is on its way. In each example that
+        // repeats a request, it is not sent once more as bob, and his own one is.
+        const switching: [string, (store: SharedSessionStore) => { list: () => Promise<{ status: number }>; signOut: () => void; signIn: () => Promise<unknown> }][] = [
+            ["entry point", (store) => {
+                const client = createClient("", store);
+                return { list: () => client.rest.notes.list({}), signOut: () => closeSession(client, store), signIn: () => openSession(client, store, "bob", "secret") };
+            }],
+            ["which 401s", (store) => {
+                const { client } = createRenewingClient("", store, () => undefined);
+                return { list: () => client.rest.notes.list({}), signOut: () => closeSession(client, store), signIn: () => openSession(client, store, "bob", "secret") };
+            }],
+            ["bearer", (store) => {
+                const { notes, session: sessionsOf, sessionChanged } = createAuthenticatedClients("", store);
+                return {
+                    list: () => notes.list({}),
+                    signOut: () => { store.current = undefined; sessionChanged(); },
+                    signIn: async () => { store.current = await signIn(sessionsOf, "bob", "secret"); sessionChanged(); },
+                };
+            }],
+            // No call of sessionChanged: the id of the store says it.
+            ["sessionKey", (store) => {
+                store.id = "1";
+                const client = createSharingClient("", store, async () => { store.current = session("b1"); return true; });
+                return {
+                    list: () => client.rest.notes.list({}),
+                    signOut: () => { store.id = undefined; store.current = undefined; },
+                    signIn: async () => { const opened = await signIn(client.rest.session, "bob", "secret"); store.id = "2"; store.current = opened; },
+                };
+            }],
+        ];
+        for (const [name, create] of switching) {
+            const signedIn = gate();
+            const { store } = prepared(session("a0"), async (path, token) => {
+                if (path === "/session") return Response.json(session("b0"));
+                if (path === "/session/refresh") return Response.json(session("b1"));
+                if (token === "a0") await signedIn.opened;
+                return token === "b1" ? Response.json({}) : refused();
+            });
+            const page = create(store);
+            const annes = page.list();
+            page.signOut();
+            await page.signIn();
+            signedIn.open();
+            const arm = await annes;
+            expect(arm.status === 401 && !sent.some((line) => line.startsWith("/notes b")), `${name}, another user signed in: ${arm.status}, ${sent.join()}`);
+            const bobs = await page.list();
+            expect(bobs.status === 200 && store.current?.accessToken === "b1", `${name}, the requests of the new session are renewed: ${bobs.status}, ${sent.join()}`);
+        }
+
+        // Bob's token is refused while ann's is still being renewed: his renewal is one of its own.
+        {
+            const renewing = gate();
+            const annesRenewal = gate();
+            const { client, store, ended } = prepared(session("a0"), async (path, token) => {
+                if (path === "/session") return Response.json(session("b0"));
+                if (path !== "/session/refresh") return token === "b1" ? Response.json({}) : refused();
+                if (token === "b0") return Response.json(session("b1"));
+                renewing.open();
+                await annesRenewal.opened;
+                return Response.json(session("a1"));
+            });
+            const annes = client.rest.notes.list({});
+            await renewing.opened;
+            closeSession(client, store);
+            await openSession(client, store, "bob", "secret");
+            const bobs = client.rest.notes.list({});
+            const bob = await Promise.race([bobs, new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), 50); })]);
+            annesRenewal.open();
+            const ann = await annes;
+            await bobs;
+            expect(bob?.status === 200 && store.current?.accessToken === "b1" && ended.length === 0, `which 401s, two renewals at once: ${bob?.status}, ${store.current?.accessToken}, ended ${ended.length}`);
+            expect(ann.status === 401, `which 401s, the renewal of the session before: ${ann.status}, ${sent.join()}`);
         }
         globalThis.fetch = passing;
     }

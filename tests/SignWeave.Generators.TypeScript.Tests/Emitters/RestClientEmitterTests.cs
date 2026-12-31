@@ -381,7 +381,7 @@ public sealed class RestClientEmitterTests
         var shipped = files.First(f => f.RelativePath == "runtime/http-client.ts").Contents;
 
         Assert.Contains("import { markHandled, queryString, type HttpAdapter, type HttpOperation, type HttpRequest, type HttpResponse } from \"./http-adapter\";", shipped);
-        Assert.Contains("export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {", shipped);
+        Assert.Contains("export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter & Required<Pick<HttpAdapter, \"sessionChanged\">> {", shipped);
         // The contract knows nothing of fetch: an adapter for another library never loads it.
         Assert.DoesNotContain("fetch(", adapter);
         Assert.DoesNotContain("http-client", adapter);

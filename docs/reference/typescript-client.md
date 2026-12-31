@@ -22,9 +22,9 @@ A method gets a trailing underscore where its plain name would break the client 
 |---|---|
 | `baseUrl` | What stands in front of every path, for REST and the hubs: `"https://api.example.com"`, `"/backend"`, or `""` for the page's own origin. No query, no fragment. Required, except next to `adapter`, which brings its own: it is then only for the hubs, and a hub without it needs its `url` (its `start()` rejects otherwise). |
 | `accessTokenFactory` | The bearer token, or `null`, `undefined` or `""` for none. Asked for every REST request without an `Authorization` header of its own (a header parameter), where it wins over one of `headers`, and by a hub connection whenever it connects. |
-| `headers`, `credentials`, `onUnauthorized`, `shouldRefresh`, `onResponse` | As in [`createHttpAdapter`](http-adapter.md), for the REST requests. `headers` gets the request it is asked for, with its method and operation ([The request `headers` gets](http-adapter.md#the-request-headers-gets)); its result is added before the token of `accessTokenFactory`, which wins over an `Authorization` of it. The `request` that `onUnauthorized`, `shouldRefresh` and `onResponse` get has the token of `accessTokenFactory` that went out. `onUnauthorized` and `onResponse` may resolve to `handled` ([Handled responses](http-adapter.md#handled-responses)); `shouldRefresh` says which 401s take part in `onUnauthorized` ([Which 401s take part](http-adapter.md#which-401s-take-part)). |
+| `headers`, `credentials`, `onUnauthorized`, `shouldRefresh`, `sessionKey`, `onResponse` | As in [`createHttpAdapter`](http-adapter.md), for the REST requests. `headers` gets the request it is asked for, with its method and operation ([The request `headers` gets](http-adapter.md#the-request-headers-gets)); its result is added before the token of `accessTokenFactory`, which wins over an `Authorization` of it. The `request` that `onUnauthorized`, `shouldRefresh` and `onResponse` get has the token of `accessTokenFactory` that went out. `onUnauthorized` and `onResponse` may resolve to `handled` ([Handled responses](http-adapter.md#handled-responses)); `shouldRefresh` says which 401s take part in `onUnauthorized` ([Which 401s take part](http-adapter.md#which-401s-take-part)), and `sessionKey` which session the page is in ([Requests of another session](http-adapter.md#requests-of-another-session)). |
 | `fetch` | The function that sends the REST requests in place of the global `fetch`, as in `createHttpAdapter`: for a test with prepared answers, or for a request that outlives the page ([A `fetch` of your own](http-adapter.md#a-fetch-of-your-own)). The hub connections do not use it. |
-| `adapter` | An [HTTP adapter of yours](http-adapter.md#writing-your-own-adapter) in place of the shipped one. The token is added to its requests; `headers`, `credentials`, `fetch`, `onUnauthorized`, `shouldRefresh` and `onResponse` are refused next to it with a `TypeError`, since they are the adapter's business. With it, `baseUrl` may be left out: `create<Backend>Client({ adapter })`. An adapter that renews the token itself is used without `accessTokenFactory`, or it repeats a request with the old token ([The shipped adapter as `adapter`](http-adapter.md#the-shipped-adapter-as-adapter)). |
+| `adapter` | An [HTTP adapter of yours](http-adapter.md#writing-your-own-adapter) in place of the shipped one. The token is added to its requests; `headers`, `credentials`, `fetch`, `onUnauthorized`, `shouldRefresh`, `sessionKey` and `onResponse` are refused next to it with a `TypeError`, since they are the adapter's business. With it, `baseUrl` may be left out: `create<Backend>Client({ adapter })`. An adapter that renews the token itself is used without `accessTokenFactory`, or it repeats a request with the old token ([The shipped adapter as `adapter`](http-adapter.md#the-shipped-adapter-as-adapter)). |
 | `hubs` | Per hub, by its name in `hubs`: `path`, `url`, `autoReconnect`, `configure`; see below. Only when the backend has hubs. |
 | `configureHubs` | Changes the builder of every hub's connection, after the hub's own `configure`: logging, the protocol, the transport. |
 
@@ -43,6 +43,7 @@ export interface SampleBackendClient {
         readonly restaurants: restClients.RestaurantsClientWithUrls;
         // … one per controller
     };
+    sessionChanged(): void;
     readonly hubs: {
         readonly orderTracking: SharedHub<hubClients.OrderTrackingHubClient>;
     };
@@ -52,6 +53,7 @@ export interface SampleBackendClient {
 
 - **`adapter`** is the HTTP adapter every REST client sends through, with the token; for a client you create yourself with `create<Controller>Client(client.adapter)`.
 - **`rest`** has one client per controller, by its name with a lower-case first letter. They are the clients of `rest-client.ts`, created once, and each operation has its [URL](#the-url-of-an-operation).
+- **`sessionChanged()`** says that another session begins. Call it where a user signs in and where one signs out: a request that was sent before is then not repeated after a 401 as the user who is signed in now ([When the session changes](../guides/authentication.md#when-the-session-changes)). It restarts no hub connection. Next to an `adapter` of yours it calls the one of that adapter, and throws a `TypeError` where it has none.
 - **`hubs`** has one connection per hub, created when the hub is first used and the same object for every later use. Nothing connects before `start()`.
 - **`stop()`** stops every hub connection the client has created. They can be started again.
 

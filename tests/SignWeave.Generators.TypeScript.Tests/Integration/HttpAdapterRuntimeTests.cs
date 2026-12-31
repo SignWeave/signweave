@@ -923,6 +923,245 @@ public sealed class HttpAdapterRuntimeTests
                 out["repeated"] = { seen, contexts };
             }
 
+            // #432: what a page knows of its session: the token that is current, and an id that is new at each sign-in.
+            type Page = { token: string | undefined; id: string | undefined };
+            type Options = Omit<Parameters<typeof createHttpAdapter>[0], "baseUrl">;
+            const bearer = (token: string | undefined): string => `Bearer ${token}`;
+            // The rule of the guide: a token that was replaced since the request was sent is no reason to renew.
+            const replacedMeanwhile = (page: Page, { request }: ResponseContext): boolean =>
+                page.token !== undefined && request.headers?.["Authorization"] !== bearer(page.token);
+
+            // #432: ann's write is answered with 401 after bob has signed in.
+            {
+                const late = async (options: (page: Page) => Partial<Options>, switched: (page: Page, adapter: ReturnType<typeof createHttpAdapter>) => void): Promise<unknown> => {
+                    const page: Page = { token: "ann-1", id: "ann" };
+                    const held = deferred<Response>();
+                    const seen: string[] = [];
+                    let hooked = 0;
+                    scenario((call) => (call.headers["Authorization"] === "Bearer ann-1" ? held.promise : new Response("ok")));
+                    const adapter = createHttpAdapter({
+                        baseUrl: "",
+                        headers: () => ({ Authorization: bearer(page.token) }),
+                        onUnauthorized: (context) => { hooked++; return replacedMeanwhile(page, context); },
+                        onResponse: ({ response, repeated }) => { seen.push(`${response.status} ${repeated ?? "-"}`); },
+                        ...options(page),
+                    });
+                    const write = adapter.request({ operation: op, method: "PATCH", path: "/notes/1", body: "ann's" });
+                    await tick();
+                    switched(page, adapter);
+                    held.resolve(denied());
+                    const response = await write;
+                    return { sent: calls.map((call) => call.headers["Authorization"]), hooked, status: response.status, text: await response.text(), seen, handled: isHandled(response) };
+                };
+                const signInAsBob = (page: Page): void => { page.token = "bob-1"; page.id = "bob"; };
+                out["lateWrite"] = {
+                    unsaid: await late(() => ({}), signInAsBob),
+                    said: await late(() => ({}), (page, adapter) => { signInAsBob(page); adapter.sessionChanged(); }),
+                    byKey: await late((page) => ({ sessionKey: () => page.id }), signInAsBob),
+                    // The key alone says that nothing has changed: a call of sessionChanged counts all the same.
+                    saidNextToKey: await late(() => ({ sessionKey: () => "same" }), (page, adapter) => { signInAsBob(page); adapter.sessionChanged(); }),
+                    // A renewal is no other session.
+                    renewed: await late((page) => ({ sessionKey: () => page.id }), (page) => { page.token = "ann-2"; }),
+                };
+            }
+
+            // #432: bob signs in while ann's session is being renewed. Her requests are not repeated, and his
+            // are renewed by a call of their own, whose place the end of hers does not take.
+            for (const [name, byKey] of [["renewalSaid", false], ["renewalByKey", true]] as const) {
+                const page: Page = { token: "ann-1", id: "ann" };
+                const valid = new Set<string>();
+                const renewals: Record<string, ReturnType<typeof deferred<string>>> = { "ann-1": deferred<string>(), "bob-1": deferred<string>(), "bob-2": deferred<string>() };
+                const hooked: string[] = [];
+                scenario((call) => (valid.has(call.headers["Authorization"] ?? "") ? new Response("ok") : denied()));
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => ({ Authorization: bearer(page.token) }),
+                    ...(byKey && { sessionKey: () => page.id }),
+                    onUnauthorized: async (context) => {
+                        const token = page.token ?? "";
+                        hooked.push(`${context.operation.action} ${token}`);
+                        const next = await renewals[token]!.promise;
+                        // Without a look at the store, on purpose: the answer must do no harm all the same.
+                        if (page.token === token) { page.token = next; valid.add(bearer(next)); }
+                        return true;
+                    },
+                });
+                const annes = [adapter.request(as(getMe)), adapter.request(as(op))];
+                await tick();
+                page.token = "bob-1";
+                page.id = "bob";
+                if (!byKey) adapter.sessionChanged();
+                const bobs = adapter.request(as(getMe));
+                await tick();
+                renewals["bob-1"]!.resolve("bob-2");
+                const bob = await bobs;
+                // Sent after bob's call has finished, and refused after ann's has as well: bob's next call.
+                valid.clear();
+                const next = adapter.request(as(getMe));
+                renewals["ann-1"]!.resolve("ann-2");
+                const ann = await Promise.all(annes);
+                await tick();
+                renewals["bob-2"]!.resolve("bob-3");
+                out[name] = {
+                    hooked,
+                    ann: await Promise.all(ann.map(async (response) => `${response.status} ${await response.text()}`)),
+                    bob: [bob.status, (await next).status],
+                    sent: calls.map((call) => `${call.url} ${call.headers["Authorization"]}`),
+                };
+            }
+
+            // #432: a hook that ends the session says so itself. Its outcome is still that of the
+            // requests of that session, the late ones included, and not that of the next session's.
+            {
+                const page: Page = { token: "ann-1", id: "ann" };
+                const held = deferred<Response>();
+                let hooked = 0;
+                scenario((call) => (call.url === "/getMe" ? held.promise : denied()));
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => ({ Authorization: bearer(page.token) }),
+                    onUnauthorized: () => { hooked++; page.token = undefined; adapter.sessionChanged(); return handled; },
+                });
+                const late = adapter.request(as(getMe));
+                const first = await adapter.request(as(op));
+                held.resolve(denied());
+                const second = await late;
+                const before = hooked;
+                const next = await adapter.request(as(op));
+                out["endedByHook"] = { first: `${first.status} ${isHandled(first)}`, late: `${second.status} ${isHandled(second)}`, before, next: `${next.status} ${isHandled(next)}`, hooked, calls: calls.length };
+            }
+
+            // #432: the calls of two sessions run at once, and end in the order in which they began. Of
+            // ann's requests one is refused before she signs out, one while her call still runs, and one
+            // after bob's call is over; of bob's, one starts his call and one is refused after hers has ended.
+            {
+                const page: Page = { token: "ann-1", id: "ann" };
+                const outcomes: Record<string, ReturnType<typeof deferred<boolean | "handled">>> = { "ann-1": deferred<boolean | "handled">(), "bob-1": deferred<boolean | "handled">() };
+                const held: Record<string, ReturnType<typeof deferred<Response>>> = { "/during": deferred<Response>(), "/after": deferred<Response>() };
+                const hooked: string[] = [];
+                scenario((call) => held[call.url]?.promise ?? (call.headers["Authorization"] === "Bearer bob-2" ? new Response("ok") : denied()));
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: () => ({ Authorization: bearer(page.token) }),
+                    onUnauthorized: () => { hooked.push(page.token ?? "-"); return outcomes[page.token ?? ""]!.promise; },
+                });
+                const send = (path: string): Promise<{ status: number }> => adapter.request({ operation: op, method: "GET", path });
+                const annes = ["/before", "/during", "/after"].map(send);
+                await tick();
+                page.token = "bob-1";
+                adapter.sessionChanged();
+                const bobs = [send("/first")];
+                await tick();
+                held["/during"]!.resolve(denied());
+                const waiting = await settled(annes[1]!);
+                outcomes["ann-1"]!.resolve("handled");
+                await tick();
+                bobs.push(send("/second"));
+                await tick();
+                page.token = "bob-2";
+                outcomes["bob-1"]!.resolve(true);
+                const bob = await Promise.all(bobs);
+                held["/after"]!.resolve(denied());
+                const ann = await Promise.all(annes);
+                const say = (response: { status: number }): string => `${response.status} ${isHandled(response)}`;
+                out["bothAtOnce"] = { hooked, waiting, ann: ann.map(say), bob: bob.map(say) };
+            }
+
+            // A request whose headers waited until a call was over was sent after it: its 401 starts a call of its own.
+            {
+                const gate = deferred<void>();
+                let hooked = 0;
+                scenario((call, index) => (index === 0 || call.url === "/list" ? denied() : new Response("ok")));
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: async ({ path }) => { if (path === "/list") await gate.promise; return {}; },
+                    onUnauthorized: () => ++hooked === 1,
+                });
+                const waits = adapter.request(as(op));
+                const first = await adapter.request(as(getMe));
+                gate.resolve();
+                out["sentAfterTheCall"] = { first: first.status, second: (await waits).status, hooked };
+            }
+
+            // #432: headers waits for a token, and the user signs out and in meanwhile.
+            {
+                const wait = async (heldAt: number): Promise<unknown> => {
+                    const seen: string[] = [];
+                    const page: Page = { token: "ann-1", id: "ann" };
+                    const gate = deferred<void>();
+                    let asked = 0;
+                    let hooked = 0;
+                    scenario((call) => (call.headers["Authorization"] === "Bearer ann-2" ? new Response("ok") : denied()));
+                    const adapter = createHttpAdapter({
+                        baseUrl: "",
+                        headers: async () => { if (++asked === heldAt) await gate.promise; return { Authorization: bearer(page.token) }; },
+                        onUnauthorized: () => { hooked++; if (page.token === "ann-1") page.token = "ann-2"; return true; },
+                        onResponse: ({ request, response, repeated }) => { seen.push(`${request.headers?.["Authorization"]} ${response.status} ${repeated ?? "-"}`); },
+                    });
+                    const request = adapter.request(as(getMe));
+                    await tick();
+                    page.token = "bob-1";
+                    adapter.sessionChanged();
+                    gate.resolve();
+                    const response = await request;
+                    return { status: response.status, text: await response.text(), asked, hooked, sent: calls.map((call) => call.headers["Authorization"]), seen };
+                };
+                out["headersWait"] = { first: await wait(1), second: await wait(2) };
+            }
+
+            // #432: a request that its caller has aborted fails with that, also when it would not have been repeated.
+            {
+                const gate = deferred<void>();
+                const controller = new AbortController();
+                let asked = 0;
+                let released = 0;
+                scenario(() => new Response(new ReadableStream({ cancel() { released++; } }), { status: 401 }));
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    headers: async () => { if (++asked === 2) await gate.promise; return {}; },
+                    onUnauthorized: () => true,
+                });
+                const request = adapter.request(as(getMe, controller.signal));
+                await tick();
+                controller.abort();
+                adapter.sessionChanged();
+                gate.resolve();
+                out["abortedBefore"] = { outcome: (await settled(request)).split(":")[0], asked, released, calls: calls.length };
+            }
+
+            // #432: when the key is asked, and which values are the same.
+            {
+                const order: string[] = [];
+                const same = async (before: string | number | null | undefined, after: string | number | null | undefined): Promise<boolean> => {
+                    let key = before;
+                    scenario((_call, index) => { key = after; return index === 0 ? denied() : new Response("ok"); });
+                    const adapter = createHttpAdapter({ baseUrl: "", sessionKey: () => key, onUnauthorized: () => true });
+                    return (await adapter.request(as(getMe))).status === 200;
+                };
+                const values = {
+                    text: await same("a", "a"), other: await same("a", "b"), number: await same(1, 1), next: await same(1, 2), kind: await same(1, "1"),
+                    nobody: await same(undefined, null), signedOut: await same("a", undefined), signedIn: await same(null, "a"), empty: await same("", undefined), zero: await same(0, null),
+                };
+                scenario((_call, index) => { order.push("fetch"); return index === 0 ? denied() : new Response("ok"); });
+                await createHttpAdapter({
+                    baseUrl: "",
+                    sessionKey: () => { order.push("key"); return 1; },
+                    headers: () => { order.push("headers"); return {}; },
+                    onUnauthorized: () => { order.push("hook"); return true; },
+                }).request(as(getMe));
+
+                // A key that throws fails its request: before it is sent, or at its 401, whose response is let go.
+                let broken = true;
+                let released = 0;
+                scenario(() => { broken = true; return new Response(new ReadableStream({ cancel() { released++; } }), { status: 401 }); });
+                const adapter = createHttpAdapter({ baseUrl: "", sessionKey: () => { if (broken) throw new RangeError("no store"); return 1; }, onUnauthorized: () => true });
+                const before = await adapter.request(as(getMe)).then(() => "sent", failure);
+                const unsent = calls.length;
+                broken = false;
+                const at401 = await adapter.request(as(getMe)).then(() => "sent", failure);
+                out["keys"] = { values, order, before, unsent, at401, released };
+            }
+
             console.log(JSON.stringify(out));
         }
 
@@ -1757,5 +1996,93 @@ public sealed class HttpAdapterRuntimeTests
             Strings(result.GetProperty("seen")));
         // onUnauthorized never sees it.
         Assert.Equal([false, false, false, false, false, false], result.GetProperty("contexts").EnumerateArray().Select(e => e.GetBoolean()));
+    }
+
+    [TypeScriptFact]
+    public void A_Request_Of_The_Session_Before_Is_Not_Repeated_As_The_User_Who_Is_Signed_In_Now()
+    {
+        // #432: the hook has the rule of the guide, which sends a request again when the token was replaced.
+        var result = Result("lateWrite");
+        const string Kept = """{"sent":["Bearer ann-1"],"hooked":0,"status":401,"text":"denied","seen":["401 -"],"handled":false}""";
+
+        Assert.Equal(Kept, result.GetProperty("said").GetRawText());
+        Assert.Equal(Kept, result.GetProperty("byKey").GetRawText());
+        Assert.Equal(Kept, result.GetProperty("saidNextToKey").GetRawText());
+        // Said nothing: the adapter cannot know, and ann's write is bob's, as it was before the option.
+        Assert.Equal(
+            """{"sent":["Bearer ann-1","Bearer bob-1"],"hooked":1,"status":200,"text":"ok","seen":["200 true"],"handled":false}""",
+            result.GetProperty("unsaid").GetRawText());
+    }
+
+    [TypeScriptFact]
+    public void A_Renewed_Token_Is_The_Same_Session()
+        => Assert.Equal(
+            """{"sent":["Bearer ann-1","Bearer ann-2"],"hooked":1,"status":200,"text":"ok","seen":["200 true"],"handled":false}""",
+            Result("lateWrite").GetProperty("renewed").GetRawText());
+
+    [TypeScriptTheory]
+    [InlineData("renewalSaid")]
+    [InlineData("renewalByKey")]
+    public void Two_Sessions_Share_No_Call_And_No_Outcome_Of_OnUnauthorized(string scenario)
+    {
+        // #432
+        var result = Result(scenario);
+
+        // One call for ann's two requests, one for each of bob's.
+        Assert.Equal(["getMe ann-1", "getMe bob-1", "getMe bob-2"], Strings(result.GetProperty("hooked")));
+        // The call of ann's resolved to true; her requests keep their 401, with its body.
+        Assert.Equal(["401 denied", "401 denied"], Strings(result.GetProperty("ann")));
+        Assert.Equal([200, 200], result.GetProperty("bob").EnumerateArray().Select(e => e.GetInt32()));
+        Assert.Equal(
+            ["/getMe Bearer ann-1", "/list Bearer ann-1", "/getMe Bearer bob-1", "/getMe Bearer bob-2", "/getMe Bearer bob-2", "/getMe Bearer bob-3"],
+            Strings(result.GetProperty("sent")));
+    }
+
+    [TypeScriptFact]
+    public void A_Hook_That_Ends_The_Session_Itself_Still_Marks_The_Late_401s_Of_That_Session()
+        // #432: the request of the next session starts a call of its own.
+        => Assert.Equal(
+            """{"first":"401 true","late":"401 true","before":1,"next":"401 true","hooked":2,"calls":3}""",
+            Result("endedByHook").GetRawText());
+
+    [TypeScriptFact]
+    public void A_Session_That_Begins_While_Headers_Waits_Is_Noticed_Too()
+    {
+        // #432: at the first request, which is sent and then counts for the session it was started in, and at the repetition, which is not sent.
+        var result = Result("headersWait");
+
+        Assert.Equal("""{"status":401,"text":"denied","asked":1,"hooked":0,"sent":["Bearer bob-1"],"seen":["Bearer bob-1 401 -"]}""", result.GetProperty("first").GetRawText());
+        Assert.Equal("""{"status":401,"text":"denied","asked":2,"hooked":1,"sent":["Bearer ann-1"],"seen":["Bearer ann-1 401 -"]}""", result.GetProperty("second").GetRawText());
+    }
+
+    [TypeScriptFact]
+    public void A_Request_Aborted_Before_A_Repetition_That_Does_Not_Take_Place_Fails_With_The_Abort()
+        => Assert.Equal("""{"outcome":"AbortError","asked":2,"released":1,"calls":1}""", Result("abortedBefore").GetRawText());
+
+    [TypeScriptFact]
+    public void The_Calls_Of_Two_Sessions_Run_At_Once_And_Each_Outcome_Is_That_Of_Its_Session()
+        // #432: ann's outcome marks all her 401s, whenever they arrive, and the end of her call leaves bob's running.
+        => Assert.Equal(
+            """{"hooked":["ann-1","bob-1"],"waiting":"pending","ann":["401 true","401 true","401 true"],"bob":["200 false","200 false"]}""",
+            Result("bothAtOnce").GetRawText());
+
+    [TypeScriptFact]
+    public void A_Request_Whose_Headers_Waited_Until_A_Call_Was_Over_Starts_A_New_One()
+        => Assert.Equal("""{"first":200,"second":401,"hooked":2}""", Result("sentAfterTheCall").GetRawText());
+
+    [TypeScriptFact]
+    public void The_Key_Is_Compared_By_Value_And_Asked_Before_The_Headers()
+    {
+        // #432
+        var result = Result("keys");
+
+        Assert.Equal(
+            """{"text":true,"other":false,"number":true,"next":false,"kind":false,"nobody":true,"signedOut":false,"signedIn":false,"empty":false,"zero":false}""",
+            result.GetProperty("values").GetRawText());
+        Assert.Equal(["key", "headers", "fetch", "key", "hook", "key", "headers", "key", "fetch"], Strings(result.GetProperty("order")));
+        Assert.Equal("RangeError: no store", result.GetProperty("before").GetString());
+        Assert.Equal(0, result.GetProperty("unsent").GetInt32());
+        Assert.Equal("RangeError: no store", result.GetProperty("at401").GetString());
+        Assert.Equal(1, result.GetProperty("released").GetInt32());
     }
 }

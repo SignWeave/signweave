@@ -62,14 +62,16 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
     });
     const session = createSessionClient(adapter);
 
-    return { notes: createNotesClient(adapter), session };
+    // sessionChanged: called where a user signs in and where one signs out.
+    return { notes: createNotesClient(adapter), session, sessionChanged: () => adapter.sessionChanged() };
 }
 ```
 
 - **One adapter for every client.** A request says which operation it belongs to, and `onUnauthorized` is not called for an anonymous one: a wrong password on `session.open` is the 401 arm of the result, and the 401 of `session.refresh` is its own, so renewing through the same client calls nothing from inside itself ([Anonymous operations](../reference/http-adapter.md#anonymous-operations)).
 - **Authorization without attributes that SignWeave cannot read** (a fallback policy built in a variable, a filter from a method: warning `SW2009`) counts as authorization of unknown content: the operations it guards are not anonymous, so `onUnauthorized` is called for their 401, and the sign-in still needs `[AllowAnonymous]`, as the server does. Set `responses.fallbackAuthorization` or `responses.controllerAuthorization` to say what it requires ([Authorization without an attribute](../reference/responses.md#authorization-without-an-attribute)).
 - **The context of the 401.** `onUnauthorized` gets the request as it was sent, the 401 and the operation. The example compares the token that went out with the current one: when another tab or another call has renewed the session meanwhile, it sends the request once more without renewing again.
-- **A renewal must not bring back a session that is gone.** The user can sign out, or sign in again, while the renewal is on its way. So the example looks at the store before it saves the answer: if the session it renewed is no longer there, the answer is dropped. Without that check the store would have a valid token again after the sign-out. After a new sign-in the request is sent once more with the new session, also a request that writes. Where another user can sign in without the page loading again, keep the user in the store as well and return `false` when it is another one.
+- **A renewal must not bring back a session that is gone.** The user can sign out, or sign in again, while the renewal is on its way. So the example looks at the store before it saves the answer: if the session it renewed is no longer there, the answer is dropped. Without that check the store would have a valid token again after the sign-out.
+- **A sign-in and a sign-out are told to the adapter,** with `sessionChanged()`. Otherwise a request of the user who was signed in before can be sent once more as the one who is signed in now ([When the session changes](#when-the-session-changes)).
 - **One renewal, however many requests failed.** Requests that are answered with 401 while `onUnauthorized` runs wait for that call. When it resolves to `true`, each of them is sent once more, with the headers asked again.
 - **`false` hands the 401 to the caller,** as the 401 arm of the result. Return it when the session is over. Throw only for what the caller should see as a failure.
 - **`handled` hands it on marked as handled:** `handled` is a constant of the entry point (and of `runtime/http-adapter.ts`), the string `"handled"`. The caller gets the same 401 arm, with `handled: true`, and `ok()` throws an `ApiError` for which `isHandled(error)` is `true`. Return it where the hook has ended the session and gone to the sign-in page itself, so that the pages show no error for it, also not for the late 401s of requests that were on their way: the outcome is theirs as well ([Handled responses](../reference/http-adapter.md#handled-responses)).
@@ -99,6 +101,60 @@ export function createNotebookClients(baseUrl: string, store: SessionStore, sess
     return { session: createSessionClient(adapter), notes: createNotesClient(adapter) };
 }
 ```
+
+### When the session changes
+
+A 401 can arrive late. Ann saves a note and signs out, and Bob signs in before the answer is there. The token of her request is not the current one any more, so the `onUnauthorized` above resolves to `true`, and her note is saved with Bob's token. The adapter cannot notice that by itself: a sign-in, a sign-out and a renewal are requests like any other, and a cookie it does not even see. So say it where it happens, with `sessionChanged()` of the client:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#session-changed -->
+```ts
+export async function openSession(client: NotebookClient, store: SessionStore, user: string, password: string): Promise<boolean> {
+    const session = await signIn(client.rest.session, user, password);
+    if (session === undefined) return false;
+    store.current = session;
+    client.sessionChanged();        // what was sent before is not repeated as this user
+    return true;
+}
+
+export function closeSession(client: NotebookClient, store: SessionStore): void {
+    store.current = undefined;
+    client.sessionChanged();
+}
+```
+
+- **A request belongs to the session it was sent in.** When its 401 arrives after `sessionChanged()`, it is not sent once more, and nothing is renewed for it: its caller gets the 401 arm. The arm has no `handled`, unless `onUnauthorized` has marked the 401s of that session already, so a page that is still open must not take it for the end of the session there is now. The requests of the new session have an `onUnauthorized` call of their own. All rules are in [Requests of another session](../reference/http-adapter.md#requests-of-another-session).
+- **In one step with the store.** Change the store and call `sessionChanged()` without an `await` between the two, as above. A request whose 401 arrives in between could still be sent once more as the new user.
+- **Not after a renewal.** The session is the same one with a new token. With a call there, no request would be sent once more after it.
+- **Not for a sign-in that continues the session.** Where `onUnauthorized` asks for the password in a dialog and the same user signs in again, the requests that wait are to be sent once more. Call it there only when it was another user.
+- **With a cookie session,** the browser has the new cookie as soon as the answer to the sign-in arrives, before your code runs. Call `sessionChanged()` before you send the sign-in as well: the requests of the user before then belong to an older session, whenever their 401 arrives. And let a renewal that is still running finish before you send the sign-in: if its answer came later, its cookie would replace the one of the new session.
+- **An adapter of `createHttpAdapter`** has `sessionChanged()` itself, for clients without the entry point.
+- **Without the call** the adapter takes everything it sends for one session. That is right where the page loads again at every sign-in and sign-out, and no other tab shares the session.
+
+**Other tabs** do not notice the call. All tabs of a browser share a cookie, and a token in `localStorage` too. When another user signs in in one tab, a page that is still open in another tab would send a request of its own user once more as the new one. Give the session an id that every tab can read, for instance next to the token, and pass it as `sessionKey`. Several clients that share one session are covered in the same way:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#session-key -->
+```ts
+/** A session that several clients or tabs share. Its id is new at each sign-in, and a renewal keeps it. */
+export interface SharedSessionStore extends SessionStore {
+    id?: string | undefined;        // e.g. crypto.randomUUID(), set at the sign-in, before the token
+}
+
+export function createSharingClient(baseUrl: string, store: SharedSessionStore, renew: () => Promise<boolean>): NotebookClient {
+    return createNotebookClient({
+        baseUrl,
+        accessTokenFactory: () => store.current?.accessToken,
+        onUnauthorized: ({ request }) =>
+            // Renewed since this request was sent: send it once more.
+            store.current && request.headers?.["Authorization"] !== `Bearer ${store.current.accessToken}` ? true : renew(),
+        sessionKey: () => store.id,         // in place of sessionChanged()
+    });
+}
+```
+
+- **The same value for as long as the session is the same,** also after a renewal. So neither the token nor a function that makes a new id each time: every request would then have a session of its own, and none would be sent once more.
+- **A new value at each sign-in,** and none after a sign-out. The user's id works too. It does not tell two sessions of one user apart, so a request from before a sign-out is sent once more after the same user has signed in again. In return, a dialog in which the same user signs in again needs no special care.
+- **Written before the token,** where the store writes the two one after the other: another tab can read between them. With a cookie session, write a new id before you send the sign-in, and another one when it has succeeded, for the same reason as above.
+- **It is never sent.** The adapter only compares it: the value there was when a request was started with the one there is when its 401 arrives and before it is sent once more.
 
 ### Which 401s renew the session
 
@@ -139,19 +195,22 @@ export function createRenewingClient(baseUrl: string, store: SessionStore, sessi
         return store.current !== undefined && sent !== authorization();
     }
 
-    // One renewal at a time, whoever asks for it: the refresh token can be used once.
-    let renewing: Promise<boolean> | undefined;
+    // One renewal at a time for a session, whoever asks for it: the refresh token can be used once.
+    const renewals = new Map<string | undefined, Promise<boolean>>();
     function renew(): Promise<boolean> {
-        renewing ??= (async () => {
-            const before = authorization();
+        const before = authorization();
+        const running = renewals.get(before);
+        if (running !== undefined) return running;
+        const renewal = (async () => {
             const renewed = store.current && (await client.rest.session.refresh({ refreshToken: store.current.refreshToken }));
             // Signed out, or in again, while it was on its way: the answer is about a session that is gone.
             if (authorization() !== before) return store.current !== undefined;
             if (!renewed || renewed.unexpected || renewed.status !== 200) return false;
             store.current = renewed.body;
             return true;
-        })().finally(() => { renewing = undefined; });
-        return renewing;
+        })().finally(() => renewals.delete(before));
+        renewals.set(before, renewal);
+        return renewal;
     }
 
     // onResponse runs for each response: only the first one finds a session to end.
@@ -183,7 +242,7 @@ export function createRenewingClient(baseUrl: string, store: SessionStore, sessi
 ```
 
 - **`false` leaves the 401 to the caller, at once.** The request does not wait for a renewal that runs, takes no part in its outcome and is not repeated. The other requests renew the session as before. All rules are in [Which 401s take part](../reference/http-adapter.md#which-401s-take-part).
-- **One function renews.** `signedInUser` renews the session itself, outside the one call of `onUnauthorized`. Both call `renew`, which hands out the renewal that is running, so a refresh token that can be used once is not spent twice. Before that, both compare the token that went out with the current one: a 401 can arrive after another request has renewed the session, and then the request only has to be sent again. A second renewal would be needless, and where the backend ends the old access token at a refresh, it would end the one the other requests have just been repeated with.
+- **One function renews.** `signedInUser` renews the session itself, outside the one call of `onUnauthorized`. Both call `renew`, which hands out the renewal that is running for the same token, so a refresh token that can be used once is not spent twice, and another user who signs in meanwhile does not wait for it. Before that, both compare the token that went out with the current one: a 401 can arrive after another request has renewed the session, and then the request only has to be sent again. A second renewal would be needless, and where the backend ends the old access token at a refresh, it would end the one the other requests have just been repeated with.
 - **While nobody is signed in,** requests go out without a token, and `onUnauthorized` returns `false` for their 401: the caller gets the 401 arm. `handled` would say that something has dealt with it, and the page would show nothing.
 - **`repeated` in `onResponse`** says that the request was sent again after `onUnauthorized` had resolved to `true`. A 401 with it means that renewing did not help. `onUnauthorized` is not called a second time for a request, so this is the place to end such a session.
 - **`endSession` guards itself.** `onResponse` runs once per response, so several requests that are refused after one renewal call it several times. The first one ends the session. The others find none, and are marked as handled as well.
@@ -220,8 +279,9 @@ export function createClient(baseUrl: string, store: SessionStore): NotebookClie
 
 - `accessTokenFactory` returns the token, or `null`, `undefined` or `""` for none. A REST request gets it as `Authorization: Bearer …` unless it has an `Authorization` header of its own (a header parameter); it wins over one from `headers`.
 - A hub connection asks for it whenever it connects: at `start()`, at `restart()` and when it reconnects by itself. A connection that is up keeps the token it connected with, so after signing in again call `client.hubs.<hub>.restart()` ([Subscribe to a hub](hubs.md#typescript)).
+- Call `client.sessionChanged()` where another session begins, at a sign-in and a sign-out, or give the options a `sessionKey` ([When the session changes](#when-the-session-changes)). A hub connection is not restarted by it.
 - `onUnauthorized` is that of `createHttpAdapter`, with the same context: its `request` has the token of `accessTokenFactory` that went out. It is not called for an anonymous operation, so the renewal goes through `client.rest.session` of the very client it renews.
-- With an `adapter` of your own in the options, the token is added to its requests the same way; `headers`, `credentials`, `fetch`, `onUnauthorized`, `shouldRefresh` and `onResponse` are then the adapter's business and are refused next to it. Such an adapter gets each request's `operation` and may decide on it. An adapter that renews the token itself, one of `createHttpAdapter` with `onUnauthorized` included, sends the token itself as well, without `accessTokenFactory`: otherwise it repeats the request with the old token ([The shipped adapter as `adapter`](../reference/http-adapter.md#the-shipped-adapter-as-adapter)).
+- With an `adapter` of your own in the options, the token is added to its requests the same way; `headers`, `credentials`, `fetch`, `onUnauthorized`, `shouldRefresh`, `sessionKey` and `onResponse` are then the adapter's business and are refused next to it. Such an adapter gets each request's `operation` and may decide on it. An adapter that renews the token itself, one of `createHttpAdapter` with `onUnauthorized` included, sends the token itself as well, without `accessTokenFactory`: otherwise it repeats the request with the old token ([The shipped adapter as `adapter`](../reference/http-adapter.md#the-shipped-adapter-as-adapter)).
 
 In Vue and React the application provides this client once, and the composables and hooks take the token from it. The `auth-vue` sample reads it from its store, signs in through the same client (`useAuthClient()` in its login page, which shows the 401 arm of a wrong password) and ends the session in `onUnauthorized`:
 
@@ -449,7 +509,7 @@ export async function whoAmI(client: NotebookClient, page: PageSession): Promise
 - **The flag is the page's own.** Set it from the answer of "who am I", and after a sign-in. A page cannot read an `HttpOnly` cookie.
 - **Only a 401 means "not signed in".** Another answer, a 500 or a network error, says nothing about the session: leave the flag as it is, and show the error.
 - **Where `onUnauthorized` renews the session,** its answer is shared with the other requests on their way. Leave "who am I" out with `shouldRefresh` then, as in [Which 401s renew the session](#which-401s-renew-the-session).
-- **The hook decides when the 401 arrives,** not when the request was sent. Its context is the request as it went out, with the headers that were sent, the 401 and the operation; of the flag at the time of sending it knows nothing. A 401 of a request sent before the hook's last call finished takes that call's outcome, and the hook is not called again ([The context of a 401](../reference/http-adapter.md#the-context-of-a-401)): two requests sent in a session whose first 401 ends it are both handled. A request sent in a session that the page itself has ended meanwhile calls the hook, which finds no session: the caller gets the 401 arm. A "who am I" sent before a sign-in whose 401 arrives after it finds the flag set, and ends the new session. With a token, the token that went out is in those headers, and the [example above](#typescript-vue-react) compares it with the current one.
+- **The hook decides when the 401 arrives,** not when the request was sent. Its context is the request as it went out, with the headers that were sent, the 401 and the operation; of the flag at the time of sending it knows nothing. A 401 of a request sent before the hook's last call finished takes that call's outcome, and the hook is not called again ([The context of a 401](../reference/http-adapter.md#the-context-of-a-401)): two requests sent in a session whose first 401 ends it are both handled. A request sent in a session that the page itself has ended meanwhile calls the hook, which finds no session: the caller gets the 401 arm. A "who am I" sent before a sign-in whose 401 arrives after it finds the flag set, and ends the new session, unless the sign-in calls [`sessionChanged()`](#when-the-session-changes): the hook is not called then for the 401 of a request that was sent before. With a token, the token that went out is in those headers, and the [example above](#typescript-vue-react) compares it with the current one.
 
 ### The hubs under the rule
 
