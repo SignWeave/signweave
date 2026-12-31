@@ -12,6 +12,7 @@ import { createHttpAdapter } from "./generated/runtime/http-client";
 import { NoteColor, type Note, type Session } from "./generated/schema";
 import { watchNotes } from "./hub";
 import { ApiError, handled, isHandled, ok, type HttpAdapter } from "./generated/runtime/http-adapter";
+import { accountAfterRenewal, createLeavingClient, discardOnLeave } from "./own-fetch";
 import { createLibraryAdapter, reportingRefusals, sendingTheToken, type HttpLibrary } from "./own-adapter";
 import { renameLantern } from "./problems";
 import { yellowNotes } from "./query";
@@ -139,6 +140,40 @@ async function main(): Promise<void> {
         const { notes: tabNotes } = createAuthenticatedClients(backendUrl, shared);
         expect((await tabNotes.list({})).status === 200, "a request after another tab renewed the session");
         expect(urls.slice(start).map((url) => url.slice(backendUrl.length)).join(" ") === "/notes /notes", "no renewal of its own");
+    }
+
+    // #402: a fetch of the client's own. In a test, the prepared answers of this client only.
+    {
+        const start = urls.length;
+        const renewed = await accountAfterRenewal();
+        expect(renewed.account.user === "ann", `own fetch, in a test: ${renewed.account.user}`);
+        expect(renewed.sent.join() === "GET /account Bearer expired,GET /account Bearer renewed", `own fetch, what was sent: ${renewed.sent.join()}`);
+        expect(urls.length === start, "own fetch: the global fetch is not called");
+    }
+    // While the page goes away: a request with keepalive, started by the event.
+    {
+        const store: SessionStore = { current: await signIn(sessions, "ann", "secret") };
+        const leaving = createLeavingClient(backendUrl, store);
+        const editor = createNotesClient(createHttpAdapter({ baseUrl: backendUrl, headers: () => ({ Authorization: `Bearer ${store.current?.accessToken}` }) }));
+        const empty = await addNote(editor, "Untitled");
+        expect(!Array.isArray(empty), "keepalive: the note of the editor");
+        const passing = globalThis.fetch;
+        const alive: string[] = [];
+        globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+            alive.push(`${init?.method} ${String(input).slice(backendUrl.length)} ${init?.keepalive}`);
+            return passing(input, init);
+        }) as typeof fetch;
+        const page = new EventTarget();
+        discardOnLeave(leaving, page, empty.id);
+        page.dispatchEvent(new Event("pagehide"));
+        for (let i = 0; i < 400 && alive.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+        globalThis.fetch = passing;
+        let left = await findNote(editor, empty.id);
+        for (let i = 0; i < 400 && left !== undefined; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            left = await findNote(editor, empty.id);
+        }
+        expect(alive.join() === `DELETE /notes/${empty.id} true` && left === undefined, `keepalive: ${alive.join()}`);
     }
 
     // Files.

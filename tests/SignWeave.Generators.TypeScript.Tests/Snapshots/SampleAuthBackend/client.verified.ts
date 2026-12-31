@@ -47,6 +47,12 @@ export interface SampleAuthBackendClientOptions {
     /** Whether the REST requests send cookies, as fetch has it. */
     credentials?: HttpAdapterOptions["credentials"];
     /**
+     * What sends the REST requests in place of the global fetch, as createHttpAdapter has it: a
+     * test's prepared answers, or fetch with keepalive. The hubs do not use it: SignalR has an HTTP
+     * client of its own.
+     */
+    fetch?: HttpAdapterOptions["fetch"];
+    /**
      * Called when a REST response is 401, as createHttpAdapter has it: true sends the request once
      * more, handled ("handled") hands the 401 on marked as handled (isHandled). Not called for an anonymous
      * operation; its context's request has the token that went out.
@@ -60,10 +66,12 @@ export interface SampleAuthBackendClientOptions {
     onResponse?: HttpAdapterOptions["onResponse"];
     /**
      * An HTTP adapter of yours, in place of the one SignWeave ships. It brings its own base URL,
-     * headers, credentials and handling of responses (onUnauthorized, onResponse; it marks a
+     * headers, credentials, fetch and handling of responses (onUnauthorized, onResponse; it marks a
      * response with markHandled itself), so those options are refused next to it, and baseUrl
      * may be left out; the token of accessTokenFactory is still added to every request without an
-     * Authorization header.
+     * Authorization header. It is then a header of the request, which wins over the adapter's
+     * own: an adapter that renews the token and repeats the request repeats it with the old
+     * one. Give such an adapter the token in its headers, and leave accessTokenFactory out.
      */
     adapter?: HttpAdapter;
     /** The settings of each hub's connection, by the hub's name in hubs. */
@@ -143,7 +151,7 @@ export interface SampleAuthBackendClient {
 }
 
 /**
- * What a hook of the shipped adapter (onUnauthorized, onResponse) is refused with next to an adapter of yours,
+ * What a function of the shipped adapter (fetch, onUnauthorized, onResponse) is refused with next to an adapter of yours,
  * which sets it itself: a member no function has. Not never: TypeScript takes the return type of
  * a hook such as () => "handled" from the first overload it tries, and keeps "handled" for the
  * other overload only where this one asks for the hook's own type too.
@@ -156,12 +164,13 @@ export type SetByYourAdapter = { readonly "set by an adapter of yours": never };
  * per application (and on a server one per request): nothing is shared between two clients.
  */
 export function createSampleAuthBackendClient(
-    options: Omit<SampleAuthBackendClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "onUnauthorized" | "onResponse">
+    options: Omit<SampleAuthBackendClientOptions, "baseUrl" | "adapter" | "headers" | "credentials" | "fetch" | "onUnauthorized" | "onResponse">
         & {
             baseUrl?: string;
             adapter: HttpAdapter;
             headers?: never;
             credentials?: never;
+            fetch?: HttpAdapterOptions["fetch"] & SetByYourAdapter;
             onUnauthorized?: HttpAdapterOptions["onUnauthorized"] & SetByYourAdapter;
             onResponse?: HttpAdapterOptions["onResponse"] & SetByYourAdapter;
         },
@@ -206,7 +215,7 @@ export function createSampleAuthBackendClient(options: Omit<SampleAuthBackendCli
 function restAdapter(options: Omit<SampleAuthBackendClientOptions, "baseUrl"> & { baseUrl?: string }): HttpAdapter {
     const token = options.accessTokenFactory;
     if (options.adapter !== undefined) {
-        for (const key of ["headers", "credentials", "onUnauthorized", "onResponse"] as const) {
+        for (const key of ["headers", "credentials", "fetch", "onUnauthorized", "onResponse"] as const) {
             if (options[key] !== undefined)
                 throw new TypeError(`${key} applies to the HTTP adapter SignWeave ships; an adapter of yours (adapter) sets it itself.`);
         }
@@ -242,6 +251,7 @@ function restAdapter(options: Omit<SampleAuthBackendClientOptions, "baseUrl"> & 
         };
     }
     if (options.credentials !== undefined) shipped.credentials = options.credentials;
+    if (options.fetch !== undefined) shipped.fetch = options.fetch;
     if (options.onUnauthorized !== undefined) shipped.onUnauthorized = options.onUnauthorized;
     if (options.onResponse !== undefined) shipped.onResponse = options.onResponse;
     return createHttpAdapter(shipped);

@@ -46,6 +46,15 @@ export interface HttpAdapterOptions {
     /** Whether cookies are sent, as fetch has it. */
     credentials?: RequestCredentials;
     /**
+     * What sends the requests in place of the global fetch, for this adapter only: a test's
+     * prepared answers, or fetch with a member of its init that has no option here (keepalive).
+     * It gets the URL and the init the global fetch would get, for every request, a repeated one
+     * too, and is called as a plain function, so a platform's own fetch can be passed as it is.
+     * Without it the global fetch is looked up at each request, so one that is replaced later
+     * counts. A hub connection does not use it: SignalR has an HTTP client of its own.
+     */
+    fetch?: (url: string, init: RequestInit) => Promise<Response>;
+    /**
      * Called when a response is 401, except for an anonymous operation (operation.anonymous),
      * whose 401 is the caller's as it is. Resolve to true to send the request once more (with
      * fresh headers), to false to hand the 401 to the caller, to handled ("handled") to hand it on marked
@@ -91,6 +100,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
     if (/[?#]/.test(options.baseUrl))
         throw new TypeError(`The baseUrl "${options.baseUrl}" has a query or a fragment; a request's path and query are appended to it.`);
     const baseUrl = options.baseUrl.replace(/\/+$/, "");
+    const ownFetch = options.fetch;
     const onUnauthorized = options.onUnauthorized;
     const onResponse = options.onResponse;
 
@@ -137,8 +147,11 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
         if (input.body !== undefined) init.body = input.body;
         if (options.credentials !== undefined) init.credentials = options.credentials;
         if (input.signal !== undefined) init.signal = input.signal;
+        const target = url(input.path, input.query);
         const sentAfter = finished;
-        return { response: await fetch(url(input.path, input.query), init), sentAfter, headers };
+        // Not options.fetch(…): a platform's fetch refuses a this that is not its own ("Illegal invocation").
+        const response = await (ownFetch === undefined ? fetch(target, init) : ownFetch(target, init));
+        return { response, sentAfter, headers };
     }
 
     /** The URL a request goes to, and what the url of a generated operation gives: the baseUrl, the path and the query. */

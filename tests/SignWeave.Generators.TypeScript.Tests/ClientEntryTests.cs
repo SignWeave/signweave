@@ -131,6 +131,8 @@ public sealed class ClientEntryTests
                 void createShopClient({});
                 // @ts-expect-error headers are the shipped adapter's, which needs baseUrl
                 void createShopClient({ adapter, headers: () => ({}) });
+                // @ts-expect-error so is fetch
+                void createShopClient({ adapter, fetch: async () => new Response() });
                 // @ts-expect-error so is onUnauthorized
                 void createShopClient({ adapter, onUnauthorized: () => false });
                 // @ts-expect-error so is onResponse
@@ -279,5 +281,51 @@ public sealed class ClientEntryTests
                 .Select(f => (f.RelativePath, f.Contents))
                 .Append(("types.ts", Types)),
             """{ "noUnusedParameters": false }""");
+    }
+
+    /// <summary>
+    /// #402: the option fetch is what the adapter calls, <c>(url: string, init: RequestInit) =&gt;
+    /// Promise&lt;Response&gt;</c>: the platform's own fits, and so does a mock that takes a string,
+    /// which is no <c>typeof fetch</c>. The forms without a parameter keep the type of their
+    /// result through the two overloads of the entry point.
+    /// </summary>
+    [TypeScriptTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_Ways_To_Write_Fetch_Type_Check(bool exactOptionalPropertyTypes)
+    {
+        const string Types = """
+            import { createShopClient, type ShopClientOptions } from "./client";
+            import { createHttpAdapter, type HttpAdapterOptions } from "./runtime/http-client";
+
+            const mock = async (url: string, init: RequestInit): Promise<Response> => new Response(`${init.method} ${url}`);
+            // @ts-expect-error why the option is not typeof fetch: a mock that takes a string is none
+            export const notTheGlobal: typeof fetch = mock;
+            export const option: HttpAdapterOptions["fetch"] = mock;
+            export const forwarded: ShopClientOptions["fetch"] = option;
+
+            export function ways(): void {
+                void createHttpAdapter({ baseUrl: "", fetch });
+                void createHttpAdapter({ baseUrl: "", fetch: mock });
+                void createHttpAdapter({ baseUrl: "", fetch: (url, init) => fetch(url, { ...init, keepalive: true }) });
+                // @ts-expect-error a promise of a Response
+                void createHttpAdapter({ baseUrl: "", fetch: () => new Response() });
+
+                // Through the overloads of the entry point.
+                void createShopClient({ baseUrl: "", fetch });
+                void createShopClient({ baseUrl: "", fetch: mock });
+                void createShopClient({ baseUrl: "", fetch: (url, init) => fetch(url, { ...init, keepalive: true }) });
+                void createShopClient({ baseUrl: "", fetch: async () => new Response() });
+                void createShopClient({ baseUrl: "", fetch: () => new Promise((resolve) => setTimeout(() => resolve(new Response()), 5)) });
+                // @ts-expect-error a promise of a Response
+                void createShopClient({ baseUrl: "", fetch: async () => "ok" });
+            }
+
+            """;
+        TypeScriptCheck.AssertTypeChecks(
+            TypeScriptGenerator.Generate(Model("Shop", [Resource("Orders")], []), new GeneratorOptions { GeneratorVersion = "0.1.0-test" })
+                .Select(f => (f.RelativePath, f.Contents))
+                .Append(("types.ts", Types)),
+            $$"""{ "noUnusedParameters": false, "exactOptionalPropertyTypes": {{(exactOptionalPropertyTypes ? "true" : "false")}} }""");
     }
 }

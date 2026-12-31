@@ -38,6 +38,7 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
 | `baseUrl` | Stands in front of every path: `https://api.example.com`, `/backend`, or `""` for the page's own origin. A trailing `/` is ignored. A base URL with a query or a fragment is refused with a `TypeError` when the adapter is created. |
 | `headers` | A function that returns the headers for a request, or a promise of them. It is called for **every** request, and again for a repeated one, so it reads the token that is current. A header whose value is `undefined` is not sent, so `token ? { Authorization: … } : {}` and `{ Authorization: token && … }` both work. A header the client sets itself (`Content-Type` of a JSON body, the header of a `[FromHeader]` parameter) wins over one of the same name, whatever the case of the two names. It gets [the request it is called for](#the-request-headers-gets) as its argument; a function without the parameter works as well. |
 | `credentials` | Passed to `fetch`: `"include"` sends cookies to another origin. |
+| `fetch` | The function that sends this adapter's requests in place of the global `fetch`, for example in a test ([A `fetch` of your own](#a-fetch-of-your-own)). Without it, the global `fetch` is looked up at each request. |
 | `onUnauthorized` | Called when a response is 401, except for an [anonymous operation](#anonymous-operations). It gets [the context of the 401](#the-context-of-a-401). Resolve to `true` to send the request once more, to `false` to hand the 401 to the caller, to `handled` to hand it on [marked as handled](#handled-responses). A function without parameters works as well. |
 | `onResponse` | Called for every response, after `onUnauthorized` and its repetition ([Every response](#every-response)). Resolve to `handled` to hand it on [marked as handled](#handled-responses), to nothing to hand it on as it is. |
 
@@ -168,6 +169,72 @@ export function createReloadingClient(baseUrl: string, store: SessionStore, relo
 - **Not for the hubs:** SignalR's negotiation does not go through the adapter. A refused connection is the rejection of `start()`.
 - **Next to an adapter of yours** it is refused, like `onUnauthorized`: such an adapter marks a response with `markHandled` itself.
 
+## A `fetch` of your own
+
+The shipped adapter calls the global `fetch`. The option `fetch` puts another function in its place, for the requests of one client only; `headers`, `credentials`, `onUnauthorized` and `onResponse` work as before. A test runs the client with its hooks against prepared answers that way:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/own-fetch.ts#fetch-test -->
+```ts
+/** For a test: the client with its hooks against prepared answers, without a server and without a global mock. */
+export async function accountAfterRenewal() {
+    const sent: string[] = [];
+    let token = "expired";
+    const client = createNotebookClient({
+        baseUrl: "",
+        accessTokenFactory: () => token,
+        onUnauthorized: () => {
+            token = "renewed";
+            return true;
+        },
+        // Called for every REST request of this client, the repeated one too.
+        fetch: async (url: string, init: RequestInit) => {
+            const authorization = new Headers(init.headers).get("Authorization");
+            sent.push(`${init.method} ${url} ${authorization}`);
+            return authorization === "Bearer renewed" ? Response.json({ user: "ann" }) : new Response(null, { status: 401 });
+        },
+    });
+    const account = await ok(client.rest.account.get());    // { user: "ann" }
+    return { account, sent };                               // ["GET /account Bearer expired", "GET /account Bearer renewed"]
+}
+```
+
+- **What the function gets:** the URL that would be requested, as a string, and the `init` the global `fetch` would get: `method` and `headers`, and `body`, `credentials` and `signal` where the request has them. Its type is `(url: string, init: RequestInit) => Promise<Response>`. That is what the adapter passes, and narrower than `typeof fetch`: a function that takes a string only fits, and so does the platform's own `fetch`.
+- **When it is called:** for every request of the client, a request that is repeated after a 401, an upload and a download included. Another client is not affected.
+- **What it throws** fails the request, as what `fetch` throws does. To make a call abortable, pass `init.signal` on or react to it: the adapter does not end a call of the function by itself.
+- **It is called as a plain function,** without a `this`, so `fetch: window.fetch` works. A method that needs its object is wrapped: `fetch: (url, init) => http.fetch(url, init)`.
+- **Without the option,** a global `fetch` that is replaced after the client was created (a mock, an instrumentation) is the one that is called.
+- **Not for the hubs:** a hub connection sends its negotiation with SignalR's own HTTP client, which SignalR lets you replace with `httpClient` in the options of `withUrl`.
+- **Next to an adapter of yours** it is refused, like the other options of the shipped adapter.
+
+### A request that outlives the page
+
+A browser may cancel the requests of a page that goes away. A request that has to arrive all the same, for instance one that releases a lock while an editor closes, needs `keepalive: true` in the `init` of `fetch`. Create a client of its own for such requests:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/own-fetch.ts#fetch-keepalive -->
+```ts
+/** A client of its own for what a page sends while it goes away: the browser finishes it without the page. */
+export function createLeavingClient(baseUrl: string, store: SessionStore): NotebookClient {
+    return createNotebookClient({
+        baseUrl,
+        // From memory: a token that has to be fetched first comes too late.
+        accessTokenFactory: () => store.current?.accessToken,
+        fetch: (url, init) => fetch(url, { ...init, keepalive: true }),
+        // No onUnauthorized: a page that is gone renews nothing and repeats nothing.
+    });
+}
+
+/** Deletes the note an editor left empty when its page goes away; page is window. */
+export function discardOnLeave(leaving: NotebookClient, page: EventTarget, id: number): void {
+    page.addEventListener("pagehide", () => {
+        leaving.rest.notes.delete(id).catch(() => undefined);   // nobody is left to look at the answer
+    });
+}
+```
+
+- **What the request needs has to be there already.** `headers` and `accessTokenFactory` are asked for this request as for every other. While the page unloads they may be `async`, but they must not wait for the network: the answer comes too late, and the request is never sent.
+- **It is not repeated.** When a 401 arrives, the page that would renew the session and send the request again is gone. That is why this client has no `onUnauthorized`. Its caller does not see the answer either.
+- **The body is small:** a browser refuses the request when the bodies of all requests with `keepalive` that are on their way have more than 64 KiB together. `fetch` then rejects with a `TypeError`.
+
 ## Aborting a request
 
 Every generated REST method takes `options` as its last parameter:
@@ -213,7 +280,7 @@ export function createNotebookClients(baseUrl: string, store: SessionStore, sess
 
 ## Writing your own adapter
 
-For another HTTP library, or for what the shipped adapter does not do (retries, logging, a request timeout), implement the interface from `runtime/http-adapter.ts`. Nothing imports `runtime/http-client.ts` unless you do.
+For another HTTP library, or for what the shipped adapter does not do (retries, logging, a request timeout), implement the interface from `runtime/http-adapter.ts`. Nothing imports `runtime/http-client.ts` unless you do. Where only the call of `fetch` has to be another one, the option [`fetch`](#a-fetch-of-your-own) of the shipped adapter is enough.
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/own-adapter.ts#own-adapter -->
 ```ts
@@ -341,3 +408,10 @@ export function reportingRefusals(inner: HttpAdapter, report: (code: string) => 
 - **Clone only where you read.** A `fetch` response and its clone share one stream, and what one of them has read and the other not yet is buffered; a wrapper that clones a file download it never reads keeps that file in memory.
 
 **One adapter for every client:** the entry point `create<Backend>Client` creates the shipped adapter once from its options (or takes yours as `adapter`) and adds the token of `accessTokenFactory` to each request ([The TypeScript entry point](typescript-client.md)).
+
+## The shipped adapter as `adapter`
+
+The `adapter` of the entry point can be one that `createHttpAdapter` made. Do not give the entry point an `accessTokenFactory` next to an adapter that renews the token itself. The entry point puts the token into the request before the adapter gets it, and [a header of the request wins](#the-typescript-http-adapter) over one of the adapter's `headers`. When `onUnauthorized` of the adapter renews the token and resolves to `true`, the request is therefore sent again with the **old** token, and the caller gets the second 401. Do one of these instead:
+
+- **Give the options to the entry point itself,** without `adapter`: `baseUrl`, `accessTokenFactory`, `onUnauthorized` and the others, `fetch` included. The token is then asked for again when the request is repeated.
+- **Leave `accessTokenFactory` out** and let the adapter send the token, in its `headers`, which it asks again for the repetition. A hub then gets its token through its own options: `configure: (builder) => builder.withUrl(url, { accessTokenFactory })`, with the hub's whole URL.

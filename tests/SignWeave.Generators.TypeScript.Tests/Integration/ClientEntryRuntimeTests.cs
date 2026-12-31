@@ -130,6 +130,101 @@ public sealed class ClientEntryRuntimeTests
     }
 
     /// <summary>
+    /// #402: fetch goes to the shipped adapter, for the REST requests with the token and the
+    /// headers, and not to the hubs, whose HTTP is SignalR's. Next to an adapter of one's own it
+    /// is refused, as the other options of the shipped adapter are.
+    /// </summary>
+    [TypeScriptFact]
+    public async Task Fetch_Sends_The_Rest_Requests_And_Not_The_Hubs_And_Is_Refused_Next_To_An_Own_Adapter()
+    {
+        var lines = await RunAsync("""
+            const sent: string[] = [];
+            // As the browser's own fetch: it refuses to be called as a method of another object.
+            const own = function (this: unknown, target: string, init: RequestInit): Promise<Response> {
+                if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+                const headers = init.headers as Record<string, string>;
+                sent.push(`${init.method} ${target.slice(url.length)} ${headers["Authorization"]} ${headers["X-Trace"]}`);
+                return fetch(target, init);
+            };
+            const client = createBackendClient({
+                baseUrl: url,
+                accessTokenFactory: () => "ann",
+                headers: () => ({ "X-Trace": "t1" }),
+                configureHubs: quiet,
+                fetch: own,
+            });
+            print("me", await client.rest.me.get(), sent.join(","));
+            await client.hubs.secure.start();
+            print("hub", await client.hubs.secure.client.who(), sent.length);
+            await client.stop();
+
+            const adapter: HttpAdapter = createHttpAdapter({ baseUrl: url });
+            print("refused", message(() => createBackendClient({ baseUrl: url, adapter, fetch: own } as never)));
+            """);
+
+        Assert.Equal(
+            [
+                """me {"status":200,"body":"ann"} GET /me Bearer ann t1""",
+                "hub ann 1",
+                "refused TypeError: fetch applies to the HTTP adapter SignWeave ships; an adapter of yours (adapter) sets it itself.",
+            ],
+            lines);
+    }
+
+    /// <summary>
+    /// #402: what the documentation warns of. Next to an adapter, the entry point puts the token
+    /// into the request's own headers, which win over those of the adapter. A shipped adapter
+    /// passed as adapter that renews the token therefore repeats the request with the old one.
+    /// The options at the entry point itself, or the token in the adapter's headers without
+    /// accessTokenFactory, repeat it with the new one; a hub then gets its token through configure.
+    /// </summary>
+    [TypeScriptFact]
+    public async Task A_Shipped_Adapter_Next_To_AccessTokenFactory_Repeats_A_Request_With_The_Old_Token()
+    {
+        var lines = await RunAsync("""
+            let token = "old";
+            let sent: string[] = [];
+            const start = (): void => { token = "old"; sent = []; };
+            const answer = async (_: string, init: RequestInit): Promise<Response> => {
+                const authorization = (init.headers as Record<string, string>)["Authorization"] ?? "none";
+                sent.push(authorization);
+                return authorization === "Bearer new" ? Response.json("ann") : new Response(null, { status: 401 });
+            };
+            const renew = (): boolean => { token = "new"; return true; };
+            const renewing = createHttpAdapter({ baseUrl: "", fetch: answer, headers: () => ({ Authorization: `Bearer ${token}` }), onUnauthorized: renew });
+
+            start();
+            const trap = createBackendClient({ adapter: renewing, accessTokenFactory: () => token });
+            print("adapter and accessTokenFactory", await trap.rest.me.get(), sent.join(","));
+
+            start();
+            const options = createBackendClient({ baseUrl: "", fetch: answer, accessTokenFactory: () => token, onUnauthorized: renew });
+            print("the options themselves", await options.rest.me.get(), sent.join(","));
+
+            start();
+            const alone = createBackendClient({
+                baseUrl: url,
+                adapter: renewing,
+                configureHubs: quiet,
+                hubs: { secure: { configure: builder => { builder.withUrl(`${url}/live/secure`, { accessTokenFactory: () => token }); } } },
+            });
+            print("the token in the adapter's headers", await alone.rest.me.get(), sent.join(","));
+            await alone.hubs.secure.start();
+            print("its hub", await alone.hubs.secure.client.who());
+            await alone.stop();
+            """);
+
+        Assert.Equal(
+            [
+                """adapter and accessTokenFactory {"status":401} Bearer old,Bearer old""",
+                """the options themselves {"status":200,"body":"ann"} Bearer old,Bearer new""",
+                """the token in the adapter's headers {"status":200,"body":"ann"} Bearer old,Bearer new""",
+                "its hub new",
+            ],
+            lines);
+    }
+
+    /// <summary>
     /// #360: next to an adapter of one's own, baseUrl may be left out. The REST requests go through
     /// the adapter and its url; a hub without baseUrl needs its url, and its start says so where it
     /// has none. A caller without types that leaves out both gets a message that names them.

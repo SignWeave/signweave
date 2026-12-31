@@ -657,6 +657,80 @@ public sealed class HttpAdapterRuntimeTests
                 out["onResponseArm"] = { arm, plain, okBody: await ok(notes.list()) };
             }
 
+            // #402: the option fetch sends every request of its own client, the repeated one too, and nobody else's.
+            {
+                scenario();
+                const plain: string[] = [];
+                // As the browser's own fetch: it refuses to be called as a method of another object.
+                const platform = (sent: string[], respond: (authorization: string | undefined) => Response) =>
+                    function (this: unknown, url: string, init: RequestInit): Promise<Response> {
+                        if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+                        const authorization = (init.headers as Record<string, string>)["Authorization"];
+                        sent.push(`${init.method} ${url} ${authorization}`);
+                        return Promise.resolve(respond(authorization));
+                    };
+                const first: string[] = [];
+                const second: string[] = [];
+                let token = "old";
+                const one = createHttpAdapter({
+                    baseUrl: "/one",
+                    headers: () => ({ Authorization: `Bearer ${token}` }),
+                    onUnauthorized: () => { token = "new"; return true; },
+                    fetch: platform(first, (authorization) => (authorization === "Bearer new" ? new Response("one") : denied())),
+                });
+                const two = createHttpAdapter({ baseUrl: "/two", fetch: platform(second, () => new Response("two")) });
+                const texts = [
+                    await (await one.request({ operation: op, method: "GET", path: "/a" })).text(),
+                    await (await two.request({ operation: op, method: "GET", path: "/a" })).text(),
+                    await (await createHttpAdapter({ baseUrl: "/three" }).request({ operation: op, method: "GET", path: "/a" })).text(),
+                ];
+                plain.push(...calls.map((call) => `${call.method} ${call.url}`));
+                const offline = createHttpAdapter({ baseUrl: "", fetch: () => Promise.reject(new TypeError("offline")) });
+                const failed = await offline.request({ operation: op, method: "GET", path: "/a" }).then(() => "sent", failure);
+                out["ownFetch"] = { first, second, global: plain, texts, failed };
+            }
+
+            // #402: what a generated method sends reaches it: the JSON body and its content type, the headers, credentials and the signal.
+            {
+                scenario();
+                const seen: RequestInit[] = [];
+                const adapter = createHttpAdapter({
+                    baseUrl: "https://api.example.test",
+                    credentials: "include",
+                    headers: () => ({ Authorization: "Bearer t" }),
+                    fetch: async (_url, init) => { seen.push(init); return new Response("[]", { headers: { "Content-Type": "application/json" } }); },
+                });
+                const controller = new AbortController();
+                await createNotesClient(adapter).add({ Title: "Milk" }, { signal: controller.signal });
+                const form = new FormData();
+                form.append("file", "x");
+                await adapter.request({ operation: op, method: "POST", path: "/form", body: form });
+                out["ownFetchInit"] = {
+                    method: seen[0]?.method,
+                    body: seen[0]?.body,
+                    headers: seen[0]?.headers,
+                    credentials: seen[0]?.credentials,
+                    sameSignal: seen[0]?.signal === controller.signal,
+                    sameForm: seen[1]?.body === form,
+                    formHeaders: seen[1]?.headers,
+                    noSignal: "signal" in (seen[1] ?? {}),
+                    global: calls.length,
+                };
+            }
+
+            // #402: without the option, the global fetch of the moment of the request.
+            {
+                scenario();
+                const adapter = createHttpAdapter({ baseUrl: "" });
+                await adapter.request({ operation: op, method: "GET", path: "/before" });
+                const replaced = globalThis.fetch;
+                const later: string[] = [];
+                globalThis.fetch = (async (url: string | URL | Request) => { later.push(String(url)); return new Response("later"); }) as typeof fetch;
+                const text = await (await adapter.request({ operation: op, method: "GET", path: "/after" })).text();
+                globalThis.fetch = replaced;
+                out["globalFetch"] = { before: calls.map((call) => call.url), later, text };
+            }
+
             console.log(JSON.stringify(out));
         }
 
@@ -688,7 +762,10 @@ public sealed class HttpAdapterRuntimeTests
             public sealed class NotesController : ControllerBase
             {
                 [HttpGet] public ActionResult<string[]> List() => default!;
+                [HttpPost] public ActionResult<string[]> Add([FromBody] NewNote note) => default!;
             }
+
+            public sealed record NewNote(string Title);
             """);
         var model = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
         {
@@ -1327,5 +1404,47 @@ public sealed class HttpAdapterRuntimeTests
         Assert.Equal("""{"status":200,"body":["a"],"handled":true}""", result.GetProperty("arm").GetRawText());
         Assert.Equal("""{"status":200,"body":["a"]}""", result.GetProperty("plain").GetRawText());
         Assert.Equal("""["a"]""", result.GetProperty("okBody").GetRawText());
+    }
+
+    [TypeScriptFact]
+    public void The_Option_Fetch_Sends_The_Requests_Of_Its_Own_Client_The_Repeated_One_Included()
+    {
+        // #402
+        var result = Result("ownFetch");
+
+        Assert.Equal(["GET /one/a Bearer old", "GET /one/a Bearer new"], Strings(result.GetProperty("first")));
+        Assert.Equal(["GET /two/a undefined"], Strings(result.GetProperty("second")));
+        // The client without the option, and it alone, uses the global one.
+        Assert.Equal(["GET /three/a"], Strings(result.GetProperty("global")));
+        Assert.Equal(["one", "two", "ok"], Strings(result.GetProperty("texts")));
+        Assert.Equal("TypeError: offline", result.GetProperty("failed").GetString());
+    }
+
+    [TypeScriptFact]
+    public void The_Option_Fetch_Gets_What_A_Generated_Method_Sends()
+    {
+        // #402
+        var result = Result("ownFetchInit");
+
+        Assert.Equal("POST", result.GetProperty("method").GetString());
+        Assert.Equal("""{"Title":"Milk"}""", result.GetProperty("body").GetString());
+        Assert.Equal("""{"Authorization":"Bearer t","Content-Type":"application/json"}""", result.GetProperty("headers").GetRawText());
+        Assert.Equal("include", result.GetProperty("credentials").GetString());
+        Assert.True(result.GetProperty("sameSignal").GetBoolean());
+        Assert.True(result.GetProperty("sameForm").GetBoolean());
+        Assert.Equal("""{"Authorization":"Bearer t"}""", result.GetProperty("formHeaders").GetRawText());
+        Assert.False(result.GetProperty("noSignal").GetBoolean());
+        Assert.Equal(0, result.GetProperty("global").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void Without_The_Option_The_Global_Fetch_Is_Looked_Up_At_Each_Request()
+    {
+        // #402: a global replaced after the adapter was created (a mock, an instrumentation) counts.
+        var result = Result("globalFetch");
+
+        Assert.Equal(["/before"], Strings(result.GetProperty("before")));
+        Assert.Equal(["/after"], Strings(result.GetProperty("later")));
+        Assert.Equal("later", result.GetProperty("text").GetString());
     }
 }

@@ -71,6 +71,7 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
 - **`false` hands the 401 to the caller,** as the 401 arm of the result. Return it when the session is over. Throw only for what the caller should see as a failure.
 - **`handled` hands it on marked as handled:** `handled` is a constant of the entry point (and of `runtime/http-adapter.ts`), the string `"handled"`. The caller gets the same 401 arm, with `handled: true`, and `ok()` throws an `ApiError` for which `isHandled(error)` is `true`. Return it where the hook has ended the session and gone to the sign-in page itself, so that the pages show no error for it, also not for the late 401s of requests that were on their way: the outcome is theirs as well ([Handled responses](../reference/http-adapter.md#handled-responses)).
 - **A request is repeated at most once.**
+- **To test it without a server,** give the client prepared answers with the option `fetch`: an expired token, its renewal and the repeated request in one test ([A `fetch` of your own](../reference/http-adapter.md#a-fetch-of-your-own)).
 
 Where nothing can be renewed, `onUnauthorized` ends the session and marks the 401 as handled, and the code that signed in still sees a wrong password as its 401 arm:
 
@@ -124,7 +125,7 @@ export function createClient(baseUrl: string, store: SessionStore): NotebookClie
 - `accessTokenFactory` returns the token, or `null`, `undefined` or `""` for none. A REST request gets it as `Authorization: Bearer …` unless it has an `Authorization` header of its own (a header parameter); it wins over one from `headers`.
 - A hub connection asks for it whenever it connects: at `start()`, at `restart()` and when it reconnects by itself. A connection that is up keeps the token it connected with, so after signing in again call `client.hubs.<hub>.restart()` ([Subscribe to a hub](hubs.md#typescript)).
 - `onUnauthorized` is that of `createHttpAdapter`, with the same context: its `request` has the token of `accessTokenFactory` that went out. It is not called for an anonymous operation, so the renewal goes through `client.rest.session` of the very client it renews.
-- With an `adapter` of your own in the options, the token is added to its requests the same way; `headers`, `credentials` and `onUnauthorized` are then the adapter's business and are refused next to it. Such an adapter gets each request's `operation` and may decide on it.
+- With an `adapter` of your own in the options, the token is added to its requests the same way; `headers`, `credentials`, `fetch`, `onUnauthorized` and `onResponse` are then the adapter's business and are refused next to it. Such an adapter gets each request's `operation` and may decide on it. An adapter that renews the token itself, one of `createHttpAdapter` with `onUnauthorized` included, sends the token itself as well, without `accessTokenFactory`: otherwise it repeats the request with the old token ([The shipped adapter as `adapter`](../reference/http-adapter.md#the-shipped-adapter-as-adapter)).
 
 In Vue and React the application provides this client once, and the composables and hooks take the token from it. The `auth-vue` sample reads it from its store, signs in through the same client (`useAuthClient()` in its login page, which shows the 401 arm of a wrong password) and ends the session in `onUnauthorized`:
 

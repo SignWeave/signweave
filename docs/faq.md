@@ -97,7 +97,11 @@ In TypeScript every generated REST method takes the options of the call as its l
 
 ### Can I use my own HTTP library, such as axios?
 
-Yes. The TypeScript clients send through an `HttpAdapter`, an interface with one method, and nothing imports the shipped adapter unless you do. Implement it on your library and pass it to `create<Controller>Client`. Three things matter: a status that is not 2xx has to come back as a response, not as an exception; the response has to report its real `Content-Type`; and a `FormData` body has to go out without a `Content-Type` of yours. See [Writing your own adapter](reference/http-adapter.md#writing-your-own-adapter), which has an example for a library that is not `fetch`.
+Yes. The TypeScript clients send through an `HttpAdapter`, an interface with one method, and nothing imports the shipped adapter unless you do. Implement it on your library and pass it to `create<Controller>Client`. Three things matter: a status that is not 2xx has to come back as a response, not as an exception; the response has to report its real `Content-Type`; and a `FormData` body has to go out without a `Content-Type` of yours. See [Writing your own adapter](reference/http-adapter.md#writing-your-own-adapter), which has an example for a library that is not `fetch`. A function that is called like `fetch` needs no adapter: pass it as the option `fetch` of the entry point or of `createHttpAdapter`.
+
+### How do I test code that calls the client, without a server?
+
+In TypeScript, give the client prepared answers with the option `fetch`: `create<Backend>Client({ baseUrl: "", fetch: async (url, init) => Response.json(…) })`. The client builds the request, runs `headers`, `onUnauthorized` and `onResponse` and reads the answer as it does against a server, and the global `fetch` stays as it is. See [A `fetch` of your own](reference/http-adapter.md#a-fetch-of-your-own); to replace a single method instead, see [Spies and mocks](reference/typescript-client.md#spies-and-mocks). In .NET, `HttpMessageHandler` in the options of the façade takes a handler that answers.
 
 ### How do I send a header that an action reads with `[FromHeader]`?
 
