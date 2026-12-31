@@ -196,7 +196,7 @@ public sealed class SampleBackendExtractionTests
         var result = ExtractSampleBackend();
         var recordNames = result.Model.Types.OfType<RecordType>().Select(r => r.Name).ToHashSet();
 
-        // The SampleBackend's wire DTOs from docs/superpowers/specs/2026-04-18-samplebackend-domain-design.md §3.1:
+        // The records the SampleBackend puts on the wire, over REST or only over the hub.
         var expected = new[]
         {
             "Address", "Page", "MenuItem", "RestaurantSummary", "RestaurantDetails",
