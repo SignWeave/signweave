@@ -36,7 +36,7 @@ export function handledArm<R extends AnyApiResponse>(response: HttpResponse, arm
 
 ### 2. `onUnauthorized` may resolve to `"handled"`, written `handled`
 
-As `false` (no repetition), and the 401 is marked. The outcome is shared as before: every 401 of a request that was sent before the call finished is marked, the late 401s of a page that ended its session included. `"handled"` is tested before the test for `true`, which the string would pass. The context of the call gets a name, `ResponseContext` of `runtime/http-client.ts` (`{ request, response, operation }`), the same shape as before.
+As `false` (no repetition), and the 401 is marked. The outcome is shared as before: every 401 of a request that was sent before the call finished is marked, the late 401s of a page that ended its session included. `"handled"` is tested before the test for `true`, which the string would pass. The context of the call gets a name, `ResponseContext` of `runtime/http-client.ts` (`{ request, response, operation }`), the same shape as before. (Note: `onResponse` also gets `repeated` in it since #401, ADR 0034, addendum of 2026-12-31.)
 
 The value is the string `"handled"`. The runtime and the entry points export a constant of that type, `export const handled = "handled" as const;`, and the documentation, the samples and the examples write `return handled;`: it works in every form of a hook, sync and async, as its only result and as one of several, through `createHttpAdapter` and through both overloads of the entry point. The string works as well, except in one form (the second limit below). Two limits of TypeScript come with a string result:
 

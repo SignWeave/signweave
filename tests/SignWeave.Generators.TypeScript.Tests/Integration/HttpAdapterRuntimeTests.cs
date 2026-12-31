@@ -15,7 +15,7 @@ namespace SignWeave.Generators.TypeScript.Tests.Integration;
 public sealed class HttpAdapterRuntimeTests
 {
     private const string Script = """
-        import { createHttpAdapter } from "./runtime/http-client";
+        import { createHttpAdapter, type ResponseContext } from "./runtime/http-client";
         import { createFilesClient, createNotesClient } from "./rest-client";
         import { ApiError, handled, isHandled, markHandled, ok, type HttpRequest } from "./runtime/http-adapter";
 
@@ -729,6 +729,198 @@ public sealed class HttpAdapterRuntimeTests
                 const text = await (await adapter.request({ operation: op, method: "GET", path: "/after" })).text();
                 globalThis.fetch = replaced;
                 out["globalFetch"] = { before: calls.map((call) => call.url), later, text };
+            }
+
+            // #401: both operations require authorization. getMe may renew the session; logoutAll deals with its 401 itself.
+            const getMe = { controller: "session", action: "getMe", anonymous: false };
+            const logoutAll = { controller: "session", action: "logoutAll", anonymous: false };
+            const takesPart = ({ operation }: ResponseContext): boolean => operation.action !== "logoutAll";
+            const eligible = { shouldRefresh: takesPart };
+            const as = (operation: typeof getMe, signal?: AbortSignal): HttpRequest => ({ operation, method: "POST", path: `/${operation.action}`, ...(signal && { signal }) });
+            const sentTo = (path: string): number => calls.filter((call) => call.url === path).length;
+            const settled = (request: Promise<{ status: number }>): Promise<string> => Promise.race([request.then((r) => `status ${r.status}`, failure), tick().then(() => "pending")]);
+
+            // Two requests on their way, each answered with 401 when the scenario says so. Without the
+            // option, the hook's decision by operation is that of both; with it, each has its own.
+            {
+                const run = async (first: typeof getMe, second: typeof getMe, options: (hooked: string[]) => Partial<Parameters<typeof createHttpAdapter>[0]>) => {
+                    let alive = false;
+                    const held: Record<string, ReturnType<typeof deferred<Response>>> = { "/getMe": deferred<Response>(), "/logoutAll": deferred<Response>() };
+                    const answered = new Set<string>();
+                    scenario((call) => {
+                        // The first answer to each is the 401 that is held; a repetition gets what the session allows.
+                        if (!answered.has(call.url)) { answered.add(call.url); return held[call.url]!.promise; }
+                        return alive ? new Response("ok") : denied();
+                    });
+                    const hooked: string[] = [];
+                    const adapter = createHttpAdapter({ baseUrl: "", ...options(hooked) });
+                    const requests = [adapter.request(as(first)), adapter.request(as(second))];
+                    await tick();
+                    alive = true;
+                    held[`/${first.action}`]!.resolve(denied());
+                    const firstStatus = (await requests[0]!).status;
+                    held[`/${second.action}`]!.resolve(denied());
+                    const secondStatus = (await requests[1]!).status;
+                    return { hooked: hooked.join(), getMe: sentTo("/getMe"), logoutAll: sentTo("/logoutAll"), statuses: [firstStatus, secondStatus] };
+                };
+                const inTheHook = (hooked: string[]) => ({ onUnauthorized: ({ operation }: ResponseContext) => { hooked.push(operation.action); return operation.action !== "logoutAll"; } });
+                const inTheOption = (hooked: string[]) => ({ ...eligible, onUnauthorized: ({ operation }: ResponseContext) => { hooked.push(operation.action); return true; } });
+                out["byOperation"] = {
+                    hookGetMeFirst: await run(getMe, logoutAll, inTheHook),
+                    hookLogoutAllFirst: await run(logoutAll, getMe, inTheHook),
+                    getMeFirst: await run(getMe, logoutAll, inTheOption),
+                    logoutAllFirst: await run(logoutAll, getMe, inTheOption),
+                };
+            }
+
+            // An excluded 401 while a call runs: handed on at once. Two eligible requests share that call.
+            {
+                let alive = false;
+                let renewed = 0;
+                const renewal = deferred<boolean>();
+                scenario((call) => (alive && call.url !== "/logoutAll" ? new Response("ok") : denied()));
+                const seen: string[] = [];
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    ...eligible,
+                    onUnauthorized: async () => { renewed++; const again = await renewal.promise; alive = true; return again; },
+                    onResponse: ({ response, operation }) => { seen.push(`${operation.action} ${response.status}`); },
+                });
+                const me = adapter.request(as(getMe));
+                const list = adapter.request(as(op));
+                await tick();
+                const excluded = adapter.request(as(logoutAll));
+                const whileRunning = [await settled(me), await settled(list), await settled(excluded)];
+                renewal.resolve(true);
+                const text = await (await excluded).text();
+                out["excludedWhileRunning"] = {
+                    whileRunning, text, renewed,
+                    statuses: [(await me).status, (await list).status],
+                    sent: [sentTo("/getMe"), sentTo("/list"), sentTo("/logoutAll")],
+                    seen,
+                };
+            }
+
+            // Late 401s: the call that marked its 401s is over. An eligible one takes its outcome, an
+            // excluded one does not, and does not change it for the next eligible one.
+            {
+                let hooked = 0;
+                const held: Record<string, ReturnType<typeof deferred<Response>>> = { "/logoutAll": deferred<Response>(), "/getMe": deferred<Response>() };
+                scenario((call) => held[call.url]?.promise ?? denied());
+                const adapter = createHttpAdapter({ baseUrl: "", ...eligible, onUnauthorized: () => { hooked++; return handled; } });
+                const lateExcluded = adapter.request(as(logoutAll));
+                const lateEligible = adapter.request(as(getMe));
+                await tick();
+                const first = await adapter.request(as(op));
+                held["/logoutAll"]!.resolve(denied());
+                const excluded = await lateExcluded;
+                held["/getMe"]!.resolve(denied());
+                const taken = await lateEligible;
+                out["lateBoth"] = {
+                    hooked, calls: calls.length,
+                    first: `${first.status} ${isHandled(first)}`, excluded: `${excluded.status} ${isHandled(excluded)}`, eligible: `${taken.status} ${isHandled(taken)}`,
+                };
+            }
+
+            // When the option is asked: for the first 401 of an operation that is not anonymous, and only where onUnauthorized is set.
+            {
+                const asked: string[] = [];
+                const ask = {
+                    shouldRefresh: (context: ResponseContext): boolean => {
+                        asked.push(`${context.operation.action} ${context.response.status} ${context.request.headers?.["Authorization"]} ${"repeated" in context}`);
+                        return true;
+                    },
+                };
+                const headers = { headers: () => ({ Authorization: "Bearer t" }) };
+                scenario((call) => new Response(null, { status: call.url === "/forbidden" ? 403 : 401 }));
+                const adapter = createHttpAdapter({ baseUrl: "", ...headers, ...ask, onUnauthorized: () => true });
+                const twice = await adapter.request(as(getMe));
+                await adapter.request({ operation: { controller: "session", action: "open", anonymous: true }, method: "POST", path: "/open" });
+                await adapter.request({ operation: { controller: "notes", action: "forbidden", anonymous: false }, method: "GET", path: "/forbidden" });
+                const withHook = asked.length;
+                await createHttpAdapter({ baseUrl: "", ...headers, ...ask }).request(as(getMe));
+                out["asked"] = { asked, withHook, status: twice.status, sent: sentTo("/getMe") };
+            }
+
+            // A predicate that throws fails its own request only, and lets go of its response.
+            {
+                let alive = false;
+                let hooked = 0;
+                let released = 0;
+                const renewal = deferred<boolean>();
+                scenario((call) => {
+                    if (call.url === "/logoutAll") return new Response(new ReadableStream({ cancel() { released++; } }), { status: 401 });
+                    return alive ? new Response("ok") : denied();
+                });
+                const adapter = createHttpAdapter({
+                    baseUrl: "",
+                    shouldRefresh: ({ operation }) => { if (operation.action === "logoutAll") throw new RangeError("which one?"); return true; },
+                    onUnauthorized: async () => { hooked++; const again = await renewal.promise; alive = true; return again; },
+                });
+                const before = await adapter.request(as(logoutAll)).then(() => "sent", failure);
+                const me = adapter.request(as(getMe));
+                await tick();
+                const during = await adapter.request(as(logoutAll)).then(() => "sent", failure);
+                renewal.resolve(true);
+                out["predicateThrows"] = { before, during, released, hooked, me: (await me).status, sent: [sentTo("/getMe"), sentTo("/logoutAll")] };
+            }
+
+            // A hook that throws fails the eligible request, not the excluded one, neither at the time nor late.
+            {
+                const late = deferred<Response>();
+                let sentAll = 0;
+                scenario((call) => (call.url === "/logoutAll" && ++sentAll === 1 ? late.promise : denied()));
+                const adapter = createHttpAdapter({ baseUrl: "", ...eligible, onUnauthorized: () => { throw new Error("no session"); } });
+                const waiting = adapter.request(as(logoutAll));
+                await tick();
+                const me = await adapter.request(as(getMe)).then(() => "sent", failure);
+                late.resolve(denied());
+                out["hookThrows"] = { me, late: (await waiting).status, next: (await adapter.request(as(logoutAll))).status };
+            }
+
+            // An abort ends the wait of an eligible request as before. An excluded one waits for nothing: it has its answer.
+            {
+                const hanging = deferred<boolean>();
+                const controller = new AbortController();
+                scenario(() => denied());
+                const adapter = createHttpAdapter({ baseUrl: "", ...eligible, onUnauthorized: () => hanging.promise });
+                const me = adapter.request(as(getMe, controller.signal));
+                await tick();
+                const excluded = await settled(adapter.request(as(logoutAll, controller.signal)));
+                controller.abort();
+                const aborted = await settled(me);
+                hanging.resolve(true);
+                await tick();
+                out["excludedAbort"] = { excluded, aborted, calls: calls.length };
+            }
+
+            // repeated: only where the response answers a request that was sent again; the hook before never sees it.
+            {
+                const seen: string[] = [];
+                const contexts: boolean[] = [];
+                const run = async (name: string, answers: number[], operation: typeof getMe, options: Partial<Parameters<typeof createHttpAdapter>[0]>): Promise<void> => {
+                    scenario((_call, index) => (answers[index] === 0 ? Promise.reject(new TypeError("offline")) : new Response(null, { status: answers[index]! })));
+                    const adapter = createHttpAdapter({
+                        baseUrl: "",
+                        ...options,
+                        onResponse: (context) => { seen.push(`${name}: ${context.response.status} ${"repeated" in context ? context.repeated : "-"}`); },
+                    });
+                    const result = await adapter.request(as(operation)).then((r) => String(r.status), failure);
+                    if (calls.length !== answers.length || result !== String(answers.at(-1))) seen.push(`${name}: ${result} after ${calls.length}`);
+                };
+                const hook = (outcome: boolean | "handled") => ({ onUnauthorized: (context: ResponseContext) => { contexts.push("repeated" in context); return outcome; } });
+                await run("a success", [200], getMe, hook(true));
+                await run("without a hook", [401], getMe, {});
+                await run("anonymous", [401], { ...getMe, anonymous: true }, hook(true));
+                await run("excluded", [401], logoutAll, { ...eligible, ...hook(true) });
+                await run("false", [401], getMe, hook(false));
+                await run("handled", [401], getMe, hook("handled"));
+                await run("repeated, 200", [401, 200], getMe, hook(true));
+                await run("repeated, 401", [401, 401], getMe, { ...eligible, ...hook(true) });
+                await run("repeated, 409", [401, 409], getMe, hook(true));
+                // The second request fails: there is no response to call onResponse for.
+                await run("repeated, no answer", [401, 0], getMe, hook(true));
+                out["repeated"] = { seen, contexts };
             }
 
             console.log(JSON.stringify(out));
@@ -1446,5 +1638,124 @@ public sealed class HttpAdapterRuntimeTests
         Assert.Equal(["/before"], Strings(result.GetProperty("before")));
         Assert.Equal(["/after"], Strings(result.GetProperty("later")));
         Assert.Equal("later", result.GetProperty("text").GetString());
+    }
+
+    [TypeScriptFact]
+    public void A_Decision_By_Operation_In_OnUnauthorized_Is_That_Of_Every_Request_On_Its_Way()
+    {
+        // #401: what the documentation warns of. The hook is called for the first 401 only.
+        var result = Result("byOperation");
+
+        Assert.Equal("""{"hooked":"getMe","getMe":2,"logoutAll":2,"statuses":[200,200]}""", result.GetProperty("hookGetMeFirst").GetRawText());
+        Assert.Equal("""{"hooked":"logoutAll","getMe":1,"logoutAll":1,"statuses":[401,401]}""", result.GetProperty("hookLogoutAllFirst").GetRawText());
+    }
+
+    [TypeScriptFact]
+    public void An_Excluded_Request_Is_Sent_Once_And_An_Eligible_One_Is_Repeated_Whichever_401_Comes_First()
+    {
+        // #401: the excluded 401 that comes second is a late one, too: the call it takes no outcome of is over.
+        var result = Result("byOperation");
+
+        Assert.Equal("""{"hooked":"getMe","getMe":2,"logoutAll":1,"statuses":[200,401]}""", result.GetProperty("getMeFirst").GetRawText());
+        Assert.Equal("""{"hooked":"getMe","getMe":2,"logoutAll":1,"statuses":[401,200]}""", result.GetProperty("logoutAllFirst").GetRawText());
+    }
+
+    [TypeScriptFact]
+    public void An_Excluded_401_Does_Not_Wait_For_The_Call_That_Runs_Which_The_Eligible_Requests_Share()
+    {
+        // #401
+        var result = Result("excludedWhileRunning");
+
+        Assert.Equal(["pending", "pending", "status 401"], Strings(result.GetProperty("whileRunning")));
+        Assert.Equal("denied", result.GetProperty("text").GetString());
+        Assert.Equal(1, result.GetProperty("renewed").GetInt32());
+        Assert.Equal([200, 200], result.GetProperty("statuses").EnumerateArray().Select(e => e.GetInt32()));
+        Assert.Equal([2, 2, 1], result.GetProperty("sent").EnumerateArray().Select(e => e.GetInt32()));
+        // onResponse sees the excluded 401 before the call is over.
+        Assert.Equal(["logoutAll 401", "getMe 200", "list 200"], Strings(result.GetProperty("seen")));
+    }
+
+    [TypeScriptFact]
+    public void A_Late_Eligible_401_Takes_The_Outcome_Of_The_Last_Call_And_A_Late_Excluded_One_Does_Not()
+    {
+        // #401
+        var result = Result("lateBoth");
+
+        Assert.Equal(1, result.GetProperty("hooked").GetInt32());
+        Assert.Equal(3, result.GetProperty("calls").GetInt32());
+        Assert.Equal("401 true", result.GetProperty("first").GetString());
+        Assert.Equal("401 false", result.GetProperty("excluded").GetString());
+        Assert.Equal("401 true", result.GetProperty("eligible").GetString());
+    }
+
+    [TypeScriptFact]
+    public void The_Predicate_Is_Asked_For_The_First_401_Of_An_Operation_That_Is_Not_Anonymous_Next_To_A_Hook()
+    {
+        // #401: not for the second 401, an anonymous operation or a 403, and not without onUnauthorized.
+        // It gets the context the hook gets: the token that went out, and no repeated.
+        var result = Result("asked");
+
+        Assert.Equal(["getMe 401 Bearer t false"], Strings(result.GetProperty("asked")));
+        Assert.Equal(1, result.GetProperty("withHook").GetInt32());
+        Assert.Equal(401, result.GetProperty("status").GetInt32());
+        // Two for the request that was repeated, one for the client without a hook.
+        Assert.Equal(3, result.GetProperty("sent").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void A_Predicate_That_Throws_Fails_Its_Own_Request_Only()
+    {
+        // #401
+        var result = Result("predicateThrows");
+
+        Assert.Equal("RangeError: which one?", result.GetProperty("before").GetString());
+        Assert.Equal("RangeError: which one?", result.GetProperty("during").GetString());
+        // Its response is let go, as for a hook that throws.
+        Assert.Equal(2, result.GetProperty("released").GetInt32());
+        // The other request: one call, repeated.
+        Assert.Equal(1, result.GetProperty("hooked").GetInt32());
+        Assert.Equal(200, result.GetProperty("me").GetInt32());
+        Assert.Equal([2, 2], result.GetProperty("sent").EnumerateArray().Select(e => e.GetInt32()));
+    }
+
+    [TypeScriptFact]
+    public void A_Hook_That_Throws_Does_Not_Fail_An_Excluded_Request()
+        => Assert.Equal("""{"me":"Error: no session","late":401,"next":401}""", Result("hookThrows").GetRawText());
+
+    [TypeScriptFact]
+    public void An_Abort_Ends_The_Wait_Of_An_Eligible_Request_And_An_Excluded_One_Has_Its_401_Already()
+    {
+        // #401
+        var result = Result("excludedAbort");
+
+        Assert.Equal("status 401", result.GetProperty("excluded").GetString());
+        Assert.StartsWith("AbortError", result.GetProperty("aborted").GetString());
+        // Nothing is repeated after the call resolved to true.
+        Assert.Equal(2, result.GetProperty("calls").GetInt32());
+    }
+
+    [TypeScriptFact]
+    public void Repeated_Is_In_The_Context_Of_OnResponse_Only_After_A_Second_Request_Was_Sent()
+    {
+        // #401
+        var result = Result("repeated");
+
+        Assert.Equal(
+            [
+                "a success: 200 -",
+                "without a hook: 401 -",
+                "anonymous: 401 -",
+                "excluded: 401 -",
+                "false: 401 -",
+                "handled: 401 -",
+                "repeated, 200: 200 true",
+                "repeated, 401: 401 true",
+                "repeated, 409: 409 true",
+                // Sent again and failed: the request fails, and onResponse is not called.
+                "repeated, no answer: TypeError: offline after 2",
+            ],
+            Strings(result.GetProperty("seen")));
+        // onUnauthorized never sees it.
+        Assert.Equal([false, false, false, false, false, false], result.GetProperty("contexts").EnumerateArray().Select(e => e.GetBoolean()));
     }
 }

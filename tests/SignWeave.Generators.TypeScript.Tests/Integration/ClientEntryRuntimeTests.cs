@@ -225,6 +225,48 @@ public sealed class ClientEntryRuntimeTests
     }
 
     /// <summary>
+    /// #401: shouldRefresh goes to the shipped adapter: the 401 of an operation it excludes is the
+    /// caller's, and onResponse tells the answer to a repeated request by repeated. Next to an
+    /// adapter of one's own it is refused, as the other options of the shipped adapter are.
+    /// </summary>
+    [TypeScriptFact]
+    public async Task ShouldRefresh_Reaches_The_Shipped_Adapter_And_Is_Refused_Next_To_An_Own_One()
+    {
+        var lines = await RunAsync("""
+            let token = "old";
+            const sent: string[] = [];
+            const seen: string[] = [];
+            const client = createBackendClient({
+                baseUrl: "",
+                accessTokenFactory: () => token,
+                fetch: async (target, init) => {
+                    const authorization = (init.headers as Record<string, string>)["Authorization"] ?? "none";
+                    sent.push(`${target} ${authorization}`);
+                    return authorization === "Bearer new" ? Response.json("ann") : new Response(null, { status: 401 });
+                },
+                shouldRefresh: ({ request }) => request.headers?.["Authorization"] !== "Bearer none",
+                onUnauthorized: () => { token = "new"; return true; },
+                onResponse: ({ response, repeated }) => { seen.push(`${response.status} ${repeated ?? "-"}`); },
+            });
+            token = "none";
+            print("excluded", await client.rest.me.get(), sent.splice(0).join(","), seen.splice(0).join(","));
+            token = "old";
+            print("eligible", await client.rest.me.get(), sent.join(","), seen.join(","));
+
+            const own: HttpAdapter = createHttpAdapter({ baseUrl: url });
+            print("refused", message(() => createBackendClient({ baseUrl: url, adapter: own, shouldRefresh: () => false } as never)));
+            """);
+
+        Assert.Equal(
+            [
+                """excluded {"status":401} /me Bearer none 401 -""",
+                """eligible {"status":200,"body":"ann"} /me Bearer old,/me Bearer new 200 true""",
+                "refused TypeError: shouldRefresh applies to the HTTP adapter SignWeave ships; an adapter of yours (adapter) sets it itself.",
+            ],
+            lines);
+    }
+
+    /// <summary>
     /// #360: next to an adapter of one's own, baseUrl may be left out. The REST requests go through
     /// the adapter and its url; a hub without baseUrl needs its url, and its start says so where it
     /// has none. A caller without types that leaves out both gets a message that names them.

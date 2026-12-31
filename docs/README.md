@@ -57,7 +57,7 @@ How a backend is mapped:
 The generated clients:
 
 - **[The TypeScript entry point](reference/typescript-client.md):** `create<Backend>Client`, one adapter, one token and shared hub connections; the Vue plugin and the React provider.
-- **[The TypeScript HTTP adapter](reference/http-adapter.md):** `createHttpAdapter`, `onUnauthorized`, `onResponse` and handled responses, a `fetch` of your own, aborting, writing your own.
+- **[The TypeScript HTTP adapter](reference/http-adapter.md):** `createHttpAdapter`, `onUnauthorized` and which 401s take part, `onResponse` and handled responses, a `fetch` of your own, aborting, writing your own.
 - **[The .NET client](reference/dotnet-client.md):** the façade and its options.
 - **[Hub clients](reference/hub-clients.md):** TypeScript, Vue, React and .NET; what is read from a hub; streams.
 

@@ -1,7 +1,7 @@
 // Runs every example of this folder against the example backends (DocsExamplesTests). Not shown
 // in the documentation.
 import { backendUrl, csrfBackendUrl, csrfWithoutHubsBackendUrl, lighthouseBackendUrl } from "./backend-url";
-import { createAntiforgeryClient, createAuthenticatedClients, createCookieSessionClient, createCookieSessionClientWithHub, createForbiddenClient, createNotebookClients, createReloadingClient, signIn, whoAmI, type PageSession } from "./auth";
+import { createAntiforgeryClient, createAuthenticatedClients, createCookieSessionClient, createCookieSessionClientWithHub, createForbiddenClient, createNotebookClients, createReloadingClient, createRenewingClient, signIn, whoAmI, type PageSession } from "./auth";
 import { createNotebookClient, type NotebookClient } from "./generated/client";
 import { afterSignIn, createClient, showStatusOnce, watchNotesShared, type SessionStore } from "./entry";
 import { colorOptions, highlight, isNoteColor } from "./enums";
@@ -140,6 +140,160 @@ async function main(): Promise<void> {
         const { notes: tabNotes } = createAuthenticatedClients(backendUrl, shared);
         expect((await tabNotes.list({})).status === 200, "a request after another tab renewed the session");
         expect(urls.slice(start).map((url) => url.slice(backendUrl.length)).join(" ") === "/notes /notes", "no renewal of its own");
+    }
+
+    // #401: which 401s take part in onUnauthorized. account.get deals with its own.
+    {
+        const passing = globalThis.fetch;
+        const sent: string[] = [];
+        const count = (path: string): number => sent.filter((one) => one === path).length;
+        // The renewal is held until this many requests have their answer, so that their 401s overlap.
+        let awaited = 0;
+        let release: () => void = () => undefined;
+        let answered: Promise<void> = Promise.resolve();
+        let refused: string | undefined;
+        globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+            const path = String(input).slice(backendUrl.length);
+            sent.push(path);
+            if (path === "/session/refresh") await answered;
+            if (path === refused) return new Response(null, { status: 401 });
+            const answer = await passing(input, init);
+            if (path !== "/session/refresh" && --awaited === 0) release();
+            return answer;
+        }) as typeof fetch;
+        const ended: string[] = [];
+        const endings = (): number => ended.length;
+        const store: SessionStore = {};
+        const { client, signedInUser } = createRenewingClient(backendUrl, store, () => ended.push("ended"));
+
+        // Nobody signed in: the 401 of account.get renews nothing and ends nothing.
+        expect((await signedInUser()) === undefined && sent.join() === "/account" && endings() === 0, `which 401s, nobody signed in: ${sent.join()}`);
+
+        // The token has expired. Both renew, through one function: the refresh token is spent once.
+        store.current = await signIn(sessions, "ann", "secret");
+        await send(`${backendUrl}/test/expire-tokens`, { method: "POST" });
+        sent.length = 0;
+        awaited = 2;
+        answered = new Promise((resolve) => { release = resolve; });
+        const [user, listed] = await Promise.all([signedInUser(), client.rest.notes.list({})]);
+        expect(user === "ann" && listed.status === 200 && listed.handled === undefined, `which 401s, both renewed: ${user}, ${listed.status}`);
+        expect(count("/session/refresh") === 1 && count("/account") === 2 && count("/notes") === 2 && endings() === 0, `which 401s, one renewal: ${sent.join()}`);
+
+        // Renewed, sent again and refused all the same, twice: onResponse ends the session once.
+        refused = "/notes";
+        const both = await Promise.all([client.rest.notes.list({}), client.rest.notes.list({})]);
+        refused = undefined;
+        expect(both.every((arm) => arm.status === 401 && arm.handled === true) && endings() === 1 && store.current === undefined, `which 401s, refused after the renewal: ${endings()}`);
+
+        // A session that cannot be renewed any more: onUnauthorized ends it, once for both requests.
+        store.current = { accessToken: "gone", refreshToken: "gone" };
+        sent.length = 0;
+        const over = await Promise.all([client.rest.notes.list({}), client.rest.notes.list({})]);
+        globalThis.fetch = passing;
+        expect(over.every((arm) => arm.status === 401 && arm.handled === true) && endings() === 2, `which 401s, the session is over: ${endings()}`);
+        expect(count("/session/refresh") === 1 && count("/notes") === 2, `which 401s, one try to renew: ${sent.join()}`);
+    }
+
+    // The same client against prepared answers: a backend that takes the newest access token only,
+    // and answers that arrive in an order the example backend does not give.
+    {
+        const passing = globalThis.fetch;
+        const sent: string[] = [];
+        const refused = (): Response => new Response(null, { status: 401 });
+        const session = (name: string): Session => ({ accessToken: name, refreshToken: `refresh-${name}` });
+        /** The client of the example. answer gets the path and the token of each request, and answers it. */
+        const prepared = (current: Session | undefined, answer: (path: string, token: string | undefined) => Response | Promise<Response>) => {
+            sent.length = 0;
+            globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+                const token = new Headers(init?.headers).get("Authorization")?.slice("Bearer ".length);
+                sent.push(`${String(input)} ${token ?? "-"}`);
+                return answer(String(input), token);
+            }) as typeof fetch;
+            const store: SessionStore = current ? { current } : {};
+            const ended: string[] = [];
+            return { store, ended, ...createRenewingClient("", store, () => ended.push("ended")) };
+        };
+        const gate = (): { opened: Promise<void>; open: () => void } => {
+            let open: () => void = () => undefined;
+            const opened = new Promise<void>((resolve) => { open = resolve; });
+            return { opened, open };
+        };
+
+        // Nobody signed in, and another operation than account.get: nothing has dealt with its 401.
+        {
+            const { client, ended } = prepared(undefined, refused);
+            const arm = await client.rest.notes.list({});
+            expect(arm.status === 401 && arm.handled === undefined && ended.length === 0, `which 401s, a list while nobody is signed in: ${arm.status}, handled ${arm.handled}`);
+            expect(sent.join() === "/notes -", `which 401s, a list while nobody is signed in, sent: ${sent.join()}`);
+        }
+
+        // The 401 of account.get arrives when the other request has renewed the session already.
+        {
+            let newest = "a0-expired";
+            let refreshes = 0;
+            const repeated = gate();
+            const asked = gate();
+            const { client, signedInUser, store, ended } = prepared(session("a0"), async (path, token) => {
+                if (path === "/session/refresh") {
+                    newest = `a${++refreshes}`;
+                    return Response.json(session(newest));
+                }
+                if (path === "/account" && token === "a0") await repeated.opened;
+                if (path === "/notes" && token !== "a0") {
+                    repeated.open();
+                    await asked.opened;
+                }
+                return token === newest ? Response.json({ user: "ann" }) : refused();
+            });
+            const listing = client.rest.notes.list({});
+            const user = await signedInUser();
+            asked.open();
+            const listed = await listing;
+            expect(refreshes === 1 && user === "ann", `which 401s, renewed before the 401 of account.get arrives: ${user}, ${sent.join()}`);
+            expect(listed.status === 200 && ended.length === 0 && store.current?.accessToken === "a1", `which 401s, the session after that: ${listed.status}, ended ${ended.length}`);
+        }
+
+        // Two requests are refused after the renewal, and the user signs in again between the two 401s.
+        {
+            const signedInAgain = gate();
+            let repeats = 0;
+            const { client, store, ended } = prepared(session("a0"), async (path, token) => {
+                if (path === "/session/refresh") return Response.json(session("a1"));
+                if (token === "a1" && ++repeats === 2) await signedInAgain.opened;
+                return refused();
+            });
+            const both = [client.rest.notes.list({}), client.rest.notes.list({})];
+            const first = await Promise.race(both);
+            expect(first.handled === true && ended.length === 1 && store.current === undefined, `which 401s, refused after the renewal: ended ${ended.length}`);
+            store.current = session("b0");
+            signedInAgain.open();
+            const late = (await Promise.all(both)).filter((arm) => arm !== first);
+            expect(store.current?.accessToken === "b0" && ended.length === 1, `which 401s, a late 401 of the session before: ended ${ended.length}`);
+            expect(late.length === 1 && late[0]?.status === 401 && late[0].handled === undefined, `which 401s, the late 401 is the caller's: handled ${late[0]?.handled}`);
+        }
+
+        // The user signs out, or in again, while the renewal is on its way: its answer is about a session that is gone.
+        for (const next of [undefined, session("b0")]) {
+            for (const renewed of [Response.json(session("a1")), refused()]) {
+                const renewing = gate();
+                const changed = gate();
+                const { client, store, ended } = prepared(session("a0"), async (path, token) => {
+                    if (path !== "/session/refresh") return token === "b0" ? Response.json({}) : refused();
+                    renewing.open();
+                    await changed.opened;
+                    return renewed;
+                });
+                const listing = client.rest.notes.list({});
+                await renewing.opened;
+                store.current = next;
+                changed.open();
+                const arm = await listing;
+                const what = `which 401s, signed ${next ? "in again" : "out"} during a renewal (${renewed.status})`;
+                expect(store.current?.accessToken === next?.accessToken && ended.length === 0, `${what}: ${store.current?.accessToken}, ended ${ended.length}`);
+                expect(arm.status === (next ? 200 : 401), `${what}: ${arm.status}`);
+            }
+        }
+        globalThis.fetch = passing;
     }
 
     // #402: a fetch of the client's own. In a test, the prepared answers of this client only.

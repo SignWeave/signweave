@@ -57,6 +57,83 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
 }
 // docs:end bearer
 
+// docs:begin which-401s
+export function createRenewingClient(baseUrl: string, store: SessionStore, sessionEnded: () => void) {
+    const client: NotebookClient = createNotebookClient({
+        baseUrl,
+        accessTokenFactory: () => store.current?.accessToken,
+        // Asked for each 401 before the requests share a call of onUnauthorized. The 401 of
+        // account.get stays out of it: signedInUser below deals with that one itself.
+        shouldRefresh: ({ operation }) => !(operation.controller === "account" && operation.action === "get"),
+        onUnauthorized: async ({ request }) => {
+            const sent = request.headers?.["Authorization"];
+            if (replaced(sent)) return true;            // e.g. renewed by signedInUser: send it once more
+            if (sent === undefined) return false;       // nobody is signed in: the caller gets the 401 arm
+            return (await renew()) || endSession();
+        },
+        onResponse: ({ request, response, repeated }) => {
+            if (response.status !== 401 || !repeated) return;
+            // About an older token: the session there is now goes on, and the caller gets the 401 arm.
+            if (replaced(request.headers?.["Authorization"])) return;
+            // Sent again after the renewal, and refused all the same: the session cannot be saved.
+            return endSession();
+        },
+    });
+
+    // The Authorization header of the session there is now; undefined while nobody is signed in.
+    function authorization(): string | undefined {
+        return store.current && `Bearer ${store.current.accessToken}`;
+    }
+
+    // Whether the session was renewed, or the user signed in, since a request went out with this
+    // header: its 401 says nothing about the token there is now.
+    function replaced(sent: string | undefined): boolean {
+        return store.current !== undefined && sent !== authorization();
+    }
+
+    // One renewal at a time, whoever asks for it: the refresh token can be used once.
+    let renewing: Promise<boolean> | undefined;
+    function renew(): Promise<boolean> {
+        renewing ??= (async () => {
+            const before = authorization();
+            const renewed = store.current && (await client.rest.session.refresh({ refreshToken: store.current.refreshToken }));
+            // Signed out, or in again, while it was on its way: the answer is about a session that is gone.
+            if (authorization() !== before) return store.current !== undefined;
+            if (!renewed || renewed.unexpected || renewed.status !== 200) return false;
+            store.current = renewed.body;
+            return true;
+        })().finally(() => { renewing = undefined; });
+        return renewing;
+    }
+
+    // onResponse runs for each response: only the first one finds a session to end.
+    function endSession(): typeof handled {
+        if (store.current !== undefined) {
+            store.current = undefined;
+            sessionEnded();                 // e.g. go to the sign-in page
+        }
+        return handled;
+    }
+
+    /** Asked when the page starts. Nobody signed in is not a session that has ended: sessionEnded is not called. */
+    async function signedInUser(): Promise<string | undefined> {
+        const sent = authorization();
+        let account = await client.rest.account.get();
+        // Another request may have renewed the session before this 401 arrived: do not renew it twice.
+        if (account.status === 401 && (replaced(sent) || (await renew()))) account = await client.rest.account.get();
+        if (account.status === 401) {
+            store.current = undefined;
+            return undefined;
+        }
+        // Another answer (a 500) says nothing about the session.
+        if (account.unexpected || account.status !== 200) throw new Error(`Who am I: HTTP ${account.status}`);
+        return account.body.user;
+    }
+
+    return { client, signedInUser };
+}
+// docs:end which-401s
+
 // docs:begin csrf-header
 export function createCookieSessionClient(baseUrl: string, page: PageSession, sessionEnded: () => void): NotebookClient {
     return createNotebookClient({

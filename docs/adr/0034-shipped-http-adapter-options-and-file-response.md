@@ -114,3 +114,38 @@ The shipped adapter called the global `fetch`. Whoever wanted another function u
 - **Hub connections are not covered:** SignalR sends with an HTTP client of its own, which `withUrl` takes as `httpClient`.
 - **A shipped adapter passed as `adapter` next to `accessTokenFactory`** is documented, not changed. The entry point adds the token to the request's own headers (ADR 0037, decision 4), and those win over the adapter's `headers` (section 4), so after `onUnauthorized` of that adapter the request is repeated with the old token. The entry point cannot tell a shipped adapter from another one, and a header of the request has to win, or a header parameter would lose. The ways out are the options at the entry point itself, or the token in the adapter's `headers` without `accessTokenFactory`; `ClientEntryRuntimeTests` holds all three.
 - **.NET** has the counterpart already: `HttpMessageHandler` in the options of the façade, for the REST clients and the hubs' HTTP alike.
+
+## Addendum (2026-12-31): which 401s take part in `onUnauthorized`, and `repeated` (#401)
+
+Extends section 5, the addendum of #266 to ADR 0018 (point 4: the context with the operation, anonymous operations left out) and ADR 0043 (`ResponseContext`, `onResponse`).
+
+**Context.** Concurrent 401s share one call of `onUnauthorized`, and its outcome is that of every request that was sent before it finished. Since #266 the hook gets the operation, so it looks as if it could decide per operation. It cannot: it runs for the first 401 only. An application with a cookie session lets `getMe` renew the session after a 401 and deals with the 401 of `logoutAll` itself. Both are authorized, so the exclusion of anonymous operations does not help. With `onUnauthorized: ({ operation }) => operation.action !== "logoutAll"` and both requests on their way:
+
+| First 401 | The hook returns | Requests sent, `getMe` / `logoutAll` | Wanted |
+|---|---|---|---|
+| `getMe` | `true` | 2 / 2 | 2 / 1 |
+| `logoutAll` | `false` | 1 / 1 | 2 / 1 |
+
+A 401 that arrives after the call finished takes its outcome too. And `onResponse` could not tell a 401 that was handed on at once from the 401 of a repeated request.
+
+**Decision.**
+
+- **`shouldRefresh?: (context: ResponseContext) => boolean`** of `createHttpAdapter`, forwarded by the entry point and refused there next to an adapter of one's own, as the other options are (ADR 0043, decision 2, for the type of the refusal). It is asked where the rules of section 5 would begin: the response is 401, the operation is not anonymous and `onUnauthorized` is set. Without it nothing changes.
+- **`false` keeps the request out of everything the requests share.** It starts no call, does not wait for the one that runs, does not take the outcome of the last one, and changes nothing for the others. Its 401 goes on to `onResponse` and the caller at once, unmarked. The decision comes before the call is shared, so the order in which the 401s arrive no longer matters; the table above gives 2 / 1 in both rows.
+- **Synchronous.** An asynchronous predicate would have to say what happens to 401s and to calls that come and go while it runs. It can decide on the operation, the request as it was sent and the status and headers of the response, which is what the uses need; it cannot read a body. Its type refuses a promise, which would always count as true.
+- **A throw fails that request only,** and its response is let go, as for a hook that throws. Nothing shared has begun at that moment.
+- **Not asked for the answer to a repeated request:** a request is repeated at most once (section 5), so there is nothing to decide.
+- **`repeated?: true` on `ResponseContext`,** present only where the response answers a request that was really sent a second time, in the form of `handled?: true` (ADR 0043, decision 1). `onResponse` sees it; `onUnauthorized` and `shouldRefresh` never do. An arm does not carry it: the reaction to a session that a renewal did not save is the application's, not the caller's.
+
+**Consequences.**
+
+- An operation that is left out and renews the session itself runs outside "one call at a time". The documentation asks for one function that both it and `onUnauthorized` call, and its example does so.
+- Ending the session in `onResponse` (at a 401 with `repeated`) happens once per response, not once per call, so the reaction guards itself (ADR 0043, decision 3).
+- **.NET is unchanged.** It has no counterpart to `onUnauthorized` (ADR 0018, addendum of #266, point 5): a 401 is an arm, and a `DelegatingHandler` that renews a token sees each request and decides on it alone.
+
+**Rejected.**
+
+- **One call per operation, or an outcome per operation:** the renewal is one for the whole session, and two at a time would spend a refresh token twice. That is what the shared call is for.
+- **Another result of `onUnauthorized`** ("only for this one"): the hook would have to be called for every 401, and the requests that wait would not know for whom they wait.
+- **A list of operations** instead of a function: a function covers it, and the token that was sent as well.
+- **A mark in the backend's source,** such as an attribute: what an application does with a 401 is its own business, and two applications on one backend may differ.

@@ -6,13 +6,18 @@
 import { markHandled, queryString, type HttpAdapter, type HttpOperation, type HttpRequest, type HttpResponse } from "./http-adapter";
 
 /**
- * What onUnauthorized and onResponse get: the request as it was sent, with the headers from
- * headers (the token that went out), the response, and the request's operation.
+ * What onUnauthorized, shouldRefresh and onResponse get: the request as it was sent, with the
+ * headers from headers (the token that went out), the response, and the request's operation.
  */
 export interface ResponseContext {
     request: HttpRequest;
     response: HttpResponse;
     operation: HttpOperation;
+    /**
+     * true where the response answers a request that was sent once more, after onUnauthorized
+     * resolved to true. Otherwise it is not there. Only onResponse sees it.
+     */
+    repeated?: true;
 }
 
 /**
@@ -74,6 +79,21 @@ export interface HttpAdapterOptions {
      */
     onUnauthorized?: (context: ResponseContext) => boolean | "handled" | Promise<boolean | "handled">;
     /**
+     * Whether a 401 takes part in onUnauthorized. Asked for each 401 onUnauthorized is there for,
+     * with the same context, before the call is shared. For false the request starts no call,
+     * waits for none that runs and takes the outcome of none: its 401 goes on to onResponse and to
+     * the caller at once. Without this option every such 401 takes part.
+     *
+     * A decision that depends on the operation belongs here: ({ operation }) => operation.action
+     * !== "logoutAll". onUnauthorized is called for the first of several 401s only, and what it
+     * resolves to is the outcome of them all.
+     *
+     * It is synchronous, so it decides on the operation, the request, and the status and the
+     * headers of the response, not on its body. It is not asked for the answer to a repeated
+     * request. When it throws, that one request fails with the error.
+     */
+    shouldRefresh?: (context: ResponseContext) => boolean;
+    /**
      * Called for every response the adapter hands to the client, after onUnauthorized and its
      * repetition: a 2xx, a 409, a 403, the 401 of an anonymous operation too. Resolve to
      * handled ("handled") to hand the response on marked as handled (markHandled): the caller gets its arm
@@ -85,8 +105,8 @@ export interface HttpAdapterOptions {
      * The context: request as the response's request was sent, with the headers from here,
      * response, and the request's operation. Read the body from response.clone(), and only where
      * you need it: the response itself is the caller's, and a clone of a download buffers it.
-     * isHandled(response) says that onUnauthorized marked it already. Return handled, as for
-     * onUnauthorized.
+     * isHandled(response) says that onUnauthorized marked it already, and repeated that the
+     * request was sent once more after it. Return handled, as for onUnauthorized.
      */
     onResponse?: (context: ResponseContext) => HandledOr<void> | Promise<HandledOr<void>>;
 }
@@ -102,6 +122,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
     const baseUrl = options.baseUrl.replace(/\/+$/, "");
     const ownFetch = options.fetch;
     const onUnauthorized = options.onUnauthorized;
+    const shouldRefresh = options.shouldRefresh;
     const onResponse = options.onResponse;
 
     // The calls of onUnauthorized, one at a time. A call's outcome (true, false, "handled" or an error) is
@@ -162,8 +183,8 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
         return baseUrl + (path.startsWith("/") ? path : `/${path}`) + queryString(query);
     }
 
-    /** The step of onUnauthorized: the response the caller gets, and the headers it went out with. */
-    async function unauthorizedStep(input: HttpRequest, sent: { response: Response; sentAfter: number; headers: Record<string, string> }): Promise<{ response: Response; headers: Record<string, string> }> {
+    /** The step of onUnauthorized: the response the caller gets, the headers its request went out with, and whether that was the second one. */
+    async function unauthorizedStep(input: HttpRequest, sent: { response: Response; sentAfter: number; headers: Record<string, string> }): Promise<{ response: Response; headers: Record<string, string>; repeated?: true }> {
         const { response, sentAfter, headers } = sent;
         // The 401 of an anonymous operation is no ended session: it is the operation's own
         // answer (a wrong password), and the caller's as it is.
@@ -172,6 +193,8 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
         let again: boolean | "handled";
         try {
             const context: ResponseContext = { request: { ...input, headers }, response, operation: input.operation };
+            // Before anything the requests share is touched: this one goes on as if there were no hook.
+            if (shouldRefresh !== undefined && !shouldRefresh(context)) return sent;
             again = await orAborted(unauthorized(() => onUnauthorized(context), sentAfter), input.signal);
         } catch (error) {
             discard(response);
@@ -184,19 +207,20 @@ export function createHttpAdapter(options: HttpAdapterOptions): HttpAdapter {
         // Once more, and only once: the answer to this request is the caller's, also a second
         // 401. A string and a FormData can both be sent again.
         discard(response);
-        return await send(input);
+        return { ...(await send(input)), repeated: true };
     }
 
     return {
         url,
         async request(input) {
             const sent = await send(input);
-            const { response, headers } = await unauthorizedStep(input, sent);
+            const { response, headers, repeated } = await unauthorizedStep(input, sent);
             if (onResponse === undefined) return response;
 
             let outcome: HandledOr<void>;
             try {
                 const context: ResponseContext = { request: { ...input, headers }, response, operation: input.operation };
+                if (repeated) context.repeated = true;
                 outcome = await orAborted(Promise.resolve().then(() => onResponse(context)), input.signal);
             } catch (error) {
                 discard(response);

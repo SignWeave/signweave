@@ -40,6 +40,7 @@ export function createAuthenticatedClients(baseUrl: string, store: SessionStore)
 | `credentials` | Passed to `fetch`: `"include"` sends cookies to another origin. |
 | `fetch` | The function that sends this adapter's requests in place of the global `fetch`, for example in a test ([A `fetch` of your own](#a-fetch-of-your-own)). Without it, the global `fetch` is looked up at each request. |
 | `onUnauthorized` | Called when a response is 401, except for an [anonymous operation](#anonymous-operations). It gets [the context of the 401](#the-context-of-a-401). Resolve to `true` to send the request once more, to `false` to hand the 401 to the caller, to `handled` to hand it on [marked as handled](#handled-responses). A function without parameters works as well. |
+| `shouldRefresh` | Whether a 401 takes part in `onUnauthorized`. Asked for each 401, before its request shares a call with others; `false` hands that 401 on at once ([Which 401s take part](#which-401s-take-part)). Without it, every 401 that `onUnauthorized` is there for takes part. |
 | `onResponse` | Called for every response, after `onUnauthorized` and its repetition ([Every response](#every-response)). Resolve to `handled` to hand it on [marked as handled](#handled-responses), to nothing to hand it on as it is. |
 
 ## The request `headers` gets
@@ -68,6 +69,8 @@ Code that calls the option itself, such as a wrapper that adds a header to the o
 | `request` | The request as it was sent: the client's `HttpRequest`, with the headers of `headers` merged in. `request.headers?.["Authorization"]` is the token that went out; compare it with the current one to notice that the token was replaced meanwhile, as the example above does. |
 | `response` | The 401. Read its body from `response.clone()`: the response itself is the caller's when the call resolves to `false` or `handled`, and the client reads its body then, as the 401 arm. |
 
+`onResponse` gets the same object, and there it can have one more member, `repeated` ([Every response](#every-response)).
+
 **The operation** is an `HttpOperation` of `runtime/http-adapter.ts`, `{ readonly controller: string; readonly action: string; readonly anonymous: boolean }`. It names the request by the names of the generated client, so it can be compared with what the code calls:
 
 - `controller` is the client's name under `rest` of [the entry point](typescript-client.md): the controller's client name with a lower-case first letter, as in `rest.notes` and `createNotesClient` (`orderLines` for an `OrderLinesController`, a `[ClientRename]` included).
@@ -88,6 +91,7 @@ An operation is anonymous when nothing requires authorization for it: no `[Autho
 **After a 401:**
 
 - **One call at a time.** Requests that are answered with 401 while a call of `onUnauthorized` runs wait for that call; it is not started a second time. A token is renewed once, however many requests were on their way. The call gets the context of the request whose 401 started it.
+- **What it decides, it decides for all of them.** The context names an `operation`, but a decision by it inside `onUnauthorized`, such as `({ operation }) => operation.action !== "logoutAll"`, applies to every request on its way: the function runs for the first 401 only, and the requests of other operations take its outcome. With `getMe` and `logoutAll` on their way, both are repeated when the 401 of `getMe` arrives first, and neither when that of `logoutAll` does. Decide per request in [`shouldRefresh`](#which-401s-take-part).
 - **A call's outcome is that of every request that was sent before it finished,** also of one whose 401 arrives later. Only a request that was sent after the call finished can start a new one.
   - **`true`:** the request is sent once more. `headers` is asked again, so it has the new token.
   - **`false`:** the caller gets the 401 as it is, as the `{ status: 401 }` arm of the result. Three requests on their way when the session ends are one call, not three. Return it also where no session is known yet: with a cookie session, the 401 of a "who am I" operation that requires authorization reaches `onUnauthorized` too, and means "not signed in" ([Who is signed in](../guides/authentication.md#who-is-signed-in)).
@@ -97,6 +101,17 @@ An operation is anonymous when nothing requires authorization for it: no `[Autho
 - **A request that starts while a call runs is not held back.** It goes out with the headers of that moment, is answered with 401, and is repeated after the call: one round trip that a queue would have saved, and no request that hangs because a renewal does.
 - **An abort ends the wait.** A request whose signal is aborted while `onUnauthorized` runs fails with the abort at once and is not repeated; the call goes on for the others.
 - **Without `onUnauthorized`** a 401 is a response like any other.
+
+### Which 401s take part
+
+`shouldRefresh` keeps the 401 of some requests out of `onUnauthorized`, for an operation whose 401 the application deals with itself: `shouldRefresh: ({ operation }) => operation.action !== "logoutAll"`. It gets the same context as `onUnauthorized` and is asked for each 401 that `onUnauthorized` is there for, before the request shares a call with others:
+
+- **`true`:** the request takes part, as it does without the option.
+- **`false`:** the request starts no call, waits for none that runs, and takes the outcome of none that finished. It is sent once, and its 401 goes to `onResponse` and to the caller at once, not marked as handled. For the other requests it is as if that 401 had not arrived.
+- **It is synchronous.** It decides on the operation, on the request with its headers, and on the status and the headers of the 401. The body can only be read asynchronously, so it is not for this function; a function that returns a promise does not compile.
+- **It is not asked** for an [anonymous operation](#anonymous-operations), whose 401 never takes part, for the answer to a repeated request, or without `onUnauthorized`.
+- **When it throws,** that request fails with the error. The others are not affected.
+- **An operation that is left out and renews the session itself** is not covered by "one call at a time": its renewal and that of `onUnauthorized` could run at once, and a refresh token that can be used once would be spent twice. Let both call one function that hands out the renewal that is running. And compare the token that went out with the current one first, as `onUnauthorized` does: the 401 may arrive after the session was renewed, and the request then only has to be sent again. The guide has an example: [Which 401s renew the session](../guides/authentication.md#which-401s-renew-the-session).
 
 ## Handled responses
 
@@ -138,7 +153,8 @@ export function createReloadingClient(baseUrl: string, store: SessionStore, relo
 ```
 
 - **It is called for every response the adapter hands to the client:** a 2xx, any error status, the 401 of an [anonymous operation](#anonymous-operations). After `onUnauthorized`: for a repeated request it gets the response of the repetition, with the headers that went out with it; a 401 that `onUnauthorized` marked arrives marked, and `isHandled(response)` says so.
-- **Once per response.** Its calls are not shared, as those of `onUnauthorized` are: a 409 is no session event that ends once. A reaction that must happen once (loading the page again) guards itself, as `reloading` does above.
+- **`repeated` is `true`** in the context where the response answers a request that was sent once more, after `onUnauthorized` resolved to `true`; its status can be any. Otherwise the member is not there. It tells a 401 that is left after a renewal from one that was handed on without one: because `onUnauthorized` resolved to `false` or `handled`, because `shouldRefresh` left it out, or because the operation is anonymous. `onUnauthorized` itself never sees it, since it is not called for the answer to a repeated request.
+- **Once per response.** Its calls are not shared, as those of `onUnauthorized` are: a 409 is no session event that ends once. A reaction that must happen once (loading the page again) guards itself, as `reloading` does above. The same holds for ending the session here, for instance at a 401 with `repeated`: three requests that are refused after one renewal are three calls, so end the session only while there is one, and only where the token that was refused is still the current one: the user may have signed in again before the last of them arrives ([example](../guides/authentication.md#which-401s-renew-the-session)). `onUnauthorized` needs no such guard for the requests that share its call.
 - **A request started from `onResponse` runs through `onResponse` as well,** as every request of the adapter does, also one started by a reaction of the hook. Its context has that request's own `operation`. A reaction that sends a request which can get the same answer starts itself again: a 403 that triggers a status check, which is answered with 403 itself, triggers another check, and so on while the 403s last. Skip the request of the reaction by its `operation`, or guard the reaction with a flag:
 
   <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#on-response-nested -->

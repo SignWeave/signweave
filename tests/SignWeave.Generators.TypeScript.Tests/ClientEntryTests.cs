@@ -137,6 +137,8 @@ public sealed class ClientEntryTests
                 void createShopClient({ adapter, onUnauthorized: () => false });
                 // @ts-expect-error so is onResponse
                 void createShopClient({ adapter, onResponse: () => undefined });
+                // @ts-expect-error so is shouldRefresh
+                void createShopClient({ adapter, shouldRefresh: () => false });
                 const options: ShopClientOptions = { baseUrl: "" };
                 void createShopClient(options);
                 assert<Equal<Parameters<typeof createShopClient>[0], ShopClientOptions>>();
@@ -327,5 +329,50 @@ public sealed class ClientEntryTests
                 .Select(f => (f.RelativePath, f.Contents))
                 .Append(("types.ts", Types)),
             $$"""{ "noUnusedParameters": false, "exactOptionalPropertyTypes": {{(exactOptionalPropertyTypes ? "true" : "false")}} }""");
+    }
+
+    /// <summary>
+    /// #401: shouldRefresh is synchronous and gets the context of the hooks; <c>repeated</c> in
+    /// that context is <c>true</c> or absent, so a context written by hand needs none.
+    /// </summary>
+    [TypeScriptFact]
+    public void ShouldRefresh_Is_Synchronous_And_Repeated_Is_True_Or_Absent()
+    {
+        const string Types = """
+            import { createShopClient, type ResponseContext, type ShopClientOptions } from "./client";
+            import { createHttpAdapter, type HttpAdapterOptions } from "./runtime/http-client";
+
+            type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+            function assert<T extends true>(): T | void {}
+
+            const own = (context: ResponseContext): boolean => context.operation.action !== "logoutAll";
+            export const option: HttpAdapterOptions["shouldRefresh"] = own;
+            export const forwarded: ShopClientOptions["shouldRefresh"] = option;
+
+            export function ways(): void {
+                void createHttpAdapter({ baseUrl: "", shouldRefresh: own });
+                void createHttpAdapter({ baseUrl: "", shouldRefresh: () => false });
+                void createHttpAdapter({ baseUrl: "", shouldRefresh: ({ operation }) => operation.action !== "logoutAll" });
+                void createShopClient({ baseUrl: "", shouldRefresh: own, onUnauthorized: () => true });
+                void createShopClient({ baseUrl: "", shouldRefresh: () => false });
+                void createShopClient({ baseUrl: "", shouldRefresh: ({ operation }) => operation.action !== "logoutAll" });
+                // @ts-expect-error a boolean, not a promise of one: every promise would count as true
+                void createHttpAdapter({ baseUrl: "", shouldRefresh: async () => false });
+                // @ts-expect-error through the entry point as well
+                void createShopClient({ baseUrl: "", shouldRefresh: async () => false });
+            }
+
+            export function repeated({ request, response, operation }: ResponseContext): ResponseContext {
+                assert<Equal<ResponseContext["repeated"], true | undefined>>();
+                void createHttpAdapter({ baseUrl: "", onResponse: (context) => { if (context.repeated) return; } });
+                return { request, response, operation };
+            }
+
+            """;
+        TypeScriptCheck.AssertTypeChecks(
+            TypeScriptGenerator.Generate(Model("Shop", [Resource("Orders")], []), new GeneratorOptions { GeneratorVersion = "0.1.0-test" })
+                .Select(f => (f.RelativePath, f.Contents))
+                .Append(("types.ts", Types)),
+            """{ "noUnusedParameters": false }""");
     }
 }
