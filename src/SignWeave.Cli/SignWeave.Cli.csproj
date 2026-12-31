@@ -6,9 +6,10 @@
     <RootNamespace>SignWeave.Cli</RootNamespace>
     <AssemblyName>signweave</AssemblyName>
     <PackageId>SignWeave.Cli</PackageId>
-    <Description>End-user CLI for SignWeave: extract IR from an ASP.NET project and generate typed clients.</Description>
+    <Description>Generates typed clients (TypeScript, Vue, React, .NET) from the source of an ASP.NET Core backend: its controllers and its SignalR hubs.</Description>
     <PackageTags>cli;codegen;signweave;aspnetcore;signalr</PackageTags>
     <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>signweave</ToolCommandName>
   </PropertyGroup>
@@ -26,6 +27,10 @@
     <!-- Output folder + manifest handling, shared with the other front end (ADR 0024). -->
     <Compile Include="..\Shared\GeneratedOutput.cs" Link="Output\GeneratedOutput.cs" />
     <Compile Include="..\Shared\ToolVersion.cs" Link="Output\ToolVersion.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="" />
   </ItemGroup>
 
 </Project>

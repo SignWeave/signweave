@@ -18,7 +18,8 @@ The packages are on nuget.org, which NuGet asks by default. There is no source t
 - **A pre-release has to be asked for.** `dotnet tool install` looks only for stable versions unless you name one with `--version`, or take the newest one with `--prerelease`.
 - **What needs the packages on every restore:** the CLI as a local tool, a project that references `SignWeave.Build`, and a backend that references `SignWeave.Attributes`. A generated client references no SignWeave package.
 - **A repository that restricts its package sources** in a `NuGet.config` needs nuget.org for `SignWeave.*`, also in its `packageSourceMapping`.
-- **Older versions:** nuget.org has the versions up to 1.0.0-alpha.5, and those from 1.0.0-beta.3 on; `SignWeave.Templates` is there from 1.0.0-beta.3 on. The versions between were never published there.
+- **Older versions:** the versions from 1.0.0-alpha.6 to 1.0.0-beta.2 were never published to nuget.org. `SignWeave.Templates` is there from 1.0.0-beta.3 on.
+- **No packages of their own any more:** `SignWeave.Core`, `.Config`, `.Roslyn` and `.Generators.*` have no new versions. They are the parts the CLI and the build task are made of; both contain them, and their API is not meant for other code.
 
 To run the CLI from a checkout of SignWeave, use `dotnet run --project src/SignWeave.Cli -- generate …`.
 

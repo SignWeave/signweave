@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Verify that release packages carry one consistent version.
+"""Verify that a release has the packages it should have, all of one version.
+
+The directory holds exactly the packages of PACKAGES: a version on nuget.org cannot be
+deleted, so a project that became packable by accident must not get there.
 
 For every .nupkg in the given directory:
 - the nuspec <version> must equal the expected version, when one is given (the tag);
@@ -19,10 +22,13 @@ import re
 import sys
 import zipfile
 
+PACKAGES = {"SignWeave.Attributes", "SignWeave.Build", "SignWeave.Cli", "SignWeave.Templates"}
+
 # A custom attribute blob (ECMA-335 II.23.3) is the prolog 0x0001, then a SerString:
 # one length byte (for strings under 128 bytes) and the UTF-8 text.
 INFORMATIONAL_VERSION = re.compile(rb"\x01\x00.(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\+[0-9a-f]{7,40}", re.DOTALL)
 NUSPEC_VERSION = re.compile(r"<version>([^<]+)</version>")
+NUSPEC_ID = re.compile(r"<id>([^<]+)</id>")
 
 
 def main(argv):
@@ -38,11 +44,14 @@ def main(argv):
         return 2
 
     problems = []
+    ids = set()
     for path in packages:
         name = os.path.basename(path)
         with zipfile.ZipFile(path) as package:
             nuspec = next(n for n in package.namelist() if n.endswith(".nuspec") and "/" not in n)
-            match = NUSPEC_VERSION.search(package.read(nuspec).decode("utf-8"))
+            text = package.read(nuspec).decode("utf-8")
+            ids.update(NUSPEC_ID.findall(text))
+            match = NUSPEC_VERSION.search(text)
             version = match.group(1) if match else None
             if version is None:
                 problems.append(f"{name}: nuspec has no <version>")
@@ -58,6 +67,9 @@ def main(argv):
                     shown = ", ".join(sorted(found)) or "none"
                     problems.append(f"{name}!{assembly}: assembly version(s) {shown}, package version {version}")
             print(f"{name}: {version}, {len(assemblies)} SignWeave assemblies")
+
+    problems += [f"{name}: is no package of a release" for name in sorted(ids - PACKAGES)]
+    problems += [f"{name}: is missing" for name in sorted(PACKAGES - ids)]
 
     for problem in problems:
         print(f"MISMATCH  {problem}")

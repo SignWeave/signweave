@@ -3,7 +3,7 @@
 `dotnet new` templates for [SignWeave](https://github.com/SignWeave/signweave), the generator of typed clients for ASP.NET Core backends (controllers and SignalR hubs).
 
 ```
-dotnet new install SignWeave.Templates
+dotnet new install SignWeave.Templates@1.0.0-beta.3
 dotnet new signweave-client -o Backend.Client --backend ../Backend/Backend.csproj --target typescript
 ```
 
@@ -18,4 +18,5 @@ dotnet new signweave-client -o Backend.Client --backend ../Backend/Backend.cspro
 | `--root-namespace <ns>` | | `dotnet` only: the root namespace of the generated client. |
 | `--signweave-version <v>` | this package's version | The version of `SignWeave.Build` the project references. |
 
-The documentation is in the repository, under `docs/` ("CLI and MSBuild" in the reference).
+- [Creating the project with `dotnet new`](https://signweave.dev/docs/reference/cli-and-msbuild/#creating-the-project-with-dotnet-new)
+- [Changelog](https://github.com/SignWeave/signweave/blob/main/CHANGELOG.md)

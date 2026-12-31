@@ -2,10 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <PackageId>SignWeave.Config</PackageId>
-    <Description>Config-file parsing (signweave.yaml) and filter resolution for SignWeave code generation.</Description>
-    <PackageTags>config;yaml;codegen;signweave</PackageTags>
-    <IsPackable>true</IsPackable>
+    <!-- No package of its own: SignWeave.Cli and SignWeave.Build contain this assembly. -->
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>

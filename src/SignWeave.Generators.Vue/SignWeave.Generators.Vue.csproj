@@ -2,10 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <PackageId>SignWeave.Generators.Vue</PackageId>
-    <Description>SignWeave output generator emitting Vue 3 composables on top of the TypeScript adapter.</Description>
-    <PackageTags>vue;typescript;codegen;signweave;aspnetcore;signalr</PackageTags>
-    <IsPackable>true</IsPackable>
+    <!-- No package of its own: SignWeave.Cli and SignWeave.Build contain this assembly. -->
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>

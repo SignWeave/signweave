@@ -120,8 +120,9 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
 1. In a PR:
    - set the version in `Directory.Build.props`;
    - turn `[Unreleased]` into `## [x.y.z-…] - YYYY-MM-DD`, with a fresh empty `[Unreleased]` above it;
-   - bump the version wherever the documentation names it (`git grep -n "alpha\.9" -- "*.md" ":!CHANGELOG.md"` lists the places: the README and pages under `docs/`);
-   - bump the `SignWeave.Build` version in the sample shim projects (`samples/frontends/vanilla-ts/Client.csproj`, `samples/frontends/blazor/client-shim/Client.csproj`) and the tag in step 3 below.
+   - bump the version wherever the documentation names it (`git grep -n "1\.0\.0-beta\.3" -- "*.md" ":!CHANGELOG.md"` lists the places: the README, the readmes of the packages under `src/` and pages under `docs/`);
+   - bump the `SignWeave.Build` version in the sample shim projects (`samples/frontends/vanilla-ts/Client.csproj`, `samples/frontends/blazor/client-shim/Client.csproj`) and the tag in step 3 below;
+   - for the first stable version, also remove what is said about pre-releases (`git grep -niE "pre-release|--prerelease" -- "*.md" ":!CHANGELOG.md" ":!docs/adr"`).
 
    Merge it once CI is green.
 2. Optional dry run: start the *Release* workflow manually (`gh workflow run release.yml`). It builds, tests, packs, writes the release notes and scans without publishing anything.
@@ -140,6 +141,7 @@ Packages are never pushed from a local machine, and no key for a registry is sto
 - **nuget.org** is where the packages are installed from ([Getting the packages](docs/reference/cli-and-msbuild.md#getting-the-packages)). Pushing the tag publishes them, and a version there cannot be deleted. The job uses NuGet [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing): it exchanges a GitHub OIDC token for a one-hour API key. Its setup:
   - On nuget.org, the account that owns the `SignWeave.*` packages has a Trusted Publishing policy for repository owner `SignWeave`, repository `signweave` and workflow file `release.yml`. Its scope has to allow new packages too, for a package that was never published there.
   - The repository secret `NUGET_USER` is that account's profile name.
+- **What is a package:** `SignWeave.Cli`, `SignWeave.Build`, `SignWeave.Templates` and `SignWeave.Attributes`. The other projects under `src/` have `IsPackable` set to `false`: the CLI and the build task contain them, and as packages their API would be a promise. `verify-packages.py` fails a release with any other set.
 - **Withdrawing a release:** a version on nuget.org cannot be deleted. Unlist it there, and mark it as deprecated with the version to use instead. Delete the GitHub release, which has the packages attached.
 - **Repository secret `PRIVACY_DENYLIST`:** the maintainer-held list of strings that must never ship, one entry per line. [`.github/scripts/privacy-scan.py`](.github/scripts/privacy-scan.py) documents the format. The scan fails when the secret is missing, and it never prints entries.
 

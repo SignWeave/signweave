@@ -20,7 +20,7 @@ All four v1 targets are implemented and tested end to end against the sample bac
 C# source ──Roslyn──▶ SignWeave.Roslyn ──IR (SignWeave.Core)──▶ SignWeave.Generators.* ──▶ generated clients
 ```
 
-Every project under `src/` is a NuGet package:
+The projects under `src/`. `.Cli`, `.Build`, `.Attributes` and `.Templates` are NuGet packages; the others are parts of the CLI and the build task:
 
 - **`SignWeave.Attributes`** (netstandard2.0): `[ClientInclude]`/`[ClientExclude]`/`[ClientRename]`/`[ClientQuery]`/`[ClientMutation]`/`[HubReceiver]`/`[HubSendEvent]`. Referenced by the backend project.
 - **`SignWeave.Core`** (net10.0): the IR (`IR/`: type graph, API graph, filter metadata) and the diagnostic catalog (`Diagnostics/`). No Roslyn dependency.

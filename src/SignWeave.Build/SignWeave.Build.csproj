@@ -4,9 +4,10 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>SignWeave.Build</RootNamespace>
     <PackageId>SignWeave.Build</PackageId>
-    <Description>MSBuild task that generates SignWeave clients as part of the build.</Description>
+    <Description>Generates the typed clients (TypeScript, Vue, React, .NET) of an ASP.NET Core backend as part of dotnet build, and again only when the backend or the configuration changed.</Description>
     <PackageTags>msbuild;signweave;codegen;aspnetcore;signalr</PackageTags>
     <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <DevelopmentDependency>true</DevelopmentDependency>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
@@ -66,5 +67,9 @@
       <None Include="@(_SignWeaveBuildHostFile)" Pack="true" PackagePath="tasks/net10.0/BuildHost-netcore/" />
     </ItemGroup>
   </Target>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
 
 </Project>

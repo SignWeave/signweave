@@ -332,6 +332,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - All targets: a run on a large backend takes longer than with 1.0.0-beta.2, because more of its source is read, such as `RouteOptions` (#361, #431). With many Entity Framework migrations and three targets it can take about two thirds longer.
 - The packages are on nuget.org again, `SignWeave.Templates` for the first time; see [Getting the packages](docs/reference/cli-and-msbuild.md#getting-the-packages). Installing needs neither a package source of its own nor a token.
   - **To adapt:** the GitHub Packages registry gets no new versions. Remove that source and its credentials from your `NuGet.config` (`dotnet nuget remove source signweave` where you added it on your machine), and in a `packageSourceMapping` the entry for `SignWeave.*`. The versions from 1.0.0-alpha.6 to 1.0.0-beta.2 are not on nuget.org.
+- A release has four packages: `SignWeave.Cli`, `SignWeave.Build`, `SignWeave.Templates` and `SignWeave.Attributes`. `SignWeave.Core`, `SignWeave.Config`, `SignWeave.Roslyn` and the four `SignWeave.Generators.*` are not published any more. They are the parts the CLI and the build task contain, and neither of the two ever depended on their packages.
+  - **To adapt:** remove a reference to one of them; a project that uses SignWeave as documented has none.
+- The packages on nuget.org have a page that says what each is for and how to start.
 
 ### Fixed
 - Documentation: the examples that renew a session with a refresh token drop the answer when the user has signed out, or in again, meanwhile (#423, [Send a token](docs/guides/authentication.md)). They saved it, so the session was back after the sign-out. The examples that end the session on a 401 leave a newer session alone, when the 401 belongs to a request from before the sign-in. Check your own `onUnauthorized` or renewal if you copied one of them.
