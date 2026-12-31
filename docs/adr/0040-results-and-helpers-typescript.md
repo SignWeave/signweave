@@ -205,3 +205,21 @@ An arm had `status`, `body`, `kind`, `unexpected` and `handled`, not the headers
 - **Not breaking:** no existing code changes meaning or stops compiling. `switch (r.status)`, `ok()`, `expectStatus()`, `isHandled`, destructuring and hand-written arms compile as before (the type checks of the generated output and `ResponseHeadersRoundTripTests` show it); a result prints, serializes and compares as before.
 - **An adapter whose response has no `headers` at run time** (plain JavaScript, a cast) breaks the contract already: such an arm gets `headers: undefined`, and the calls whose bodies the client reads by their content type fail as they did.
 - **Across origins** a browser shows only the response headers CORS lets through; `get` gives `null` for the others. That is the platform's, and documented.
+
+## Addendum (2026-12-31): the operation on every arm (#406)
+
+An `ApiError` did not say which operation it came from. The request knows it (`HttpOperation`, #266), but the arm did not carry it, and `ok()` and `expectStatus()` see only the arm. Two operations that fail with the same status looked alike in a shared error handler, so applications passed a name of their own along with every call. `onResponse` gets the operation, but it does not help code that catches the error, and only the shipped adapter has it.
+
+### Decided
+
+- **Every arm the client returns has `operation`,** by the pattern of `headers` (addendum of #390): optional in the seven arm types and in `DeclaredResponse`, set by `handledArm`, and not enumerable, for the reasons measured there (equality, `JSON.stringify`, `structuredClone`). `handledArm` takes it as a third parameter; the generated method passes the operation's frozen constant, the object the request had.
+- **`ApiError` gets `operation`,** a getter on the prototype that reads `response.operation`, optional in the interface. So `JSON.stringify` of an error and an error written by hand stay as they were.
+- **The type is `HttpOperation` as it is:** `controller`, `action`, `anonymous`. The entry points export it now, since an application's error handler names it. It is not in the arm's own members, so no arm type has a type parameter more.
+- **The message stays `HTTP <status>`.** Error trackers group by message, and a caller that wants the operation in it has both parts.
+- **A network error and an abort carry no operation.** They are what `fetch` or the adapter throws, no `ApiError`; wrapping them would change what a caller catches.
+- **.NET is unchanged:** each operation has a result type of its own, so `ApiException.Result` names it (`NotesGetResult.NotFound`).
+
+### Consequences
+
+- **Not breaking.** Hand-written arms and errors compile and give `undefined`; a result prints, serializes and compares as before (`ResponseOperationRoundTripTests`).
+- **Every `rest-client.ts` changes** in one place per method: the third argument of `handledArm$`.

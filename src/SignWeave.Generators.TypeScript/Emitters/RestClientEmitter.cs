@@ -355,8 +355,9 @@ internal static class RestClientEmitter
     /// <summary>
     /// The function that reads an operation's arm from its response (#362): the switch over the
     /// statuses, outside the method, so the method returns every arm through one exit, handledArm$,
-    /// which copies the handled mark of the response into the arm. It has no parameter but the
-    /// response, so its own names never step aside for one of the method's.
+    /// which copies the handled mark of the response into the arm and adds its headers and the
+    /// operation. It has no parameter but the response, so its own names never step aside for one
+    /// of the method's.
     /// </summary>
     private static void AppendReader(StringBuilder sb, RestResource resource, RestOperation op, TypeNameResolver typeNames, NumberWireFormat numbers)
     {
@@ -525,8 +526,9 @@ internal static class RestClientEmitter
         sb.AppendLine("            });");
 
         // Every method returns a result (#292): the arms its operation declares and the catch-all arm,
-        // with the handled mark of the response (#362).
-        sb.Append("            return handledArm$(").Append(response).Append(", await ").Append(ReaderFunction(resource, op)).Append('(').Append(response).AppendLine("));");
+        // with the handled mark of the response (#362) and the operation it answered (#406).
+        sb.Append("            return handledArm$(").Append(response).Append(", await ").Append(ReaderFunction(resource, op)).Append('(').Append(response).Append("), ")
+          .Append(OperationConstant(resource, op)).AppendLine(");");
     }
 
     /// <summary>

@@ -14,6 +14,7 @@ export type {
     ApiResponseOptionalBody,
     ApiResponseWithKind,
     ApiResponseWithoutKind,
+    HttpOperation,
     ResponseOf,
     SuccessStatus,
     UnexpectedResponse,

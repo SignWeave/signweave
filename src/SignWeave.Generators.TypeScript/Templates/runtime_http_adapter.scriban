@@ -582,10 +582,11 @@ function isJson(contentType: string): boolean {
  * interfaces: an object type alias fits where an index signature is asked for
  * (Record<string, unknown>), as the arms written out did, and keeps its name in errors and hovers.
  *
- * Every arm the client returns has headers, the headers of its response, also the catch-all arm, an
- * arm without a body and an arm marked as handled. The member is optional in the types, so that an
- * arm written by hand (a test double) needs none, and it is not enumerable, so that two arms with the
- * same members stay equal (toEqual, JSON.stringify) and a spread copy leaves it out.
+ * Every arm the client returns has headers, the headers of its response, and operation, the operation
+ * it came from, also the catch-all arm, an arm without a body and an arm marked as handled. Both
+ * members are optional in the types, so that an arm written by hand (a test double) needs none, and
+ * they are not enumerable, so that two arms with the same members stay equal (toEqual,
+ * JSON.stringify) and a spread copy leaves them out.
  */
 
 /** A declared arm with a body: { status: S; body: B }. */
@@ -597,6 +598,8 @@ export type ApiResponse<S extends number, B> = {
     handled?: true;
     /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
     headers?: HttpResponse["headers"];
+    /** The operation the arm came from. The client sets it on every arm it returns (see handledArm). */
+    operation?: HttpOperation;
 };
 
 /**
@@ -611,6 +614,8 @@ export type ApiResponseOptionalBody<S extends number, B> = {
     handled?: true;
     /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
     headers?: HttpResponse["headers"];
+    /** The operation the arm came from. The client sets it on every arm it returns (see handledArm). */
+    operation?: HttpOperation;
 };
 
 /** A declared arm without a body. */
@@ -621,6 +626,8 @@ export type ApiResponseNoBody<S extends number> = {
     handled?: true;
     /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
     headers?: HttpResponse["headers"];
+    /** The operation the arm came from. The client sets it on every arm it returns (see handledArm). */
+    operation?: HttpOperation;
 };
 
 /** One form of a status that has several bodies: kind says which one arrived. */
@@ -633,6 +640,8 @@ export type ApiResponseWithKind<S extends number, K extends string, B> = {
     handled?: true;
     /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
     headers?: HttpResponse["headers"];
+    /** The operation the arm came from. The client sets it on every arm it returns (see handledArm). */
+    operation?: HttpOperation;
 };
 
 /** A status that has several bodies, answered without one. */
@@ -645,6 +654,8 @@ export type ApiResponseWithoutKind<S extends number> = {
     handled?: true;
     /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
     headers?: HttpResponse["headers"];
+    /** The operation the arm came from. The client sets it on every arm it returns (see handledArm). */
+    operation?: HttpOperation;
 };
 
 /** A success status that has several bodies, answered with null: no body, or the JSON null. */
@@ -657,6 +668,8 @@ export type ApiResponseNullWithoutKind<S extends number> = {
     handled?: true;
     /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
     headers?: HttpResponse["headers"];
+    /** The operation the arm came from. The client sets it on every arm it returns (see handledArm). */
+    operation?: HttpOperation;
 };
 
 /**
@@ -673,6 +686,8 @@ export type UnexpectedResponse = {
     handled?: true;
     /** The headers of the response. The client sets them on every arm it returns (see handledArm). */
     headers?: HttpResponse["headers"];
+    /** The operation the arm came from. The client sets it on every arm it returns (see handledArm). */
+    operation?: HttpOperation;
 };
 
 /**
@@ -694,7 +709,7 @@ export function isSuccessStatus(status: number): status is SuccessStatus {
 }
 
 /** Any declared arm. */
-export type DeclaredResponse = { status: number; kind?: string | undefined; body?: unknown; unexpected?: false; handled?: true; headers?: HttpResponse["headers"] };
+export type DeclaredResponse = { status: number; kind?: string | undefined; body?: unknown; unexpected?: false; handled?: true; headers?: HttpResponse["headers"]; operation?: HttpOperation };
 
 /** Any arm: a declared one or the catch-all arm. */
 export type AnyApiResponse = DeclaredResponse | UnexpectedResponse;
@@ -748,6 +763,12 @@ export interface ApiError<TResponse extends AnyApiResponse = AnyApiResponse> ext
      * them. Optional, so that an error written by hand needs none.
      */
     readonly headers?: HttpResponse["headers"] | undefined;
+    /**
+     * The operation the response answered, read from the arm: which controller's client and which
+     * method, for an error handler that sees the error alone. Undefined for an arm written by hand
+     * without it. Optional, so that an error written by hand needs none.
+     */
+    readonly operation?: HttpOperation | undefined;
 }
 
 /**
@@ -784,6 +805,11 @@ export const ApiError: {
     /** The arm's headers, read from the arm: no member of its own, so JSON and equality leave it out. */
     get headers(): HttpResponse["headers"] | undefined {
         return this.response.headers;
+    }
+
+    /** The arm's operation, read from the arm: no member of its own, so JSON and equality leave it out. */
+    get operation(): HttpOperation | undefined {
+        return this.response.operation;
     }
 
     static override [Symbol.hasInstance](value: unknown): value is ApiError {
@@ -872,11 +898,13 @@ export function isHandled(value: unknown): boolean {
 }
 
 /**
- * The arm with the headers of the response, and with handled: true where the response is marked.
- * The generated client returns every arm through it. headers is not enumerable (see the arms above).
+ * The arm with the headers of the response and the operation it answered, and with handled: true
+ * where the response is marked. The generated client returns every arm through it. headers and
+ * operation are not enumerable (see the arms above).
  */
-export function handledArm<R extends AnyApiResponse>(response: HttpResponse, arm: R): R {
+export function handledArm<R extends AnyApiResponse>(response: HttpResponse, arm: R, operation: HttpOperation): R {
     const result = handledMark in response ? { ...arm, handled: true } : arm;
     Object.defineProperty(result, "headers", { value: response.headers, writable: true, configurable: true });
+    Object.defineProperty(result, "operation", { value: operation, writable: true, configurable: true });
     return result;
 }

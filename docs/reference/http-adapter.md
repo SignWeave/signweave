@@ -76,6 +76,7 @@ Code that calls the option itself, such as a wrapper that adds a header to the o
 - `controller` is the client's name under `rest` of [the entry point](typescript-client.md): the controller's client name with a lower-case first letter, as in `rest.notes` and `createNotesClient` (`orderLines` for an `OrderLinesController`, a `[ClientRename]` included).
 - `action` is the method's name: `list` for `notes.list(…)`, the name of `[ClientRename]` where the action has one.
 - `anonymous` is `true` for an operation that requires no authorization.
+- The entry point exports the type `HttpOperation`. Every arm of a result has the operation as `operation`, and so has an `ApiError` ([`ApiError`](responses.md#ok-expectstatus-and-apierror)).
 
 Each generated method passes the same object with every request: a frozen constant of the generated file, which an adapter reads and cannot change.
 
@@ -121,7 +122,7 @@ A hook, or an adapter of yours, can mark a response as **handled**: something ha
 - **What the caller sees:** the arm with `handled: true`, which every arm type has as an optional member (`if (result.handled) return;`). `isHandled(value)` of the entry point says it for an arm, for an `ApiError` whose arm has it, and for a marked `HttpResponse`; for anything else, a network error included, it is `false`.
 - **With `ok()` and TanStack Query:** the thrown `ApiError` has `error.response.handled === true`. An error display skips it with `if (!isHandled(error)) …`, a TanStack `QueryCache.onError` as well ([Use TanStack Query](../guides/tanstack-query.md#handled-errors)).
 - **Without a hook that marks,** no arm has the member, and every method returns what it returned before.
-- **A marked arm has the headers of its response** too, as every arm does: `result.headers?.get(…)`.
+- **A marked arm has the headers of its response and its operation** too, as every arm does: `result.headers?.get(…)`, `result.operation?.action`.
 
 A status that is not 2xx is not an error for the adapter. The generated client puts it into an arm of the result. The adapter throws only what `fetch` throws, a network failure or an abort.
 

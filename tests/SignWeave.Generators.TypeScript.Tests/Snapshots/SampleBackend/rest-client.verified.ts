@@ -133,7 +133,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClientWithUrls {
                 ...target$files$image(name),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$files$image(response));
+            return handledArm$(response, await read$files$image(response), operation$files$image);
         },
         async report(options?: RequestOptions): Promise<ApiResponse<200, FileResponse> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -142,7 +142,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClientWithUrls {
                 ...target$files$report(),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$files$report(response));
+            return handledArm$(response, await read$files$report(response), operation$files$report);
         },
         async upload(form: { file: Blob; title?: string | null | undefined }, options?: RequestOptions): Promise<ApiResponse<200, UploadReceipt> | ApiResponseOptionalBody<400, ValidationProblemDetails> | UnexpectedResponse> {
             const __form = new FormData();
@@ -155,7 +155,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClientWithUrls {
                 body: __form,
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$files$upload(response));
+            return handledArm$(response, await read$files$upload(response), operation$files$upload);
         },
         async uploadDocument(form: { title?: string | undefined; attachment: Blob; tags?: string[] | undefined }, options?: RequestOptions): Promise<ApiResponse<200, UploadReceipt> | ApiResponseOptionalBody<400, ValidationProblemDetails> | UnexpectedResponse> {
             const __form = new FormData();
@@ -169,7 +169,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClientWithUrls {
                 body: __form,
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$files$uploadDocument(response));
+            return handledArm$(response, await read$files$uploadDocument(response), operation$files$uploadDocument);
         },
         async uploadMany(form: { files?: Blob[] | undefined }, options?: RequestOptions): Promise<ApiResponse<200, UploadReceipt[]> | ApiResponseOptionalBody<400, ValidationProblemDetails> | UnexpectedResponse> {
             const __form = new FormData();
@@ -181,7 +181,7 @@ export function createFilesClient(adapter: HttpAdapter): FilesClientWithUrls {
                 body: __form,
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$files$uploadMany(response));
+            return handledArm$(response, await read$files$uploadMany(response), operation$files$uploadMany);
         },
     };
     return {
@@ -249,7 +249,7 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClientWithUrls {
                 body: JSON.stringify(body),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$items$create(response));
+            return handledArm$(response, await read$items$create(response), operation$items$create);
         },
         async get(id: string, options?: RequestOptions): Promise<ApiResponse<200, ItemDto> | ApiResponseOptionalBody<400, string> | ApiResponseOptionalBody<404, ProblemDetails> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -258,7 +258,7 @@ export function createItemsClient(adapter: HttpAdapter): ItemsClientWithUrls {
                 ...target$items$get(id),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$items$get(response));
+            return handledArm$(response, await read$items$get(response), operation$items$get);
         },
     };
     return {
@@ -364,7 +364,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClientWithUrls {
                 body: JSON.stringify(body),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$orders$cancel(response));
+            return handledArm$(response, await read$orders$cancel(response), operation$orders$cancel);
         },
         async get(id: string, options?: RequestOptions): Promise<ApiResponse<200, Order> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -373,7 +373,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClientWithUrls {
                 ...target$orders$get(id),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$orders$get(response));
+            return handledArm$(response, await read$orders$get(response), operation$orders$get);
         },
         async list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<ApiResponse<200, Page<Order>> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -382,7 +382,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClientWithUrls {
                 ...target$orders$list(pageSize, cursor),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$orders$list(response));
+            return handledArm$(response, await read$orders$list(response), operation$orders$list);
         },
         async place(body: PlaceOrderRequest, options?: RequestOptions): Promise<ApiResponse<200, Order> | ApiResponseOptionalBody<400, ValidationProblemDetails> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -393,7 +393,7 @@ export function createOrdersClient(adapter: HttpAdapter): OrdersClientWithUrls {
                 body: JSON.stringify(body),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$orders$place(response));
+            return handledArm$(response, await read$orders$place(response), operation$orders$place);
         },
     };
     return {
@@ -523,7 +523,7 @@ export function createPingClient(adapter: HttpAdapter): PingClientWithUrls {
                 ...target$ping$echo(rest),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$ping$echo(response));
+            return handledArm$(response, await read$ping$echo(response), operation$ping$echo);
         },
         async enumWire(options?: RequestOptions): Promise<ApiResponse<200, EnumWire> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -532,7 +532,7 @@ export function createPingClient(adapter: HttpAdapter): PingClientWithUrls {
                 ...target$ping$enumWire(),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$ping$enumWire(response));
+            return handledArm$(response, await read$ping$enumWire(response), operation$ping$enumWire);
         },
         async forget(id: string, options?: RequestOptions): Promise<ApiResponseOptionalBody<SuccessStatus, unknown> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -541,7 +541,7 @@ export function createPingClient(adapter: HttpAdapter): PingClientWithUrls {
                 ...target$ping$forget(id),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$ping$forget(response));
+            return handledArm$(response, await read$ping$forget(response), operation$ping$forget);
         },
         async maybe(id?: string | null, options?: RequestOptions): Promise<ApiResponse<200, CrossProjectPing> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -550,7 +550,7 @@ export function createPingClient(adapter: HttpAdapter): PingClientWithUrls {
                 ...target$ping$maybe(id),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$ping$maybe(response));
+            return handledArm$(response, await read$ping$maybe(response), operation$ping$maybe);
         },
         async ping(options?: RequestOptions): Promise<ApiResponse<200, CrossProjectPing> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -559,7 +559,7 @@ export function createPingClient(adapter: HttpAdapter): PingClientWithUrls {
                 ...target$ping$ping(),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$ping$ping(response));
+            return handledArm$(response, await read$ping$ping(response), operation$ping$ping);
         },
         async pingRoot(options?: RequestOptions): Promise<ApiResponse<200, CrossProjectPing> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -568,7 +568,7 @@ export function createPingClient(adapter: HttpAdapter): PingClientWithUrls {
                 ...target$ping$pingRoot(),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$ping$pingRoot(response));
+            return handledArm$(response, await read$ping$pingRoot(response), operation$ping$pingRoot);
         },
     };
     return {
@@ -634,7 +634,7 @@ export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient
                 ...target$restaurants$get(id),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$restaurants$get(response));
+            return handledArm$(response, await read$restaurants$get(response), operation$restaurants$get);
         },
         async list(pageSize?: number, cursor?: string | null, options?: RequestOptions): Promise<ApiResponse<200, Page<RestaurantSummary>> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -643,7 +643,7 @@ export function createRestaurantsClient(adapter: HttpAdapter): RestaurantsClient
                 ...target$restaurants$list(pageSize, cursor),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$restaurants$list(response));
+            return handledArm$(response, await read$restaurants$list(response), operation$restaurants$list);
         },
     };
     return {

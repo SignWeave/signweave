@@ -210,6 +210,7 @@ public sealed class ClientEntryTests
             ApiResponseOptionalBody,
             ApiResponseWithKind,
             ApiResponseWithoutKind,
+            HttpOperation,
             ResponseOf,
             UnexpectedResponse,
         } from "./composables/useBackendClient";
@@ -231,6 +232,8 @@ public sealed class ClientEntryTests
                 const arm = await expectStatus(client.rest.stats.connections(), 200);
                 return arm.body;
             } catch (error) {
+                const operation: HttpOperation | undefined = error instanceof ApiError ? error.operation : undefined;
+                void operation;
                 if (isErrorOf<typeof client.rest.stats.connections>(error)) return error.status;
                 if (error instanceof ApiError) return error.status;
                 return ok(client.rest.stats.connections());

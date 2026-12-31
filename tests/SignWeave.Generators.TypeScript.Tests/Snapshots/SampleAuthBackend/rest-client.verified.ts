@@ -79,7 +79,7 @@ export function createAuthClient(adapter: HttpAdapter): AuthClientWithUrls {
                 ...target$auth$expire(),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$auth$expire(response));
+            return handledArm$(response, await read$auth$expire(response), operation$auth$expire);
         },
         async login(body: LoginRequest, options?: RequestOptions): Promise<ApiResponse<200, LoginResponse> | ApiResponseOptionalBody<400, ValidationProblemDetails> | ApiResponseNoBody<401> | UnexpectedResponse> {
             const response = await adapter.request({
@@ -90,7 +90,7 @@ export function createAuthClient(adapter: HttpAdapter): AuthClientWithUrls {
                 body: JSON.stringify(body),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$auth$login(response));
+            return handledArm$(response, await read$auth$login(response), operation$auth$login);
         },
     };
     return {
@@ -133,7 +133,7 @@ export function createNotificationsClient(adapter: HttpAdapter): NotificationsCl
                 ...target$notifications$list(),
                 ...(options?.signal && { signal: options.signal }),
             });
-            return handledArm$(response, await read$notifications$list(response));
+            return handledArm$(response, await read$notifications$list(response), operation$notifications$list);
         },
     };
     return {
