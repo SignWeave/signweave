@@ -1,4 +1,7 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SignWeave.Config;
+using SignWeave.Roslyn.Analysis;
 using SignWeave.Roslyn.Extraction;
 using SignWeave.Roslyn.Tests.Fixtures;
 
@@ -88,6 +91,85 @@ public sealed class RouteOptionsDetectionTests
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"took {watch.Elapsed.TotalSeconds:n0} s");
     }
 
+    /// <summary>
+    /// #431: a call is bound only where what is written can name an options class. A call is bound
+    /// with the whole body it is in, and the migrations of a database alone can be several hundred
+    /// thousand calls: a large backend took twice as long.
+    /// </summary>
+    [Fact]
+    public void Only_A_Call_That_Can_Name_An_Options_Class_Is_Bound()
+    {
+        var compilation = CompilationFixture.Build("""
+            using System;
+            using System.Collections.Generic;
+            using Microsoft.AspNetCore.Routing;
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.Extensions.Options;
+
+            public sealed class Setup : IConfigureOptions<RouteOptions> { public void Configure(RouteOptions options) { } }
+            public sealed class Store { }
+
+            public sealed class Entity
+            {
+                public Entity Owns(string name, Action<Entity> build) => this;
+                public Entity Property<T>(string name) => this;
+                public Entity HasMaxLength(int length) => this;
+            }
+
+            public static class Container
+            {
+                public static void RegisterInstance<T>(T instance) { }
+                public static void Decorate<T>(T instance) { }
+            }
+
+            public static class Code
+            {
+                public static void Migrate(Entity model, List<Setup> list)
+                {
+                    model.Owns("Order", b => { b.Property<DateTime>("At"); b.Property<string>("Name").HasMaxLength(9); b.Property<Store>("Store"); });
+                    list.Add(new Setup());
+                }
+
+                public static void Register(IServiceCollection services, IConfigureOptions<RouteOptions> setup)
+                {
+                    services.AddSingleton<Store>();
+                    services.Configure<Store>(_ => { });
+                    services.AddSingleton<IConfigureOptions<RouteOptions>, Setup>();
+                    services.ConfigureOptions<Setup>();
+                    services.AddSingleton(setup);
+                    services?.AddTransient<IConfigureOptions<RouteOptions>>(_ => setup);
+                    services.Add(ServiceDescriptor.Scoped(_ => setup));
+                    Container.RegisterInstance(setup);
+                    Container.Decorate(setup);
+                    (services!.ConfigureOptions<Setup>)();
+                    services.AddSingleton<NotDeclared>();
+                }
+            }
+            """);
+        var tree = compilation.SyntaxTrees.Single(t => t.ToString().Contains("class Setup", StringComparison.Ordinal));
+        var model = compilation.GetSemanticModel(tree);
+        var typeArguments = new Dictionary<(SyntaxNode, string), bool>();
+
+        var bound = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Where(call => RouteOptionsDetector.MayRegister(call, model, typeArguments))
+            .Select(call => call.ToString());
+
+        Assert.Equal(
+            [
+                "services.AddSingleton<IConfigureOptions<RouteOptions>, Setup>()",
+                "services.ConfigureOptions<Setup>()",
+                "services.AddSingleton(setup)",
+                ".AddTransient<IConfigureOptions<RouteOptions>>(_ => setup)",
+                "ServiceDescriptor.Scoped(_ => setup)",
+                "Container.RegisterInstance(setup)",
+                "Container.Decorate(setup)",
+                "(services!.ConfigureOptions<Setup>)()",
+                // A name that does not resolve is left to the call.
+                "services.AddSingleton<NotDeclared>()",
+            ],
+            bound);
+    }
+
     private static string Path(ExtractionResult result)
     {
         var resource = Assert.Single(result.Model.Rest);
@@ -141,6 +223,87 @@ public sealed class RouteOptionsDetectionTests
         Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2039");
     }
 
+    /// <summary>A registration is found by what is written, before its call is bound (#431).</summary>
+    [Theory]
+    [InlineData("services.AddSingleton<Microsoft.Extensions.Options.IConfigureOptions<RouteOptions>, global::Test.LowerSetup>();")]
+    [InlineData("services.Add(ServiceDescriptor.Singleton<IConfigureOptions<RouteOptions>, LowerSetup>());")]
+    [InlineData("ServiceCollectionServiceExtensions.AddSingleton<IConfigureOptions<RouteOptions>, LowerSetup>(services);")]
+    [InlineData("services.AddModule();")]
+    [InlineData("services.ConfigureOptions<LowerSetup?>();")]
+    [InlineData("(services!.ConfigureOptions<LowerSetup>)();")]
+    [InlineData("_ = new Holder(services);")]
+    public void A_Registration_Is_Found_However_The_Class_Is_Named(string registration)
+    {
+        var result = Extract(registration, types: """
+            public static class Module
+            {
+                public static IServiceCollection AddModule(this IServiceCollection services) => services.ConfigureOptions<Inner>();
+
+                private sealed class Inner : IConfigureOptions<RouteOptions>
+                {
+                    public void Configure(RouteOptions options) => options.LowercaseUrls = true;
+                }
+            }
+
+            public class Holds { public Holds(IServiceCollection services) { } }
+
+            // Its nested class hides the one of the namespace, also in the arguments of the base class.
+            public sealed class Nested { }
+            public sealed class Holder(IServiceCollection services) : Holds(HOLDER)
+            {
+                public sealed class Nested : IConfigureOptions<RouteOptions>
+                {
+                    public void Configure(RouteOptions options) => options.LowercaseUrls = true;
+                }
+            }
+            """.Replace("HOLDER", registration.Contains("Holder", StringComparison.Ordinal) ? "services.ConfigureOptions<Nested>()" : "services", StringComparison.Ordinal));
+
+        Assert.Equal(Lower, Path(result));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == "SW2039");
+    }
+
+    /// <summary>The same in the top-level statements of a program, with an alias for the class (#431).</summary>
+    [Fact]
+    public void A_Registration_In_Top_Level_Statements_Is_Found()
+    {
+        var compilation = CompilationFixture.Build("""
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.AspNetCore.Routing;
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.Extensions.Options;
+            using Setup = Test.LowerSetup;
+
+            var services = new ServiceCollection();
+            services.AddSingleton<IConfigureOptions<RouteOptions>, Setup>();
+
+            namespace Test
+            {
+                public sealed class LowerSetup : IConfigureOptions<RouteOptions>
+                {
+                    public void Configure(RouteOptions options) => options.LowercaseUrls = true;
+                }
+
+                [ApiController, Route("Api/[controller]")]
+                public sealed class SignalsController : ControllerBase
+                {
+                    [HttpGet("{Id}/Beacons")] public int[] Beacons(int id) => [id];
+                }
+            }
+            """);
+        compilation = compilation.WithOptions(compilation.Options.WithOutputKind(Microsoft.CodeAnalysis.OutputKind.ConsoleApplication));
+        Assert.DoesNotContain(compilation.GetDiagnostics(), d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+
+        var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions
+        {
+            GeneratorVersion = "0.1.0-test",
+            SourceProjectName = "Test",
+            Target = "typescript",
+            Config = SignWeave.Tests.Shared.TestConfig.WithoutValidationArm(null),
+        });
+
+        Assert.Equal(Lower, Path(result));
+    }
+
     [Theory]
     [InlineData("services.Configure<RouteOptions>(o => o.LowercaseUrls = false);")]
     // Other switches, and other options, are none of this.
@@ -183,6 +346,9 @@ public sealed class RouteOptionsDetectionTests
     // A registration whose implementation is not a class of the source.
     [InlineData("services.AddSingleton<IConfigureOptions<RouteOptions>>(new ConfigureNamedOptions<RouteOptions>(Options.DefaultName, o => o.LowercaseUrls = true));", "ConfigureNamedOptions, whose source is not read")]
     [InlineData("services.AddSingleton<IConfigureOptions<RouteOptions>>(_ => new LowerSetup());", "not a class of the source")]
+    // The type argument is inferred, or the call is conditional (#431).
+    [InlineData("IConfigureOptions<RouteOptions> setup = new LowerSetup(); services.AddSingleton(setup);", "not a class of the source")]
+    [InlineData("services?.AddSingleton<IConfigureOptions<RouteOptions>, LowerSetup>();", "under a condition")]
     public void Options_Configured_By_Code_That_Cannot_Be_Read_Name_The_Key_And_Keep_The_Paths(string setup, string names)
     {
         var result = Extract(setup);
@@ -215,6 +381,8 @@ public sealed class RouteOptionsDetectionTests
     // Named options of another name: routing reads the default instance.
     [InlineData("services.Configure<RouteOptions>(\"other\", o => o.LowercaseUrls = true);", "")]
     [InlineData("services.AddOptions<RouteOptions>(\"other\").Configure(o => o.LowercaseUrls = true);", "")]
+    // A call that is no registration, though its type argument is an options class (#431).
+    [InlineData("_ = Options.Create(new LowerSetup());", "")]
     // LowercaseUrls of another type.
     [InlineData("services.Configure<RouteOptions>(o => { var d = new Dto { LowercaseUrls = true }; });", "public sealed class Dto { public bool LowercaseUrls { get; set; } }")]
     public void Code_That_Does_Not_Configure_The_Routing_Is_Not_Read(string setup, string types)

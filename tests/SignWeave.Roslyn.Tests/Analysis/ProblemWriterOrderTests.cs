@@ -385,6 +385,26 @@ public sealed class ProblemWriterOrderTests
 
     private const string ServiceFirstCalls = "builder.Services.AddProblemDetails();\nbuilder.Services.AddControllers();";
 
+    /// <summary>
+    /// The methods of a migration are not read (#431): a backend can have several hundred thousand
+    /// calls in them, and each was bound. Everything else of the file is, a class in the migration too.
+    /// </summary>
+    [Theory]
+    [InlineData("public partial class First : Microsoft.EntityFrameworkCore.Migrations.Migration { } partial class First { static void Up(IServiceCollection services) => REGISTRATION; }", true)]
+    [InlineData("public class Snapshot : Microsoft.EntityFrameworkCore.Infrastructure.ModelSnapshot { static void Up(IServiceCollection services) { REGISTRATION; } }", true)]
+    [InlineData("public class Migration { } public class Other : Migration { static void Up(IServiceCollection services) => REGISTRATION; }", false)]
+    [InlineData("public class First : Microsoft.EntityFrameworkCore.Migrations.Migration { static class Setup { static void Up(IServiceCollection services) => REGISTRATION; } }", false)]
+    public void The_Methods_Of_A_Migration_Are_Not_Read(string more, bool migration)
+    {
+        var reading = ReadProgram(
+            ServiceFirstCalls,
+            more.Replace("REGISTRATION", "services.AddSingleton<IProblemDetailsWriter, KioskShared.KioskProblemWriter>()", StringComparison.Ordinal)
+                + " namespace Microsoft.EntityFrameworkCore.Migrations { public abstract class Migration { } }"
+                + " namespace Microsoft.EntityFrameworkCore.Infrastructure { public abstract class ModelSnapshot { } }");
+
+        Assert.Equal(migration ? ProblemWriterOrder.ServiceFirst : ProblemWriterOrder.Unread, reading.Order);
+    }
+
     private const string Writer = "IProblemDetailsWriter where it can register a service";
 
     private const string Service = "IProblemDetailsService where it can register a service";

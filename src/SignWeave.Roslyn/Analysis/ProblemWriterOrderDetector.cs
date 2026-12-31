@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -96,11 +97,14 @@ internal static class ProblemWriterOrderDetector
         "Microsoft.NETCore.App", "Microsoft.AspNetCore.App", "Microsoft.NETCore.App.Ref", "Microsoft.AspNetCore.App.Ref",
     };
 
-    public static ProblemWriterReading Read(Compilation compilation, bool addsProblemDetails)
-    {
-        if (!addsProblemDetails)
-            return ProblemWriterReading.None;
+    /// <summary>What was read of a compilation: a run with several targets asks once per target (#431).</summary>
+    private static readonly ConditionalWeakTable<Compilation, ProblemWriterReading> Readings = [];
 
+    public static ProblemWriterReading Read(Compilation compilation, bool addsProblemDetails)
+        => addsProblemDetails ? Readings.GetValue(compilation, ReadSource) : ProblemWriterReading.None;
+
+    private static ProblemWriterReading ReadSource(Compilation compilation)
+    {
         // A writer or a service registered or implemented by the backend decides itself what is
         // written (#382); one that is only used does not.
         if (WhatChangesTheWriter(compilation) is { } changes)
@@ -834,7 +838,9 @@ internal static class ProblemWriterOrderDetector
     /// call stands. Not a resolution (<c>GetRequiredService&lt;IProblemDetailsService&gt;()</c>,
     /// <c>GetService(typeof(…))</c>), nor the type of a parameter, a field, a property, a local, a
     /// constructor dependency, a cast or a pattern (<c>IEnumerable&lt;IProblemDetailsWriter&gt;</c>
-    /// included): using the service does not change which writer it asks.
+    /// included): using the service does not change which writer it asks. Nor the methods of a
+    /// database migration: they build a schema, and can be most of the calls of a backend, each of
+    /// which would be bound (#431).
     /// </summary>
     private static string? WhatChangesTheWriter(Compilation compilation)
     {
@@ -850,7 +856,8 @@ internal static class ProblemWriterOrderDetector
         foreach (var tree in compilation.SyntaxTrees)
         {
             SemanticModel? model = null;
-            foreach (var node in tree.GetRoot().DescendantNodes())
+            foreach (var node in tree.GetRoot().DescendantNodes(n => n is not MethodDeclarationSyntax { Parent: ClassDeclarationSyntax declaring }
+                || !IsMigration((model ??= compilation.GetSemanticModel(tree)).GetDeclaredSymbol(declaring))))
             {
                 // A descriptor put before the framework's writers, or one taken away, whose type
                 // the source does not show (#382): services.Insert(0, Library.Descriptor()).
@@ -1012,6 +1019,17 @@ internal static class ProblemWriterOrderDetector
                 _ => null,
             };
         }
+    }
+
+    /// <summary>Whether a class is a migration of Entity Framework Core, or the snapshot of its model.</summary>
+    private static bool IsMigration(INamedTypeSymbol? type)
+    {
+        for (var current = type?.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.ToDisplayString() is "Microsoft.EntityFrameworkCore.Migrations.Migration" or "Microsoft.EntityFrameworkCore.Infrastructure.ModelSnapshot")
+                return true;
+        }
+        return false;
     }
 
     /// <summary>Whether a type is one of the base library's (<c>System…</c>), which registers no service.</summary>

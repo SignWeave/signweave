@@ -48,6 +48,9 @@ internal static class RouteOptionsDetector
 
         public Dictionary<ISymbol, bool> Referenced { get; } = new(SymbolEqualityComparer.Default);
 
+        /// <summary>Whether a type argument, as it is written in a member, may be an options class.</summary>
+        public Dictionary<(SyntaxNode Member, string Text), bool> TypeArguments { get; } = [];
+
         public void Doubt(string reason) => Unread ??= reason;
     }
 
@@ -276,8 +279,11 @@ internal static class RouteOptionsDetector
     /// </summary>
     private static void ReadRegistration(InvocationExpressionSyntax invocation, SemanticModel semanticModel, Findings findings)
     {
-        if (semanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { DeclaringSyntaxReferences.Length: 0 } method)
+        if (!MayRegister(invocation, semanticModel, findings.TypeArguments)
+            || semanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { DeclaringSyntaxReferences.Length: 0 } method)
+        {
             return;
+        }
 
         var named = method.TypeArguments.OfType<INamedTypeSymbol>().Where(ConfiguresRouteOptions).ToList();
         if (named.Count == 0)
@@ -320,6 +326,59 @@ internal static class RouteOptionsDetector
             else
                 findings.Doubt($"{label}, {implementation.Name}, whose source is not read");
         }
+    }
+
+    /// <summary>
+    /// Whether the call may name an options class, decided without binding it: a call is bound with
+    /// the whole body it is in, and the migrations of a database alone can be several hundred
+    /// thousand calls. Written type arguments are resolved by themselves, each once per member.
+    /// Where they are inferred, the method's name has to be one of a registration
+    /// (<c>AddSingleton</c>, <c>TryAddScoped</c>, <c>ServiceDescriptor.Transient</c>, and
+    /// <c>Register…</c> and <c>Decorate…</c> of other containers).
+    /// </summary>
+    /// <param name="invocation">The call.</param>
+    /// <param name="semanticModel">The model of its file.</param>
+    /// <param name="typeArguments">What was resolved before: by the member and the text of the type argument, whether it may be an options class.</param>
+    internal static bool MayRegister(
+        InvocationExpressionSyntax invocation, SemanticModel semanticModel, Dictionary<(SyntaxNode Member, string Text), bool> typeArguments)
+    {
+        SimpleNameSyntax? name = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax member => member.Name,
+            MemberBindingExpressionSyntax binding => binding.Name,
+            SimpleNameSyntax simple => simple,
+            _ => null,
+        };
+        // Called in another form, (services.ConfigureOptions<Setup>)(): rare, so it is bound.
+        if (name is null)
+            return true;
+        if (name is GenericNameSyntax generic)
+            return generic.TypeArgumentList.Arguments.Any(a => a is not PredefinedTypeSyntax && MayBeOptionsClass(a, semanticModel, typeArguments));
+
+        // Add itself takes a ServiceDescriptor, which is a call of its own.
+        var text = name.Identifier.ValueText;
+        return text != "Add"
+            && (text.StartsWith("Add", StringComparison.Ordinal) || text.StartsWith("TryAdd", StringComparison.Ordinal)
+                || text.StartsWith("Register", StringComparison.Ordinal) || text.StartsWith("Decorate", StringComparison.Ordinal)
+                || text.EndsWith("Singleton", StringComparison.Ordinal) || text.EndsWith("Scoped", StringComparison.Ordinal) || text.EndsWith("Transient", StringComparison.Ordinal));
+    }
+
+    private static bool MayBeOptionsClass(TypeSyntax argument, SemanticModel semanticModel, Dictionary<(SyntaxNode Member, string Text), bool> typeArguments)
+    {
+        // T? of a class is T, and of a struct no options class; that is left to the call.
+        if (argument is NullableTypeSyntax nullable)
+            argument = nullable.ElementType;
+        var member = argument.FirstAncestorOrSelf<MemberDeclarationSyntax>() ?? argument.SyntaxTree.GetRoot();
+        var key = (member, argument.ToString());
+        if (typeArguments.TryGetValue(key, out var known))
+            return known;
+
+        // At the start of the member, where no body has to be bound. A type is the member only for
+        // the arguments of its base class, which see its nested types: there it is the argument's
+        // own place. A name that does not resolve is left to the call.
+        var position = member is TypeDeclarationSyntax ? argument.SpanStart : member.SpanStart;
+        var type = semanticModel.GetSpeculativeTypeInfo(position, argument, SpeculativeBindingOption.BindAsTypeOrNamespace).Type;
+        return typeArguments[key] = type is null or IErrorTypeSymbol || (type is INamedTypeSymbol named && ConfiguresRouteOptions(named));
     }
 
     private static bool ConfiguresRouteOptions(INamedTypeSymbol type)
