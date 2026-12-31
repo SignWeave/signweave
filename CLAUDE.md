@@ -65,6 +65,7 @@ CI: `ci.yml` builds and tests on ubuntu-latest, with the test projects spread ov
 - **Records over classes for DTOs and IR nodes.** Classes are for services, visitors, orchestration.
 - **Central package management:** package versions live in `Directory.Packages.props`, projects reference without a version.
 - **NuGet source:** `NuGet.config` pins to nuget.org only. Don't add other sources without reason.
+- **GitHub Actions:** every action is pinned to a commit SHA, with its version in a comment behind it. Dependabot raises both.
 - **Commit messages:** Conventional Commits (`feat:`/`fix:`/`docs:`/…) with the issue number in the title, e.g. `fix: … (#123)`. Breaking changes: `feat!:`/`fix!:` and a `BREAKING CHANGE:` footer.
 - **CHANGELOG:** every PR adds a line to `[Unreleased]` in `CHANGELOG.md`, or says why none is needed.
 - **Pull requests** are rebase-merged into `main`, and the feature branch is deleted afterwards. Never force-push `main`.
