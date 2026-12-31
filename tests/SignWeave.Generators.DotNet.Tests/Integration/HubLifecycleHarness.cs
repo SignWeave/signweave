@@ -75,42 +75,65 @@ internal sealed class NegotiateGate
 }
 
 /// <summary>
-/// Blocks the request that ends a long-polling connection (DELETE) until released, and so the
-/// stop of the connection: the first half of a <c>RestartAsync</c> is held open.
+/// Holds the end of a long-polling connection until released, and so the stop of the connection:
+/// the first half of a <c>RestartAsync</c>, or a disposal, is held open.
 /// </summary>
-internal sealed class DeleteGate
+internal sealed class StopGate
 {
     private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>Completes once the DELETE request has arrived and is blocked.</summary>
+    /// <summary>Completes once the connection is about to end and is held.</summary>
     public Task Entered => _entered.Task;
 
     public void Release() => _release.TrySetResult();
 
-    public Task OnDeleteAsync()
+    public Task HoldAsync(CancellationToken ct)
     {
         _entered.TrySetResult();
-        return _release.Task;
+        return _release.Task.WaitAsync(ct);
+    }
+}
+
+/// <summary>
+/// Leads the end of a long-polling connection through a <see cref="StopGate"/>, whichever side is
+/// first. SignalR tells the server that it closes and then ends its poll with a DELETE request.
+/// Where the server has answered the poll with 204 before that, it sends no DELETE: a test that
+/// waits for the request alone waits for ever.
+/// </summary>
+internal sealed class StopGatingHandler(HttpMessageHandler inner, StopGate gate) : DelegatingHandler(inner)
+{
+    protected override async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Method == HttpMethod.Delete)
+        {
+            await gate.HoldAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (request.Method == HttpMethod.Get && response.StatusCode == System.Net.HttpStatusCode.NoContent)
+        {
+            await gate.HoldAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return response;
     }
 }
 
 /// <summary>
 /// Per-connection client-side transport shim over the in-memory TestServer handler that
-/// routes negotiate requests through a shared <see cref="NegotiateGate"/>, and the request
-/// that ends the connection through a <see cref="DeleteGate"/> where one is given. A fresh
+/// routes negotiate requests through a shared <see cref="NegotiateGate"/>. A fresh
 /// instance is handed to every connection start (SignalR disposes it on stop).
 /// </summary>
 internal sealed class NegotiateGatingHandler : DelegatingHandler
 {
     private readonly NegotiateGate _gate;
-    private readonly DeleteGate? _stopping;
 
-    public NegotiateGatingHandler(HttpMessageHandler inner, NegotiateGate gate, DeleteGate? stopping = null)
+    public NegotiateGatingHandler(HttpMessageHandler inner, NegotiateGate gate)
         : base(inner)
     {
         _gate = gate;
-        _stopping = stopping;
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -120,11 +143,6 @@ internal sealed class NegotiateGatingHandler : DelegatingHandler
             && request.RequestUri.AbsolutePath.EndsWith("/negotiate", StringComparison.Ordinal))
         {
             await _gate.OnNegotiateAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        if (request.Method == HttpMethod.Delete && _stopping is not null)
-        {
-            await _stopping.OnDeleteAsync().ConfigureAwait(false);
         }
 
         return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);

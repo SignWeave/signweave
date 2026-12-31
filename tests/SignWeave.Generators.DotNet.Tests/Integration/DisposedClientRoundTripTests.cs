@@ -394,13 +394,13 @@ public sealed class DisposedClientRoundTripTests
     public async Task A_Second_Disposal_During_The_First_Has_No_Effect_And_Does_Not_Wait()
     {
         await using var backend = await InlineBackend.HostAsync(Source);
-        var stopping = new Gate();
+        var stopping = new StopGate();
         var answer = new Gate();
         dynamic facade = Client.Value.Connect(backend.BaseAddress, o =>
         {
-            // The request that ends the connection is held, and the answer to the REST call.
-            o.HttpMessageHandler = (Func<HttpMessageHandler>)(() => new Requests(backend.CreateHandler(),
-                r => r.Method == HttpMethod.Delete ? stopping : r.RequestUri!.AbsolutePath == "/api/tide" ? answer : null));
+            // The end of the connection is held, and the answer to the REST call.
+            o.HttpMessageHandler = (Func<HttpMessageHandler>)(() => new StopGatingHandler(
+                new Requests(backend.CreateHandler(), r => r.RequestUri!.AbsolutePath == "/api/tide" ? answer : null), stopping));
             o.ConfigureAllHubs = LongPolling;
         });
         await facade.Hubs.Lantern.StartAsync(CancellationToken.None);
@@ -417,7 +417,7 @@ public sealed class DisposedClientRoundTripTests
         answer.Open();
         await call.WaitAsync(Limit);
         Assert.Equal("ebb", ((dynamic)call).Result.EnsureSuccess());
-        stopping.Open();
+        stopping.Release();
         await first.WaitAsync(Limit);
         await ((ValueTask)facade.DisposeAsync()).AsTask().WaitAsync(Limit);
     }
@@ -427,10 +427,10 @@ public sealed class DisposedClientRoundTripTests
     public async Task The_Disposal_Of_The_Facade_Does_Not_Wait_For_One_Of_Its_Hubs()
     {
         await using var backend = await InlineBackend.HostAsync(Source);
-        var stopping = new Gate();
+        var stopping = new StopGate();
         dynamic facade = Client.Value.Connect(backend.BaseAddress, o =>
         {
-            o.HttpMessageHandler = (Func<HttpMessageHandler>)(() => new Requests(backend.CreateHandler(), r => r.Method == HttpMethod.Delete ? stopping : null));
+            o.HttpMessageHandler = (Func<HttpMessageHandler>)(() => new StopGatingHandler(backend.CreateHandler(), stopping));
             o.ConfigureAllHubs = LongPolling;
         });
         await facade.Hubs.Lantern.StartAsync(CancellationToken.None);
@@ -443,7 +443,7 @@ public sealed class DisposedClientRoundTripTests
         Assert.False(hubs.IsCompleted);
         Assert.Equal(HubConnectionState.Connected, (HubConnectionState)facade.Hubs.Harbour.State);
         Assert.Throws<ObjectDisposedException>((Action)(() => _ = facade.Rest));
-        stopping.Open();
+        stopping.Release();
         await hubs.WaitAsync(Limit);
         Assert.Equal(HubConnectionState.Disconnected, (HubConnectionState)facade.Hubs.Harbour.State);
     }

@@ -32,13 +32,14 @@ public sealed class GeneratedHubLifecycleTests
 
     // A fresh transport handler is handed to every connection start (SignalR disposes it
     // on stop), while the NegotiateGate state survives across a restart.
-    private static HubConnection BuildConnection(TestServer server, NegotiateGate gate, DeleteGate? stopping = null)
+    private static HubConnection BuildConnection(TestServer server, NegotiateGate gate, StopGate? stopping = null)
         => new HubConnectionBuilder()
             .WithUrl(
                 new Uri(server.BaseAddress, "hubs/order-tracking"),
                 o =>
                 {
-                    o.HttpMessageHandlerFactory = _ => new NegotiateGatingHandler(server.CreateHandler(), gate, stopping);
+                    o.HttpMessageHandlerFactory = _ => new NegotiateGatingHandler(
+                        stopping is null ? server.CreateHandler() : new StopGatingHandler(server.CreateHandler(), stopping), gate);
                     // Pin a single transport: WebSockets can't reach the in-memory TestServer
                     // (no WebSocket factory), and letting the client fall back re-negotiates,
                     // which makes negotiate counting/gating non-deterministic. LongPolling runs
@@ -258,7 +259,7 @@ public sealed class GeneratedHubLifecycleTests
     public async Task DisposeAsyncWhileARestartStops_KeepsItFromStartingAgain()
     {
         var gate = new NegotiateGate(blockOrdinal: 2);
-        var stopping = new DeleteGate();
+        var stopping = new StopGate();
         await using var connection = BuildConnection(_factory.Server, gate, stopping);
         var client = _generated.NewClient(connection);
         try
@@ -343,7 +344,7 @@ public sealed class GeneratedHubLifecycleTests
     [Fact(Timeout = 60_000)]
     public async Task TheTokenOfStopAsync_IsNoLimit()
     {
-        var stopping = new DeleteGate();
+        var stopping = new StopGate();
         await using var connection = BuildConnection(_factory.Server, new NegotiateGate(NegotiateGate.NeverBlock), stopping);
         await using var client = _generated.NewClient(connection);
         try
