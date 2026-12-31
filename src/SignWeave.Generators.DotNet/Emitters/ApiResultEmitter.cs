@@ -7,8 +7,9 @@ namespace SignWeave.Generators.DotNet.Emitters;
 /// Emits <c>ApiResult.cs</c> for a client with REST (#297, ADR 0040, addendum): <c>ApiResult</c>,
 /// the base of every result a REST method returns, and <c>ApiException</c>, which a result throws
 /// for an arm that is not its success, and <c>ApiResultExtensions</c>, <c>EnsureSuccess()</c> on
-/// the task a method returns. All are in the root namespace, as <c>FileResponse</c> is, and the
-/// generated code names them with <c>global::</c>, so a contract of the same name keeps working.
+/// the task a method returns; and <c>ApiProblem</c>, the problem an <c>ApiException</c> was answered
+/// with (#404). All are in the root namespace, as <c>FileResponse</c> is, and the generated code
+/// names them with <c>global::</c>, so a contract of the same name keeps working.
 /// </summary>
 internal static class ApiResultEmitter
 {
@@ -44,17 +45,29 @@ internal static class ApiResultEmitter
                 private static readonly global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>> NoHeaders
                     = new global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>();
 
+            """);
+        // The options of a client that got none: a body built in code is written as the backend writes it (#404).
+        sb.AppendLine("    private static readonly global::System.Text.Json.JsonSerializerOptions JsonOptions = "
+            + (RestClientEmitter.HasDefaultJsonOptions(model, options.RootNamespace) ? "CreateDefaultJsonOptions();" : "new global::System.Text.Json.JsonSerializerOptions();"));
+        sb.Append("""
+
+                private readonly bool _success;
                 private int _status;
                 private string? _body;
                 private global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>? _headers;
 
                 /// <param name="status">The status the arm stands for, until a response says which one arrived.</param>
                 /// <param name="body">The text of the body, where the arm has it.</param>
-                private protected ApiResult(int status, string? body)
+                /// <param name="success">Whether the arm is a success the operation declares.</param>
+                private protected ApiResult(int status, string? body, bool success)
                 {
                     _status = status;
                     _body = body;
+                    _success = success;
                 }
+
+                /// <summary>What an error arm holds of the body, for its problem: the value, the JSON or the text. Null for a success and for an arm without a body.</summary>
+                private protected abstract object? __heldBody { get; }
 
                 /// <summary>
                 /// The exception for this arm: its status, the headers and the text of the response it
@@ -87,6 +100,73 @@ internal static class ApiResultEmitter
                     return result;
                 }
 
+                /// <summary>
+                /// The problem of a response, or null (see <see cref="ApiException.Problem"/>). The
+                /// TypeScript client has the same rule. It is read from what is held already: the JSON of
+                /// the arm, else the text, else the value of an arm that was built in code, written as the
+                /// backend writes it. A success has none, also where its body has a title; a 2xx nobody
+                /// declares may be such a body, so there only the media type of a problem counts.
+                /// </summary>
+                internal static ApiProblem? ProblemOf(
+                    int status,
+                    string? body,
+                    global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>? headers,
+                    ApiResult? arm)
+                {
+                    try
+                    {
+                        var mediaType = MediaTypeOf(headers);
+                        var isProblemType = string.Equals(mediaType, "application/problem+json", global::System.StringComparison.OrdinalIgnoreCase);
+                        // Without a content type, a body the operation declares is tried, as the client tries it.
+                        if (mediaType.Length > 0
+                            && !mediaType.EndsWith("/json", global::System.StringComparison.OrdinalIgnoreCase)
+                            && !mediaType.EndsWith("+json", global::System.StringComparison.OrdinalIgnoreCase))
+                            return null;
+                        if (arm is { _success: true } || (status is >= 200 and < 300 && !isProblemType))
+                            return null;
+
+                        switch (arm?.__heldBody)
+                        {
+                            case global::System.Text.Json.JsonElement json:
+                                return ApiProblem.From(json, isProblemType);
+                            case string:
+                            case global::System.IDisposable:
+                                // A text is no JSON object, and a file is not read here.
+                                return null;
+                            case var value when !string.IsNullOrEmpty(body):
+                                using (var document = global::System.Text.Json.JsonDocument.Parse(body!))
+                                    return ApiProblem.From(document.RootElement, isProblemType);
+                            case null:
+                                return null;
+                            case var value:
+                                return ApiProblem.From(global::System.Text.Json.JsonSerializer.SerializeToElement(value, value.GetType(), JsonOptions), isProblemType);
+                        }
+                    }
+                    catch (global::System.Exception)
+                    {
+                        // Not the JSON it claims to be, or a value that cannot be written: no problem to show.
+                        return null;
+                    }
+                }
+
+                private static string MediaTypeOf(global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>? headers)
+                {
+                    if (headers is null)
+                        return "";
+                    // The dictionary of an exception built in code may tell upper and lower case apart.
+                    foreach (var header in headers)
+                    {
+                        if (string.Equals(header.Key, "Content-Type", global::System.StringComparison.OrdinalIgnoreCase) && header.Value.Count > 0)
+                            return header.Value[0].Split(';')[0].Trim();
+                    }
+                    return "";
+                }
+
+
+            """);
+        if (RestClientEmitter.HasDefaultJsonOptions(model, options.RootNamespace))
+            RestClientEmitter.AppendDefaultJsonOptions(sb, model, options.RootNamespace);
+        sb.Append("""
                 /// <summary>Equal arms are of the same type; the members of a derived arm are compared by that arm.</summary>
                 public virtual bool Equals(ApiResult? other) => ReferenceEquals(this, other) || (other is not null && EqualityContract == other.EqualityContract);
 
@@ -108,6 +188,9 @@ internal static class ApiResultEmitter
             /// </summary>
             public class ApiException : global::System.Net.Http.HttpRequestException
             {
+                private readonly global::System.Lazy<ApiProblem?> _problem;
+                private readonly global::System.Lazy<global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>?> _validationErrors;
+
                 /// <param name="status">The status of the response.</param>
                 /// <param name="body">The text of the body; null where the client did not read it as text (a file, a body of no declared type, a success body read from the stream).</param>
                 /// <param name="headers">The headers of the response and of its content, by name, whatever its case.</param>
@@ -137,6 +220,8 @@ internal static class ApiResultEmitter
                     Body = body;
                     Headers = headers ?? new global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>();
                     Result = result;
+                    _problem = new global::System.Lazy<ApiProblem?>(() => ApiResult.ProblemOf(Status, Body, Headers, Result));
+                    _validationErrors = new global::System.Lazy<global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>?>(() => ApiProblem.ErrorsOf(Problem));
                 }
 
                 /// <summary>The status of the response.</summary>
@@ -156,8 +241,135 @@ internal static class ApiResultEmitter
                 /// </summary>
                 public ApiResult? Result { get; }
 
+                /// <summary>
+                /// The problem the server answered with, whatever operation failed; null for any other body
+                /// and for none. A JSON object is a problem if its content type is <c>application/problem+json</c>,
+                /// or if <c>type</c>, <c>title</c> or <c>detail</c> is a string and none of the five members has
+                /// another type than <see cref="ApiProblem"/> gives it. An exception without headers (one built in
+                /// code) is judged by its body alone, or by the value of its arm. A 2xx nobody declares has a
+                /// problem only with that content type. It is read on first use and never throws.
+                /// </summary>
+                public ApiProblem? Problem => _problem.Value;
+
+                /// <summary>
+                /// The messages per field of a validation problem: the member <c>errors</c> of the problem, with
+                /// the keys as the server sent them. A key whose value is no list of strings is left out. Null
+                /// where there is no problem, no <c>errors</c>, or <c>errors</c> of another shape (a list, a
+                /// text). It is read on first use and never throws.
+                /// </summary>
+                public global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>? ValidationErrors => _validationErrors.Value;
+
                 internal static string MessageOf(int status, ApiResult? result)
                     => "The response has status " + status + (result is null ? "" : " (arm " + result.GetType().Name + ")") + ".";
+            }
+
+            /// <summary>
+            /// The problem of an error (RFC 9457), read from the body the response had. A type of the client:
+            /// it does not depend on what the backend declares, and a contract named <c>ProblemDetails</c> is a
+            /// type of its own. <see cref="ApiException.Problem"/> says when a body is one.
+            /// </summary>
+            public sealed record ApiProblem
+            {
+                private static readonly global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Text.Json.JsonElement> NoExtensions
+                    = new global::System.Collections.Generic.Dictionary<string, global::System.Text.Json.JsonElement>();
+
+                /// <summary>A URI that says which kind of problem it is; <c>about:blank</c> for none in particular.</summary>
+                public string? Type { get; init; }
+
+                /// <summary>What went wrong, in short.</summary>
+                public string? Title { get; init; }
+
+                /// <summary>The status the problem names, which is the server's word; the status of the exception is what arrived.</summary>
+                public int? Status { get; init; }
+
+                /// <summary>What went wrong this time.</summary>
+                public string? Detail { get; init; }
+
+                /// <summary>A URI that says where the problem occurred.</summary>
+                public string? Instance { get; init; }
+
+                /// <summary>
+                /// The other members of the object, under the names the server sent: <c>errors</c>, <c>traceId</c>
+                /// and what the backend adds. With the content type of a problem, one of the five members above
+                /// that has another type than it should is null, and is not here.
+                /// </summary>
+                public global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Text.Json.JsonElement> Extensions { get; init; } = NoExtensions;
+
+                /// <summary>The problem a body holds; null where it is none.</summary>
+                internal static ApiProblem? From(global::System.Text.Json.JsonElement body, bool isProblemType)
+                {
+                    if (body.ValueKind != global::System.Text.Json.JsonValueKind.Object)
+                        return null;
+                    // Of a member that is there twice, the last one counts.
+                    var members = new global::System.Collections.Generic.Dictionary<string, global::System.Text.Json.JsonElement>();
+                    foreach (var member in body.EnumerateObject())
+                        members[member.Name] = member.Value;
+
+                    var fits = true;
+                    string? Text(string name)
+                    {
+                        if (!members.TryGetValue(name, out var member))
+                            return null;
+                        members.Remove(name);
+                        if (member.ValueKind == global::System.Text.Json.JsonValueKind.String)
+                            return member.GetString();
+                        fits &= member.ValueKind == global::System.Text.Json.JsonValueKind.Null;
+                        return null;
+                    }
+
+                    int? status = null;
+                    if (members.TryGetValue("status", out var number))
+                    {
+                        members.Remove("status");
+                        if (number.ValueKind == global::System.Text.Json.JsonValueKind.Number && number.TryGetDouble(out var value) && value == unchecked((int)value))
+                            status = unchecked((int)value);
+                        else
+                            fits &= number.ValueKind == global::System.Text.Json.JsonValueKind.Null;
+                    }
+                    var problem = new ApiProblem { Type = Text("type"), Title = Text("title"), Status = status, Detail = Text("detail"), Instance = Text("instance") };
+                    if (!isProblemType && !(fits && (problem.Type ?? problem.Title ?? problem.Detail) is not null))
+                        return null;
+
+                    // Cloned, so that they outlive the document they were read from.
+                    var extensions = new global::System.Collections.Generic.Dictionary<string, global::System.Text.Json.JsonElement>();
+                    foreach (var member in members)
+                        extensions[member.Key] = member.Value.Clone();
+                    return problem with { Extensions = extensions };
+                }
+
+                /// <summary>The member <c>errors</c> of a problem, without the keys whose value is no list of strings.</summary>
+                internal static global::System.Collections.Generic.IReadOnlyDictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>? ErrorsOf(ApiProblem? problem)
+                {
+                    if (problem is null || !problem.Extensions.TryGetValue("errors", out var errors) || errors.ValueKind != global::System.Text.Json.JsonValueKind.Object)
+                        return null;
+                    try
+                    {
+                        var isEmpty = true;
+                        var fields = new global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.IReadOnlyList<string>>();
+                        foreach (var field in errors.EnumerateObject())
+                        {
+                            isEmpty = false;
+                            // Of a key that is there twice, the last one counts.
+                            fields.Remove(field.Name);
+                            if (field.Value.ValueKind != global::System.Text.Json.JsonValueKind.Array)
+                                continue;
+                            var messages = new global::System.Collections.Generic.List<string>();
+                            foreach (var message in field.Value.EnumerateArray())
+                            {
+                                if (message.ValueKind == global::System.Text.Json.JsonValueKind.String)
+                                    messages.Add(message.GetString()!);
+                            }
+                            if (messages.Count == field.Value.GetArrayLength())
+                                fields[field.Name] = messages;
+                        }
+                        return fields.Count == 0 && !isEmpty ? null : fields;
+                    }
+                    catch (global::System.InvalidOperationException)
+                    {
+                        // A text that is no valid Unicode.
+                        return null;
+                    }
+                }
             }
 
             """);

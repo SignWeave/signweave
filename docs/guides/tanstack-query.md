@@ -45,7 +45,7 @@ targets:
   },
   ```
 
-  `isErrorOf<typeof client.rest.orders.list>(error)` narrows too, and types `error.response` with the arms of that method.
+  `isErrorOf<typeof client.rest.orders.list>(error)` narrows too, and types `error.response` with the arms of that method. For a message without looking at the arm, read `error.problem?.title` and `error.validationErrors` ([The problem of an error](../reference/responses.md#the-problem-of-an-error)).
 
   Do not annotate the parameter instead. Next to a query's options, `retry: (count, error: ApiError) => …` or `throwOnError: (error: ApiError) => …` does not compile. Next to a mutation's options, `onError: (error: ApiError) => …` does: TanStack infers the mutation's error type from that handler, and `mutation.error` is `ApiError | null` again, which is not true.
 - **The request is aborted** when TanStack cancels the query: the query passes TanStack's abort signal to the client method.
@@ -498,6 +498,7 @@ const queryClient = new QueryClient({
 });
 ```
 
+- What to show does not depend on the query: an `ApiError` has the title, the detail and the messages per field of a problem as `error.problem` and `error.validationErrors` ([One error display for the whole application](responses.md#one-error-display-for-the-whole-application) has a function for `showError`).
 - A component that shows `error` itself asks the same: `v-if="query.error && !isHandled(query.error)"`, `{query.error && !isHandled(query.error) && …}`.
 - `throwOnError: (error) => !isHandled(error)` keeps a handled error away from an error boundary.
 - A mutation's `onError` gets the same error; a `MutationCache` takes the same `onError`.

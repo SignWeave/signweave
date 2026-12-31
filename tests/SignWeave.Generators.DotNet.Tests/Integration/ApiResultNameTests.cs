@@ -46,7 +46,7 @@ public sealed class ApiResultNameTests
         """;
 
     public static TheoryData<string> Names() =>
-        ["Ok", "Created", "NoContent", "BadRequest", "NotFound", "Conflict", "Unexpected", "ApiResult", "ApiException", "ApiResultExtensions"];
+        ["Ok", "Created", "NoContent", "BadRequest", "NotFound", "Conflict", "Unexpected", "ApiResult", "ApiException", "ApiProblem", "ApiResultExtensions"];
 
     [Theory]
     [MemberData(nameof(Names))]

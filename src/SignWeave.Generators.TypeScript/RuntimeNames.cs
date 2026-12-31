@@ -22,14 +22,15 @@ internal static class RuntimeNames
     /// <summary>
     /// The types an entry point exports: the arms of a result, SuccessStatus (every 2xx status, the
     /// status of a success nothing declares, ADR 0040), ResponseOf to name the arms of a method, and
-    /// HttpOperation, the operation an arm and an ApiError came from (#406). The types the helpers
+    /// HttpOperation, the operation an arm and an ApiError came from (#406), and ApiProblem, the
+    /// problem of an ApiError (#404). The types the helpers
     /// are typed with (DeclaredResponse, AnyApiResponse, DeclaredStatus, SuccessBody) stay in the
     /// runtime: a caller's code does not name them, and the declarations of a caller's module do not
     /// need them, since a call resolves them (#292).
     /// </summary>
     private static readonly string[] Types =
     [
-        "ApiResponse", "ApiResponseNoBody", "ApiResponseNullWithoutKind", "ApiResponseOptionalBody",
+        "ApiProblem", "ApiResponse", "ApiResponseNoBody", "ApiResponseNullWithoutKind", "ApiResponseOptionalBody",
         "ApiResponseWithKind", "ApiResponseWithoutKind", "HttpOperation", "ResponseOf", "SuccessStatus", "UnexpectedResponse",
     ];
 

@@ -749,6 +749,24 @@ export type SuccessBody<R> = R extends { unexpected: true }
       : never;
 
 /**
+ * The problem of an error, read from the body the response had: the members RFC 9457 gives a
+ * problem, and every other member of the object under its own name (errors, traceId …). A type of
+ * the runtime: it does not depend on what the backend declares, and a contract named
+ * ProblemDetails is a type of its own.
+ */
+export type ApiProblem = {
+    /** A URI that says which kind of problem it is; about:blank for none in particular. */
+    type?: string | null;
+    title?: string | null;
+    /** The status the problem names, which is the server's word; the status of the error is what arrived. */
+    status?: number | null;
+    detail?: string | null;
+    /** A URI that says where the problem occurred. */
+    instance?: string | null;
+    [key: string]: unknown;
+};
+
+/**
  * The error ok() and expectStatus() throw for an arm the caller does not take. response is
  * that arm: a declared one, with its kind and typed body, or the catch-all arm with the text.
  * TResponse says which arms it may be, e.g. ApiError<ResponseOf<typeof client.rest.items.get>>.
@@ -767,6 +785,21 @@ export interface ApiError<TResponse extends AnyApiResponse = AnyApiResponse> ext
      * without it. Optional, so that an error written by hand needs none.
      */
     readonly operation?: HttpOperation | undefined;
+    /**
+     * The problem the server answered with, whatever operation failed: the body itself, no copy, where
+     * it is a problem; undefined for any other body and for none. A JSON object is a problem if its
+     * Content-Type is application/problem+json, or if type, title or detail is a string and none of
+     * the five members has another type than ApiProblem gives it. An arm without headers (a test
+     * double) is judged by its body alone. With application/problem+json the members are what the
+     * server sent, whatever their types. A 2xx nobody declares has a problem only with that Content-Type.
+     */
+    readonly problem?: ApiProblem | undefined;
+    /**
+     * The messages per field of a validation problem: the member errors of the problem, with the keys
+     * as the server sent them. A key whose value is no list of strings is left out. undefined where
+     * there is no problem, no errors, or errors of another shape (a list, a text).
+     */
+    readonly validationErrors?: Readonly<Record<string, readonly string[]>> | undefined;
 }
 
 /**
@@ -810,12 +843,57 @@ export const ApiError: {
         return this.response.operation;
     }
 
+    /** Read from the arm like headers, so JSON and equality leave it out. */
+    get problem(): ApiProblem | undefined {
+        return problemOf(this.response);
+    }
+
+    /** Read from the problem, so JSON and equality leave it out. */
+    get validationErrors(): Readonly<Record<string, readonly string[]>> | undefined {
+        return validationErrorsOf(this.problem);
+    }
+
     static override [Symbol.hasInstance](value: unknown): value is ApiError {
         // A derived class keeps the test of its own prototype chain.
         if (this !== ApiError) return Function.prototype[Symbol.hasInstance].call(this, value);
         return typeof value === "object" && value !== null && apiErrorBrand in value;
     }
 };
+
+/**
+ * The problem an arm holds (see ApiError.problem). The .NET client has the same rule: change both.
+ * A success has none, also where its body has a title; a 2xx nobody declares may be such a body, so
+ * there only the media type of a problem counts.
+ */
+function problemOf(arm: AnyApiResponse): ApiProblem | undefined {
+    const contentType = arm.headers?.get("Content-Type") ?? "";
+    if (contentType && !isJson(contentType)) return undefined;
+    const isProblemType = /^\s*application\/problem\+json\s*(;|$)/i.test(contentType);
+    if (isSuccessStatus(arm.status) && !(arm.unexpected === true && isProblemType)) return undefined;
+    const value: unknown = arm.unexpected === true ? arm.json : arm.body;
+    if (typeof value !== "object" || value === null || Array.isArray(value) || isFileResponse(value)) return undefined;
+    const problem = value as ApiProblem;
+    if (isProblemType) return problem;
+    const { type, title, status, detail, instance } = problem as Record<string, unknown>;
+    const isTextOrNone = (member: unknown): boolean => member === undefined || member === null || typeof member === "string";
+    return [type, title, detail].some(member => typeof member === "string")
+        && [type, title, detail, instance].every(isTextOrNone)
+        // A 32-bit number, as the .NET client reads it.
+        && (status === undefined || status === null || (typeof status === "number" && (status | 0) === status))
+        ? problem
+        : undefined;
+}
+
+/** The member errors of a problem, without the keys whose value is no list of strings (see ApiError.validationErrors). */
+function validationErrorsOf(problem: ApiProblem | undefined): Readonly<Record<string, readonly string[]>> | undefined {
+    const errors = problem?.["errors"];
+    if (typeof errors !== "object" || errors === null || Array.isArray(errors)) return undefined;
+    const all = Object.entries(errors as Record<string, unknown>);
+    const fields = all.filter((field): field is [string, string[]] => Array.isArray(field[1]) && field[1].every(message => typeof message === "string"));
+    if (fields.length === all.length) return errors as Record<string, string[]>;
+    // fromEntries, not an assignment per key: a key named __proto__ stays a key.
+    return fields.length === 0 ? undefined : Object.fromEntries(fields);
+}
 
 /**
  * The body of a call's success, or an ApiError: await ok(client.rest.items.get(id)). Success is

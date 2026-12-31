@@ -16,7 +16,7 @@ import { accountAfterRenewal, createLeavingClient, discardOnLeave } from "./own-
 import { createLibraryAdapter, reportingRefusals, sendingTheToken, type HttpLibrary } from "./own-adapter";
 import { renameLantern } from "./problems";
 import { yellowNotes } from "./query";
-import { addNote, describeUnexpected, findNote, listWithTimeout, noteOrNothing, noteTitle, reportTitle, titleOrReason } from "./responses";
+import { addNote, describeUnexpected, findNote, listWithTimeout, messagesOf, noteOrNothing, noteTitle, reportTitle, titleOrReason } from "./responses";
 
 function expect(condition: unknown, what: string): asserts condition {
     if (!condition) throw new Error(`Example failed: ${what}`);
@@ -106,6 +106,13 @@ async function main(): Promise<void> {
     expect((await titleOrReason(withoutToken, added.id)) === "Sign in first.", "isErrorOf: the 401 arm");
     expect(describeUnexpected({ status: 502, body: "Bad Gateway" }) === "HTTP 502: Bad Gateway", "the catch-all arm, text");
     expect(describeUnexpected({ status: 500, body: "{}", json: { message: "down" } }) === "down", "the catch-all arm, JSON");
+
+    // One error display: the same function for the errors of three operations, and for no response.
+    const shown = async (call: Promise<unknown>): Promise<string> => messagesOf(await call.then(() => undefined, (e: unknown) => e)).join();
+    expect((await shown(ok(notes.create({ title: " " })))) === "title: A note needs a title.", "the error display: a validation error");
+    expect((await shown(ok(notes.get(999)))) === "There is no note 999.", "the error display: the title of a problem");
+    expect((await shown(ok(withoutToken.list({})))) === "The server answered 401.", "the error display: no problem");
+    expect(messagesOf(new TypeError("fetch failed")).join() === "The server could not be reached.", "the error display: no response");
 
     // The values of a string enum.
     expect(colorOptions.join() === "plain,yellow,red", `the values of a string enum: ${colorOptions.join()}`);

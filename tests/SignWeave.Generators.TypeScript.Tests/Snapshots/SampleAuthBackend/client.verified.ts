@@ -11,6 +11,7 @@ import * as hubClients from "./hub-client";
 // that take a call's result apart or throw an ApiError, and what the hooks get and return.
 export { ApiError, expectStatus, handled, isErrorOf, isHandled, ok } from "./runtime/http-adapter";
 export type {
+    ApiProblem,
     ApiResponse,
     ApiResponseNoBody,
     ApiResponseNullWithoutKind,

@@ -130,7 +130,7 @@ export async function noteOrNothing(notes: NotesClient, id: number): Promise<Not
 - **The catch-all arm always throws,** whatever its status.
 - **It works next to a test framework.** The name is not `expect`, so a test file can import it together with the `expect` of Vitest, Jest or Playwright.
 
-An `ApiError` has the `status` and the arm that arrived as `response`: a declared arm with its typed body, or the catch-all arm with the text. `isErrorOf` checks that an error is an `ApiError` and types `response` with the arms of one method:
+An `ApiError` has the `status` and the arm that arrived as `response`: a declared arm with its typed body, or the catch-all arm with the text. `problem` and `validationErrors` say what to show for it, whatever operation failed ([One error display](#one-error-display-for-the-whole-application)). `isErrorOf` checks that an error is an `ApiError` and types `response` with the arms of one method:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#api-error -->
 ```ts
@@ -237,7 +237,7 @@ public static async Task<Note?> NoteOrNullAsync(INotebookClient client, int id)
 ```
 
 - **`ApiException` is an `HttpRequestException`.** Code that catches `HttpRequestException` still catches it.
-- **It says what arrived:** the status, the headers, the text of the body, and the arm itself in `Result`.
+- **It says what arrived:** the status, the headers, the text of the body, and the arm itself in `Result`. `Problem` and `ValidationErrors` say what to show for it, whatever operation failed ([One error display](#one-error-display-for-the-whole-application)).
 - **The catch-all arm always throws,** also with a 2xx status: nothing says what its body is.
 - **A success without a body** has an `EnsureSuccess()` that returns nothing.
 - **Several success arms with the same body** (a 200 and a 201 with a `Note`) share one `EnsureSuccess()`, which gives the body whichever arrived. Several without a body (200 and 204) share a `void EnsureSuccess()`.
@@ -270,6 +270,47 @@ public static string Describe(NotesGetResult.Unexpected unexpected)
         ? message.GetString() ?? ""
         : $"HTTP {unexpected.Status}: {unexpected.Body}";
 ```
+
+## One error display for the whole application
+
+An application often shows errors in one place, whatever call failed. The arms are of no help there: each operation has its own. So the error itself says what most backends answer with, the problem of [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) (`ProblemDetails`) and the messages per field of a validation problem:
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/responses.ts#error-display -->
+```ts
+import { ApiError, isHandled } from "./generated/runtime/http-adapter";
+
+/** What the application shows for an error, whatever operation failed. */
+export function messagesOf(error: unknown): string[] {
+    if (isHandled(error)) return [];                                                // a hook has dealt with it
+    if (!(error instanceof ApiError)) return ["The server could not be reached."];  // no response: the network, an abort
+
+    const { status, problem, validationErrors } = error;
+    const messages = Object.entries(validationErrors ?? {}).flatMap(([field, texts]) => texts.map((text) => `${field}: ${text}`));
+    return messages.length > 0 ? messages : [problem?.detail ?? problem?.title ?? `The server answered ${status}.`];
+}
+```
+
+<!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/Responses.cs#error-display -->
+```csharp
+/// <summary>What the application shows for an error, whatever operation failed.</summary>
+public static IReadOnlyList<string> MessagesOf(HttpRequestException error)
+{
+    if (error is not ApiException answered)
+        return ["The server could not be reached."];                                // no response: the network
+
+    if (answered.ValidationErrors is { Count: > 0 } errors)
+        return [.. errors.SelectMany(field => field.Value.Select(text => $"{field.Key}: {text}"))];
+    return [answered.Problem?.Detail ?? answered.Problem?.Title ?? $"The server answered {answered.Status}."];
+}
+```
+
+- **`problem` / `Problem`** has `type`, `title`, `status`, `detail` and `instance`, and the other members the server sent: in TypeScript under their own names, in .NET in `Extensions`.
+- **`validationErrors` / `ValidationErrors`** has the messages per field, with the keys as the server sent them. It is there only where `problem` is.
+- **Both are there for every arm,** a declared one and the catch-all arm, whatever type the operation declares for it.
+- **Anything else gives `undefined` (`null` in .NET):** an empty response, plain text, HTML from a proxy, JSON of another shape. Reading them never throws, so the display needs no guard of its own.
+- **A test double has them as well:** `new ApiError({ status: 409, body: problem })`, `new NotesGetResult.NotFound(problem).ToException()`.
+
+[The problem of an error](../reference/responses.md#the-problem-of-an-error) has the exact rule. For an API with an error type of its own, declare that type once for every operation, as the next section shows.
 
 ## A global arm
 

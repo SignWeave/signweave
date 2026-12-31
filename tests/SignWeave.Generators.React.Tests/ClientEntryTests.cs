@@ -309,6 +309,7 @@ public sealed class ClientEntryTests
     private const string EntryExports = """
         import { ApiError, expectStatus, isErrorOf, ok } from "./hooks/useBackendClient";
         import type {
+            ApiProblem,
             ApiResponse,
             ApiResponseNoBody,
             ApiResponseNullWithoutKind,
@@ -338,7 +339,8 @@ public sealed class ClientEntryTests
                 return arm.body;
             } catch (error) {
                 const operation: HttpOperation | undefined = error instanceof ApiError ? error.operation : undefined;
-                void operation;
+                const problem: ApiProblem | undefined = error instanceof ApiError ? error.problem : undefined;
+                void [operation, problem];
                 if (isErrorOf<typeof client.rest.stats.connections>(error)) return error.status;
                 if (error instanceof ApiError) return error.status;
                 return ok(client.rest.stats.connections());

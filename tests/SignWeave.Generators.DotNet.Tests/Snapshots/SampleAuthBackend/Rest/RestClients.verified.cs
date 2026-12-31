@@ -7,8 +7,13 @@ using SampleAuthBackend.Client.Contracts;
 
 public abstract record AuthExpireResult : global::SampleAuthBackend.Client.ApiResult
 {
-    private AuthExpireResult(int status, string? body = null)
-        : base(status, body)
+    private AuthExpireResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private AuthExpireResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -26,6 +31,12 @@ public abstract record AuthExpireResult : global::SampleAuthBackend.Client.ApiRe
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm, which takes every 2xx status. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleAuthBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public object? EnsureSuccess()
@@ -38,8 +49,13 @@ public abstract record AuthExpireResult : global::SampleAuthBackend.Client.ApiRe
 
 public abstract record AuthLoginResult : global::SampleAuthBackend.Client.ApiResult
 {
-    private AuthLoginResult(int status, string? body = null)
-        : base(status, body)
+    private AuthLoginResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private AuthLoginResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -56,6 +72,13 @@ public abstract record AuthLoginResult : global::SampleAuthBackend.Client.ApiRes
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    private protected override object? __heldBody => this switch
+    {
+        BadRequest arm => arm.Value,
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
 
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleAuthBackend.Client.ApiException">The response is not the success of the operation.</exception>
@@ -310,8 +333,13 @@ public sealed class AuthClient : IAuthClient
 
 public abstract record NotificationsListResult : global::SampleAuthBackend.Client.ApiResult
 {
-    private NotificationsListResult(int status, string? body = null)
-        : base(status, body)
+    private NotificationsListResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private NotificationsListResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -327,6 +355,12 @@ public abstract record NotificationsListResult : global::SampleAuthBackend.Clien
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
 
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleAuthBackend.Client.ApiException">The response is not the success of the operation.</exception>

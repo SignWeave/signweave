@@ -41,7 +41,7 @@ await using var client = new SampleAuthBackendClient(new SampleAuthBackendClient
 
 | Namespace | What is in it |
 |---|---|
-| `SampleAuthBackend.Client` | `SampleAuthBackendClient` and `ISampleAuthBackendClient`; `ApiResult`, `ApiException` and `EnsureSuccess()` on a task (`ApiResultExtensions`); `FileResponse` and `FileUpload`, if the backend has downloads or form uploads. |
+| `SampleAuthBackend.Client` | `SampleAuthBackendClient` and `ISampleAuthBackendClient`; `ApiResult`, `ApiException` with its `ApiProblem`, and `EnsureSuccess()` on a task (`ApiResultExtensions`); `FileResponse` and `FileUpload`, if the backend has downloads or form uploads. |
 | `SampleAuthBackend.Client.Contracts` | The types of the backend, as records and enums. |
 | `SampleAuthBackend.Client.Rest` | The REST clients and their interfaces, the result records (`<Controller><Action>Result`) and the form records. |
 | `SampleAuthBackend.Client.Hubs` | The hub clients and their interfaces. |
@@ -54,6 +54,7 @@ Every REST method returns a result record. It has one case per status the operat
 
 - To get just the success value, call `EnsureSuccess()` on the task: `await client.Rest.Items.GetAsync(id).EnsureSuccess()`. It throws an `ApiException` for every other case.
 - `ApiException` is an `HttpRequestException`. It has the `Status`, the `Headers`, the `Body` text and the case that arrived (`Result`).
+- For an error message, whatever call failed, read `Problem` (the title and the detail of a `ProblemDetails`) and `ValidationErrors` (the messages per field) of the `ApiException`. Each is null where the response has none.
 - To handle each case yourself, match on the result with `switch` or `is`.
 
 ## Options (`SampleAuthBackendClientOptions`)

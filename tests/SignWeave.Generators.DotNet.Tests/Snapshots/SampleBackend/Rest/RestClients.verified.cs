@@ -7,8 +7,13 @@ using SampleBackend.Client.Contracts;
 
 public abstract record FilesImageResult : global::SampleBackend.Client.ApiResult
 {
-    private FilesImageResult(int status, string? body = null)
-        : base(status, body)
+    private FilesImageResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private FilesImageResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -25,6 +30,13 @@ public abstract record FilesImageResult : global::SampleBackend.Client.ApiResult
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        NotFound arm => arm.Value,
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public FileResponse EnsureSuccess()
@@ -37,8 +49,13 @@ public abstract record FilesImageResult : global::SampleBackend.Client.ApiResult
 
 public abstract record FilesReportResult : global::SampleBackend.Client.ApiResult
 {
-    private FilesReportResult(int status, string? body = null)
-        : base(status, body)
+    private FilesReportResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private FilesReportResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -54,6 +71,12 @@ public abstract record FilesReportResult : global::SampleBackend.Client.ApiResul
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public FileResponse EnsureSuccess()
@@ -66,8 +89,13 @@ public abstract record FilesReportResult : global::SampleBackend.Client.ApiResul
 
 public abstract record FilesUploadResult : global::SampleBackend.Client.ApiResult
 {
-    private FilesUploadResult(int status, string? body = null)
-        : base(status, body)
+    private FilesUploadResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private FilesUploadResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -84,6 +112,13 @@ public abstract record FilesUploadResult : global::SampleBackend.Client.ApiResul
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        BadRequest arm => arm.Value,
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public global::SampleBackend.Client.Contracts.UploadReceipt EnsureSuccess()
@@ -96,8 +131,13 @@ public abstract record FilesUploadResult : global::SampleBackend.Client.ApiResul
 
 public abstract record FilesUploadDocumentResult : global::SampleBackend.Client.ApiResult
 {
-    private FilesUploadDocumentResult(int status, string? body = null)
-        : base(status, body)
+    private FilesUploadDocumentResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private FilesUploadDocumentResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -114,6 +154,13 @@ public abstract record FilesUploadDocumentResult : global::SampleBackend.Client.
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        BadRequest arm => arm.Value,
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public global::SampleBackend.Client.Contracts.UploadReceipt EnsureSuccess()
@@ -126,8 +173,13 @@ public abstract record FilesUploadDocumentResult : global::SampleBackend.Client.
 
 public abstract record FilesUploadManyResult : global::SampleBackend.Client.ApiResult
 {
-    private FilesUploadManyResult(int status, string? body = null)
-        : base(status, body)
+    private FilesUploadManyResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private FilesUploadManyResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -143,6 +195,13 @@ public abstract record FilesUploadManyResult : global::SampleBackend.Client.ApiR
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    private protected override object? __heldBody => this switch
+    {
+        BadRequest arm => arm.Value,
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
 
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
@@ -472,8 +531,13 @@ public sealed class FilesClient : IFilesClient
 
 public abstract record ItemsCreateResult : global::SampleBackend.Client.ApiResult
 {
-    private ItemsCreateResult(int status, string? body = null)
-        : base(status, body)
+    private ItemsCreateResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private ItemsCreateResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -491,6 +555,14 @@ public abstract record ItemsCreateResult : global::SampleBackend.Client.ApiResul
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        BadRequest arm => arm.Value,
+        Conflict arm => arm.Value,
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Created"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public global::SampleBackend.Client.Contracts.ItemDto EnsureSuccess()
@@ -503,8 +575,13 @@ public abstract record ItemsCreateResult : global::SampleBackend.Client.ApiResul
 
 public abstract record ItemsGetResult : global::SampleBackend.Client.ApiResult
 {
-    private ItemsGetResult(int status, string? body = null)
-        : base(status, body)
+    private ItemsGetResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private ItemsGetResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -521,6 +598,14 @@ public abstract record ItemsGetResult : global::SampleBackend.Client.ApiResult
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    private protected override object? __heldBody => this switch
+    {
+        BadRequest arm => arm.Value,
+        NotFound arm => arm.Value,
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
 
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
@@ -750,8 +835,13 @@ public sealed class ItemsClient : IItemsClient
 
 public abstract record OrdersCancelResult : global::SampleBackend.Client.ApiResult
 {
-    private OrdersCancelResult(int status, string? body = null)
-        : base(status, body)
+    private OrdersCancelResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private OrdersCancelResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -768,6 +858,13 @@ public abstract record OrdersCancelResult : global::SampleBackend.Client.ApiResu
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        BadRequest arm => arm.Value,
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public global::SampleBackend.Client.Contracts.Order EnsureSuccess()
@@ -780,8 +877,13 @@ public abstract record OrdersCancelResult : global::SampleBackend.Client.ApiResu
 
 public abstract record OrdersGetResult : global::SampleBackend.Client.ApiResult
 {
-    private OrdersGetResult(int status, string? body = null)
-        : base(status, body)
+    private OrdersGetResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private OrdersGetResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -797,6 +899,12 @@ public abstract record OrdersGetResult : global::SampleBackend.Client.ApiResult
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public global::SampleBackend.Client.Contracts.Order EnsureSuccess()
@@ -809,8 +917,13 @@ public abstract record OrdersGetResult : global::SampleBackend.Client.ApiResult
 
 public abstract record OrdersListResult : global::SampleBackend.Client.ApiResult
 {
-    private OrdersListResult(int status, string? body = null)
-        : base(status, body)
+    private OrdersListResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private OrdersListResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -826,6 +939,12 @@ public abstract record OrdersListResult : global::SampleBackend.Client.ApiResult
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public global::SampleBackend.Client.Contracts.Page<global::SampleBackend.Client.Contracts.Order> EnsureSuccess()
@@ -838,8 +957,13 @@ public abstract record OrdersListResult : global::SampleBackend.Client.ApiResult
 
 public abstract record OrdersPlaceResult : global::SampleBackend.Client.ApiResult
 {
-    private OrdersPlaceResult(int status, string? body = null)
-        : base(status, body)
+    private OrdersPlaceResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private OrdersPlaceResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -855,6 +979,13 @@ public abstract record OrdersPlaceResult : global::SampleBackend.Client.ApiResul
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    private protected override object? __heldBody => this switch
+    {
+        BadRequest arm => arm.Value,
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
 
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
@@ -1123,8 +1254,13 @@ public sealed class OrdersClient : IOrdersClient
 
 public abstract record PingEchoResult : global::SampleBackend.Client.ApiResult
 {
-    private PingEchoResult(int status, string? body = null)
-        : base(status, body)
+    private PingEchoResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private PingEchoResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -1140,6 +1276,12 @@ public abstract record PingEchoResult : global::SampleBackend.Client.ApiResult
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public global::SampleBackend.Client.Contracts.CrossProjectPing EnsureSuccess()
@@ -1152,8 +1294,13 @@ public abstract record PingEchoResult : global::SampleBackend.Client.ApiResult
 
 public abstract record PingEnumWireResult : global::SampleBackend.Client.ApiResult
 {
-    private PingEnumWireResult(int status, string? body = null)
-        : base(status, body)
+    private PingEnumWireResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private PingEnumWireResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -1169,6 +1316,12 @@ public abstract record PingEnumWireResult : global::SampleBackend.Client.ApiResu
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public global::SampleBackend.Client.Contracts.EnumWire EnsureSuccess()
@@ -1181,8 +1334,13 @@ public abstract record PingEnumWireResult : global::SampleBackend.Client.ApiResu
 
 public abstract record PingForgetResult : global::SampleBackend.Client.ApiResult
 {
-    private PingForgetResult(int status, string? body = null)
-        : base(status, body)
+    private PingForgetResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private PingForgetResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -1199,6 +1357,12 @@ public abstract record PingForgetResult : global::SampleBackend.Client.ApiResult
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm, which takes every 2xx status. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public object? EnsureSuccess()
@@ -1211,8 +1375,13 @@ public abstract record PingForgetResult : global::SampleBackend.Client.ApiResult
 
 public abstract record PingMaybeResult : global::SampleBackend.Client.ApiResult
 {
-    private PingMaybeResult(int status, string? body = null)
-        : base(status, body)
+    private PingMaybeResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private PingMaybeResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -1228,6 +1397,12 @@ public abstract record PingMaybeResult : global::SampleBackend.Client.ApiResult
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public global::SampleBackend.Client.Contracts.CrossProjectPing EnsureSuccess()
@@ -1240,8 +1415,13 @@ public abstract record PingMaybeResult : global::SampleBackend.Client.ApiResult
 
 public abstract record PingPingResult : global::SampleBackend.Client.ApiResult
 {
-    private PingPingResult(int status, string? body = null)
-        : base(status, body)
+    private PingPingResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private PingPingResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -1257,6 +1437,12 @@ public abstract record PingPingResult : global::SampleBackend.Client.ApiResult
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public global::SampleBackend.Client.Contracts.CrossProjectPing EnsureSuccess()
@@ -1269,8 +1455,13 @@ public abstract record PingPingResult : global::SampleBackend.Client.ApiResult
 
 public abstract record PingPingRootResult : global::SampleBackend.Client.ApiResult
 {
-    private PingPingRootResult(int status, string? body = null)
-        : base(status, body)
+    private PingPingRootResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private PingPingRootResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -1285,6 +1476,12 @@ public abstract record PingPingRootResult : global::SampleBackend.Client.ApiResu
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
 
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
@@ -1693,8 +1890,13 @@ public sealed class PingClient : IPingClient
 
 public abstract record RestaurantsGetResult : global::SampleBackend.Client.ApiResult
 {
-    private RestaurantsGetResult(int status, string? body = null)
-        : base(status, body)
+    private RestaurantsGetResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private RestaurantsGetResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -1710,6 +1912,12 @@ public abstract record RestaurantsGetResult : global::SampleBackend.Client.ApiRe
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
 
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
+
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>
     public global::SampleBackend.Client.Contracts.RestaurantDetails EnsureSuccess()
@@ -1722,8 +1930,13 @@ public abstract record RestaurantsGetResult : global::SampleBackend.Client.ApiRe
 
 public abstract record RestaurantsListResult : global::SampleBackend.Client.ApiResult
 {
-    private RestaurantsListResult(int status, string? body = null)
-        : base(status, body)
+    private RestaurantsListResult(int status)
+        : base(status, body: null, success: status is >= 200 and < 300)
+    {
+    }
+
+    private RestaurantsListResult(int status, string body)
+        : base(status, body, success: false)
     {
     }
 
@@ -1738,6 +1951,12 @@ public abstract record RestaurantsListResult : global::SampleBackend.Client.ApiR
 
         public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));
     }
+
+    private protected override object? __heldBody => this switch
+    {
+        Unexpected arm => (object?)arm.Json ?? arm.Body,
+        _ => null,
+    };
 
     /// <summary>The body of the <see cref="Ok"/> arm. Every other arm throws its exception, <see cref="Unexpected"/> also for a 2xx status.</summary>
     /// <exception cref="global::SampleBackend.Client.ApiException">The response is not the success of the operation.</exception>

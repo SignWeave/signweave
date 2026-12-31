@@ -63,7 +63,7 @@ Every REST method returns a result: the response arms of its operation and the c
 
 - **`ok(call)`** gives the body of a success, or throws an `ApiError`.
 - **`expectStatus(call, ...statuses)`** gives the arms of the statuses named, or throws an `ApiError`.
-- **`ApiError`** and **`isErrorOf`**, the error and its guard, and the type **`HttpOperation`**, [the operation](http-adapter.md#the-context-of-a-401) that was called.
+- **`ApiError`** and **`isErrorOf`**, the error and its guard, and the types of what an error says: **`HttpOperation`**, [the operation](http-adapter.md#the-context-of-a-401) that was called, and **`ApiProblem`**, [the problem](responses.md#the-problem-of-an-error) the server answered with.
 - **`isHandled`**, whether an arm, an `ApiError` or a response was [marked as handled](http-adapter.md#handled-responses); **`handled`**, what a hook returns to mark it; and the type **`ResponseContext`**, what a hook gets, for a hook written on its own.
 - The types of the arms (`ApiResponse`, `UnexpectedResponse`, …) and `ResponseOf`.
 

@@ -176,13 +176,7 @@ internal static class RestClientEmitter
 
     private static void AppendClass(StringBuilder sb, RestResource resource, Model model, TypeNameResolver typeNames, string rootNamespace)
     {
-        var propertyPolicyExpr = NamingPolicies.Expression(model.Serialization.Rest.PropertyNaming, rootNamespace);
-        var enumPolicyExpr = NamingPolicies.Expression(model.Serialization.Rest.DefaultEnumNaming, rootNamespace);
-        // Numbers the server writes as strings or names (ADR 0042).
-        var numbers = NumberHandlings.Expression(model.Serialization.Rest.NumberFormat);
-        var useDefaultsHelper = propertyPolicyExpr != "null"
-            || model.Serialization.Rest.StringEnumsEnabled
-            || numbers is not null;
+        var useDefaultsHelper = HasDefaultJsonOptions(model, rootNamespace);
 
         sb.Append("public sealed class ").Append(ClassName(resource)).Append(" : I").Append(resource.Name).AppendLine("Client");
         sb.AppendLine("{");
@@ -219,21 +213,7 @@ internal static class RestClientEmitter
         }
 
         if (useDefaultsHelper)
-        {
-            sb.AppendLine("    private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()");
-            sb.AppendLine("    {");
-            sb.AppendLine("        var o = new global::System.Text.Json.JsonSerializerOptions");
-            sb.AppendLine("        {");
-            sb.Append("            PropertyNamingPolicy = ").Append(propertyPolicyExpr).AppendLine(",");
-            if (numbers is not null)
-                sb.Append("            NumberHandling = ").Append(numbers).AppendLine(",");
-            sb.AppendLine("        };");
-            if (model.Serialization.Rest.StringEnumsEnabled)
-                sb.Append("        o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(").Append(enumPolicyExpr).AppendLine("));");
-            sb.AppendLine("        return o;");
-            sb.AppendLine("    }");
-            sb.AppendLine();
-        }
+            AppendDefaultJsonOptions(sb, model, rootNamespace);
 
         var stringErrorArm = HasLenientErrorArm(resource, withStringBody: true);
         if (stringErrorArm || resource.Operations.Any(op => op.Responses.Any(IsStringArm)))
@@ -263,6 +243,38 @@ internal static class RestClientEmitter
         AppendHeaderHelpers(sb, pathChecks);
 
         sb.AppendLine("}").AppendLine();
+    }
+
+    /// <summary>Whether the client's JSON options differ from those of <c>System.Text.Json</c>: then <see cref="AppendDefaultJsonOptions"/> writes them.</summary>
+    internal static bool HasDefaultJsonOptions(Model model, string rootNamespace)
+        => NamingPolicies.Expression(model.Serialization.Rest.PropertyNaming, rootNamespace) != "null"
+            || model.Serialization.Rest.StringEnumsEnabled
+            || NumberHandlings.Expression(model.Serialization.Rest.NumberFormat) is not null;
+
+    /// <summary>
+    /// <c>CreateDefaultJsonOptions()</c>: the JSON options of the backend's REST API, which a client
+    /// class uses where the caller gives it none, and <c>ApiResult</c> for a body that was built in
+    /// code (#404).
+    /// </summary>
+    internal static void AppendDefaultJsonOptions(StringBuilder sb, Model model, string rootNamespace)
+    {
+        sb.AppendLine("    private static global::System.Text.Json.JsonSerializerOptions CreateDefaultJsonOptions()");
+        sb.AppendLine("    {");
+        sb.AppendLine("        var o = new global::System.Text.Json.JsonSerializerOptions");
+        sb.AppendLine("        {");
+        sb.Append("            PropertyNamingPolicy = ").Append(NamingPolicies.Expression(model.Serialization.Rest.PropertyNaming, rootNamespace)).AppendLine(",");
+        // Numbers the server writes as strings or names (ADR 0042).
+        if (NumberHandlings.Expression(model.Serialization.Rest.NumberFormat) is { } numbers)
+            sb.Append("            NumberHandling = ").Append(numbers).AppendLine(",");
+        sb.AppendLine("        };");
+        if (model.Serialization.Rest.StringEnumsEnabled)
+        {
+            sb.Append("        o.Converters.Add(new global::System.Text.Json.Serialization.JsonStringEnumConverter(")
+              .Append(NamingPolicies.Expression(model.Serialization.Rest.DefaultEnumNaming, rootNamespace)).AppendLine("));");
+        }
+        sb.AppendLine("        return o;");
+        sb.AppendLine("    }");
+        sb.AppendLine();
     }
 
     private static string ClassName(RestResource resource) => resource.Name + "Client";
@@ -1486,7 +1498,7 @@ internal static class RestClientEmitter
     private static IReadOnlyList<(string Type, string Name, BodyForm Form)> FormMembers(IReadOnlyList<BodyForm> forms, string caseName, TypeNameResolver typeNames)
     {
         var members = new List<(string, string, BodyForm)>();
-        var taken = new HashSet<string>(StringComparer.Ordinal) { caseName, "EqualityContract", "EnsureSuccess", "ToException", "NotSuccess" };
+        var taken = new HashSet<string>(StringComparer.Ordinal) { caseName, "EqualityContract", "EnsureSuccess", "ToException", "NotSuccess", "__heldBody" };
         foreach (var form in forms)
         {
             // The member's name is the type's own name, also where the type is written with its namespace.
@@ -1763,9 +1775,16 @@ internal static class RestClientEmitter
         }
         sb.Append("public abstract record ").Append(unionName).Append(" : ").AppendLine(apiResult);
         sb.AppendLine("{");
-        // Every arm says the status it stands for (#297); only the arms below derive from it.
-        sb.Append("    private ").Append(unionName).AppendLine("(int status, string? body = null)");
-        sb.AppendLine("        : base(status, body)");
+        // Every arm says the status it stands for (#297); only the arms below derive from it. The
+        // first constructor is that of the declared arms, of which one with a 2xx is a success; the
+        // second one is Unexpected's, which is none, also with a 2xx.
+        sb.Append("    private ").Append(unionName).AppendLine("(int status)");
+        sb.AppendLine("        : base(status, body: null, success: status is >= 200 and < 300)");
+        sb.AppendLine("    {");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.Append("    private ").Append(unionName).AppendLine("(int status, string body)");
+        sb.AppendLine("        : base(status, body, success: false)");
         sb.AppendLine("    {");
         sb.AppendLine("    }");
         sb.AppendLine();
@@ -1816,8 +1835,32 @@ internal static class RestClientEmitter
         sb.AppendLine();
         sb.AppendLine("        public override int GetHashCode() => unchecked((Status * 397) ^ (Body is null ? 0 : global::System.StringComparer.Ordinal.GetHashCode(Body)));");
         sb.AppendLine("    }");
+        AppendHeldBody(sb, op, typeNames);
         AppendEnsureSuccess(sb, op, typeNames, rootNamespace);
         sb.AppendLine("}").AppendLine();
+    }
+
+    /// <summary>
+    /// What the arm holds of the body, for its problem (#404), so that an error arm built in code has
+    /// the problem of its value. A success has no problem, and an arm without a body holds none. The
+    /// catch-all arm holds the JSON; without it, its text, which nothing says is JSON.
+    /// </summary>
+    private static void AppendHeldBody(StringBuilder sb, RestOperation op, TypeNameResolver typeNames)
+    {
+        sb.AppendLine();
+        sb.AppendLine("    private protected override object? __heldBody => this switch");
+        sb.AppendLine("    {");
+        foreach (var resp in op.Responses.Where(r => !IsSuccess(r) && r.BodyTypes.Count > 0))
+        {
+            var caseName = StatusCodeToCaseName(resp.StatusCode);
+            var value = FormsOf(resp) is { } forms
+                ? string.Join(" ?? ", FormMembers(forms, caseName, typeNames).Select(m => $"(object?)arm.{m.Name}"))
+                : "arm.Value";
+            sb.Append("        ").Append(caseName).Append(" arm => ").Append(value).AppendLine(",");
+        }
+        sb.AppendLine("        Unexpected arm => (object?)arm.Json ?? arm.Body,");
+        sb.AppendLine("        _ => null,");
+        sb.AppendLine("    };");
     }
 
     /// <summary>

@@ -99,3 +99,17 @@ export async function titleOrReason(notes: NotesClient, id: number): Promise<str
     }
 }
 // docs:end api-error
+
+// docs:begin error-display
+import { ApiError, isHandled } from "./generated/runtime/http-adapter";
+
+/** What the application shows for an error, whatever operation failed. */
+export function messagesOf(error: unknown): string[] {
+    if (isHandled(error)) return [];                                                // a hook has dealt with it
+    if (!(error instanceof ApiError)) return ["The server could not be reached."];  // no response: the network, an abort
+
+    const { status, problem, validationErrors } = error;
+    const messages = Object.entries(validationErrors ?? {}).flatMap(([field, texts]) => texts.map((text) => `${field}: ${text}`));
+    return messages.length > 0 ? messages : [problem?.detail ?? problem?.title ?? `The server answered ${status}.`];
+}
+// docs:end error-display

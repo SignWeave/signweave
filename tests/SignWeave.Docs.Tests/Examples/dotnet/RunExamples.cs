@@ -45,6 +45,14 @@ public static class RunExamples
         Expect(await Responses.NoteOrNullAsync(anonymous, 1).ContinueWith(t => (t.Exception?.InnerException as Notebook.Client.ApiException)?.Status) == 401, "EnsureSuccess() throws the 401 arm");
         Expect(Responses.Describe(new NotesGetResult.Unexpected(502, "Bad Gateway")) == "HTTP 502: Bad Gateway", "the catch-all arm");
 
+        // One error display: the same method for the errors of three operations, and for no response.
+        static async Task<string> ShownAsync(Task call)
+            => string.Join(",", Responses.MessagesOf((HttpRequestException)(await call.ContinueWith(t => t.Exception!.InnerException!))));
+        Expect(await ShownAsync(client.Rest.Notes.CreateAsync(new NoteDraft(" ")).EnsureSuccess()) == "title: A note needs a title.", "the error display: a validation error");
+        Expect(await ShownAsync(client.Rest.Notes.GetAsync(999).EnsureSuccess()) == "There is no note 999.", "the error display: the title of a problem");
+        Expect(await ShownAsync(anonymous.Rest.Notes.ListAsync(new NoteFilter()).EnsureSuccess()) == "The server answered 401.", "the error display: no problem");
+        Expect(Responses.MessagesOf(new HttpRequestException("refused")) is ["The server could not be reached."], "the error display: no response");
+
         // A query object.
         var yellow = await QueryAndFiles.YellowNotesAsync(client, "mil");
         Expect(yellow is [{ Title: "Milk" }], "the query object");

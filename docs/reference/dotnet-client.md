@@ -58,7 +58,7 @@ public static async Task<string> ShowStatusAsync(INotebookClient client)
 
 | Namespace | What is in it |
 |---|---|
-| `<Root>` | The façade `<Name>Client` and `I<Name>Client`; `ApiResult`, `ApiException` and `EnsureSuccess()` on a task (`ApiResultExtensions`); `FileResponse` and `FileUpload`. |
+| `<Root>` | The façade `<Name>Client` and `I<Name>Client`; `ApiResult`, `ApiException` with its `ApiProblem`, and `EnsureSuccess()` on a task (`ApiResultExtensions`); `FileResponse` and `FileUpload`. |
 | `<Root>.Contracts` | The types of the backend, as records and enums. |
 | `<Root>.Rest` | The REST clients and their interfaces, the result records (`<Controller><Action>Result`) and the form records (`<Controller><Action>Form`). |
 | `<Root>.Hubs` | The hub clients and their interfaces. |

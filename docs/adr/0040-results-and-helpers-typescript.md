@@ -223,3 +223,24 @@ An `ApiError` did not say which operation it came from. The request knows it (`H
 
 - **Not breaking.** Hand-written arms and errors compile and give `undefined`; a result prints, serializes and compares as before (`ResponseOperationRoundTripTests`).
 - **Every `rest-client.ts` changes** in one place per method: the third argument of `handledArm$`.
+
+## Addendum (2026-12-31): the problem of an error, in both languages (#404)
+
+An application that shows errors in one place needs the title, the detail and the messages per field of a problem, whatever operation failed. An `ApiError` had them in `response.body` or `response.json`, typed per operation or `unknown`; an `ApiException` had the text, to be parsed again, or one record per operation to match. Every application wrote a guard of its own.
+
+### Decided
+
+- **`ApiError.problem` and `validationErrors`, `ApiException.Problem` and `ValidationErrors`.** They are read when they are asked for, from what is held already: the arm in TypeScript (getters on the prototype, optional in the interface, by the pattern of `headers` and `operation`), and in .NET the `JsonElement` of the arm, else the text, else the value of an arm that was built in code. The arms, their types and what is thrown do not change.
+- **A type of the client, `ApiProblem`.** The generated `ProblemDetails` is not in every client, and a backend may have a type of that name. In TypeScript it is an object type with an index signature, and `problem` is the body itself, no copy; in .NET a sealed record whose `Extensions` hold every other member as a `JsonElement`, cloned, so that they outlive the document.
+- **One rule for both, by the media type or by the shape.** `application/problem+json` is not enough: a typed result with a `ProblemDetails` arrives as `application/json` (ADR 0038). So any other JSON object is a problem as well if `type`, `title` or `detail` is a string and none of the five members has a wrong type. That can take an error type of the backend's own with a `title` for a problem; its title is what a display would show. The runtime and `ApiResult.cs` implement the rule once each, and the tests of both languages run the same table of answers (`ApiProblemBackends`).
+- **The content type is a gate in .NET too.** .NET holds the text of a declared arm whatever its content type, and TypeScript does not read a body that is not JSON. .NET therefore looks at the headers it stored, so that a `text/plain` that looks like JSON gives nothing in either language.
+- **With `application/problem+json`, a member of a wrong type does not matter.** RFC 9457 says that a consumer ignores such a member. TypeScript hands out the object as it is, since it makes no copy; .NET gives `null` for that member, which is not in `Extensions` either.
+- **A `status` written as a string is a wrong type.** A backend with `NumberHandling = WriteAsString` (ADR 0042) writes `ProblemDetails.status` as `"404"`. Its problems are taken with `application/problem+json` only, without the number in .NET, and a typed result (`application/json`) has none. The rule is that of RFC 9457, and the typed arm reads such a body all the same. Accepting the text would change either what the shape says or the type of `ApiProblem.status`; the [reference](../reference/responses.md#the-problem-of-an-error) names the limit instead.
+- **`validationErrors` is the conservative reading of `errors`:** the keys whose value is a list of strings, as the server sent them. A list, a text, or an object without such a key gives `undefined` (`null`), not an empty map, so "there are messages per field" stays a plain check. An empty object is an empty map: the server sent the shape, without a field.
+- **A success has no problem.** The rule above says "any JSON object", and a `Note` with a `title` fits it. The arm of a declared 2xx gives `undefined`. A 2xx nobody declares is thrown and may be such a `Note` (a 201 the operation does not declare, `SW2024`), so there only the media type counts.
+- **An arm built in code has the problem of its value,** so a test double behaves like the server. It has no headers, and is judged by its body alone. In .NET the value is written with the JSON options a client has by default: an arm does not know the client it would have come from.
+
+### Consequences
+
+- **Not breaking:** `ok()`, `expectStatus()` and `EnsureSuccess()` throw for the same arms as before; an `ApiError` prints and serializes as before, and an error written by hand compiles.
+- **A new name in the root namespace of the .NET client,** `ApiProblem`, and one more type exported by the TypeScript entry points. A contract of that name keeps working (`ApiResultNameTests`); a .NET file that imports both namespaces writes one of the two with its namespace, as for `ApiException`.

@@ -119,6 +119,7 @@ The runtime has two helpers that take a call and give part of its result. Both t
 - **`status`** is the response's status, and **`response`** is the arm that arrived: a declared arm with its `kind` and typed body, or the catch-all arm with the text in `response.body` and the parsed JSON in `response.json`.
 - **`headers`** are the headers of the response, those of the arm (`e.headers?.get("Retry-After")`), as `Headers` of the .NET `ApiException` are. It is `undefined` for an `ApiError` built from an arm written by hand. It is read from the arm, not stored, so `JSON.stringify` leaves it out.
 - **`operation`** is the operation that was called, that of the arm. Two operations that fail with the same status look alike otherwise, so an error handler that sees only the error reports it: `report(e.operation?.controller, e.operation?.action, e.status)`. It is `undefined` for an `ApiError` built from an arm written by hand, and is left out of `JSON.stringify`, like `headers`. A network error and an abort are no `ApiError`: `fetch` throws them, and they carry no operation. In .NET the type of `ApiException.Result` names the operation.
+- **`problem`** and **`validationErrors`** are the problem the server answered with and its messages per field, whatever operation failed ([The problem of an error](#the-problem-of-an-error)). They are read from the arm when you ask for them, so `JSON.stringify` leaves them out.
 - **The message** is `HTTP <status>`, the name `"ApiError"`. `new ApiError(response)` builds one.
 - **`ApiError<ResponseOf<typeof client.rest.notes.get>>`** types `response` with the arms of one method. `e instanceof ApiError` gives `ApiError<AnyApiResponse>`.
 - **`isErrorOf<typeof client.rest.notes.get>(e)`** checks that `e` is an `ApiError` and gives it that type. It cannot check which call threw: use it where one call can have thrown.
@@ -159,7 +160,7 @@ public static async Task<Note?> NoteOrNullAsync(INotebookClient client, int id)
 - **A file is yours as long as you do not call `EnsureSuccess()`.** Every arm that holds a `FileResponse` keeps the response open, the error arms too. If you switch on the arm instead, dispose the file in every arm that has one. A 404 with a file that nobody disposes keeps its connection open.
 - **No `EnsureSuccess()`** where the result has no success arm, success arms with different bodies (another type, another nullability, a typed body next to none: a 200 `Note` and a 204, an untyped body next to a typed one), or a success arm with several forms ([An arm with several bodies](#an-arm-with-several-bodies)). The result's XML comment says which. Match on the arms there. None of the two sample backends has such an operation.
 - **The task version** is in `ApiResultExtensions`, in the root namespace of the client, next to `ApiException`. It awaits with `ConfigureAwait(false)`.
-- **A type of the backend may have the name of an arm** (`Ok`, `NotFound`, `Unexpected`, …) or of a client type (`ApiResult`, `ApiException`, `ApiResultExtensions`). Inside a result, the client writes the backend's types with their namespace, so each arm still holds the backend's type.
+- **A type of the backend may have the name of an arm** (`Ok`, `NotFound`, `Unexpected`, …) or of a client type (`ApiResult`, `ApiException`, `ApiProblem`, `ApiResultExtensions`). Inside a result, the client writes the backend's types with their namespace, so each arm still holds the backend's type.
 
 ### Calls that compile but act differently
 
@@ -190,11 +191,47 @@ git grep -n -e "Async(" --and --not -e "EnsureSuccess" -- "*.cs"
 - **`Headers`** are the headers of the response and of its content, by name, in any case: `e.Headers["x-request-id"]`.
 - **`Body`** is the text of the body. It is `null` where the client did not read it as text: a file, or a body of no declared type; then the value is in `Result`. It is also `null` for a success body read from the stream, which only `ToException()` of a success arm gives you.
 - **`Result`** is the arm that arrived, with its typed body: `e.Result is NotesGetResult.NotFound { Value: var problem }`.
+- **`Problem`** and **`ValidationErrors`** are the problem the server answered with and its messages per field, whatever operation failed ([below](#the-problem-of-an-error)).
 - **`ToException()`** on any arm builds the same exception, for a `switch` that throws for the arms it does not handle: `default: throw result.ToException();`.
 - **`new ApiException(status, body, headers, result)`** builds one, for tests and fakes.
 - **Each generated client has its own `ApiException`.** A file that imports two generated clients cannot use the bare name: it is ambiguous there (CS0104). Name the exception by an alias (`using ShopError = Shop.Client.ApiException;`) or by its full name (`catch (Shop.Client.ApiException e)`). `catch (HttpRequestException)` catches the exceptions of both clients.
 
 Two arms are equal when their type and their members are. The status, the headers and the text an arm was read from are not part of that, and `ToString()` does not show them.
+
+## The problem of an error
+
+An error of any operation says which problem the server answered with ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457), what ASP.NET Core writes as `ProblemDetails`), so that one place in an application can show the errors of every call. The guide has [an example in both languages](../guides/responses.md#one-error-display-for-the-whole-application).
+
+| | TypeScript, on `ApiError` | .NET, on `ApiException` |
+|---|---|---|
+| The problem | `problem?: ApiProblem` | `ApiProblem? Problem` |
+| Its members | `type`, `title`, `status`, `detail`, `instance`, each optional and nullable, and every other member under its own name as `unknown` | `Type`, `Title`, `Status`, `Detail`, `Instance`, each nullable, and every other member in `Extensions`, as a `JsonElement` |
+| The messages per field | `validationErrors?: Readonly<Record<string, readonly string[]>>` | `IReadOnlyDictionary<string, IReadOnlyList<string>>? ValidationErrors` |
+
+`ApiProblem` is a type of the client. It does not depend on what the backend declares, and the generated `ProblemDetails` of a backend that has one stays a type of its own.
+
+**When a body is a problem.** The rule is the same in both languages, and the same for a declared arm and for the catch-all arm:
+
+1. The response says that it is JSON: its content type is `application/json` or ends with `+json`. A response without a content type is tried where the operation declares the arm, except an arm whose body is a string or has no type (`typeof(object)`): there nothing says that the text is JSON.
+2. The body is a JSON object.
+3. The content type is `application/problem+json`. Or, for any other JSON, at least one of `type`, `title` and `detail` is a string, and none of the five members has another type than RFC 9457 gives it: `status` a whole number, the others strings, each of them `null` or absent otherwise. The content type alone would not do: `TypedResults.NotFound(new ProblemDetails { … })` arrives as `application/json`.
+
+Everything else gives `undefined` in TypeScript and `null` in .NET, and never throws: an empty body, malformed JSON, plain text, HTML, a file, an array, an object like `{ "code": 7, "message": "…" }`.
+
+- **With `application/problem+json` the server's word counts,** also where a member has another type than it should. TypeScript hands out the object as it was sent; .NET gives `null` for such a member.
+- **A backend that writes numbers as strings** (`NumberHandling = JsonNumberHandling.WriteAsString` in its JSON options) writes the `status` of a `ProblemDetails` as `"404"`, which is no whole number. Such a body is a problem only with `application/problem+json`; .NET then gives `null` for `Status`, and TypeScript the text, although the type says `number`. Sent as `application/json`, by a typed result such as `TypedResults.NotFound(problem)`, it is no problem in either language: read the typed body of the arm there, `response.body` or `Value`. An arm built in code has the number, and so it has a problem all the same.
+- **In TypeScript `problem` is the body itself,** no copy. In .NET it is read on first use, from the text the exception holds already.
+- **In TypeScript an arm declared without a body has no problem:** the client lets go of the body of such a response (the 401 and 403 of an authorized operation). .NET has read its text, and reads the problem from it.
+- **A success is no error:** the arm of a declared 2xx has no problem, although its body may have a `title`. A 2xx that nobody declares throws as well, and it may be such a body, so there only `application/problem+json` makes it a problem.
+- **`status` is what the problem says.** The status that arrived is the `status` of the error; a proxy can change one and not the other.
+
+**The messages per field** are the member `errors` of the problem, with the keys as the server sent them (`Name`, `Items[0].Amount`, `$.price`, the empty key for the model as a whole), each with all its messages.
+
+- **A key whose value is no list of strings is left out.** The others stay.
+- **`errors` of another shape gives `undefined` (`null`):** a list (`"errors": ["…"]`), a text, or an object in which no key has a list of strings. The problem is there all the same, with `errors` as the server sent it. An empty object gives an empty map.
+- **Only a problem has them.** An error type of the backend's own with an `errors` and no `title` is not read.
+
+**An arm or an error built in code** has the problem of its value, so a test double behaves like the server: `new ApiError({ status: 409, body: { title: "Taken" } })`, `new ItemsCreateResult.Conflict(problem).ToException()`, `new ApiException(409, text)`. Without a content type it is judged by the body alone. For the catch-all arm, set the JSON (`json`, `Json`), as the client does; its text alone is not read. .NET writes a value with the JSON options a client has by default.
 
 ## A `string` response
 

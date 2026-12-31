@@ -128,6 +128,10 @@ _Avoid_: redirect result (for all four), auth result
 The error the TypeScript runtime's `ok()` and `expectStatus()` throw for an arm the caller does not take. It carries the status, the headers, the operation and that arm as `response`. A generated method never throws it itself.
 _Avoid_: HTTP error, failed response
 
+**Problem of an error**:
+What an `ApiError` (`problem`) and an `ApiException` (`Problem`) say the server answered with, whatever operation failed: the body, where it is a problem of RFC 9457, as the client's own type `ApiProblem`. Its member `errors` gives the validation errors, the messages per field. Not the generated `ProblemDetails`, which is a type of the backend and the body of an arm that declares it.
+_Avoid_: error details, problem details (the backend's type)
+
 **Handled response**:
 A response that a hook (`onUnauthorized` or `onResponse` resolving to `handled`, the string `"handled"`) or an HTTP adapter of one's own marked with `markHandled`: something has dealt with it already, so the caller need not show it. The client copies the mark into the arm as `handled: true`; `isHandled` says it for an arm, an `ApiError` and a response. Nothing else changes: the caller gets its arm, and `ok()` still throws.
 _Avoid_: suppressed response, silent error

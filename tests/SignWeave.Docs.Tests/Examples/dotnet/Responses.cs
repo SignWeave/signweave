@@ -48,6 +48,19 @@ public static class Responses
     }
     // docs:end ensure-success
 
+    // docs:begin error-display
+    /// <summary>What the application shows for an error, whatever operation failed.</summary>
+    public static IReadOnlyList<string> MessagesOf(HttpRequestException error)
+    {
+        if (error is not ApiException answered)
+            return ["The server could not be reached."];                                // no response: the network
+
+        if (answered.ValidationErrors is { Count: > 0 } errors)
+            return [.. errors.SelectMany(field => field.Value.Select(text => $"{field.Key}: {text}"))];
+        return [answered.Problem?.Detail ?? answered.Problem?.Title ?? $"The server answered {answered.Status}."];
+    }
+    // docs:end error-display
+
     // docs:begin validation
     public static async Task<(Note? Note, string[] Errors)> AddNoteAsync(INotebookClient client, string title)
         => await client.Rest.Notes.CreateAsync(new NoteDraft(title, Color: NoteColor.Yellow)) switch
