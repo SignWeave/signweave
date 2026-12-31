@@ -363,7 +363,7 @@ watch(() => props.id, () => check.reset());
 ```
 
 - **Show `check.data`** next to the query's data. The query keeps the stored lantern, also after a reload.
-- **`check.data` is the last check's outcome.** It is empty while the next check runs and after one that fails, and it is gone with the component. It belongs to no id: the `watch` forgets it with `check.reset()` when the id changes. The mutation cache keeps it for the mutation's `gcTime` ([What a mutation keeps](#what-a-mutation-keeps)). Where the outcome has to outlive the component, keep it in the page's own state, or in a query of its own under a key of its own.
+- **`check.data` is the last check's outcome.** It is empty while the next check runs and after one that fails, and it is gone with the component. It belongs to no id: the `watch` forgets it with `check.reset()` when the id changes. The mutation cache keeps it for the mutation's `gcTime` ([What a mutation keeps](#what-a-mutation-keeps)). Where the outcome has to outlive the component, keep it in the page's own state, or in a query of its own under [a key of its own](#a-key-of-your-own).
 - **Writing it without the closing invalidation** (cancel and write, or wait for the reload and write) keeps it in view, but as measured above, the query then shows the answer in place of the stored lantern until it loads again, without any write that came after the mutation.
 
 ### A header of the answer
@@ -374,25 +374,28 @@ A generated query hands on the body, as `ok()` does; the headers of the answer s
 ```ts
 // The server's clock minus this one, from the Date header of the last answer.
 const clockOffset = ref(0);
-const lantern = useQuery(() => ({
-    // The generated key: the entry of q.lanterns.queries.get(props.id), so its data is
-    // the body as well, and invalidating q.lanterns.keys.all() reaches it.
-    queryKey: q.lanterns.keys.get(props.id),
-    queryFn: async ({ signal }) => {
-        const result = await client.rest.lanterns.get(props.id, { signal });
-        const date = result.headers?.get("Date");
-        if (date) clockOffset.value = Date.parse(date) - Date.now();
-        // What ok() does: the body of the success, an ApiError for every other arm.
-        if (result.unexpected || result.status !== 200) throw new ApiError(result);
-        return result.body;
-    },
-}));
+const lantern = useQuery(() => {
+    const id = props.id; // one id for the key and the request, whatever props.id is later
+    return {
+        // The generated key: the entry of q.lanterns.queries.get(id), so its data is
+        // the body as well, and invalidating q.lanterns.keys.all() reaches it.
+        queryKey: q.lanterns.keys.get(id),
+        queryFn: async ({ signal }) => {
+            const result = await client.rest.lanterns.get(id, { signal });
+            const date = result.headers?.get("Date");
+            if (date) clockOffset.value = Date.parse(date) - Date.now();
+            // What ok() does: the body of the success, an ApiError for every other arm.
+            if (result.unexpected || result.status !== 200) throw new ApiError(result);
+            return result.body;
+        },
+    };
+});
 ```
 
 - `client` is `useHarborClient()`, `q` is `useHarborQueries()`; `ApiError` comes from `generated/client`.
 - **The data stays the body,** because the key is the generated one: the entry is the one `q.lanterns.queries.get(id)` reads and writes. A query function that returned the whole result under that key would put another shape into the same entry.
 - **The header comes with the answer that loaded the data.** An answer from the cache sends no request, so `clockOffset` keeps the value of the last request.
-- **Read the header in the query function, and return what you need of it as a value** (here the body; where the page needs both, an object such as `{ body, date }` under a key of its own). Do not return the arm as the data: `headers` is not enumerable, so TanStack's structural sharing does not see it. A refetch with an equal answer keeps the earlier object, with the headers of the first answer; a changed answer is copied without them, and `headers` is `undefined`.
+- **Read the header in the query function, and return what you need of it as a value** (here the body; where the page needs both, an object such as `{ body, date }` under [a key of its own](#a-key-of-your-own)). Do not return the arm as the data: `headers` is not enumerable, so TanStack's structural sharing does not see it. A refetch with an equal answer keeps the earlier object, with the headers of the first answer; a changed answer is copied without them, and `headers` is `undefined`.
 - **Across origins** a browser shows only the headers CORS lets through: `Date` is not among them unless the server names it in `Access-Control-Expose-Headers`. Otherwise `get` gives `null`.
 
 ## React
@@ -458,6 +461,111 @@ const untyped = queryClient.getQueryData(q.items.keys.get(1, { tenant: null }));
 ```
 
 Both name the same cache entry. Use `keys` for filters (`invalidateQueries`, `cancelQueries`), and `queries.….queryKey` where you read or write data. For the answer of a mutation, see [Writing an answer into a query](#writing-an-answer-into-a-query).
+
+## A key of your own
+
+The generated keys are fixed ([ADR 0041](../adr/0041-tanstack-query-building-blocks.md)): they start with the backend and the controller. An application may want keys by what it shows instead, for example everything about one lantern under `["lantern", id, …]`, although two controllers answer. A generated query does not take another key: `{ ...q.lanterns.queries.get(id), queryKey: ["lantern", id] }` does not compile (TS2769), because the generated options fix the type of the key. Write the options with TanStack's `queryOptions` and call the client method yourself:
+
+<!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/OwnKeyCases.cs#tanstack-own-key -->
+```ts
+/** What we show about one lantern, whichever controller answers, under ["lantern", id, …]. */
+export function lanternQueries(client: HarborClient) {
+    return {
+        details: (id: number) => queryOptions({
+            queryKey: ["lantern", id, "details"],
+            queryFn: ({ signal }) => ok(client.rest.lanterns.get(id, { signal })),
+        }),
+        keepers: (id: number, page: number) => queryOptions({
+            queryKey: ["lantern", id, "keepers", { page }],
+            queryFn: ({ signal }) => ok(client.rest.keepers.list({ lanternId: id, page }, { signal })),
+        }),
+        // The server answers 204 where there was no inspection, and ok() gives undefined then.
+        inspection: (id: number) => queryOptions({
+            queryKey: ["lantern", id, "inspection"],
+            queryFn: async ({ signal }) => (await ok(client.rest.lanterns.inspection(id, { signal }))) ?? null,
+        }),
+    };
+}
+```
+
+In a Vue component, with the getter:
+
+<!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/OwnKeyTests.cs#tanstack-vue-own-key -->
+```ts
+const about = lanternQueries(useHarborClient());
+
+const details = useQuery(() => about.details(props.id));
+const keepers = useQuery(() => about.keepers(props.id, page.value));
+```
+
+In a React component:
+
+<!-- snippet: tests/SignWeave.Generators.React.Tests/TanStack/OwnKeyTests.cs#tanstack-react-own-key -->
+```tsx
+const about = lanternQueries(useHarborClient());
+
+const details = useQuery(about.details(id));
+const keepers = useQuery(about.keepers(id, page));
+```
+
+`queryOptions` comes from `@tanstack/vue-query` or `@tanstack/react-query`, `ok` and `HarborClient` from `generated/client`. The generated function does four things that are yours to do here:
+
+- **Pass `signal` on,** so that a cancelled query ends its request.
+- **Make `undefined` into `null`** where the answer may have no body (a 204, an optional body). TanStack does not take `undefined` as data: the query would fail with "data is undefined".
+- **Put every value of the request into the key.** Two requests that differ only in a value the key lacks share one entry, and one page shows the other's answer.
+- **Send the values the key was made with.** Take them as parameters, as above. A query function that reads `props.id` itself reads it when it runs, and may store another lantern under the key.
+
+The type of `data` comes from the client method, also for `getQueryData(about.details(id).queryKey)`.
+
+**What it costs:** a key of your own is an entry of its own.
+
+- `q.lanterns.queries.get(1)` and `about.details(1)` send one request each and hold the lantern twice. After a change one can show the old state while the other shows the new one. Use one of the two for an operation, in the whole application.
+- **`q.lanterns.keys.all()` does not reach it.** Where a mutation changes a lantern, invalidate `["lantern", id]` as well. Or let your key start with the generated one, `[...q.lanterns.keys.all(), …]`, as [an infinite query](#infinite-queries) does: then the controller's invalidation reaches it.
+- Apart from that, do not start a key with the backend's name (`"harbor"`), so that it cannot meet a generated one.
+
+### Everything about one resource
+
+You do not need keys of your own to load everything about one resource again. The values of a call are the fourth part of a generated key, so a filter can look at them:
+
+<!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/OwnKeyCases.cs#tanstack-one-resource -->
+```ts
+/** Marks everything about one lantern stale. What a page shows of it loads again at once. */
+export async function lanternChanged(queryClient: QueryClient, q: HarborQueries, id: number): Promise<void> {
+    await Promise.all([
+        // The queries of its controller, except those about another lantern. A list has no id.
+        queryClient.invalidateQueries({
+            queryKey: q.lanterns.keys.all(),
+            predicate: ({ queryKey }) => {
+                const values = queryKey[3] as { id?: number } | undefined;
+                return values?.id === undefined || values.id === id;
+            },
+        }),
+        // One action of another controller, by the name the value has there: every page of it.
+        queryClient.invalidateQueries({ queryKey: [...q.keepers.keys.all(), "list", { lanternId: id }] }),
+        // The keys of our own.
+        queryClient.invalidateQueries({ queryKey: ["lantern", id] }),
+    ]);
+}
+```
+
+- **`predicate` is asked for the entries that `queryKey` reaches.** With the controller's prefix it chooses by the values, whatever the action: here `get` and `inspection` of this lantern, and the lists, which show it too. A key of your own under the prefix may have something else in that place or nothing, hence `| undefined` and `?.`.
+- **For one action no `predicate` is needed.** TanStack matches the object member by member, so `{ lanternId: id }` reaches every page of the keepers' list.
+- **The names are not checked.** After a parameter is renamed in the backend, `id` or `lanternId` in a filter still compiles, and reaches nothing or too much. Keep such a function in one place.
+- **A query on the page loads again at once,** the others the next time a page shows them. To load those before a navigation as well, see [Reload first, then navigate](#reload-first-then-navigate).
+
+A mutation calls the function in its `onSuccess`. A hub event that names the resource calls it for what others change:
+
+<!-- snippet: tests/SignWeave.Generators.Vue.Tests/TanStack/OwnKeyCases.cs#tanstack-one-resource-hub -->
+```ts
+/** Call it once, where you make the client and the QueryClient, not in a component. */
+export function followLanterns(client: HarborClient, queryClient: QueryClient): () => void {
+    const q = createHarborQueries(client);
+    return client.hubs.harbor.client.onLanternChanged((id) => void lanternChanged(queryClient, q, id));
+}
+```
+
+- `client.hubs.harbor.client` is the typed client of the shared connection ([Subscribe to a hub](hubs.md)). The subscription does not start the connection: call `client.hubs.harbor.start()`, or use the composable or the hook of the hub, which does.
+- **An event sent while the connection is down does not come later.** If that matters, mark the queries stale when the connection is up again: `client.hubs.harbor.onStateChanged(…)` calls you with each new state.
 
 ## Retries
 
@@ -533,4 +641,4 @@ A key holds the backend's name, not its address and not the signed-in user. So T
 
 ## Where these examples come from
 
-The Vue and React snippets are from the sample frontends, [`samples/frontends/vue`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vue/README.md) and [`samples/frontends/react`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/react/README.md). Their end-to-end tests cancel an order on the orders page. The examples for keys, the cache, retries and infinite queries come from the tests of `queries.ts`. Those tests type-check the examples against `@tanstack/vue-query` and `@tanstack/react-query`, and run them with a real `QueryClient`. The examples for a query's error, the form, the save, the list with parameters, what a mutation keeps, writing an answer into a query and the header of the answer come from a test of the Vue target that runs them with Vue, `VueQueryPlugin`, the generated plugin and a stand-in for `fetch`. The test treats the runtime as a browser, so TanStack's default `retry` of 3 applies; it sets the retry delay to 0. For a reload under way, its stand-in holds the answer of a request until the test lets it go, and checks both orders: the reload reads the object before the mutation writes it, or after another write that follows the mutation. The tests run with `@tanstack/vue-query` and `@tanstack/react-query` 5.108.4.
+The Vue and React snippets are from the sample frontends, [`samples/frontends/vue`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vue/README.md) and [`samples/frontends/react`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/react/README.md). Their end-to-end tests cancel an order on the orders page. The examples for keys, the cache, retries and infinite queries come from the tests of `queries.ts`. Those tests type-check the examples against `@tanstack/vue-query` and `@tanstack/react-query`, and run them with a real `QueryClient`. So do the tests of the examples for a key of your own, against a backend that runs in the test, with its hub. The examples for a query's error, the form, the save, the list with parameters, what a mutation keeps, writing an answer into a query and the header of the answer come from a test of the Vue target that runs them with Vue, `VueQueryPlugin`, the generated plugin and a stand-in for `fetch`. The test treats the runtime as a browser, so TanStack's default `retry` of 3 applies; it sets the retry delay to 0. For a reload under way, its stand-in holds the answer of a request until the test lets it go, and checks both orders: the reload reads the object before the mutation writes it, or after another write that follows the mutation. The tests run with `@tanstack/vue-query` and `@tanstack/react-query` 5.108.4.

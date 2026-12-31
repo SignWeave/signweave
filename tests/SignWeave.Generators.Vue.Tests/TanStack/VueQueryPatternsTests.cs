@@ -247,6 +247,8 @@ public sealed class VueQueryPatternsTests
                 // #390: the Date header of the answer gives the server's clock, a minute ahead; the
                 // data is the body, in the entry of the generated query.
                 "clock offset about 60 s true, data 1, same entry true",
+                // #412: a query function sends the id its key was made with, also after the props changed.
+                "another id: the first entry holds lantern 1",
                 // An arm kept as query data: structural sharing does not see its headers (not
                 // enumerable). An equal answer keeps the first object with the first answer's Date;
                 // a changed answer is a copy without headers.
@@ -627,19 +629,22 @@ public sealed class VueQueryPatternsTests
             // docs:begin tanstack-vue-header
             // The server's clock minus this one, from the Date header of the last answer.
             const clockOffset = ref(0);
-            const lantern = useQuery(() => ({
-                // The generated key: the entry of q.lanterns.queries.get(props.id), so its data is
-                // the body as well, and invalidating q.lanterns.keys.all() reaches it.
-                queryKey: q.lanterns.keys.get(props.id),
-                queryFn: async ({ signal }) => {
-                    const result = await client.rest.lanterns.get(props.id, { signal });
-                    const date = result.headers?.get("Date");
-                    if (date) clockOffset.value = Date.parse(date) - Date.now();
-                    // What ok() does: the body of the success, an ApiError for every other arm.
-                    if (result.unexpected || result.status !== 200) throw new ApiError(result);
-                    return result.body;
-                },
-            }));
+            const lantern = useQuery(() => {
+                const id = props.id; // one id for the key and the request, whatever props.id is later
+                return {
+                    // The generated key: the entry of q.lanterns.queries.get(id), so its data is
+                    // the body as well, and invalidating q.lanterns.keys.all() reaches it.
+                    queryKey: q.lanterns.keys.get(id),
+                    queryFn: async ({ signal }) => {
+                        const result = await client.rest.lanterns.get(id, { signal });
+                        const date = result.headers?.get("Date");
+                        if (date) clockOffset.value = Date.parse(date) - Date.now();
+                        // What ok() does: the body of the success, an ApiError for every other arm.
+                        if (result.unexpected || result.status !== 200) throw new ApiError(result);
+                        return result.body;
+                    },
+                };
+            });
             // docs:end tanstack-vue-header
             return { lantern, clockOffset };
         }
@@ -1324,13 +1329,19 @@ public sealed class VueQueryPatternsTests
             serverAhead = 60_000;
             // Nothing cached: the data comes from the answer that has the header.
             queryClient.removeQueries({ queryKey: app.runWithContext(() => useHarborQueries()).lanterns.keys.all() });
-            const clock = mount(app, () => lanternWithClock({ id: 1 }));
+            const clockProps = reactive({ id: 1 });
+            const clock = mount(app, () => lanternWithClock(clockProps));
             await until(() => clock.result.lantern.data.value !== undefined);
             const offset = clock.result.clockOffset.value;
             // The generated query's key names the entry the query function filled: one entry, with the body.
             const generated = app.runWithContext(() => useHarborQueries()).lanterns.queries.get(1).queryKey;
             const sameEntry = queryClient.getQueryCache().findAll({ queryKey: generated, exact: true }).length === 1 && queryClient.getQueryData(generated)?.id === 1;
             console.log("clock offset about 60 s " + (Math.abs(offset - 60_000) < 2_000) + ", data " + clock.result.lantern.data.value?.id + ", same entry " + sameEntry);
+            // #412: the page shows another lantern, and refetchQueries loads the first one's entry too.
+            clockProps.id = 4;
+            await until(() => clock.result.lantern.data.value?.id === 4);
+            await queryClient.refetchQueries({ queryKey: generated });
+            console.log("another id: the first entry holds lantern " + queryClient.getQueryData(generated)?.id);
             clock.unmount();
             serverAhead = 0;
 

@@ -51,6 +51,8 @@
     <Compile Include="..\SignWeave.Generators.TypeScript.Tests\Integration\MethodNameMatrix.cs" Link="Integration\Backends\MethodNameMatrix.cs" />
     <!-- The backend and the TypeScript checks of the TanStack Query building blocks (#296). -->
     <Compile Include="..\SignWeave.Generators.Vue.Tests\TanStack\TanStackQueryCases.cs" Link="TanStack\TanStackQueryCases.cs" />
+    <!-- The examples for a key of the application's own (#412). -->
+    <Compile Include="..\SignWeave.Generators.Vue.Tests\TanStack\OwnKeyCases.cs" Link="TanStack\OwnKeyCases.cs" />
   </ItemGroup>
 
 </Project>
