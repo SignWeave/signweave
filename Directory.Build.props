@@ -9,8 +9,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <!-- NuGetAuditMode defaults to all on net10.0 — intentionally not overridden;
-         transitive advisories addressed via explicit version pins in Directory.Packages.props
-         (Roslyn 4.14.0, Microsoft.Build.Tasks.Core 17.12.50, System.Security.Cryptography.Xml 10.0.15). -->
+         transitive advisories addressed via explicit version pins in Directory.Packages.props. -->
   </PropertyGroup>
 
   <PropertyGroup Label="Versioning">

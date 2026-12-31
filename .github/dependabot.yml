@@ -1,0 +1,125 @@
+# Weekly updates, grouped, so that there are few pull requests at a time. A major version of a
+# package comes in a pull request of its own. Security updates are switched on in the
+# repository's settings and have a limit of their own.
+version: 2
+
+updates:
+  # The versions are in Directory.Packages.props, which explains the pins.
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      # Released together with .NET, and raised together.
+      dotnet:
+        patterns:
+          - Microsoft.AspNetCore.*
+          - Microsoft.Bcl.Cryptography
+          - Microsoft.Extensions.*
+          - System.IdentityModel.Tokens.Jwt
+          - System.Security.Cryptography.*
+        update-types: [minor, patch]
+      # On its own: it decides how a backend's source is read. docs/diagnostics.md names the version.
+      roslyn:
+        patterns:
+          - Microsoft.CodeAnalysis.*
+      nuget-others:
+        patterns: ['*']
+        update-types: [minor, patch]
+    ignore:
+      # These belong to the target framework, net10.0. A new major version comes with a new
+      # target framework.
+      - dependency-name: Microsoft.AspNetCore.*
+        update-types: [version-update:semver-major]
+      - dependency-name: Microsoft.Bcl.Cryptography
+        update-types: [version-update:semver-major]
+      - dependency-name: Microsoft.Extensions.*
+        update-types: [version-update:semver-major]
+      - dependency-name: System.Security.Cryptography.*
+        update-types: [version-update:semver-major]
+      # Pinned to 17.12: the build task compiles against it, the MSBuild that runs the task has
+      # its own, and the pins of the cryptography packages follow from what 17.12.50 asks for.
+      - dependency-name: Microsoft.Build
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: Microsoft.Build.Framework
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: Microsoft.Build.Tasks.Core
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: Microsoft.Build.Utilities.Core
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      # The samples name the version of SignWeave that is being released (CONTRIBUTING.md).
+      - dependency-name: SignWeave.*
+
+  # The TypeScript toolchain of the tests. Its versions are exact on purpose: the tests compare
+  # messages of the compiler and the linter.
+  - package-ecosystem: npm
+    directory: /tests/TypeScriptCheck
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      npm-tests:
+        patterns: ['*']
+        update-types: [minor, patch]
+    ignore:
+      # The tests call the compiler's API, and typescript-eslint supports a range of versions.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+
+  # The sample frontends and the browser tests of the Blazor sample.
+  - package-ecosystem: npm
+    directories:
+      - /samples/frontends/auth-vue
+      - /samples/frontends/blazor/e2e
+      - /samples/frontends/react
+      - /samples/frontends/vanilla-ts
+      - /samples/frontends/vue
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      npm-samples:
+        patterns: ['*']
+        update-types: [minor, patch]
+    ignore:
+      # vue-tsc and typescript-eslint support a range of TypeScript versions.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      # The major version is that of the Node.js the samples are run with.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+
+  # The actions are pinned to a commit, with the version in a comment. Dependabot changes both.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ['*']

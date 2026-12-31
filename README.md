@@ -117,7 +117,7 @@ What comes next is in the milestones and issues of this repository.
 
 ## Contributing
 
-Bug reports with a backend snippet that a generated client gets wrong are the most useful contribution right now. [CONTRIBUTING.md](CONTRIBUTING.md) has the development setup, the conventions and the ADR workflow.
+Bug reports with a backend snippet that a generated client gets wrong are the most useful contribution right now. [CONTRIBUTING.md](CONTRIBUTING.md) has the development setup, the conventions and the ADR workflow. Report a security problem privately: [SECURITY.md](SECURITY.md) says how.
 
 ## Prior art
 

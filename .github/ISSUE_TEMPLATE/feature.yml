@@ -1,0 +1,42 @@
+name: Feature request
+description: Something a backend does that a client cannot use yet, or a change to the tool or the generated code.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [feature overview](https://github.com/SignWeave/signweave/blob/main/docs/features.md) says for each target what is supported, what is partial and what is planned, with the issue where there is one.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The situation, and what stands in the way today. For something a backend does, add a small piece of C#.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What should it look like?
+      description: The generated code, the option or the command as you would like to have it.
+    validations:
+      required: true
+  - type: dropdown
+    id: target
+    attributes:
+      label: Target
+      multiple: true
+      options:
+        - typescript
+        - vue
+        - react
+        - dotnet
+        - The command line, the build task or signweave.yaml
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today?
+      description: A workaround, or another tool, and what is missing there.
+    validations:
+      required: false

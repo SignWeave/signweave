@@ -1,0 +1,70 @@
+name: Bug report
+description: The tool fails, or a generated client does not match what the backend sends and accepts.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. A small piece of C# that a client gets wrong is the most useful part of it.
+
+        This form is public. Leave out code, names and addresses you may not share, and write a small example instead. Report a security problem [privately](https://github.com/SignWeave/signweave/security/policy), not here.
+  - type: input
+    id: version
+    attributes:
+      label: SignWeave version
+      description: What `signweave --version` prints, or the version of the `SignWeave.Build` package.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: target
+    attributes:
+      label: Target
+      description: The adapter the client is generated with.
+      multiple: true
+      options:
+        - typescript
+        - vue
+        - react
+        - dotnet
+        - The run fails before it writes a client
+    validations:
+      required: true
+  - type: dropdown
+    id: way
+    attributes:
+      label: How do you generate?
+      options:
+        - signweave generate (SignWeave.Cli)
+        - dotnet build (SignWeave.Build)
+    validations:
+      required: true
+  - type: textarea
+    id: backend
+    attributes:
+      label: Smallest C# example
+      description: The controller or hub, its types, and the lines of `Program.cs` that matter, such as the JSON options. Add your `signweave.yaml` if the example needs it.
+      render: csharp
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected output
+      description: The generated code you expect, or what the call should send or return.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual output
+      description: The generated code, the warnings (`SWnnnn`) or the error message.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: For example the operating system and the output of `dotnet --version` when the run fails, or a workaround you found.
+    validations:
+      required: false

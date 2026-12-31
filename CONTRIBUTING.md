@@ -2,6 +2,8 @@
 
 Thanks for your interest. SignWeave is in beta; useful contributions right now are bug reports, real-world pitfall cases against existing adapters, test fixtures that exercise edge cases, and incremental improvements to the generators.
 
+Report a security problem privately, as [SECURITY.md](SECURITY.md) describes, not in an issue.
+
 ## Building locally
 
 Requirements:
@@ -27,7 +29,7 @@ Before sending implementation changes that touch any of:
 - The attribute surface (`src/SignWeave.Attributes/**`)
 - A target adapter's public output shape
 
-…please open a discussion issue, or an ADR proposal in `docs/adr/`. See `docs/adr/README.md` for the format and when an ADR is warranted.
+…please open an issue to discuss it (the feature request form fits), or an ADR proposal in `docs/adr/`. See `docs/adr/README.md` for the format and when an ADR is warranted.
 
 Smaller fixes (bugfixes, tests, docs, refactors without behavior change) don't need an ADR — go straight to a PR.
 
