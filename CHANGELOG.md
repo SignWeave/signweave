@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.3] - 2026-12-31
+
 ### BREAKING
 - `dotnet`: an arm with several bodies whose backend type is named `Status`, `Headers`, `IsSuccess`, `Problem` or `ValidationErrors` has the member with a number, `Status2` instead of `Status` (#405, [What every result has](docs/reference/responses.md#what-every-result-has), [ADR 0040](docs/adr/0040-results-and-helpers-typescript.md), addendum of 2026-12-31). These names are members of every result now (see Added).
   - **Who is affected:** a .NET client of a backend that declares several bodies for one status, told apart by the client, one of them of a type with such a name (`Results<Ok<Item>, BadRequest<Problem>, BadRequest<Refusal>>`).

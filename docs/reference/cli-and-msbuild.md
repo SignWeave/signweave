@@ -55,7 +55,7 @@ For a repository that others build, put the source into its `NuGet.config` inste
 Install the tool, from a directory outside a SignWeave checkout (see above):
 
 ```bash
-dotnet tool install -g SignWeave.Cli --version 1.0.0-beta.2
+dotnet tool install -g SignWeave.Cli --version 1.0.0-beta.3
 ```
 
 ```text
@@ -224,7 +224,7 @@ To generate as part of a build instead of with a tool, use the `SignWeave.Build`
 The package `SignWeave.Templates` has a template for such a project. Install it once, from a directory outside a SignWeave checkout, with the package source of [Getting the packages](#getting-the-packages):
 
 ```bash
-dotnet new install SignWeave.Templates::1.0.0-beta.2
+dotnet new install SignWeave.Templates::1.0.0-beta.3
 dotnet new signweave-client -o Backend.Client.Web --backend ../Backend/Backend.csproj --target vue
 ```
 
@@ -252,7 +252,7 @@ Create a new csproj next to your backend — call it whatever you like (e.g. `Ba
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SignWeave.Build" Version="1.0.0-beta.2" />
+    <PackageReference Include="SignWeave.Build" Version="1.0.0-beta.3" />
   </ItemGroup>
 
   <ItemGroup>

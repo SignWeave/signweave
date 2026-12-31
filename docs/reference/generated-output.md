@@ -92,7 +92,7 @@ The manifest is also where a program reads which version of SignWeave wrote the 
 ```json
 {
   "comment": "Written by SignWeave. A later run deletes the listed files it no longer generates; other files are never touched.",
-  "generatorVersion": "1.0.0-beta.2",
+  "generatorVersion": "1.0.0-beta.3",
   "files": [
     "client.ts",
     "rest-client.ts",

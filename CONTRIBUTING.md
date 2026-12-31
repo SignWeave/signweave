@@ -108,7 +108,7 @@ Style highlights:
 
 ## Release workflow
 
-PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with pre-release qualifiers (`v1.0.0-alpha.1`, `v1.0.0-beta.2`, `v1.0.0`).
+PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with pre-release qualifiers (`v1.0.0-alpha.1`, `v1.0.0-beta.3`, `v1.0.0`).
 
 `CHANGELOG.md` tracks releases in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Every merged PR either adds a line to the `[Unreleased]` block or explains why none is needed.
 
@@ -122,7 +122,7 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
 
    Merge it once CI is green.
 2. Optional dry run: start the *Release* workflow manually (`gh workflow run release.yml`). It builds, tests, packs, writes the release notes and scans without publishing anything.
-3. Tag the merge commit and push the tag: `git tag -a v1.0.0-beta.2 -m "v1.0.0-beta.2" && git push origin v1.0.0-beta.2`.
+3. Tag the merge commit and push the tag: `git tag -a v1.0.0-beta.3 -m "v1.0.0-beta.3" && git push origin v1.0.0-beta.3`.
 4. [`.github/workflows/release.yml`](.github/workflows/release.yml) then runs against the tagged commit:
    - builds and packs it, and checks that every package and every SignWeave assembly inside carries the tag's version;
    - runs the tests, after packing, so no test can change what is shipped;
