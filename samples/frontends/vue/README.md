@@ -45,15 +45,24 @@ npm run gen-client
 This calls `signweave generate --project ../../SampleBackend/SampleBackend.csproj --config ../signweave.yaml --target vue-app`. `vue-app` is a consumer in [`../signweave.yaml`](../signweave.yaml) that uses the `vue` adapter and writes to `src/generated`. The run emits:
 
 - `schema.ts` — all shared types
-- `rest-client.ts` — one client per controller: `RestaurantsClient`, `OrdersClient`, and `FilesClient`, `ItemsClient` and `PingClient`, which the app does not use
+- `rest-client.ts` — one client per controller: `RestaurantsClient`, `OrdersClient` and `FilesClient`, and `ItemsClient` and `PingClient`, which the app does not use
 - `hub-client.ts` — `OrderTrackingHubClient`
 - `runtime/http-adapter.ts` — the `HttpAdapter` interface
 - `runtime/http-client.ts` — `createHttpAdapter`, the adapter on `fetch` that the client of `client.ts` sends through
 - `client.ts` — `createSampleBackendClient`, the entry point that `src/main.ts` creates once
-- `composables/useSampleBackendClient.ts` — the plugin that provides the client to the app, and `useSampleBackendClient()`
-- `composables/use<Controller>Client.ts` — one Vue composable per controller, wrapping its REST client of the provided client
+- `queries.ts` — the TanStack Query building blocks (`tanstackQuery: true` in `../signweave.yaml`); `src/views/Orders.vue` uses them through `useSampleBackendQueries()`, which `client.ts` exports
+- `composables/useSampleBackendClient.ts` — the plugin that provides the client to the app, and `useSampleBackendClient()`, which `src/views/Restaurants.vue` calls
+- `composables/use<Controller>Client.ts` — one Vue composable per controller, wrapping its REST client of the provided client; `Restaurant.vue`, `Checkout.vue` and `Order.vue` use these
 - `composables/useOrderTrackingHub.ts` — the state of the provided client's shared hub connection, which outlives the page
 - `.signweave-manifest.json` — the list of generated files, from which the next run knows what to delete
+
+## Type check
+
+```bash
+npm run typecheck
+```
+
+`vue-tsc` checks the scripts and the templates against the client in `src/generated/`, so run `npm run gen-client` first. `npm run test:e2e` runs both before the browser tests; `vite build` does not type-check. The script names `tsconfig.app.json` and `tsconfig.node.json`, because `tsconfig.json` only refers to them: `vue-tsc --noEmit` without `-p` checks no file.
 
 ## CLI vs. MSBuild generation paths
 

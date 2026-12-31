@@ -23,7 +23,7 @@ SignWeave reads the C# source of an ASP.NET Core backend and generates typed cli
 Each guide is about one task, for every target it applies to. Their code examples are not typed into the pages; they are regions of source files, and a test keeps page and file equal. What stands behind a snippet depends on where it comes from:
 
 - **TypeScript and .NET examples, and the backend code,** come from `tests/SignWeave.Docs.Tests`. The tests generate the clients, compile the examples against them (TypeScript under strict settings) and run every example against the hosted backend.
-- **Vue, React and Blazor examples** come from the sample frontends under `samples/frontends`. The `samples-e2e` workflow runs those applications in a browser; the Blazor sample is compiled, the Vue and React samples are served by Vite without a type check.
+- **Vue, React and Blazor examples** come from the sample frontends under `samples/frontends`. The `samples-e2e` workflow compiles the Blazor sample, type-checks the Vue and React samples against their generated clients, and runs the applications in a browser.
 
 | Guide | Targets |
 |---|---|

@@ -128,7 +128,7 @@ export async function noteOrNothing(notes: NotesClient, id: number): Promise<Not
 
 - **Only a declared status can be named.** `expectStatus(notes.get(id), 200, 500)` does not compile, because `Get` has no 500 arm. For an action that says nothing about its success, any 2xx status can be named, and only the ones you name get through.
 - **The catch-all arm always throws,** whatever its status.
-- **It works next to a test framework.** The name is not `expectStatus`, so a test file can import it together with the `expectStatus` of Vitest, Jest or Playwright.
+- **It works next to a test framework.** The name is not `expect`, so a test file can import it together with the `expect` of Vitest, Jest or Playwright.
 
 An `ApiError` has the `status` and the arm that arrived as `response`: a declared arm with its typed body, or the catch-all arm with the text. `isErrorOf` checks that an error is an `ApiError` and types `response` with the arms of one method:
 
@@ -156,7 +156,7 @@ export async function titleOrReason(notes: NotesClient, id: number): Promise<str
 
 ### Vue and React
 
-The Vue composables and the React hooks hand out this same client (`client.value.get(id)` in Vue), so the code is the same.
+In a component, `rest.notes` of the provided client (`use<Backend>Client()`) is this same client, so the code is the same. The composable or hook of the controller, `useNotesClient()`, hands it out as well; in Vue as a `Ref`, so the call there is `client.value.get(id)`.
 
 ## .NET
 

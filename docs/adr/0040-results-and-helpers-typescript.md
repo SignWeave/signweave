@@ -79,7 +79,7 @@ if (r.status === 404) …  // ApiResponseOptionalBody<404, ProblemDetails>
 
 It resolves to the declared arms with one of the named statuses and throws an `ApiError` for every other arm, the catch-all arm always. At least one status has to be named: without one, `expectStatus` would always throw. A status the operation does not declare is a compile error at the call site: `Argument of type '500' is not assignable to parameter of type '200 | 404'`. For an action that says nothing about its success (see 7), every 2xx status can be named. Only the named ones get through: `expectStatus(call, 200, 404)` throws for a 204. The arm it resolves to keeps `SuccessStatus` as its status, also when only `204` is named.
 
-The name is `expectStatus`, not `expectStatus`, because Vitest, Jest and Playwright have an `expectStatus` of their own: a test file that imports both would get a duplicate identifier, and where the framework's `expectStatus` is a global, the import would hide it without a word. The name is set in one place of the generator (`RuntimeNames.ExpectStatus`).
+The name is `expectStatus`, not `expect`, because Vitest, Jest and Playwright have an `expect` of their own: a test file that imports both would get a duplicate identifier, and where the framework's `expect` is a global, the import would hide it without a word. The name is set in one place of the generator (`RuntimeNames.ExpectStatus`).
 
 ### 6. Where they are
 

@@ -50,6 +50,7 @@ This calls `signweave generate --project ../../SampleBackend/SampleBackend.cspro
 - `runtime/http-adapter.ts` — the `HttpAdapter` interface
 - `runtime/http-client.ts` — `createHttpAdapter`, the adapter on `fetch` that the client of `client.ts` sends through
 - `client.ts` — `createSampleBackendClient`, the entry point that `src/main.tsx` creates once
+- `queries.ts` — the TanStack Query building blocks (`tanstackQuery: true` in `../signweave.yaml`); `src/pages/Orders.tsx` uses them through `useSampleBackendQueries()`, which `client.ts` exports
 - `hooks/useSampleBackendClient.ts` — `SampleBackendClientProvider`, which provides the client to the app, and `useSampleBackendClient()`
 - `hooks/use<Controller>Client.ts` — one hook per controller, returns the REST client of the provided client
 - `hooks/useOrderTrackingHub.ts` — the state of the provided client's shared hub connection, which outlives the page, returns `{ state, error, client, start, stop }`
@@ -67,6 +68,6 @@ Both paths are described in [CLI and MSBuild](../../../docs/reference/cli-and-ms
 ## Notes
 
 - Vite dev server runs on port **5175** (5173 is the vanilla-ts sample, 5174 the Vue sample).
-- The `build` script uses `vite build` only (no `tsc -b`), so the build does not type-check; the same holds for the Vue sample. The generated code itself is type-checked under strict settings by the repository's tests.
+- The `build` script uses `vite build` only (no `tsc -b`), so the build does not type-check. `npm run typecheck` does, against the client in `src/generated/` (run `npm run gen-client` first), and `npm run test:e2e` runs both before the browser tests. The script names `tsconfig.app.json` and `tsconfig.node.json`, because `tsconfig.json` only refers to them: `tsc --noEmit` without `-p` checks no file. The same holds for the Vue samples, with `vue-tsc`. The generated code itself is type-checked under strict settings by the repository's tests.
 - React 19 is used (scaffolded by Vite); the generated hooks are compatible with React 18+.
 - `<StrictMode>` causes effects to run twice in development. The generated `useOrderTrackingHub` hook handles this via its `cancelled` flag, preventing duplicate state updates after cleanup.

@@ -177,7 +177,7 @@ The `vue` adapter adds `composables/use<Backend>Client.ts`:
 | `use<Backend>Client()` | The provided client. Throws when it is called outside `setup()` (and outside `app.runWithContext()`), and when none is provided. |
 | `<Backend>ClientKey` | The injection key. |
 
-- `use<Controller>Client()` returns `rest.<controller>` of the provided client; `use<Controller>Client({ adapter })` creates a client of its own, as before.
+- `use<Controller>Client()` returns `{ client }`, a `Ref` of `rest.<controller>` of the provided client; `use<Controller>Client({ adapter })` creates a client of its own, as before, and returns it the same way. In the script the call goes through `.value`: `client.value.get(id)`.
 - `use<Hub>Hub()` follows `hubs.<hub>`: its state and its error, and `start()` and `stop()` are the shared connection's. When the component's scope ends, its handlers are removed and the connection stays. `use<Hub>Hub({ url })` builds a connection of its own, as before.
 - Without a provided client these composables throw an error that names the composable that was called.
 - **Outside a component** (an action of a Pinia option store, a router guard, a module of its own) there is no injection context, so `use<Backend>Client()` throws there. Pass the client in, call it inside `app.runWithContext(() => …)`, or import the client from the module that creates it (`main.ts`, where it is given to the plugin): one module that creates the client per application is no singleton of the generated code.

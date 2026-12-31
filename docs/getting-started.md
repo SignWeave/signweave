@@ -132,19 +132,25 @@ app.use(SampleBackendClientPlugin, createSampleBackendClient({ baseUrl: "" }));
 
 Then mount the application with `app.mount("#app")`. (The sample installs TanStack Query's plugin in between, for its orders page; see [Use TanStack Query](guides/tanstack-query.md).)
 
-In a component, the composable of a controller gives you its client, the one of the provided entry point:
+In a component, `useSampleBackendClient()` gives you that client. This is how the sample's first page, a component in `src/views/`, loads its list:
 
-<!-- snippet: samples/frontends/vue/src/views/Restaurants.vue#vue-client -->
+<!-- snippet: samples/frontends/vue/src/views/Restaurants.vue#vue-first-call -->
 ```ts
-const { client } = useRestaurantsClient();
-```
+import { inject, onMounted, ref, type Ref } from "vue";
+import { ok, useSampleBackendClient } from "../generated/composables/useSampleBackendClient";
+import type { RestaurantSummary } from "../generated/schema";
 
-<!-- snippet: samples/frontends/vue/src/views/Restaurants.vue#vue-call -->
-```ts
+// The client that main.ts provides: rest has one client per controller.
+const { rest } = useSampleBackendClient();
+
+const lastError = inject<Ref<string | null>>("lastError")!;    // what the sample's error toast shows
+const restaurants = ref<RestaurantSummary[]>([]);
+const loading = ref(true);
+
 onMounted(async () => {
     try {
         // ok(): the body of the 200, or an ApiError for any other answer.
-        const page = await ok(client.value.list(10));
+        const page = await ok(rest.restaurants.list(10));      // Page<RestaurantSummary>
         restaurants.value = page.items;
         if (page.nextCursor) {
             console.log("[restaurants] nextCursor:", page.nextCursor, "(ignored in v1)");
@@ -157,11 +163,17 @@ onMounted(async () => {
 });
 ```
 
-- `client` is a `Ref` of the same client the TypeScript target generates (`rest.restaurants` of the provided entry point), so everything in the guides about calling a method holds for `client.value`.
-- `ok` comes from the entry composable: `import { ok } from "../generated/composables/useSampleBackendClient"`. It gives the body of the 200, or throws an `ApiError` for any other answer ([The value or an error](guides/responses.md#the-value-or-an-error)).
-- `useSampleBackendClient()` returns the provided entry point itself, for its `adapter` or its hubs; it throws when none is provided. `provideSampleBackendClient(client)` provides one in a component's `setup()` instead of the whole application. Code outside a component, such as a Pinia store's action, cannot inject it: pass the client in, or import it from the module that creates it ([outside a component](reference/typescript-client.md#vue)). `app.unmount()` stops its hub connections.
-- `useRestaurantsClient({ adapter })` still creates a client on an adapter of its own, without the plugin. A project that creates its clients elsewhere, in stores for example, can call `createRestaurantsClient(adapter)` from `rest-client.ts` itself and switch the REST composables off ([`restWrappers`](reference/configuration.md#vue-and-react)).
+- `useSampleBackendClient()` returns the object that `createSampleBackendClient` created: `rest` with one client per controller, `hubs` with one shared connection per hub, `adapter`, and `stop()`, which stops every hub connection. The clients are the ones the TypeScript target generates, so everything in the guides about calling a method holds for them.
+- The type of `page` comes from the call: the action declares a page of restaurants, so nothing has to be annotated.
+- `ok` comes from the same module. It gives the body of the 200, or throws an `ApiError` for any other answer ([The value or an error](guides/responses.md#the-value-or-an-error)).
+- `useSampleBackendClient()` throws when no client is provided. `provideSampleBackendClient(client)` provides one in a component's `setup()` instead of the whole application. Code outside a component, such as a Pinia store's action, cannot inject it: pass the client in, or import it from the module that creates it ([outside a component](reference/typescript-client.md#vue)). `app.unmount()` stops its hub connections.
 - Hubs: `useOrderTrackingHub()` follows the provided client's shared connection; see [Subscribe to a hub](guides/hubs.md).
+
+There are further ways to get the client of one controller:
+
+- **The composable of the controller:** `const { client } = useRestaurantsClient()`, from `composables/useRestaurantsClient.ts`, gives `rest.restaurants` of the provided client. `client` is a `Ref`, so a call in the script goes through `.value`: `client.value.list(10)`. The sample's page of one restaurant calls its client this way.
+- **An adapter of your own:** `useRestaurantsClient({ adapter })` creates a client on that adapter, without the plugin. It is a `Ref` as well.
+- **The factory:** a project that creates its clients elsewhere, in stores for example, can call `createRestaurantsClient(adapter)` from `rest-client.ts` itself and switch the REST composables off ([`restWrappers`](reference/configuration.md#vue-and-react)).
 
 These snippets are from the Vue sample, [`samples/frontends/vue`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/vue/README.md).
 

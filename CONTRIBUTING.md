@@ -79,7 +79,7 @@ The documentation is Markdown under [`docs/`](docs/README.md): a feature overvie
 
 A code example in a guide is not typed into the Markdown. It is a region of a file that is compiled and run, and a test keeps the two equal.
 
-- **The source** is a file of the example backends and examples in `tests/SignWeave.Docs.Tests` (`Backend/`, `Examples/typescript/`, `Examples/dotnet/`), or of a sample under `samples/`. `DocsExamplesTests` generates the clients for the example backends, compiles the examples against them and runs every example against the hosted backends. The sample frontends are run in a browser by the `samples-e2e` workflow; the Vue and React samples are not type-checked there, so prefer the test project for anything but a framework wrapper.
+- **The source** is a file of the example backends and examples in `tests/SignWeave.Docs.Tests` (`Backend/`, `Examples/typescript/`, `Examples/dotnet/`), or of a sample under `samples/`. `DocsExamplesTests` generates the clients for the example backends, compiles the examples against them and runs every example against the hosted backends. The sample frontends are run in a browser by the `samples-e2e` workflow, which first type-checks the Vue and React samples against their generated clients (`npm run typecheck` in the sample). Prefer the test project for anything but a framework wrapper: its tests also check what each example does.
 - **A region** is what stands between a line that contains `docs:begin <name>` and a line that contains `docs:end <name>`, in whatever comment syntax the file has:
 
   ```ts

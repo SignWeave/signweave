@@ -107,13 +107,12 @@ export async function downloadTo(attachments: AttachmentsClient, id: number, tar
 - A failure while the body arrives (a broken connection, an abort) comes from `blob()` or from reading the stream, not from the method. Put those calls inside your `try` as well.
 - A download you never read keeps its connection open until the response is collected; `stream().cancel()` lets go of it.
 
-**A download link.** To let the browser download the file itself, use the operation's `url`. It gives the URL the call would request, with the base URL, and sends nothing ([The URL of an operation](../reference/typescript-client.md#the-url-of-an-operation)). The Vue sample links to its report like this:
+**A download link.** To let the browser download the file itself, use the operation's `url`. It gives the URL the call would request, with the base URL, and sends nothing ([The URL of an operation](../reference/typescript-client.md#the-url-of-an-operation)). The Vue sample links to its report like this, with `rest` of the provided client (`const { rest } = useSampleBackendClient()`):
 
 <!-- snippet: samples/frontends/vue/src/views/Restaurants.vue#vue-download-link -->
 ```ts
 // The URL of the report, for a plain link: the browser downloads it, and nothing is sent before.
-const { client: files } = useFilesClient();
-const reportUrl = files.value.report.url();
+const reportUrl = rest.files.report.url();
 ```
 
 The template has `<a :href="reportUrl" download>`. A link sends no headers, so this only works for a file that needs no bearer token (a cookie does go along).
