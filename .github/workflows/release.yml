@@ -1,14 +1,11 @@
 name: Release
 
 # Pushing a v* tag builds, tests and packs that commit, scans the packages, publishes
-# them to nuget.org and to this repository's GitHub Packages registry, and creates the
-# GitHub release.
+# them to nuget.org and creates the GitHub release.
 # A manual run (workflow_dispatch) is a dry run: everything up to and including the
 # privacy scan, nothing is published.
 #
-# nuget.org is where the documentation sends people. A version there cannot be deleted,
-# so its job has a switch: it runs only while the repository variable
-# PUBLISH_TO_NUGET_ORG is "true". It uses Trusted Publishing (no stored API key).
+# nuget.org gets the packages through Trusted Publishing (no stored API key).
 on:
   push:
     tags: ['v*']
@@ -83,8 +80,8 @@ jobs:
           PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}
         run: python3 .github/scripts/privacy-scan.py artifacts
 
-      # Kept for a week only: artifacts share the account's storage quota with the packages
-      # in GitHub Packages, and a release's packages are attached to its GitHub release.
+      # Kept for a week only: a release's packages are on nuget.org and attached to its
+      # GitHub release.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release
@@ -109,52 +106,12 @@ jobs:
     with:
       os: macos-latest
 
-  publish:
-    name: Publish to GitHub Packages and GitHub
-    needs: [pack, windows]
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write   # create the GitHub release
-      packages: write   # push to the GitHub Packages registry
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: release
-          path: artifacts
-
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: '10.0.x'
-
-      # A second place: NuGet needs a token to install from here, whoever may see the packages.
-      # They are linked to this repository through their RepositoryUrl.
-      - name: Push to GitHub Packages
-        env:
-          API_KEY: ${{ github.token }}
-        run: dotnet nuget push "artifacts/*.nupkg" --api-key "$API_KEY" --source "https://nuget.pkg.github.com/$GITHUB_REPOSITORY_OWNER/index.json" --skip-duplicate
-
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          tag="$GITHUB_REF_NAME"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            # Re-run after a partial failure: refresh the assets of the existing release.
-            gh release upload "$tag" artifacts/*.nupkg --clobber
-          else
-            prerelease=()
-            [[ "$tag" == *-* ]] && prerelease=(--prerelease)
-            gh release create "$tag" artifacts/*.nupkg --verify-tag --title "$tag" --notes-file artifacts/release-notes.md "${prerelease[@]}"
-          fi
-
-  # Runs only while the repository variable PUBLISH_TO_NUGET_ORG is "true". A job of its
-  # own, so that only it can get the OIDC token nuget.org's Trusted Publishing accepts.
+  # A job of its own, so that only it can get the OIDC token nuget.org's Trusted Publishing
+  # accepts. A version there cannot be deleted.
   publish-nuget-org:
     name: Publish to nuget.org
     needs: [pack, windows]
-    if: github.ref_type == 'tag' && vars.PUBLISH_TO_NUGET_ORG == 'true'
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       id-token: write   # OIDC token for NuGet Trusted Publishing
@@ -178,3 +135,31 @@ jobs:
         env:
           API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push "artifacts/*.nupkg" --api-key "$API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+  # After nuget.org: a release on GitHub then always has packages that can be installed.
+  github-release:
+    name: Create the GitHub release
+    needs: publish-nuget-org
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the GitHub release
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release
+          path: artifacts
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            # Re-run after a partial failure: refresh the assets of the existing release.
+            gh release upload "$tag" artifacts/*.nupkg --clobber
+          else
+            prerelease=()
+            [[ "$tag" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$tag" artifacts/*.nupkg --verify-tag --title "$tag" --notes-file artifacts/release-notes.md "${prerelease[@]}"
+          fi
