@@ -396,4 +396,37 @@ public sealed class ConfigLoaderTests
     {
         Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
     }
+
+    // #426: as a key, an alias before its anchor ended the process with a stack overflow.
+    [Theory]
+    [InlineData("targets:\n  *late : x\nother: &late y\n", "late", 2, 3)]
+    [InlineData("? *late\n: x\nother: &late y\n", "late", 1, 3)]
+    [InlineData("sourceProject: *late\nother: &late y\n", "late", 1, 16)]
+    [InlineData("exclude:\n  - *Controller\n", "Controller", 2, 5)]
+    [InlineData("a: &x 1\n---\n*x : y\nb: &x 2\n", "x", 3, 1)]
+    [InlineData("o: &x {? &y {t: *x} : 1, ? *y : 2}\n", "x", 1, 17)]
+    public void An_Alias_Without_An_Anchor_Before_It_Is_A_Config_Error_With_Its_Place(string yaml, string alias, int line, int column)
+    {
+        var ex = Assert.Throws<ConfigException>(() => ConfigLoader.Parse(yaml));
+        Assert.Contains($"line {line}, column {column}: the alias '*{alias}'", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("in quotes", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_Alias_After_Its_Anchor_Is_Read()
+    {
+        var cfg = ConfigLoader.Parse(
+            """
+            targets:
+              - name: a
+                adapter: vue
+                include: &shared
+                  - "Orders*"
+              - name: b
+                adapter: vue
+                include: *shared
+            """);
+        Assert.Equal(cfg.Targets[0].Include, cfg.Targets[1].Include);
+        Assert.Single(cfg.Targets[1].Include!);
+    }
 }

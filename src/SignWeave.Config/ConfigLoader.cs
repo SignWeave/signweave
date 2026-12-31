@@ -1,4 +1,6 @@
 using SignWeave.Core.Diagnostics;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -41,6 +43,7 @@ public static class ConfigLoader
 
         try
         {
+            CheckAliases(yaml);
             CheckShapes(yaml);
             var config = CreateDeserializer().Deserialize<SignWeaveConfig>(yaml)
                 ?? new SignWeaveConfig();
@@ -61,6 +64,42 @@ public static class ConfigLoader
         catch (Exception ex)
         {
             throw new ConfigException($"Failed to parse signweave.yaml: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    /// An alias has to follow its anchor, in the same document (YAML 1.2, 7.1). YamlStream looks
+    /// later ones up as well, and as the key of a mapping such an alias ends the process with a
+    /// stack overflow, which nothing can catch (#426, YamlDotNet 18.1.2). A value that holds an
+    /// alias of itself can do the same, so an anchor counts only from the end of its value. The
+    /// events are read without any lookup.
+    /// </summary>
+    private static void CheckAliases(string yaml)
+    {
+        var anchors = new HashSet<AnchorName>();
+        var open = new Stack<AnchorName>();
+        var parser = new Parser(new StringReader(yaml));
+        while (parser.MoveNext())
+        {
+            switch (parser.Current)
+            {
+                case DocumentStart:
+                    anchors.Clear();
+                    break;
+                case AnchorAlias alias when !anchors.Contains(alias.Value):
+                    throw new ConfigException(
+                        $"signweave.yaml, line {alias.Start.Line}, column {alias.Start.Column}: the alias '*{alias.Value}' needs a value "
+                        + $"with the anchor '&{alias.Value}' that ends before it. A value that is meant to begin with '*' has to be in quotes.");
+                case Scalar scalar:
+                    anchors.Add(scalar.Anchor);
+                    break;
+                case MappingStart or SequenceStart:
+                    open.Push(((NodeEvent)parser.Current).Anchor);
+                    break;
+                case MappingEnd or SequenceEnd:
+                    anchors.Add(open.Pop());
+                    break;
+            }
         }
     }
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Config: an alias before its anchor in `signweave.yaml` is an error with its line and column (#426). As a key of a mapping (`*late : x`) it ended the process with a stack overflow, and in a build the MSBuild process with it. The error also names the usual cause, a pattern such as `*Controller` without quotes.
+
 ## [1.0.0-beta.3] - 2026-12-31
 
 ### BREAKING
