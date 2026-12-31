@@ -1,5 +1,4 @@
-# Weekly updates, grouped, so that there are few pull requests at a time. A major version of a
-# package comes in a pull request of its own. Security updates are switched on in the
+# Weekly updates, grouped, so that there are few pull requests at a time. Security updates are switched on in the
 # repository's settings and have a limit of their own.
 version: 2
 

@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report it privately, not in an issue or a pull request: open the repository's **Security** tab and choose **Report a vulnerability**, or go to [the form](https://github.com/SignWeave/signweave/security/advisories/new). Only you and the maintainer see the report. You need a GitHub account; there is no e-mail address for reports.
+Report it privately, not in an issue or a pull request: open the repository's security tab and choose **Report a vulnerability**, or go to [the form](https://github.com/SignWeave/signweave/security/advisories/new). Only you and the maintainer see the report. You need a GitHub account; there is no e-mail address for reports.
 
 What helps:
 
@@ -10,7 +10,7 @@ What helps:
 - the smallest C# source, `signweave.yaml` or call of a generated client that shows the problem;
 - what an attacker needs, and what they get.
 
-The answer comes in the report itself. SignWeave is a small project, so it can take some days. A confirmed vulnerability is fixed in a new release and published as a security advisory of this repository, which names you if you want that.
+The answer comes in the report itself. SignWeave is a small project, so it can take some days. When a vulnerability is confirmed, the aim is a fix in a new release and a security advisory of this repository, which names you if you want that. Where there is no fix, the advisory says what to do instead.
 
 ## Supported versions
 
@@ -24,7 +24,7 @@ SignWeave is a code generator, so there are three places to look at:
 
 - **The tool and the build task, while they read a backend.** Examples: text in the backend's source or in `signweave.yaml` that makes a run write or delete files outside the output folder, or run a command.
 - **The generated clients, in the application that uses them.** Examples: a value from outside that makes a call reach another route or another host than the one called, or adds a header; a token or an answer of one session that ends up in another one; text of the backend, such as a comment or a name, that becomes code in the client.
-- **The packages.** Examples: a package on nuget.org or in this repository's registry that was not built from this repository; a dependency with a known vulnerability that can be reached through SignWeave; a way to publish a release without permission.
+- **The packages.** Examples: a package on nuget.org that was not built from this repository; a dependency with a known vulnerability that can be reached through SignWeave; a way to publish a release without permission.
 
 ## What does not
 
