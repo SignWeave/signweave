@@ -74,6 +74,13 @@ internal static class ApiProblemBackends
             [HttpGet("bodiless"), ProducesResponseType<Berth>(200), ProducesResponseType(typeof(void), 400)]
             public Task<IActionResult> Bodiless(string? media, string? text) => Write(400, media, text);
 
+            // Without a body whatever happens: a 204, and a HEAD request.
+            [HttpDelete("bodiless"), ProducesResponseType(204), ProducesResponseType(typeof(void), 400)]
+            public Task<IActionResult> Remove(string? media, string? text) => Write(400, media, text);
+
+            [HttpHead("bodiless"), ProducesResponseType(200), ProducesResponseType(typeof(void), 400)]
+            public Task<IActionResult> Look(string? media, string? text) => Write(400, media, null);
+
             [HttpGet("words"), ProducesResponseType<Berth>(200), ProducesResponseType<string>(400)]
             public Task<IActionResult> Words(string? media, string? text) => Write(400, media, text);
 

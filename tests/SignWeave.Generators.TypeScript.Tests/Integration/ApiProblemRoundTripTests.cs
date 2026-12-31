@@ -46,7 +46,8 @@ public sealed class ApiProblemRoundTripTests
             import { print, say, thrown } from "./said";
             {{imports}}
 
-            const { answers, berths } = sw.createBackendClient({ baseUrl: "{{backend.BaseUrl}}" }).rest;
+            const baseUrl = "{{backend.BaseUrl}}";
+            const { answers, berths } = sw.createBackendClient({ baseUrl }).rest;
 
             async function main(): Promise<void> {
                 void [answers, berths, thrown];
@@ -78,7 +79,7 @@ public sealed class ApiProblemRoundTripTests
     [TypeScriptFact(Timeout = 60_000)]
     public async Task An_Error_Has_The_Problem_By_One_Rule_Whatever_Its_Arm()
     {
-        var expected = (from arm in ApiProblemBackends.ShowingArms from a in ApiProblemBackends.Answers select (Arm: arm, a.Media, a.Text, a.Said)).ToList();
+        var expected = (from arm in ApiProblemBackends.ShowingArms.Concat(ApiProblemBackends.SilentArms) from a in ApiProblemBackends.Answers select (Arm: arm, a.Media, a.Text, a.Said)).ToList();
 
         var lines = await SayEachAsync(expected.Select(e => (e.Arm, (string?)e.Media, (string?)e.Text)));
 
@@ -89,7 +90,7 @@ public sealed class ApiProblemRoundTripTests
     public async Task Without_A_Content_Type_Only_A_Declared_Body_Is_Tried()
     {
         const string Text = """{"title":"Taken"}""";
-        var expected = ApiProblemBackends.WithoutContentType.Where(c => c.Arm is "declared" or "undeclared" or "untyped" or "words").ToList();
+        var expected = ApiProblemBackends.WithoutContentType;
 
         var lines = await SayEachAsync(expected.Select(e => (e.Arm, (string?)null, (string?)Text)));
 
@@ -134,6 +135,89 @@ public sealed class ApiProblemRoundTripTests
                 """arm {"status":409,"body":{"type":"https://harbor.test/taken","title":"Taken","status":409,"detail":"The berth is taken.","code":"berth-taken"}}""",
                 "same true true",
                 """error ["status","response","name"] {"status":409,"response":{"status":409,"body":{"type":"https://harbor.test/taken","title":"Taken","status":409,"detail":"The berth is taken.","code":"berth-taken"}},"name":"ApiError"}""",
+            ],
+            lines);
+    }
+
+    [TypeScriptFact(Timeout = 60_000)]
+    public async Task An_Arm_Without_A_Body_Stays_What_It_Was()
+    {
+        var lines = await RunAsync("""
+                const media = "application/problem+json", text = "{\"title\":\"Taken\"}";
+                // Declared without a body, and declared as a string: the arm says nothing of the JSON.
+                for (const [name, call] of [["bodiless", () => answers.bodiless(media, text)], ["words", () => answers.words(media, text)]] as const) {
+                    const arm = await call();
+                    print(name, arm, Object.keys(arm), "body" in arm, { ...arm }, structuredClone(arm), say(new sw.ApiError(arm)));
+                    print(name, "error", new sw.ApiError(arm));
+                }
+                // Marked as handled, the arm is a copy, and its error has the problem as well.
+                const marking = sw.createBackendClient({ baseUrl, onResponse: () => sw.handled });
+                const handled = await thrown(sw.ok(marking.rest.answers.bodiless(media, text)));
+                print("handled", sw.isHandled(handled), say(handled), handled);
+            """);
+
+        Assert.Equal(
+            [
+                """bodiless {"status":400} ["status"] false {"status":400} {"status":400} title=Taken | none""",
+                """bodiless error {"status":400,"response":{"status":400},"name":"ApiError"}""",
+                """words {"status":400} ["status"] false {"status":400} {"status":400} title=Taken | none""",
+                """words error {"status":400,"response":{"status":400},"name":"ApiError"}""",
+                """handled true title=Taken | none {"status":400,"response":{"status":400,"handled":true},"name":"ApiError"}""",
+            ],
+            lines);
+    }
+
+    [TypeScriptFact(Timeout = 60_000)]
+    public async Task Only_The_Json_Of_An_Error_Is_Read_And_Any_Other_Body_Is_Let_Go_Of()
+    {
+        var lines = await RunAsync("""
+                // An adapter that says what the client does with the body.
+                async function what(name: string, status: number, contentType: string | null, body: () => Promise<string>, method: "bodiless" | "remove" | "look" = "bodiless"): Promise<void> {
+                    const did: string[] = [];
+                    const response: HttpResponse = {
+                        status,
+                        headers: { get: header => (header.toLowerCase() === "content-type" ? contentType : null) },
+                        body: { cancel: async () => { did.push("cancelled"); } } as unknown as ReadableStream<Uint8Array>,
+                        text: () => { did.push("read"); return body(); },
+                        blob: () => Promise.reject(new Error("no blob")),
+                        clone: () => { throw new Error("no clone"); },
+                    };
+                    const arm = await createAnswersClient({ request: async () => response })[method](null, null);
+                    print(name, did, arm, say(new sw.ApiError(arm)));
+                }
+
+                const problem = async () => "{\"title\":\"Taken\"}";
+                await what("json", 400, "application/json", problem);
+                await what("no content type", 400, null, problem);
+                await what("empty", 400, null, async () => "");
+                await what("malformed", 400, "application/json", async () => "{");
+                await what("text", 400, "text/plain", problem);
+                await what("events", 400, "text/event-stream", problem);
+                // The connection breaks, or the call is aborted, after the status: the arm is there all the same.
+                await what("broken", 400, "application/json", () => Promise.reject(new TypeError("terminated")));
+                // A success without a body, and a HEAD request: nothing is read.
+                await what("success", 204, "application/json", problem, "remove");
+                await what("head", 400, "application/json", problem, "look");
+                // A test double may be a status and nothing else: such an arm needs no more.
+                for (const [name, double] of [["status alone", { status: 400 }], ["no headers", { status: 400, text: problem }]] as const) {
+                    const arm = await createAnswersClient({ request: async () => double as unknown as HttpResponse }).bodiless(null, null);
+                    print(name, arm, arm.headers === undefined, say(new sw.ApiError(arm)));
+                }
+            """, imports: "import { createAnswersClient } from \"./rest-client\"; import type { HttpResponse } from \"./runtime/http-adapter\";");
+
+        Assert.Equal(
+            [
+                """json ["read"] {"status":400} title=Taken | none""",
+                """no content type ["read"] {"status":400} title=Taken | none""",
+                """empty ["read"] {"status":400} none""",
+                """malformed ["read"] {"status":400} none""",
+                """text ["cancelled"] {"status":400} none""",
+                """events ["cancelled"] {"status":400} none""",
+                """broken ["read"] {"status":400} none""",
+                """success ["cancelled"] {"status":204} none""",
+                """head ["cancelled"] {"status":400} none""",
+                """status alone {"status":400} true none""",
+                """no headers {"status":400} true none""",
             ],
             lines);
     }

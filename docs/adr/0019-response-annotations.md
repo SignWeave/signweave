@@ -87,6 +87,8 @@ Decision 3 gave the placeholder arm of an untyped result a status without a body
 
 A body that a method does not read is let go of (#267): an arm declared without a body that the server answers with one all the same, a single success without a body, an event stream. TypeScript cancels it through the response's optional `body` (`discardBody` of the runtime); an adapter without one has nothing to let go of. .NET disposes the response on every path where it does not hand it out. An operation that may hand out its response (a file, an untyped body) is sent with `ResponseHeadersRead`, as one with a file was; `HttpClient.Timeout` then ends with the headers, so every read of a body there takes the cancellation token (the overload with a token where the target has one, else a registration that disposes the response).
 
+> **Amended on 2026-12-31 (#404, ADR 0040, addendum on the problem of an error):** on an *error* arm declared without a body, TypeScript reads a JSON body for `ApiError.problem` (`keepProblem` of the runtime), and only for that: the arm does not get it. A body that is not JSON, an event stream included, is let go of as decided here, and so is every body of a success arm without one and of a HEAD request.
+
 **Consequences:** the methods of such actions change their return type (`Promise<void>` becomes `Promise<unknown>`, `Task` becomes `Task<object?>`, an arm gets `body?: unknown`, `Ok` gets `Value`). `UnknownBodyRoundTripTests` in both client families hold this to a hosted backend for every row of the table.
 
 ## Addendum (2026-12-01): several bodies of one status are kept (#273)

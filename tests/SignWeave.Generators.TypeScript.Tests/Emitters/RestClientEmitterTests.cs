@@ -618,7 +618,7 @@ public sealed class RestClientEmitterTests
         Assert.Contains("switch (response.status)", client);
         Assert.Contains("case 200: return { status: 200, body: jsonBody<ItemDto>(response, await response.text()) };", client);
         // An arm without a body lets go of one the server sends all the same (#267).
-        Assert.Contains("case 404: discardBody(response); return { status: 404 };", client);
+        Assert.Contains("case 404: await keepProblem(response); return { status: 404 };", client);
         // The catch-all arm (ADR 0020) is read by the runtime: the text, and the JSON when it is JSON (#195).
         Assert.Contains("default: return readUnexpected(response);", client);
     }

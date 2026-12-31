@@ -2,7 +2,7 @@
 // DO NOT EDIT — your edits will be overwritten on the next generate.
 
 import type { ApiResponse, ApiResponseNoBody, ApiResponseOptionalBody, HttpAdapter, HttpResponse as HttpResponse$, RequestOptions, SuccessStatus, UnexpectedResponse } from "./runtime/http-adapter";
-import { discardBody, handledArm as handledArm$, isSuccessStatus, jsonBody, queryString, readUnexpected, tryReadJson, untypedBody } from "./runtime/http-adapter";
+import { handledArm as handledArm$, isSuccessStatus, jsonBody, keepProblem, queryString, readUnexpected, tryReadJson, untypedBody } from "./runtime/http-adapter";
 import type { LoginRequest, LoginResponse, Notification, ValidationProblemDetails } from "./schema";
 
 /*
@@ -50,7 +50,7 @@ function target$auth$expire() {
 
 async function read$auth$expire(response: HttpResponse$): Promise<ApiResponseOptionalBody<SuccessStatus, unknown> | ApiResponseNoBody<401> | UnexpectedResponse> {
     switch (response.status) {
-        case 401: discardBody(response); return { status: 401 };
+        case 401: await keepProblem(response); return { status: 401 };
         default: if (isSuccessStatus(response.status)) { const __body = await untypedBody(response, false); return __body === undefined ? { status: response.status } : { status: response.status, body: __body }; } return readUnexpected(response);
     }
 }
@@ -65,7 +65,7 @@ async function read$auth$login(response: HttpResponse$): Promise<ApiResponse<200
     switch (response.status) {
         case 200: return { status: 200, body: jsonBody<LoginResponse>(response, await response.text()) };
         case 400: { const __body = await tryReadJson<ValidationProblemDetails>(response); return __body === undefined ? { status: 400 } : { status: 400, body: __body }; }
-        case 401: discardBody(response); return { status: 401 };
+        case 401: await keepProblem(response); return { status: 401 };
         default: return readUnexpected(response);
     }
 }
@@ -119,7 +119,7 @@ function target$notifications$list() {
 async function read$notifications$list(response: HttpResponse$): Promise<ApiResponse<200, Notification[]> | ApiResponseNoBody<401> | UnexpectedResponse> {
     switch (response.status) {
         case 200: return { status: 200, body: jsonBody<Notification[]>(response, await response.text()) };
-        case 401: discardBody(response); return { status: 401 };
+        case 401: await keepProblem(response); return { status: 401 };
         default: return readUnexpected(response);
     }
 }

@@ -553,6 +553,8 @@ internal static class RestClientEmitter
             names.Add("isSuccessStatus");
         if (Callable(model).Any(op => op.Responses.Any(NeedsJsonBody)))
             names.Add("jsonBody");
+        if (Callable(model).Any(op => op.Responses.Any(r => KeepsProblem(r, op))))
+            names.Add("keepProblem");
         names.AddRange(PathHelpers(model, typeNames));
         // What the url of every operation writes its query with (#272).
         if (HasOperations(model))
@@ -657,10 +659,18 @@ internal static class RestClientEmitter
     /// <summary>
     /// Whether the method returns without reading the body on some path (#267): an arm without a
     /// body, a single success without one, a 204 that is the null of an arm, an untyped body of a
-    /// HEAD request. Such a body is let go of (<c>discardBody</c>).
+    /// HEAD request. Such a body is let go of (<c>discardBody</c>). Not an error arm without a body,
+    /// where <see cref="KeepsProblem"/> says so.
     /// </summary>
     private static bool NeedsDiscardBody(RestOperation op)
-        => op.Responses.Any(r => r.BodyTypes.Count == 0 || AnswersNullWith204(r, op) || (op.Method == RestMethod.Head && HasUntypedBody(r)));
+        => op.Responses.Any(r => (r.BodyTypes.Count == 0 && !KeepsProblem(r, op)) || AnswersNullWith204(r, op) || (op.Method == RestMethod.Head && HasUntypedBody(r)));
+
+    /// <summary>
+    /// An error arm without a body (#404): JSON the server answers with all the same is read for the
+    /// problem of the <c>ApiError</c> (<c>keepProblem</c>). A HEAD request has no body.
+    /// </summary>
+    private static bool KeepsProblem(RestResponse response, RestOperation op)
+        => response.StatusCode is < 200 or >= 300 && response.BodyTypes.Count == 0 && op.Method != RestMethod.Head;
 
     /// <summary>
     /// An arm whose body is a string (#232). The server writes it as text or as a JSON string,
@@ -757,9 +767,12 @@ internal static class RestClientEmitter
     private static string ArmStatement(RestResponse resp, RestOperation op, TypeNameResolver typeNames, RestMethodNames names, NumberWireFormat numbers, string status)
     {
         var (response, text, body) = (names.Response, names.Text, names.ErrorBody);
-        // An arm without a body reads none: a body the server sends all the same (the
-        // framework's ProblemDetails, a value behind [ProducesResponseType(201)]) is let go of (#267).
-        // So is an untyped body of a HEAD request, which has none whatever its headers say.
+        // An arm without a body has none, whatever the server sends. JSON on an error status is read
+        // for the problem of the ApiError alone (#404), and any other body is let go of (#267): that
+        // of a success (a value behind [ProducesResponseType(201)]), and that of a HEAD request,
+        // which has none whatever its headers say.
+        if (KeepsProblem(resp, op))
+            return $"await keepProblem({response}); return {{ status: {status} }};";
         if (resp.BodyTypes.Count == 0 || (op.Method == RestMethod.Head && HasUntypedBody(resp)))
             return $"discardBody({response}); return {{ status: {status} }};";
         if (resp.Forms is { } forms && !IsBinary(resp))

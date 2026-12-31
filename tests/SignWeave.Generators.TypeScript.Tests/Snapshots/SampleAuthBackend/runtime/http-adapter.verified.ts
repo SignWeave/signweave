@@ -335,7 +335,7 @@ function keepsHeader(name: string, value: string): boolean {
 }
 
 /**
- * Lets go of a response whose body the client does not read: an arm declared without a body, an
+ * Lets go of a response whose body the client does not read: a success declared without a body, an
  * event stream. Unread, the body keeps its connection until the response is garbage-collected.
  * An adapter without a body stream has nothing to let go of. This never throws.
  */
@@ -455,6 +455,41 @@ export async function tryReadJson<T>(response: HttpResponse): Promise<T | undefi
 }
 
 /**
+ * The JSON of error responses whose arm does not show it, for ApiError.problem: kept by the
+ * response until handledArm puts it on the arm. Weak, so it goes with the response.
+ */
+const unshownJson = new WeakMap<HttpResponse, unknown>();
+
+/** Names the unshown JSON on an arm, in every copy of this runtime, as apiErrorBrand marks an ApiError. */
+const unshownJsonMark: symbol = Symbol.for("SignWeave.unshownJson");
+
+function keepUnshownJson(response: HttpResponse, text: string): void {
+    try {
+        unshownJson.set(response, JSON.parse(text));
+    } catch {
+        // Not JSON: nothing to keep.
+    }
+}
+
+/**
+ * Reads the JSON body of an error response the operation declares without a body, for
+ * ApiError.problem alone: the framework answers a 401 or a 404 with a problem that no action
+ * declares. The arm does not get it. Any other body is let go of (discardBody), and a response
+ * without a Content-Type is parsed if it can be, as by tryReadJson. This never throws: where the
+ * body breaks off, the call is aborted, or the response is a test double with a status alone, the
+ * arm is there without a problem.
+ */
+export async function keepProblem(response: HttpResponse): Promise<void> {
+    try {
+        const contentType = response.headers.get("Content-Type");
+        if (contentType && !isJson(contentType)) discardBody(response);
+        else keepUnshownJson(response, await response.text());
+    } catch {
+        // The status is what the operation declares: it has arrived.
+    }
+}
+
+/**
  * The text of a response the client hands to the catch-all arm. An
  * event stream (text/event-stream) is not read, since it may never end, and is let go of: its
  * text is empty.
@@ -470,7 +505,9 @@ export async function errorText(response: HttpResponse): Promise<string> {
 /**
  * Reads a response whose status the operation does not declare, for the catch-all arm. `body` is
  * the response's text, whatever it is. `json` is there as well when the Content-Type is JSON and
- * the text parses; a response without a Content-Type is not tried. This never throws.
+ * the text parses; a response without a Content-Type is not tried. This never throws. An arm with
+ * several bodies is read with it as well: for its ApiError.problem, JSON without a Content-Type
+ * is kept.
  */
 export async function readUnexpected(response: HttpResponse): Promise<UnexpectedResponse> {
     const body = await errorText(response);
@@ -482,6 +519,7 @@ export async function readUnexpected(response: HttpResponse): Promise<Unexpected
             // Not the JSON it claims to be: the text is all there is.
         }
     }
+    if (!contentType) keepUnshownJson(response, body);
     return { status: response.status, body, unexpected: true };
 }
 
@@ -557,6 +595,8 @@ const nullBody = "The response is the JSON null, where the operation declares a 
  * Reads the string body of an error response the operation declares, by its Content-Type like
  * stringBody: the text as it is, or a JSON string. Like tryReadJson it never throws: it returns
  * undefined for an empty body, and for a JSON Content-Type whose body is malformed or no string.
+ * JSON that is no string is kept for ApiError.problem: the framework answers a 400 with a problem
+ * where the action declares a text.
  */
 export async function tryReadString(response: HttpResponse): Promise<string | undefined> {
     const text = await responseText(response);
@@ -564,6 +604,7 @@ export async function tryReadString(response: HttpResponse): Promise<string | un
     try {
         return stringBody(response, text);
     } catch {
+        keepUnshownJson(response, text);
         return undefined;
     }
 }
@@ -870,7 +911,8 @@ function problemOf(arm: AnyApiResponse): ApiProblem | undefined {
     if (contentType && !isJson(contentType)) return undefined;
     const isProblemType = /^\s*application\/problem\+json\s*(;|$)/i.test(contentType);
     if (isSuccessStatus(arm.status) && !(arm.unexpected === true && isProblemType)) return undefined;
-    const value: unknown = arm.unexpected === true ? arm.json : arm.body;
+    // A declared arm that has no body may have been answered with one (keepProblem).
+    const value: unknown = arm.unexpected === true ? arm.json : arm.body ?? (arm as unknown as Record<symbol, unknown>)[unshownJsonMark];
     if (typeof value !== "object" || value === null || Array.isArray(value) || isFileResponse(value)) return undefined;
     const problem = value as ApiProblem;
     if (isProblemType) return problem;
@@ -982,5 +1024,7 @@ export function handledArm<R extends AnyApiResponse>(response: HttpResponse, arm
     const result = handledMark in response ? { ...arm, handled: true } : arm;
     Object.defineProperty(result, "headers", { value: response.headers, writable: true, configurable: true });
     Object.defineProperty(result, "operation", { value: operation, writable: true, configurable: true });
+    // Not enumerable and no member the types have: only ApiError.problem reads it.
+    if (unshownJson.has(response)) Object.defineProperty(result, unshownJsonMark, { value: unshownJson.get(response), configurable: true });
     return result;
 }
