@@ -368,6 +368,12 @@ internal static class FacadeEmitter
     private static string GroupMember(string name, HashSet<string> taken)
         => taken.Contains(name) ? name + "_" : CSharpIdentifier.Escape(name);
 
+    /// <summary>The property of a controller's client in <c>Rest</c>, for the README.</summary>
+    internal static string RestMember(string controller) => GroupMember(controller, RestGroupMembers);
+
+    /// <summary>The property of a hub's client in <c>Hubs</c>, for the README.</summary>
+    internal static string HubMember(string hub) => GroupMember(hub, HubGroupMembers);
+
     /// <summary>
     /// The doc of a container property that has another name than its controller or hub (#287),
     /// so that a search for the plain name finds it.

@@ -1494,6 +1494,26 @@ internal static class RestClientEmitter
     private static string MethodName(RestOperation op)
         => op.Name.EndsWith("Async", StringComparison.Ordinal) ? op.Name : op.Name + "Async";
 
+    /// <summary>
+    /// A method of this client whose result has <c>EnsureSuccess()</c>, as
+    /// <c>Controller.MethodAsync</c> behind <c>client.Rest</c>, for the README's example: a GET that
+    /// answers with a body of a declared type before any other, and one that is not obsolete before
+    /// one that is. Null where no result has the method, so that <c>ApiResultExtensions</c> is not
+    /// generated either (<see cref="WhyNoEnsureSuccess"/>).
+    /// </summary>
+    internal static string? ExampleMethod(Model model)
+        => model.Rest
+            .SelectMany(resource => resource.Operations
+                .Where(op => HasStatusResult(op) && WhyNoEnsureSuccess(op) is null)
+                .Select(op => (Resource: resource, Operation: op)))
+            .OrderBy(m => (m.Operation.Obsolete is null ? 0 : 2) + (ReturnsDeclaredBody(m.Operation) ? 0 : 1))
+            .Select(m => FacadeEmitter.RestMember(m.Resource.Name) + "." + MethodName(m.Operation))
+            .FirstOrDefault();
+
+    private static bool ReturnsDeclaredBody(RestOperation op)
+        => op.Method == RestMethod.Get
+            && op.Responses.Any(r => IsSuccess(r) && r.Type is not null and not BinaryRef && !HandsOutUntyped(r, op));
+
     /// <summary>The forms of an arm whose bodies the client tells apart (#269); null for any other arm.</summary>
     private static IReadOnlyList<BodyForm>? FormsOf(RestResponse resp) => IsBinary(resp) ? null : resp.Forms;
 

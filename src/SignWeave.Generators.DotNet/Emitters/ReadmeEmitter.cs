@@ -15,8 +15,18 @@ internal static class ReadmeEmitter
         so["root_namespace"] = options.RootNamespace;
         // The names the façade has, so the README shows this client and not an example (#78).
         so["client_name"] = Naming.ClientPrefix(model, options);
-        so["rest"] = model.Rest.Select(resource => resource.Name).ToList();
-        so["hubs"] = model.Hubs.Select(hub => hub.Name).ToList();
+        // As the façade has them: a name it has to change is listed as it is written in code.
+        so["rest"] = model.Rest.Select(resource => FacadeEmitter.RestMember(resource.Name)).ToList();
+        so["hubs"] = model.Hubs.Select(hub =>
+        {
+            var entry = new ScriptObject();
+            entry["name"] = hub.Name;
+            entry["member"] = FacadeEmitter.HubMember(hub.Name);
+            return entry;
+        }).ToList();
+        so["example_method"] = RestClientEmitter.ExampleMethod(model);
+        so["file_response"] = FileResponseEmitter.IsNeeded(model);
+        so["file_upload"] = FormsEmitter.IsNeeded(model);
         // Where the package versions come from (#127).
         var references = PackageReferences.Of(model, options).DistinctBy(r => r.Id).ToList();
         so["packages_paragraph"] = options.CentralPackageManagement

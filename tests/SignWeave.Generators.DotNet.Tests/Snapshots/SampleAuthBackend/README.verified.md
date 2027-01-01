@@ -43,7 +43,7 @@ After its disposal the client cannot be used any more: every REST call, every st
 
 | Namespace | What is in it |
 |---|---|
-| `SampleAuthBackend.Client` | `SampleAuthBackendClient` and `ISampleAuthBackendClient`; `ApiResult`, `ApiException` with its `ApiProblem`, and `EnsureSuccess()` on a task (`ApiResultExtensions`); `FileResponse` and `FileUpload`, if the backend has downloads or form uploads. |
+| `SampleAuthBackend.Client` | `SampleAuthBackendClient` and `ISampleAuthBackendClient`; `ApiResult`, `ApiException` with its `ApiProblem`, and `EnsureSuccess()` on a task (`ApiResultExtensions`); `FileResponse`, for a download, and for a body the backend does not declare that is neither JSON nor text. |
 | `SampleAuthBackend.Client.Contracts` | The types of the backend, as records and enums. |
 | `SampleAuthBackend.Client.Rest` | The REST clients and their interfaces, the result records (`<Controller><Action>Result`) and the form records. |
 | `SampleAuthBackend.Client.Hubs` | The hub clients and their interfaces. |
@@ -52,22 +52,26 @@ After its disposal the client cannot be used any more: every REST call, every st
 
 ## Results
 
-Every REST method returns a result record. It has one case per status the operation declares, and an `Unexpected` case for every other status. A method does not throw because of a status.
+Every `…Async` method of a REST client returns a result record. It has one case per status the operation declares, and an `Unexpected` case for every other status. A method does not throw because of a status.
 
-- To get just the success value, call `EnsureSuccess()` on the task: `await client.Rest.Items.GetAsync(id).EnsureSuccess()`. It throws an `ApiException` for every other case.
+- To get just the success value, call `EnsureSuccess()` on the task: `await client.Rest.Notifications.ListAsync(…).EnsureSuccess()`. It throws an `ApiException` for every other case. A result has no `EnsureSuccess()` where the operation declares no success, or successes with different bodies: match on it instead.
 - `ApiException` is an `HttpRequestException`. It has the `Status`, the `Headers`, the `Body` text and the case that arrived (`Result`).
 - For an error message, whatever call failed, read `Problem` (the title and the detail of a `ProblemDetails`) and `ValidationErrors` (the messages per field) of the `ApiException`. Each is null where the response has none.
 - Every result has these two as well, with its `Status`, its `Headers` and `IsSuccess`. Code that handles the results of several calls alike takes an `ApiResult`.
 - To handle each case yourself, match on the result with `switch` or `is`.
+- Each operation also has a `…Url` method. It returns the address the `…Async` method requests, as a `Uri`, and sends nothing. An operation that streams its response has this method only: the client does not read a stream.
 
 ## Options (`SampleAuthBackendClientOptions`)
 
 | Option | What it does |
 |---|---|
-| `BaseAddress` | The backend's address. Required. |
+| `BaseAddress` | The backend's address. Required, unless the `HttpClient` of the options has one; both set and different is an `ArgumentException`. |
 | `AccessTokenProvider` | Returns the bearer token, or `null` for none. It is asked for every REST request that has no `Authorization` header yet, and by every hub connection when it connects. Its `CancellationToken` is the one of the REST call, or of the start of the hub connection, which disposing the client cancels: pass it on to what you await, or the disposal waits for it. During an automatic reconnect it is never cancelled, and the disposal waits until you return. |
-| `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the naming policy and the enum format SignWeave read from the backend, so most projects leave this alone. |
-| `ConfigureHttpClient` | Changes the `HttpClient` after it is created: a timeout, default headers such as an API key. |
+| `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the naming policy, the enum format and the number handling SignWeave read from the backend, so most projects leave this alone. |
+| `ConfigureHttpClient` | Changes the `HttpClient` the client creates, after it is created: a timeout, default headers such as an API key. Not called for an `HttpClient` of the options. |
+| `HttpClient` | An `HttpClient` of yours for the REST clients, in place of the one the client creates. It is neither changed nor disposed. The hubs do not send with it, but its base address serves them as well. |
+| `HttpMessageHandler` | Returns the handler the requests go through, in place of an `HttpClientHandler`: one with a proxy or client certificates, a test server's, one of `IHttpClientFactory`. It is asked when the REST clients are first used (not with an `HttpClient` of the options), and by every hub connection whenever it connects, for the negotiation and the HTTP transports (WebSockets do not use it). Return a new handler on every call, unless `DisposeHttpMessageHandlers` is `false`: one that is returned again while in use is an `InvalidOperationException`. |
+| `DisposeHttpMessageHandlers` | `true` by default: a handler is disposed when its user is done with it. `false` shares one handler, such as one of `IHttpClientFactory`: none is disposed, and the same one may be returned on every call. |
 | `ConfigureAllHubs` | Changes the `IHubConnectionBuilder` of every hub. |
 | `NotificationsHub.Path` | The path of `Hubs.Notifications` behind `BaseAddress`, in place of the one read from the backend's `MapHub` call. |
 | `NotificationsHub.Url` | The URL of `Hubs.Notifications`, in place of `BaseAddress` and the path: for a hub on another host or behind another prefix. |
@@ -87,6 +91,8 @@ A hub client connects by itself: its first method call starts the connection. Su
 
 `System.DateOnly` and `System.TimeOnly` do not exist on `netstandard2.0`. When consumed from a netstandard2.0 project, the client aliases them to `System.DateTime` and `System.TimeSpan` respectively (via a conditional `global using` in `Internal/GlobalUsings.cs`).
 
-**Wire-format caveat.** `System.Text.Json` serializes `DateTime` as `"yyyy-MM-ddTHH:mm:ss"` by default, whereas `DateOnly` on net8.0 and later serializes as `"yyyy-MM-dd"`. If the backend's DTOs carry `DateOnly` fields and you consume this client from a netstandard2.0 project, add a `JsonConverter<DateTime>` that writes date-only strings in `ConfigureJson`, or target net8.0 or later. The same holds for `TimeOnly`: `"HH:mm:ss"` against the default `TimeSpan` format.
+**Wire-format caveat.** `System.Text.Json` serializes `DateTime` as `"yyyy-MM-ddTHH:mm:ss"` by default, whereas `DateOnly` on net8.0 and later serializes as `"yyyy-MM-dd"`. If the backend's DTOs carry `DateOnly` fields and you consume this client from a netstandard2.0 project, add a `JsonConverter<DateTime>` that writes date-only strings in `ConfigureJson`, or target net8.0 or later. Such a converter applies to every `DateTime` of the contracts, because a `DateOnly` is a `DateTime` there, and cuts the time off a real one: use it only where the backend's types have no `DateTime` with a time. `ConfigureJson` changes the REST clients only; for a hub, add the converter to its JSON protocol in `ConfigureAllHubs` (`builder.AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(…))`, with `using Microsoft.Extensions.DependencyInjection;`).
+
+`TimeOnly` needs no converter: `System.Text.Json` writes the `TimeSpan` of a time of day as it writes a `TimeOnly` (`"10:30:00"`), and reads either text.
 
 Generated by SignWeave 0.1.0-test.
