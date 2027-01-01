@@ -4,7 +4,7 @@
     <!-- netstandard2.0 so any .NET Framework / .NET Core / .NET backend can reference -->
     <TargetFramework>netstandard2.0</TargetFramework>
     <PackageId>SignWeave.Attributes</PackageId>
-    <Description>Attributes for the source of an ASP.NET Core backend that decide what SignWeave generates: leave a type or member out of a client, rename it, or describe what a SignalR hub sends.</Description>
+    <Description>Attributes for the source of an ASP.NET Core backend that decide what SignWeave generates: leave a type, a controller, a hub or an action out of a client, rename it, or describe what a SignalR hub sends.</Description>
     <PackageTags>signalr;aspnetcore;codegen;roslyn;signweave</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
