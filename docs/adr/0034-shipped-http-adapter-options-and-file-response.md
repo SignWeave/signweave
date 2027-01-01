@@ -3,7 +3,7 @@
 Date: 2026-11-24
 Status: Accepted
 
-Amends ADR 0026 (decision 3: downloads in TypeScript).
+Amends ADR 0026 (decision 2: the adapter contract, which gets an optional `body` and, since the addendum for #263 below, a required `clone()`; decision 3: downloads in TypeScript).
 
 ## Context
 
@@ -42,7 +42,7 @@ The last two change the shape of generated methods. They had to be settled befor
    - A header of the request wins over one of the same name, compared without case. Otherwise `content-type` and `Content-Type` would both reach `fetch`, which joins them.
    - `credentials` is passed to `fetch`.
    - A `FormData` body is sent without a `Content-Type`, whoever set one.
-   - The `fetch` response is returned as it is. A status that is not 2xx is a response; the adapter throws only what `fetch` throws.
+   - The `fetch` response is returned as it is. A status that is not 2xx is a response; the adapter throws only what `fetch` throws. *(Note: a request also fails with what one of the options throws, such as `headers` or `onUnauthorized`, and since #272 with a `TypeError` where `baseUrl` has a user name or a password.)*
    - It is a file of its own. `runtime/http-adapter.ts` stays the contract, without a dependency on `fetch`, and a project with its own adapter never loads the shipped one.
 5. **`onUnauthorized` is called when a response is 401.**
    - **One call at a time.** While a call runs, every further 401 waits for it. The call is not started again.

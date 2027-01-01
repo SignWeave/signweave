@@ -28,7 +28,7 @@ We considered three shapes:
    - the body is empty;
    - the body does not parse as JSON.
 3. **A response without a content type is parsed if it can be.** A TypeScript adapter that wraps another HTTP library and returns no headers keeps its error bodies.
-4. **2xx arms are unchanged.** Their body stays required and is parsed as before, so a 200 that carries something other than the declared JSON still throws. Single-response operations are unchanged as well: they throw on a non-2xx status (`ApiError` in TypeScript, `HttpRequestException` in .NET).
+4. **2xx arms are unchanged.** Their body stays required and is parsed as before, so a 200 that carries something other than the declared JSON still throws. Single-response operations are unchanged as well: they throw on a non-2xx status (`ApiError` in TypeScript, `HttpRequestException` in .NET). *(Changed by [ADR 0040](0040-results-and-helpers-typescript.md), #292 and #297: every method returns a result, and none throws for a status. `ok()` in TypeScript throws the `ApiError`, `EnsureSuccess()` in .NET an `ApiException`, which is an `HttpRequestException`.)*
 5. **Binary error arms are unchanged** (ADR 0026): they are read as files.
 
 Vue and React inherit the change through the TypeScript client.

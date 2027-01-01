@@ -46,3 +46,5 @@ We considered changing `body` to the parsed value (`body: unknown`). That breaks
 ## Addendum (2026-12-02): the catch-all arm has a name (#292)
 
 The catch-all arm is the runtime's object type `UnexpectedResponse`, with the members above, and every declared arm is one of the runtime's `ApiResponse…` types, with `unexpected?: false`. `ApiError.body` is gone: `ApiError.response` is the arm that arrived ([ADR 0040](0040-results-and-helpers-typescript.md)).
+
+In .NET every REST method returns its result record since #297, so operations with one response have the `Unexpected` case too. `EnsureSuccess()` throws an `ApiException`, which is an `HttpRequestException` (ADR 0040, addendum of 2026-12-04).
