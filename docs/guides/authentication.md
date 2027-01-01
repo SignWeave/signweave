@@ -21,7 +21,7 @@ public sealed class SessionController(TokenStore tokens) : ControllerBase
 }
 ```
 
-Its other controllers are under `[Authorize]`. Every operation behind an authentication requirement has a 401 arm in the client; an anonymous one has none, unless it answers 401 itself, as these two do.
+Its controllers for the notes and the account are under `[Authorize]`. Every operation behind an authentication requirement has a 401 arm in the client; an anonymous one has none, unless it answers 401 itself, as these two do.
 
 ## TypeScript, Vue, React
 
@@ -104,7 +104,7 @@ export function createNotebookClients(baseUrl: string, store: SessionStore, sess
 
 ### When the session changes
 
-A 401 can arrive late. Ann saves a note and signs out, and Bob signs in before the answer is there. The token of her request is not the current one any more, so the `onUnauthorized` above resolves to `true`, and her note is saved with Bob's token. The adapter cannot notice that by itself: a sign-in, a sign-out and a renewal are requests like any other, and a cookie it does not even see. So say it where it happens, with `sessionChanged()` of the client:
+A 401 can arrive late. Ann saves a note and signs out, and Bob signs in before the answer is there. The token of her request is not the current one any more, so the `onUnauthorized` of the first example, the one that renews the session, resolves to `true`, and her note is saved with Bob's token. The adapter cannot notice that by itself: a sign-in, a sign-out and a renewal are requests like any other, and a cookie it does not even see. So say it where it happens, with `sessionChanged()` of the client:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/auth.ts#session-changed -->
 ```ts
@@ -250,7 +250,7 @@ export function createRenewingClient(baseUrl: string, store: SessionStore, sessi
 
 ### One token for REST and the hubs
 
-The entry point, `create<Backend>Client`, takes the token once, as a function, and gives it to every REST request and to every hub connection. Its other options are those of `createHttpAdapter`:
+The entry point, `create<Backend>Client`, takes the token once, as a function, and gives it to every REST request and to every hub connection. Its other options for the REST requests are those of `createHttpAdapter`, or an `adapter` of your own in their place; `hubs` and `configureHubs` are the settings of the hub connections:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/typescript/entry.ts#entry-auth -->
 ```ts
@@ -595,6 +595,11 @@ public static NotebookClient CreateCookieSessionClient(Uri backend)
 ```
 
 The handler serves the hub connections as well: `HttpMessageHandler` is asked for whenever a hub connects, for the negotiation (a `POST`, which gets the header) and the HTTP transports, so a hub connects under the rule without more. A WebSocket does not go through the handler; its handshake is a `GET`.
+
+The session cookie does not reach the hubs this way. Each `HttpClientHandler` above has cookies of its own, so after a sign-in through `client.Rest` a hub under `[Authorize]` still refuses the connection with 401. Create one `CookieContainer` per client, outside the callback, and use it in two places:
+
+- **In the handler,** for the REST requests and the hubs' HTTP requests: `new HttpClientHandler { CookieContainer = cookies }` in `HttpMessageHandler`.
+- **In the connection's own options,** for the WebSocket: `ConfigureAllHubs = builder => builder.Services.Configure<HttpConnectionOptions>(o => o.Cookies = cookies)`, with the options type of `Microsoft.AspNetCore.Http.Connections.Client`. Without it the WebSocket is refused with 401, and SignalR falls back to another transport.
 
 ## See also
 

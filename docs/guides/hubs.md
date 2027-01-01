@@ -39,7 +39,8 @@ export async function watchNotesShared(client: NotebookClient, onChange: (note: 
 
 - `hub.client` is the typed client of the hub on that connection. `start()` and `stop()` are the connection's, for everyone who uses it: a start of a connection that is up does nothing, and a page that only subscribes ends its subscriptions, not the connection. `client.stop()` stops every hub connection of the entry point.
 - `state`, `error` and `connectionId` say where the connection is; `onStateChanged(listener)` calls the listener on every change and returns the function that ends it.
-- The URL is the path read from the backend's `MapHub` call behind `baseUrl`; `hubs: { notes: { path } }` or `{ url }` in the options replace it, as the .NET client's options do. The connection reconnects by itself (`autoReconnect`, on by default), and `configure` or `configureHubs` change its builder ([The TypeScript entry point](../reference/typescript-client.md)).
+- The URL is the path read from the backend's `MapHub` call behind `baseUrl`; `hubs: { notes: { path } }` or `{ url }` in the options replace it, as the .NET client's options do. `configure` or `configureHubs` change the connection's builder ([The TypeScript entry point](../reference/typescript-client.md)).
+- The connection reconnects by itself (`autoReconnect`, on by default), with SignalR's four attempts, after waits of 0, 2, 10 and 30 seconds. If all of them fail, it closes: `state` is `Disconnected`, without an `error`, until you call `start()`. A first start that fails is not tried again either. For other waits set `autoReconnect: false` and call `withAutomaticReconnect([…])` in `configure`; the builder throws when it is called a second time.
 
 The token of `accessTokenFactory` is asked for whenever the connection connects. After it changed, connect again:
 
@@ -83,7 +84,7 @@ export async function watchNotes(baseUrl: string, token: () => string, onChange:
 
 - An `on…` method returns a function that ends the subscription.
 - Reconnecting, the transport and the token are settings of the connection, so they are SignalR's: `withAutomaticReconnect()`, `accessTokenFactory`.
-- `@microsoft/signalr` is a dependency of your project.
+- `@microsoft/signalr` is a dependency of your project: `npm install @microsoft/signalr`.
 
 ## Vue
 
@@ -181,7 +182,7 @@ useEffect(() => {
 
 `client.Hubs.<Hub>` owns its connection and starts it with the first call of a hub method. Subscribe before that:
 
-The .NET examples of this page are from one file with these `using` lines, next to the implicit usings of an SDK project. The types of the backend are in `Notebook.Client.Contracts`, the clients and result records in `Notebook.Client.Rest`:
+The .NET examples of this page are from one file with these `using` lines, next to the implicit usings of an SDK project. The types of the backend are in `Notebook.Client.Contracts`, the REST clients and result records in `Notebook.Client.Rest`. The hub clients are in `Notebook.Client.Hubs`, which you import where you name their type (`INotesHubClient`):
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/AuthAndHubs.cs#auth-usings -->
 ```csharp
@@ -203,7 +204,9 @@ public static async Task<(int Count, IDisposable Subscription)> WatchNotesAsync(
 }
 ```
 
-The connection reconnects by itself (`AutoReconnect` in the options of the hub, on by default). The client reports what happens to the connection and lets you control it:
+The connection reconnects by itself (`AutoReconnect` in the options of the hub, on by default). While it waits for its next attempt, a call of a hub method throws an `InvalidOperationException`; a call made during an attempt waits for the end of that attempt. After SignalR's four attempts, with waits of 0, 2, 10 and 30 seconds, it gives up and raises `OnClosed`; `StartAsync` or the next call of a hub method connects again. A page that only subscribes has to call `StartAsync` itself.
+
+The client reports what happens to the connection and lets you control it:
 
 <!-- snippet: tests/SignWeave.Docs.Tests/Examples/dotnet/AuthAndHubs.cs#hub-lifecycle -->
 ```csharp
@@ -266,4 +269,4 @@ public static async Task<bool> ShutDownAsync(
 ## See also
 
 - [Hub clients](../reference/hub-clients.md): what is read from a hub, and what is not yet (streams).
-- The order page of each sample under [`samples/frontends`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/README.md).
+- The samples under [`samples/frontends`](https://github.com/SignWeave/signweave/blob/main/samples/frontends/README.md): the order page of `vanilla-ts`, `vue`, `react` and `blazor`, and the inbox of `auth-vue`, whose hub needs a bearer token.

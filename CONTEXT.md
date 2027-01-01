@@ -24,7 +24,7 @@ _Avoid_: adapter setting, flag
 
 **Route placeholder**:
 A `{…}` part of a route template that takes its value from the request path.
-_Avoid_: route token (those are `[controller]` and `[action]`), route variable
+_Avoid_: route token (those are `[controller]`, `[action]` and `[area]`), route variable
 
 **Catch-all placeholder**:
 A route placeholder that takes the rest of the path, slashes included.
@@ -45,7 +45,7 @@ _Avoid_: relative segment, traversal
 ### Queries
 
 **Query object**:
-An operation parameter that is an object the action binds from the query with `[FromQuery]`. It is one parameter of the client method and is sent member by member.
+An operation parameter that is an object the action binds from the query: one with `[FromQuery]` or, on a controller without `[ApiController]`, one that names no source (on `POST`, `PUT` and `PATCH` the members of such an object are sent as form fields instead, unless a `[FromBody]` parameter stands next to it). It is one parameter of the client method and is sent member by member.
 _Avoid_: complex query parameter, query DTO, filter object (that is one use of it)
 
 **Query member**:
@@ -67,11 +67,11 @@ _Avoid_: options (that is the request options), query object (that is the backen
 ### Operations
 
 **Query**:
-An operation that only reads, so a client may send it again by itself and keep and share its result. `GET`, `HEAD` and `OPTIONS` are queries unless `[ClientMutation]` or `operations` in `signweave.yaml` say otherwise, except an action that answers only with navigation results.
+An operation that only reads, so a client may send it again by itself and keep and share its result. `GET`, `HEAD` and `OPTIONS` are queries unless `[ClientMutation]` or `operations` in `signweave.yaml` say otherwise, except an action whose only answers on success are navigation results.
 _Avoid_: read, safe operation; "query" for the query string of a URL (say query string or query value there)
 
 **Mutation**:
-An operation that changes something, so a client sends it only when the caller asks, once. Every HTTP method other than `GET`, `HEAD` and `OPTIONS` is a mutation, and so is an action for one of those that answers only with navigation results, unless `[ClientQuery]` or `operations` say otherwise.
+An operation that changes something, so a client sends it only when the caller asks, once. Every HTTP method other than `GET`, `HEAD` and `OPTIONS` is a mutation, and so is an action for one of those whose only answers on success are navigation results, unless `[ClientQuery]` or `operations` say otherwise.
 _Avoid_: command, write, unsafe operation
 
 **Classification**:
@@ -105,7 +105,7 @@ A response arm that SignWeave adds from endpoint metadata, for a response the ac
 _Avoid_: injected arm, middleware arm, synthetic arm
 
 **Global arm**:
-An error arm (4xx, 5xx) that every operation has because the backend declares its status and body once for the whole API, not per action.
+An error arm (4xx, 5xx) whose status and body are declared once for the whole API, in the backend or in `responses.global` of `signweave.yaml`, not per action. Every operation has it, with two exceptions: a global 401 or 403 adds no arm and only gives its body to the derived arm, and an entry with `scope: answered` counts only for the operations that answer its status already.
 _Avoid_: default arm, common arm, shared error
 
 **Catch-all arm**:
@@ -191,7 +191,7 @@ _Avoid_: stream method, streaming invocation (that is the call, not the method)
 ### Types
 
 **Well-known type**:
-A framework type with a fixed wire contract that every generated client provides, independent of include/exclude rules (e.g. `ProblemDetails`).
+A framework type with a fixed wire contract that a generated client provides wherever its API uses it, independent of include/exclude rules (e.g. `ProblemDetails`).
 _Avoid_: built-in type, framework type (framework types in general are not emitted)
 
 **Direction**:
@@ -203,7 +203,7 @@ What a type has where it is sent: the fields the server reads, each optional whe
 _Avoid_: input shape, write model
 
 **Response shape**:
-What a type has where it is received: the fields the server writes, each optional only where an ignore condition lets the server leave its key out.
+What a type has where it is received: the fields the server writes, each optional only where the server may leave its key out: because of an ignore condition, or because the framework may write a problem without the member (for example `SW2029`, `SW2037`).
 _Avoid_: output shape, read model
 
 **Input type**:
@@ -237,7 +237,7 @@ A demand beyond being authenticated: a policy, a role set, or a custom authorize
 _Avoid_: permission, capability (an application's own kinds of requirement)
 
 **Effective authorization**:
-The combined authentication and authorization requirements that apply to one operation, gathered from the action, its controller and the controller's base classes, where anonymous access overrides everything.
+The combined authentication and authorization requirements that apply to one operation, gathered from the action, its controller, the controller's base classes and the app-wide settings (`RequireAuthorization` on the controllers, a global `AuthorizeFilter`, and the fallback policy, which counts only where neither an attribute nor `RequireAuthorization` applies), where anonymous access overrides everything.
 _Avoid_: auth level
 
 **Anonymous operation**:

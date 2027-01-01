@@ -47,6 +47,8 @@ dotnet build src/Backend/Backend.csproj
 signweave generate --project src/Backend/Backend.csproj --config signweave.yaml --warnings-baseline signweave.warnings-baseline --check
 ```
 
+Each differing file is one line with its full path (shortened here):
+
 ```text
 changed web/src/generated/rest-client.ts
 missing web/src/generated/schema.ts
@@ -56,7 +58,7 @@ error: 3 generated file(s) out of date (1 changed, 1 missing, 1 stale); nothing 
 
 Three things keep the check from failing for the wrong reason:
 
-- **Restore the backend first.** `dotnet restore`, or the `dotnet build` above, which restores. The generator reads the backend and the projects it references from their source, in the `Debug` configuration, whatever configuration the job builds: it needs the restore's package assets, not compiled assemblies, so a `Release` build is enough, and code under `#if DEBUG` is part of the client ([what has to exist before a run](../reference/cli-and-msbuild.md#what-has-to-exist-before-a-run)). Without the restore, or when the backend does not compile, the run fails with an error (`SW9003`, `SW9004`, …) that says what is wrong, writes nothing and compares nothing, whatever flags are set; a client it cannot trust is never reported as up to date ([when a backend cannot be read](../diagnostics.md#when-a-backend-cannot-be-read)).
+- **Restore the backend first.** `dotnet restore`, or the `dotnet build` above, which restores. The generator reads the backend and the projects it references from their source, in the `Debug` configuration, whatever configuration the job builds: it needs the restore's package assets, not compiled assemblies, so a `Release` build is enough, and code under `#if DEBUG` is part of the client ([what has to exist before a run](../reference/cli-and-msbuild.md#what-has-to-exist-before-a-run)). When a type that comes from the restore is missing, or when the backend does not compile, the run fails with an error (`SW9003`, `SW9004`, …) that says what is wrong, writes nothing and compares nothing, whatever flags are set, with the one exception below the list ([when a backend cannot be read](../diagnostics.md#when-a-backend-cannot-be-read)).
 - **Use the same SignWeave version as locally.** A generated file names the version that wrote it. Pin the tool, for example as a local tool:
 
   ```bash
@@ -72,7 +74,9 @@ Three things keep the check from failing for the wrong reason:
   web/src/generated/** text eol=lf
   ```
 
-The exit code says what to do: `0` the client is up to date, `1` regenerate and commit (or accept a warning; the output says which), `3` the backend is broken, not restored or does not compile, and nothing was compared ([exit codes](../reference/cli-and-msbuild.md#the-cli)). A step that only needs to tell the two apart checks for `3`.
+**Keep the `dotnet build` before the check,** so that it does not pass for the wrong reason either. Where SignWeave cannot load a source generator of the backend, or the backend references an F# or Visual Basic project, compiler errors do not stop the run: they are the warning `SW9008`. Without a warnings flag, or with a baseline that accepts `SW9008`, the check can then report `up to date` for a backend that does not compile. `dotnet build` fails for such a backend. The generator case concerns every web backend read with the .NET 11 SDK, whose Razor generator needs a newer compiler than SignWeave has; a `global.json` that pins a .NET 10 SDK avoids it there.
+
+The exit code says what to do: `0` the client is up to date, `1` regenerate and commit, accept a warning, or fix what the output names (the configuration, a name collision, a file that does not exist), `2` the command line cannot be read, `3` the backend is broken, not restored or does not compile, and nothing was compared ([exit codes](../reference/cli-and-msbuild.md#the-cli)). A step that only needs to tell a backend that cannot be read from the other failures checks for `3`. Compiler errors reported as `SW9008` do not give `3`: like any warning they give `1` when a warnings flag rejects them.
 
 If the generated files are not committed, there is nothing to compare: generate in CI before the frontend builds, with the warnings policy above.
 
@@ -96,7 +100,7 @@ jobs:
 
 ## With `SignWeave.Build`
 
-The MSBuild task logs the same warnings with their codes, so MSBuild's own switches apply: `MSBuildWarningsAsErrors` and `MSBuildWarningsAsMessages` with the codes ([diagnostics](../diagnostics.md#msbuild-signweavebuild)). The baseline file and `--check` are features of the CLI. The target is incremental, and every build logs the warnings of the last generation, so a warning made an error fails also a build that skips generating; a CI build of a fresh checkout always generates ([when the client is generated again](../reference/cli-and-msbuild.md#when-the-client-is-generated-again)).
+The MSBuild task logs the same warnings with their codes, so MSBuild's own switches apply: `MSBuildWarningsAsErrors` and `MSBuildWarningsAsMessages` with the codes ([diagnostics](../diagnostics.md#msbuild-signweavebuild)). The baseline file and `--check` are features of the CLI. The target is incremental, and every build logs the warnings of the last generation, so a warning made an error fails also a build that skips generating. A build that fails on such a warning has already written the client files, unlike a CLI run with `--warnings-as-errors`, which writes nothing. A CI build of a fresh checkout always generates ([when the client is generated again](../reference/cli-and-msbuild.md#when-the-client-is-generated-again)).
 
 ## See also
 

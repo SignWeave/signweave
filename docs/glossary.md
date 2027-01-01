@@ -27,7 +27,7 @@ An operation parameter whose value fills a route placeholder.
 What a caller passes for a path parameter, before it is encoded.
 
 **Query object**:
-An operation parameter that is an object the action binds from the query with `[FromQuery]`. It is one parameter of the client method and is sent member by member.
+An operation parameter that is an object the action binds from the query: one with `[FromQuery]` or, on a controller without `[ApiController]`, one that names no source (on `POST`, `PUT` and `PATCH` the members of such an object are sent as form fields instead, unless a `[FromBody]` parameter stands next to it). It is one parameter of the client method and is sent member by member.
 
 **Query member**:
 One member of a query object that a client sends: a value, a collection of values, or a nested object with members of its own.
@@ -38,10 +38,10 @@ The one object a generated TypeScript method takes for its plain query values an
 ## Operations
 
 **Query**:
-An operation that only reads, so a client may send it again by itself and keep and share its result. `GET`, `HEAD` and `OPTIONS` are queries unless `[ClientMutation]` or `operations` in `signweave.yaml` say otherwise, except an action that answers only with navigation results.
+An operation that only reads, so a client may send it again by itself and keep and share its result. `GET`, `HEAD` and `OPTIONS` are queries unless `[ClientMutation]` or `operations` in `signweave.yaml` say otherwise, except an action whose only answers on success are navigation results.
 
 **Mutation**:
-An operation that changes something, so a client sends it only when the caller asks, once. Every HTTP method other than `GET`, `HEAD` and `OPTIONS` is a mutation, and so is an action for one of those that answers only with navigation results, unless `[ClientQuery]` or `operations` say otherwise.
+An operation that changes something, so a client sends it only when the caller asks, once. Every HTTP method other than `GET`, `HEAD` and `OPTIONS` is a mutation, and so is an action for one of those whose only answers on success are navigation results, unless `[ClientQuery]` or `operations` say otherwise.
 
 **Cache key**:
 The key under which TanStack Query keeps the result of one query: `[root, controller, action, parameters]`, from `keys` in the generated `queries.ts` (`tanstackQuery: true`). Its start `[root, controller]` matches every query of a controller.
@@ -58,7 +58,7 @@ A response arm the action declares itself, through its return type or its respon
 A response arm that SignWeave adds from endpoint metadata, for a response the action never returns itself (e.g. a 401 from an authentication requirement, or the 400 of `[ApiController]`'s model validation).
 
 **Global arm**:
-An error arm (4xx, 5xx) that every operation has because the backend declares its status and body once for the whole API, not per action.
+An error arm (4xx, 5xx) whose status and body are declared once for the whole API, in the backend or in `responses.global` of `signweave.yaml`, not per action. Every operation has it, with two exceptions: a global 401 or 403 adds no arm and only gives its body to the derived arm, and an entry with `scope: answered` counts only for the operations that answer its status already.
 
 **Catch-all arm**:
 The arm that receives every status the operation does not declare, with its body left untyped.
@@ -101,13 +101,13 @@ The one connection per hub that the TypeScript entry point creates and every con
 ## Types
 
 **Well-known type**:
-A framework type with a fixed wire contract that every generated client provides, independent of include/exclude rules (e.g. `ProblemDetails`).
+A framework type with a fixed wire contract that a generated client provides wherever its API uses it, independent of include/exclude rules (e.g. `ProblemDetails`).
 
 **Request shape**:
 What a type has where it is sent: the fields the server reads, each optional where a payload does not need its key.
 
 **Response shape**:
-What a type has where it is received: the fields the server writes, each optional only where an ignore condition lets the server leave its key out.
+What a type has where it is received: the fields the server writes, each optional only where the server may leave its key out: because of an ignore condition, or because the framework may write a problem without the member (for example `SW2029`, `SW2037`).
 
 **Input type**:
 The second type the TypeScript family emits for a type that is used in both directions and whose two shapes differ. It has the request shape and the type's name with the suffix `Input`; the type's own name has the response shape.

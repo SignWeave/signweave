@@ -12,7 +12,7 @@ export async function showStatus(baseUrl: string): Promise<string> {
         return `Version ${current.version}, ${current.notes} notes`;
     } catch (e) {
         if (e instanceof ApiError) return `The backend answered ${e.status}`;
-        throw e;                                         // no response at all: the network, an abort
+        throw e;                                         // mostly no response: the network, an abort
     }
 }
 // docs:end first-call

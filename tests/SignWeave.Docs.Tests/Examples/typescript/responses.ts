@@ -91,7 +91,7 @@ export async function titleOrReason(notes: NotesClient, id: number): Promise<str
     try {
         return await noteTitle(notes, id);
     } catch (e) {
-        if (!isErrorOf<typeof notes.get>(e)) throw e;   // no response at all: the network, an abort
+        if (!isErrorOf<typeof notes.get>(e)) throw e;   // mostly no response: the network, an abort
         const response = e.response;                    // the arm that arrived
         if (response.unexpected) return `HTTP ${response.status}: ${response.body}`;
         if (response.status === 404) return response.body?.title ?? "Not found";   // ProblemDetails
@@ -106,7 +106,7 @@ import { ApiError, isHandled } from "./generated/runtime/http-adapter";
 /** What the application shows for an error, whatever operation failed. */
 export function messagesOf(error: unknown): string[] {
     if (isHandled(error)) return [];                                                // a hook has dealt with it
-    if (!(error instanceof ApiError)) return ["The server could not be reached."];  // no response: the network, an abort
+    if (!(error instanceof ApiError)) return ["The server could not be reached."];  // mostly no response: the network, an abort
 
     const { status, problem, validationErrors } = error;
     const messages = Object.entries(validationErrors ?? {}).flatMap(([field, texts]) => texts.map((text) => `${field}: ${text}`));
