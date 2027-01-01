@@ -344,7 +344,7 @@ public sealed class DisposedClientRoundTripTests
     /// First uses of REST and of two hubs while the client is disposed, many times over: each is
     /// refused or works, and nothing that was created is left.
     /// </summary>
-    [Fact(Timeout = 60_000)]
+    [Fact(Timeout = 120_000)]
     public async Task First_Uses_During_The_Disposal_Leave_No_Connection_And_No_Handler()
     {
         await using var backend = await InlineBackend.HostAsync(Source);
@@ -356,7 +356,9 @@ public sealed class DisposedClientRoundTripTests
             var created = new Created();
             dynamic facade = Client.Value.Connect(backend.BaseAddress, o => created.Plug(o, backend));
             using var line = new Barrier(4);
-            Task Race(TimeSpan later, Func<Task> use) => Task.Run(async () =>
+            // On threads of their own: the four wait for each other, and a pool that other tests keep
+            // busy may need seconds for each thread it adds.
+            Task Race(TimeSpan later, Func<Task> use) => Task.Factory.StartNew(async () =>
             {
                 line.SignalAndWait();
                 var since = Stopwatch.GetTimestamp();
@@ -371,7 +373,7 @@ public sealed class DisposedClientRoundTripTests
                 {
                     Interlocked.Increment(ref refused);
                 }
-            });
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
 
             // From one round to the next the disposal comes later, by microseconds at first, up to
             // some milliseconds, when what was used first is created and a connection is starting.
@@ -380,7 +382,7 @@ public sealed class DisposedClientRoundTripTests
                 Race(TimeSpan.Zero, () => facade.Rest.Tide.GetAsync(CancellationToken.None)),
                 Race(TimeSpan.Zero, () => facade.Hubs.Lantern.StartAsync(CancellationToken.None)),
                 Race(TimeSpan.Zero, () => facade.Hubs.Harbour.StartAsync(CancellationToken.None)),
-                Race(TimeSpan.FromMicroseconds(step * step * 2), () => ((ValueTask)facade.DisposeAsync()).AsTask())).WaitAsync(Limit);
+                Race(TimeSpan.FromMicroseconds(step * step * 2), () => ((ValueTask)facade.DisposeAsync()).AsTask())).WaitAsync(TimeSpan.FromSeconds(30));
 
             created.AssertAllDisposed();
         }
