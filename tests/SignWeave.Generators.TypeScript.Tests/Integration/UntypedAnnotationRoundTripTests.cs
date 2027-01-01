@@ -111,7 +111,17 @@ public sealed class UntypedAnnotationRoundTripTests
         import { isFileResponse, ok } from "./runtime/http-adapter";
         import { createHttpAdapter } from "./runtime/http-client";
 
-        const api = createBodiesClient(createHttpAdapter({ baseUrl: url }));
+        // Every response is kept: Node cancels the body of one that is garbage-collected unread, and the
+        // server would count a stream that the client never let go of as stopped.
+        const kept: Response[] = [];
+        const api = createBodiesClient(createHttpAdapter({
+            baseUrl: url,
+            fetch: async (input, init) => {
+                const response = await fetch(input, init);
+                kept.push(response);
+                return response;
+            },
+        }));
         const sleep = (ms: number): Promise<void> => new Promise<void>(resolve => setTimeout(resolve, ms));
         const timeout = (): Promise<string> => new Promise<string>(resolve => (setTimeout(() => resolve("timed out"), 10_000) as unknown as { unref(): void }).unref());
 
@@ -133,8 +143,8 @@ public sealed class UntypedAnnotationRoundTripTests
             }
         }
 
-        /** Three calls of an endless body whose value nobody reads; then how many the server stopped. */
-        async function endless(name: string, method: () => Promise<unknown>, cancel: boolean): Promise<void> {
+        /** Three calls of an endless body whose value nobody reads; then how many the server stopped, once that is the expected number. */
+        async function endless(name: string, method: () => Promise<unknown>, cancel: boolean, expected: number): Promise<void> {
             const before = await aborted();
             const kinds: string[] = [];
             for (let i = 0; i < 3; i++) {
@@ -142,7 +152,9 @@ public sealed class UntypedAnnotationRoundTripTests
                 kinds.push(isFileResponse(value) ? "file" : String(value));
                 if (cancel && isFileResponse(value)) await value.stream().cancel();
             }
-            await sleep(1_500);
+            // None: a moment in which the server would have stopped one. Otherwise as long as a busy machine takes to notice.
+            if (expected === 0) await sleep(1_500);
+            for (let i = 0; i < 300 && (await aborted()) - before < expected; i++) await sleep(100);
             console.log(name, kinds.join(","), "stopped", (await aborted()) - before);
         }
 
@@ -158,11 +170,11 @@ public sealed class UntypedAnnotationRoundTripTests
             await call("broken", () => ok(api.broken()));
             await call("plainBroken", () => ok(api.plainBroken()));
             // A file is the caller's: called only for its effect, it is not let go of; cancelled, it is.
-            await endless("endless", () => ok(api.endless()), false);
-            await endless("plainEndless", () => ok(api.plainEndless()), false);
-            await endless("endless cancelled", () => ok(api.endless()), true);
+            await endless("endless", () => ok(api.endless()), false, 0);
+            await endless("plainEndless", () => ok(api.plainEndless()), false, 0);
+            await endless("endless cancelled", () => ok(api.endless()), true, 3);
             // An event stream is not read, and let go of.
-            await endless("events", () => ok(api.events()), false);
+            await endless("events", () => ok(api.events()), false, 3);
         }
 
         main().catch((e: unknown) => console.log("failed:", e instanceof Error ? e.message : e))
