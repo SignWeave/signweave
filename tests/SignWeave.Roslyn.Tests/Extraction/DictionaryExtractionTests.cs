@@ -32,6 +32,25 @@ public sealed class DictionaryExtractionTests
             public sealed class Tags : Dictionary<string, string> { }
             public sealed class Names : List<string> { }
             public sealed class Named { public int Id { get; set; } public Dictionary<string, Names>? ByKey { get; set; } public Inner? In { get; set; } }
+            public sealed class Codes : List<string>, IParsable<Codes>
+            {
+                public static Codes Parse(string s, IFormatProvider? provider) => new();
+                public static bool TryParse(string? s, IFormatProvider? provider, out Codes result) { result = new(); return true; }
+            }
+            public sealed class Pairs : Dictionary<string, string> { public static bool TryParse(string? s, out Pairs result) { result = new(); return true; } }
+            public sealed class Coded
+            {
+                public int Id { get; set; }
+                public Codes? One { get; set; }
+                public Pairs? Two { get; set; }
+                public List<Codes>? All { get; set; }
+                public Pairs[]? Many { get; set; }
+                public Dictionary<string, Codes>? ByKey { get; set; }
+                public Dictionary<string, List<Codes>>? Lists { get; set; }
+                public Dictionary<Codes, int>? Keys { get; set; }
+                public Codes Fixed { get; } = new();
+                public Uri? Link { get; set; }
+            }
             public sealed class Order : List<Item> { }
             public sealed class Orders : Dictionary<string, Order> { }
             public sealed class Advised { public int Id { get; set; } public Names? Names { get; set; } public Order? Order { get; set; } public Tags? Tags { get; set; } public Orders? Orders { get; set; } }
@@ -143,6 +162,32 @@ public sealed class DictionaryExtractionTests
         const string why = "is a dictionary whose values are of a collection class, which the client does not write as numbered pairs";
         Assert.Equal([$"'named.ByKey' {why}", $"'named.In.ByKey' {why}"], Warnings(result, "SW2007"));
         Assert.Contains(result.Diagnostics, d => d.Code == "SW2005" && d.Message.Contains(why, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// #472: model binding reads such a class from one text, and the client's type has the collection,
+    /// so the .NET client did not compile. As a parameter and as a field of a form it is a string.
+    /// </summary>
+    [Fact]
+    public void A_Collection_Class_That_Parses_Itself_Is_Left_Out_As_A_Member_And_A_Text_Otherwise()
+    {
+        var result = Extract("""
+            [HttpGet] public int List([FromQuery] Coded coded, [FromQuery] Codes text, [FromQuery] Dictionary<string, Codes> map) => 1;
+            [HttpPost] public int Send([FromForm] Coded coded) => 1;
+            """);
+        var operations = result.Model.Rest.Single().Operations;
+        var parameters = operations.Single(o => o.Name == "List").Parameters;
+        Assert.Equal(["Id", "Link"], parameters[0].QueryMembers!.Select(m => m.Key));
+        Assert.Equal(["String", "{String:String}"], parameters.Skip(1).Select(p => Describe(p.Type)));
+        Assert.Equal(
+            ((string[])["One", "Two", "All", "Many", "ByKey", "Lists", "Keys"])
+                .Select(m => $"'coded.{m}' is or holds a collection class that parses itself from one text, while the client's type has the collection"),
+            Warnings(result, "SW2007"));
+
+        var fields = operations.Single(o => o.Name == "Send").Form!.Fields.ToDictionary(f => f.Name, f => Describe(f.Type));
+        Assert.Equal("String", fields["one"]);
+        Assert.Equal("String[]", fields["all"]);
+        Assert.Equal("{String:String}", fields["byKey"]);
     }
 
     /// <summary>To declare the member as a list or a dictionary helps only where the client can write the elements.</summary>

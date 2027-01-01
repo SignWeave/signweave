@@ -65,6 +65,7 @@ internal static class QueryObjects
     private const string MakeItAClass = "Make it a class or a record class.";
     private const string DeclareAsDictionary = "Declare it as Dictionary<K, V> or IDictionary<K, V>, which the client sends as numbered pairs.";
     private const string DeclareAsCollection = "Declare it as List<T> or T[], which the client sends as a repeated key.";
+    private const string BindAsParameter = "Bind it as a parameter of its own, which the client sends as the text.";
     private const string DeclareValuesAsCollection = "Declare its values as List<T> or T[], which the client sends.";
     private const string NoParameter = "The generated client has no parameter for it.";
     private const string NoConstructor = "has no constructor model binding can use: the action fails";
@@ -269,6 +270,21 @@ internal static class QueryObjects
         bool Held(ITypeSymbol type) => IsParsedText(type) && IsModelObject(type, registry);
         return DictionaryOf(dictionary) is ({ } key, { } value)
            && (Held(key) || Held(value) || (ElementOf(value) is { } element && Held(element)));
+    }
+
+    /// <summary>
+    /// Whether the type is a class derived from a collection that the backend parses from one text
+    /// (<c>class StatusList : List&lt;string&gt;, IParsable&lt;StatusList&gt;</c>), or a collection or dictionary
+    /// with one in it (#472). The field of the client's type is the collection, as JSON has it (#293).
+    /// </summary>
+    private static bool HoldsParsedCollection(ITypeSymbol type, TypeRegistry registry)
+    {
+        bool Is(ITypeSymbol? part) => part is not null && IsParsedText(part) && TypeRefBuilder.BuildJson(part, registry) is ListTypeRef or ArrayTypeRef or MapTypeRef;
+        if (IsParsedText(type))
+            return Is(type);
+        return DictionaryOf(type) is ({ } key, { } value)
+            ? Is(key) || Is(value) || (!IsParsedText(value) && Is(ElementOf(value)))
+            : Is(ElementOf(type));
     }
 
     /// <summary>Whether the backend parses the type from one text with its own code, so that the client holds it as that text.</summary>
@@ -611,7 +627,16 @@ internal static class QueryObjects
                 }
             }
 
-            if (IsTextValue(property.Type, registry))
+            if (HoldsParsedCollection(property.Type, registry))
+            {
+                // Model binding reads one text, by the class's own code, and the client's type has
+                // a list or a map there (#472). The binder never sets a value without a setter.
+                if (!hasSetter && IsParsedText(property.Type))
+                    continue;
+                readKeys.Add(key);
+                Omit("is or holds a collection class that parses itself from one text, while the client's type has the collection", BindAsParameter);
+            }
+            else if (IsTextValue(property.Type, registry))
             {
                 // The binder sets a value through the setter, and never without one.
                 if (!hasSetter)
