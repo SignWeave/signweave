@@ -9,7 +9,7 @@ Report a security problem privately, as [SECURITY.md](SECURITY.md) describes, no
 Requirements:
 
 - The .NET SDK that [`global.json`](global.json) pins: 10.0.202, or a later feature band of 10.0 (`rollForward: latestFeature`). An SDK older than that is refused.
-- Node.js 20 or later, for the tests that type-check and run generated TypeScript (see [Tests](#tests)) and for the sample frontends.
+- Node.js 22.13 or later, or 24 as on CI (20.19 works too), for the tests that type-check and run generated TypeScript (see [Tests](#tests)) and for the sample frontends.
 
 Run `dotnet` from the repository root:
 
@@ -139,7 +139,7 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
 Packages are never pushed from a local machine, and no key for a registry is stored anywhere.
 
 - **nuget.org** is where the packages are installed from ([Getting the packages](docs/reference/cli-and-msbuild.md#getting-the-packages)). Pushing the tag publishes them, and a version there cannot be deleted. The job uses NuGet [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing): it exchanges a GitHub OIDC token for a one-hour API key. Its setup:
-  - On nuget.org, the account that owns the `SignWeave.*` packages has a Trusted Publishing policy for repository owner `SignWeave`, repository `signweave` and workflow file `release.yml`. Its scope has to allow new packages too, for a package that was never published there.
+  - On nuget.org, the account that owns the `SignWeave.*` packages has a Trusted Publishing policy for repository owner `SignWeave`, repository `signweave` and workflow file `release.yml`. Its scope has to allow new packages too, for a package that was never published there. nuget.org ties the policy to the IDs of the repository and its owner, not only to their names.
   - The repository secret `NUGET_USER` is that account's profile name.
 - **What is a package:** `SignWeave.Cli`, `SignWeave.Build`, `SignWeave.Templates` and `SignWeave.Attributes`. The other projects under `src/` have `IsPackable` set to `false`: the CLI and the build task contain them, and as packages their API would be a promise. `verify-packages.py` fails a release with any other set.
 - **Withdrawing a release:** a version on nuget.org cannot be deleted. Unlist it there, and mark it as deprecated with the version to use instead. Delete the GitHub release, which has the packages attached.

@@ -6,7 +6,7 @@ What SignWeave 1.0.0-beta.3 does, per target. The tables are derived from the co
 
 - **Yes:** supported and covered by tests.
 - **Partial:** works, with the gap the note names. A number such as #167 is the open issue for it in the SignWeave repository.
-- **No:** not supported yet; the issue is where it is planned.
+- **No:** not supported. Where it is planned, the note names the issue.
 - **n/a:** does not apply to the target.
 
 Vue and React build on the TypeScript client: they generate the same `schema.ts`, `rest-client.ts` and `hub-client.ts` and add composables or hooks. Where the three columns agree, that is why.

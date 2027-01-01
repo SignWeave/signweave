@@ -5,7 +5,7 @@ Status: Accepted
 
 ## Context
 
-ASP.NET Core's `JsonStringEnumConverter` honours a `JsonNamingPolicy` (camelCase, snake_case, etc.), but the configuration lives in `Program.cs`'s `AddJsonOptions(...)` (REST) and `AddJsonProtocol(...)` (SignalR) call chains — not in any attribute on the enum itself. Existing TypeScript generators that read only the C# enum metadata emit the C# names verbatim, producing the silent-mismatch pitfall recorded in `docs/pitfall-reference.md` (#3): the TypeScript checker permits `message.kind === "Text"`, but the wire actually sends `{"kind": "text"}`, so the comparison is permanently false.
+ASP.NET Core's `JsonStringEnumConverter` honours a `JsonNamingPolicy` (camelCase, snake_case, etc.), but the configuration lives in `Program.cs`'s `AddJsonOptions(...)` (REST) and `AddJsonProtocol(...)` (SignalR) call chains — not in any attribute on the enum itself. Existing TypeScript generators that read only the C# enum metadata emit the C# names verbatim, producing the silent mismatch of the [pitfall reference](../pitfall-reference.md#2-enum-values-are-written-with-the-converters-naming-policy): the TypeScript checker permits `message.kind === "Text"`, but the wire actually sends `{"kind": "text"}`, so the comparison is permanently false.
 
 ## Decision
 
@@ -15,6 +15,6 @@ When detection fails (configuration split across multiple files, hidden behind h
 
 ## Consequences
 
-- Easier: pitfall #3 is eliminated for projects using the standard ASP.NET configuration pattern; no developer ceremony required on the C# side; the generated TypeScript types match the wire shape exactly.
+- Easier: this pitfall is eliminated for projects using the standard ASP.NET configuration pattern; no developer ceremony required on the C# side; the generated TypeScript types match the wire shape exactly.
 - Harder: the analyser must recognise the standard call patterns; codebases with non-standard configuration paths require the user to know about the `signweave.yaml` override.
-- Risky: silent detection failures would re-introduce pitfall #3. Mitigated by always emitting a build warning when detection falls back to defaults, so the user gets a clear signal that they need to either refactor the configuration or set the override.
+- Risky: silent detection failures would re-introduce this pitfall. Mitigated by always emitting a build warning when detection falls back to defaults, so the user gets a clear signal that they need to either refactor the configuration or set the override.

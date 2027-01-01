@@ -36,8 +36,8 @@ public sealed class SampleBackendExtractionTests
 
     private static string LocateSampleBackendFolder()
     {
-        // The test runs from <worktree>/tests/SignWeave.Roslyn.Tests/bin/Debug/net8.0.
-        // Walk up to find the worktree root, then descend to samples/SampleBackend.
+        // The test runs from a bin folder below tests/SignWeave.Roslyn.Tests. Walk up to the
+        // repository root, then descend to samples/SampleBackend.
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {

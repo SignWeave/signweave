@@ -111,7 +111,7 @@ The [`samples/`](samples/frontends/README.md) folder has one small application p
 - No gRPC, GraphQL, or WebSockets other than SignalR.
 - It does not sign anyone in. The clients send a bearer token you give them and report a 401; where the token comes from is your code. The TypeScript adapter can renew a token after a 401 and repeat the request.
 - No retry policy for REST requests, and no reconnect policy other than SignalR's automatic reconnect.
-- Minimal APIs and SignalR streaming are not supported yet. The [feature overview](docs/features.md) names every gap with its issue.
+- Minimal APIs and SignalR streaming are not supported yet. The [feature overview](docs/features.md) names every gap, with the issue where there is one.
 
 What comes next is in the milestones and issues of this repository.
 

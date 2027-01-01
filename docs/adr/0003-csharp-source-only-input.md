@@ -5,7 +5,7 @@ Status: Accepted
 
 ## Context
 
-There are two viable input-source designs for a tool in this space: (a) parse the OpenAPI spec emitted by ASP.NET, then layer SignalR contracts in via attributes; (b) read C# source directly via the .NET Compiler Platform (Roslyn). OpenAPI is universal but lossy — concrete losses are documented in `docs/pitfall-reference.md` (#1 `DateOnly`/`TimeOnly` crash, #3 enum casing erased, #5 nullable semantics divergence, #8 SignalR-only types invisible). Roslyn keeps the full type, attribute, and nullability graph at source fidelity.
+There are two viable input-source designs for a tool in this space: (a) parse the OpenAPI spec emitted by ASP.NET, then layer SignalR contracts in via attributes; (b) read C# source directly via the .NET Compiler Platform (Roslyn). OpenAPI is universal but lossy — concrete losses are documented in the pitfall reference: [`DateOnly` and `TimeOnly`](../pitfall-reference.md#8-dateonly-and-timeonly), [the naming policy of enum values](../pitfall-reference.md#2-enum-values-are-written-with-the-converters-naming-policy), [`null` against `undefined`](../pitfall-reference.md#1-null-is-not-undefined) and [types that only a hub uses](../pitfall-reference.md#5-types-that-only-a-hub-uses). Roslyn keeps the full type, attribute, and nullability graph at source fidelity.
 
 ## Decision
 

@@ -34,7 +34,7 @@ backend source before Vite starts, so the generated TS client is always fresh.
 ## Generated client location
 
 The generated TypeScript client is written to `src/generated/` (gitignored).
-It contains five files produced by the SignWeave TypeScript generator, and `.signweave-manifest.json`,
+It contains six files produced by the SignWeave TypeScript generator, and `.signweave-manifest.json`,
 the list of them:
 
 | File | Contents |
@@ -42,6 +42,7 @@ the list of them:
 | `schema.ts` | All shared types (`Order`, `Restaurant*`, `Page<T>`, `PaymentMethod`, …) |
 | `rest-client.ts` | One `create<Controller>Client` factory function per controller; the app uses `createRestaurantsClient` and `createOrdersClient`, the e2e wire tests the others |
 | `hub-client.ts` | `createOrderTrackingHubClient` factory function |
+| `client.ts` | `createSampleBackendClient`, the entry point over all clients; this app creates its clients from the factories instead |
 | `runtime/http-adapter.ts` | `HttpAdapter` interface, `RequestOptions`, `FileResponse` |
 | `runtime/http-client.ts` | `createHttpAdapter`, the adapter on `fetch` that the screens use |
 
