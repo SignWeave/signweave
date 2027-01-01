@@ -106,10 +106,13 @@ internal static class DanglingReferences
         {
             if (_reported.Add((subject, target.Value)))
             {
+                // A collection that holds itself can have a record for another reason, as a variant of a union (#467).
+                var name = TypeRegistry.NameOf(target);
+                var what = defined.Contains(name) ? "which is not typed here" : "which is not generated";
                 diagnostics.Add(new SignWeaveDiagnostic(
                     DiagnosticCatalog.DanglingTypeReference,
                     subject,
-                    $"references '{TypeRegistry.NameOf(target)}', which is not generated ({whyMissing(target)}); "
+                    $"references '{name}', {what} ({whyMissing(target)}); "
                     + "the reference falls back to 'unknown' (TypeScript) / 'object' (.NET)."));
             }
             return Any;

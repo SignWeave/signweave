@@ -32,6 +32,9 @@ public sealed class DictionaryExtractionTests
             public sealed class Tags : Dictionary<string, string> { }
             public sealed class Names : List<string> { }
             public sealed class Named { public int Id { get; set; } public Dictionary<string, Names>? ByKey { get; set; } public Inner? In { get; set; } }
+            public sealed class Order : List<Item> { }
+            public sealed class Orders : Dictionary<string, Order> { }
+            public sealed class Advised { public int Id { get; set; } public Names? Names { get; set; } public Order? Order { get; set; } public Tags? Tags { get; set; } public Orders? Orders { get; set; } }
             public sealed class Inner { public int X { get; set; } public IDictionary<string, Names?>? ByKey { get; set; } }
             public sealed class ItemBinder : IModelBinder
             {
@@ -137,9 +140,22 @@ public sealed class DictionaryExtractionTests
         Assert.EndsWith(".X", Assert.Single(fields.Single(f => f.Members is not null).Members!).Key, StringComparison.Ordinal);
         Assert.Equal(["{String:String[]}", "{String:String[]}"], fields.Where(f => f.Type is MapTypeRef).Select(f => Describe(f.Type)));
 
-        const string why = "is a dictionary whose values are a class derived from a collection, which the client does not write as numbered pairs";
+        const string why = "is a dictionary whose values are of a collection class, which the client does not write as numbered pairs";
         Assert.Equal([$"'named.ByKey' {why}", $"'named.In.ByKey' {why}"], Warnings(result, "SW2007"));
         Assert.Contains(result.Diagnostics, d => d.Code == "SW2005" && d.Message.Contains(why, StringComparison.Ordinal));
+    }
+
+    /// <summary>To declare the member as a list or a dictionary helps only where the client can write the elements.</summary>
+    [Fact]
+    public void The_Advice_For_A_Collection_Class_Is_One_That_Works()
+    {
+        var messages = Extract("[HttpGet] public int List([FromQuery] Advised advised) => 1;").Diagnostics
+            .Where(d => d.Code == "SW2007").ToDictionary(d => d.Message.Split('\'')[1], d => d.Message);
+        Assert.EndsWith("Declare it as List<T> or T[], which the client sends as a repeated key.", messages["advised.Names"], StringComparison.Ordinal);
+        Assert.EndsWith("Declare it as Dictionary<K, V> or IDictionary<K, V>, which the client sends as numbered pairs.", messages["advised.Tags"], StringComparison.Ordinal);
+        Assert.Contains("is a collection of objects or of collections", messages["advised.Order"], StringComparison.Ordinal);
+        foreach (var member in (string[])["advised.Order", "advised.Orders"])
+            Assert.EndsWith("Bind its values as members of their own, or post JSON.", messages[member], StringComparison.Ordinal);
     }
 
     [Fact]

@@ -59,6 +59,9 @@ public sealed class RecursiveCollectionClassTests
             public abstract class OtherWay : IReadOnlyDictionary<string, OtherWay>, IDictionary<string, int> { MEMBERS(OtherWay, int) }
             public class Ids<T> : List<System.Guid>;
             public sealed class Unused : List<Ids<Unused>>;
+            public sealed class Around : List<Page<Ids<Around>>>;
+            public class Listed<T> : List<T> { public Listed<List<T>>? NotWritten { get; set; } }
+            public sealed class AroundListed : List<Listed<Ids<AroundListed>>>;
             [JsonConverter(typeof(Converter<Converted>))] public class Converted : List<Converted>;
             public sealed class BelowConverted : Converted;
             public class Deep : List<Deep> { public int Depth { get; set; } }
@@ -82,7 +85,7 @@ public sealed class RecursiveCollectionClassTests
                 Tree Tree, Pine Pine, Folder Folder, Left Left, Right Right, Boxed Boxed, Paged Paged,
                 ThroughPage ThroughPage, Fixed<int> Fixed, Growing<int> Growing, Token Token, Value Value, InGeneric InGeneric, BothWays BothWays,
                 Forest Forest, Fixed<string> FixedText, Page<ThroughPage> Pages, Box<Tree> Box, Nested Nested, Six Six, Ring Ring,
-                OtherWay OtherWay, Unused Unused, BelowConverted BelowConverted, Special Special, Node Node, Group Group);
+                OtherWay OtherWay, Unused Unused, Page<Around> Around, Listed<AroundListed> AroundListed, BelowConverted BelowConverted, Special Special, Node Node, Group Group);
 
             [ApiController, Route("things")]
             public sealed class ThingsController : ControllerBase
@@ -116,6 +119,11 @@ public sealed class RecursiveCollectionClassTests
             public sealed record L1(List<L2> L); public sealed record L2(List<L3> L); public sealed record L3(List<L4> L); public sealed record L4(List<L5> L);
             public sealed record L5(List<L6> L); public sealed record L6(List<L7> L); public sealed record L7(IAsyncEnumerable<int> Items);
             public sealed record Added<T>(Added<KeyValuePair<T, IAsyncEnumerable<int>>>? Next);
+            public class IdOf<T> { public int Key { get; set; } }
+            public class Change<T> { public T? From { get; set; } public T? To { get; set; } }
+            public class Order { public int Number { get; set; } public Change<IdOf<Order>>? Parent { get; set; } }
+            public class Named<T> { public string Name { get; set; } = null!; public T? Value { get; set; } }
+            public class Inside { public int X { get; set; } public Named<IdOf<Inside>> Next { get; set; } = new(); }
             public sealed class WithGrow { public int X { get; set; } public Grow<int>? Grow { get; set; } }
 
             [ApiController, Route("more")]
@@ -130,12 +138,21 @@ public sealed class RecursiveCollectionClassTests
                 [HttpGet("g")] public int Demands([FromQuery] WithDemanding wanted) => 0;
                 [HttpGet("i")] public int WideQuery([FromQuery] Wide<int> wide) => 0;
                 [HttpGet("j")] public int Wrapped([FromQuery] O1 wrapped) => 0;
+                [HttpGet("k")] public int Changed([FromQuery] Change<Order> changed) => 0;
+                [HttpGet("l")] public int Required([FromQuery] Named<Inside> named) => 0;
                 [HttpPost("h")] public int Form([FromForm] WithGrow wanted) => 0;
             }
 
             public class GrowSet<T> : SortedSet<GrowSet<List<T>>>;
             public class GrowList<T> : List<GrowList<List<T>>> { public GrowList<List<T>>? Parent { get; set; } }
             public sealed record WithStream<T>(T Value, WithStream<List<T>>? Next, IAsyncEnumerable<int>? Items);
+
+            public sealed class Streams<T> { public IAsyncEnumerable<T>? Items { get; set; } }
+            public static class Outer<T> { public sealed class Inner { public T? Value { get; set; } public Outer<Streams<int>>.Inner? Next { get; set; } } }
+            public static class More<T> { public sealed class Inner { public T? Value { get; set; } public More<Streams<T>>.Inner? Next { get; set; } } }
+
+            public sealed class Live { public IAsyncEnumerable<int>? Items { get; set; } }
+            public static class Feed<T> { public sealed class Page { [JsonIgnore] public Feed<T[]>.Page? Raw { get; set; } public Feed<List<Live>>.Page? Next { get; set; } } }
 
             public sealed class ThingsHub : Hub
             {
@@ -147,6 +164,9 @@ public sealed class RecursiveCollectionClassTests
                 public WithStream<int> Streaming() => default!;
                 public L1 StreamingDeep() => default!;
                 public Added<int> StreamingAdded() => default!;
+                public Outer<int>.Inner StreamingNested() => default!;
+                public More<int>.Inner StreamingNestedMore() => default!;
+                public Feed<int>.Page NotWritten() => default!;
             }
 
             }
@@ -223,6 +243,7 @@ public sealed class RecursiveCollectionClassTests
         Assert.True(IsAny(Field(member)), $"{member}: {Field(member)}");
         var warning = Assert.Single(Extracted.Diagnostics, d => d.Code == DiagnosticCatalog.DanglingTypeReference.Code && d.Subject == $"Test.Holder.{member}");
         Assert.Contains($"references 'Test.{type ?? member}", warning.Message, StringComparison.Ordinal);
+        Assert.Contains(member == "Group" ? "which is not typed here" : "which is not generated", warning.Message, StringComparison.Ordinal);
         Assert.Contains("a collection that holds itself", warning.Message, StringComparison.Ordinal);
     }
 
@@ -252,6 +273,13 @@ public sealed class RecursiveCollectionClassTests
     {
         Assert.Equal(PrimitiveKind.Int32, Assert.IsType<PrimitiveRef>(Assert.IsType<MapTypeRef>(Field("OtherWay")).Value).Kind);
         Assert.Equal(PrimitiveKind.Guid, Assert.IsType<PrimitiveRef>(Assert.IsType<ListTypeRef>(Assert.IsType<ListTypeRef>(Field("Unused")).Element).Element).Kind);
+        foreach (var around in (string[])["Around", "AroundListed"])
+        {
+            var innermost = Field(around);
+            for (var i = 0; i < 4; i++)
+                innermost = Assert.IsType<ListTypeRef>(innermost).Element;
+            Assert.Equal(PrimitiveKind.Guid, Assert.IsType<PrimitiveRef>(innermost).Kind);
+        }
         Assert.EndsWith("Converted", Assert.IsType<NamedTypeRef>(Assert.IsType<ListTypeRef>(Field("BelowConverted")).Element).Target.Value, StringComparison.Ordinal);
     }
 
@@ -287,7 +315,7 @@ public sealed class RecursiveCollectionClassTests
 
         var query = Extracted.Diagnostics.Where(d => d.Code == DiagnosticCatalog.QueryMemberOmitted.Code && d.Subject == "Things.Query").Select(d => d.Message).ToList();
         foreach (var left in (string[])["'tree'", "'folder'", "'written'", "wanted.Tree", "wanted.Written"])
-            Assert.Contains(query, m => m.Contains(left, StringComparison.Ordinal));
+            Assert.Contains(query, m => m.Contains(left, StringComparison.Ordinal) && m.Contains("Bind its values", StringComparison.Ordinal));
         var form = Extracted.Diagnostics.Where(d => d.Subject == "Things.Form").Select(d => d.Message).ToList();
         foreach (var left in (string[])["Tree", "Written", "folder"])
             Assert.Contains(form, m => m.Contains(left, StringComparison.Ordinal));
@@ -315,8 +343,8 @@ public sealed class RecursiveCollectionClassTests
         foreach (var operation in (string[])["Query", "Form"])
             Assert.Contains(Extracted.Diagnostics, d => d.Subject == $"More.{operation}" && d.Message.Contains("contains itself", StringComparison.Ordinal));
 
-        Assert.Equal(["Echo", "Growing", "GrowingList", "GrowingSet", "GrowingWide"], Extracted.Model.Hubs.Single().ServerMethods.Select(m => m.Name).Order(StringComparer.Ordinal));
-        foreach (var method in (string[])["Streaming", "StreamingDeep", "StreamingAdded"])
+        Assert.Equal(["Echo", "Growing", "GrowingList", "GrowingSet", "GrowingWide", "NotWritten"], Extracted.Model.Hubs.Single().ServerMethods.Select(m => m.Name).Order(StringComparer.Ordinal));
+        foreach (var method in (string[])["Streaming", "StreamingDeep", "StreamingAdded", "StreamingNested", "StreamingNestedMore"])
             Assert.Contains(Extracted.Diagnostics, d => d.Code == DiagnosticCatalog.HubAsyncStreamInPayload.Code && d.Subject == $"ThingsHub.{method}");
         Assert.InRange(Extracted.Diagnostics.Count(d => d.Subject == "More.WideQuery"), 1, 30);
     }
@@ -330,6 +358,42 @@ public sealed class RecursiveCollectionClassTests
             keys.Add(Assert.Single(members).Key);
         Assert.Equal("N.Value.N.Value.N.Value.N.Value.N.Value.N.Value.Last", keys[^1]);
         Assert.DoesNotContain(Extracted.Diagnostics, d => d.Subject == "More.Wrapped");
+    }
+
+    /// <summary>
+    /// <c>Change&lt;Order&gt;</c> has a <c>Change&lt;IdOf&lt;Order&gt;&gt;</c> in it, which is larger and has an
+    /// end: nothing in the definitions grows. The server demands <c>Value.Next.Name</c> as soon as
+    /// another key is under <c>Value</c>, so a client that left it out could not send one.
+    /// </summary>
+    [Fact]
+    public void A_Larger_Construction_That_Is_Written_Out_Is_Sent()
+    {
+        static IEnumerable<string> Keys(IReadOnlyList<RestQueryMember> members) => members.SelectMany(m => m.Members is { } nested ? Keys(nested) : [m.Key]);
+        Assert.Equal(
+            ["From.Number", "From.Parent.From.Key", "From.Parent.To.Key", "To.Number", "To.Parent.From.Key", "To.Parent.To.Key"],
+            Keys(Assert.Single(Operation("More", "Changed").Parameters).QueryMembers!));
+        Assert.Equal(["Name", "Value.X", "Value.Next.Name", "Value.Next.Value.Key"], Keys(Assert.Single(Operation("More", "Required").Parameters).QueryMembers!));
+        Assert.DoesNotContain(Extracted.Diagnostics, d => d.Subject is "More.Changed" or "More.Required");
+        Assert.True(Extracted.Model.Types.OfType<RecordType>().Single(t => t.Name == "Inside").Fields.Single(f => f.Name == "Next").IsRequired);
+    }
+
+    /// <summary>The search for an async stream does not call itself, so a long way through the model is no stack overflow.</summary>
+    [Fact]
+    public void A_Hub_Payload_Can_Lead_Through_Thousands_Of_Types()
+    {
+        const int count = 3000;
+        var types = string.Join("\n", Enumerable.Range(0, count).Select(i => $"public sealed record R{i}(List<R{i + 1}>? Next);"));
+        var compilation = CompilationFixture.Build($$"""
+            using System.Collections.Generic;
+            using Microsoft.AspNetCore.SignalR;
+            namespace Test;
+            {{types}}
+            public sealed record R{{count}}(IAsyncEnumerable<int>? Items);
+            public sealed class ThingsHub : Hub { public R0 Get() => default!; public R1 Next() => default!; public int Count() => 0; }
+            """);
+        var result = SymbolExtractor.ExtractFromCompilation(compilation, new ExtractionOptions { GeneratorVersion = "0.1.0-test", SourceProjectName = "Test", Target = "typescript" });
+        Assert.Equal("Count", Assert.Single(result.Model.Hubs.Single().ServerMethods).Name);
+        Assert.All(result.Diagnostics.Where(d => d.Code == DiagnosticCatalog.HubAsyncStreamInPayload.Code), d => Assert.Contains($"(Test.R{count}.Items)", d.Message, StringComparison.Ordinal));
     }
 
     [Fact]

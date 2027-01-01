@@ -48,7 +48,7 @@ public sealed class CollectionClassRoundTripTests
         Assert.Equal(["Max"], client.Type("Filter").GetConstructors().Single().GetParameters().Select(p => p.Name));
         string[] expected =
         [
-            "'filter.Tags' is a class derived from a collection, which the client's type holds as an object",
+            "'filter.Tags' is a class derived from a collection, which the client does not write as a repeated key",
             "'items' (Items?) is a collection of objects or of collections",
             "'numbers' (ReadOnlyNums?) is a class derived from a collection that model binding cannot create or fill",
             "'numbers' (Sized?) is a class derived from a collection that model binding cannot create or fill",

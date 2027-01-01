@@ -45,7 +45,7 @@ internal static class HubStreamPayloads
         bool Keeps(HubMethod method, IReadOnlyDictionary<string, List<ITypeSymbol>> written, string what)
         {
             var name = method.InvocationName ?? method.Name;
-            if (!written.TryGetValue(name, out var types) || types.Select(t => Find(t, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default), around: [])).FirstOrDefault(p => p is not null) is not { } path)
+            if (!written.TryGetValue(name, out var types) || types.Select(Find).FirstOrDefault(p => p is not null) is not { } path)
                 return true;
 
             warnings.Add(new SignWeaveDiagnostic(
@@ -58,58 +58,80 @@ internal static class HubStreamPayloads
         }
     }
 
-    /// <summary>Where in <paramref name="type"/> an async stream is, as a path; null where there is none.</summary>
-    private static string? Find(ITypeSymbol type, HashSet<ITypeSymbol> seen, IReadOnlyList<INamedTypeSymbol> around)
+    /// <summary>Where in <paramref name="payload"/> an async stream is, as a path; null where there is none.</summary>
+    /// <remarks>
+    /// The members are those of the definition, and each definition's are searched once: another
+    /// construction of it has the same ones, except for what its type arguments put there, and
+    /// those are searched for each. So <c>class Grow&lt;T&gt; { Grow&lt;List&lt;T&gt;&gt;? Next { get; set; } }</c>
+    /// has an end (#467). The search keeps a list of its own instead of calling itself: a payload
+    /// can lead through more types than the call stack holds.
+    /// </remarks>
+    private static string? Find(ITypeSymbol payload)
     {
-        if (!seen.Add(type))
-            return null;
-
-        if (type is INamedTypeSymbol stream && (Is(stream) || stream.AllInterfaces.Any(Is)))
-            return type.ToDisplayString();
-
-        switch (type)
+        var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var definitions = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        // A type, and the member it is the type of. The next one is the last in the list, so the
+        // parts of a type are added from the last to the first.
+        var open = new Stack<(ITypeSymbol Type, string? Member)>([(payload, null)]);
+        while (open.TryPop(out var next))
         {
-            case IArrayTypeSymbol array:
-                return Find(array.ElementType, seen, around);
+            if (!seen.Add(next.Type))
+                continue;
+            if (next.Type is IArrayTypeSymbol array)
+                open.Push((array.ElementType, null));
+            if (next.Type is not INamedTypeSymbol named)
+                continue;
+            if (Is(named) || named.AllInterfaces.Any(Is))
+                return next.Member ?? named.ToDisplayString();
 
-            case INamedTypeSymbol named:
-                // Of a type that grows, the members are those the walk is inside of already; only
-                // what was added, a type argument, is new (#467).
-                var grows = EndlessGenerics.Grows(named, around);
-                around = [.. around, named];
-
-                // A collection's elements, a dictionary's values, a type argument of a generic record.
-                foreach (var argument in named.TypeArguments)
+            // The members the serializer writes, of a type of the source (a framework type is
+            // written by a converter of its own, or not at all).
+            if (named.TypeKind is TypeKind.Class or TypeKind.Struct && !named.ContainingNamespace.ToDisplayString().StartsWith("System", StringComparison.Ordinal))
+            {
+                var members = WrittenMembers(named.OriginalDefinition).ToList();
+                if (definitions.Add(named.OriginalDefinition))
                 {
-                    if (Find(argument, seen, around) is { } inArgument)
-                        return inArgument;
+                    foreach (var (type, member) in Enumerable.Reverse(members))
+                        open.Push((type, member));
                 }
 
-                // The members the serializer writes, of a type of the source (a framework type is
-                // written by a converter of its own, or not at all).
-                if (!grows && named.TypeKind is TypeKind.Class or TypeKind.Struct && !named.ContainingNamespace.ToDisplayString().StartsWith("System", StringComparison.Ordinal))
+                // The type arguments of a class it is declared in (Paging<T>.Items), where a member has them.
+                foreach (var (parameter, argument) in OuterArguments(named))
                 {
-                    for (INamedTypeSymbol? current = named; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
-                    {
-                        foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
-                        {
-                            if (property is { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsIndexer: false }
-                                && JsonMemberAccess.Of(property, named).IsWritten
-                                && Find(property.Type, seen, around) is { } inMember)
-                            {
-                                return inMember == property.Type.ToDisplayString() ? $"{current.ToDisplayString()}.{property.Name}" : inMember;
-                            }
-                        }
-                    }
+                    if (members.Any(m => EndlessGenerics.WithParts(m.Type).Contains(parameter, SymbolEqualityComparer.Default)))
+                        open.Push((argument, null));
                 }
+            }
 
-                return null;
-
-            default:
-                return null;
+            // A collection's elements, a dictionary's values, a type argument of a generic record.
+            foreach (var argument in Enumerable.Reverse(named.TypeArguments))
+                open.Push((argument, null));
         }
+        return null;
 
         static bool Is(INamedTypeSymbol t) => t.IsGenericType && t.OriginalDefinition.ToDisplayString() == AsyncEnumerable;
+    }
+
+    /// <summary>The types of the members the serializer writes, its own before those of its bases.</summary>
+    private static IEnumerable<(ITypeSymbol Type, string Member)> WrittenMembers(INamedTypeSymbol type)
+    {
+        for (INamedTypeSymbol? current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (property is { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsIndexer: false } && JsonMemberAccess.Of(property, type).IsWritten)
+                    yield return (property.Type, $"{current.ToDisplayString()}.{property.Name}");
+            }
+        }
+    }
+
+    private static IEnumerable<(ITypeParameterSymbol Parameter, ITypeSymbol Argument)> OuterArguments(INamedTypeSymbol type)
+    {
+        for (var outer = type.ContainingType; outer is not null; outer = outer.ContainingType)
+        {
+            foreach (var pair in outer.OriginalDefinition.TypeParameters.Zip(outer.TypeArguments))
+                yield return pair;
+        }
     }
 
     private static ITypeSymbol? UnwrapTask(ITypeSymbol type)
