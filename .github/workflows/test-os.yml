@@ -1,6 +1,6 @@
 name: Test on one operating system
 
-# The whole test suite on the given runner, spread over the same jobs as on Linux (ci.yml).
+# The whole test suite on the given runner, spread over the same jobs as in ci.yml.
 # Called by release.yml before anything is published, and by a manual run of ci.yml. In one job
 # the test projects slow each other down so much that they run into their time limits.
 on:
