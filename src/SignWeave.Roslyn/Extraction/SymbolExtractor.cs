@@ -482,7 +482,11 @@ public static class SymbolExtractor
             return "a framework or package type outside the source projects (ADR 0014)";
 
         var decision = filter.Resolve(symbol);
-        return decision.IsIncluded ? "no definition was extracted" : $"excluded by {decision.Reason}";
+        if (!decision.IsIncluded)
+            return $"excluded by {decision.Reason}";
+        return TypeRegistry.IsEndless(id)
+            ? "a collection that holds itself, or derives from one that does, has no finite list or map (ADR 0042)"
+            : "no definition was extracted";
     }
 
     private static IEnumerable<INamedTypeSymbol> CollectSeedTypes(DiscoveryResult discovery, bool responseMetadataFilters, Analysis.SemanticModels models)

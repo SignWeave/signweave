@@ -62,7 +62,7 @@ internal static class ResponseMerger
 
     internal static string Display(TypeRef typeRef) => typeRef switch
     {
-        NamedTypeRef named => named.Target.Value[(named.Target.Value.LastIndexOf('.') + 1)..],
+        NamedTypeRef named => TypeRegistry.NameOf(named.Target)[(TypeRegistry.NameOf(named.Target).LastIndexOf('.') + 1)..],
         PrimitiveRef primitive => primitive.Kind.ToString(),
         _ => Key(typeRef),
     };

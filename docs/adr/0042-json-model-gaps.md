@@ -104,6 +104,7 @@ The decision:
 - **Only where JSON carries the type:** a member, a body, a response and a hub payload. A query and a form are read by model binding, not by the serializer, and this decision does not change them. There, such a class is sent as its collection (#302, ADR 0033, addendum).
 - **No record for the class.** The walker still visits it, and reaches the types it holds through its element types. A record nothing references is pruned, as before.
 - **No warning for a class the server cannot read.** A `ReadOnlyCollection<T>` or a bare `IEnumerable<T>` in a request is refused by the server whatever the client sends. That is a backend bug, not a gap in the client.
+- **A class that holds itself is the any-type** (`SW4002`): `class Tree : List<Tree>`, also through other collections or type arguments (`class Folder : Dictionary<string, List<Folder>>`), and a class derived from one. Newtonsoft's `JToken` is such a class, and `JObject` and `JArray` derive from it. Written out as a list or a map it has no end, and a record would be untrue, as the server writes an array or an object. A record of it is in the model only for another reason: as a variant of a union, as a base, or for a route parameter. A cycle through a class with members (`class Ring : List<Link>`, `Link.Next` of type `Ring`) has an end, because `Link` is a record. *(Addendum of 2027-01-01, #467: the decision had not covered the case, and the generator ended with a stack overflow.)*
 
 ### 4. `[JsonDerivedType]` without `[JsonPolymorphic]`, integer discriminators, no discriminator
 

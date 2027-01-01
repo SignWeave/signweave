@@ -271,34 +271,33 @@ internal static class TypeRefBuilder
     /// implements <c>IDictionary&lt;TKey, TValue&gt;</c> or <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c>
     /// as a JSON object, and one that implements <c>IEnumerable&lt;T&gt;</c> as a JSON array. Its own
     /// properties are not written (measured, ADR 0042). A type of the framework is left as it was
-    /// (#288), and so is a type with a converter of its own.
+    /// (#288), and so is a type with a converter of its own. One that holds itself has no finite
+    /// list or map, and is the any-type, with SW4002 (#467, <see cref="HoldsItself"/>).
     /// </summary>
     private static bool TryBuildCollectionClass(INamedTypeSymbol named, TypeRegistry registry, out TypeRef? result)
     {
         result = null;
-        if (named.TypeKind is not (TypeKind.Class or TypeKind.Struct) || IsFrameworkType(named)
-            || named.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonConverterAttribute"))
-        {
+        if (JsonCollection(named) is not { } collection)
             return false;
-        }
 
-        var interfaces = named.AllInterfaces;
-        var map = interfaces.FirstOrDefault(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IDictionary<TKey, TValue>")
-            ?? interfaces.FirstOrDefault(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>");
-        if (map is not null)
+        if (HoldsItself(named))
         {
-            var value = map.TypeArguments[1];
-            result = new MapTypeRef
-            {
-                Key = Build(map.TypeArguments[0], registry, json: true),
-                Value = Build(value, registry, json: true),
-                ValueNullable = value.NullableAnnotation == NullableAnnotation.Annotated,
-            };
+            result = new NamedTypeRef { Target = registry.EndlessId(named) };
             return true;
         }
 
-        if (CollectionElement(named) is not { } element)
-            return false;
+        var interfaces = named.AllInterfaces;
+        var element = collection.Element;
+        if (collection.Key is { } key)
+        {
+            result = new MapTypeRef
+            {
+                Key = Build(key, registry, json: true),
+                Value = Build(element, registry, json: true),
+                ValueNullable = element.NullableAnnotation == NullableAnnotation.Annotated,
+            };
+            return true;
+        }
 
         bool Implements(string openName) => interfaces.Any(i => i.OriginalDefinition.ToDisplayString() == openName);
         var readOnly = false;
@@ -324,18 +323,88 @@ internal static class TypeRefBuilder
     /// </summary>
     public static IEnumerable<ITypeSymbol> CollectionClassElements(INamedTypeSymbol named)
     {
-        if (named.TypeKind is not (TypeKind.Class or TypeKind.Struct) || IsFrameworkType(named))
+        if (CollectionOf(named) is not { } collection)
             return [];
-
-        var map = named.AllInterfaces.FirstOrDefault(i => i.OriginalDefinition.ToDisplayString()
-            is "System.Collections.Generic.IDictionary<TKey, TValue>" or "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>");
-        if (map is not null)
-            return map.TypeArguments;
-        return CollectionElement(named) is { } element ? [element] : [];
+        return collection.Key is { } key ? [key, collection.Element] : [collection.Element];
     }
 
-    private static ITypeSymbol? CollectionElement(INamedTypeSymbol named)
-        => named.AllInterfaces.FirstOrDefault(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)?.TypeArguments[0];
+    /// <summary>
+    /// What a class or struct of the backend's holds as a collection: the key and the value of a
+    /// dictionary, or the element of a list, without a key. Null for any other type. A class that
+    /// implements both dictionary interfaces is the <c>IDictionary</c>, as for the serializer.
+    /// </summary>
+    private static (ITypeSymbol? Key, ITypeSymbol Element)? CollectionOf(INamedTypeSymbol named)
+    {
+        if (named.TypeKind is not (TypeKind.Class or TypeKind.Struct) || IsFrameworkType(named))
+            return null;
+
+        var interfaces = named.AllInterfaces;
+        var map = interfaces.FirstOrDefault(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IDictionary<TKey, TValue>")
+            ?? interfaces.FirstOrDefault(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>");
+        if (map is not null)
+            return (map.TypeArguments[0], map.TypeArguments[1]);
+
+        return interfaces.FirstOrDefault(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T) is { } enumerable
+            ? (null, enumerable.TypeArguments[0])
+            : null;
+    }
+
+    /// <summary><see cref="CollectionOf"/> where JSON carries the type: one with a converter of its own is whatever that writes.</summary>
+    private static (ITypeSymbol? Key, ITypeSymbol Element)? JsonCollection(INamedTypeSymbol named)
+        => named.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonConverterAttribute")
+            ? null
+            : CollectionOf(named);
+
+    /// <summary>
+    /// Whether a collection class of the backend's, or a class it derives from, holds itself:
+    /// <c>class Tree : List&lt;Tree&gt;</c>, also through other collections and type arguments (#467).
+    /// Written out as a list or a map it has no end. Newtonsoft's <c>JToken</c> is one, and
+    /// <c>JObject</c> and <c>JArray</c> derive from it; what their own collection interfaces say is
+    /// not what every <c>JToken</c> is on the wire, so a derived class is no list or map either.
+    /// </summary>
+    private static bool HoldsItself(INamedTypeSymbol named)
+    {
+        for (var type = named; type is not null; type = type.BaseType)
+        {
+            if (JsonCollection(type) is not null
+                && JsonParts(type).Any(part => LeadsTo(part, type, [type], new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default))))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Whether writing out <paramref name="type"/> comes to <paramref name="target"/>, or has no
+    /// end without coming back to it: <c>class Grow&lt;T&gt; : List&lt;Grow&lt;List&lt;T&gt;&gt;&gt;</c> is a new
+    /// type each time. So where this says no for every class it is asked of, <see cref="Build(ITypeSymbol, TypeRegistry, bool)"/>
+    /// ends: it goes on with the <see cref="JsonParts"/> of a type and nothing else.
+    /// </summary>
+    private static bool LeadsTo(ITypeSymbol type, INamedTypeSymbol target, IReadOnlyList<INamedTypeSymbol> around, HashSet<ITypeSymbol> seen)
+    {
+        if (SymbolEqualityComparer.Default.Equals(type, target))
+            return true;
+        if (!seen.Add(type))
+            return false;
+        if (type is INamedTypeSymbol named && JsonCollection(named) is not null)
+        {
+            if (EndlessGenerics.Grows(named, around))
+                return true;
+            around = [.. around, named];
+        }
+        return JsonParts(type).Any(part => LeadsTo(part, target, around, seen));
+    }
+
+    /// <summary>The types <see cref="Build(ITypeSymbol, TypeRegistry, bool)"/> builds to write out this one, where JSON carries it.</summary>
+    private static IEnumerable<ITypeSymbol> JsonParts(ITypeSymbol type) => type switch
+    {
+        IArrayTypeSymbol array => [array.ElementType],
+        INamedTypeSymbol named when JsonCollection(named) is { } collection
+            => collection.Key is { } key ? [key, collection.Element] : [collection.Element],
+        INamedTypeSymbol named => named.TypeArguments,
+        _ => [],
+    };
 
     private static bool IsFrameworkType(INamedTypeSymbol named)
         => named.ContainingNamespace?.ToDisplayString() is { } ns

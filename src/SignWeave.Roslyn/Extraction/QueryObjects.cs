@@ -189,8 +189,21 @@ internal static class QueryObjects
     ///   <item>Any other type is what <see cref="TypeRefBuilder"/> builds.</item>
     /// </list>
     /// </summary>
-    public static TypeRef FlatTypeRef(ITypeSymbol type, TypeRegistry registry)
+    public static TypeRef FlatTypeRef(ITypeSymbol type, TypeRegistry registry) => FlatTypeRef(type, registry, depth: 0);
+
+    /// <summary>
+    /// What a query or a form can carry has at most two levels: the values of a dictionary, and
+    /// the elements of such a value. Anything below is not sent (<see cref="WhyNotSent"/>), and a
+    /// collection that holds itself (<c>class Tree : List&lt;Tree&gt;</c>, <c>interface INodes : IList&lt;INodes&gt;</c>)
+    /// has no end there (#467).
+    /// </summary>
+    private const int MaxFlatDepth = 2;
+
+    private static TypeRef FlatTypeRef(ITypeSymbol type, TypeRegistry registry, int depth)
     {
+        if (depth > MaxFlatDepth)
+            return TypeRefBuilder.Build(type, registry);
+
         if (IsParsedText(type))
             return new PrimitiveRef(PrimitiveKind.String);
 
@@ -201,8 +214,8 @@ internal static class QueryObjects
         {
             return new MapTypeRef
             {
-                Key = FlatTypeRef(key, registry),
-                Value = FlatTypeRef(value, registry),
+                Key = FlatTypeRef(key, registry, depth + 1),
+                Value = FlatTypeRef(value, registry, depth + 1),
                 ValueNullable = value.NullableAnnotation == NullableAnnotation.Annotated,
             };
         }
@@ -213,7 +226,7 @@ internal static class QueryObjects
             // members (#302, CollectionClassBindingTests).
             return new ListTypeRef
             {
-                Element = FlatTypeRef(item, registry),
+                Element = FlatTypeRef(item, registry, depth + 1),
                 ElementNullable = item.NullableAnnotation == NullableAnnotation.Annotated,
                 Shape = Implements(type, "System.Collections.Generic.ISet<T>") ? CollectionShape.Set : CollectionShape.List,
             };
@@ -315,7 +328,7 @@ internal static class QueryObjects
     /// sense (a primitive, an enum, a type with a type converter or its own <c>TryParse</c>), or
     /// a <c>byte[]</c>. A framework enum the model has no definition for counts: the client writes
     /// its text, as before (#290). A type the backend parses itself is a string in the client
-    /// (<see cref="FlatTypeRef"/>), also where the model has a record for it.
+    /// (<see cref="FlatTypeRef(ITypeSymbol, TypeRegistry)"/>), also where the model has a record for it.
     /// </summary>
     private static bool IsFlatValue(ITypeSymbol type)
         // Without the annotation: IsComplex knows Uri by its name, and "Uri?" is not that name.
@@ -736,7 +749,7 @@ internal static class QueryObjects
             else if (ObjectType(property.Type, registry) is { } nested)
             {
                 // Dot notation. Without a setter the binder sets the members of the object it finds.
-                if (around.Contains(nested, SymbolEqualityComparer.Default))
+                if (around.Contains(nested, SymbolEqualityComparer.Default) || EndlessGenerics.Grows(nested, around))
                 {
                     readKeys.Add(key);
                     Omit($"is an object that contains itself, which has no end in a flat {where}", BindAsMembers);
@@ -790,7 +803,7 @@ internal static class QueryObjects
     /// <param name="around">The types of the objects around the member, to stop at one that contains itself.</param>
     internal static bool DemandsKeys(IPropertySymbol property, INamedTypeSymbol type, IReadOnlyList<INamedTypeSymbol> around)
     {
-        if (!NullabilityAnalyzer.HasPlainNewInitializer(property) || around.Contains(type, SymbolEqualityComparer.Default))
+        if (!NullabilityAnalyzer.HasPlainNewInitializer(property) || around.Contains(type, SymbolEqualityComparer.Default) || EndlessGenerics.Grows(type, around))
             return false;
 
         for (var current = type; current is { SpecialType: not SpecialType.System_Object }; current = current.BaseType)

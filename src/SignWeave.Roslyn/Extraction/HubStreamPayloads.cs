@@ -45,7 +45,7 @@ internal static class HubStreamPayloads
         bool Keeps(HubMethod method, IReadOnlyDictionary<string, List<ITypeSymbol>> written, string what)
         {
             var name = method.InvocationName ?? method.Name;
-            if (!written.TryGetValue(name, out var types) || types.Select(t => Find(t, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default))).FirstOrDefault(p => p is not null) is not { } path)
+            if (!written.TryGetValue(name, out var types) || types.Select(t => Find(t, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default), around: [])).FirstOrDefault(p => p is not null) is not { } path)
                 return true;
 
             warnings.Add(new SignWeaveDiagnostic(
@@ -59,7 +59,7 @@ internal static class HubStreamPayloads
     }
 
     /// <summary>Where in <paramref name="type"/> an async stream is, as a path; null where there is none.</summary>
-    private static string? Find(ITypeSymbol type, HashSet<ITypeSymbol> seen)
+    private static string? Find(ITypeSymbol type, HashSet<ITypeSymbol> seen, IReadOnlyList<INamedTypeSymbol> around)
     {
         if (!seen.Add(type))
             return null;
@@ -70,19 +70,24 @@ internal static class HubStreamPayloads
         switch (type)
         {
             case IArrayTypeSymbol array:
-                return Find(array.ElementType, seen);
+                return Find(array.ElementType, seen, around);
 
             case INamedTypeSymbol named:
+                // Of a type that grows, the members are those the walk is inside of already; only
+                // what was added, a type argument, is new (#467).
+                var grows = EndlessGenerics.Grows(named, around);
+                around = [.. around, named];
+
                 // A collection's elements, a dictionary's values, a type argument of a generic record.
                 foreach (var argument in named.TypeArguments)
                 {
-                    if (Find(argument, seen) is { } inArgument)
+                    if (Find(argument, seen, around) is { } inArgument)
                         return inArgument;
                 }
 
                 // The members the serializer writes, of a type of the source (a framework type is
                 // written by a converter of its own, or not at all).
-                if (named.TypeKind is TypeKind.Class or TypeKind.Struct && !named.ContainingNamespace.ToDisplayString().StartsWith("System", StringComparison.Ordinal))
+                if (!grows && named.TypeKind is TypeKind.Class or TypeKind.Struct && !named.ContainingNamespace.ToDisplayString().StartsWith("System", StringComparison.Ordinal))
                 {
                     for (INamedTypeSymbol? current = named; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
                     {
@@ -90,7 +95,7 @@ internal static class HubStreamPayloads
                         {
                             if (property is { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsIndexer: false }
                                 && JsonMemberAccess.Of(property, named).IsWritten
-                                && Find(property.Type, seen) is { } inMember)
+                                && Find(property.Type, seen, around) is { } inMember)
                             {
                                 return inMember == property.Type.ToDisplayString() ? $"{current.ToDisplayString()}.{property.Name}" : inMember;
                             }
