@@ -154,8 +154,18 @@ public sealed class RecursiveCollectionClassTests
             public sealed class Live { public IAsyncEnumerable<int>? Items { get; set; } }
             public static class Feed<T> { public sealed class Page { [JsonIgnore] public Feed<T[]>.Page? Raw { get; set; } public Feed<List<Live>>.Page? Next { get; set; } } }
 
+            public static class Crud<T>
+            {
+                public enum EntryKind { Add, Remove }
+                public sealed record Entry(int Id, EntryKind Kind);
+                public sealed record Linked(T Value, Whole? Back);
+                public sealed record Whole(EntryKind Kind, List<Linked> Links);
+            }
+
             public sealed class ThingsHub : Hub
             {
+                public Crud<Live>.Entry NotNamed() => default!;
+                public Crud<Live>.Whole StreamingLinked() => default!;
                 public Tree Echo(Folder folder) => default!;
                 public Grow<int> Growing() => default!;
                 public GrowSet<int> GrowingSet() => default!;
@@ -343,8 +353,8 @@ public sealed class RecursiveCollectionClassTests
         foreach (var operation in (string[])["Query", "Form"])
             Assert.Contains(Extracted.Diagnostics, d => d.Subject == $"More.{operation}" && d.Message.Contains("contains itself", StringComparison.Ordinal));
 
-        Assert.Equal(["Echo", "Growing", "GrowingList", "GrowingSet", "GrowingWide", "NotWritten"], Extracted.Model.Hubs.Single().ServerMethods.Select(m => m.Name).Order(StringComparer.Ordinal));
-        foreach (var method in (string[])["Streaming", "StreamingDeep", "StreamingAdded", "StreamingNested", "StreamingNestedMore"])
+        Assert.Equal(["Echo", "Growing", "GrowingList", "GrowingSet", "GrowingWide", "NotNamed", "NotWritten"], Extracted.Model.Hubs.Single().ServerMethods.Select(m => m.Name).Order(StringComparer.Ordinal));
+        foreach (var method in (string[])["Streaming", "StreamingDeep", "StreamingAdded", "StreamingNested", "StreamingNestedMore", "StreamingLinked"])
             Assert.Contains(Extracted.Diagnostics, d => d.Code == DiagnosticCatalog.HubAsyncStreamInPayload.Code && d.Subject == $"ThingsHub.{method}");
         Assert.InRange(Extracted.Diagnostics.Count(d => d.Subject == "More.WideQuery"), 1, 30);
     }

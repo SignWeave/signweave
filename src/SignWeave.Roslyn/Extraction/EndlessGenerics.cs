@@ -25,8 +25,7 @@ namespace SignWeave.Roslyn.Extraction;
 /// </para>
 /// <para>
 /// A walk that has an end is cut as well where the larger construction is written in a member the
-/// walk does not come to, one with <c>[BindNever]</c> or a list of them, say. Model binding and its
-/// validation fail on such a class themselves.
+/// walk does not come to, one with <c>[BindNever]</c> or a list of them, say.
 /// </para>
 /// </remarks>
 internal static class EndlessGenerics

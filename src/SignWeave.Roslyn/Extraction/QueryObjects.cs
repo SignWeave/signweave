@@ -156,7 +156,7 @@ internal static class QueryObjects
     /// <param name="inForm">Whether the value is a field of a form, which the words then name.</param>
     public static string? WhyNotSent(ITypeSymbol type, TypeRegistry registry, bool inForm)
     {
-        var flat = inForm ? "a flat form" : "a flat query";
+        var where = inForm ? "form" : "query";
         if (IsReadOnlyDictionary(type))
             return inForm
                 ? "is an IReadOnlyDictionary, which model binding never creates from a form"
@@ -167,7 +167,7 @@ internal static class QueryObjects
                 return "is a dictionary model binding cannot create (an abstract class, or a class without a constructor without parameters)";
             return !HoldsObjects(type)
                 ? null
-                : $"is a dictionary whose keys or values are objects, dictionaries or collections of objects, which {flat} can't carry";
+                : DictionaryOfObjects(where);
         }
 
         if (IsCollectionClass(type, registry) && !CanBeFilledAsCollection(type))
@@ -175,9 +175,14 @@ internal static class QueryObjects
         if (IsFlatValue(type))
             return null;
         if (ElementOf(type) is not null)
-            return !HoldsObjects(type) ? null : $"is a collection of objects or of collections, which {flat} can't carry";
-        return $"has a type without a known text, which {flat} can't carry";
+            return !HoldsObjects(type) ? null : CollectionOfObjects(where);
+        return $"has a type without a known text, which a flat {where} can't carry";
     }
+
+    private static string CollectionOfObjects(string where) => $"is a collection of objects or of collections, which a flat {where} can't carry";
+
+    private static string DictionaryOfObjects(string where)
+        => $"is a dictionary whose keys or values are objects, dictionaries or collections of objects, which a flat {where} can't carry";
 
     /// <summary>
     /// Whether the elements of a collection, or the keys or values of a dictionary, are more than
@@ -297,7 +302,7 @@ internal static class QueryObjects
 
     /// <summary>
     /// Whether the type is a class derived from a collection (<c>Tags : List&lt;string&gt;</c>), which
-    /// the model holds as an object, while model binding reads it as the collection it derives
+    /// has no list type of its own here, while model binding reads it as the collection it derives
     /// from and none of its own members (#302, <c>CollectionClassBindingTests</c>).
     /// </summary>
     private static bool IsCollectionClass(ITypeSymbol type, TypeRegistry registry)
@@ -627,11 +632,12 @@ internal static class QueryObjects
                 }
             }
 
-            if (HoldsParsedCollection(property.Type, registry))
+            if (HoldsParsedCollection(property.Type, registry) && (IsParsedText(property.Type) || WhyNotSent(property.Type, registry, inForm) is null))
             {
                 // Model binding reads one text, by the class's own code, and the client's type has
-                // a list or a map there (#472). The binder never sets a value without a setter.
-                if (!hasSetter && IsParsedText(property.Type))
+                // a list or a map there (#472). The binder never sets a value
+                // or an array without a setter.
+                if (!hasSetter && (IsParsedText(property.Type) || property.Type is IArrayTypeSymbol))
                     continue;
                 readKeys.Add(key);
                 Omit("is or holds a collection class that parses itself from one text, while the client's type has the collection", BindAsParameter);
@@ -726,9 +732,10 @@ internal static class QueryObjects
                 // does not write for a member, as for a class derived from a dictionary. Declared
                 // as a list it would be sent, unless its elements are objects.
                 readKeys.Add(key);
-                Omit(
-                    WhyNotSent(property.Type, registry, inForm) ?? "is a class derived from a collection, which the client does not write as a repeated key",
-                    HoldsObjects(property.Type) ? BindAsMembers : DeclareAsCollection);
+                if (HoldsObjects(property.Type))
+                    Omit(CollectionOfObjects(where), BindAsMembers);
+                else
+                    Omit("is a class derived from a collection, which the client does not write as a repeated key", DeclareAsCollection);
             }
             else if (DictionaryOf(property.Type) is not null)
             {
@@ -738,8 +745,10 @@ internal static class QueryObjects
                 // request shape of a type that is only bound, as a struct is not (#276). A class
                 // derived from a dictionary is one the client does not write as pairs for a member.
                 readKeys.Add(key);
-                var why = WhyNotSent(property.Type, registry, inForm)
-                    ?? (typeRef is MapTypeRef ? null : "is a class derived from a dictionary, which the client does not write as numbered pairs");
+                var why = IsReadOnlyDictionary(property.Type) ? WhyNotSent(property.Type, registry, inForm)
+                    : HoldsObjects(property.Type) ? DictionaryOfObjects(where)
+                    : typeRef is MapTypeRef ? null
+                    : "is a class derived from a dictionary, which the client does not write as numbered pairs";
                 if (why is not null)
                 {
                     Omit(why, HoldsObjects(property.Type) && !IsReadOnlyDictionary(property.Type) ? BindAsMembers : DeclareAsDictionary);
