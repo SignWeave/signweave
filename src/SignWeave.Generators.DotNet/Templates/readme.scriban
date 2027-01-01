@@ -38,7 +38,7 @@ await using var client = new {{ client_name }}Client(new {{ client_name }}Client
 - `client.Rest` has one client per controller: {{ for name in rest }}`Rest.{{ name }}`{{ if !for.last }}, {{ end }}{{ end }}.
 {{~ end ~}}
 {{~ if hubs.size > 0 ~}}
-- `client.Hubs` has one client per hub: {{ for name in hubs }}`Hubs.{{ name }}`{{ if !for.last }}, {{ end }}{{ end }}.
+- `client.Hubs` has one client per hub: {{ for hub in hubs }}`Hubs.{{ hub.member }}`{{ if !for.last }}, {{ end }}{{ end }}.
 {{~ end ~}}
 {{~ if rest.size > 0 || hubs.size > 0 ~}}
 
@@ -49,7 +49,7 @@ After its disposal the client cannot be used any more: {{ if rest.size > 0 }}eve
 
 | Namespace | What is in it |
 |---|---|
-| `{{ root_namespace }}` | `{{ client_name }}Client` and `I{{ client_name }}Client`{{ if rest.size > 0 }}; `ApiResult`, `ApiException` with its `ApiProblem`, and `EnsureSuccess()` on a task (`ApiResultExtensions`); `FileResponse` and `FileUpload`, if the backend has downloads or form uploads{{ end }}. |
+| `{{ root_namespace }}` | `{{ client_name }}Client` and `I{{ client_name }}Client`{{ if rest.size > 0 }}; `ApiResult`{{ if example_method }}, `ApiException` with its `ApiProblem`, and `EnsureSuccess()` on a task (`ApiResultExtensions`){{ else }} and `ApiException` with its `ApiProblem`{{ end }}{{ if file_response }}; `FileResponse`, for a download, and for a body the backend does not declare that is neither JSON nor text{{ end }}{{ if file_upload }}; `FileUpload`, for a file of a form{{ end }}{{ end }}. |
 | `{{ root_namespace }}.Contracts` | The types of the backend, as records and enums. |
 {{~ if rest.size > 0 ~}}
 | `{{ root_namespace }}.Rest` | The REST clients and their interfaces, the result records (`<Controller><Action>Result`) and the form records. |
@@ -63,33 +63,41 @@ After its disposal the client cannot be used any more: {{ if rest.size > 0 }}eve
 
 ## Results
 
-Every REST method returns a result record. It has one case per status the operation declares, and an `Unexpected` case for every other status. A method does not throw because of a status.
+Every `…Async` method of a REST client returns a result record. It has one case per status the operation declares, and an `Unexpected` case for every other status. A method does not throw because of a status.
 
-- To get just the success value, call `EnsureSuccess()` on the task: `await client.Rest.Items.GetAsync(id).EnsureSuccess()`. It throws an `ApiException` for every other case.
+{{~ if example_method ~}}
+- To get just the success value, call `EnsureSuccess()` on the task: `await client.Rest.{{ example_method }}(…).EnsureSuccess()`. It throws an `ApiException` for every other case. A result has no `EnsureSuccess()` where the operation declares no success, or successes with different bodies: match on it instead.
+{{~ end ~}}
 - `ApiException` is an `HttpRequestException`. It has the `Status`, the `Headers`, the `Body` text and the case that arrived (`Result`).
 - For an error message, whatever call failed, read `Problem` (the title and the detail of a `ProblemDetails`) and `ValidationErrors` (the messages per field) of the `ApiException`. Each is null where the response has none.
 - Every result has these two as well, with its `Status`, its `Headers` and `IsSuccess`. Code that handles the results of several calls alike takes an `ApiResult`.
 - To handle each case yourself, match on the result with `switch` or `is`.
+- Each operation also has a `…Url` method. It returns the address the `…Async` method requests, as a `Uri`, and sends nothing. An operation that streams its response has this method only: the client does not read a stream.
 {{~ end ~}}
 
 ## Options (`{{ client_name }}ClientOptions`)
 
 | Option | What it does |
 |---|---|
-| `BaseAddress` | The backend's address. Required. |
+| `BaseAddress` | The backend's address. Required{{ if rest.size > 0 }}, unless the `HttpClient` of the options has one; both set and different is an `ArgumentException`{{ end }}. |
 | `AccessTokenProvider` | Returns the bearer token, or `null` for none. It is asked {{ if rest.size > 0 }}for every REST request that has no `Authorization` header yet{{ end }}{{ if rest.size > 0 && hubs.size > 0 }}, and {{ end }}{{ if hubs.size > 0 }}by every hub connection when it connects. Its `CancellationToken` is the one of {{ if rest.size > 0 }}the REST call, or of {{ end }}the start of the hub connection, which disposing the client cancels: pass it on to what you await, or the disposal waits for it. During an automatic reconnect it is never cancelled, and the disposal waits until you return{{ end }}. |
 {{~ if rest.size > 0 ~}}
-| `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the naming policy and the enum format SignWeave read from the backend, so most projects leave this alone. |
-| `ConfigureHttpClient` | Changes the `HttpClient` after it is created: a timeout, default headers such as an API key. |
+| `ConfigureJson` | Changes the `JsonSerializerOptions` of the REST clients. They start with the naming policy, the enum format and the number handling SignWeave read from the backend, so most projects leave this alone. |
+| `ConfigureHttpClient` | Changes the `HttpClient` the client creates, after it is created: a timeout, default headers such as an API key. Not called for an `HttpClient` of the options. |
+| `HttpClient` | An `HttpClient` of yours for the REST clients, in place of the one the client creates. It is neither changed nor disposed.{{ if hubs.size > 0 }} The hubs do not send with it, but its base address serves them as well.{{ end }} |
+{{~ end ~}}
+{{~ if rest.size > 0 || hubs.size > 0 ~}}
+| `HttpMessageHandler` | Returns the handler the requests go through, in place of an `HttpClientHandler`: one with a proxy or client certificates, a test server's, one of `IHttpClientFactory`. It is asked {{ if rest.size > 0 }}when the REST clients are first used (not with an `HttpClient` of the options){{ end }}{{ if rest.size > 0 && hubs.size > 0 }}, and {{ end }}{{ if hubs.size > 0 }}by every hub connection whenever it connects, for the negotiation and the HTTP transports (WebSockets do not use it){{ end }}. Return a new handler on every call, unless `DisposeHttpMessageHandlers` is `false`: one that is returned again while in use is an `InvalidOperationException`. |
+| `DisposeHttpMessageHandlers` | `true` by default: a handler is disposed when its user is done with it. `false` shares one handler, such as one of `IHttpClientFactory`: none is disposed, and the same one may be returned on every call. |
 {{~ end ~}}
 {{~ if hubs.size > 0 ~}}
 | `ConfigureAllHubs` | Changes the `IHubConnectionBuilder` of every hub. |
 {{~ end ~}}
-{{~ for name in hubs ~}}
-| `{{ name }}Hub.Path` | The path of `Hubs.{{ name }}` behind `BaseAddress`, in place of the one read from the backend's `MapHub` call. |
-| `{{ name }}Hub.Url` | The URL of `Hubs.{{ name }}`, in place of `BaseAddress` and the path: for a hub on another host or behind another prefix. |
-| `{{ name }}Hub.AutoReconnect` | `true` by default: the connection of `Hubs.{{ name }}` reconnects by itself (`WithAutomaticReconnect()`). |
-| `{{ name }}Hub.Configure` | Changes the `IHubConnectionBuilder` of that hub. It runs before `ConfigureAllHubs`. |
+{{~ for hub in hubs ~}}
+| `{{ hub.name }}Hub.Path` | The path of `Hubs.{{ hub.member }}` behind `BaseAddress`, in place of the one read from the backend's `MapHub` call. |
+| `{{ hub.name }}Hub.Url` | The URL of `Hubs.{{ hub.member }}`, in place of `BaseAddress` and the path: for a hub on another host or behind another prefix. |
+| `{{ hub.name }}Hub.AutoReconnect` | `true` by default: the connection of `Hubs.{{ hub.member }}` reconnects by itself (`WithAutomaticReconnect()`). |
+| `{{ hub.name }}Hub.Configure` | Changes the `IHubConnectionBuilder` of that hub. It runs before `ConfigureAllHubs`. |
 {{~ end ~}}
 {{~ if hubs.size > 0 ~}}
 
@@ -107,6 +115,8 @@ A hub client connects by itself: its first method call starts the connection. Su
 
 `System.DateOnly` and `System.TimeOnly` do not exist on `netstandard2.0`. When consumed from a netstandard2.0 project, the client aliases them to `System.DateTime` and `System.TimeSpan` respectively (via a conditional `global using` in `Internal/GlobalUsings.cs`).
 
-**Wire-format caveat.** `System.Text.Json` serializes `DateTime` as `"yyyy-MM-ddTHH:mm:ss"` by default, whereas `DateOnly` on net8.0 and later serializes as `"yyyy-MM-dd"`. If the backend's DTOs carry `DateOnly` fields and you consume this client from a netstandard2.0 project, add a `JsonConverter<DateTime>` that writes date-only strings in `ConfigureJson`, or target net8.0 or later. The same holds for `TimeOnly`: `"HH:mm:ss"` against the default `TimeSpan` format.
+**Wire-format caveat.** `System.Text.Json` serializes `DateTime` as `"yyyy-MM-ddTHH:mm:ss"` by default, whereas `DateOnly` on net8.0 and later serializes as `"yyyy-MM-dd"`. If the backend's DTOs carry `DateOnly` fields and you consume this client from a netstandard2.0 project, add a `JsonConverter<DateTime>` that writes date-only strings{{ if rest.size > 0 }} in `ConfigureJson`{{ else if hubs.size > 0 }} to the hubs' JSON protocol in `ConfigureAllHubs` (`builder.AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(…))`, with `using Microsoft.Extensions.DependencyInjection;`){{ end }}, or target net8.0 or later. Such a converter applies to every `DateTime` of the contracts, because a `DateOnly` is a `DateTime` there, and cuts the time off a real one: use it only where the backend's types have no `DateTime` with a time.{{ if rest.size > 0 && hubs.size > 0 }} `ConfigureJson` changes the REST clients only; for a hub, add the converter to its JSON protocol in `ConfigureAllHubs` (`builder.AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(…))`, with `using Microsoft.Extensions.DependencyInjection;`).{{ end }}
+
+`TimeOnly` needs no converter: `System.Text.Json` writes the `TimeSpan` of a time of day as it writes a `TimeOnly` (`"10:30:00"`), and reads either text.
 
 Generated by SignWeave {{ generator_version }}.

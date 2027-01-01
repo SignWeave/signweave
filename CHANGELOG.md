@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `dotnet`: the `README.md` of a generated client says what the client has. Its table of options lacked `HttpMessageHandler`, `DisposeHttpMessageHandlers` and `HttpClient`, and called `BaseAddress` required also where the `HttpClient` of the options has a base address. `ConfigureJson` names the number handling among what the options start with. It now names the `…Url` methods, the only ones a streaming operation has. The example of `EnsureSuccess()` is a method of that client whose result has it, where it was `client.Rest.Items.GetAsync(id)` for every backend, and a client in which no result has the method is not told of it. A controller or a hub is listed as the façade names it (`Rest.ToString_`, `Rest.@class`), and `FileResponse` and `FileUpload` are named where the client has them: `FileResponse` also for a body the backend does not declare, where it is neither JSON nor text. For `netstandard2.0` it no longer asks for a converter for `TimeOnly`, which `System.Text.Json` writes as it writes a `TimeSpan`, and says of the `JsonConverter<DateTime>` for `DateOnly` that it changes every `DateTime` of the contracts and that `ConfigureJson` does not reach a hub. The generated code is unchanged.
+
 ## [1.0.0-beta.3] - 2027-01-01
 
 ### BREAKING
