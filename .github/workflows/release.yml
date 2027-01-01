@@ -51,9 +51,8 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release
 
-      # Pack before testing: the packages then hold what the build step produced, whatever a
-      # test does to the output folders afterwards. (The SignWeave.Build tests used to pack
-      # that project in place with a test version; they pack into a temp folder now.)
+      # Packed, scanned and stored before the tests run: the packages then hold what the build
+      # step produced, whatever a test does to the output folders afterwards.
       - name: Pack
         run: dotnet pack SignWeave.slnx --no-build --configuration Release --output artifacts
 
@@ -71,9 +70,6 @@ jobs:
           [[ "$GITHUB_REF_TYPE" == tag ]] && version="${GITHUB_REF_NAME#v}"
           python3 .github/scripts/release-notes.py artifacts/release-notes.md "$version"
 
-      - name: Test
-        run: dotnet test --no-build --configuration Release
-
       - name: Privacy scan
         env:
           # Maintainer-held denylist; the scanner fails when it is missing and never prints entries.
@@ -88,6 +84,11 @@ jobs:
           path: artifacts/
           if-no-files-found: error
           retention-days: 7
+
+      # Last, so that neither a test nor a package the tests run can change what is published. A
+      # failure still fails this job, and the publishing job needs it.
+      - name: Test
+        run: dotnet test --no-build --configuration Release
 
   # Pull requests are tested on Linux only (ci.yml). Before anything is published, the whole
   # suite runs on Windows too; a dry run includes it.
@@ -111,7 +112,8 @@ jobs:
   publish-nuget-org:
     name: Publish to nuget.org
     needs: [pack, windows]
-    if: github.ref_type == 'tag'
+    # A manual run started on a tag is a dry run as well.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       id-token: write   # OIDC token for NuGet Trusted Publishing

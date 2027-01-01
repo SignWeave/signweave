@@ -129,8 +129,8 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
 3. Tag the merge commit and push the tag: `git tag -a v1.0.0-beta.3 -m "v1.0.0-beta.3" && git push origin v1.0.0-beta.3`.
 4. [`.github/workflows/release.yml`](.github/workflows/release.yml) then runs against the tagged commit:
    - builds and packs it, and checks that every package and every SignWeave assembly inside carries the tag's version;
-   - runs the tests, after packing, so no test can change what is shipped;
-   - runs the privacy scan;
+   - runs the privacy scan and stores the packages;
+   - runs the tests, after that, so no test can change what is shipped;
    - publishes the packages to nuget.org;
    - then creates the GitHub release, with that version's CHANGELOG section as notes and the packages attached. GitHub accepts 125,000 characters there: of a longer section, the notes have the first paragraph or the first sentence of every entry and a link to the whole one ([`release-notes.py`](.github/scripts/release-notes.py)).
 
