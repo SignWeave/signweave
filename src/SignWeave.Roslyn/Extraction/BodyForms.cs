@@ -190,7 +190,7 @@ internal static class BodyForms
     /// <summary>A body type by the name the backend, and the .NET client, give it (<c>ErrorInfo</c>, <c>List&lt;int&gt;</c>).</summary>
     internal static string ClientName(TypeRef type) => type switch
     {
-        NamedTypeRef named => named.Target.Value[(named.Target.Value.LastIndexOfAny(['.', '+']) + 1)..].Split('<')[0].Split('`')[0]
+        NamedTypeRef named => TypeRegistry.NameOf(named.Target)[(TypeRegistry.NameOf(named.Target).LastIndexOfAny(['.', '+']) + 1)..].Split('<')[0].Split('`')[0]
             + (named.TypeArguments.Count == 0 ? "" : "<" + string.Join(", ", named.TypeArguments.Select(ClientName)) + ">"),
         PrimitiveRef primitive => primitive.Kind switch
         {

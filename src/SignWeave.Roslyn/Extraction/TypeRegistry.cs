@@ -182,7 +182,23 @@ internal sealed class TypeRegistry
     }
 
     /// <summary>The (open) symbol an id was created for, so a missing definition can be explained.</summary>
-    public INamedTypeSymbol? SymbolFor(TypeId id) => _symbolsById.GetValueOrDefault(id.Value);
+    public INamedTypeSymbol? SymbolFor(TypeId id) => _symbolsById.GetValueOrDefault(NameOf(id));
+
+    /// <summary>
+    /// The id a reference to a collection class that holds itself has (#467). No definition ever
+    /// has it, so <see cref="DanglingReferences"/> makes the reference the any-type and reports it,
+    /// also where the class has a record for another reason, as a variant or a base.
+    /// </summary>
+    public TypeId EndlessId(INamedTypeSymbol symbol) => new(GetOrCreateId(symbol).Value + Endless);
+
+    /// <summary>Whether the id is one of <see cref="EndlessId"/>.</summary>
+    public static bool IsEndless(TypeId id) => id.Value.EndsWith(Endless, StringComparison.Ordinal);
+
+    /// <summary>The name of the type the id stands for.</summary>
+    public static string NameOf(TypeId id) => IsEndless(id) ? id.Value[..^Endless.Length] : id.Value;
+
+    // A display name has no backtick.
+    private const string Endless = "`endless";
 
     /// <summary>Every (open) symbol an id was created for: the types the walk reached.</summary>
     public IEnumerable<INamedTypeSymbol> Symbols => _symbolsById.Values;

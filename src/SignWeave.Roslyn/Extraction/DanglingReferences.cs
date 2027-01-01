@@ -109,7 +109,7 @@ internal static class DanglingReferences
                 diagnostics.Add(new SignWeaveDiagnostic(
                     DiagnosticCatalog.DanglingTypeReference,
                     subject,
-                    $"references '{target.Value}', which is not generated ({whyMissing(target)}); "
+                    $"references '{TypeRegistry.NameOf(target)}', which is not generated ({whyMissing(target)}); "
                     + "the reference falls back to 'unknown' (TypeScript) / 'object' (.NET)."));
             }
             return Any;
