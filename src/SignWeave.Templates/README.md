@@ -7,7 +7,7 @@ dotnet new install SignWeave.Templates@1.0.0-beta.3
 dotnet new signweave-client -o Backend.Client --backend ../Backend/Backend.csproj --target typescript
 ```
 
-`signweave-client` creates a project that generates the backend's client with `SignWeave.Build` whenever it is built, and again only when the backend or the configuration changed.
+`signweave-client` creates a project that generates the backend's client with `SignWeave.Build` whenever it is built, and again only when the backend or the configuration changed. Restore or build the backend before the first build of the project, which does not restore it.
 
 | Option | Default | Meaning |
 |---|---|---|

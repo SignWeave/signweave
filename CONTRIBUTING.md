@@ -78,6 +78,8 @@ dotnet test tests/SignWeave.Roslyn.Tests/SignWeave.Roslyn.Tests.csproj
 
 The documentation is Markdown under [`docs/`](docs/README.md): a feature overview, getting started, guides, a reference and the ADRs. Every statement about behaviour has to be true of the code in the same commit, and a change to behaviour changes the page that describes it.
 
+`DocsStructureTests` keeps the folder whole, because it is also published on its own. A relative link under `docs/` may not leave it: link a file outside with its address, `https://github.com/SignWeave/signweave/blob/main/…`, and a folder with `…/tree/main/…`; the file or folder has to exist. Every new ADR has a number of its own. A term in `docs/glossary.md` has the same definition as in `CONTEXT.md`.
+
 ### Code examples are snippets of tested code
 
 A code example in a guide is not typed into the Markdown. It is a region of a file that is compiled and run, and a test keeps the two equal.
@@ -120,13 +122,13 @@ PRs are rebase-merged into `main`. Release tags follow [Semantic Versioning](htt
 1. In a PR:
    - set the version in `Directory.Build.props`;
    - turn `[Unreleased]` into `## [x.y.z-…] - YYYY-MM-DD`, with a fresh empty `[Unreleased]` above it;
-   - bump the version wherever the documentation names it (`git grep -n "1\.0\.0-beta\.3" -- "*.md" ":!CHANGELOG.md"` lists the places: the README, the readmes of the packages under `src/` and pages under `docs/`);
+   - bump the version wherever the documentation names it as the current one (`git grep -n "1\.0\.0-beta\.3" -- "*.md" ":!CHANGELOG.md"` lists the places: the README, the readmes of the packages under `src/`, pages under `docs/` and this file). Leave a place that says since when something exists ("from 1.0.0-… on", as in the sample readmes) or as of when a note holds ("state of 1.0.0-…", in the ADRs). Then put the new version into the command here, which does not find itself;
    - bump the `SignWeave.Build` version in the sample shim projects (`samples/frontends/vanilla-ts/Client.csproj`, `samples/frontends/blazor/client-shim/Client.csproj`) and the tag in step 3 below;
-   - for the first stable version, also remove what is said about pre-releases (`git grep -niE "pre-release|--prerelease" -- "*.md" ":!CHANGELOG.md" ":!docs/adr"`).
+   - for the first stable version, also remove what is said about pre-releases and the beta (`git grep -niE "pre-release|--prerelease|\bbeta\b" -- "*.md" ":!CHANGELOG.md" ":!docs/adr"`). What it finds about older versions, as in the migration guide, stays.
 
    Merge it once CI is green.
 2. Optional dry run: start the *Release* workflow manually (`gh workflow run release.yml`). It builds, packs, writes the release notes, scans, and runs the tests, without publishing anything.
-3. Tag the merge commit and push the tag: `git tag -a v1.0.0-beta.3 -m "v1.0.0-beta.3" && git push origin v1.0.0-beta.3`.
+3. On an up-to-date `main`, tag the last commit of that PR and push the tag: `git tag -a v1.0.0-beta.3 -m "v1.0.0-beta.3" && git push origin v1.0.0-beta.3`.
 4. [`.github/workflows/release.yml`](.github/workflows/release.yml) then runs against the tagged commit:
    - builds and packs it, and checks that every package and every SignWeave assembly inside carries the tag's version;
    - runs the privacy scan and stores the packages;
