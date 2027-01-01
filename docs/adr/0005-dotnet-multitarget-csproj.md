@@ -15,6 +15,8 @@ The .NET adapter emits a single csproj with `<TargetFrameworks>netstandard2.0;ne
 
 **Amendment (2026-07-01):** `net10.0` was added as a third leg. The `net8.0` leg is retained so consumers that have not yet moved to .NET 10 can still reference the generated client without a TFM mismatch. The `#if NET8_0_OR_GREATER` guards already cover both `net8.0` and `net10.0`, so no new conditional blocks were required.
 
+Note (state of 1.0.0-beta.3): the generated code has no `#if NET8_0_OR_GREATER`. It uses `#if NETSTANDARD2_0` (`Internal/Polyfills.cs`, `Internal/GlobalUsings.cs`) and, where an API came with an earlier version, `#if NET5_0_OR_GREATER` or `#if NET6_0_OR_GREATER`. All of them treat `net8.0` and `net10.0` alike.
+
 ## Consequences
 
 - Easier: consumers reference one package; NuGet pack contains both flavours; users with mixed-target solutions automatically resolve the appropriate runtime per project; one publish pipeline.

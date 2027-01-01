@@ -14,7 +14,7 @@ Status: Accepted
 
 1. **Every key is checked against the config model.**
    - An unknown key is warning `SW5001`, naming the key path (`serialization.rest.enumNamng`, `targets[web].exclud`) and suggesting the nearest known key.
-   - A known key without effect is `SW5002`: `sourceProject` and `targets[].extends`. Both are removed in 1.0.0-beta.1.
+   - A known key without effect is `SW5002`: `sourceProject` and `targets[].extends`. Both are removed in 1.0.0-beta.1. (Note: they were not removed. Both are still read and ignored, with `SW5002`, which says to delete them, #264.)
    - The schema is read from the model types, so it can't drift.
    - These are warnings, not errors. "Strict" is `--warnings-as-errors`, a warnings baseline, or MSBuild's per-code switches (ADR 0021).
 2. **A target is a consumer of an adapter.**
@@ -30,7 +30,7 @@ Status: Accepted
    - A consumer name matches that consumer. An adapter id matches every consumer of that adapter, so `Targets = new[] { "vue" }` keeps meaning "all Vue consumers".
    - Matching stays case-sensitive.
    - A string that names neither a configured consumer nor an adapter is warning `SW5003`, with a "did you mean" for near misses.
-5. **Out of scope for now:** a typed declaration of consumers in source (`[assembly: ClientTarget(...)]`) and config-level renames (`[ClientRename]` remains the way).
+5. **Out of scope for now:** a typed declaration of consumers in source (`[assembly: ClientTarget(...)]`) and config-level renames (`[ClientRename]` remains the way). (Note: since #85 a target has `renames`, for types and the clients of controllers and hubs; see [ADR 0004, addendum](0004-filter-precedence.md#addendum-renames-in-the-config-85).)
 
 **Amendment (2026-11-24):** the `vue` and `react` adapters get their first target option, `restWrappers` (default `true`). With `false` the REST composables / REST hooks are not generated, the hub ones are; the files of an earlier run go the way of ADR 0024. It is checked like the `dotnet` options (#201).
 

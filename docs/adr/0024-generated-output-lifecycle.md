@@ -19,7 +19,7 @@ Three problems shared one cause: the generators wrote a fixed set of files and c
 3. **A manifest removes stale files.**
    - Every run writes `.signweave-manifest.json` into the output folder, listing the files it generated (relative paths, sorted).
    - On the next run, files that are in the previous manifest but are no longer generated are deleted. So are directories that become empty through such a deletion.
-   - Files that are not in the manifest are never touched, so hand-written files next to generated ones are safe.
+   - Files that are not in the manifest are never touched, so hand-written files next to generated ones are safe. *(Note: never deleted. A file with the name of a generated one is overwritten, whether or not the manifest lists it: [Stale files](../reference/generated-output.md#stale-files-and-signweave-manifestjson).)*
    - The first run without a manifest deletes nothing.
    - CLI and MSBuild behave the same.
    - There is no `--clean` flag: the manifest makes it unnecessary, and a blanket delete is the unsafe variant.

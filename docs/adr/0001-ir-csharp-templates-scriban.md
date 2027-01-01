@@ -13,6 +13,8 @@ For the IR, the realistic options were a strongly-typed C# record graph in a ded
 
 The IR lives as C# records in a `SignWeave.Core` library project that targets `netstandard2.0`-compatible types and has no Roslyn dependency. Output templates use Scriban.
 
+Note (state of 1.0.0-beta.3): `SignWeave.Core` targets `net10.0`, as the rest of the generator does, and is no package of its own; `SignWeave.Cli` and `SignWeave.Build` contain it. Only `SignWeave.Attributes`, which a backend references, targets `netstandard2.0`.
+
 ## Consequences
 
 - Easier: type-safe IR consumption from any .NET adapter project; record equality is value-based, which lines up well with snapshot testing; the IR can be referenced by both the Roslyn extractor and standalone tools without serialisation overhead.
