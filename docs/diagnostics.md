@@ -1,6 +1,6 @@
 # Diagnostics
 
-SignWeave reports everything that makes a generated client less complete or less exact than the server as a **warning with a stable code** (ADR 0021). The client is still generated. The warning tells you what is missing or approximated, and why.
+SignWeave reports what makes a generated client less complete or less exact than the server as a **warning with a stable code** (ADR 0021). The client is still generated. The warning tells you what is missing or approximated, and why. The cases that have no warning are in the [feature overview](features.md#diagnostics).
 
 Codes are grouped by area: `SW1xxx` serialization detection, `SW2xxx` REST operations, `SW3xxx` hubs, `SW4xxx` types, `SW5xxx` configuration, `SW9xxx` project loading. A code keeps its meaning forever; retired codes are not reused.
 

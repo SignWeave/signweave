@@ -24,7 +24,7 @@ A changed type, route parameter or response status changes the generated code, a
 Generated and hand-written files can share a folder, and a target can leave out the controllers the hand-written client still covers. The TypeScript clients send through an HTTP adapter with one required method, so an existing HTTP layer can stay. See [Move to a generated client step by step](guides/migration.md).
 
 **A backend whose OpenAPI document is absent, incomplete or not trusted.**
-SignWeave does not read an OpenAPI document; it reads the source the document would be built from. Responses that no action declares are derived from the backend's metadata: the 401 and 403 of authorization, the 400 of `[ApiController]` model validation. What it cannot read exactly is reported as a warning with a stable code, not passed over. See [Responses](reference/responses.md) and [Diagnostics](diagnostics.md).
+SignWeave does not read an OpenAPI document; it reads the source the document would be built from. Responses that no action declares are derived from the backend's metadata: the 401 and 403 of authorization, the 400 of `[ApiController]` model validation. What it cannot read exactly is reported as a warning with a stable code, not passed over; the [feature overview](features.md#diagnostics) names the cases that have no warning. See [Responses](reference/responses.md) and [Diagnostics](diagnostics.md).
 
 ## Where it does not fit
 
