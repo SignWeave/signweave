@@ -16,8 +16,8 @@ namespace SignWeave.Tests.Shared;
 internal static class DotNetProcess
 {
     /// <summary>
-    /// How long a command may take before it counts as hung. With <see cref="OutputWait"/> it
-    /// stays below 300 seconds, the xUnit timeout of the tests that build a generated client:
+    /// How long a command may take before it counts as hung. With <see cref="WatchTime"/> and <see cref="OutputWait"/> it
+    /// stays below 300 seconds, the xUnit timeout of the tests that run one build of a generated client:
     /// xUnit fails such a test without the output, and lets the command go on.
     /// </summary>
     private static readonly TimeSpan DefaultLimit = TimeSpan.FromMinutes(4);
@@ -27,6 +27,12 @@ internal static class DotNetProcess
     /// the last process that holds it is gone, and a command can leave one behind.
     /// </summary>
     private static readonly TimeSpan OutputWait = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How long a command that reached its limit is watched before it is stopped, to tell one
+    /// that waits from one that is only slow.
+    /// </summary>
+    private static readonly TimeSpan WatchTime = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// No build uses a process that outlives it and serves other builds of the user too: a worker
@@ -76,14 +82,22 @@ internal static class DotNetProcess
 
         var allowed = limit ?? DefaultLimit;
         var finished = await EndsWithinAsync(process.WaitForExitAsync(), allowed).ConfigureAwait(false);
+        var end = "was stopped";
+        var activity = "";
         if (!finished)
+        {
+            activity = await ActivityAsync(process).ConfigureAwait(false);
+            if (process.HasExited)
+                end = FormattableString.Invariant($"ended by itself after that, with exit code {process.ExitCode}");
             Stop(process);
+        }
         var outputEnded = await EndsWithinAsync(Task.WhenAll(stdout.End, stderr.End), OutputWait).ConfigureAwait(false);
 
         if (!finished)
         {
             Xunit.Assert.Fail(
-                $"dotnet {arguments} did not finish within {allowed} and was stopped.\n"
+                $"dotnet {arguments} did not finish within {allowed} and {end}.\n"
+                + activity
                 + (outputEnded ? "" : StillHeld + "\n")
                 + DotNetResult.Describe(stdout.Text, stderr.Text));
         }
@@ -105,6 +119,62 @@ internal static class DotNetProcess
 
     /// <summary>Part of the failure when a process outlived the command that was stopped.</summary>
     internal const string StillHeld = "(A process that it started still runs and holds the output.)";
+
+    /// <summary>
+    /// The processes of builds that are as young as the command, with the processor time each used
+    /// just now: <c>dotnet</c>, and the C# compiler, which is a process of its own here. A command
+    /// that waits for something uses none; one that is only slow does. Those of other commands that
+    /// run at the same time are listed as well.
+    /// </summary>
+    private static async Task<string> ActivityAsync(Process command)
+    {
+        var before = Sample(command);
+        await Task.Delay(WatchTime).ConfigureAwait(false);
+        var after = Sample(command);
+        var text = new StringBuilder().AppendLine(Invariant($"{Watched} {WatchTime.TotalSeconds} s after the limit, and since each started (commands that ran at the same time are included):"));
+        foreach (var (id, (name, age, cpu)) in after.OrderBy(p => p.Value.Age))
+        {
+            var used = before.TryGetValue(id, out var earlier) ? cpu - earlier.Cpu : cpu;
+            text.AppendLine(Invariant($"  {name} ({id}), {(id == command.Id ? "the command itself" : $"started {age.TotalSeconds:F0} s after the command")}: {used.TotalSeconds:F1} s, {cpu.TotalSeconds:F1} s in all"));
+        }
+        return text.ToString();
+    }
+
+    /// <summary>Part of the failure of a command that was stopped: what its processes did just before.</summary>
+    internal const string Watched = "Processor time of the dotnet and csc processes in the";
+
+    private static Dictionary<int, (string Name, TimeSpan Age, TimeSpan Cpu)> Sample(Process command)
+    {
+        var sample = new Dictionary<int, (string, TimeSpan, TimeSpan)>();
+        Process[] processes;
+        try
+        {
+            processes = [.. Process.GetProcessesByName("dotnet"), .. Process.GetProcessesByName("csc")];
+        }
+        catch (InvalidOperationException)
+        {
+            return sample; // The system did not list them. The command is stopped all the same.
+        }
+        foreach (var process in processes)
+        {
+            using (process)
+            {
+                try
+                {
+                    var age = process.StartTime - command.StartTime;
+                    if (age >= TimeSpan.Zero)
+                        sample[process.Id] = (process.ProcessName, age, process.TotalProcessorTime);
+                }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                {
+                    // It ended, or belongs to somebody else.
+                }
+            }
+        }
+        return sample;
+    }
+
+    private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
 
     private static void Stop(Process process)
     {

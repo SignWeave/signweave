@@ -31,7 +31,7 @@ public sealed class DateOnlyTimeOnlyCompileTests : IDisposable
         }
     }
 
-    [Fact(Timeout = 300_000)]
+    [Fact(Timeout = 600_000)]
     public async Task Generated_Client_With_DateOnly_And_TimeOnly_Fields_Builds_On_All_TFMs()
     {
         await Task.Yield(); // make this genuinely async so xUnit Timeout is honoured

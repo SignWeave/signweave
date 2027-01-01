@@ -17,6 +17,9 @@ public sealed class DotNetProcessTests
             var failure = await Assert.ThrowsAsync<FailException>(() => DotNetProcess.RunAsync(Command(TestCommands.WaitForChild), limit));
 
             Assert.Contains($"{TestCommands.WaitForChild} did not finish within {limit}", failure.Message, StringComparison.Ordinal);
+            // What it did before that says whether it waited or was only slow.
+            Assert.Contains(DotNetProcess.Watched, failure.Message, StringComparison.Ordinal);
+            Assert.Contains(", the command itself: ", failure.Message, StringComparison.Ordinal);
             // The child holds the output as long as it runs, so it was stopped as well.
             Assert.DoesNotContain(DotNetProcess.StillHeld, failure.Message, StringComparison.Ordinal);
             if (failure.Message.Contains("waiting", StringComparison.Ordinal))

@@ -30,7 +30,7 @@ public sealed class SampleBackendCompileTests : IDisposable
         }
     }
 
-    [Fact(Timeout = 300_000)]
+    [Fact(Timeout = 600_000)]
     public async Task Generated_Client_Builds_Against_NetStandard20_And_Net100()
     {
         await Task.Yield(); // make this genuinely async so xUnit Timeout is honoured

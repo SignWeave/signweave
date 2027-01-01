@@ -68,7 +68,7 @@ public sealed class PackageVersionsBuildTests : IDisposable
         Assert.Contains("Version=\"8.0.*\"", File.ReadAllText(project), StringComparison.Ordinal);
     }
 
-    [Fact(Timeout = 300_000)]
+    [Fact(Timeout = 600_000)]
     public async Task A_Lock_File_Keeps_What_The_First_Restore_Took()
     {
         await Task.Yield();

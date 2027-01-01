@@ -35,7 +35,7 @@ public sealed class UrlValueMatrixCompileTests : IDisposable
 
     // netstandard2.0 is where the difference is: DateOnly and TimeOnly are DateTime and TimeSpan
     // there, and several format overloads do not exist.
-    [Fact(Timeout = 300_000)]
+    [Fact(Timeout = 600_000)]
     public async Task The_Client_Builds_On_All_Target_Frameworks()
     {
         await Task.Yield(); // genuinely async, so the timeout applies
