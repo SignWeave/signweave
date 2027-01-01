@@ -1,12 +1,14 @@
 namespace SignWeave;
 
 /// <summary>
-/// Explicitly includes a type, method, or property in SignWeave code generation.
-/// Overrides any include/exclude rules in <c>signweave.yaml</c>.
+/// Explicitly includes a type, a controller or a hub in SignWeave code generation.
+/// Overrides any include/exclude rules in <c>signweave.yaml</c>. It has no effect on a property
+/// (warning <c>SW4005</c>).
 /// </summary>
 /// <remarks>
 /// If <see cref="Targets"/> is empty, the element is included for all configured targets.
-/// Otherwise it is included only for the listed target names (e.g. <c>"typescript"</c>, <c>"dotnet"</c>).
+/// Otherwise the attribute applies only to the listed target names (e.g. <c>"typescript"</c>, <c>"dotnet"</c>);
+/// for any other target, the rules of <c>signweave.yaml</c> and the default decide.
 /// </remarks>
 [AttributeUsage(
     AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Enum |
@@ -19,8 +21,10 @@ public sealed class ClientIncludeAttribute : Attribute
 }
 
 /// <summary>
-/// Explicitly excludes a type, method, or property from SignWeave code generation.
-/// Takes precedence over <see cref="ClientIncludeAttribute"/> and config rules.
+/// Explicitly excludes a type, a controller, a hub, an action, a hub method or an event from
+/// SignWeave code generation. Takes precedence over <see cref="ClientIncludeAttribute"/> and
+/// config rules. It has no effect on a property (warning <c>SW4005</c>): <c>[JsonIgnore]</c> keeps
+/// one off the wire.
 /// </summary>
 [AttributeUsage(
     AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Enum |
@@ -79,7 +83,9 @@ public sealed class ClientMutationAttribute : Attribute
 }
 
 /// <summary>
-/// Renames a type, method, or property in the generated client output.
+/// Renames a type, a controller, a hub, an action, a hub method or an event in the generated
+/// client output, and a property in the .NET client only: in TypeScript, Vue and React a property
+/// keeps its wire name (warning <c>SW4004</c>). What is on the wire stays the same.
 /// </summary>
 [AttributeUsage(
     AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Enum |
