@@ -88,17 +88,16 @@ internal static class HubStreamPayloads
             // written by a converter of its own, or not at all).
             if (named.TypeKind is TypeKind.Class or TypeKind.Struct && !named.ContainingNamespace.ToDisplayString().StartsWith("System", StringComparison.Ordinal))
             {
-                var members = WrittenMembers(named.OriginalDefinition).ToList();
                 if (definitions.Add(named.OriginalDefinition))
                 {
-                    foreach (var (type, member) in Enumerable.Reverse(members))
+                    foreach (var (type, member) in WrittenMembers(named.OriginalDefinition).Reverse())
                         open.Push((type, member));
                 }
 
-                // The type arguments of a class it is declared in (Paging<T>.Items), where a member has them.
+                // The type arguments of a class it is declared in (Paging<T>.Items), where a member is of that type.
                 foreach (var (parameter, argument) in OuterArguments(named))
                 {
-                    if (members.Any(m => EndlessGenerics.WithParts(m.Type).Contains(parameter, SymbolEqualityComparer.Default)))
+                    if (Writes(named.OriginalDefinition, parameter, []))
                         open.Push((argument, null));
                 }
             }
@@ -123,6 +122,28 @@ internal static class HubStreamPayloads
                     yield return (property.Type, $"{current.ToDisplayString()}.{property.Name}");
             }
         }
+    }
+
+    /// <summary>
+    /// Whether a member the serializer writes is of the type <paramref name="parameter"/>, which an
+    /// outer class of <paramref name="definition"/> declares, or has it as a type argument. That
+    /// another type of the outer class is named there is not enough: in
+    /// <c>Crud&lt;T&gt;.Change { ChangeKind Kind }</c> the enum has no <c>T</c> in it.
+    /// </summary>
+    private static bool Writes(INamedTypeSymbol definition, ITypeParameterSymbol parameter, HashSet<(INamedTypeSymbol, ITypeParameterSymbol)> asked)
+    {
+        return asked.Add((definition, parameter)) && WrittenMembers(definition).SelectMany(m => Parts(m.Type)).Any(part =>
+            SymbolEqualityComparer.Default.Equals(part, parameter)
+            || (part is INamedTypeSymbol { ContainingType: not null } nested && OuterArguments(nested).Any(outer =>
+                EndlessGenerics.WithParts(outer.Argument).Contains(parameter, SymbolEqualityComparer.Default)
+                && Writes(nested.OriginalDefinition, outer.Parameter, asked))));
+
+        static IEnumerable<ITypeSymbol> Parts(ITypeSymbol type) => type switch
+        {
+            IArrayTypeSymbol array => Parts(array.ElementType),
+            INamedTypeSymbol named => named.TypeArguments.SelectMany(Parts).Prepend(named),
+            _ => [type],
+        };
     }
 
     private static IEnumerable<(ITypeParameterSymbol Parameter, ITypeSymbol Argument)> OuterArguments(INamedTypeSymbol type)

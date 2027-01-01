@@ -49,11 +49,14 @@ public sealed class DictionaryExtractionTests
                 public Dictionary<string, List<Codes>>? Lists { get; set; }
                 public Dictionary<Codes, int>? Keys { get; set; }
                 public Codes Fixed { get; } = new();
+                public Codes[] FixedArray => [];
+                public IReadOnlyDictionary<string, Codes>? Frozen { get; set; }
                 public Uri? Link { get; set; }
             }
             public sealed class Order : List<Item> { }
+            public sealed class Sized(int capacity) : List<int>(capacity);
             public sealed class Orders : Dictionary<string, Order> { }
-            public sealed class Advised { public int Id { get; set; } public Names? Names { get; set; } public Order? Order { get; set; } public Tags? Tags { get; set; } public Orders? Orders { get; set; } }
+            public sealed class Advised { public int Id { get; set; } public Names? Names { get; set; } public Sized Sized { get; set; } = new(10); public Order? Order { get; set; } public Tags? Tags { get; set; } public Orders? Orders { get; set; } }
             public sealed class Inner { public int X { get; set; } public IDictionary<string, Names?>? ByKey { get; set; } }
             public sealed class ItemBinder : IModelBinder
             {
@@ -182,7 +185,9 @@ public sealed class DictionaryExtractionTests
         Assert.Equal(
             ((string[])["One", "Two", "All", "Many", "ByKey", "Lists", "Keys"])
                 .Select(m => $"'coded.{m}' is or holds a collection class that parses itself from one text, while the client's type has the collection"),
-            Warnings(result, "SW2007"));
+            Warnings(result, "SW2007").Where(w => !w.Contains("Frozen", StringComparison.Ordinal)));
+        Assert.Contains(result.Diagnostics, d => d.Code == "SW2007" && d.Message.Contains("'coded.Frozen' is an IReadOnlyDictionary", StringComparison.Ordinal)
+            && d.Message.Contains("Declare it as Dictionary<K, V>", StringComparison.Ordinal));
 
         var fields = operations.Single(o => o.Name == "Send").Form!.Fields.ToDictionary(f => f.Name, f => Describe(f.Type));
         Assert.Equal("String", fields["one"]);
@@ -197,6 +202,8 @@ public sealed class DictionaryExtractionTests
         var messages = Extract("[HttpGet] public int List([FromQuery] Advised advised) => 1;").Diagnostics
             .Where(d => d.Code == "SW2007").ToDictionary(d => d.Message.Split('\'')[1], d => d.Message);
         Assert.EndsWith("Declare it as List<T> or T[], which the client sends as a repeated key.", messages["advised.Names"], StringComparison.Ordinal);
+        // Model binding fills the one the initializer creates, so "cannot create" is no reason.
+        Assert.Contains("'advised.Sized' is a class derived from a collection, which the client does not write", messages["advised.Sized"], StringComparison.Ordinal);
         Assert.EndsWith("Declare it as Dictionary<K, V> or IDictionary<K, V>, which the client sends as numbered pairs.", messages["advised.Tags"], StringComparison.Ordinal);
         Assert.Contains("is a collection of objects or of collections", messages["advised.Order"], StringComparison.Ordinal);
         foreach (var member in (string[])["advised.Order", "advised.Orders"])
