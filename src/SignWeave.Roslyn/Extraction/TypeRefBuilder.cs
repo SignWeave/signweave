@@ -389,7 +389,7 @@ internal static class TypeRefBuilder
             return false;
         if (type is INamedTypeSymbol named && JsonCollection(named) is not null)
         {
-            if (EndlessGenerics.Grows(named, around))
+            if (EndlessGenerics.Grows(named, around, throughMembers: false))
                 return true;
             around = [.. around, named];
         }

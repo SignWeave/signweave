@@ -160,12 +160,11 @@ internal static class QueryObjects
             return inForm
                 ? "is an IReadOnlyDictionary, which model binding never creates from a form"
                 : "is an IReadOnlyDictionary, which model binding never creates from a query";
-        if (DictionaryOf(type) is ({ } key, { } value))
+        if (DictionaryOf(type) is not null)
         {
             if (!CanBeCreatedAsDictionary(type))
                 return "is a dictionary model binding cannot create (an abstract class, or a class without a constructor without parameters)";
-            var valueIsFlat = IsFlatValue(value) || (ElementOf(value) is { } valueElement && IsFlatValue(valueElement));
-            return IsFlatValue(key) && valueIsFlat
+            return !HoldsObjects(type)
                 ? null
                 : $"is a dictionary whose keys or values are objects, dictionaries or collections of objects, which {flat} can't carry";
         }
@@ -174,9 +173,21 @@ internal static class QueryObjects
             return "is a class derived from a collection that model binding cannot create or fill (it is abstract, has no constructor without parameters, or is read-only)";
         if (IsFlatValue(type))
             return null;
-        if (ElementOf(type) is { } element)
-            return IsFlatValue(element) ? null : $"is a collection of objects or of collections, which {flat} can't carry";
+        if (ElementOf(type) is not null)
+            return !HoldsObjects(type) ? null : $"is a collection of objects or of collections, which {flat} can't carry";
         return $"has a type without a known text, which {flat} can't carry";
+    }
+
+    /// <summary>
+    /// Whether the elements of a collection, or the keys or values of a dictionary, are more than
+    /// one text each: objects, or collections of them. A value of a dictionary may be a collection of texts.
+    /// </summary>
+    private static bool HoldsObjects(ITypeSymbol type)
+    {
+        static bool IsValues(ITypeSymbol value) => ElementOf(value) is { } element && IsFlatValue(element);
+        return DictionaryOf(type) is ({ } key, { } value)
+            ? !IsFlatValue(key) || !(IsFlatValue(value) || IsValues(value))
+            : ElementOf(type) is not null && !IsValues(type);
     }
 
     /// <summary>
@@ -686,11 +697,13 @@ internal static class QueryObjects
             }
             else if (IsCollectionClass(property.Type, registry))
             {
-                // Model binding reads it as its collection (#302), a repeated key. The client's
-                // type holds it as an object, which the client cannot write as such a key, as for
-                // a class derived from a dictionary.
+                // Model binding reads it as its collection (#302), a repeated key, which the client
+                // does not write for a member, as for a class derived from a dictionary. Declared
+                // as a list it would be sent, unless its elements are objects.
                 readKeys.Add(key);
-                Omit("is a class derived from a collection, which the client's type holds as an object", DeclareAsCollection);
+                Omit(
+                    WhyNotSent(property.Type, registry, inForm) ?? "is a class derived from a collection, which the client does not write as a repeated key",
+                    HoldsObjects(property.Type) ? BindAsMembers : DeclareAsCollection);
             }
             else if (DictionaryOf(property.Type) is not null)
             {
@@ -698,15 +711,13 @@ internal static class QueryObjects
                 // dictionary in place, so it needs no setter. One the client cannot send (objects
                 // as values, an IReadOnlyDictionary, which the binder never sets) is no part of the
                 // request shape of a type that is only bound, as a struct is not (#276). A class
-                // derived from a dictionary is an object in the client's type, which it cannot
-                // write as pairs.
+                // derived from a dictionary is one the client does not write as pairs for a member.
                 readKeys.Add(key);
-                var why = typeRef is not MapTypeRef ? "is a class derived from a dictionary, which the client's type holds as an object"
-                    : WhyNotSent(property.Type, registry, inForm) is { } notSent ? notSent
-                    : null;
+                var why = WhyNotSent(property.Type, registry, inForm)
+                    ?? (typeRef is MapTypeRef ? null : "is a class derived from a dictionary, which the client does not write as numbered pairs");
                 if (why is not null)
                 {
-                    Omit(why, typeRef is MapTypeRef && !IsReadOnlyDictionary(property.Type) ? BindAsMembers : DeclareAsDictionary);
+                    Omit(why, HoldsObjects(property.Type) && !IsReadOnlyDictionary(property.Type) ? BindAsMembers : DeclareAsDictionary);
                     continue;
                 }
 
@@ -714,7 +725,7 @@ internal static class QueryObjects
                 // for (#469), as for a member that is such a class itself.
                 if (DictionaryOf(property.Type) is var (_, values) && IsCollectionClass(values, registry))
                 {
-                    Omit("is a dictionary whose values are a class derived from a collection, which the client does not write as numbered pairs", DeclareValuesAsCollection);
+                    Omit("is a dictionary whose values are of a collection class, which the client does not write as numbered pairs", DeclareValuesAsCollection);
                     continue;
                 }
 
@@ -758,7 +769,7 @@ internal static class QueryObjects
             else if (ObjectType(property.Type, registry) is { } nested)
             {
                 // Dot notation. Without a setter the binder sets the members of the object it finds.
-                if (around.Contains(nested, SymbolEqualityComparer.Default) || EndlessGenerics.Grows(nested, around))
+                if (around.Contains(nested, SymbolEqualityComparer.Default) || EndlessGenerics.Grows(nested, around, throughMembers: true))
                 {
                     readKeys.Add(key);
                     Omit($"is an object that contains itself, which has no end in a flat {where}", BindAsMembers);
@@ -812,7 +823,7 @@ internal static class QueryObjects
     /// <param name="around">The types of the objects around the member, to stop at one that contains itself.</param>
     internal static bool DemandsKeys(IPropertySymbol property, INamedTypeSymbol type, IReadOnlyList<INamedTypeSymbol> around)
     {
-        if (!NullabilityAnalyzer.HasPlainNewInitializer(property) || around.Contains(type, SymbolEqualityComparer.Default) || EndlessGenerics.Grows(type, around))
+        if (!NullabilityAnalyzer.HasPlainNewInitializer(property) || around.Contains(type, SymbolEqualityComparer.Default) || EndlessGenerics.Grows(type, around, throughMembers: true))
             return false;
 
         for (var current = type; current is { SpecialType: not SpecialType.System_Object }; current = current.BaseType)
