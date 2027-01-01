@@ -38,8 +38,8 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release
 
-      # No tests in this job: neither a test nor a package the tests run can then change what is
-      # published. The publishing job waits for the test jobs below.
+      # No tests in this job, so none can change the files that are packed. The publishing job
+      # waits for the test jobs below.
       - name: Pack
         run: dotnet pack SignWeave.slnx --no-build --configuration Release --output artifacts
 

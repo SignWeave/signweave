@@ -4,8 +4,9 @@ using Xunit;
 namespace SignWeave.Build.Tests;
 
 /// <summary>
-/// ci.yml spreads the test projects over parallel jobs, and test-os.yml does so on Windows and
-/// macOS. A test project that is in no job would never run there, and nothing else would say so.
+/// ci.yml spreads the test projects over parallel jobs, and test-os.yml does so for a release and
+/// on Windows and macOS. A test project that is in no job would never run there, and nothing else
+/// would say so.
 /// </summary>
 public sealed class CiShardsTests
 {
