@@ -44,6 +44,9 @@ The hub is mapped at `/hubs/order-tracking`. Subscribe to an order to receive
 (`Placed → Accepted → Preparing → OutForDelivery → Delivered`), plus
 `DriverLocationUpdated` pings while the driver is en route. A step takes 4 seconds; the setting
 `OrderLifecycle:StepDelay` (environment variable `OrderLifecycle__StepDelay`, e.g. `00:01:00`) changes that.
+The last step, from `OutForDelivery` to `Delivered`, does not follow the setting: it takes 6 seconds,
+three driver pings 2 seconds apart. Cancelling an order (`POST /orders/{id}/cancel`) sends
+`OrderCancelled` with the reason, and no `OrderStatusChanged`.
 
 ```typescript
 import { HubConnectionBuilder } from "@microsoft/signalr";
@@ -65,8 +68,8 @@ await connection.invoke("SubscribeToOrder", "<order-id-from-POST-/orders>");
 `GET /orders/{id}/events` streams the order's status as server-sent events: the
 current status first, then each change, until the order is delivered or cancelled.
 The generated clients cannot read a stream (warning `SW2019`, accepted in
-`signweave.warnings-baseline`). Both clients give its URL instead, and the
-Vue sample opens an `EventSource` on it.
+`signweave.warnings-baseline`). They give its URL instead (`events.url(id)` in TypeScript,
+Vue and React, `EventsUrl(id)` in .NET), and the Vue sample opens an `EventSource` on it.
 
 ```bash
 curl -N http://localhost:5080/orders/<order-id>/events
@@ -78,8 +81,8 @@ This is the reference input for SignWeave's tests and the backend of the sample
 frontends in [`../frontends`](../frontends/README.md): the TypeScript, Vue, React and .NET
 clients are generated from it, and the whole generated output is kept as snapshots under
 `tests/*/Snapshots/SampleBackend`. Besides the delivery flow it has controllers that exist
-for the tests: `Files` (uploads and downloads), `Items` (error bodies) and `Ping` (routes
-and enum wire formats).
+mainly for the tests: `Files` (uploads and downloads; the Vue and Blazor samples link to its
+report), `Items` (error bodies) and `Ping` (routes and enum wire formats).
 
 The snippet above uses a plain SignalR connection to show what is on the wire. A generated
 client replaces the strings with typed methods; see the sample frontends.

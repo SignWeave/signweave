@@ -61,7 +61,7 @@ blazor/
 │   └── AppState.cs          Cart + error bus + SignalR connection state
 ├── Shared/
 │   ├── MainLayout.razor     Top-bar layout
-│   ├── Nav.razor            Navigation sidebar
+│   ├── Nav.razor            Navigation links in the top bar
 │   └── ConnectionDot.razor  SignalR connection status indicator
 ├── Pages/
 │   ├── Index.razor          Restaurant listing

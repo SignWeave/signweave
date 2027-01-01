@@ -1,6 +1,6 @@
 # Sample-Frontend Style Tokens
 
-All four sample frontends mirror these tokens verbatim. When you edit a token, update the four `styles.css` files (or `wwwroot/css/app.css` for Blazor) in lockstep.
+The four delivery frontends (`vanilla-ts`, `vue`, `react` and `blazor`) mirror these tokens verbatim; `auth-vue` does not use them. When you edit a token, update the three `src/styles.css` files and Blazor's stylesheets in lockstep. Blazor has the tokens in `wwwroot/css/app.css`, except the page container (`Shared/MainLayout.razor.css`) and the connection-state dot (`Shared/ConnectionDot.razor.css`).
 
 ## Colour palette
 
@@ -41,7 +41,7 @@ Font stack: `-apple-system, "Segoe UI", Roboto, sans-serif`.
 
 ## Currency format
 
-Prices in the backend are `int` cents. Format for display: `€{euros}.{cents.toString().padStart(2, "0")}`. Locale `de-DE` (matches backend seed data: Berlin restaurants).
+Prices in the backend are `int` cents. Format for display: `€{euros}.{cents.toString().padStart(2, "0")}`, e.g. `€12.90`. No locale is applied.
 
 ## Connection-state dot
 
