@@ -65,6 +65,7 @@ internal static class QueryObjects
     private const string MakeItAClass = "Make it a class or a record class.";
     private const string DeclareAsDictionary = "Declare it as Dictionary<K, V> or IDictionary<K, V>, which the client sends as numbered pairs.";
     private const string DeclareAsCollection = "Declare it as List<T> or T[], which the client sends as a repeated key.";
+    private const string DeclareValuesAsCollection = "Declare its values as List<T> or T[], which the client sends.";
     private const string NoParameter = "The generated client has no parameter for it.";
     private const string NoConstructor = "has no constructor model binding can use: the action fails";
     private const string GiveItAConstructor = "Give it a constructor without parameters, or make it a record with one constructor.";
@@ -706,6 +707,14 @@ internal static class QueryObjects
                 if (why is not null)
                 {
                     Omit(why, typeRef is MapTypeRef && !IsReadOnlyDictionary(property.Type) ? BindAsMembers : DeclareAsDictionary);
+                    continue;
+                }
+
+                // The member's type names the class of the values, which the clients have no text
+                // for (#469), as for a member that is such a class itself.
+                if (DictionaryOf(property.Type) is var (_, values) && IsCollectionClass(values, registry))
+                {
+                    Omit("is a dictionary whose values are a class derived from a collection, which the client does not write as numbered pairs", DeclareValuesAsCollection);
                     continue;
                 }
 

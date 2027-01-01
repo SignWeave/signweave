@@ -30,6 +30,9 @@ public sealed class DictionaryExtractionTests
                 public IReadOnlyDictionary<string, string>? Frozen { get; set; }
             }
             public sealed class Tags : Dictionary<string, string> { }
+            public sealed class Names : List<string> { }
+            public sealed class Named { public int Id { get; set; } public Dictionary<string, Names>? ByKey { get; set; } public Inner? In { get; set; } }
+            public sealed class Inner { public int X { get; set; } public IDictionary<string, Names?>? ByKey { get; set; } }
             public sealed class ItemBinder : IModelBinder
             {
                 public System.Threading.Tasks.Task BindModelAsync(ModelBindingContext context) => System.Threading.Tasks.Task.CompletedTask;
@@ -111,6 +114,32 @@ public sealed class DictionaryExtractionTests
         // What the client cannot send is no part of the request type of a type that is only a query object.
         var filter = result.Model.Types.OfType<RecordType>().Single(t => t.Name == "Filter");
         Assert.Equal(["Counts", "Groups", "Fixed"], filter.Fields.Where(f => f.IsReadByServer).Select(f => f.Name));
+    }
+
+    /// <summary>
+    /// #469: as a member the values would be the class, which the clients have no text for, and the
+    /// run ended with an error. As a parameter and as a field of a form they are the collection.
+    /// </summary>
+    [Fact]
+    public void A_Dictionary_Of_A_Collection_Class_Is_Left_Out_As_A_Member_And_Sent_Otherwise()
+    {
+        var result = Extract("""
+            [HttpGet] public int List([FromQuery] Named named, [FromQuery] Dictionary<string, Names> map) => 1;
+            [HttpPost] public int Send([FromForm] Named named, [FromForm] Dictionary<string, Names> map) => 1;
+            """);
+        var operations = result.Model.Rest.Single().Operations;
+        var list = operations.Single(o => o.Name == "List");
+        Assert.Equal(["Id", "In"], list.Parameters[0].QueryMembers!.Select(m => m.Key));
+        Assert.Equal("In.X", Assert.Single(list.Parameters[0].QueryMembers![1].Members!).Key);
+        Assert.Equal("{String:String[]}", Describe(list.Parameters[1].Type));
+
+        var fields = operations.Single(o => o.Name == "Send").Form!.Fields;
+        Assert.EndsWith(".X", Assert.Single(fields.Single(f => f.Members is not null).Members!).Key, StringComparison.Ordinal);
+        Assert.Equal(["{String:String[]}", "{String:String[]}"], fields.Where(f => f.Type is MapTypeRef).Select(f => Describe(f.Type)));
+
+        const string why = "is a dictionary whose values are a class derived from a collection, which the client does not write as numbered pairs";
+        Assert.Equal([$"'named.ByKey' {why}", $"'named.In.ByKey' {why}"], Warnings(result, "SW2007"));
+        Assert.Contains(result.Diagnostics, d => d.Code == "SW2005" && d.Message.Contains(why, StringComparison.Ordinal));
     }
 
     [Fact]
