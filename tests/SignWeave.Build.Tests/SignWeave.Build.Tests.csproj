@@ -41,6 +41,7 @@
   <ItemGroup>
     <!-- Runs the dotnet command. -->
     <Compile Include="..\Shared\DotNetProcess.cs" Link="Shared\DotNetProcess.cs" />
+    <Compile Include="..\Shared\PhysicalTempFolder.cs" Link="Shared\PhysicalTempFolder.cs" />
   </ItemGroup>
 
 </Project>
