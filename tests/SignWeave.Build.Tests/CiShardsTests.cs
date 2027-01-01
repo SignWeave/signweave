@@ -4,16 +4,18 @@ using Xunit;
 namespace SignWeave.Build.Tests;
 
 /// <summary>
-/// ci.yml spreads the test projects over parallel jobs. A test project that is in no job
-/// would never run on a pull request, and nothing else would say so.
+/// ci.yml spreads the test projects over parallel jobs, and test-os.yml does so on Windows and
+/// macOS. A test project that is in no job would never run there, and nothing else would say so.
 /// </summary>
 public sealed class CiShardsTests
 {
-    [Fact]
-    public void Every_Test_Project_Is_In_Exactly_One_Shard_Of_The_Ci_Workflow()
+    [Theory]
+    [InlineData("ci.yml")]
+    [InlineData("test-os.yml")]
+    public void Every_Test_Project_Is_In_Exactly_One_Shard(string file)
     {
         var root = RepoRoot();
-        var workflow = File.ReadAllText(Path.Combine(root, ".github", "workflows", "ci.yml"));
+        var workflow = File.ReadAllText(Path.Combine(root, ".github", "workflows", file));
         var inShards = Regex.Matches(workflow, @"^\s+(tests/[A-Za-z0-9_.]+)\s*$", RegexOptions.Multiline)
             .Select(m => m.Groups[1].Value)
             .OrderBy(p => p, StringComparer.Ordinal)

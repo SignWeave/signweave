@@ -96,11 +96,13 @@ jobs:
 
       - name: Test
         run: |
+          failed=0
           for project in ${{ matrix.projects }}; do
             echo "::group::$project"
-            dotnet test "$project" --no-build --configuration Release
+            dotnet test "$project" --no-build --configuration Release || failed=1
             echo "::endgroup::"
           done
+          exit $failed
 
       # What a snapshot test produced where it differs from its committed .verified. file.
       - name: Upload differing snapshots

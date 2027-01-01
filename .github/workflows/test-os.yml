@@ -1,7 +1,9 @@
 name: Test on one operating system
 
-# The whole build and test suite on the given runner. Called by release.yml before anything
-# is published, and by a manual run of ci.yml.
+# The whole test suite on the given runner, spread over the same jobs as on Linux (ci.yml).
+# Called by release.yml before anything is published, and by a manual run of ci.yml. In one job
+# the consumer builds of SignWeave.Build.Tests shared two cores with the other projects, and
+# ran into their time limit there.
 on:
   workflow_call:
     inputs:
@@ -20,8 +22,31 @@ env:
 
 jobs:
   test:
-    name: Build & test (${{ inputs.os }})
+    name: Build & test (${{ inputs.os }}, ${{ matrix.shard }})
     runs-on: ${{ inputs.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The shards of ci.yml; CiShardsTests checks both lists.
+        include:
+          - shard: dotnet
+            projects: >-
+              tests/SignWeave.Generators.DotNet.Tests
+          - shard: typescript
+            projects: >-
+              tests/SignWeave.Generators.TypeScript.Tests
+              tests/SignWeave.Generators.Vue.Tests
+              tests/SignWeave.Generators.React.Tests
+              tests/SignWeave.Docs.Tests
+          - shard: core
+            projects: >-
+              tests/SignWeave.Roslyn.Tests
+              tests/SignWeave.Cli.Tests
+              tests/SignWeave.Config.Tests
+              tests/SampleBackend.Tests
+          - shard: build
+            projects: >-
+              tests/SignWeave.Build.Tests
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -48,13 +73,21 @@ jobs:
         run: dotnet build --no-restore --configuration Release
 
       - name: Test
-        run: dotnet test --no-build --configuration Release
+        shell: bash
+        run: |
+          failed=0
+          for project in ${{ matrix.projects }}; do
+            echo "::group::$project"
+            dotnet test "$project" --no-build --configuration Release || failed=1
+            echo "::endgroup::"
+          done
+          exit $failed
 
       - name: Upload differing snapshots
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: received-snapshots-${{ inputs.os }}
+          name: received-snapshots-${{ inputs.os }}-${{ matrix.shard }}
           path: tests/**/*.received.*
           if-no-files-found: ignore
           retention-days: 7
