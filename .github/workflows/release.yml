@@ -1,9 +1,8 @@
 name: Release
 
-# Pushing a v* tag builds, tests and packs that commit, scans the packages, publishes
+# Pushing a v* tag builds, packs and tests that commit, scans the packages, publishes
 # them to nuget.org and creates the GitHub release.
-# A manual run (workflow_dispatch) is a dry run: everything up to and including the
-# privacy scan, nothing is published.
+# A manual run (workflow_dispatch) is a dry run: everything but the two publishing jobs.
 #
 # nuget.org gets the packages through Trusted Publishing (no stored API key).
 on:
@@ -21,7 +20,7 @@ env:
 
 jobs:
   pack:
-    name: Build, test, pack & scan
+    name: Build, pack & scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -33,26 +32,14 @@ jobs:
         with:
           global-json-file: global.json
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: tests/TypeScriptCheck/package-lock.json
-
-      # TypeScript and the packages generated clients import. Some tests type-check generated
-      # TypeScript with them; on CI those tests fail without it instead of being skipped.
-      - name: Install the TypeScript toolchain of the tests
-        working-directory: tests/TypeScriptCheck
-        run: npm ci --ignore-scripts
-
       - name: Restore
         run: dotnet restore
 
       - name: Build
         run: dotnet build --no-restore --configuration Release
 
-      # Packed, scanned and stored before the tests run: the packages then hold what the build
-      # step produced, whatever a test does to the output folders afterwards.
+      # No tests in this job: neither a test nor a package the tests run can then change what is
+      # published. The publishing job waits for the test jobs below.
       - name: Pack
         run: dotnet pack SignWeave.slnx --no-build --configuration Release --output artifacts
 
@@ -85,10 +72,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # Last, so that neither a test nor a package the tests run can change what is published. A
-      # failure still fails this job, and the publishing job needs it.
-      - name: Test
-        run: dotnet test --no-build --configuration Release
+  # The whole suite, in the same parallel jobs as in ci.yml. All test projects at once on one
+  # runner take many times as long each, and ran into their time limits.
+  linux:
+    name: Linux
+    uses: ./.github/workflows/test-os.yml
+    with:
+      os: ubuntu-latest
 
   # Pull requests are tested on Linux only (ci.yml). Before anything is published, the whole
   # suite runs on Windows too; a dry run includes it.
@@ -111,7 +101,7 @@ jobs:
   # accepts. A version there cannot be deleted.
   publish-nuget-org:
     name: Publish to nuget.org
-    needs: [pack, windows]
+    needs: [pack, linux, windows]
     # A manual run started on a tag is a dry run as well.
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
