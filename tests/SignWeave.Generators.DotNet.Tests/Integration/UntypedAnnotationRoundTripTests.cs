@@ -53,7 +53,7 @@ public sealed class UntypedAnnotationRoundTripTests
         Assert.Contains("public sealed record Accepted(object? Value) : AnnotatedEitherResult(202);", client.RestClients);
         Assert.Equal("object?", client.Success("AnnotatedEitherResult"));
         // 200 with the untyped body next to 204 without one: EnsureSuccess() returns object?, null
-        // for the 204 (the owner's decision for #321).
+        // for the 204 (#321, ADR 0040).
         Assert.Contains("public sealed record Ok(object? Value) : AnnotatedMaybeResult(200);", client.RestClients);
         Assert.Contains("public sealed record NoContent() : AnnotatedMaybeResult(204);", client.RestClients);
         Assert.Equal("object?", client.Success("AnnotatedMaybeResult"));
@@ -212,7 +212,7 @@ public sealed class UntypedAnnotationRoundTripTests
     }
 
     [Theory]
-    // An untyped 200 beside a 204 (the owner's decision for #321): EnsureSuccess() returns the
+    // An untyped 200 beside a 204 (#321, ADR 0040): EnsureSuccess() returns the
     // 200's body, null where it has none, null for the 204, and throws for every other status.
     [InlineData(0, """json {"id":1,"name":"one"}""")]
     [InlineData(1, "null")]

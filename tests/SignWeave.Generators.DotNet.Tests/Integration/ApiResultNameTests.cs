@@ -103,7 +103,7 @@ public sealed class ApiResultNameTests
     [Fact]
     public void With_Two_Clients_In_One_File_The_Bare_ApiException_Is_Ambiguous()
     {
-        // Each client has its own ApiException in its root namespace (#297, decided by the owner).
+        // Each client has its own ApiException in its root namespace (#297, ADR 0040).
         // A file that imports both root namespaces cannot use the bare name: CS0104.
         var problem = Assert.Single(TwoClientsWith("""
             using Alpha.Client;

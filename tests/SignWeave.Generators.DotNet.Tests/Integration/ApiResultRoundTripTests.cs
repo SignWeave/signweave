@@ -182,7 +182,7 @@ public sealed class ApiResultRoundTripTests
     [InlineData("[ProducesResponseType<Item>(200), ProducesResponseType<Item>(201)] public IActionResult Act()", "Item")]
     [InlineData("[ProducesResponseType(typeof(void), 200), ProducesResponseType(204)] public IActionResult Act()", "void")]
     // An untyped 200 on an untyped result keeps its untyped body (#321). Beside arms without a body
-    // it returns object?, null for those: the owner's decision for #321.
+    // it returns object?, null for those (ADR 0040).
     [InlineData("[ProducesResponseType(200), ProducesResponseType(204)] public IActionResult Act()", "object?")]
     [InlineData("[ProducesResponseType(200), ProducesResponseType(202), ProducesResponseType(204)] public IActionResult Act()", "object?")]
     [InlineData("[ProducesResponseType(200), ProducesResponseType(typeof(void), 202)] public IActionResult Act()", "object?")]

@@ -1980,8 +1980,8 @@ internal static class RestClientEmitter
 
     /// <summary>
     /// Success arms of which some carry the same body nobody declares, read by its content type
-    /// (<c>object?</c>), and the others none (204, <c>typeof(void)</c>): the owner's decision for
-    /// #321 (ADR 0040, addendum). <c>EnsureSuccess()</c> returns <c>object?</c>, null for an arm
+    /// (<c>object?</c>), and the others none (204, <c>typeof(void)</c>): decided for #321
+    /// (ADR 0040, addendum). <c>EnsureSuccess()</c> returns <c>object?</c>, null for an arm
     /// without a body, as for an untyped arm whose response has none. Untyped bodies only
     /// (<see cref="HasUntypedBody"/>): a typed body beside none (200 <c>Item</c> and 204) still has
     /// no <c>EnsureSuccess()</c>, nor has a status whose bodies were merged and are read by their
